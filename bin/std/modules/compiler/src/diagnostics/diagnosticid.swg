@@ -300,12 +300,17 @@ enum DiagnosticId: u16
     SanityErrReturnReleased
     SanityErrFreeBorrowed
     SanityErrFreeGlobal
+    SanityErrBorrowInvalidated
+    SanityErrCollectionMutated
     SanityNotePointerReleasedHere
     SemaNoteBorrowSourceDeclaredHere
     SemaNoteBorrowTemporaryHere
     SemaNoteBorrowDestinationDeclaredHere
     SanityNoteMoveOrigin
     SemaNoteBorrowTakenHere
+    SemaNoteBorrowPropagatedThrough
+    SemaNoteBorrowReadHere
+    SemaNoteIterationSourceHere
     SemaErrAssertFailed
     SemaErrCheckFailed
     SemaNoteSignedUnsigned
@@ -525,6 +530,12 @@ enum DiagnosticId: u16
     SemaErrSymbolPrivate
     SemaNotePrivateSymbolDeclaredHere
     SemaErrCannotInferAggregateFieldType
+    SemaNotePreviousStructFieldInitializer
+    SemaNoteTemporaryCopyHere
+    SemaNoteExpressionNotAddressable
+    SemaNoteEnclosingScopeHere
+    SemaNoteEnumUnderlyingCast
+    SemaNoteSwitchMissingEnumValueHere
 }
 
 // Holds the English text of one message.
@@ -893,6 +904,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrNullCall,                           "sanity_err_null_call",                              .Error,   "cannot call a null function pointer; [help] handle the null case before calling, or assign a function on this path"},
     {.SanityErrUseAfterMove,                       "sanity_err_use_after_move",                         .Error,   "cannot read a moved-from value; [help] assign the value before reading it"},
     {.SanityErrWriteAfterMove,                     "sanity_err_write_after_move",                       .Error,   "cannot write through a pointer into moved-from storage; [help] rebind the pointer before writing through it"},
+    {.SanityErrBorrowEscape,                       "sanity_err_borrow_escape",                          .Error,   "the value of '{cast}' can refer to storage of this function, and escapes through {what}; [help] convert it to a type known at compile time, or copy the data"},
     {.SanityErrBorrowEscape,                       "sanity_err_borrow_escape",                          .Error,   "borrowed data from local variable '{sym}' escapes through {what}; [help] copy the data or keep '{sym}' alive longer"},
     {.SanityErrBorrowScopeEscape,                  "sanity_err_borrow_scope_escape",                    .Error,   "destination '{value}' outlives the storage it borrows from '{sym}'; [help] declare '{sym}' in a scope that outlives '{value}', or copy the data"},
     {.SanityErrBorrowTemporary,                    "sanity_err_borrow_temporary",                       .Error,   "borrowed data from a temporary value escapes through {what}; [help] keep the owner in a scope that outlives the borrow, or return or store an owned copy"},
@@ -904,12 +916,17 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrReturnReleased,                     "sanity_err_return_released",                        .Error,   "cannot return a pointer to released memory; [help] return a live allocation, or read the value out before the release"},
     {.SanityErrFreeBorrowed,                       "sanity_err_free_borrowed",                          .Error,   "cannot free data borrowed from local variable '{sym}'; [help] allocate owned heap storage before calling 'free'"},
     {.SanityErrFreeGlobal,                         "sanity_err_free_global",                            .Error,   "cannot free a pointer to global storage; [help] release only a pointer the allocator returned"},
+    {.SanityErrBorrowInvalidated,                  "sanity_err_borrow_invalidated",                     .Error,   "'{value}' structurally modifies '{sym}' while '{what}' refers to its storage; [help] take a new view after '{value}', or copy the data before changing '{sym}', with '#copy deref' when '{what}' is a pointer"},
+    {.SanityErrCollectionMutated,                  "sanity_err_collection_mutated",                     .Error,   "'{value}' structurally modifies '{sym}' during its iteration; [help] break out of the loop before calling '{value}', or apply the changes after iteration"},
     {.SanityNotePointerReleasedHere,               "sanity_note_pointer_released_here",                 .Note,    "memory release originates here"},
     {.SemaNoteBorrowSourceDeclaredHere,            "sema_note_borrow_source_declared_here",             .Note,    "borrow source '{sym}' is declared here"},
     {.SemaNoteBorrowTemporaryHere,                 "sema_note_borrow_temporary_here",                   .Note,    "the temporary value is created here"},
     {.SemaNoteBorrowDestinationDeclaredHere,       "sema_note_borrow_destination_declared_here",        .Note,    "destination '{value}' is declared here"},
     {.SanityNoteMoveOrigin,                        "sanity_note_move_origin",                           .Note,    "move of '{sym}' originates here"},
     {.SemaNoteBorrowTakenHere,                     "sema_note_borrow_taken_here",                       .Note,    "'{sym}' takes its view here"},
+    {.SemaNoteBorrowPropagatedThrough,             "sema_note_borrow_propagated_through",               .Note,    "the borrow is propagated through '{sym}'"},
+    {.SemaNoteBorrowReadHere,                      "sema_note_borrow_read_here",                        .Note,    "'{sym}' is read here"},
+    {.SemaNoteIterationSourceHere,                 "sema_note_iteration_source_here",                   .Note,    "'{sym}' is being iterated here"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold{because}"},
     {.SemaErrCheckFailed,                          "sema_err_check_failed",                             .Error,   "check does not hold{because}"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},
@@ -1075,7 +1092,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},
     {.SemaErrCallerLocationDefaultOnly,            "sema_err_caller_location_default_only",             .Error,   "'#callerlocation' can only be used as the direct default value of a function parameter"},
-    {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name"},
+    {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' cannot be applied to this expression because it does not name a symbol; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBoolTestLateSlot,                     "sema_err_bool_test_late_slot",                      .Error,   "a 'late' slot has type '{type}', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null"},
     {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
     {.SemaErrTlsNotGlobal,                         "sema_err_tls_not_global",                           .Error,   "'tls' can only qualify a global variable; [help] move the declaration to global storage, or remove 'tls'"},
@@ -1157,4 +1174,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrCstStructMemberType,                  "sema_err_cst_struct_member_type",                   .Error,   "struct field type '{type}' cannot be evaluated at compile time; [help] use a field type that is known at compile time"},
     {.SemaErrSymbolPrivate,                        "sema_err_symbol_private",                           .Error,   "'{sym}' is private to file '{value}'; [help] declare it 'internal' to share it with the other files of the module"},
     {.SemaNotePrivateSymbolDeclaredHere,           "sema_note_private_symbol_declared_here",            .Note,    "private '{sym}' is declared here"},
-    {.SemaErrCannotInferAggregateFieldType,        "sema_err_cannot_infer_aggregate_field_type",        .Error,   "cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"}]
+    {.SemaErrCannotInferAggregateFieldType,        "sema_err_cannot_infer_aggregate_field_type",        .Error,   "cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"},
+    {.SemaNotePreviousStructFieldInitializer,      "sema_note_previous_struct_field_initializer",       .Note,    "previous initializer of field '{value}' is here"},
+    {.SemaNoteTemporaryCopyHere,                   "sema_note_temporary_copy_here",                     .Note,    "temporary copy of type '{type}' originates here"},
+    {.SemaNoteExpressionNotAddressable,            "sema_note_expression_not_addressable",              .Note,    "this expression is not addressable"},
+    {.SemaNoteEnclosingScopeHere,                  "sema_note_enclosing_scope_here",                    .Note,    "the enclosing 'scope' starts here"},
+    {.SemaNoteEnumUnderlyingCast,                  "sema_note_enum_underlying_cast",                    .Note,    "the enum's underlying type is '{opt-type}'"},
+    {.SemaNoteSwitchMissingEnumValueHere,          "sema_note_switch_missing_enum_value_here",          .Note,    "missing enum value is declared here"}]

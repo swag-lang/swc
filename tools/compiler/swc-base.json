@@ -1,0 +1,16 @@
+{
+    "tag": "swc-0.1.1200",
+    "build": 1200,
+    "assets": {
+        "windows": {
+            "url": "https://github.com/swag-lang/swc/releases/download/swc-0.1.1200/swag-0.1.1200-windows-x86_64.zip",
+            "program": "swag-0.1.1200-windows-x86_64/swc.exe",
+            "sha256": "8f85e2f8d8fc6ff032f99a877f1cd92e61dd00599e0360fc1bd42d4566bae48b"
+        },
+        "linux": {
+            "url": "https://github.com/swag-lang/swc/releases/download/swc-0.1.1200/swag-0.1.1200-linux-x86_64.tar.gz",
+            "program": "swag-0.1.1200-linux-x86_64/swc",
+            "sha256": "954810d2e2b933f2dfe923b503fdb37972df222b7cbe27be627021d219f6c080"
+        }
+    }
+}

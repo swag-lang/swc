@@ -286,8 +286,11 @@
            41:47 sema_err_tagged_payload_unproven: access to payload 'point' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
            53:5 sema_err_switch_complete_enum_not_exhaustive: switch on enum 'Kind' is not exhaustive; [help] add the missing enum cases and give each its intended behavior
            53:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.Text'
+           1:27 sema_note_switch_missing_enum_value_here: missing enum value is declared here
            53:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.Point'
-           53:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.More'""")
+           1:33 sema_note_switch_missing_enum_value_here: missing enum value is declared here
+           53:5 sema_note_switch_missing_enum_value: missing enum value 'Kind.More'
+           1:40 sema_note_switch_missing_enum_value_here: missing enum value is declared here""")
 }
 
 // A switch that ends a function handles the value zero of its enum too.

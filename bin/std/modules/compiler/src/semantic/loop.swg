@@ -504,7 +504,7 @@ private func declareCounter(body: *Body, names: [..] const u32, place: u64, coun
 
 // Lowers the body of a `for`, and the condition that chooses its iterations.
 //
-// As in `swc`, the condition of a loop over numbers proves nothing to its body.
+// As in `swc-cpp`, the condition of a loop over numbers proves nothing to its body.
 private func lowerInside(body: *Body, node: NodeId, loop: *const Loop, provesBody: bool)
 {
     let tree       = body.tree()
@@ -525,7 +525,7 @@ private func lowerInside(body: *Body, node: NodeId, loop: *const Loop, provesBod
     confirmProofs(body, body.jumps.count - 1)
 }
 
-// Remembers what the `where` of a loop proves. `swc` does not know it, so the code can assert it again.
+// Remembers what the `where` of a loop proves. `swc-cpp` does not know it, so the code can assert it again.
 func applyWhere(body: *Body, constraint: NodeId)
 {
     let known = saveFacts(body)
@@ -611,6 +611,11 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
             body.store(held, Operand.place(element, address))
             held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
             discard body.declareLocal(name, names[0], held)
+        }
+
+        if body.locals.back().value.kind == .Value
+        {
+            nameLocal(body)
         }
     }
 

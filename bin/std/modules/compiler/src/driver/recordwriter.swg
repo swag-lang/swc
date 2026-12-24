@@ -16,7 +16,7 @@ enum Outcome: u8
 
 // Writes what a command reports, one plain ASCII record per line.
 //
-// It writes the records of `swc`, byte for byte. A record that starts in the first column can be followed
+// It writes the records of `swc-cpp`, byte for byte. A record that starts in the first column can be followed
 // by indented lines, which belong to it:
 //
 // ```text
@@ -131,6 +131,28 @@ func nextDiagnostic(list: *const DiagnosticList, first: u64)->u64
     return next
 }
 
+// Returns whether a note only tells what an operand of its error is, which a line under the error says as well.
+private func marksOperand(item: *const Diagnostic)->bool
+{
+    switch item.id
+    {
+    case .SemaNoteOperandHasType, .SemaNotePointerOperandHasType, .SemaNoteZeroDivisorHere,
+         .SemaNoteNegativeShiftAmountHere, .SemaNoteLargeShiftAmountHere:
+        return item.origin.path.isEmpty()
+
+    default: return false
+    }
+}
+
+private func appendLabel(text: *String, file: *SourceFile, start, length: u32, value: string)
+{
+    text.append("    ")
+    appendRange(text, file, start, length)
+    text.append(value.count ? ": " : "")
+    appendAscii(text, value)
+    text.append("\n")
+}
+
 // Appends one diagnostic, with the notes that follow it, as the records that show it.
 //
 // The notes come before the helps, so that what explains an error stays next to it.
@@ -138,8 +160,14 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
 {
     let path = displayPath(root, file.path)
     var helps: String
-    for ref item in items
+    for ref item, k in items
     {
+        if k != 0 and marksOperand(item)
+        {
+            continue
+        }
+
+        let isAway = not item.origin.path.isEmpty()
         for i in item.partCount()
         {
             let part = item.part(i)
@@ -150,9 +178,11 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
 
             let target = part.severity == .Help ? ref helps : text
 
-            // A help that stands alone applies to the place of its error, unless it has another one.
-            let isPlaced = i == 0 and not item.isBare and (part.severity != .Help or item.start != items[0].start)
-            if not isPlaced
+            // A note or a help applies to the place of its error, unless it has another one.
+            let isSame = item.start == items[0].start and
+                         (part.severity == .Help or item.length == items[0].length) and
+                         not isAway
+            if i != 0 or item.isBare or k != 0 and isSame
             {
                 target.append(part.severity == .Help ? "help: " : "note: ")
                 appendAscii(target, part.text)
@@ -160,7 +190,20 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
                 continue
             }
 
-            appendRange(target, file, item.start, item.length, path)
+            var line: SourceFile
+            if isAway
+            {
+                line = SourceFile.fromText(item.origin.path, item.origin.text)
+                let first = columnOf(ref line, 0, item.origin.first)
+                let last  = columnOf(ref line, 0, Math.min(item.origin.first + item.length, cast(u32, line.count())))
+                appendAscii(target, displayPath(root, item.origin.path))
+                target.appendFormat(":%:%-%", item.origin.line, first, last)
+            }
+            else
+            {
+                appendRange(target, file, item.start, item.length, path)
+            }
+
             switch part.severity
             {
             case .Error:   target.appendFormat(": error[%]: ", item.id.name())
@@ -171,14 +214,21 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
 
             appendAscii(target, part.text)
             target.append("\n")
+            if isAway
+            {
+                appendExcerpt(target, ref line, item.origin.first)
+                continue
+            }
+
             appendExcerpt(target, file, item.start)
             for label in item.labels
             {
-                target.append("    ")
-                appendRange(target, file, label.start, label.length)
-                target.append(label.text.length ? ": " : "")
-                appendAscii(target, label.text)
-                target.append("\n")
+                appendLabel(target, file, label.start, label.length, label.text)
+            }
+
+            for ref other in items[1 until (k == 0 ? items.count : 1)] where marksOperand(other)
+            {
+                appendLabel(target, file, other.start, other.length, other.message)
             }
         }
     }

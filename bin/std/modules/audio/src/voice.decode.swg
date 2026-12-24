@@ -578,9 +578,9 @@ impl Voice
     mtd readSampleSource(destBuffer: [*] void, length: u64)->u64
     {
         let file          = unwrap .file
-        let bytesPerFrame = cast(u64, file.channelCount) * 2
+        let bytesPerFrame = cast(u64, file.channelCount) * #sizeof(f32)
         let frames        = Math.min(length, file.dataSize - .streamCurSeek) / bytesPerFrame
-        let samples       = Swag.makeSlice(cast([*] s16, destBuffer), frames * file.channelCount)
+        let samples       = Swag.makeSlice(cast([*] f32, destBuffer), frames * file.channelCount)
         file.sampleSource!.readFrames(.streamCurSeek / bytesPerFrame, samples)
         return frames * bytesPerFrame
     }

@@ -949,8 +949,8 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the same three wrong results on x64 Windows, in devmode and in release, and with values that are read
   when the program runs.
 - Evidence: such results come from adding a half before the truncation, which was not checked in the compiler.
-  The compiler written in Swag gives the right bits when it is built by itself. Built by swc, it folds the calls
-  with the code of swc and gives the wrong ones.
+  The compiler written in Swag gives the right bits when it is built by itself. Built by swc-cpp, it folds the calls
+  with the code of swc-cpp and gives the wrong ones.
 - Next: round the magnitude down, add one when what is left is at least a half, then put the sign back. Check
   `f32` too.
 - Done when: the program prints `0 4841369599423283201 9223372036854775808`, and a native case covers these

@@ -7,7 +7,7 @@ using Core
 {
     var work: DriverWorkspace
     work.add("keep.swgs", "1")
-    work.require("new script", "Created:\n  Script: hello.swgs\n  Run: swcs hello.swgs\n  Learn: swcs help\ncommand ok: new hello.swgs\nexit 0\n")
+    work.require("new script", "Created:\n  Script: hello.swgs\n  Run: swc hello.swgs\n  Learn: swc help\ncommand ok: new hello.swgs\nexit 0\n")
     Swag.require(work.text("hello.swgs") == "#main\n{\n    Swag.print(\"Hello, world!\\n\")\n}\n")
     work.require("hello.swgs", "Hello, world!\nexit 0\n")
     work.require("new script keep", "error[cmd_err_new_target_exists]: cannot create 'keep.swgs': the path already exists\ncommand error: new keep.swgs, 1 error\nexit 4\n")
@@ -17,7 +17,7 @@ using Core
     Swag.require(work.text("keep.swgs") == "1" and work.text("a/b/c.swgs") == work.text("hello.swgs"))
 
     work.require("new module one",
-                 "Created:\n  Workspace: one\n  Module: one/modules/one\n  Run: swcs run --workspace one --workspace-module one\n  Learn: swcs help\ncommand ok: new one\nexit 0\n")
+                 "Created:\n  Workspace: one\n  Module: one/modules/one\n  Run: swc run --workspace one --workspace-module one\n  Learn: swc help\ncommand ok: new one\nexit 0\n")
     discard work.run("new module two --workspace one")
     work.require("new module two --workspace one", "error[cmd_err_new_target_exists]: cannot create 'one/modules/two': the path already exists\ncommand error: new one, 1 error\nexit 4\n")
     work.require("run -w one -m two -s", "Hello, world!\nexit 0\n")
@@ -107,4 +107,23 @@ using Core
     Swag.require(Utf8.endsWith(cast([..] const u8, text), "exit 0\n") and not Utf8.contains(cast([..] const u8, text), "command ok"))
     work.require("info -w x", "error[cmd_err_invalid_folder]: cannot use folder 'x': path does not exist\nexit 1\n")
     work.require("info -m a", "error[cmd_err_workspace_module_requires_workspace]: argument '--workspace-module' needs '--workspace'\nexit 1\n")
+}
+
+// A note stays with its error when it shows another source, and what an operand is stays under the error.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "#main { f(\"x\"); let r = 1 / 0 }\n")
+    work.add("b.swg", "\nfunc f(value: s32) { discard value }\n")
+    let output = work.run("sema -f a.swg -f b.swg")
+    const Expected =
+        """a.swg:1:11-14: error[sema_err_cannot_cast]: argument 1 for call to 'f' has type 'string', but parameter 'value' needs 's32'
+               #main { f("x"); let r = 1 / 0 }
+           b.swg:2:8-13: note: parameter 'value' of 'f' is declared here
+               func f(value: s32) { discard value }
+           a.swg:1:27-28: error[safety_err_division_zero]: division by zero
+               #main { f("x"); let r = 1 / 0 }
+               1:29-30: zero divisor is here
+           """
+    Swag.require(Utf8.startsWith(cast([..] const u8, output), Expected), output.toString())
 }

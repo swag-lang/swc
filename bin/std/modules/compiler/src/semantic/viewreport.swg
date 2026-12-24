@@ -13,22 +13,39 @@ func reportViews(program: *Program)
         return
     }
 
+    resolveSummaries(program)
     let count = program.module.functions.count
     program.marks.resize(count)
 
     // What a function with an error does is not known.
-    var isWrong: Array!{bool}
+    var isWrong:   Array!{bool}
+    var summaries: BorrowSummaries
     isWrong.resize(count)
+    summaries.changers.resize(count)
+    summaries.viewers.resize(count)
+    for ref info in program.functions where info.kind == .View and info.target < count
+    {
+        summaries.viewers[info.target] = true
+    }
+
     for ref info in program.functions where info.bodyState == .Failed and info.target < count
     {
         isWrong[info.target] = true
     }
 
-    var summaries: BorrowSummaries
-    var order:     CallGroups
-    var analyzer:  BorrowAnalyzer
+    program.spare.mark(ref isWrong, false)
+
+    // The language runs those of a lifetime by itself.
+    for ref info in program.functions where info.target < count and info.hook == .Zero and canWriteReceiver(program, info)
+    {
+        summaries.changers[info.target] = true
+    }
+
+    var order:    CallGroups
+    var analyzer: BorrowAnalyzer
     summaries.start(ref program.module)
     fixAllocators(program, ref summaries)
+    fixForeign(program, ref summaries)
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
     {
@@ -41,6 +58,16 @@ func reportViews(program: *Program)
         summaries.settled = program.function(program.symbols[keep].index).target
     }
 
+    let runtime = program.hasRuntime ? 0_u32 : runtimeScope(program)
+    for name in ["__openBorrow", "__guardWrite"] where runtime != 0
+    {
+        let symbol = program.find(runtime, program.names.intern(name))
+        if symbol != 0
+        {
+            summaries.watchers.add(program.function(program.symbols[symbol].index).target)
+        }
+    }
+
     order.build(ref program.module, ref summaries)
     for i in order.starts.count - 1
     {
@@ -48,6 +75,8 @@ func reportViews(program: *Program)
         analyzeGroup(program, group, ref isWrong, ref summaries, ref analyzer)
     }
 
+    // The rest is only judged in a function that is finished.
+    program.spare.mark(ref isWrong, true)
     reportReleases(program, ref order, ref isWrong)
 }
 
@@ -93,13 +122,15 @@ private func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *co
     }
 
     // What each function gave when it was last analyzed, and the number of the analysis that last changed it.
-    var found:   Array!{Array!{BorrowFinding}}
-    var doneAt:  Array!{u32}
-    var movedAt: Array!{u32}
+    var found:      Array!{Array!{BorrowFinding}}
+    var doneAt:     Array!{u32}
+    var movedAt:    Array!{u32}
+    var hasChanges: Array!{bool}
     var turn = 1_u32
     found.resize(group.count)
     doneAt.resize(group.count)
     movedAt.resize(group.count)
+    hasChanges.resize(group.count)
     while isChanged and rounds < MaxRounds
     {
         isChanged = false
@@ -123,13 +154,15 @@ private func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *co
             if group.count == 1 and not isRecursive(code, function)
             {
                 reportFindings(program, function, ref analyzer.findings)
+                reportChanges(program, function, analyzer)
                 return
             }
 
-            isChanged  = isMoved or isChanged
-            doneAt[i]  = turn
-            movedAt[i] = isMoved ? turn : movedAt[i]
-            found[i]   = analyzer.findings
+            isChanged     = isMoved or isChanged
+            doneAt[i]     = turn
+            movedAt[i]    = isMoved ? turn : movedAt[i]
+            found[i]      = analyzer.findings
+            hasChanges[i] = analyzer.changes.hasMistakes()
         }
     }
 
@@ -140,10 +173,12 @@ private func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *co
 
     for function, i in group where doneAt[i] != 0
     {
-        if isChanged
+        if isChanged or hasChanges[i]
         {
+            // What was found refers to the tables of the last function.
             analyzer.analyze(ref program.module, ref program.module.functions[function], ref program.marks[function], summaries, summaries.levels[function])
             reportFindings(program, function, ref analyzer.findings)
+            reportChanges(program, function, analyzer)
         }
         else
         {
@@ -177,20 +212,32 @@ private func isRecursive(code: *const IrFunction, function: u32)->bool
 }
 
 // Returns the macro that the code at a position of the source was written for, or zero.
-private func expansionOf(program: *Program, function, position: u32)->u32
+func expansionOf(program: *Program, function, position: u32)->u32
 {
     let marks = ref program.marks[function]
-    for ref inst, i in program.module.functions[function].code where not marks.expansions.isEmpty() and inst.position == position
+    for ref inst, i in program.module.functions[function].code where inst.position == position
     {
-        return marks.expansionAt(cast(u32, i))
+        let expansion = marks.expansionAt(cast(u32, i))
+        if expansion != 0
+        {
+            return expansion
+        }
+
+        break
     }
 
-    return 0
+    // The function itself can be in a macro.
+    return function < program.owners.count ? expansionAround(program, program.function(program.owners[function])) : 0
 }
 
 private func reportFindings(program: *Program, function: u32, findings: *const Array!{BorrowFinding})
 {
     let marks = ref program.marks[function]
+    if not findings.isEmpty()
+    {
+        retractUnused(program, function)
+    }
+
     for ref finding in deref findings
     {
         // Several instances of a generic function come from one source.
@@ -213,6 +260,12 @@ private func reportFindings(program: *Program, function: u32, findings: *const A
         let source = ref marks.places[finding.source]
         let name   = program.names.get(source.name)
         let keeper = finding.destination == NoValue ? "" : program.names.get(marks.places[finding.destination].name)
+        if source.kind == .Cast
+        {
+            program.reportToken(place.unit, finding.id, place.token, {"cast", "cast"}, {"what", finding.what})
+            continue
+        }
+
         program.reportToken(place.unit, finding.id, place.token, {"sym", name}, {"what", finding.what}, {"value", keeper})
         let origin = stopPlace(program, source.position)
         if origin.token != NoToken
@@ -229,6 +282,16 @@ private func reportFindings(program: *Program, function: u32, findings: *const A
         if target.token != NoToken
         {
             program.reportToken(target.unit, .SemaNoteBorrowDestinationDeclaredHere, target.token, {"value", keeper})
+        }
+
+        for index in finding.route
+        {
+            let symbol = index < program.owners.count ? program.function(program.owners[index]).symbol : 0
+            if symbol != 0
+            {
+                let item = ref program.symbols[symbol]
+                program.reportToken(item.unit, .SemaNoteBorrowPropagatedThrough, item.token, {"sym", program.names.get(item.name)})
+            }
         }
     }
 }

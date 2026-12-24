@@ -186,7 +186,7 @@ For internal compiler failures, name the phase and precise unavailable artifact 
 
 ## Write For The Program That Reads It
 
-`swcs` is launched by an AI agent. Its output has one form, read line by line, and no option changes
+`swc` is launched by an AI agent. Its output has one form, read line by line, and no option changes
 it: no ANSI sequence, no glyph outside ASCII, no animation, no alignment padding, no wrapping.
 Never add a presentation mode, a color, or a decorative line.
 
@@ -213,9 +213,9 @@ command <outcome>: <command> <target>, <part>, <duration>
   the range was measured on, and `<text>` the replacement. It follows the `help` of its diagnostic
   and appears only for an on-disk source file, a unique repair and a span that still reads the
   misspelled name; a tie, generated, expanded or imported source gets none. Apply it only when
-  the file still hashes to the digest; `swcs fix --edits <saved output>` does that check for every
+  the file still hashes to the digest; `swc fix --edits <saved output>` does that check for every
   record and refuses the whole run when a file changed.
-- A path is relative to the directory `swcs` was launched from when the file lies under it, and
+- A path is relative to the directory `swc` was launched from when the file lies under it, and
   absolute otherwise. No option changes it.
 - A located element starts with the location of its first span. Each further span, and each span
   that carries a label, has its own indented `line:column-end` line.

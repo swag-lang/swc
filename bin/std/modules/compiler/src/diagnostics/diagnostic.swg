@@ -24,6 +24,7 @@ struct Diagnostic
     public labels:   Array!{DiagnosticLabel}     // Other places that explain the message, in the order to show them
     public edits:    Array!{DiagnosticEdit}      // Changes of the source that correct the message
     public isBare:   bool                        // Explains the error before it as a whole, so that its range says nothing
+    public origin:   DiagnosticOrigin            // For a note, where its range is when its error is in another source
     private breaks:  Array!{u32}                 // Offset in `message` of each `;` that ends a part of it
 }
 
@@ -33,6 +34,15 @@ struct DiagnosticLabel
     public start:  u32        // Byte offset of the range
     public length: u32        // Byte length of the range
     public text:   String     // What the range is
+}
+
+// Holds the place of a note whose error is in another source, which it does not need to be read.
+struct DiagnosticOrigin
+{
+    public path:  String     // Name of the source, or nothing when it is the one of the error
+    public line:  u32        // Line of the range, from one
+    public first: u32        // Byte offset of the range in this line
+    public text:  String     // This line
 }
 
 // Holds a change of the source that corrects a [[Compiler.Diagnostic]].
@@ -167,6 +177,31 @@ impl DiagnosticList
         }
 
         .items.add(#move item)
+    }
+
+    // Tells that the last message, a note, is in `file` rather than in the source of its error.
+    mtd placeLast(file: *const SourceFile)
+    {
+        let item       = .items.backPtr()
+        let text       = file.text()
+        let last       = Math.min(cast(u64, item.start), text.count)
+        var line, from = 0_u64
+        for i in last where text[i] == '\n'
+        {
+            line += 1
+            from = i + 1
+        }
+
+        var end = from
+        while end < text.count and text[end] != '\r' and text[end] != '\n'
+        {
+            end += 1
+        }
+
+        item.origin.path  = file.path
+        item.origin.line  = cast(u32, line + 1)
+        item.origin.first = cast(u32, last - from)
+        item.origin.text  = text[from until end]
     }
 
     // Adds a message that has no placeholder.

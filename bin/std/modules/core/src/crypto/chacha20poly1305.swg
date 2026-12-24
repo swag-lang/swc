@@ -231,7 +231,7 @@ public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [.
         var authKey: [Poly1305KeySize] u8
         defer secureClear(authKey)
         try chacha20SealShort(key, nonce, ciphertext, recovered[until ciphertext.count], ref authKey)
-        let computed = try authenticatePolyKey(authKey, associatedData, ciphertext)
+        var computed = try authenticatePolyKey(authKey, associatedData, ciphertext)
         defer secureClear(computed)
         if not constantTimeEqual(computed, tag)
         {
@@ -242,7 +242,7 @@ public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [.
         return true
     }
 
-    let computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
+    var computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
     defer secureClear(computed)
     if not constantTimeEqual(computed, tag)
     {

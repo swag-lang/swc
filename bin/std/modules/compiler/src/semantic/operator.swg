@@ -209,7 +209,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     let isPart = form == .MemberAccessExpr or form == .IndexExpr
     if value.kind != .Place or value.flags & .Temporary and not isPart
     {
-        return body.reject(.SemaErrTakeAddressNotLvalue, operand)
+        return rejectAddress(body, node, operand)
     }
 
     body.locate(node)
@@ -539,7 +539,7 @@ func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
                 return convert(body, value, peer.type, node)
             }
 
-            // An integer beside it does not make the float wider than it needs to be: as in `swc`, one of 32 bits
+            // An integer beside it does not make the float wider than it needs to be: as in `swc-cpp`, one of 32 bits
             // that is only known at run time makes it an `f32`.
             let isOpen = TypeTable.isInteger(peerKind) and peer.kind != .Constant
             return bitWidth(peerKind) > 32
@@ -800,8 +800,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
 
     if modifiers & ~accepted != 0
     {
-        let what = modifiers & NodeModifier.Wrap != 0 ? "#wrap" : modifiers & NodeModifier.Promote != 0 ? "#prom" : "this modifier"
-        return body.rejectToken(.SemaErrModifierUnsupported, node, {"what", what}, {"tok", operator.spelling()})
+        return body.rejectToken(.SemaErrModifierUnsupported, node, {"what", wordOfModifier(modifiers & ~accepted)}, {"tok", operator.spelling()})
     }
 
     let isFloating = TypeTable.isFloat(leftKind) or
@@ -1505,7 +1504,7 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
 
     if TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind)
     {
-        // As in `swc`, any two pointers can be compared, but the signatures of functions must agree.
+        // As in `swc-cpp`, any two pointers can be compared, but the signatures of functions must agree.
         let isLink  = isPointerKind(leftKind) and isPointerKind(rightKind)
         let isAlike = isLink or left.type == right.type
         if not isAlike and

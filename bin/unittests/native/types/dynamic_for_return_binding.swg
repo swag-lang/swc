@@ -34,6 +34,6 @@ func findForBinding(items: [..] *ForBindingBase)->maybe *ForBindingDerived
     var items:   [2] *ForBindingBase = [ref middle, ref derived]
     Swag.require(findForBinding(items) == ref derived)
 
-    let unmatched: [1] *ForBindingBase = [ref middle]
+    var unmatched: [1] *ForBindingBase = [ref middle]
     Swag.require(findForBinding(unmatched) == null)
 }

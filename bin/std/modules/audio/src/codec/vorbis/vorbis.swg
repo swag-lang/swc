@@ -3230,7 +3230,8 @@ internal func enablePageBatches(decoder: IPacketCodec, config: [..] const u8) fa
     for index in codec.pageWorkerCount
     {
         let worker = Memory.new!{Codec}()
-        codec.pageWorkers[index] = worker
+        codec.pageWorkers[index]        = worker
+        worker.base.configure(.Vorbis, codec.base.destinationEncoding, #typeof(Codec), unwrap Swag.getContext().allocator)
         try worker.readConfig(config)
     }
 }

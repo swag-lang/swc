@@ -47,6 +47,7 @@ struct LoweringOptions
     public tellsAdded:      bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
     public canStop:         bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
     public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
+    internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
@@ -515,6 +516,7 @@ internal impl Lowering
         program.contractsFloats = options.contractsFloats
         program.showsVariables  = options.showsVariables
         program.describesLinks  = options.describesLinks
+        program.facts           = options.facts
         program.configuration   = options.configuration
         program.cpu             = options.cpu
         program.warnings        = 0
@@ -564,6 +566,7 @@ internal impl Lowering
         }
 
         Semantic.describeShown(ref .program)
+        Semantic.noteFieldTypes(ref .program)
         if .options.describesLinks and result.errorCount == 0
         {
             Semantic.describeLinks(ref .program, ref result)

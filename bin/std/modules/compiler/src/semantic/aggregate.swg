@@ -387,9 +387,11 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     let isTuple     = body.typeOf(type).flags & .Tuple
     var writer      = AggregateWriter{type: type}
     var isGiven: Array!{bool}
+    var givers:  Array!{NodeId}     // What gives each field its value
     var hasName     = false
     var next        = 0_u64
     isGiven.resize(layout.fieldCount)
+    givers.resize(layout.fieldCount)
     if layout.state == .Failed
     {
         return Operand.error()
@@ -406,7 +408,9 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         for child in children where not isPositional(tree, child) and fieldNamed(program, layout, body.nameOf(child)) == layout.fieldCount
         {
             let name = program.names.get(body.nameOf(child))
-            return body.reject(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
+            body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
+            noteFields(program, layout)
+            return Operand.error()
         }
 
         let count = Format.toString("%", children.count)
@@ -434,6 +438,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
             {
                 let name = program.names.get(body.nameOf(child))
                 body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
+                noteFields(program, layout)
                 writer.isFailed = true
                 continue
             }
@@ -457,6 +462,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         if isGiven[index]
         {
             body.report(.SemaErrStructCastDuplicateField, child, {"requested-type", program.typeName(type)}, {"value", fieldName})
+            body.report(.SemaNotePreviousStructFieldInitializer, givers[index], {"value", fieldName})
             writer.isFailed = true
             continue
         }
@@ -467,6 +473,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         }
 
         isGiven[index] = true
+        givers[index]  = child
         let context = CastContext{role: .Field, name: field.name, callee: layout.name, isPassed: body.isArgument}
         let value   = evaluateElement(body, ref writer, valueNode, field.type, field.offset)
         writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), valueNode, destination)
@@ -688,7 +695,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
         body.openFields.add(fields[i * 2])
         body.openFields.add(values[i].type)
 
-        // As in `swc`, a number without type is only made short in a record that is constant.
+        // As in `swc-cpp`, a number without type is only made short in a record that is constant.
         var value  = values[i]
         let isWide = not isKnown and body.kindOf(value.type) == .FloatLiteral
         let given  = isWide ? convert(body, value, Native.F64, nodes[i]) : settle(body, value, nodes[i])

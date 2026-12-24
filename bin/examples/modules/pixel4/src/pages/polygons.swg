@@ -1,6 +1,6 @@
 using Core, Pixel
 
-func addPolygonPath(path: *LinePath, points: [..] Math.Vector2)
+func addPolygonPath(path: *LinePath, points: [..] const Math.Vector2)
 {
     if points.count < 2
     {
@@ -58,7 +58,7 @@ func drawPolygonSamplesCard(painter: *Pixel.Painter,
                             fillColor,
                             strokeColor: Color,
                             points0,
-                            points1: [..] Math.Vector2)
+                            points1: [..] const Math.Vector2)
 {
     let body   = drawPanel(painter, rect, title, subtitle)
     let center = body.horzCenter()

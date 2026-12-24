@@ -460,7 +460,7 @@ namespace Text
 
 namespace Stop
 {
-    // The exit code of a program that `swc` builds, after a panic.
+    // The exit code of a program that `swc-cpp` builds, after a panic.
     const ExitCode = 102_s32
 
     // A source of the program, as `nativeruntime.swg` writes it. The places count from the start of the table.

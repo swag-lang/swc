@@ -14,7 +14,7 @@
 
 > **Work in progress.** Swag is pre-1.0 and everything here is under active work: the language,
 > the compiler, the libraries, the applications and this documentation. Syntax and APIs change
-> between revisions, the repository publishes no binary release, and some results are still being
+> between revisions, and some results are still being
 > measured. Open work, with its evidence, is listed in [`backlog/`](backlog).
 
 Swag compiles to native code with its own backend and its own linker, and the compiler can run
@@ -63,20 +63,20 @@ func divide(numerator, denominator: s32)->s32 fail
 }
 ```
 
-Save it as `demo.swgs` and run `swcs demo.swgs`. There is no project, no build step and no binary
+Save it as `demo.swgs` and run `swc demo.swgs`. There is no project, no build step and no binary
 left behind.
 
 ## Why Swag
 
 | | |
 |---|---|
-| **A compiler that answers fast** | On a file of 4,000 functions, `swc`, the compiler in C++ that `swcs` replaces, takes 2.8 s in release against 4.7 s for rustc `-O`, 6.3 s for clang `-O2` and 15.8 s for gcc `-O2`. The backend, optimizer, JIT and linkers of `swcs` are inside it too. |
+| **A compiler that answers fast** | On a file of 4,000 functions, `swc-cpp`, the compiler in C++ that `swc` replaces, takes 2.8 s in release against 4.7 s for rustc `-O`, 6.3 s for clang `-O2` and 15.8 s for gcc `-O2`. The backend, optimizer, JIT and linkers of `swc` are inside it too. |
 | **Generated code in range, with known gaps** | Level with gcc `-O2` on several kernels, and behind on others, such as small structs passed by value and matrix loops. Each gap is measured and recorded in the [optimization backlog](src/backlog/compiler.optimization.md). |
 | **One language, two times** | `#run` executes ordinary functions at build time, reflection reads any type, and `#static if` picks the code it needs. There is no second language for metaprogramming. |
 | **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. |
 | **Failure is in the signature** | `fail`, `try`, `catch` and `orelse`. An error cannot be forgotten, and there is no hidden control flow. |
 | **Parallelism in the syntax** | `parallel for` distributes independent iterations over the worker pool. Its capture list states exactly what the body shares. |
-| **Self-contained toolchain** | No LLVM, no assembler, and on Linux no external linker. `swcs syntax` and `swcs sema` answer without code generation. |
+| **Self-contained toolchain** | No LLVM, no assembler, and on Linux no external linker. `swc syntax` and `swc sema` answer without code generation. |
 | **Scripts and projects, one toolchain** | Run a `.swgs` file directly, or grow it into a workspace of modules that build into executables, shared libraries or static libraries. |
 | **Built to be driven** | One plain ASCII line grammar, a stable identifier on every diagnostic, and cheap `syntax` and `sema` commands. People, scripts and AI agents read the same output. |
 | **A language reference that runs** | Every example in the reference is parsed, type-checked and executed by the compiler that publishes it, so the documentation cannot drift from the language. |
@@ -100,42 +100,33 @@ The standard library and every shipped application are written in Swag.
 
 ## Get started
 
-`swcs` is written in Swag, and the repository publishes no binary release yet. You first build `swc`, the
-earlier compiler in C++, which then builds `swcs`. Windows and Linux on x86-64 are supported as hosts and as
-targets.
+Download the `swag` archive of your system from the [latest release](https://github.com/swag-lang/swc/releases/latest): Windows or Linux
+on x86-64. Extract it, and add its folder to your `PATH`. It holds the compiler, the standard modules, the examples and
+the help pages, and there is nothing else to install. The same page has Swag Scope, Swag Capture and Swag Vault.
 
-**Linux** needs GCC 14 or later. Run these from the repository root:
+To work on the compiler itself, clone this repository, then build `swc` from its last release:
 
 ```sh
-python3 tools/tool.py compiler --build-dir "$HOME/swc-build" --configuration release --cxx g++-14
-cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-python3 tools/tool.py swcs --base "$HOME/swc-build/release/swc"
-python3 tools/tool.py setup --install --compiler "$PWD/tools/compiler/swcs/.output/release/swcs"
+python3 tools/tool.py swc
 ```
 
-**Windows** needs Visual Studio 2026 or its Build Tools with the C++ desktop workload, and run these from the repository root:
-
-```bat
-python tools/tool.py compiler --configuration release
-python tools/tool.py swcs
-python tools/tool.py setup
-```
+[tools/README.md](tools/README.md) describes that cycle.
 
 Open a new terminal, then:
 
 ```text
-swcs new script hello
-swcs hello.swgs
+swc new script hello
+swc hello.swgs
 ```
 
 When the program outgrows a script, create a workspace:
 
 ```text
-swcs new module hello
-swcs run --workspace hello --workspace-module hello
+swc new module hello
+swc run --workspace hello --workspace-module hello
 ```
 
-Run `swcs help` for every command. Try a real program with `swcs bin/examples/scripts/snake.swgs`,
+Run `swc help` for every command. Try a real program with `swc bin/examples/scripts/snake.swgs`,
 or read the [Flappy Bird script](bin/examples/scripts/flappy.swgs), a complete game in one file.
 
 ## Documentation

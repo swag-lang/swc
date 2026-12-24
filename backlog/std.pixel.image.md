@@ -17,15 +17,15 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
-- Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
-  profiles. `Icc.InkProfile` converts CMYK through lut8, lut16 and lutAToB tables, for PSD only.
-  Sampled curves, general parametric curves and LUTs of RGB, CMYK profiles of the other formats, other
-  gray white points and output targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
-  curves and multistage pipelines. [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
-- Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
-  ICC data to the shared color-space contract and when conversion is requested.
-- Done when: embedded sRGB, Display P3, gray and LUT fixtures convert to a declared destination
-  within reference tolerances, and unsupported profiles are reported with original bytes intact.
+- Evidence: the conversion to sRGB reads matrix, sampled, parametric and lookup-table profiles of RGB and
+  gray pictures, and CMYK profiles of PSD, JPEG and TIFF, within one step of Little CMS. Still open:
+  black point compensation, output spaces beyond sRGB, the profiles of CMYK JPEG XR and JPEG 2000 files,
+  12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Viewers show the
+  stored RGB samples and do not ask for the conversion.
+  [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
+- Next: attach the PNG profile, then decide when a viewer converts a picture that carries a profile.
+- Done when: every format that carries a profile attaches it, and a picture in Display P3 shows in Scope
+  as it does in Chrome.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
 ### std.pixel.image.027 — Encode VarDCT JPEG XL still images

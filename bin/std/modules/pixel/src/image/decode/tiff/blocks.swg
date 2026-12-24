@@ -336,7 +336,14 @@ private impl BlockReader
             let stream = .completeJpeg(source, ref complete)
             if .samples.photometric == PHOTO_CMYK
             {
-                result = try Jpg.decodeCmyk(stream, [{0, 1}, {0, 1}, {0, 1}, {0, 1}])
+                if let inks = .samples.inks
+                {
+                    result = try Jpg.decodeCmykProfiled(stream, inks)
+                }
+                else
+                {
+                    result = try Jpg.decodeCmyk(stream, [{0, 1}, {0, 1}, {0, 1}, {0, 1}])
+                }
             }
             else
             {

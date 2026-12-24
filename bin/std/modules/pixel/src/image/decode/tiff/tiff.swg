@@ -706,6 +706,26 @@ impl Decoder
             result.metadata.add(try directory.readIccProfile(file, options))
         }
 
+        // The pixels of a CMYK page are RGB, so its profile no longer describes them.
+        var inks: Icc.Transform
+        if reader.samples.photometric == PHOTO_CMYK and directory.iccProfile
+        {
+            for ref record in result.metadata
+            {
+                record.tag = "ICC.CMYK"
+            }
+
+            if options.decodePixels
+            {
+                let profile = try directory.readIccProfile(file, options)
+                inks = catch Icc.Transform.parse(profile.value.toSlice()) orelse {}
+                if inks.space == .Cmyk
+                {
+                    reader.samples.inks = ref inks
+                }
+            }
+        }
+
         if not options.decodePixels
         {
             return result

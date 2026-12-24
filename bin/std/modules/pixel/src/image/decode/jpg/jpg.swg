@@ -257,7 +257,8 @@ internal struct Decoder
         simpleCmyk:           bool
         cmykMasks:            [4] u8
         cmykSamples:          [4][256] u8
-        hasCmykColorKey:      bool
+        hasCmykColorKey:      bool     // Pixels have four channels.
+        keepsInks:            bool     // These channels hold the light that each ink leaves.
         cmykColorKeyCanMatch: bool
         cmykColorKeyMinimum:  [4] u8
         cmykColorKeyMaximum:  [4] u8
@@ -509,6 +510,60 @@ public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s
     deref target = #move result
 }
 
+// Converts the light that each ink leaves to colors, with the profile of the inks.
+private func convertInks(source: *const Image, target: *Image, profile: *const Icc.Transform)
+{
+    const RowsPerBatch = 16_u64
+    let height = cast(u64, source.height)
+    parallel for |source, target, profile, height| batch in (height + RowsPerBatch - 1) / RowsPerBatch
+    {
+        let width = cast(u64, source.width)
+        for y in batch * RowsPerBatch until Math.min((batch + 1) * RowsPerBatch, height)
+        {
+            let inks  = source.pixels.storage() + y * cast(u64, source.rowStride)
+            let light = target.pixels.storage() + y * cast(u64, target.rowStride)
+            Icc.convertInkRow!{u8, false}(inks, light, width, 4, profile, isLight: true)
+        }
+    }
+}
+
+// Decodes an initialized CMYK frame with the profile of its inks. `masks` turns a stored sample into the light that its
+// ink leaves.
+private func decodeProfiledInks(decoder: *Decoder, bytes: [..] const u8, profile: *const Icc.Transform, mask: u8)->Image fail
+{
+    try decoder.decOptions.checkImage(decoder.imageSizeX, decoder.imageSizeY, .BGRA8)
+    decoder.mapCmyk         = true
+    decoder.simpleCmyk      = true
+    decoder.cmykMasks       = [mask, mask, mask, mask]
+    decoder.hasCmykColorKey = true
+    decoder.keepsInks       = true
+    try decoder.start()
+    var inks   = Image.create(decoder.imageSizeX, decoder.imageSizeY, .BGRA8)
+    let pixels = inks.pixels.storage()
+    if not try decoder.decodeParallel!{false}(pixels, bytes, false)
+    {
+        try decoder.decodePixels!{false}(pixels)
+    }
+
+    var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, .BGR8)
+    convertInks(ref inks, ref result, profile)
+    return #move result
+}
+
+// Decodes a four-component JPEG whose samples are ink amounts to a BGR8 image, with the profile of the inks.
+internal func decodeCmykProfiled(bytes: [..] const u8, profile: *const Icc.Transform)->Image fail
+{
+    var decoder: Decoder
+    try decoder.init(bytes, {decodeMetadata: false})
+    try decoder.requireStandardFrame()
+    if decoder.compsInFrame != 4
+    {
+        fail InvalidFormatError{"JPEG frame must have four ink components"}
+    }
+
+    return try decodeProfiledInks(ref decoder, bytes, profile, 255)
+}
+
 private func decodeCmykImage(bytes: [..] const u8, ranges: [4] Math.Vector2, colorKey: [8] s64, hasColorKey: bool)->Image fail
 {
     let options = DecodeOptions{decodeMetadata: false}
@@ -651,16 +706,61 @@ internal func decodeJng(buffer: [..] const u8, width, height: s32, grayscale, pr
 
 impl Decoder
 {
+    // Reads the profile of a CMYK frame, and tells whether its colors can use it. The pixels become RGB in any case, so
+    // the profile no longer describes them.
+    private mtd readInkProfile(profile: *Icc.Transform)->bool fail
+    {
+        var result = false
+        if .compsInFrame == 4 and not .losslessFlag
+        {
+            // Other records can follow the frame marker.
+            if not .scanHeaderReady
+            {
+                if not try .locateSosMarker()
+                {
+                    fail InvalidFormatError{"unexpected marker"}
+                }
+
+                .scanHeaderReady = true
+            }
+
+            var bytes = catch Icc.profileBytes(.metadata.toSlice()) orelse {}
+            if not bytes.isEmpty()
+            {
+                deref profile = catch Icc.Transform.parse(bytes.toSlice()) orelse {}
+                result        = profile.space == .Cmyk and .decOptions.decodePixels and not .needsPlanes()
+                Icc.keepInkProfile(ref .metadata, #move bytes)
+            }
+        }
+
+        if not .decOptions.decodeMetadata
+        {
+            .metadata.clear()
+        }
+
+        return result
+    }
+
     mtd renderImage(buffer: [..] const u8)->Image fail
     {
+        let options    = .decOptions
+        var profile: Icc.Transform
+        let hasProfile = try .readInkProfile(ref profile)
         if .needsPlanes()
         {
             return try .renderPlanes()
         }
 
-        let options = .decOptions
+        if hasProfile
+        {
+            let records = #move .metadata
+            var image   = try decodeProfiledInks(me, buffer, ref profile, .hasAdobeMarker ? 0 : 255)
+            image.metadata = #move records
+            return image
+        }
+
         var result: #returntype
-        let format  = options.keepJpegGrayscale and .compsInFrame == 1 ? PixelFormat.Gray8 : PixelFormat.BGR8
+        let format = options.keepJpegGrayscale and .compsInFrame == 1 ? PixelFormat.Gray8 : PixelFormat.BGR8
         try options.checkImage(.imageSizeX, .imageSizeY, format)
         try .start()
 

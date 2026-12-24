@@ -1313,7 +1313,7 @@ impl MediaInfoData
                 continue
             }
 
-            if record.isTag("ICC")
+            if record.isTag("ICC") or record.isTag("ICC.CMYK")
             {
                 let strings = ref g_MediaInfoStrings
                 var identity: String

@@ -41,6 +41,7 @@ impl Decoder
         .cmykMasks            = source.cmykMasks
         .cmykSamples          = source.cmykSamples
         .hasCmykColorKey      = source.hasCmykColorKey
+        .keepsInks            = source.keepsInks
         .cmykColorKeyCanMatch = source.cmykColorKeyCanMatch
         .cmykColorKeyMinimum  = source.cmykColorKeyMinimum
         .cmykColorKeyMaximum  = source.cmykColorKeyMaximum

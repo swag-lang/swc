@@ -103,15 +103,19 @@ impl DeadCodeEliminator
 
 private impl DeadCodeEliminator
 {
+    #[Swag.Inline]
     mtd valueOf(function: *IrFunction, value: u32)->u32
     {
-        if .newValue[value] == NoValue
-        {
-            .newValue[value] = cast(u32, .values.count)
-            .values.add(function.values[value])
-        }
+        let known = .newValue[value]
+        return known != NoValue ? known : .addValue(function, value)
+    }
 
-        return .newValue[value]
+    mtd addValue(function: *IrFunction, value: u32)->u32
+    {
+        let result = cast(u32, .values.count)
+        .newValue[value] = result
+        deref append(ref .values) = function.values[value]
+        return result
     }
 
     // Finds what is live, and tells whether there is something to remove.

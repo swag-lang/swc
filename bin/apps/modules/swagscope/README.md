@@ -482,15 +482,17 @@ are also available.
 - `Image` maps encoded raster and SVG input read-only, so decoding does not first allocate a
   second file-sized heap buffer. Its selectors follow the registered decoders: among others BMP,
   DDS, EXR, GIF, ICO, JPEG, JPEG 2000, JPEG XL, JPEG XR, KTX2, PNG, PSD, QOI, TGA, TIFF and WebP
-  from Pixel, HEIF and AVIF (`.heic`, `.heif`, `.hif`, `.avif`) from Video, and camera RAW files
+  from Pixel, HEIF and AVIF (`.heic`, `.heif`, `.hif`, `.avif`, `.avifs`) from Video, and camera RAW files
   (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG and other vendor formats) through their embedded
-  preview or a sensor decoder, plus Pixel's SVG parser. It plays GIF, APNG, and WebP
+  preview or a sensor decoder, plus Pixel's SVG parser. It plays GIF, APNG, WebP and AVIF
   animations and navigates TIFF pages, icon variants, PSD raster layers, texture subresources,
   and EXR parts within Pixel's supported subsets. A photograph stands upright as the EXIF
   orientation its camera recorded asks, in the viewer and in its thumbnail. Ctrl+C, or Copy image in
   the orientation menu, puts the upright picture on the clipboard. A pixel probe reads values under
   the pointer, a reduced preview appears while a large image is still decoding, and the
-  information sheet identifies an embedded ICC profile. PSD layer effects and masks are not rendered;
+  information sheet identifies an embedded ICC profile. A picture whose profile, or whose HEIF or AVIF
+  code points, describe other colors than sRGB is shown converted to sRGB. The probe, the histogram and Copy image then
+  give the displayed values, and the probe marks them `sRGB`. PSD layer effects and masks are not rendered;
   unsupported compression and image layouts report a decoder error. Its centered lower group
   provides sibling navigation, orientation commands, and playback. Image sets use the shared page
   arrows and current/total readout. Like every viewer, the panel stays visible in a window and follows

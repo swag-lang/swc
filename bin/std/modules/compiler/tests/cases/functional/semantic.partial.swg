@@ -105,6 +105,45 @@ const Allocation =
     expectMessages(wrong, expected.toString())
 }
 
+// Neither is what an evaluation computes from the digits of an address, which another memory would change.
+#test
+{
+    let start =
+        """const Text = "target"
+           const Alone = cast(u64, Text.buffer)
+           union U { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
+           struct Item { isSet: bool; low: u16; text: string }
+           func readLow()->u32 { var both: U; return both.low }
+           """
+
+    // The digits do not count here.
+    var source = String.from(start)
+    source.append("""const A = Alone % 16
+           const B = Alone == 0
+           const C = cast(u64, Text.buffer + 2) - Alone
+           const D = Item{Alone != 0, 3, "abc"}
+           const E = #run { var pair: [2] u8; return cast(u64, ref pair[1]) - cast(u64, ref pair[0]); }
+           #main { Swag.print(A < 16, B, C, D.isSet, D.low, D.text, E) }""")
+    expectOutput(source.toString(), "truefalse2true3abc1")
+
+    var wrong = String.from(start)
+    wrong.append("""const A = Alone >> 4
+           const B = cast(u64, "abc".buffer) >> 4
+           const C = #run readLow()
+           const D = [Alone * 2]
+           const E = Item{true, cast #wrap (u16, Alone >> 6), "a"}
+           const F = cast(f64, Alone)
+           #main { }""")
+
+    var expected: String
+    for place in ["6:11", "7:11", "8:16", "9:11", "10:11", "11:11"]
+    {
+        expected.appendFormat("% sema_err_expr_not_const: expression needs a compile-time value, but its result is a number made from an address, which is only known when the program runs\n", place)
+    }
+
+    expectMessages(wrong.toString(), expected.toString())
+}
+
 // What a `#run` returns is copied with what it points to, once each.
 #test
 {
@@ -164,4 +203,48 @@ const Allocation =
 {
     expectMessages("#main { let v = [[10], [20, 30]]; Swag.print(v[2, 0]) }", "1:48 sema_err_index_out_of_range: index 2 is out of range for a sequence of size 2")
     expectMessages("#main { let v = [[10], [20, 30]]; var i = 1; i += 0; Swag.print(v[i][0]) }", "1:67 sema_err_expr_not_const: expression needs a compile-time value")
+}
+
+// What a `#run` with a value writes in the variables is there for the next one, and when the program starts.
+#test
+{
+    let source =
+        """var count: s32
+           var text = ""
+           func next()->s32 { count += 1; return count }
+           func write()->s32 { text = "abc"; return count }
+           func twice!{T}()->s32 => #run next()
+           const A = #run next()
+           const B = #run next() + A * 10
+           const C = #run write()
+           #main
+           {
+               Swag.print(A + B + C > 0, " ")
+               let values = [#run next(), 5]
+               Swag.print(twice!{s32}() + twice!{u8}() > 0, values.count, " ", count, text)
+           }"""
+    expectOutput(source, "true true2 5abc")
+}
+
+// A constant without a type has 128 bits, and fits its type at the end.
+#test
+{
+    let source =
+        """#main
+           {
+               let byte: u8 = (1 << 70) >> 65
+               Swag.print((1 << 100) >> 98, 5 >> 100, -1 >> 100, (-1 << 80) >> 79, byte, " ")
+               Swag.print(18446744073709551616 / 4294967296, " ", (18446744073709551615 + 1) == 18446744073709551616, " ")
+               Swag.print((1 << 64) - 1, " ", 0xFFFF_FFFF_FFFF_FFFF & -1, " ", ~0xFFFF_FFFF_FFFF_FFFF == 0, " ")
+               Swag.print(((1 << 70) | 1) > 5, (1 << 70) / 3 % 10, cast(bool, 1 << 64), cast(f64, 1 << 70) == 2.0 * (1 << 69))
+           }"""
+    expectOutput(source, "40-1-232 4294967296 true 18446744073709551615 18446744073709551615 false true1truetrue")
+}
+
+#test
+{
+    expectMessages("const A = 1 << 70", "1:11 sema_err_literal_too_big: literal '1180591620717411303424' overflows all native types")
+    expectMessages("const A: u64 = 1 << 64", "1:16 sema_err_literal_overflow: literal '18446744073709551616' overflows type 'u64'")
+    expectMessages("const A: s64 = 1 << 63", "1:16 sema_err_literal_overflow: literal '9223372036854775808' overflows type 's64'")
+    expectMessages("const A = 1 << 127", "1:11 safety_err_integer_overflow: integer overflow")
 }

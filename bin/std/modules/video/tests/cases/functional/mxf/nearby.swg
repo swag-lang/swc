@@ -5,6 +5,7 @@ using Core
 const Copies      = 40_u64
 const PaddingSize = 1024 * 1024_u64
 const PackHead    = 20_u64     // Key and length.
+const Fill        = [0x06_u8, 0x0E, 0x2B, 0x34, 1, 1, 1, 2, 3, 1, 2, 0x10, 1, 0, 0, 0, 0x83]
 
 // Where the parts of a fixture are: its body partition, its essence, its footer and the index segment in there.
 struct Piece
@@ -60,6 +61,15 @@ func findProperty(bytes: *const Array!{u8}, start: u64, tag: u16)->u64
     return at + 4
 }
 
+// Makes the sequences of the header state how many edit units the copies of `from` have.
+func stateLength(bytes: *Array!{u8}, from: Piece)
+{
+    for index in from.bodyPack - 12 where Slice.equals(bytes.toSlice()[index until index + 4], [2_u8, 2, 0, 8])
+    {
+        setInteger(bytes, index + 4, Copies * from.frames * from.units, 8)
+    }
+}
+
 enum TableForm
 {
     Right
@@ -71,7 +81,6 @@ enum TableForm
 // Writes copies of `from` that follow each other, each one a partition with room before its essence.
 func writeCopies(path: string, from: Piece, form: TableForm)
 {
-    const Fill = [0x06_u8, 0x0E, 0x2B, 0x34, 1, 1, 1, 2, 3, 1, 2, 0x10, 1, 0, 0, 0, 0x83]
     let piece       = expect File.readAllBytes(videoFixturePath(Format.toString("%.mxf", from.name)))
     let essenceSize = from.footerPack - from.essence
     let unitCount   = from.frames * from.units
@@ -80,11 +89,7 @@ func writeCopies(path: string, from: Piece, form: TableForm)
     bytes.reserve(Copies * (essenceSize + PaddingSize + 1024) + 128 * 1024)
     bytes.add(piece.toSlice()[until from.bodyPack])
 
-    // The sequences state how many edit units there are.
-    for index in from.bodyPack - 12 where Slice.equals(bytes.toSlice()[index until index + 4], [2_u8, 2, 0, 8])
-    {
-        setInteger(ref bytes, index + 4, Copies * unitCount, 8)
-    }
+    stateLength(ref bytes, from)
 
     parts.add(0)
     for copy in Copies
@@ -169,6 +174,81 @@ func writeCopies(path: string, from: Piece, form: TableForm)
     // The units of these tables are fields.
     writeCopies(path, FieldPiece, .Right)
     videoRequireNearbyPictures(path, FieldPiece.name, Copies, FieldPiece.frames, isPlaced: true)
+}
+
+// Writes copies of one piece that holds every picture of the fixture `from`. The index table counts the pieces, as
+// SMPTE ST 381-2 clause 7.3 has it.
+func writePieces(path: string, from: Piece)
+{
+    const PictureItem   = 0x15_u8
+    const ElementType   = 14_u64     // In a key.
+    const CustomWrapped = 7_u8
+    let file = expect File.readAllBytes(videoFixturePath(Format.toString("%.mxf", from.name)))
+    var piece: Array!{u8}
+    var bytes: Array!{u8}
+    bytes.reserve(Copies * PaddingSize + 64 * 1024)
+    bytes.add(file.toSlice()[until from.essence])
+    stateLength(ref bytes, from)
+
+    // The track states the end of the keys of its essence.
+    var at = from.essence
+    while at < from.footerPack
+    {
+        let size = cast(u64, Math.make32(0, file[at + 17], file[at + 18], file[at + 19]))
+        Swag.require(file[at + 16] == 0x83)
+        if file[at + 8] == 0x0D and file[at + 10] == 3 and file[at + 12] == PictureItem
+        {
+            if piece.isEmpty()
+            {
+                piece.add(file.toSlice()[at until at + PackHead])
+                let number = Slice.findSubslice(bytes.toSlice(), piece.toSlice()[12 until 16])
+                bytes[number + 2]  = CustomWrapped
+                piece[ElementType] = CustomWrapped
+            }
+
+            piece.add(file.toSlice()[at + PackHead until at + PackHead + size])
+        }
+
+        at += PackHead + size
+    }
+
+    setInteger(ref piece, 17, piece.count - PackHead, 3)
+    for Copies
+    {
+        let end = bytes.count + PaddingSize
+        bytes.add(piece.toSlice())
+        bytes.add(Fill)
+        bytes.resize(bytes.count + 3)
+        setInteger(ref bytes, bytes.count - 3, end - bytes.count, 3)
+        bytes.resize(end)
+    }
+
+    // The table states units of 1 MiB, 25/10 of them a second.
+    let footer = bytes.count
+    setInteger(ref bytes, PackHead + 24, footer, 8)
+    setInteger(ref bytes, from.bodyPack + PackHead + 24, footer, 8)
+    bytes.add(file.toSlice()[from.footerPack until from.segment])
+    let segment = bytes.count
+    setInteger(ref bytes, footer + PackHead + 8, footer, 8)
+    setInteger(ref bytes, footer + PackHead + 24, footer, 8)
+    bytes.add([0x06, 0x0E, 0x2B, 0x34, 2, 0x53, 1, 1, 0x0D, 1, 2, 1, 1, 0x10, 1, 0, 60])
+    bytes.add([0x3F, 0x0B, 0, 8, 0, 0, 0, 25, 0, 0, 0, 10])
+    bytes.add([0x3F, 0x0C, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0])
+    bytes.add([0x3F, 0x0D, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0])
+    bytes.add([0x3F, 0x05, 0, 4, 0, 0x10, 0, 0])
+    bytes.add([0x3F, 0x06, 0, 4, 0, 0, 0, 2])
+    bytes.add([0x3F, 0x07, 0, 4, 0, 0, 0, 1])
+    setInteger(ref bytes, footer + PackHead + 40, bytes.count - segment, 8)
+    expect File.writeAllBytes(path, bytes.toSlice())
+}
+
+// A table can count the pieces of the essence, whose pictures it does not place.
+#test
+{
+    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("video-nearby-%.mxf", Guid128.random()))
+    defer discard catch File.delete(path)
+    writePieces(path, FramePiece)
+    videoRequireNearbyPictures(path, FramePiece.name, Copies, FramePiece.frames, isPlaced: true)
 }
 
 // Tables that point to other pictures show those, which then get their own rank.

@@ -75,9 +75,9 @@ struct JitProgram
 }
 
 // Every trap, by number.
-private const TrapCodes: [13] IrTrap = [
+private const TrapCodes: [14] IrTrap = [
     .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast, .Domain, .WrongCase,
-    .Breakpoint, .Uncaught, .BadAddress, .BadShift]
+    .Breakpoint, .Uncaught, .BadAddress, .BadShift, .BadCount]
 
 // Marks a stop asked by the host, above the numbers of the trap sites.
 private const HostStop = 0x8000_0000_u32
@@ -220,11 +220,12 @@ impl JitProgram
 
         for link in image.links
         {
-            let word   = cast(*u64, data + link.at)
+            let word = cast(*u64, data + link.at)
             deref word = wordOfParts(link.parts, cast(u64, pages + link.target), deref word)
         }
 
         try result.memory.protect(layout.data & ~cast(u32, ExecutableMemory.pageSize() - 1))
+        result.memory.describe(0, image.frames, image.frameCount)
         result.context  = cast(*X64.Context, pages + layout.data)
         result.context.stackSize = image.stackSize
         result.dataSize = image.dataSize
@@ -287,6 +288,7 @@ impl JitProgram
         }
 
         try .memory.protect(ExecutableMemory.toPages(size), .second)
+        .memory.describe(.second, image.frames, image.frameCount)
         .dataSize = data.count
         .codeSize += size
         .later    = image
@@ -373,5 +375,8 @@ impl JitChanges
         return result
     }
 
-    private func isSame(a, b: IrRelocation)->bool => a.offset == b.offset and a.target == b.target and a.isFunction == b.isFunction and a.parts == b.parts
+    private func isSame(a, b: IrRelocation)->bool => a.offset == b.offset and
+                                                     a.target == b.target and
+                                                     a.isFunction == b.isFunction and
+                                                     a.parts == b.parts
 }

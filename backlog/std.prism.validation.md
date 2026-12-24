@@ -315,31 +315,6 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Next: find which path of the test is refused, and whether the test or `Core.Path` is wrong.
 - Done when: the test passes on Linux and the whole suite runs.
 
-### std.prism.validation.012 — Give the same goldens on Windows and Linux
-
-- Evidence: on e8b4a700fc, the Windows build of the Prism tests, run under Wine on Linux, passes 30 of the 34 golden
-  files. `cpu/materials/msaa4`, `cpu/temporal/upscale-30` and `cpu/lights/sky-noon` each differ by one pixel of
-  one level. `graph/lod.clusters` draws 5 clusters and 935 triangles at distance 0.12, against 4 and 741.
-- Evidence: `viewer.font.glyph.paper` of Swagscope differed by one pixel too. With `swc` 0.1.1200 on Windows 11, it is the
-  shared image byte for byte, so its Windows one is removed. So is the one of `cpu/materials/msaa4`, for the same reason.
-- Analysis: nothing in these paths is known to depend on the system. A lead not tested yet: outside of
-  `#[Swag.StrictFloat]`, `swc` can join a product and a sum, and a different order of the operations gives another result.
-- Next: build the simplification of `graph.lod.swg` with strict floats on both systems and compare the numbers.
-- Done when: the Windows build passes the shared goldens of `prism`.
-
-### std.prism.validation.013 — Make Windows and Linux agree on the last three CPU goldens
-
-- Evidence: 77adeab167 removed the Windows references of the CPU goldens. On 2026-12-23, four cases still
-  gave, byte for byte, the Windows reference that was removed: `graph/lod.clusters`,
-  `cpu/materials/msaa4`, `cpu/temporal/upscale-30` and `cpu/lights/sky-noon`. They have it again.
-- Evidence: the images differ by one level on one pixel. `graph/lod.clusters` compiles no shader and draws
-  5 clusters where Linux draws 4 at distance 0.12, so the cause is not only in the shader compiler.
-- Next: compare the clusters that `lodHierarchy` builds on each host, and find the first operation whose
-  bits differ.
-- Evidence: with `swc` on commit 611612a08d, on Windows 11 in release, `cpu/materials/msaa4` matches the shared
-  image, and its Windows one is removed. The three other cases still differ from the shared reference.
-- Done when: the three cases share one reference and `windowsGoldenName` is gone.
-
 ### std.prism.validation.014 — Explain a cook lookup that misses a shared result
 
 - Evidence: on 2026-12-23, `cook/tiers.swg` failed twice in full devmode passes on Windows, at

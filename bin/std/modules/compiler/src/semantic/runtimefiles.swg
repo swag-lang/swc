@@ -276,6 +276,14 @@ impl RuntimeFiles
             text.append(last)
         }
 
+        if name == "allocator.swg"
+        {
+            // A block that a call holds is given back where the program says so, and not in the allocator.
+            text.replace("mtd freeFast(address: u64)", "mtd freeFast(address: u64, location: SourceCodeLocation)")
+            text.replace(".freeFast(cast(u64, request.address))", ".freeFast(cast(u64, request.address), request.callerLoc)")
+            text.replace("let location = #curlocation", "")
+        }
+
         if name == "tests.swg"
         {
             // The variable that a failed check sets is already known.

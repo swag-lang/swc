@@ -12,9 +12,7 @@ internal enum FilterPrimitiveKind
 {
     GaussianBlur
     Offset
-    DropShadow
     Flood
-    Blend
     ColorMatrix
     Composite
 }
@@ -22,8 +20,15 @@ internal enum FilterPrimitiveKind
 internal enum FilterComposite
 {
     Over
+    In
     Out
+    Atop
+    Xor
     Arithmetic
+    Multiply
+    Screen
+    Darken
+    Lighten
 }
 
 internal enum FilterColorSpace
@@ -47,17 +52,17 @@ internal struct FilterPrimitive
     composite:    FilterComposite
     coefficients: Vector4
     colorSpace:   FilterColorSpace
+    isLinear:     bool     // Works on linear light, once the default of the filter is known.
 }
 
 #[Swag.Opaque]
 internal struct SvgFilter
 {
     primitives:    Array!{FilterPrimitive}
-    graph:         bool
     x, y:          SvgLength
     width, height: SvgLength
     userSpace:     bool     // The region is in the space of the element, not in shares of its box.
-    isLinear:      bool     // The graph works on linear light.
+    isUnsupported: bool     // Holds a primitive that is not evaluated: the element paints without the filter.
     buffers:       u64
 }
 
@@ -65,8 +70,9 @@ internal struct SvgFilter
 internal struct SvgFilterScope
 {
     first, end:  u64
-    filterId:    u64
+    filterId:    u64           // Filter that applies, or zero without one.
     region:      Rectangle     // Extent of the filter, in the space of its element.
+    clip:        s64           // Clip of the filtered picture, which its items do not have.
     maskId:      u64
     transform:   Transform2
     nextAtStart: u64
@@ -113,8 +119,30 @@ impl SvgFilter
             live -= count
         }
 
-        // SourceGraphic, SourceAlpha, a separable intermediate, and the source raster.
-        .buffers = peak + 4
+        // SourceGraphic, SourceAlpha, a separable intermediate, the source raster, and two
+        // inputs in another color space.
+        .buffers = peak + 6
+    }
+
+    // Returns how far, in samples, a result can lie from the input that it depends on.
+    internal mtd const reach(scale: Vector2)->Vector2
+    {
+        var result: #returntype = {1, 1}
+        for primitive in .primitives
+        {
+            if primitive.kind == .Offset
+            {
+                result.x += Math.abs(primitive.x * scale.x)
+                result.y += Math.abs(primitive.y * scale.y)
+            }
+            else if primitive.kind == .GaussianBlur
+            {
+                result.x += Math.ceil(3 * primitive.radius * scale.x)
+                result.y += Math.ceil(3 * primitive.radiusY * scale.y)
+            }
+        }
+
+        return result
     }
 }
 
@@ -171,11 +199,84 @@ private func filterOffset(input: *const Image, dx, dy: f32, output: *Image)
     }
 }
 
+// Blurs with three box averages in a row. The specification of SVG filters gives their widths.
+private func filterBoxAxis!{Vertical: bool}(input: *const Image, sigma: f32, output: *Image)
+{
+    let width  = input.width
+    let height = input.height
+    let side   = Vertical ? height : width
+    let lines  = Vertical ? width : height
+    let step   = Vertical ? cast(u64, width) : 1_u64
+
+    // Past twice the side, a wider box only makes the picture fainter.
+    let extent = Math.min(cast(f64, sigma) * 3 * Math.sqrt(2 * Math.ConstF64.Pi) / 4 + 0.5, 1 << 24)
+    let box    = cast(s32, Math.floor(extent))
+    let half   = box / 2
+    let before = box & 1 ? [half, half, half] : [half, half - 1, half]
+    let after  = box & 1 ? [half, half, half] : [half - 1, half, half]
+    var buffer: Array!{Vector4}
+    buffer.resize(cast(u64, side) * 2)
+    var line     = buffer.storage()
+    var averaged = line + cast(u64, side)
+
+    let src = filterPixels(input)
+    let dst = cast([*] Vector4, output.pixels.storage())
+    for lineIndex in lines
+    {
+        let origin = cast(u64, lineIndex) * (Vertical ? 1_u64 : cast(u64, width))
+        for index in cast(u64, side)
+        {
+            line[index] = src[origin + index * step]
+        }
+
+        for pass in 3
+        {
+            let left   = before[pass]
+            let right  = after[pass]
+            let weight = 1 / cast(f32, left + right + 1)
+            var sum: Vector4
+            for index in Math.min(right, side)
+            {
+                sum += line[index]
+            }
+
+            for index in side
+            {
+                if index + right < side
+                {
+                    sum += line[index + right]
+                }
+
+                averaged[index] = sum * weight
+                if index >= left
+                {
+                    sum -= line[index - left]
+                }
+            }
+
+            swap(ref line, ref averaged)
+        }
+
+        for index in cast(u64, side)
+        {
+            dst[origin + index * step] = line[index]
+        }
+    }
+}
+
 private func filterGaussianAxis!{Vertical: bool}(input: *const Image, sigma: f32, output: *Image)
 {
     if sigma <= 0
     {
         Memory.copy(output.pixels.storage(), input.pixels.storage(), input.byteCount)
+        return
+    }
+
+    // The boxes cost the same at every width, and three of them are close to a wide Gaussian.
+    const MaxExactSigma = 2.0_f32
+    if sigma > MaxExactSigma
+    {
+        filterBoxAxis!{Vertical}(input, sigma, output)
         return
     }
 
@@ -277,8 +378,29 @@ private func filterComposite(first, second: *const Image, operator: FilterCompos
         case .Over:
             dst[index] = left + right * (1 - left.w)
 
+        case .In:
+            dst[index] = left * right.w
+
         case .Out:
             dst[index] = left * (1 - right.w)
+
+        case .Atop:
+            dst[index] = left * right.w + right * (1 - left.w)
+
+        case .Xor:
+            dst[index] = left * (1 - right.w) + right * (1 - left.w)
+
+        case .Multiply:
+            dst[index] = left * (1 - right.w) + right * (1 - left.w) + left * right
+
+        case .Screen:
+            dst[index] = left + right - left * right
+
+        case .Darken:
+            dst[index] = left + right - Vector4.max(left * right.w, right * left.w)
+
+        case .Lighten:
+            dst[index] = left + right - Vector4.min(left * right.w, right * left.w)
 
         case .Arithmetic:
             let alpha = filterArithmetic(left.w, right.w, k, 1)
@@ -289,24 +411,26 @@ private func filterComposite(first, second: *const Image, operator: FilterCompos
     }
 }
 
-private func graphInput(id: s32, values: [..] const Image, graphic, alpha: *const Image)->*const Image
+// Returns an input of a primitive in the color space that the primitive works in. `converted` holds a copy when
+// the input has another one.
+private func graphInput(id: s32, values: [..] const Image, graphic, alpha: *const Image, isLinear: bool, converted: *Image)->*const Image
 {
-    if id >= 0
+    let image = id >= 0 ? ref values[id] : id == SourceAlphaFilterInput ? alpha : graphic
+    if (image.colorEncoding == .Linear) == isLinear
     {
-        return ref values[id]
+        return image
     }
 
-    return id == SourceAlphaFilterInput ? alpha : graphic
+    deref converted = deref image
+    converted.convertAlphaTo(.Straight)
+    converted.convertColorEncoding(isLinear ? .Linear : .Srgb)
+    converted.convertAlphaTo(.Premultiplied)
+    return converted
 }
 
 private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scale: Vector2, cancellable: bool)->Image
 {
     var graphic = raster.convertedTo(.RGBAF32)
-    if filter.isLinear
-    {
-        graphic.convertColorEncoding(.Linear)
-    }
-
     graphic.convertAlphaTo(.Premultiplied)
     let graphicPixels = filterPixels(ref graphic)
     var mask          = filterImage(raster.width, raster.height)
@@ -326,18 +450,19 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
             return {}
         }
 
-        let first  = graphInput(primitive.first, values.toSlice(), ref graphic, ref mask)
-        let second = graphInput(primitive.second, values.toSlice(), ref graphic, ref mask)
+        var firstCopy, secondCopy: Image
         var output = filterImage(raster.width, raster.height)
+        output.setColorEncoding(primitive.isLinear ? .Linear : .Srgb)
+        let first = graphInput(primitive.first, values.toSlice(), ref graphic, ref mask, primitive.isLinear, ref firstCopy)
         switch #complete primitive.kind
         {
         case .Flood:
-            let light = filter.isLinear ? primitive.color.toLinear() : primitive.color.toVector4()
-            let rgb   = Vector4{light.x * light.w, light.y * light.w, light.z * light.w, light.w}
+            let light = primitive.isLinear ? primitive.color.toLinear() : primitive.color.toVector4()
+            let color = Vector4{light.x * light.w, light.y * light.w, light.z * light.w, light.w}
             let dest  = cast([*] Vector4, output.pixels.storage())
             for pixel in count
             {
-                dest[pixel] = rgb
+                dest[pixel] = color
             }
 
         case .Offset:
@@ -351,21 +476,13 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
         case .ColorMatrix:
             filterColorMatrix(first, primitive.matrix.buffer, ref output)
 
-        case .Blend, .Composite:
-            let compositing = primitive.kind == .Blend ? FilterComposite.Over : primitive.composite
-            filterComposite(first, second, compositing, primitive.coefficients, ref output)
-
-        case .DropShadow:
-            unreachable
+        case .Composite:
+            let second = graphInput(primitive.second, values.toSlice(), ref graphic, ref mask, primitive.isLinear, ref secondCopy)
+            filterComposite(first, second, primitive.composite, primitive.coefficients, ref output)
         }
 
         if index + 1 == filter.primitives.count
         {
-            if filter.isLinear
-            {
-                output.setColorEncoding(.Linear)
-            }
-
             return output.convertedTo(.RGBA8)
         }
 
@@ -396,7 +513,7 @@ impl Drawing
         for ref effectRange, index in .filterScopes
         {
             let filter = .filters.tryFind(effectRange.filterId)
-            if not effectRange.mask and (not filter or not filter.value.graph or filter.value.primitives.isEmpty())
+            if not effectRange.mask and not filter
             {
                 continue
             }
@@ -404,11 +521,28 @@ impl Drawing
             if .filterStarts.isEmpty()
             {
                 .filterStarts.resize(.items.count)
+                if .paintUse.isEmpty()
+                {
+                    .paintUse.add({})
+                }
             }
 
             effectRange.nextAtStart = .filterStarts[effectRange.first]
             .filterStarts[effectRange.first] = index + 1
         }
+    }
+
+    // Reports whether the current paint can still compute an effect over some samples, and counts them.
+    //
+    // Each level of nested effects paints its content more than once, so a small document could
+    // otherwise ask for work without end.
+    internal mtd useEffectSamples(width, height: f32, passes: u64)->bool
+    {
+        const MaxSamples   = 128.0 * 1024 * 1024
+        const FixedSamples = 4096.0
+        let use = ref .paintUse[0]
+        use.effects += cast(f64, width) * cast(f64, height) * cast(f64, passes) + FixedSamples
+        return use.effects <= MaxSamples
     }
 
     internal mtd const filterScopeAt(item, enclosing: u64)->u64
@@ -429,98 +563,139 @@ impl Drawing
         return effectRange
     }
 
-    internal mtd paintSvgFilterScope(painter: *Painter, index: u64, drawingToSurface: Transform2, visible: Rectangle, cancellable: bool)->bool
+    // Paints a range through its filter.
+    //
+    // The filter works in the axes of its element, at the scale of the painter. An upright element keeps
+    // the device grid, so adjacent tiles and viewports agree at their common edge.
+    internal mtd paintSvgFilterScope(painter: *Painter, index: u64, drawingToSurface: Transform2, visible: Rectangle, cancellable: bool)
     {
+        const TileSide     = 1024.0_f32
+        const MaxSide      = 65536.0_f32
+        const SampleBudget = 16.0 * 1024 * 1024
         let effectRange = ref .filterScopes[index - 1]
         let entry       = unwrap .filters.tryFind(effectRange.filterId)
         let filter      = ref entry.value
         var toSurface   = effectRange.transform
         toSurface.multiply(drawingToSurface)
-        if toSurface.m12 != 0 or toSurface.m21 != 0 or toSurface.m11 <= 0 or toSurface.m22 <= 0
+
+        let axes = toSurface.axisScale()
+        if not axes.isFinite() or axes.x == 0 or axes.y == 0
         {
-            return false
+            return
         }
 
-        let region = toSurface.transformBounds(effectRange.region)
+        // What remains of the transform once the scale is taken out: a turn, a mirror or a skew.
+        let isUpright = toSurface.m12 == 0 and toSurface.m21 == 0 and toSurface.m11 > 0 and toSurface.m22 > 0
+        let turn      = isUpright ? Transform2.Identity :
+                        Transform2{toSurface.m11 / axes.x, toSurface.m12 / axes.x,
+                                   toSurface.m21 / axes.y, toSurface.m22 / axes.y, 0, 0}
+        if Math.abs(turn.m11 * turn.m22 - turn.m12 * turn.m21) < 1e-4
+        {
+            return
+        }
+
+        let toUpright = turn.inverse()
+        var elementTo = toSurface
+        var drawingTo = drawingToSurface
+        elementTo.multiply(toUpright)
+        drawingTo.multiply(toUpright)
+        let region = elementTo.transformBounds(effectRange.region)
         var output = region
         if painter.hasClippingRect()
         {
-            output.intersect(visible)
+            output.intersect(toUpright.transformBounds(visible))
         }
 
         if output.isEmpty()
         {
-            return true
+            return
         }
 
-        let device = painter.contentScale()
-        let scale  = Vector2{toSurface.m11 * device, toSurface.m22 * device}
-
-        // Expand the visible output by the greatest accumulated displacement and Gaussian
-        // footprint. Adjacent viewport tiles then evaluate the same overlapping inputs.
-        var halo: Vector2 = {1, 1}
-        for primitive in filter.primitives
+        // A sample can cover more than a pixel, when the filter reaches so far that its buffers would not fit.
+        var device = painter.contentScale()
+        var scale: Vector2
+        var halo:  Vector2
+        while true
         {
-            if primitive.kind == .Offset
+            scale = axes * device
+            halo  = filter.reach(scale)
+            let width  = Math.min(region.width * device, Math.min(output.width * device, TileSide) + 2 * halo.x) + 2
+            let height = Math.min(region.height * device, Math.min(output.height * device, TileSide) + 2 * halo.y) + 2
+            if not Math.isFinite(width) or not Math.isFinite(height)
             {
-                halo.x += Math.abs(primitive.x * scale.x)
-                halo.y += Math.abs(primitive.y * scale.y)
+                return
             }
-            else if primitive.kind == .GaussianBlur
+
+            if cast(f64, width) * cast(f64, height) * cast(f64, filter.buffers) <= SampleBudget and
+               output.width * device <= MaxSide and
+               output.height * device <= MaxSide
             {
-                halo.x += Math.ceil(3 * primitive.radius * scale.x)
-                halo.y += Math.ceil(3 * primitive.radiusY * scale.y)
+                break
             }
+
+            device *= 0.5
         }
 
-        // Bound both allocation and convolution work before rounding out the device grid.
-        const SampleBudget = 8 * 1024 * 1024
-        if not Math.isFinite(halo.x) or not Math.isFinite(halo.y) or halo.x + halo.y > SampleBudget
-        {
-            return false
-        }
-
-        let left   = Math.floor(Math.max(region.x * device, output.x * device - halo.x))
-        let top    = Math.floor(Math.max(region.y * device, output.y * device - halo.y))
-        let right  = Math.ceil(Math.min(region.right() * device, output.right() * device + halo.x))
-        let bottom = Math.ceil(Math.min(region.bottom() * device, output.bottom() * device + halo.y))
-        let width  = right - left
-        let height = bottom - top
-        if width <= 0 or
-           height <= 0 or
-           not Math.isFinite(width) or
-           not Math.isFinite(height) or
-           cast(f64, width) * cast(f64, height) * cast(f64, filter.buffers) > SampleBudget or
-           cast(f64, width) * cast(f64, height) * cast(f64, halo.x + halo.y) > 256 * 1024 * 1024
-        {
-            return false
-        }
-
-        var toRaster = drawingToSurface
-        toRaster.multiply(Transform2.createScale(device, device, 0, 0))
-        toRaster.tx -= left
-        toRaster.ty -= top
-        let source = .rasterizeSvgFilterSource(cast(s32, width), cast(s32, height), toRaster, index)
-        if not source.isValid()
-        {
-            return false
-        }
-
-        let result = evaluateFilter(filter, ref source, scale, cancellable)
-        if not result.isValid()
-        {
-            return false
-        }
-
-        let texture = painter.renderer().addImage(result)
-        defer painter.releaseTexture(texture)
-        let original = painter.transform()
-        painter.setTransform(Transform2.Identity)
+        let original      = painter.transform()
         let interpolation = painter.interpolationMode()
-        painter.setInterpolationMode(.Pixel)
-        painter.drawTexture(Rectangle{left / device, top / device, width / device, height / device}, texture)
-        painter.setInterpolationMode(interpolation)
-        painter.setTransform(original)
-        return true
+        painter.setTransform(turn)
+        painter.setInterpolationMode(isUpright and device == painter.contentScale() ? .Pixel : .Linear)
+        defer
+        {
+            painter.setInterpolationMode(interpolation)
+            painter.setTransform(original)
+        }
+
+        let left   = Math.floor(output.x * device)
+        let top    = Math.floor(output.y * device)
+        let right  = Math.ceil(output.right() * device)
+        let bottom = Math.ceil(output.bottom() * device)
+        var tileY  = top
+        while tileY < bottom
+        {
+            let tileHeight = Math.min(TileSide, bottom - tileY)
+            var tileX      = left
+            while tileX < right
+            {
+                // Expand the tile by the greatest accumulated displacement and Gaussian footprint.
+                // Adjacent tiles then evaluate the same overlapping inputs.
+                let tileWidth = Math.min(TileSide, right - tileX)
+                let x         = Math.floor(Math.max(region.x * device, tileX - halo.x))
+                let y         = Math.floor(Math.max(region.y * device, tileY - halo.y))
+                let width     = Math.ceil(Math.min(region.right() * device, tileX + tileWidth + halo.x)) - x
+                let height    = Math.ceil(Math.min(region.bottom() * device, tileY + tileHeight + halo.y)) - y
+                if width >= 1 and height >= 1
+                {
+                    if (cancellable and Swag.isCancelled()) or
+                       not .useEffectSamples(width, height, filter.primitives.count + 1)
+                    {
+                        return
+                    }
+
+                    var toRaster = drawingTo
+                    toRaster.multiply(Transform2.createScale(device, device, 0, 0))
+                    toRaster.tx -= x
+                    toRaster.ty -= y
+                    let source = .rasterizeSvgFilterSource(cast(s32, width), cast(s32, height), toRaster, index)
+                    if not source.isValid()
+                    {
+                        return
+                    }
+
+                    let result = evaluateFilter(filter, ref source, scale, cancellable)
+                    if result.isValid()
+                    {
+                        let texture = painter.renderer().addImage(result)
+                        let part    = Rectangle{tileX - x, tileY - y, tileWidth, tileHeight}
+                        painter.drawTexture(Rectangle{tileX / device, tileY / device, tileWidth / device, tileHeight / device}, part, texture)
+                        painter.releaseTexture(texture)
+                    }
+                }
+
+                tileX += TileSide
+            }
+
+            tileY += TileSide
+        }
     }
 }

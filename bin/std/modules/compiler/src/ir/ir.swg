@@ -127,6 +127,7 @@ enum IrTrap: u8
     Uncaught         // Nothing handled an error
     BadAddress       // An address that the process does not have was used
     BadShift         // An amount of bits is negative or not below the number of those of the value
+    BadCount         // A loop would run a negative number of times
 }
 
 // Refers to a value of a function, a register that can be written several times.
@@ -190,6 +191,7 @@ struct IrFunction
     public hasNewResult:  bool                // The first parameter is the address of a result that no other parameter is an address in
     public words:         [2] IrType          // Registers of the structure that it returns to C, as `I64` or `F64`, or `Void`. It then returns the address of these words
     public isWindows:     bool                // Its parameters are where the x64 convention of Windows puts them, and it keeps the registers that this one does
+    public readsDigits:   bool                // It can take an address for a number
     public isStrictFloat: bool                // Floats round after each operation: [[Compiler.contractFloats]] leaves the function as it is
 
     public shown:       Array!{IrShownVariable}     // Its variables and its parameters, for a debugger, or none

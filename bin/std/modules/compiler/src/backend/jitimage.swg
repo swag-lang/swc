@@ -7,23 +7,25 @@ using Core
 // Another process of the same machine can load it too, when no constant of the module is an address.
 struct JitImage
 {
-    layout:    X64.Layout
-    code:      Array!{u8}
-    pool:      Array!{u64}          // Constants, with the places of the addresses of the host functions
-    data:      Array!{u8}           // Data of the module before it runs, without its long runs of zeros
-    blocks:    Array!{JitBlock}     // Places of `data` in the module
-    dataSize:  u64                  // Size of the data in the module
-    links:     Array!{JitLink}
-    entries:   Array!{u32}     // Offset of the entry of each function
-    sites:     Array!{X64.TrapSite}
-    lines:     Array!{Native.LineRow}     // Where the code comes from
-    first:     u32     // Range of the functions
-    end:       u32
-    routine:   u32     // Offset of the routine that stops the program
-    site:      u32     // Number of the trap site that receives the place of a fault
-    stackSize: u64
-    isOpen:    bool     // It calls foreign functions, which can start other threads
-    second:    u32      // Place of the second part of a program that starts without it, or zero
+    layout:     X64.Layout
+    code:       Array!{u8}
+    pool:       Array!{u64}          // Constants, with the places of the addresses of the host functions
+    data:       Array!{u8}           // Data of the module before it runs, without its long runs of zeros
+    blocks:     Array!{JitBlock}     // Places of `data` in the module
+    dataSize:   u64                  // Size of the data in the module
+    links:      Array!{JitLink}
+    entries:    Array!{u32}     // Offset of the entry of each function
+    sites:      Array!{X64.TrapSite}
+    lines:      Array!{Native.LineRow}     // Where the code comes from
+    first:      u32     // Range of the functions
+    end:        u32
+    routine:    u32     // Offset of the routine that stops the program
+    site:       u32     // Number of the trap site that receives the place of a fault
+    stackSize:  u64
+    isOpen:     bool     // It calls foreign functions, which can start other threads
+    second:     u32      // Place of the second part of a program that starts without it, or zero
+    frames:     u32      // Offset of the table that tells Windows how to leave each function
+    frameCount: u32      // Entries of this table, after which the descriptions come
 }
 
 // Unit of the data that an image leaves out when it is all zeros.
@@ -102,6 +104,23 @@ impl JitImage
         emitter.sites.add(X64.TrapSite{.Trap, 0, 0, 0})
         emitter.asm.finish()
         var result: #returntype
+        var table:  Pe.UnwindTable
+        let tableAt = emitter.pool.count
+        if abi.kind == .Windows
+        {
+            var code: Native.Code
+            code.map.frames = #move emitter.map.frames
+            code.functions.reserve(module.functions.count)
+            for i in module.functions.count
+            {
+                code.functions.add(Native.Range{emitter.functions[i], emitter.sizes[i]})
+            }
+
+            table = Pe.buildUnwind(ref code)
+            result.frameCount = cast(u32, table.entries.count)
+            emitter.pool.resize(tableAt + (table.entries.count * #sizeof(Pe.UnwindEntry) + table.bytes.count + 7) / 8)
+        }
+
         result.layout = try X64.layOut(ref emitter, ExecutableMemory.pageSize())
         if split != null
         {
@@ -115,6 +134,20 @@ impl JitImage
         }
 
         X64.link(ref emitter, result.layout)
+        if result.frameCount != 0
+        {
+            // Every place counts from the start of the code.
+            let entries = cast([*] Pe.UnwindEntry, emitter.pool.storage() + tableAt)
+            let infos   = table.entries.count * #sizeof(Pe.UnwindEntry)
+            result.frames = result.layout.pool + cast(u32, tableAt * 8)
+            for ref it, i in table.entries
+            {
+                entries[i] = Pe.UnwindEntry{it.start, it.end, result.frames + cast(u32, infos) + it.info}
+            }
+
+            Memory.copy(cast([*] u8, entries) + infos, table.bytes.storage(), table.bytes.count)
+        }
+
         result.stackSize = options.stackSize
         result.isOpen    = emitter.isOpen
         result.entries.reserve(module.functions.count)

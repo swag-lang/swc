@@ -140,7 +140,7 @@ internal func groupLanes(pixels, groups: u64)->u32
 }
 
 // An opened codestream positioned on its first frame.
-struct Codestream
+internal struct Codestream
 {
     header:   ImageHeader
     playback: Playback
@@ -196,7 +196,7 @@ func selectFormat(header: *const ImageHeader, stream: *Codestream) fail
 
 impl Codestream
 {
-    mtd open(bytes, exif: [..] const u8, options: DecodeOptions) fail
+    internal mtd open(bytes, exif, xmp: [..] const u8, options: DecodeOptions) fail
     {
         .input  = {source: bytes}
         .header = try readImageHeader(ref .input)
@@ -248,6 +248,11 @@ impl Codestream
 
             // The codestream orientation defines the upright raster.
             Exif.resetOrientation(ref .metadata)
+        }
+
+        if options.decodeMetadata and xmp.count
+        {
+            .metadata.add(Metadata.xmpRecord(xmp))
         }
 
         let isLinear = color.transfer == .Pq or color.transfer == .Hlg
@@ -331,12 +336,12 @@ impl Codestream
 
 internal struct Decoder
 {
-    stream:      Codestream
-    joined:      Array!{u8}
-    bytes, exif: [..] const u8 = ""
-    options:     DecodeOptions
-    count:       u32     // Displayed pictures.
-    next:        u32     // Index of the next picture in the opened stream.
+    stream:  Codestream
+    joined:  Array!{u8}
+    view:    CodestreamView
+    options: DecodeOptions
+    count:   u32     // Displayed pictures.
+    next:    u32     // Index of the next picture in the opened stream.
 }
 
 impl Decoder
@@ -348,9 +353,7 @@ impl Decoder
             fail UnsupportedFormatError{"JPEG XL exceeds the encoded byte limit"}
         }
 
-        let data = try openContainer(buffer, ref .joined)
-        .bytes   = data.bytes
-        .exif    = data.exif
+        .view    = try openContainer(buffer, ref .joined)
         .options = options
         try .rewind()
     }
@@ -359,7 +362,7 @@ impl Decoder
     {
         .stream = {}
         .next   = 0
-        try .stream.open(.bytes, .exif, .options)
+        try .stream.open(.view.bytes, .view.exif.toSlice(), .view.xmp.toSlice(), .options)
     }
 }
 

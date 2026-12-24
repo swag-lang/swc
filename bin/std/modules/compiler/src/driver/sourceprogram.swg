@@ -1668,7 +1668,7 @@ func testText(passed, refused: u32)->String
 func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
 {
     let isChecked = configuration != .Release
-    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest, isChecked}
+    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest, isChecked, isChecked}
 }
 
 // Tells whether a program without a setup rounds a product and a sum once. A setup decides for its module.

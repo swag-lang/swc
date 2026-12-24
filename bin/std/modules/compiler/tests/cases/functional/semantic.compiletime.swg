@@ -176,7 +176,10 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """3:7 sema_err_cyclic_dependency: cyclic dependency detected for symbol 'A'"""
+        """3:7 sema_err_cyclic_dependency: cyclic dependency detected for symbol 'A': A -> f -> g -> A
+           3:11 sema_note_cyclic_dependency_link: depends on 'f' here
+           1:24 sema_note_cyclic_dependency_link: depends on 'g' here
+           2:24 sema_note_cyclic_dependency_link: depends on 'A' here"""
     expectMessages(source, expected)
 }
 
@@ -390,7 +393,6 @@
             #run { Swag.assert(v == 2) } }"""
     let expected =
         """3:21 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'v'; [help] use a closure expression if you need to capture outer locals
-           1:2 sema_note_function_declared_here: function '' is declared here
            1:13 sema_note_capture_source_declared_here: outer-scope variable 'v' is declared here"""
     expectMessages(source, expected)
 }

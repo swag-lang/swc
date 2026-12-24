@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -165,7 +165,6 @@ struct Decoder
     // Picture geometry, recomputed when a sequence or picture parameter set is activated.
     gridWidth:     u32
     gridHeight:    u32
-    zScan:         Array!{u32}
     ctbRsToTs:     Array!{u32}
     ctbTsToRs:     Array!{u32}
     tileId:        Array!{u16}
@@ -190,8 +189,9 @@ struct Decoder
 
     // Coefficient and prediction scratch, reused by every transform block.
     coefficients:       [32 * 32] s16
-    coefficientRows:    [32] u32     // Significant coefficient rows, one bitset per column.
-    coefficientColumns: u32          // Columns that contain at least one significant coefficient.
+    wideCoefficients:   [32 * 32] s32     // Takes their place when a level can exceed sixteen bits.
+    coefficientRows:    [32] u32          // Significant coefficient rows, one bitset per column.
+    coefficientColumns: u32               // Columns that contain at least one significant coefficient.
     residual:           [32 * 32] s32
     lumaResidual:       [32 * 32] s32        // Kept for the chroma blocks predicted from it.
     predSamples:        [64 * 67] u16        // Also holds the chroma intermediate and its filter taps.
@@ -467,9 +467,6 @@ impl Decoder
         try .buildTileScan(sps, pps)
 
         let blocks = cast(u64, .gridWidth) * cast(u64, .gridHeight)
-        .zScan.resize(blocks)
-        .buildZScan(sps)
-
         .predMode.resize(blocks)
         .intraModeY.resize(blocks)
         .ctDepth.resize(blocks)
@@ -550,34 +547,6 @@ impl Decoder
         }
     }
 
-    // Builds the z-scan order array of clause 6.5.2.
-    private mtd buildZScan(sps: *const Sps)
-    {
-        // The order inside a coding tree block interleaves the bits of both coordinates, so each
-        // one contributes on its own.
-        let depth = sps.ctbLog2Size - MinBlockLog2
-        let side  = 1_u32 << depth
-        var spread: [1 << (MaxCtbLog2SizeY - MinBlockLog2)] u32
-        for position in side
-        {
-            for bit in depth
-            {
-                spread[position] |= ((position >> bit) & 1) << (2 * bit)
-            }
-        }
-
-        for y in .gridHeight
-        {
-            let line   = .zScan.storage() + cast(u64, y) * cast(u64, .gridWidth)
-            let ctbRow = (y >> depth) * sps.widthInCtbs
-            let rowZ   = 2 * spread[y & (side - 1)]
-            for x in .gridWidth
-            {
-                line[x] = (.ctbRsToTs[ctbRow + (x >> depth)] << (depth * 2)) + rowZ + spread[x & (side - 1)]
-            }
-        }
-    }
-
     // Returns the index of the four-sample block covering luma sample `(x, y)`.
     #[Swag.Inline]
     mtd const blockIndex(x, y: s32)->u64 => cast(u64, (y >> MinBlockLog2)) * cast(u64, .gridWidth) + cast(u64, (x >> MinBlockLog2))
@@ -591,34 +560,32 @@ impl Decoder
             return false
         }
 
-        // The z-order grows with each coordinate, so a neighbour above or to the left, or both,
-        // always comes first: only one above and to the right, or below and to the left, asks.
-        if xNb > xCurr or yNb > yCurr
-        {
-            let currentZ   = .zScan[.blockIndex(xCurr, yCurr)]
-            let neighbourZ = .zScan[.blockIndex(xNb, yNb)]
-            if neighbourZ > currentZ
-            {
-                return false
-            }
-        }
-
         // Most neighbours lie in the coding tree block of the current position, which is in one
-        // tile and one slice.
-        if (cast(u32, (xCurr ^ xNb) | (yCurr ^ yNb)) >> sps.ctbLog2Size) == 0
+        // tile and one slice. The z-order grows with each coordinate, so only one above and to the
+        // right, or below and to the left, may come later. The coordinate whose blocks differ in the
+        // higher bit decides, and the vertical one when both do.
+        let differX = cast(u32, xCurr ^ xNb)
+        let differY = cast(u32, yCurr ^ yNb)
+        if not ((differX | differY) >> sps.ctbLog2Size)
         {
-            return true
+            if xNb <= xCurr and yNb <= yCurr
+            {
+                return true
+            }
+
+            let blocksX = differX >> MinBlockLog2
+            let blocksY = differY >> MinBlockLog2
+            return blocksY < blocksX and blocksY < (blocksX ^ blocksY) ? xNb <= xCurr : yNb <= yCurr
         }
 
+        // The slice of a coding tree block that comes later is not known yet.
         let currentRs   = .ctbAddressRs(xCurr, yCurr)
         let neighbourRs = .ctbAddressRs(xNb, yNb)
-
-        if .tileId[.ctbRsToTs[currentRs]] != .tileId[.ctbRsToTs[neighbourRs]]
-        {
-            return false
-        }
-
-        return .ctbSliceAddr[currentRs] == .ctbSliceAddr[neighbourRs]
+        let currentTs   = .ctbRsToTs[currentRs]
+        let neighbourTs = .ctbRsToTs[neighbourRs]
+        return neighbourTs <= currentTs and
+               .tileId[currentTs] == .tileId[neighbourTs] and
+               .ctbSliceAddr[currentRs] == .ctbSliceAddr[neighbourRs]
     }
 
     // Reports whether the block covering `(xNb, yNb)` may be predicted from and is not intra,

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns coding tree and coding unit syntax, prediction units, and the residual quadtree.
 //
 #global namespace Hevc
@@ -888,7 +888,7 @@ impl Decoder
 
         if cbfLuma
         {
-            let read = try .residualCoding(x0, y0, log2TrafoSize, 0, lumaMode, isIntra, bypass)
+            let read = try .readResidual(log2TrafoSize, 0, lumaMode, isIntra, bypass)
             block.transformSkip = read.transformSkip
             block.rdpcmMode     = read.rdpcmMode
             block.lastX         = read.lastX
@@ -937,8 +937,7 @@ impl Decoder
 
                 for index in subBlocks where (flags & (1_u32 << index)) != 0
                 {
-                    let yChroma = chromaTop + cast(s32, index) * chromaSize
-                    discard try .residualCoding(xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
+                    discard try .readResidual(log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
                 }
             }
 
@@ -970,7 +969,7 @@ impl Decoder
 
                 if coded
                 {
-                    let read = try .residualCoding(xChroma, yChroma, log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
+                    let read = try .readResidual(log2ChromaSize, component, cast(u32, chromaMode), isIntra, bypass)
                     chroma.transformSkip = read.transformSkip
                     chroma.rdpcmMode     = read.rdpcmMode
                     chroma.lastX         = read.lastX
@@ -996,6 +995,17 @@ impl Decoder
         }
     }
 
+    #[Swag.Inline]
+    private mtd readResidual(log2TrafoSize, component, predModeIntra: u32, isIntra, bypass: bool)->ResidualResult fail
+    {
+        if .activeSps!.wideResiduals
+        {
+            return try .residualCoding!{true}(log2TrafoSize, component, predModeIntra, isIntra, bypass)
+        }
+
+        return try .residualCoding!{false}(log2TrafoSize, component, predModeIntra, isIntra, bypass)
+    }
+
     // Reads how much of the luma residual one chroma component takes, in eighths, clause 7.3.8.12.
     private mtd readResidualScale(chroma: u32)->s32
     {
@@ -1017,10 +1027,13 @@ impl Decoder
     // Adds the scaled luma residual to a chroma one, equation 7-85.
     private mtd addLumaResidual(count: u32, scale: s32, replaces: bool)
     {
-        let sps = unwrap .activeSps
+        // The shift up by one depth and down by the other loses no bit when it only goes one way.
+        let sps  = unwrap .activeSps
+        let up   = Math.max(sps.bitDepthChroma, sps.bitDepthLuma) - sps.bitDepthLuma
+        let down = Math.max(sps.bitDepthChroma, sps.bitDepthLuma) - sps.bitDepthChroma
         for index in count
         {
-            let luma      = (.lumaResidual[index] << sps.bitDepthChroma) >> sps.bitDepthLuma
+            let luma      = (.lumaResidual[index] << up) >> down
             let predicted = (scale * luma) >> 3
             .residual[index] = replaces ? predicted : .residual[index] + predicted
         }

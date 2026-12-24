@@ -1062,7 +1062,9 @@ public func loadPreview(fileName: string, preferredSide: u32, options: DecodeOpt
 
     let region = try file.map(0, size)
     let stream = try readStream(region.bytes(), options)
-    return try decodeAtResolution(ref stream, options, try previewReduction(ref stream, preferredSide))
+    var image  = try decodeAtResolution(ref stream, options.withoutDisplayColors(), try previewReduction(ref stream, preferredSide))
+    options.finishColors(ref image)
+    return #move image
 }
 
 private func previewReduction(stream: *const Stream, preferredSide: u32)->u32 fail

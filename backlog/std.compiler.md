@@ -16,16 +16,9 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.004 — Pass the whole language suite
 
-- Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The 367 sources of `errors/sema` pass.
-  Left: 3 rejected of `jit`, 4 rejected of `sema`, 5 of `safety`, 7 of `native`, 2 wrong of `errors/native`
-  (`sema_err_constant_storage_not_static` never comes) and 15 of `sanity`.
-- Evidence: the suite compares the identifier and the line of a message only. A throwaway script compared the rest with
-  the errors of `swc-cpp` on `errors/sema`. Of 1220 errors, 47 have another text, 41 have other notes, 4 have other helps
-  and 93 start at another place of the line. About half of them are choices, which the design document lists.
-- Next: report `sema_err_constant_storage_not_static`. Then say what is still missing: the chain of a cyclic dependency
-  with its notes, the note of an attribute that the runtime declares, what a function that is not constant reads,
-  the `const` of a value that a cast would lose, the names of the parameters in the type of a function, the type of
-  a `#code` parameter, and the `typeinfo` of a compared type.
+- Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The sources of `errors/sema` and of
+  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety` and 3 of `native`.
+- Next: correct what is left, one suite at a time.
 - Done when: the tool reports every source as passed, except those that the design document lists.
 - Related: std.compiler.022, std.compiler.028, std.compiler.036
 
@@ -34,13 +27,17 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: 35 of the 39 modules of `bin/unittests/workspace` tried in release on Linux pass their tests.
   `borrow_field_consumer`, `owns_field_consumer` and `verify_expectations` expect messages of std.compiler.022.
   In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
-  the shared context does not hold. `runtime_context_dynamic_consumer` is in std.compiler.026.
+  the shared context does not hold.
+- Decision: a library that a program loads itself shares nothing with it. The reference states it, and
+  `runtime_context_dynamic_consumer` checks it.
+- Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
+  one that `--export-api-dir` put in the output directory of the standard library.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
 - Next: decide what a `#run` shares with a module linked as a shared library. Try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
-- Related: std.compiler.022, std.compiler.026, platform.portability.003
+- Related: std.compiler.022, platform.portability.003
 
 ### std.compiler.011 — Describe programs to a debugger
 
@@ -133,6 +130,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
   `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
   before the rename, which needs every session to pause.
+- Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
+  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
   `python tools/tool.py docs`. Measure the figures of
   `performance.md` again with `swc`.
@@ -178,22 +177,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 - Related: std.compiler.022
 
-### std.compiler.026 — Share the state of a library that a program loads itself
-
-- Evidence: a library loaded at run time holds its own runtime, so `Swag.getContext()` is not the one of the program
-  that loads it. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that both share
-  it, and looks for the symbols by the names that `swc-cpp` made, such as `__swc_api_<module>__ctx_dynamic_read_context`.
-  With the names of swc and without the comparison of the contexts, it passes on Linux in release and devmode.
-- Evidence: each image has its own default allocator, and a library that closes can leave the context pointing into it.
-- Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
-  one that `--export-api-dir` put in the output directory of the standard library.
-- Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
-  `const Valid = #run Path.isValidPathName("a")`. The message says so.
-- Next: give the loader of a library a way to call its `name#start` with the tables of the program, or state that such
-  a library has a runtime of its own and change the consumer.
-- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`, or the reference states the other rule.
-- Related: std.compiler.009
-
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
 
 - Evidence: for `mtd get()` without `const`, `D.make().get()` is refused, because the result of a
@@ -207,9 +190,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   Windows alike.
 - Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
   difference is intended and described in `docs/design/compiler/README.md`.
-- Evidence: `lifecycle_return_storage_local.swg:45` counts the moves of a returned local. This compiler makes one
-  move where the test expects none, for locals of separate scopes and for a local that a closure captures by `ref`.
-  In one other case it makes none and the test expects one. The values are right.
 - Evidence: `runtime/error_storage.swg:342` counts the blocks that hold the errors of a thread after each level of
   handling. It expects each level to give its storage back.
 - Evidence: `functions/value_borrow_edges.swg:9` does not hold either, and has no known cause yet.
@@ -277,11 +257,18 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.035 — Record the last golden images with `swc`
 
-- Evidence: decision of the owner: `release` fuses the multiplications, and every golden image comes from `swc`. 202
-  images were recorded again on Linux for that reason alone, and Windows passes them.
+- Evidence: decision of the owner: `release` fuses the multiplications, and every golden reference comes from `swc`.
+  210 references were recorded again on Linux: `pixel` 1, `gui` 42, `swagvault` 9,
+  `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion,
+  `swc` and `swc-cpp` gave the same pixels on every image compared that way, 5 of `prism` among them. The light image
+  `spot` and the text `graph/lod.clusters` of `prism` were not compared without it.
+- Evidence: three of the references of `prism` have a second version for Windows (`upscale-30`, `sky-noon` and
+  `graph/lod.clusters`), and `swc` on Linux now gives exactly that version.
+- Evidence: a chart axis of `swagscope` showed "-0%" with the fusion. The application now computes its ticks with
+  `chartTickValue`, and its images did not have to change.
 - Evidence: the four video images `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
-  and `viewer.video.shortcuts.ink` do not depend on the fusion. The images of `prism` were not all compared.
-- Next: compare the images of `prism` file by file, and explain the four video images.
+  and `viewer.video.shortcuts.ink` do not depend on the fusion.
+- Next: pass the goldens of `prism` on Windows, and explain the four video images.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
 - Related: std.compiler.020
 
@@ -290,7 +277,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: these sources of `bin/unittests` fail. `execution_lane`: a `#run` that changes a
   global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
   64 bits, since `WideInteger` in `src/semantic/constant.swg` holds a magnitude of 64.
-- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `lifecycle_return_storage_local`, `error_storage`, `bound_check` and, in
+- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `error_storage`, `bound_check` and, in
   `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a move that
   `docs/design/compiler/README.md` decides to spare.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
@@ -321,14 +308,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
 
-### std.compiler.039 — Index the one-element array that ends a Windows structure
-
-- Evidence: `bin/std/modules/core/src/filesystem/watcher.win32.swg:200` stops with `index is outside the collection` in
-  a program of `swc`, in release. It takes `ref info.FileName[0]`, where `FileName` is a `[1] WCHAR`. The test
-  `explorer.swg:242` of `swagscope` ends there, and hides the tests that follow it.
-- Next: reduce it to `ref p.items[0]` on a `*const` structure, then look at the bound that the guard compares.
-- Done when: `python tools/tool.py apps test swagscope -bc release --test-file explorer.swg` passes.
-
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
 - Evidence: `bin/std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
@@ -356,18 +335,16 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.022, std.compiler.046
 
-### std.compiler.045 — Follow the views that a second block or a container holds
+### std.compiler.045 — Report a view that is read after the block of its variable
 
-- Evidence: `var b: ConcatBuffer`, then `return unwrap b.toSlice()`, is accepted. So are `let v = unwrap b.toSlice()`
-  followed by `b.release()` or `b.addBytes("def")`, then a read of `v[0]`. The buffer is two pointers away from `b`. The
-  same return of `Array.toSlice` is refused.
-- Evidence: `let parts = Tokenize.split(make().toString(), ",")` is accepted when `make` returns a `String`, and
-  `parts[0]` then prints freed bytes. The array holds views of a text that has ended. A direct view, such as
-  `make().toString()[1 to]`, is refused.
-- Next: when a function returns an address that it read in a block owned by a parameter, name that parameter in its
-  summary. Then keep what an argument lends when the result stores it in a container. A block that the parameter only
-  refers to must stay independent.
-- Done when: these programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
+- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
+  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
+  `s` is accepted too.
+- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
+  refused, also when an array holds it or when a plain pointer leads to the block.
+- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
+  before must stay without error.
+- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
 - Related: std.compiler.022, std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
@@ -777,12 +754,23 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
 
-### std.compiler.087 — Refuse a constant computed from the digits of an address
+### std.compiler.088 — Keep a field apart from the elements of an array beside it
 
-- Evidence: a constant that holds a whole address as a number is refused. One computed from it is not when it has other
-  bits: `const A = cast(u64, "abc".buffer) >> 4`, or the low half of an address that a `#run` returns, depend on where the
-  compiler put the text, without a message.
-- Next: when a short evaluation converts an address to a number, run it again with its data elsewhere, and refuse a result
-  that changes. A remainder by the alignment and a comparison with null then stay constants.
-- Done when: both constants are errors, and the semantic pass of `std` costs no more time.
-- Related: std.compiler.036
+- Evidence: add `keepsInks: bool` after `hasCmykColorKey` in `Decoder` of
+  `bin/std/modules/pixel/src/image/decode/jpg/jpg.swg`. `swc sema --module bin/std/modules/pixel` then reports a false
+  `sanity_err_borrow_escape` at `return try decoder.renderImage(buffer)`, which the change does not touch.
+- Evidence: the analysis of the views writes the address of `items[i].field` as a step and an offset modulo this step,
+  and forgets where the array starts and ends. With a step of 32, the pointer of the field `metadata` has the same
+  offset as a pointer of the elements, so it seems to show the decoder.
+- Next: keep the bounds of the array with the step in `BorrowPlace`, from the type that the index is applied to. An
+  address without known bounds stays as today.
+- Done when: the change above compiles, and the time of `swc sema` on `gui` does not grow.
+- Related: std.compiler.022, std.compiler.045
+
+### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
+
+- Evidence: in a loop of one block, `f(i + 1)` can receive `i` in release code. It comes from 3517b923, which is in the
+  commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
+- Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
+  release and a new base. Until then, compare a strange release result with devmode.
+- Done when: the latest published release and the base compiler hold the correction.

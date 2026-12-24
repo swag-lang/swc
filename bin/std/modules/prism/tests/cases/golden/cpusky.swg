@@ -51,7 +51,7 @@ func skyImage()->Pixel.Image
     noon.exposure             = Exposure{0.3}
     var noonImage = expect renderImage(gpu, ref renderer, ref scene, camera, noon)
     Swag.require(differ(ref noonImage, ref black), "the solar sky is inert")
-    Pixel.Testing.assertImageGolden(ref noonImage, windowsGoldenName("cpu/lights/sky-noon"))
+    Pixel.Testing.assertImageGolden(ref noonImage, "cpu/lights/sky-noon")
 
     var evening = noon
     evening.solarSky.hour       = 17

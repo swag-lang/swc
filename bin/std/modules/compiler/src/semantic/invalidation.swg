@@ -10,6 +10,7 @@ private struct ChangedPlace
     region: u32     // In the table of the function
     first:  u64     // Bytes of the region that change, up to `last`
     last:   u64
+    whole:  PlaceSet     // All that the block that ends can be, or `NoPlace` when each place ends
 }
 
 // Holds a variable that can show some of this storage when the instruction runs.
@@ -72,16 +73,17 @@ impl ViewChanges
     // Tells that the current instruction of `analyzer` ends the blocks that a set of addresses shows.
     //
     // Only a method that changes its receiver is a mistake here, for the views of what this one owns. The rest matters
-    // to the callers of the function.
-    mtd end(analyzer: *BorrowAnalyzer, set, receiver: PlaceSet)
+    // to the callers of the function. `isHeld` tells that the end of the receiver would end these blocks too,
+    // and `isNamed` that the caller gave the address of the one that ends.
+    mtd end(analyzer: *BorrowAnalyzer, set, receiver: PlaceSet, isHeld = false, isNamed = false)
     {
         let table = ref analyzer.table
         for i in table.placesOf(set).count
         {
             let place = table.placesOf(set)[i]
-            if table.isAlone(place.region)
+            if table.isOne(place.region)
             {
-                .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max}, owns(table, receiver, place.region))
+                .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max, isNamed ? set : NoPlace}, leadsTo(table, receiver, place.region, isHeld))
             }
         }
     }
@@ -252,6 +254,13 @@ impl ViewChanges
     private mtd const shows(analyzer: *const BorrowAnalyzer, set: PlaceSet, change: *const ChangedPlace)->bool
     {
         let table = ref analyzer.table
+
+        // Two elements of one list can both be the first one, and only one of them ends.
+        if change.whole != NoPlace and not (isWithin(table, set, change.whole) and isWithin(table, change.whole, set))
+        {
+            return false
+        }
+
         for place in table.placesOf(set) where place.region == change.region
         {
             if change.last == Swag.U64.Max
@@ -292,7 +301,8 @@ impl ViewChanges
                 isKnown = isKnown or known.at == change.at
             }
 
-            if isKnown or not .isTakenBefore(analyzer, change, view)
+            // A call that also gives the variable its new value leaves nothing of the former one to read.
+            if isKnown or .writesView(analyzer, change.at, view) or not .isTakenBefore(analyzer, change, view)
             {
                 continue
             }
@@ -724,6 +734,26 @@ private impl ViewChanges
     }
 }
 
+// Returns whether all the regions of a set are in another one.
+private func isWithin(table: *const BorrowTable, set, other: PlaceSet)->bool
+{
+    for place in table.placesOf(set)
+    {
+        var isFound = false
+        for known in table.placesOf(other)
+        {
+            isFound = isFound or known.region == place.region
+        }
+
+        if not isFound
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 // Returns whether the field that led to a region has another address now, on every path.
 private func isDetached(analyzer: *BorrowAnalyzer, wanted: u32)->bool
 {
@@ -765,11 +795,11 @@ private func isDetached(analyzer: *BorrowAnalyzer, wanted: u32)->bool
     return isTold
 }
 
-// Returns whether a region is what the values at some addresses own, with nothing else on the way.
-private func owns(table: *const BorrowTable, set: PlaceSet, region: u32)->bool
+// Returns whether a region is what the values at some addresses own, with nothing else on the way unless `isHeld` is set.
+private func leadsTo(table: *const BorrowTable, set: PlaceSet, region: u32, isHeld: bool)->bool
 {
     var item = ref table.regions[region]
-    while item.kind == .Content and item.isOwned
+    while item.kind == .Content and (item.isOwned or isHeld)
     {
         for place in table.placesOf(set) where place.region == item.parent
         {

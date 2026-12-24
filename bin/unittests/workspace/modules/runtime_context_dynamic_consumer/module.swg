@@ -1,6 +1,5 @@
-// Pin shared Core: the dynamically loaded library was built against that same instance.
-// A separate copy here would duplicate allocators and runtime contexts; the compiler cannot
-// infer this dependency from the library path computed at run time.
+// The library is only known by a path computed at run time: it has a runtime, a context and an
+// allocator of its own.
 #import("core", location: "swag@std", link: "shared-library")
 #static if #os == Swag.TargetOs.Windows
 {

@@ -21,6 +21,7 @@ private const Beta =
           mtd sum()->s32 => .x + .y + .z + .r + hidden(0)
           internal mtd low()->s32 => .y
       }
+      public struct Hiding { label: string }
       public enum Color { Red, Green }
       public func bigger!{T}(x: T)->T => hidden(x)
       func hidden!{T}(x: T)->T => x + 1
@@ -82,6 +83,9 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     requireError("func f(p: *Beta.P) { p.r = 1 }\n", "error[")
     requireError("func f()->Beta.P => Beta.P{y: 1}\n", "error[sema_err_struct_cast_field_access]: field 'y' of 'P' cannot be initialized here")
     requireError("func f(p: *Beta.P)->s32 => p.low()\n", "error[sema_err_unknown_public_member]: struct 'P' comes from another module and has no public member 'low'")
+
+    // The field without a value is not named: the module cannot give it one.
+    requireError("func f() { let h = Beta.Hiding{}; discard h }\n", "error[sema_err_type_requires_init]: type 'Hiding' needs complete initialization")
 
     // An `impl` in another module adds functions to a type, and opens nothing.
     requireError("impl Beta.P { mtd more()->s32 => .z }\nfunc f(p: *Beta.P)->s32 => p.more()\n", "error[sema_err_field_private]: field 'z' is private to 'P'")

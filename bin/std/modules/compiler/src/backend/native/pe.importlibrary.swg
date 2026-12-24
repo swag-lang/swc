@@ -5,18 +5,11 @@ using Core
 
 private const MachineX64 = 0x8664_u16
 
-// Names what a linker looks for, with the member of the archive that has it.
-private struct ArchiveName
-{
-    text:   String
-    member: u32
-}
-
 private struct ArchiveWriter
 {
     library: string
     members: Array!{Array!{u8}}
-    names:   Array!{ArchiveName}
+    names:   Array!{Native.ArchiveName}
 }
 
 // Writes the archive that lets the linker of another language use the functions of a shared library.
@@ -34,14 +27,14 @@ func writeImportLibrary(library: string, symbols: [..] const string)->Array!{u8}
         writer.addImport(symbol)
     }
 
-    return writer.write()
+    return Native.writeArchive(library, writer.members.toSlice(), ref writer.names, .Pe)
 }
 
 private impl ArchiveWriter
 {
     mtd name(prefix, text: string, suffix = "")
     {
-        .names.add(ArchiveName{String.join(prefix, text, suffix), cast(u32, .members.count)})
+        .names.add(Native.ArchiveName{String.join(prefix, text, suffix), cast(u32, .members.count)})
     }
 
     // Returns the name of the library without its extension, which the names of its parts hold.
@@ -124,110 +117,6 @@ private impl ArchiveWriter
         object.add(".idata$4", 8, slot.toSlice())
         object.symbol(Format.toString("\x7F%_NULL_THUNK_DATA", .stem()), 1, .External)
         .members.add(object.write())
-    }
-
-    mtd write()->Array!{u8}
-    {
-        const HeaderSize = 60_u64
-
-        func fill(size: u64)->u64 => size + (size & 1)
-
-        // A name of sixteen characters or more goes to a table of its own.
-        let isLong   = .library.count > 15
-        var first, second, long: Array!{u8}
-        var textSize = 0_u64
-        for ref it in .names
-        {
-            textSize += it.text.length + 1
-        }
-
-        let firstSize  = 4 + .names.count * 4 + textSize
-        let secondSize = 8 + .members.count * 4 + .names.count * 2 + textSize
-        if isLong
-        {
-            long.add(cast([..] const u8, .library))
-            long.add(0_u8)
-        }
-
-        var places: Array!{u32}
-        var place = 8 + HeaderSize * 2 + fill(firstSize) + fill(secondSize) + (isLong ? HeaderSize + fill(long.count) : 0)
-        for ref member in .members
-        {
-            places.add(cast(u32, place))
-            place += HeaderSize + fill(member.count)
-        }
-
-        // The first list has the names in the order of the members, with the numbers of other machines.
-        first.addLittleEndian(Math.nativeToBigEndian(cast(u32, .names.count)))
-        for ref it in .names
-        {
-            first.addLittleEndian(Math.nativeToBigEndian(places[it.member]))
-        }
-
-        for ref it in .names
-        {
-            first.add(cast([..] const u8, it.text))
-            first.add(0_u8)
-        }
-
-        // The second one is sorted.
-        .names.sort(func(a, b) => Latin1.compare(cast([..] const u8, a.text), cast([..] const u8, b.text)))
-        second.addLittleEndian(cast(u32, .members.count))
-        for at in places
-        {
-            second.addLittleEndian(at)
-        }
-
-        second.addLittleEndian(cast(u32, .names.count))
-        for ref it in .names
-        {
-            second.addLittleEndian(cast(u16, it.member + 1))
-        }
-
-        for ref it in .names
-        {
-            second.add(cast([..] const u8, it.text))
-            second.add(0_u8)
-        }
-
-        var bytes: Array!{u8}
-        bytes.add(cast([..] const u8, "!<arch>\n"))
-        addMember(ref bytes, "/", first.toSlice())
-        addMember(ref bytes, "/", second.toSlice())
-        if isLong
-        {
-            addMember(ref bytes, "//", long.toSlice())
-        }
-
-        for ref member in .members
-        {
-            addMember(ref bytes, isLong ? "/0" : Format.toString("%/", .library).toString(), member.toSlice())
-        }
-
-        return bytes
-    }
-}
-
-private func addMember(bytes: *Array!{u8}, name: string, content: [..] const u8)
-{
-    // Name, date, owner, group, mode and size, in columns, without anything that changes from one time to another.
-    const Widths = [16_u64, 12, 6, 6, 8, 10]
-    let size = Format.toString("%", content.count)
-    for text, i in [name, "0", "", "", "0", size.toString()]
-    {
-        let end = bytes.count + Widths[i]
-        bytes.add(cast([..] const u8, text))
-        while bytes.count < end
-        {
-            bytes.add(' '_u8)
-        }
-    }
-
-    bytes.add(cast([..] const u8, "`\n"))
-    bytes.add(content)
-    if content.count & 1
-    {
-        bytes.add('\n'_u8)
     }
 }
 

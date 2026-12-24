@@ -159,6 +159,11 @@ private impl SlotPromoter
         .pieces.clear()
         .copies.clear()
 
+        for ref slot, i in function.slots
+        {
+            .slots[i].isKept = slot.isShown
+        }
+
         // The widest parts come first, for the other ones to be found inside. A read across two of them comes
         // after both.
         if hasVectorValues(function)

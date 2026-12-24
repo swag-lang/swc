@@ -2,12 +2,12 @@
 
 This backlog covers deliberate changes to Swag language semantics and syntax. Comparative
 examples describe specific documented alternatives, not an exhaustive ranking of languages.
-Its implementation spans [compiler.frontend.md](compiler.frontend.md), [compiler.codegen.md](compiler.codegen.md),
-[compiler.optimization.md](compiler.optimization.md), and [compiler.build.md](compiler.build.md).
+Its implementation spans [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.codegen.md](../src/backlog/compiler.codegen.md),
+[compiler.optimization.md](../src/backlog/compiler.optimization.md), and [compiler.build.md](../src/backlog/compiler.build.md).
 
 Frontend, code-generation, optimization, and build defects belong in their corresponding compiler
 files. Module API changes belong in the module backlog. [language.parallelism.md](language.parallelism.md)
-owns native concurrency. [compiler.safety.md](compiler.safety.md) owns the proof machinery;
+owns native concurrency. [compiler.safety.md](../src/backlog/compiler.safety.md) owns the proof machinery;
 propose language declarations where they can express facts that the compiler cannot infer.
 
 ### language.design.015 — `#[Swag.EnumFlags]` changes implicitly assigned member values

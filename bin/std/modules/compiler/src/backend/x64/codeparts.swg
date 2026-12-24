@@ -28,6 +28,7 @@ struct CodePiece
     sites:      u32
     frames:     u32
     lines:      u32
+    places:     u32
 }
 
 // Loops start at multiples of this.
@@ -90,7 +91,8 @@ impl CodePart
             requests: cast(u32, emitter.requests.count),
             sites: cast(u32, emitter.sites.count),
             frames: cast(u32, emitter.map.frames.count),
-            lines: cast(u32, emitter.map.lines.count)})
+            lines: cast(u32, emitter.map.lines.count),
+            places: cast(u32, emitter.map.shownPlaces.count)})
     }
 
     // Adds the code at the end of the one of `emitter`, which holds the functions before.
@@ -180,6 +182,11 @@ impl CodePart
             var row = .map.lines[i]
             row.at += #wrap shift
             emitter.map.lines.add(row)
+        }
+
+        for i in before.places until piece.places
+        {
+            emitter.map.shownPlaces.add(.map.shownPlaces[i])
         }
     }
 }

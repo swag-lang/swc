@@ -278,6 +278,24 @@ impl Emitter
 
         .sizes[.function] = .asm.size() - entry
         .map.endFunction(.asm.size())
+        .noteShown()
+    }
+
+    // Tells a debugger where the variables of the function are.
+    private mtd noteShown()
+    {
+        let function = ref .module.functions[.function]
+        if not .isNative or function.shown.isEmpty()
+        {
+            return
+        }
+
+        let top = .incoming - cast(s32, .ownAbi().shadow)
+        .map.shownPlaces.add(top)
+        for ref it in function.shown
+        {
+            .map.shownPlaces.add(.slots[it.slot] + cast(s32, it.offset) - top)
+        }
     }
 
     // Returns whether the function that was prepared has a loop, whose start is aligned.

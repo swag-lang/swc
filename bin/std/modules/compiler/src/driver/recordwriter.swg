@@ -196,16 +196,9 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
 // Appends a change that a tool can apply, while the file still has the digest it names.
 private func appendEdit(text: *String, path: string, file: *SourceFile, edit: *const DiagnosticEdit)
 {
-    const Digits = "0123456789abcdef"
-    let digest = Hash.Sha256.compute(cast([..] const u8, file.text()))
+    let digest = digestOf(cast([..] const u8, file.text()))
     appendRange(text, file, edit.start, edit.length, path)
-    text.appendFormat(": edit: replace bytes %-% of source ", edit.start, edit.start + edit.length)
-    for i in 16_u32
-    {
-        text.append(Digits[digest[i / 8] >> (28 - i % 8 * 4) & 15])
-    }
-
-    text.append(" with '")
+    text.appendFormat(": edit: replace bytes %-% of source % with '", edit.start, edit.start + edit.length, digest)
     appendAscii(text, edit.text)
     text.append("'\n")
 }
@@ -286,6 +279,16 @@ func durationText(microseconds: u64)->String
     }
 
     return Format.toString("% min % s", seconds / 60, seconds % 60)
+}
+
+// Appends one field of a titled group, as `  label: value`.
+func appendField(text: *String, label, value: string)
+{
+    text.append("  ")
+    appendAscii(text, label)
+    text.append(": ")
+    appendAscii(text, value)
+    text.append("\n")
 }
 
 private func outcomeName(outcome: Outcome)->string

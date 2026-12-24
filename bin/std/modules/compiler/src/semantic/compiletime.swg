@@ -1516,7 +1516,7 @@ func trapText(trap: IrTrap)->string
 func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: TokenId)->string
 {
     let items = ref tokens.items
-    let first = cast(u64, token) + 2
+    var first = cast(u64, token) + 2
     if first >= items.count or items[first - 1].kind != .SymLeftParen
     {
         return ""
@@ -1531,7 +1531,18 @@ func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: Tok
             depth += 1
 
         case .SymComma, .SymRightParen where depth == 0:
-            let start = items[first].start
+
+            // Another argument can come before the condition, by its name.
+            let isNamed = first + 1 < i and
+                          items[first].kind == .Identifier and
+                          items[first + 1].kind == .SymColon
+            if isNamed and source.slice(items[first].start, tokens.lengthOf(cast(u32, first))) != "value"
+            {
+                first = i + 1
+                continue
+            }
+
+            let start = items[isNamed ? first + 2 : first].start
             let last  = cast(u32, i) - 1
             return i == first ? "" : source.slice(start, items[last].start + tokens.lengthOf(last) - start)
 

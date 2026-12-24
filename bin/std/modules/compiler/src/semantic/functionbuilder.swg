@@ -18,6 +18,8 @@ struct BuilderMark
     code:      u64      // Number of instructions
     arguments: u64      // Number of call arguments
     traps:     u64      // Number of pending traps
+    shown:     u64      // Number of shown variables
+    shadows:   u64      // Number of those in registers
     block:     u32      // Current block
     isDead:    bool     // Whether the current position can be reached
 }
@@ -69,6 +71,7 @@ struct FunctionBuilder
     marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
     extent:   u32                       // Innermost block or statement, from the scopes of `marks`
     room:     u32                       // Innermost block
+    shadows:  Array!{ShownRegister}     // Variables in registers that a debugger shows
 
     private
     {
@@ -93,6 +96,7 @@ impl FunctionBuilder
             .target.slots.clear()
             .target.blocks.clear()
             .target.arguments.clear()
+            .target.shown.clear()
         }
         else
         {
@@ -110,6 +114,7 @@ impl FunctionBuilder
         .guards.clear()
         .isGuarded = false
         .wide.clear()
+        .shadows.clear()
         .extent   = FunctionScope
         .room     = FunctionScope
         .isDead   = false
@@ -283,6 +288,8 @@ impl FunctionBuilder
             code: .target.code.count,
             arguments: .target.arguments.count,
             traps: .traps.count,
+            shown: .target.shown.count,
+            shadows: .shadows.count,
             block: .block,
             isDead: .isDead}
     }
@@ -297,6 +304,8 @@ impl FunctionBuilder
         .target.arguments.resize(mark.arguments)
         .reached.resize(mark.blocks)
         .traps.resize(mark.traps)
+        .target.shown.resize(mark.shown)
+        .shadows.resize(mark.shadows)
         .marks.rewind(mark.code, mark.values)
         while not .guards.isEmpty() and .guards.back().at >= mark.code
         {

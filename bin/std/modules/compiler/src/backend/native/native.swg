@@ -30,6 +30,13 @@ struct NativeImport
     public systemCall: u32 = NoValue
 }
 
+// Gives the bytes of a file to link with a program.
+struct NativeArchive
+{
+    public name:  string               // Name that the imports refer to: a path, or the name of a library
+    public bytes: [..] const u8
+}
+
 // Gives a source of the module to [[Compiler.buildNative]], for the debug information.
 struct NativeSource
 {
@@ -116,6 +123,16 @@ struct NativeOptions
 
     public imports: [..] const NativeImport = []     // Origin of each host function, in the order of [[Compiler.IrModule.hosts]]
     public exports: [..] const NativeExport = []     // Functions that other files can refer to; the others stay private
+
+    // Archives and objects of other languages, for an executable or a shared library.
+    //
+    // An import finds its function there when its [[Compiler.NativeImport.library]] is the name of an archive. Only
+    // the objects that the program needs are taken. Their constructors run when the program calls the import
+    // `Swag.startLinked`, which each archive offers.
+    public archives: [..] const NativeArchive = []
+
+    // Shared libraries that define what the archives need. The program loads the ones that define something.
+    public libraries: [..] const NativeArchive = []
 
     // Bytes at the start of the module data that the program never writes, a multiple of 16.
     //
@@ -216,6 +233,17 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     }
 
     try collectSymbols(ref program, options)
+    var linked: Native.Linked
+    if options.output != .Object and options.archives.count
+    {
+        if isWindows
+        {
+            fail Errors.BadParameterError{"the archives of other languages are only linked for Linux"}
+        }
+
+        try Elf.linkObjects(ref program, options.archives, options.libraries, ref linked)
+    }
+
     if options.output == .Object
     {
         return isWindows ? try Pe.writeObject(ref program) : try Elf.writeObject(ref program)
@@ -228,6 +256,22 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
 //
 // `library` is the name of the file of the library, and `symbols` lists the functions that it exports.
 func buildImportLibrary(library: string, symbols: [..] const string)->Array!{u8} => Pe.writeImportLibrary(library, symbols)
+
+// Writes a static library: an archive that holds an object, which [[buildNative]] wrote with these exported names.
+//
+// `name` is the name of the object in the archive.
+func buildArchive(name: string, object: [..] const u8, symbols: [..] const string, format: NativeFormat)->Array!{u8}
+{
+    var names: Array!{Native.ArchiveName}
+    for symbol in symbols
+    {
+        names.add(Native.ArchiveName{String.from(symbol), 0})
+    }
+
+    var member: Array!{u8}
+    member.add(object)
+    return Native.writeArchive(name, [member], ref names, format)
+}
 
 private func refuse(message: String) fail
 {
@@ -421,6 +465,16 @@ private func isSameLibrary(first, second: string)->bool
     return Latin1.compare(stem(first), stem(second), ignoreCase: true) == 0
 }
 
+private func isArchive(archives: [..] const NativeArchive, library: string)->bool
+{
+    for ref it in archives where it.name == library
+    {
+        return true
+    }
+
+    return false
+}
+
 // Names the imports and the exports of the program, and makes the code refer to its imports.
 private func collectSymbols(program: *Native.Program, options: NativeOptions) fail
 {
@@ -494,7 +548,7 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
             try refuse(Format.toString("the host function `%` has no library", host.name))
         }
 
-        if options.output != .Object and library.count
+        if options.output != .Object and library.count and not isArchive(options.archives, library)
         {
             try checkName(library)
             if not program.libraries.contains(library)

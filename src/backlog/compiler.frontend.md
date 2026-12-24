@@ -98,7 +98,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.007 — Suppress dependent errors while keeping independent diagnostics
 
-- Evidence: [the semantic wait checker](../src/Compiler/Sema/Helpers/SemaCycle.cpp)
+- Evidence: [the semantic wait checker](../Compiler/Sema/Helpers/SemaCycle.cpp)
   suppresses stalled dependency reports once an error is known. Failed constants, aliases,
   field types, return types, impl blocks, enums, generic bodies and `#static if` conditions
   leave each a single report beside an independent error
@@ -436,3 +436,24 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   opposite mistake.
 - Next: give the field of a read-only place the `const` that an element of an array already gets.
 - Done when: both compilers refuse the two forms, unless the interface is `const`.
+
+### compiler.frontend.046 — A `using` of an imported module fails from time to time
+
+- Evidence: on 2026-12-24, on Windows 11, `swc build --rebuild --module tools/compiler/swcs -bc release` failed 1 time in
+  14 on the same sources, and once more just before, whose message was not kept. It stops at
+  `tools/compiler/swcs/src/main.swg:1:13` with `sema_err_using_not_scope`: `'using' needs a namespace, struct, or enum,
+  but 'Compiler' is neither`. The other runs pass, so `Compiler` is resolved before the import has published its
+  namespace, or to another symbol of that name.
+- Next: print the kind of the symbol that was found. Then make a `using` wait for the namespaces of the imports.
+- Done when: 200 builds in a row pass.
+- Related: std.compiler.020, whose first `swcs` comes from this build.
+
+### compiler.frontend.047 — Give an imported struct one identity in a type test
+
+- Evidence: on 2026-12-24, on Windows 11 in release, `bin/apps/modules/swagscope/tests/cases/functional/viewers/markdown/links.swg:23`
+  fails each time. The interface under the pointer holds an `InlineView`, whose name `Swag.kindOf` gives, but
+  `w is Markdown.InlineView` is false. It fails since `InlineView` of
+  `bin/std/modules/gui/src/controls/markdown/inlineview.swg` is public (commit `e2f2644e88`). It passes with `swcs`.
+- Next: compare the descriptor of the type that `gui` stores in the interface with the one that `swagscope` tests.
+- Done when: the test passes with `swc`, or `src/` is removed.
+- Related: compiler.codegen.017

@@ -426,7 +426,7 @@ private impl ImageWriter
         }
 
         var identity: DebugIdentity
-        deref debugFile = buildPdb(.program, sections.toSlice(), ref identity)
+        deref debugFile = buildPdb(.program, sections.toSlice(), cast(u32, .data), ref identity)
         Memory.copy(.bytes.storage() + .identity, ref identity, #sizeof(DebugIdentity))
     }
 
@@ -538,7 +538,7 @@ private impl ImageWriter
             case .Data:      target = .data
             case .Import:    target = .slots + places[it.target] * 8_u64
             case .Image:     target = 0
-            case .Loaded, .Protected, .ProtectedLimit: unreachable
+            case .Loaded, .Protected, .ProtectedLimit, .Linked: unreachable
             }
 
             let place = .text + it.offset

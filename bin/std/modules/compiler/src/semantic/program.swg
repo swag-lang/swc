@@ -147,7 +147,10 @@ struct Program
     target:          Swag.TargetOs                      // System that a setup asks about, while its own code runs on `system`
     imports:         Array!{LoweredImport}              // Those that it imports
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
+    cpu:             String                             // Value of `#cpu`
+    warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
+    showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
     runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one
@@ -159,6 +162,7 @@ struct Program
     module:          IrModule                           // Result
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
+    linked:          Array!{String}                     // Names that `#foreignlib` gives
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
@@ -283,6 +287,7 @@ impl Program
         .tokenNames.clear()
         .nameScopes.clear()
         .provided.clear()
+        .linked.clear()
         .included.clear()
         .printed.clear()
         .lookup.clear()

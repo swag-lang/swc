@@ -54,7 +54,7 @@ impl EarlyStart
         .lowered = lowered
         .printed = printed
         let owner   = unwrap .owner
-        let level   = levelOf(owner.options.configuration)
+        let level   = owner.level()
         let workers = owner.options.workers
         .before.data        = lowered.module.data
         .before.relocations = lowered.module.relocations
@@ -217,7 +217,7 @@ impl EarlyStart
 
         let changes = JitChanges.between(ref .before, ref program.module)
         let moved   = .removeUnused(ref program, .split.count)
-        optimizeModule(ref program.module, levelOf(owner.options.configuration), workers)
+        optimizeModule(ref program.module, owner.level(), workers)
         .ready.wait()
         if not .failure.isEmpty()
         {

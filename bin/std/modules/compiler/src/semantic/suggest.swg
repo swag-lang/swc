@@ -6,7 +6,7 @@ using Core
 // Finds the name that a program probably meant, for the errors about a name that nothing declares.
 
 // Names seen so far, and the closest one to what is written.
-private struct NameSearch
+struct NameSearch
 {
     text:     string          // Name written in the program
     best:     string = ""     // Closest name, or nothing

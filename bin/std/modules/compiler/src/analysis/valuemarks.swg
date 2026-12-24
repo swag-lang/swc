@@ -141,28 +141,28 @@ struct CheckRange
 // The code generator writes it beside the instructions, and the analysis is its only reader.
 struct FunctionMarks
 {
-    ranges:     Array!{CheckRange}     // In the order of the instructions; everything is checked before the first one
-    values:     Array!{ValueMark}      // In the order of the instructions
-    moves:      Array!{MoveMark}       // In the order of the instructions
-    views:      Array!{ViewMark}
-    places:     Array!{PlaceMark}     // In the order of the declarations; the last one of an address is the good one
-    owned:      Array!{OwnedMark}
-    leaves:     Array!{LeaveMark}     // In the order of the instructions
-    contexts:   Array!{ContextMark}
-    takes:      Array!{TakeMark}
-    renewals:   Array!{u32}               // Calls that put right a value just copied or moved, by index
-    ends:       Array!{u32}               // Calls that run what a value does at its end, by index
-    requests:   Array!{RequestMark}       // In the order of the instructions
-    failures:   Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
-    counts:     Array!{IrValue}           // Words that are numbers for the program, and never addresses
-    numbers:    Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
-    expansions: Array!{ExpansionMark}     // In the order of the instructions
-    scopes:     Array!{u32}               // Scope around each one, which comes before it
-    errorValue: IrValue                   // Parameter that shows where an error goes, or `NoValue`
-    keepsViews: bool                      // What the function returns is copied before its variables end
-    encoded:    Array!{IrValue}           // Addresses that the code turns into numbers
-    returnsAddress: bool                  // The result of the function is a pointer
-    isAnalyzed: bool                      // The function was judged, and nothing is left to report
+    ranges:         Array!{CheckRange}     // In the order of the instructions; everything is checked before the first one
+    values:         Array!{ValueMark}      // In the order of the instructions
+    moves:          Array!{MoveMark}       // In the order of the instructions
+    views:          Array!{ViewMark}
+    places:         Array!{PlaceMark}     // In the order of the declarations; the last one of an address is the good one
+    owned:          Array!{OwnedMark}
+    leaves:         Array!{LeaveMark}     // In the order of the instructions
+    contexts:       Array!{ContextMark}
+    takes:          Array!{TakeMark}
+    renewals:       Array!{u32}               // Calls that put right a value just copied or moved, by index
+    ends:           Array!{u32}               // Calls that run what a value does at its end, by index
+    requests:       Array!{RequestMark}       // In the order of the instructions
+    failures:       Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
+    counts:         Array!{IrValue}           // Words that are numbers for the program, and never addresses
+    numbers:        Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
+    expansions:     Array!{ExpansionMark}     // In the order of the instructions
+    scopes:         Array!{u32}               // Scope around each one, which comes before it
+    errorValue:     IrValue                   // Parameter that shows where an error goes, or `NoValue`
+    keepsViews:     bool                      // What the function returns is copied before its variables end
+    encoded:        Array!{IrValue}           // Addresses that the code turns into numbers
+    returnsAddress: bool                      // The result of the function is a pointer
+    isAnalyzed:     bool                      // The function was judged, and nothing is left to report
 }
 
 impl FunctionMarks
@@ -329,11 +329,62 @@ impl FunctionMarks
         }
     }
 
-    // Follows the instructions, once the one at each index is at the place that `places` tells.
+    // Follows the instructions, once what was added before each one starts at the place that `places` tells.
+    //
+    // There is one place more than instructions. A mark that names an instruction follows it past what was added.
     mtd moveTo(places: [..] const u32)
     {
-        for ref item in .ranges { item.at = places[item.at]; }
-        for ref item in .values { item.at = places[item.at]; }
-        for ref item in .moves { item.at = places[item.at]; }
+        for ref item in .ranges
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .values
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .moves
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .places
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .leaves
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .takes
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .expansions
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .contexts
+        {
+            item.at = places[item.at + 1] - 1
+        }
+
+        for ref item in .requests
+        {
+            item.at = places[item.at + 1] - 1
+        }
+
+        for list in [ref .renewals, ref .ends, ref .failures, ref .numbers]
+        {
+            for ref at in deref list
+            {
+                deref at = places[deref at + 1] - 1
+            }
+        }
     }
 }

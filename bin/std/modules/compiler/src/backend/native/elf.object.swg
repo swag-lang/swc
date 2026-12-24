@@ -52,7 +52,7 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
         discard out.endSection(Section{name: name, type: .Program, flags: isWritable ? .Allocated | .Writable : .Allocated, align: module.dataAlign}, start)
     }
 
-    // The debug sections follow each other: the abbreviations, the functions, then the lines.
+    // The debug sections follow each other: the abbreviations, the functions, the lines, then the ranges.
     let frames = cast(u32, out.sections.count)
     var table: Dwarf.FrameTable
     if program.hasUnwind
@@ -70,8 +70,12 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
     named.add([Text, Constants, Data])
     if program.sources.count
     {
-        debug = out.debugInfo(program, 0)
+        debug = out.debugInfo(program, 0, 0)
         named.add([abbreviations, abbreviations + 2])
+        if not debug.ranges.isEmpty()
+        {
+            named.add(abbreviations + 3)
+        }
     }
 
     let symbols     = cast(u32, out.sections.count)
@@ -87,7 +91,7 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
             case .Constants: out.rela(it.offset, Constants, .Distance, it.addend)
             case .Data:      out.rela(it.offset, Data, .Distance, it.addend)
             case .Import:    out.rela(it.offset, firstImport + it.target, .SlotDistance, it.addend)
-            case .Image, .Loaded, .Protected, .ProtectedLimit: unreachable
+            case .Image, .Loaded, .Protected, .ProtectedLimit, .Linked: unreachable
             }
         }
 
@@ -128,6 +132,7 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
     {
         const Abbreviations = 4_u32
         const Lines         = 5_u32
+        const Ranges        = 6_u32
 
         for i in 2_u32
         {
@@ -135,8 +140,9 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
             start = out.size()
             for ref it in i ? debug.lineFields : debug.infoFields
             {
-                let target = it.target == .Code ? Text : it.target == .Lines ? Lines : Abbreviations
-                out.rela(it.offset, target, it.target == .Code ? .Address : .Offset, it.addend)
+                const Targets: [Dwarf.DebugTarget] u32 = [Text, Abbreviations, Lines, Ranges, Data]
+                let isAddress = it.target == .Code or it.target == .Data
+                out.rela(it.offset, Targets[it.target], isAddress ? .Address : .Offset, it.addend)
             }
 
             addSection(ref out, i ? ".rela.debug_line" : ".rela.debug_info", symbols, abbreviations + 1 + i, start)

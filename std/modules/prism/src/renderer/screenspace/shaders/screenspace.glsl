@@ -292,6 +292,15 @@ bool isEyeStill(ScreenView view)
     return max(max(abs(eye.x), abs(eye.y)), max(abs(along.x), abs(along.y)) * view.lens.y) < 1e-5;
 }
 
+// Distance from the entering edge in frames of local screen motion.
+// The first edge reached when tracing back also handles diagonal entry.
+float framesInsideView(vec2 uv, vec2 motion)
+{
+    vec2 inward = mix(1.0 - uv, uv, greaterThan(motion, vec2(0.0)));
+    vec2 age = inward / max(abs(motion), vec2(1e-6));
+    return min(age.x, age.y);
+}
+
 // Motion is measured without jitter. History textures are stored on the rasterized grid.
 //
 // The jitter alone moves the pixels along the border of a still view up to a pixel out of the

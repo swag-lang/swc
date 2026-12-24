@@ -92,6 +92,7 @@ namespace __Win32RT
         func GetCurrentProcess()->HANDLE
         func GetCurrentThreadId()->DWORD
         func SetUnhandledExceptionFilter(lpTopLevelExceptionFilter: maybe *void)->maybe *void
+        func SetThreadStackGuarantee(stackSizeInBytes: *u32)->BOOL
         #[Swag.NoReturn]
         func ExitProcess(uExitCode: u32)
         func TerminateProcess(hProcess: HANDLE, uExitCode: u32)->BOOL
@@ -782,6 +783,23 @@ func __hostTestRestoreHardwareFilter(previous: maybe *void)
 {
     discard __Win32RT.SetUnhandledExceptionFilter(previous)
 }
+
+// Keeps the end of the stack of the calling thread for the function of the program that says why it ends, which only
+// speaks for a thread that keeps it. `runtimesource.swg` of the compiler has the same value: a change here is a
+// change there.
+//
+// A thread that the runtime or a library of the language starts calls it first.
+func __hostEnterFaultStack()
+{
+    if not Swag.jit()
+    {
+        var size = 0x1_0000_u32
+        discard __Win32RT.SetThreadStackGuarantee(ref size)
+    }
+}
+
+// Ends what '__hostEnterFaultStack' started, which Windows does with the thread.
+func __hostLeaveFaultStack() {}
 
 func __captureStack(skip: u32, wh: [..] maybe *void)->u32
 {

@@ -14,6 +14,12 @@ namespace System
     func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64;
     func unmap(address, size: u64)->s64;
     func action(signal: s32, new, old, size: u64)->s64;
+    func protect(address, size: u64, protection: s32)->s64;
+    func alternate(new, old: u64)->s64;
+    func leave();
+    func identity()->s32;
+    func send(process, signal: s32)->s64;
+    func pause()->s64;
 }
 """
 
@@ -55,11 +61,115 @@ namespace Host
 
 namespace Fault
 {
-    // Gives the faults back to the system, which ends the process by a signal.
+    // The stack that a handler runs on starts with this word, which tells the threads of the program from the ones of
+    // other languages. `runtime/os.linux.exception.swg` gives the same to the other threads: a change there is a change here.
+    const StackSize = 0x1_0000_u64
+    const StackMark = 0x6B63_6174_5367_6177_u64
+
+    const OnStack = 0x0800_0000_u64
+
+    var isReporting: u32
+
+    // Gives the first thread a stack for the handlers, after a page that nothing can use.
+    func prepare()
+    {
+        const Page = 4096_u64
+
+        let memory = System.map(0, StackSize + Page, 0, 0x22, -1, 0)
+        if memory <= 0 { return; }
+        let stack = cast(u64, memory) + Page
+        if System.protect(stack, StackSize, 3) != 0 { return; }
+        deref cast(*u64, stack) = StackMark
+        var given: [3] u64 = [stack, 0, StackSize]
+        var known: [3] u64
+        discard System.alternate(cast(u64, ref given[0]), cast(u64, ref known[0]))
+
+        // A library that starts before the program can have its own.
+        if known[1] & 2 == 0 { discard System.alternate(cast(u64, ref known[0]), 0) }
+    }
+
+    // Returns the address of `System.leave`, which `nativeruntime.swg` writes here.
+    func leaving()->u64 => 0
+
+    // Tells why the program ends when it follows a wrong pointer or uses too much stack. What a library already
+    // handles stays as it is.
+    func watch()
+    {
+        prepare()
+        for signal in [11, 7]
+        {
+            // The handler receives three arguments, runs on the other stack, and ends with `leave`.
+            var given: [4] u64 = [cast(u64, ref tell), 0x0400_0004 | OnStack, leaving(), 0]
+            var known: [4] u64
+            discard System.action(signal, cast(u64, ref given[0]), cast(u64, ref known[0]), 8)
+            if known[0] != 0 { discard System.action(signal, cast(u64, ref known[0]), 0, 8) }
+        }
+    }
+
+    // Lets the handler of the tests run when no stack is left.
+    func prepareTests()
+    {
+        prepare()
+        for signal in [11, 7, 8]
+        {
+            var known: [4] u64
+            if System.action(signal, 0, cast(u64, ref known[0]), 8) != 0 { continue; }
+            known[1] |= OnStack
+            discard System.action(signal, cast(u64, ref known[0]), 0, 8)
+        }
+    }
+
+    // Gives the faults back to an ordinary program.
     func release()
     {
         var none: [4] u64
         for signal in [11, 7, 8] { discard System.action(signal, cast(u64, ref none[0]), 0, 8) }
+        watch()
+    }
+
+    // Returns the place of the stack that the handler runs on, or zero for a thread that is not one of the program.
+    func stackOf(context: u64)->u64
+    {
+        let stack = cast([*] const u64, context + 16)
+        if stack[1] & 2 != 0 or stack[2] != StackSize { return 0 }
+        return deref cast(*const u64, stack[0]) == StackMark ? stack[0] : 0
+    }
+
+    // Returns why the processor refused an instruction. The code of the program touches a new part of the stack in
+    // order, so an address next to the stack pointer is one that the stack cannot reach.
+    func reasonOf(signal: s32, info, context: u64)->u32
+    {
+        const Below = 256_u64
+        const Above = 0x1_0000_u64
+
+        if signal == 8 { return 3 }
+
+        // The system gives no address for one that the processor cannot have.
+        if cast([*] const s32, info)[2] == 0x80 { return 11 }
+        let address = cast([*] const u64, info)[2]
+        if address < 0x1_0000 { return 5 }
+        let stack = cast([*] const u64, context + 40)[15]
+        return address + Below >= stack and address < stack + Above ? Stop.TooMuchStack : 11
+    }
+
+    // Writes the reason, then lets the instruction run again, which ends the process as if nothing handled the signal.
+    // Only the system can be called: the thread can have stopped anywhere.
+    func tell(signal: s32, info, context: u64)
+    {
+        // Another thread writes, and ends the process.
+        while Swag.atomicExchange(ref isReporting, 1) != 0 { discard System.pause() }
+
+        let isSent = cast([*] const s32, info)[2] <= 0
+        if not isSent and stackOf(context) != 0
+        {
+            Text.writeString(2, "error: ")
+            Text.writeString(2, Stop.reason(reasonOf(signal, info, context)))
+            Text.writeString(2, "\n")
+        }
+
+        var none: [4] u64
+        discard System.action(signal, cast(u64, ref none[0]), 0, 8)
+        if isSent { discard System.send(System.identity(), signal) }
     }
 
     // Sends the thread to the routine that stops the program, with the place of the instruction that the
@@ -89,13 +199,13 @@ namespace Fault
             if low != 0 { position = known[low - 1] >> 32 }
         }
 
-        // The system gives no address for one that the processor cannot have.
-        let hasAddress = cast([*] const s32, info)[2] != 0x80
-        let address    = cast([*] const u64, info)[2]
-        registers[8]  = signal == 8 ? 3 : hasAddress and address < 0x1_0000 ? 5 : 11
+        // When no stack is left, what follows runs on the one of this handler.
+        let reason = reasonOf(signal, info, context)
+        let stack  = reason == Stop.TooMuchStack ? stackOf(context) : 0
+        registers[8]  = reason
         registers[9]  = position
         registers[12] = 0
-        registers[15] = ((registers[15] - 128) & ~15_u64) - 8
+        registers[15] = (stack != 0 ? stack + StackSize : (registers[15] - 128) & ~15_u64) - 8
         registers[16] = base
     }
 }
@@ -111,6 +221,8 @@ namespace Kernel
     func GetCommandLineW()->[*] const u16;
     func VirtualAlloc(address, size: u64, kind, protection: u32)->u64;
     func VirtualFree(address, size: u64, kind: u32)->s32;
+    func SetThreadStackGuarantee(size: *u32)->s32;
+    func SetUnhandledExceptionFilter(filter: u64)->u64;
 }
 """
 
@@ -129,6 +241,47 @@ namespace System
     }
 
     func exit(code: s32) { Kernel.ExitProcess(cast #bit (u32, code)) }
+}
+
+namespace Fault
+{
+    // What is kept of the stack of a thread for its last function. It also tells the threads of the program from the ones
+    // of other languages. `runtime/os.win32.swg` gives the same to the other threads: a change there is a change here.
+    const StackSize = 0x1_0000_u32
+
+    // Tells why the program ends when it follows a wrong pointer or uses too much stack. What a library already
+    // handles stays as it is.
+    func watch()
+    {
+        var size  = StackSize
+        discard Kernel.SetThreadStackGuarantee(ref size)
+        let known = Kernel.SetUnhandledExceptionFilter(cast(u64, ref tell))
+        if known != 0 { discard Kernel.SetUnhandledExceptionFilter(known) }
+    }
+
+    // Writes the reason, and lets the system end the process. `parts` holds the address of the exception, then the one
+    // of the state of the thread.
+    func tell(parts: [*] const u64)->s32
+    {
+        const AccessViolation = 0xC000_0005_u32
+        const InPageError     = 0xC000_0006_u32
+        const StackOverflow   = 0xC000_00FD_u32
+        const AddressAt       = 5     // Second detail of the first two, in words
+
+        // Zero asks for what is kept.
+        var size = 0_u32
+        discard Kernel.SetThreadStackGuarantee(ref size)
+        if size < StackSize { return 0 }
+
+        let record = cast([*] const u64, parts[0])
+        let code   = cast(u32, record[0] & 0xFFFF_FFFF)
+        if code != AccessViolation and code != InPageError and code != StackOverflow { return 0 }
+
+        Text.writeString(2, "error: ")
+        Text.writeString(2, Stop.reason(code == StackOverflow ? Stop.TooMuchStack : record[AddressAt] < 0x1_0000 ? 5 : 11))
+        Text.writeString(2, "\n")
+        return 0
+    }
 }
 
 namespace Host
@@ -463,6 +616,9 @@ namespace Stop
     // The exit code of a program after a panic.
     const ExitCode = 102_s32
 
+    // A reason that no check gives: the system refused more stack.
+    const TooMuchStack = 14_u32
+
     // A source of the program, as `nativeruntime.swg` writes it. The places count from the start of the table.
     struct Source
     {
@@ -491,6 +647,7 @@ namespace Stop
         case 11: return "memory access violation"
         case 12: return "shift amount is negative or not below the bit width of the shifted value"
         case 13: return "loop count is negative"
+        case 14: return "the program uses too much stack"
         default: return "runtime error"
         }
     }

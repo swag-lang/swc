@@ -380,6 +380,15 @@ it, so discuss the contract before the code.
   and `codeview.swg` as the records that a `.pdb` and a COFF object share. An object leaves the addresses to the linker.
 - The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
   its own functions leaves it out.
+- An executable says why a wrong pointer or too much stack ends it. Its code has no check for that: `Fault.watch` gives
+  the system a function that writes one line on the error output, then lets the instruction run again. The process
+  ends as it does without the line: signal `SIGSEGV`, code 139 on Linux, and the code of the exception on Windows.
+- On Linux this function runs on another stack of 64 KB, which starts with a mark. `Fault.prepare` makes the one of the
+  first thread, and `Swag.enterFaultStack` those of the threads of the runtime and of the library. A thread without
+  this mark, a signal that a process sends, and a signal that something handles before the program or after it starts
+  give no line. An address next to the stack pointer means that no stack is left. In tests the same stack lets the
+  report go on with the place of the instruction, and the test fails.
+- On Windows each of these threads keeps 64 KB of its stack for the function, which only speaks for a thread that does.
 
 ### Semantic
 

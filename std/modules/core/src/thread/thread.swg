@@ -210,9 +210,28 @@ impl Thread
     }
 }
 
+// Lets the program say why the calling thread ends it, from the start of the thread to its end. The release that builds
+// this module can have a runtime without these functions.
+internal func enterFaultStack()
+{
+    #static if #defined(Swag.enterFaultStack)
+    {
+        Swag.enterFaultStack()
+    }
+}
+
+internal func leaveFaultStack()
+{
+    #static if #defined(Swag.leaveFaultStack)
+    {
+        Swag.leaveFaultStack()
+    }
+}
+
 #[Swag.CallingConvention(.C)]
 private func threadEntry(param: maybe *void)->u32
 {
+    enterFaultStack()
     let thread = cast(*Thread, unwrap param)
     Swag.setContext(thread.context)
     let lambda = thread.userLambda
@@ -224,6 +243,7 @@ private func threadEntry(param: maybe *void)->u32
     thread.context.tempAllocator.release()
     thread.context.releaseErrorStorage()
     Swag.releaseAllocatorThreadCache()
+    leaveFaultStack()
     return 0
 }
 

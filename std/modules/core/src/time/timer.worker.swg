@@ -17,6 +17,8 @@ private struct TimerWorker
 #[Swag.CallingConvention(.C)]
 internal func timerWorkerEntry(param: maybe *void)->u32
 {
+    Threading.enterFaultStack()
+    defer Threading.leaveFaultStack()
     let state = cast(*TimerWorker, unwrap param)
     defer Swag.releaseAllocatorThreadCache()
     for

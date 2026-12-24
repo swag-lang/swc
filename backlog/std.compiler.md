@@ -769,26 +769,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the three applications compile on the interfaces of the standard modules and pass their smoke tests.
 - Related: std.compiler.009, std.compiler.072
 
-### std.compiler.097 — Say that a native program used too much stack
-
-- Evidence: on 2026-12-24, on Linux in devmode and in release, a built program whose calls never end stops with SIGSEGV,
-  status 139, and prints nothing. The main thread, a thread of `Core.Threading` and one frame of 16 MB
-  do the same. `swc test -e native` reports that the executable exited with code 139: only the last `event=start` line tells
-  which test it was. `swc run` on the JIT says `the program uses too much stack`, since its code compares `rsp` with a
-  limit. Windows was not run.
-- Evidence: a null pointer that a native program follows is also a bare SIGSEGV outside of tests. In tests the handler of
-  `runtime/os.linux.exception.swg` reports it, on an alternate stack that only the thread of the tests has.
-- Choice: a handler on an alternate stack costs nothing in the generated code, and also covers the null pointer. Each
-  thread needs its own stack of 64 KB, made in the start of the threads of the runtime and of core. In C, making and
-  ending a thread took 7.5 us without this stack and 10 us with it, the best of 3 runs on a loaded machine. The threads
-  of other languages stay without a message, and the handler must leave those of a C library alone.
-- Choice: the check of the JIT, `Emitter.checkStack`, needs no signal and works on both systems. It adds a load, a
-  comparison and a branch to each function that makes calls or has a frame of 4096 bytes, and a limit for each thread in
-  its context. Its cost in time and size was not measured. Code in C that goes too deep still gives SIGSEGV.
-- Next: choose with the owner. The handler is enough for a message; the check is only needed to go on after the fault.
-- Done when: a native program that uses too much stack prints one error line, on the main thread and on another one, or
-  the reference says that the system ends it. `swc test -e native` gives the test in its error in the first case.
-
 ### std.compiler.098 — Run a checked compiler before each release
 
 - Evidence: a compiler built with `-bc devmode` checks each index, and stops where the release one reads other memory.

@@ -252,7 +252,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             fail Errors.BadParameterError{"the program has no `#main`"}
         }
 
-        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first)
+        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first, watch: runtime.watch)
 
     case .SharedLibrary:
 
@@ -479,8 +479,8 @@ private func hasEntry(program: *const LoweredProgram, kind: EntryKind)->bool
 // Adds the function that runs the entries of some kinds in order.
 //
 // The tests run only when [[Compiler.LoweredProgram.testGuard]] tells so, and `#main` runs in their place otherwise.
-// Such a process first gives its faults back to the system: they are those of an ordinary program.
-private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource, linked = NoValue, unlinked = NoValue)->u32
+// The faults of such a process are those of an ordinary program.
+private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource, linked = NoValue, unlinked = NoValue, watch = NoValue)->u32
 {
     let release = runtime.release
     var function: IrFunction
@@ -491,6 +491,12 @@ private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const 
     {
         // The objects of other languages are ready before any code of the program.
         function.emit(block, IrInst{op: .CallHost, type: .Void, dst: NoValue, a: linked, b: 0, position: NoValue})
+    }
+
+    if watch != NoValue
+    {
+        // After what those objects handle, which stays theirs.
+        function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: watch, b: 0, position: NoValue})
     }
 
     if program.testGuard != NoValue and release != NoValue

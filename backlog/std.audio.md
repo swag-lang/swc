@@ -230,7 +230,10 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   pre-echo it would hide. Dependent substreams play through eight channels. One that would add more, or
   whose channel map names a position that WAVE lacks (wide, direct or top surround), is left out
   (`src/codec/eac3/layered.swg`), and the sound of the others plays.
-- Next: take each tool only with a stream that uses it.
+  None of the seven E-AC-3 streams of the FFmpeg test suite has enhanced coupling, pre-noise data or more
+  than eight channels. The Dolby delivery kit whose digests `fluster` lists
+  (`ott.dolby.com`, `EC-3_Online_Delivery_Kit_1.6`) was out of reach and is not known to use them either.
+- Next: take each tool only with a stream that uses it, and look in that kit first.
 - Done when: a public stream of each tool matches a reference decoder within tolerance.
 
 ### std.audio.034 — Audio formats the module leaves out

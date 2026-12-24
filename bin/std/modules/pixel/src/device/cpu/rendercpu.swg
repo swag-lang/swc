@@ -256,6 +256,11 @@ private
     var g_FontGammaLutMutex: Swag.Mutex
 }
 
+// Returns the nearest pixel of a row or a column, for a coordinate that can exceed any integer.
+#[Swag.Inline]
+private func pixelIndex(coordinate: f32, last: s32)->s32 =>
+    coordinate > 0 ? cast(s32, Math.min(coordinate, cast(f32, last))) : 0
+
 private func ensureFontGammaLut()
 {
     g_FontGammaLutMutex.lock()
@@ -593,10 +598,10 @@ private impl RenderCpu
         }
 
         var result: #returntype
-        result.minX = Math.clamp(cast(s32, Math.floor(lowest.x)), 0, image.width - 1)
-        result.minY = Math.clamp(cast(s32, Math.floor(lowest.y)), 0, image.height - 1)
-        result.maxX = Math.clamp(cast(s32, Math.ceil(highest.x)) - 1, 0, image.width - 1)
-        result.maxY = Math.clamp(cast(s32, Math.ceil(highest.y)) - 1, 0, image.height - 1)
+        result.minX = pixelIndex(Math.floor(lowest.x), image.width - 1)
+        result.minY = pixelIndex(Math.floor(lowest.y), image.height - 1)
+        result.maxX = pixelIndex(Math.ceil(highest.x) - 1, image.width - 1)
+        result.maxY = pixelIndex(Math.ceil(highest.y) - 1, image.height - 1)
 
         if .scissorOn
         {
@@ -2746,10 +2751,10 @@ private impl RenderCpu
             area = -area
         }
 
-        let minX = Math.max(Math.clamp(cast(s32, Math.floor(Math.min(p0.x, p1.x, p2.x))), 0, batch.width - 1), batch.clipMinX)
-        let minY = Math.max(Math.clamp(cast(s32, Math.floor(Math.min(p0.y, p1.y, p2.y))), 0, batch.height - 1), bandMinY, batch.clipMinY)
-        let maxX = Math.min(Math.clamp(cast(s32, Math.ceil(Math.max(p0.x, p1.x, p2.x))) - 1, 0, batch.width - 1), batch.clipMaxX)
-        let maxY = Math.min(Math.clamp(cast(s32, Math.ceil(Math.max(p0.y, p1.y, p2.y))) - 1, 0, batch.height - 1), bandMaxY, batch.clipMaxY)
+        let minX = Math.max(pixelIndex(Math.floor(Math.min(p0.x, p1.x, p2.x)), batch.width - 1), batch.clipMinX)
+        let minY = Math.max(pixelIndex(Math.floor(Math.min(p0.y, p1.y, p2.y)), batch.height - 1), bandMinY, batch.clipMinY)
+        let maxX = Math.min(pixelIndex(Math.ceil(Math.max(p0.x, p1.x, p2.x)) - 1, batch.width - 1), batch.clipMaxX)
+        let maxY = Math.min(pixelIndex(Math.ceil(Math.max(p0.y, p1.y, p2.y)) - 1, batch.height - 1), bandMaxY, batch.clipMaxY)
         if minX > maxX or minY > maxY
         {
             return
@@ -5184,10 +5189,10 @@ private impl RenderCpu
             return false
         }
 
-        let bboxMinX = Math.max(Math.clamp(cast(s32, Math.floor(left)), 0, batch.width - 1), batch.clipMinX)
-        let bboxMaxX = Math.min(Math.clamp(cast(s32, Math.ceil(right)) - 1, 0, batch.width - 1), batch.clipMaxX)
-        let bboxMinY = Math.max(Math.clamp(cast(s32, Math.floor(top)), 0, batch.height - 1), bandMinY, batch.clipMinY)
-        let bboxMaxY = Math.min(Math.clamp(cast(s32, Math.ceil(bottom)) - 1, 0, batch.height - 1), bandMaxY, batch.clipMaxY)
+        let bboxMinX = Math.max(pixelIndex(Math.floor(left), batch.width - 1), batch.clipMinX)
+        let bboxMaxX = Math.min(pixelIndex(Math.ceil(right) - 1, batch.width - 1), batch.clipMaxX)
+        let bboxMinY = Math.max(pixelIndex(Math.floor(top), batch.height - 1), bandMinY, batch.clipMinY)
+        let bboxMaxY = Math.min(pixelIndex(Math.ceil(bottom) - 1, batch.height - 1), bandMaxY, batch.clipMaxY)
         let width    = bboxMaxX - bboxMinX + 1
         let height   = bboxMaxY - bboxMinY + 1
 
@@ -5349,8 +5354,8 @@ private impl RenderCpu
                 }
 
                 // Use the same rounded, target-clamped range as drawTriangleBatch.
-                let firstY = Math.max(bounds.minY, Math.clamp(cast(s32, Math.floor(low)), 0, batch.height - 1))
-                let lastY  = Math.min(bounds.maxY, Math.clamp(cast(s32, Math.ceil(high)) - 1, 0, batch.height - 1))
+                let firstY = Math.max(bounds.minY, pixelIndex(Math.floor(low), batch.height - 1))
+                let lastY  = Math.min(bounds.maxY, pixelIndex(Math.ceil(high) - 1, batch.height - 1))
                 if firstY > lastY
                 {
                     continue

@@ -537,9 +537,11 @@ namespace Platform.Xcb
         try check(eglSwapInterval(eglGetCurrentDisplay(), interval), "eglSwapInterval")
     }
 
+    // An X11 connection belongs to the module that opened it, which ends before this one. EGL still uses it, so only
+    // the displays without one are terminated here. The end of the process releases the others.
     #drop
     {
-        for owner in g_Displays
+        for owner in g_Displays where owner.connection == null
         {
             discard eglTerminate(owner.display)
         }

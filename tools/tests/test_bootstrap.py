@@ -58,14 +58,18 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(bootstrap.program(self.output / 'release').read_bytes(), b'kept')
 
     def test_pinned_base_is_downloaded_once_and_verified(self):
-        asset = {'url': self.base.as_uri(), 'sha256': bootstrap.digest(self.base)}
+        archive = self.root / 'swag.zip'
+        with zipfile.ZipFile(archive, 'w') as files:
+            files.write(self.base, 'swag/swcs')
+        asset = {'url': archive.as_uri(), 'program': 'swag/swcs', 'sha256': bootstrap.digest(self.base)}
         pin = self.root / 'pin.json'
         pin.write_text(json.dumps({'tag': 'swcs-1', 'assets': {bootstrap.host(): asset}}))
         with patch.dict(os.environ), redirect_stdout(io.StringIO()):
             os.environ.pop('SWCS_BASE', None)
             base, is_swc = bootstrap.find_base(None, self.output, pin)
             self.assertEqual((base.read_bytes(), is_swc), (b'base', False))
-            self.base.write_bytes(b'changed')
+            with zipfile.ZipFile(archive, 'w') as files:
+                files.writestr('swag/swcs', b'changed')
             self.assertEqual(bootstrap.find_base(None, self.output, pin)[0].read_bytes(), b'base')
             base.write_bytes(b'damaged')
             with self.assertRaisesRegex(ValueError, 'not the one'):

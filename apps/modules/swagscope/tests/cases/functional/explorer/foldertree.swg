@@ -1428,6 +1428,7 @@ internal func waitMark(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, p
         Swag.require(window.runCommand(ViewerCommands.TreeMode))
         let tree = unwrap window.explorer.folderTree
         tree.watchWholeDrives = wholeDrive
+        window.explorer.setTreeFiles(.Hidden)
 
         // The rare second look leaves the reports of a drive alone to tell what changed.
         tree.pace = {listing: 20, drives: 20, probe: wholeDrive ? 600_000_u64 : 20_u64}
@@ -1951,4 +1952,96 @@ struct OlderScene
     setTreeDrives(workspace.primary, root, [outer, root])
     let tree = openTree(ref host, workspace.primary, work)
     Swag.require(not treeFolder(tree, outer)!.expanded and treeFolder(tree, root)!.expanded)
+}
+
+// The tree lists the files of a branch after its folders. A pane listing folders makes it hide them
+// again, and a file chosen in the tree opens in the pane that reads.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-files-", "")
+    createFolders(root, ["Disk/Inside"])
+    defer catch Directory.delete(root, recurse: true)
+    let disk = Path.combine(root, "Disk")
+    let file = Path.combine(disk, "Notes.txt")
+    expect File.writeAllText(file, "Scope")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, height: 420)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [disk])
+    window.openExplorer(disk)
+    completeExplorer(ref host, unwrap window.explorer)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
+    let scene    = unwrap workspace.scene()
+    let explorer = unwrap workspace.folderTreeWindow()!.explorer
+    let tree     = unwrap explorer.folderTree
+    completeTreeSelection(ref host, tree, "Disk")
+
+    // A listing follows the tree, which then shows folders only.
+    Swag.require(not tree.isShowingFiles() and treeFolder(tree, file) == null)
+
+    explorer.setTreeFiles(.Shown)
+    Swag.require(tree.isShowingFiles())
+    tree.list.expand(unwrap treeFolder(tree, disk))
+    waitFolder(ref host, tree, file)
+    let inside = Path.combine(disk, "Inside")
+    Swag.require(rowOf(tree, unwrap treeFolder(tree, inside)) < rowOf(tree, unwrap treeFolder(tree, file)))
+    Swag.require(not treeFolder(tree, file)!.canExpand())
+
+    let listing = unwrap scene.views[scene.viewInCell(1)].document
+    host.click(rowPoint(ref host, tree, unwrap treeFolder(tree, file)))
+    completeExplorer(ref host, unwrap listing.explorer)
+    Swag.require(listing.explorer.selected != Swag.U64.Max)
+    Swag.require(Path.equals(listing.explorer.entries[listing.explorer.selected].path, file))
+}
+
+// A folder dropped onto a reading pane is listed there, and that pane follows nothing.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-drag-", "")
+    createFolders(root, ["Disk/Inside"])
+    defer catch Directory.delete(root, recurse: true)
+    let disk   = Path.combine(root, "Disk")
+    let inside = Path.combine(disk, "Inside")
+    let file   = Path.combine(disk, "Notes.txt")
+    expect File.writeAllText(file, "Scope")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, height: 420)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [disk])
+    window.openExplorer(disk)
+    completeExplorer(ref host, unwrap window.explorer)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
+    let scene = unwrap workspace.scene()
+    let tree  = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    completeTreeSelection(ref host, tree, "Disk")
+    tree.list.expand(unwrap treeFolder(tree, disk))
+    waitFolder(ref host, tree, inside)
+
+    // The listing opens a file and becomes a reader, which keeps following the tree.
+    let index  = scene.viewInCell(1)
+    let reader = unwrap scene.views[index].document
+    let listing = unwrap reader.explorer
+    for slot in listing.shown where not listing.entries[slot].directory
+    {
+        listing.activate(slot)
+        break
+    }
+
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(not reader.isExploring() and scene.sourceOf(index) == scene.folderTreeIndex())
+
+    var target = reader.localToSurface(reader.clientRect().center())
+    host.surface.surfaceToScreen(ref target)
+    // Starting the drag needs a desktop; the drop it ends with is delivered directly.
+    Swag.require(host.dropFiles(target, [inside.toString()]) != .None)
+    host.pump()
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(reader.isExploring() and scene.sourceOf(index) == Swag.U64.Max)
+    let target2 = reader.explorer
+    completeExplorer(ref host, target2)
+    Swag.require(Path.equals(target2.listing.path, inside))
 }

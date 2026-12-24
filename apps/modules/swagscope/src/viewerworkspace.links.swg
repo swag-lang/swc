@@ -947,7 +947,8 @@ impl ViewerWorkspace
 
     mtd dropLinkedExplorerFile(scene: *const ViewerScene, cell: u64, path: string)->bool
     {
-        if not scene.linked or not scene.links.explorer or scene.compared
+        // A folder is listed by the pane it lands on, which then follows nothing.
+        if not scene.linked or not scene.links.explorer or scene.compared or Directory.exists(path)
         {
             return false
         }

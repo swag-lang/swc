@@ -21,6 +21,9 @@ const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCom
 const ArchiveSortOptions = [ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions]
 enum ExplorerKindFilter { All, Videos, Images, Audio, Documents, Subtitles, Archives, Folders }
 enum ExplorerArtworkSource { Online, Local }
+
+// Whether the tree lists files: by what follows it, or as the reader chose.
+enum TreeFilesChoice { Automatic, Shown, Hidden }
 const ExplorerModeValues:          [6] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large, .Auto]
 const ExplorerKindFilterValues:    [8] ExplorerKindFilter    = [.All, .Videos, .Images, .Audio, .Documents, .Subtitles, .Archives, .Folders]
 const ExplorerArtworkSourceValues: [2] ExplorerArtworkSource = [.Online, .Local]
@@ -237,6 +240,7 @@ struct Explorer
     freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
     folderTree:            maybe *ExplorerFolderTree
     treeMode:              bool
+    treeFiles:             TreeFilesChoice
     placesActive:          bool
     mode:                  ExplorerMode          = .Medium     // The layout currently shown.
     modeChoice:            ExplorerMode          = .Auto       // The reader's choice for this location.
@@ -1736,6 +1740,7 @@ impl Explorer
         }
 
         let tree   = unwrap .folderTree
+        tree.setShowsFiles(.treeShowsFiles())
         let target = .window.workspace?.linkedFollowingExplorer(.window) orelse me
         if target.showingPlaces()
         {
@@ -3673,7 +3678,7 @@ impl Explorer
             if row < .shown.count
             {
                 let entry = ref .entries[.shown[row]]
-                if .isReaderEntry(.shown[row]) and not entry.path.isEmpty()
+                if .isDraggableEntry(.shown[row]) and not entry.path.isEmpty()
                 {
                     .dragPath    = entry.path
                     .dragEntry   = .shown[row]
@@ -3757,6 +3762,16 @@ impl Explorer
 
         discard source.startDrag(ref data, .Copy)
         return true
+    }
+
+    // Carries a place of the tree out of it, as a row of a listing does.
+    mtd dragPlace(source: *Wnd, path: string)
+    {
+        var data: DragData
+        data.addFile(path)
+        .draggingFile = true
+        defer .draggingFile = false
+        discard source.startDrag(ref data, .Copy)
     }
 
     mtd suspend()
@@ -4022,6 +4037,11 @@ impl Explorer
         .activate(.selected)
     }
 
+    // A file can be dragged out to a reader, and a folder of the disk to any pane to be listed there.
+    mtd const isDraggableEntry(index: u64)->bool
+        => .isReaderEntry(index) or
+           (index < .entries.count and .entries[index].directory and not .listing.isArchive and not .listing.isFileStore)
+
     mtd const isReaderEntry(index: u64)->bool
     {
         let entry = ref .entries[index]
@@ -4078,6 +4098,59 @@ impl Explorer
         .pendingOpen       = index
         .pendingOpenAction = null
         .requestPreview()
+    }
+
+    // Opens a file chosen in the tree, down the chain of panes that follow it: a listing shows it
+    // in its folder and a reader opens it. A tree nothing follows opens it in its own pane.
+    mtd openTreeFile(path: string)
+    {
+        let following = .window.workspace?.linkedFollowingExplorer(.window)
+        following?.showFile(path)
+        if not (.window.workspace?.openLinkedExplorerFile(.window, path) orelse false) and not following
+        {
+            .window.queueFile(path, restoreResume: true)
+        }
+    }
+
+    // Lists the folder of `path` and selects it there.
+    mtd showFile(path: string)
+    {
+        let folder = Path.directoryName(path) orelse ""
+        if .listingMatchesRequest and not .showingPlaces() and Path.equals(.listing.path, folder)
+        {
+            for slot, row in .shown where Path.equals(.entries[slot].path, path)
+            {
+                .revealRow(row)
+                break
+            }
+
+            return
+        }
+
+        var state = ExplorerFolderState.capture(me)
+        state.path     = folder
+        state.folder   = ""
+        state.query    = ""
+        state.selected = path
+        state.scroll   = {}
+        .navigate(folder, restore: state)
+    }
+
+    // The tree lists files until a pane listing folders follows it, unless the reader chose.
+    mtd treeShowsFiles()->bool
+    {
+        if .treeFiles != .Automatic
+        {
+            return .treeFiles == .Shown
+        }
+
+        return .window.workspace?.linkedFollowingExplorer(.window) == null
+    }
+
+    mtd setTreeFiles(choice: TreeFilesChoice)
+    {
+        .treeFiles = choice
+        .folderTree?.setShowsFiles(.treeShowsFiles())
     }
 
     mtd activate(index: u64)

@@ -488,16 +488,27 @@ impl MemoryChecker
         let types = ref .program!.types
         var slotOf: Array!{u32}
         reset(ref slotOf, code.values.count, NoValue)
-        for ref inst in code.code where inst.dst != NoValue and .writes[inst.dst] == 1
+        // Each arm of a choice takes again the address of the variable that has the result.
+        var sames: Array!{u32}
+        reset(ref sames, code.values.count, 0_u32)
+        for ref inst in code.code where inst.op == .SlotAddress and inst.imm == 0 and inst.dst != NoValue
         {
-            if inst.op == .SlotAddress and inst.imm == 0
+            if sames[inst.dst] == 0
             {
                 slotOf[inst.dst] = inst.a
             }
-            else if inst.op == .Copy and not .isTurn(inst.dst)
-            {
-                slotOf[inst.dst] = slotOf[inst.a]
-            }
+
+            sames[inst.dst] += slotOf[inst.dst] == inst.a ? 1_u32 : 0
+        }
+
+        for i in code.values.count where sames[i] != .writes[i]
+        {
+            slotOf[i] = NoValue
+        }
+
+        for ref inst in code.code where inst.op == .Copy and inst.dst != NoValue and .writes[inst.dst] == 1 and not .isTurn(inst.dst)
+        {
+            slotOf[inst.dst] = slotOf[inst.a]
         }
 
         for i in code.slots.count

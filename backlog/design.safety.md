@@ -109,9 +109,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an
   error that keeps what a pointer parameter leads to is a hole until it does this.
 - Evidence: the work for a function has a limit, 400,000 steps and 1,000 more for each instruction, past which the function is
-  refused (`strict_err_function_too_large`). Each of the 351 sources of `core` was made strict in turn, alone: no crash and no
-  check without an end, but 38 refusals for this limit, most of them in `serialization/tagbin` and `filesystem`, whose type `Value`
-  contains itself. They can be right code, so the limit or the walk is still to correct.
+  refused (`strict_err_function_too_large`). Each of the 351 sources of `core` was made strict in turn, alone: no crash, no check of
+  more than 2 seconds, and no function over the limit. In `swagvault`, 6 of 65 sources have one, because of the types of `gui`:
+  `ResidentMenu.open` has 50 instructions and 15,664 regions, one for each address of the types that it leads to. A region must be made
+  only when the code reads it.
+- Question for the owner: `x keeps y` says that `x` can show what `y` owns too. So `swap` cannot be called with two elements of one list
+  when their type has both an owner and a view, as `{name: String, shown: string}`. It is refused in a small program; 8 of the 55 views
+  that leave in `core` are in `slice/sort.swg`, on calls of `swap`, and which types they come from is still to check. Proposal:
+  `x keeps y.*`, what the views of `y` show and nothing that it owns.
 - Evidence: from the second address on, the regions of one type share the list of their words (`RegionGraph.outlineOf`), as long as the
   code names none of them and each of their addresses has a type. A region that gets a name, or joins another kind of region, takes a
   copy (`open`). The check of the compiler module takes half of the time, and the 17 functions that were refused as too large pass

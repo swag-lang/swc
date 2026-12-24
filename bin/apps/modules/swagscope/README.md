@@ -482,9 +482,9 @@ are also available.
 - `Image` maps encoded raster and SVG input read-only, so decoding does not first allocate a
   second file-sized heap buffer. Its selectors follow the registered decoders: among others BMP,
   DDS, EXR, GIF, ICO, JPEG, JPEG 2000, JPEG XL, JPEG XR, KTX2, PNG, PSD, QOI, TGA, TIFF and WebP
-  from Pixel, HEIF and AVIF (`.heic`, `.heif`, `.hif`, `.avif`) from Video, and camera RAW files
+  from Pixel, HEIF and AVIF (`.heic`, `.heif`, `.hif`, `.avif`, `.avifs`) from Video, and camera RAW files
   (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG and other vendor formats) through their embedded
-  preview or a sensor decoder, plus Pixel's SVG parser. It plays GIF, APNG, and WebP
+  preview or a sensor decoder, plus Pixel's SVG parser. It plays GIF, APNG, WebP and AVIF
   animations and navigates TIFF pages, icon variants, PSD raster layers, texture subresources,
   and EXR parts within Pixel's supported subsets. A photograph stands upright as the EXIF
   orientation its camera recorded asks, in the viewer and in its thumbnail. Ctrl+C, or Copy image in

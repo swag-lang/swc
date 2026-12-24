@@ -36,10 +36,17 @@ func writesOneOfTwoPlaces(counter: *Counter, isMine: bool)->u32
     return mine.total
 }
 
+// Right: who gives the closure adds what it does, as in `values.callback.swg`.
 func callsWhatItReceived(add: func||())
     where never writes
 {
-    add()     // swc-expected-error {{strict_err_effect}}
+    add()
+}
+
+func givesWhatWrites(counter: *Counter)
+    where never writes
+{
+    callsWhatItReceived(func|counter|() { counter.total = 5; })     // swc-expected-error {{strict_err_effect}}
 }
 
 func callsOneOfTwo(counter: *Counter, isMine: bool)->u32

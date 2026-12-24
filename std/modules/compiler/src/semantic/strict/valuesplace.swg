@@ -15,8 +15,8 @@ struct AddressReader
 enum AddressRoot: u8
 {
     Unknown
-    Slot       // Variable `index` of the function
-    Param      // What the parameter `index` shows
+    Slot      // Variable `index` of the function
+    Param     // What the parameter `index` shows
 }
 
 // Holds an address at a known distance of its root.
@@ -59,7 +59,10 @@ impl AddressReader
     // Returns the only instruction that gives a value, or null.
     mtd const definitionOf(value: IrValue)->maybe *const IrInst
     {
-        if value < .code!.paramCount or value >= .firsts.count or .firsts[value] == 0 or .nexts[.firsts[value] - 1] != 0
+        if value < .code!.paramCount or
+           value >= .firsts.count or
+           .firsts[value] == 0 or
+           .nexts[.firsts[value] - 1] != 0
         {
             return null
         }
@@ -177,7 +180,10 @@ impl AddressReader
                 // The closure receives the bytes that follow its address, after its other arguments.
                 let count = program.module.functions[target].paramCount
                 let given = count == inst.imm and count != 0 and place.root == .Slot ? .placeOf(.code.arguments[inst.b + count - 1]) : AddressPlace{}
-                if given.root != .Slot or given.index != place.index or given.offset != start + #wrap 8 or program.marks[target].errorValue == count - 1
+                if given.root != .Slot or
+                   given.index != place.index or
+                   given.offset != start + #wrap 8 or
+                   program.marks[target].errorValue == count - 1
                 {
                     continue
                 }
@@ -190,12 +196,13 @@ impl AddressReader
         }
     }
 
-    // Returns the only function whose address the 8 bytes at `place` ever hold, or `NoValue`.
-    mtd const functionIn(program: *const Program, place: AddressPlace)->u32
+    // Returns the only function whose address the 8 bytes at `place` ever hold, or `NoValue`. The call `receiver` is known to receive a
+    // closure there.
+    mtd const functionIn(program: *const Program, place: AddressPlace, receiver = NoValue)->u32
     {
         var result = NoValue
         let end    = place.offset + #wrap 8
-        for ref inst in .code!.code
+        for ref inst, k in .code!.code
         {
             if not .isFollowed(inst, place)
             {
@@ -206,7 +213,10 @@ impl AddressReader
             {
             case .Store:
                 let at = .placeOf(inst.a)
-                if at.root != .Slot or at.index != place.index or at.offset + #wrap inst.imm >= end or at.offset + #wrap inst.imm + #wrap 8 <= place.offset
+                if at.root != .Slot or
+                   at.index != place.index or
+                   at.offset + #wrap inst.imm >= end or
+                   at.offset + #wrap inst.imm + #wrap 8 <= place.offset
                 {
                     continue
                 }
@@ -221,7 +231,10 @@ impl AddressReader
 
             case .MemCopy, .MemZero:
                 let at = .placeOf(inst.a)
-                if at.root == .Slot and at.index == place.index and at.offset < end and at.offset + #wrap inst.imm > place.offset
+                if at.root == .Slot and
+                   at.index == place.index and
+                   at.offset < end and
+                   at.offset + #wrap inst.imm > place.offset
                 {
                     return NoValue
                 }
@@ -230,10 +243,12 @@ impl AddressReader
             case .Call, .CallIndirect:
                 for i in cast(u32, inst.imm)
                 {
-                    let at      = .placeOf(.code.arguments[inst.b + i])
-                    let isGiven = at.root == .Slot and at.index == place.index
-                    let isLent  = inst.op == .Call and inst.a < program.owners.count and not writesArgument(program, program.owners[inst.a], i)
-                    if isGiven and at.offset != end and not isLent
+                    let at = .placeOf(.code.arguments[inst.b + i])
+                    if at.root == .Slot and
+                       at.index == place.index and
+                       at.offset != end and
+                       k != receiver and
+                       (inst.op != .Call or not onlyReads(program, inst.a, i))
                     {
                         return NoValue
                     }
@@ -257,7 +272,10 @@ impl AddressReader
             let at    = .placeOf(inst.a)
             let start = at.offset + #wrap (inst.op == .Store ? inst.imm : 0_u64)
             let size  = inst.op == .Store ? 8_u64 : inst.imm
-            if at.root != .Slot or at.index != place.index or start >= end or start + #wrap size <= place.offset
+            if at.root != .Slot or
+               at.index != place.index or
+               start >= end or
+               start + #wrap size <= place.offset
             {
                 continue
             }
@@ -272,4 +290,22 @@ impl AddressReader
 
         return not result.isEmpty()
     }
+}
+
+// Returns whether a function of the module does nothing else with the address at its argument `index` than read there, or call the
+// closure that it is.
+private func onlyReads(program: *const Program, target, index: u32)->bool
+{
+    if target >= program.owners.count
+    {
+        return false
+    }
+
+    let function = program.owners[target]
+    let info     = ref program.functions[function]
+    let param    = paramAt(program, info, index)
+    return not writesArgument(program, function, index) or
+           param != NoValue and
+           program.types.kindOf(program.params[info.firstParam + param].type) == .Closure or
+           isBorrowGuard(program.module.functions[target].name.toString())
 }

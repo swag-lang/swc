@@ -193,15 +193,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
-- Question: how a parameter says what the function that it receives never does. Proposal: a clause on the parameter, `where body never
-  writes`, as `keeps` and `lends` already start with a place. The body of the function is checked with this promise for its calls to `body`.
-  At each call, a closure written there is read like a private function, a function given by its name needs the clause, and a value of the
-  caller needs the same clause on its own parameter. A field or a variable of a function type cannot say it, so that a call through it stays
-  refused under `never`. The design says that the type of the callback has the clauses, as in `func(u32) never writes`: it would make two types of one signature, and
-  each conversion, generic argument and overload would have to choose.
-- Question: `where never writes besides body` for functions such as `sort`, which do what the closure does. Proposal: leave it out. Without a clause
-  on the parameter, the function does not promise anything, as today.
-- Next: the clauses of a parameter that is a function, once the question above is decided.
+- Decided: no notation tells what a closure given to a parameter never does. The function that calls it promises for itself only, and the one
+  that gives it adds its effects (`valuescallbacks.swg`, `values.callback.swg`). The closure has to be written in the call or in a variable
+  with this value only, or be a parameter that is passed on. Refused under `never` until it is worth the work: a closure that captures
+  the closure of a parameter, a parameter `func||` that receives closures itself, and `null` for a `maybe func||`.
+- Evidence: `swc fix --clauses` proposes `never writes` without knowing which closures only run during a call: it proposes
+  nothing for a function that calls its parameter.
+- Next: give `swc fix --clauses` what `runsDuringCall` knows, then try the proposals of `core` that have a closure as parameter, such as `sort`.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 

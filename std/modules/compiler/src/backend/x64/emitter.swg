@@ -12,7 +12,8 @@ struct Context
     pending:    u32     // Index of the trap that stopped the program plus one, or zero
     running:    u32     // Number of calls that other threads make
     owner:      u64     // Thread that calls the program, or zero
-    padding:    [24] u8
+    stackBase:  u64     // Lowest address of the stack of the outermost call, where a nested call can start
+    padding:    [16] u8
     threads:    [128] u64     // Stack pointers of the calls that other threads make, or zero
 }
 
@@ -416,12 +417,41 @@ impl Emitter
 // Program entry and exit.
 private impl Emitter
 {
+    // What the host can use past the limit before it calls the program again.
+    const StackMargin = 0x1_0000_s32
+
     func contextMem(offset: s32)->Mem => Mem{fix: .Context, disp: offset}
+
+    // Sets the limit for the call from the host whose stack pointer is in `stack`. A handler of signals can run on a
+    // stack of its own, which has no limit: the one of the outermost call says nothing about it. Changes `rbx` and `r12`,
+    // which the entry has already saved.
+    mtd emitStackLimit(stack: Reg)
+    {
+        let asm = ref .asm
+        if not .checkStack
+        {
+            return
+        }
+
+        let base  = contextMem(cast(s32, #offsetof(Context.stackBase)))
+        let limit = contextMem(cast(s32, #offsetof(Context.stackLimit)))
+        asm.mov(true, R12, stack)
+        asm.alu(.Sub, true, R12, memOperand(base))
+        asm.loadZero(3, Rbx, contextMem(cast(s32, #offsetof(Context.stackSize))))
+        asm.aluImm(.Add, true, regOperand(Rbx), StackMargin)
+        asm.alu(.Cmp, true, R12, regOperand(Rbx))
+        asm.movImm(Rbx, Swag.U64.Max)     // The sum below is then under any stack
+        let isOther = asm.skipIf(.Above)
+        asm.loadZero(3, Rbx, base)
+        asm.bind(isOther)
+        asm.aluImm(.Add, true, regOperand(Rbx), StackMargin)
+        asm.store(3, limit, Rbx)
+    }
 
     mtd emitRoutines()
     {
         const EntryAt   = cast(s32, #offsetof(Context.entry))
-        const LimitAt   = cast(s32, #offsetof(Context.stackLimit))
+        const BaseAt    = cast(s32, #offsetof(Context.stackBase))
         const SizeAt    = cast(s32, #offsetof(Context.stackSize))
         const PendingAt = cast(s32, #offsetof(Context.pending))
 
@@ -455,9 +485,11 @@ private impl Emitter
         let nested = asm.skipIf(.NotEqual)
         asm.mov(true, R10, Rsp)
         asm.alu(.Sub, true, R10, memOperand(contextMem(SizeAt)))
-        asm.store(3, contextMem(LimitAt), R10)
+        asm.aluImm(.Sub, true, regOperand(R10), StackMargin)
+        asm.store(3, contextMem(BaseAt), R10)
         asm.storeImm(2, contextMem(PendingAt), 0)
         asm.bind(nested)
+        .emitStackLimit(Rsp)
         .moveVectors(savedFloats, vectorBytes, true)
         asm.store(3, contextMem(EntryAt), Rsp)
         let saves = cast(s32, Math.countOnes(savedInts) + (Math.countOnes(savedInts) & 1)) * 8
@@ -468,6 +500,7 @@ private impl Emitter
         .moveVectors(savedFloats, vectorBytes, false)
         asm.pop(R10)
         asm.store(3, contextMem(EntryAt), R10)
+        .emitStackLimit(R10)
         if .isOpen
         {
             .emitRelease()

@@ -145,6 +145,26 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     }
 }
 
+// A scene drawn before its top level exists starts with the software trace. The frames that have
+// one use the hardware trace, and a trace adopted from a background compiler keeps its stand-in.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    for adopted in [false, true]
+    {
+        var reflections: TracedReflections
+        defer reflections.release(gpu)
+        expect reflections.prepare(gpu, {enabled: true}, {enabled: true}, 32, 24, false, adopted)
+        let software = reflections.traceFor(false)
+        Swag.require(software.isValid() and not reflections.hardwarePipeline.isValid())
+
+        expect reflections.prepare(gpu, {enabled: true}, {enabled: true}, 32, 24, true, adopted)
+        Swag.require(reflections.traceFor(false) == software)
+        Swag.require((reflections.traceFor(true) == software) == adopted, "the software trace stands for the hardware one")
+    }
+}
+
 // Traced views share the same static punctual table. An authored light edit, a change to the
 // sun, or a headlight change in an unlit world needs a new upload.
 #test

@@ -1025,7 +1025,8 @@ impl ModelView
 
     // Prism reserves a readback slot before recording. With both slots
     // occupied only one more request fits. A fourth replaces its pose.
-    // Limit manual navigation to two requests for lower input latency.
+    // Keep two requests at rest and in manual navigation: the GPU then starts a frame as soon as
+    // the last one ends, and the input latency stays low.
     // Match by serial because the worker can skip a superseded request.
     mtd tickFrame()
     {
@@ -1057,9 +1058,8 @@ impl ModelView
         }
 
         let playing = .isAnimationPlaying()
-        let moving  = playing or .cameraRevision != .requestedCamera
         let limit   = playing and .cpuFrames ? cast(u64, .frameCameras.count) : 2_u64
-        if .inFlight and (not moving or .requestedFrame >= .collectedFrame + limit or .preparing)
+        if .inFlight and (.requestedFrame >= .collectedFrame + limit or .preparing)
         {
             return
         }

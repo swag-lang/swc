@@ -384,7 +384,7 @@ internal impl ImageStreaming
     }
 
     // Starts streaming `file` as image `index`.
-    mtd add(index: u32, file: ImageFile, usage: ImageUsage, active: bool = true, backing: maybe Streaming.ISource = null)
+    mtd add(index: u32, file: ImageFile, usage: ImageUsage, active: bool = true, backing: maybe Streaming.ISource = null, stamps: maybe *Cook.SourceStamps = null)
     {
         if .images.count <= index
         {
@@ -444,7 +444,7 @@ internal impl ImageStreaming
         if active
         {
             .active.add(index)
-            .begin(image)
+            .begin(image, stamps)
         }
         else
         {
@@ -453,7 +453,7 @@ internal impl ImageStreaming
     }
 
     // Requests what an image reads first: the start of a KTX2 file, or the whole of another.
-    mtd begin(image: *StreamedImage)
+    mtd begin(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
     {
         if image.ktx2
         {
@@ -462,7 +462,7 @@ internal impl ImageStreaming
             return
         }
 
-        .beginCooked(image)
+        .beginCooked(image, stamps)
     }
 
     mtd requestHead(image: *StreamedImage, size: u64)
@@ -1163,6 +1163,7 @@ internal impl Renderer
     mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
     {
         .imageStreaming?.invalidatePlan()
+        var stamps: Cook.SourceStamps
         for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
             if not .imageStreaming
@@ -1177,7 +1178,7 @@ internal impl Renderer
                 .imageStreaming.activity = .activity
             }
 
-            .imageStreaming.add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing)
+            .imageStreaming.add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing, ref stamps)
         }
 
         let streaming = .imageStreaming
@@ -1600,6 +1601,11 @@ internal impl Renderer
             .materialTable[material].maps[slot].texture    = entry
             .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .markMaterial(material)
+            if .materials[material].filtersLight or ShaderKey{.materials[material].key}.alphaMode() != .Opaque
+            {
+                discard .retexturedCasters.add(material)
+            }
+
             if .rayScene.uploaded
             {
                 .rayScene.retexture(material, slot, entry, .materialTable[material].textures[slot].row1.w)

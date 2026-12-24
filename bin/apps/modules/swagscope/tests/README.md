@@ -1829,7 +1829,7 @@ compared with it.
 
 ## metafile/
 
-Original drawings written record by record by a script, and three packages that embed them.
+Original drawings written record by record by a script, and five packages that embed them.
 
 - `metafile/shapes.wmf` covers a placeable header, pens, hatch and bitmap brushes, polygons, text, a mask
   and paint pair, clipping and an inverting raster operation.
@@ -1842,6 +1842,9 @@ Original drawings written record by record by a script, and three packages that 
   SHA-256: `345d7be8495f13bd070b96966559f8baebda393108edf4f49ecae94de2be16e2`
 - `metafile/metafiles.xlsx` embeds the same pictures as the presentation.
   SHA-256: `a57d5e64fe89ccf601af81c444d20e11ddf6a5b6976f029e9e6c3e4d8c8bbd93`
+- `metafile/metafiles.odt` and `metafile/metafiles.odp` hold both drawings, without a replacement picture.
+  SHA-256: `7cc333e230c60075dd8ad25609b2dee216037880c17aaa010743ab5adb6182db` and
+  `9a3e281ef75e7e4f91639653f0cd22f782d073f99150afee160ba6bec6a3db5c`
 - License: same as this repository.
 
 ## odt/lists.odt

@@ -247,6 +247,57 @@ one bit and diagonal ramps of eight. A table of contents and a property list mus
 file is 36,164 bytes with SHA-256 `ad04fa648a00f16c2edca63871eeda33c1157998fec81f5bc600300e6ad67a40`.
 It uses the same license as this repository.
 
+### ICC profiles
+
+A separate Python program wrote these pictures of eight flat patches through Pillow, with profiles that it
+made up: sampled and parametric curves, a lut16 table to Lab, a lutAToB transform to XYZ, and gray curves to
+XYZ and Lab. The CMYK pictures reuse the press profiles of the Photoshop documents. The expected colors come from
+Little CMS through Pillow, with the relative colorimetric intent and without optimized tables. They use the same
+license as this repository.
+
+- `tif/icc-cmyk-jpeg.tif` SHA-256
+  `051346811d5527e331f045a447b54d2c23c82d82e01654fec5fc683cfbebdc26`
+- `tif/icc-cmyk.tif` SHA-256
+  `9f734f8136f45058aa9030bfc6a60e067c462ccec2f53a447743688106ae01cc`
+- `tif/icc-gray.tif` SHA-256
+  `b360bc49a9be79cbeac5eb53a953b1663a09cbcb8f12d713228228f168d0c71c`
+- `tif/icc-graylab.tif` SHA-256
+  `8dd76d234b963db3c2cbaba096c55b4f6e06d6867d63db43678e2bbf9e94b439`
+- `tif/icc-rgb-lut.tif` SHA-256
+  `f1c98b927959e044c931d9d003d3a620c7687e93a864915cded5fa9e964cae4b`
+- `tif/icc-rgb-param.tif` SHA-256
+  `5ca3a70a58542d91c4d48c6888313c8addc5ac090c259ea2c3b7e9397e4e7339`
+- `tif/icc-rgb-param4.tif` SHA-256
+  `3c31abe2768677cee7308f89c1f02d3d968903cc59716bc0a4e223b5e7a56309`
+- `tif/icc-rgb-sampled.tif` SHA-256
+  `45ee4d319a5b236e6122451f1bb34ec2fdcc20286dd694ee8ab974bef54789bc`
+- `tif/icc-rgb-stages.tif` SHA-256
+  `6932807576d4ac9d1e081bc36e3ca53ce84a5dd30cdb13cff84eceaf28ab27fa`
+- `jpg/icc-cmyk.jpg` SHA-256
+  `c35bd1b023ffa30d0cae4ba86fbe63b5778b66f8faaf54bd20d2e6f6434ebcde`
+
+### Windows metafiles
+
+A script wrote these original drawings record by record. `wmf/shapes.wmf` covers a placeable header, pens,
+hatch and bitmap brushes, polygons, text, a mask and paint pair, clipping and an inverting raster
+operation. `emf/shapes.emf` covers paths, a world transform, a gradient, a clip region, UTF-16 text and
+translucent bitmaps. They use the same license as this repository.
+
+- `wmf/shapes.wmf` SHA-256 `060fde4ec0023dc7b67a80597b4f57634854418b9ce6da455280c4a4298e45ae`
+- `emf/shapes.emf` SHA-256 `28ace13e2caa98bd62f30fba03996ad3dd0834c7a9bd9a0efe1106461dc2e047`
+
+### Block fonts
+
+A script built these fonts with fontTools. Their letters are plain rectangles, and the height of the
+rectangle names the face. `svg/embedded-faces.svg` holds five of them in `@font-face` rules. They use the
+same license as this repository.
+
+- `ttf/blocks.ttf` SHA-256 `7aa0aed071d1fcdbe3c65e447457a0297f0ba1b57d9c2b081cb3e8ffd2083e00`
+- `svg/embedded-faces.svg` SHA-256
+  `d2280c44bb40b9989028f1dad953ed4c00a4ffc4a295eea49ed33309009cb3bd`
+
+### Procedural Photoshop documents
+
 A separate Python program wrote four procedural Photoshop documents. `psd/layers-masks.psd` has layers
 with every kind of mask record, checked with psd-tools. The `psd/composite-cmyk-*.psd` files embed small
 made-up press profiles, one for each lookup table encoding. Their expected colors come from Little CMS

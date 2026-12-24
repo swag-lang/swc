@@ -58,7 +58,7 @@ func lifetimeOf(program: *Program, type: TypeId)->LifetimeFlags
         result |= hookOf(program, type, .Drop) != 0 ? .Drop : .Zero
         result |= hookOf(program, type, .PostCopy) != 0 ? .PostCopy : .Zero
         result |= hookOf(program, type, .PostMove) != 0 ? .PostMove : .Zero
-        if verdict == .Allows and result & (LifetimeFlags.Drop | .PostCopy) == .Drop
+        if verdict == .Allows and result & .Drop
         {
             // What is still unknown says how it is copied, unless something else forbids it.
             result |= program.symbols[layout.symbol].attributes.flags & .NoCopy ? .Unique : .PostCopy

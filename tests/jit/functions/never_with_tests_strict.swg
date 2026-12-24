@@ -319,6 +319,69 @@ func expects(value: s32)->s32
     return expect mayFail(value)
 }
 
+func chooses(isFirst: bool)->s32
+    where never writes
+    where never allocates
+    where never locks
+    where never waits
+    where never varies
+    where never touches disk
+    where never touches network
+    where never touches process
+{
+    return isFirst ? 1 : 2
+}
+
+func averages(left, right: f64)->f64
+    where never writes
+    where never allocates
+    where never locks
+    where never waits
+    where never varies
+    where never touches disk
+    where never touches network
+    where never touches process
+{
+    return (left + right) / 2
+}
+
+struct Held
+{
+    value: s32
+}
+
+impl Held
+{
+    mtd opDrop()
+        where never writes
+        where never allocates
+        where never locks
+        where never waits
+        where never varies
+        where never touches disk
+        where never touches network
+        where never touches process
+    {
+        .value = 0
+    }
+}
+
+// The bytes of a value that was moved are replaced, which nobody else sees.
+func moves(value: s32)->s32
+    where never writes
+    where never allocates
+    where never locks
+    where never waits
+    where never varies
+    where never touches disk
+    where never touches network
+    where never touches process
+{
+    var first  = Held{value}
+    let second = #move first
+    return second.value
+}
+
 func stops(body: func())->bool => Swag.catchPanic(body).raised
 
 #test
@@ -348,6 +411,7 @@ func stops(body: func())->bool => Swag.catchPanic(body).raised
 {
     let value = 7_s32
     Swag.require(reads(value) == 7 and switches(.Round) == 1 and reaches(1) == 1 and unwraps(ref value) == 7 and asserts(1) == 1)
+    Swag.require(chooses(true) == 1 and averages(1, 3) == 2 and moves(5) == 5)
     Swag.require(requires(1) == 1 and panics(1) == 1 and expects(1) == 1)
     Swag.require(stops(func() { discard reads("text") }))
     Swag.require(stops(func() { discard reaches(0) }))

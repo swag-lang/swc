@@ -48,7 +48,8 @@ struct StrictSignature
 {
     result:      u64         // Parameters that the result can show, one bit for each
     clauses:     [..] const Clause = []     // The others say more: they are the ones of its declaration
-    never:       Effects     // What it never does
+    never:       Effects     // What it never does, with the ends that `drops` names
+    hidden:      TypeId = Native.Invalid     // Type of an argument that it keeps, whose end writes when the one of its result does not tell
     isKnown:     bool        // Something can call it, and this is what it says
     isRuntime:   bool        // The compiler writes its calls, which use nothing of the program
     needsResult: bool        // It has several views, and does not say which ones its result shows
@@ -138,6 +139,7 @@ impl StrictSignatures
     // Reads the signature of every function.
     mtd read(program: *Program)
     {
+        resolveEnds(program)
         for ref layout in program.types.structs
         {
             .owners.add(layout.symbol != 0 and
@@ -189,6 +191,7 @@ impl StrictSignatures
             }
         }
 
+        readEnds(program, .items)
         if needsCircles
         {
             .circles.build(ref program.module)

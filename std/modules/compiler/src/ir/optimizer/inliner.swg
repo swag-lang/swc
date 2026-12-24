@@ -92,7 +92,8 @@ impl CallOrder
     }
 
     // Tells whether the program calls `function` in one place.
-    mtd const hasOneCall(function: u32)->bool => .callers[function] == 1
+    mtd const hasOneCall(function: u32)->bool  => .callers[function] == 1
+    mtd const hasTwoCalls(function: u32)->bool => .callers[function] == 2
 
     // Returns the functions that `function` calls.
     mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
@@ -209,6 +210,7 @@ private const MaxCalleeSize   = 24       // Instructions
 private const MaxCallerSize   = 7        // Instructions of a function that makes calls
 private const MaxAskedCaller  = 40       // The same, for a function that asks to be copied
 private const MaxLoopSize     = 48       // Instructions of a function called in a loop
+private const MaxPairSize     = 64       // The same, for one called in two places, that calls nothing
 private const MaxOnlySize     = 400      // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128      // Bytes of stack variables
 private const MaxInlinedSize  = 400      // Instructions of a function that asks to be copied
@@ -466,8 +468,8 @@ private impl Inliner
 
                 // Nothing tells how many times a call that comes from a copy is in the program. Such a call can
                 // name a function of the same cycle that another thread is changing.
-                let callers = .isCopied ? 2_u32 : calls.callers[target]
-                let isFit   = size <= sizeLimitOf(callee, callers, depth > 0)
+                let callers = .isCopied ? NoValue : calls.callers[target]
+                let isFit   = size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])
                 var chosen  = target != index and
                               not calls.callsItself[target] and
                               not callee.isKept and
@@ -726,7 +728,7 @@ private impl Inliner
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
 
 // Returns how many instructions a function can have to be copied in place of one of its calls.
-private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
+private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop, isInCycle: bool)->u64
 {
     // The copy of the only call replaces the function.
     if callee.isLocal and callers == 1
@@ -739,6 +741,13 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
         return isInLoop or not makesCalls(callee) ? MaxInlinedSize : MaxAskedCaller
     }
 
+    // The caller then keeps in registers the variables of the module that the function writes, such as the position of a
+    // parser. A function that calls itself back runs often too.
+    if callee.isLocal and callers == 2 and (isInLoop or isInCycle) and isPair(callee)
+    {
+        return MaxPairSize
+    }
+
     if isInLoop
     {
         return MaxLoopSize
@@ -749,7 +758,7 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
 }
 
 // Returns a number that changes with what a call depends on when nothing reads the code of `callee` for it.
-func outlineOfSize(callee: *const IrFunction, isCalledOnce: bool)->u64
+func outlineOfSize(callee: *const IrFunction, isCalledOnce, isCalledTwice: bool)->u64
 {
     if callee.isKept
     {
@@ -759,9 +768,29 @@ func outlineOfSize(callee: *const IrFunction, isCalledOnce: bool)->u64
     let isLarge = callee.isInlined or callee.isLocal and isCalledOnce
     let limit   = Math.max(cast(u64, MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MaxLoopSize)
     let size    = Math.min(callee.code.count, limit + 1)
-    return (size << 2) |
+    return (size << 3) |
+           (isCalledTwice and callee.isLocal and isPair(callee) ? 4_u64 : 0) |
            (makesCalls(callee) ? 1_u64 : 0) |
            (sizeOfSlots(callee) > MaxCalleeSlots ? 2_u64 : 0)
+}
+
+// Tells whether two copies of a function are better than two calls to it, where it runs often.
+private func isPair(function: *const IrFunction)->bool
+{
+    if function.code.count > MaxPairSize or makesCalls(function)
+    {
+        return false
+    }
+
+    for ref store in function.code where store.op == .Store
+    {
+        for ref inst in function.code where inst.op == .GlobalAddress and inst.dst == store.a
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 private func makesCalls(function: *const IrFunction)->bool

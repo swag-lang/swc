@@ -112,6 +112,38 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
     }
 }
 
+// A library gives the public functions of the branches that the program takes.
+#test
+{
+    var work: DriverWorkspace
+    work.add("w/modules/lib/module.swg", Format.toString(Setup, "SharedLibrary", "Lib"))
+    work.add("w/modules/lib/src/a.swg", #raw """
+        #static if #os == Swag.TargetOs.Linux
+        {
+            public func onLinux()->s32 => 21
+        }
+        else
+        {
+            public func onWindows()->s32 => 22
+        }
+        #static switch #sizeof(*void)
+        {
+        case 8: { public func onWide()->s32 => 23 }
+        default: { public func onNarrow()->s32 => 24 }
+        }
+        """)
+    let actual = work.run("build -w w -m lib -od out")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "command ok"), actual.toString())
+
+    var library = expect NativeLibrary.load(Path.combine(work.directory, "out/lib.so"))
+    defer library.close()
+    let first  = library.symbol("onLinux")
+    let second = library.symbol("onWide")
+    Swag.require(first != null and second != null)
+    Swag.require(cast(func()->s32, first)() + cast(func()->s32, second)() == 44)
+    Swag.require(library.symbol("onWindows") == null and library.symbol("onNarrow") == null)
+}
+
 // The build of a library fails where its `#run` does.
 #test
 {

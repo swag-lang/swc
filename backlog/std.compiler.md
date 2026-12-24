@@ -343,6 +343,10 @@ in [src/backlog/](../src/backlog/README.md).
   exports 2 symbols and has 550 KB of code. The one that swc writes exports 8499 symbols and has 2.4 MB
   of code. Only `#[Swag.Exported]` functions leave the library of swcs, so no program can link with it.
   A program that swcs builds takes in the sources of the modules it imports, and does not need this.
+- Evidence: a library loaded at run time holds its own runtime, so `Swag.getContext()` is not the one of the program
+  that loads it. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that both share
+  it, and looks for the symbols by the names that swc makes, such as `__swc_api_<module>__ctx_dynamic_read_context`.
+  With the names of swcs and without the comparison of the contexts, it passes on Linux in release and devmode.
 - Next: decide whether a module still needs a library of its own, now that a program with all of core is
   built in two to four seconds. If it does, export the public functions, and the descriptions that an
   importer reads in place of the sources.
@@ -455,13 +459,12 @@ in [src/backlog/](../src/backlog/README.md).
 
 - Evidence: these sources of `bin/unittests` pass with `swc` and fail here. `execution_lane`: a `#run` that changes a
   global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
-  64 bits. `literal_child_context`: the type of the second list comes from the first one.
-- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `value_borrow_defaults`, `lifecycle_return_storage_local`,
-  `error_storage`, `bound_check` and, in `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a
-  move that `docs/design/compiler/README.md` decides to spare.
+  64 bits, since `WideInteger` in `src/semantic/constant.swg` holds a magnitude of 64.
+- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `lifecycle_return_storage_local`, `error_storage`, `bound_check` and, in
+  `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a move that
+  `docs/design/compiler/README.md` decides to spare.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
-- Evidence: `Swag.assert(value: ...)` by name is refused, and a wrong name there is reported for `require`.
 - Next: correct them in this order, without removing or weakening a test. Several sources also cast the address of a
   field of a `const` receiver to a pointer that can write, which is refused here: decide whether the reference states
   that rule, then change the sources or the compiler.

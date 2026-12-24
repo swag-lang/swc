@@ -186,11 +186,9 @@ impl SourceProgram
         if isTest
         {
             // One module of a workspace can have no test with the tag.
-            if .isFiltered() and passed + refused == 0 and options.workspace.isEmpty()
+            if options.isFiltered() and passed + refused == 0 and options.workspace.isEmpty()
             {
-                .writer.error("cmd_err_test_filter_no_match",
-                              "no '#test' function ran with the active test filters",
-                              help: "check '--test-tag' and '--test-file', or run without it")
+                reportNoTest(.writer)
             }
 
             .stage("test", [testText(passed, refused).toString()], .watch.elapsedMicroseconds())
@@ -264,7 +262,8 @@ impl SourceProgram
             math: guards.has(.Math),
             nullness: guards.has(.Expect),
             asserts: isTest or guards.has(.Assert),
-            cases: guards.has(.Switch)}
+            cases: guards.has(.Switch),
+            borrows: guards.has(.ValueBorrow)}
     }
 
     private mtd lower()
@@ -791,7 +790,7 @@ impl SourceProgram
 
         if isTest
         {
-            if not .isFiltered()
+            if not .options.isFiltered()
             {
                 .reportMissing(isLate: true)
             }
@@ -844,9 +843,6 @@ impl SourceProgram
             discard expected.expectStops()
         }
     }
-
-    // Returns whether the command leaves tests out.
-    private mtd const isFiltered()->bool => not .options.testTags.isEmpty() or not .options.testFiles.isEmpty()
 
     // Returns whether the sources expect what stopped a test.
     private mtd meetsStop(stop: ProgramStop)->bool
@@ -1253,6 +1249,17 @@ impl SourceProgram
 
             case .AttributeList:
                 .collectExports(result, source, [tree.slot(node, cast(u32, Slot.AttributeList.Body))], prefix, isPublic)
+
+            // The program only has the functions of the branch that it takes.
+            case .CompilerIf:
+                let branches = [tree.slot(node, cast(u32, Slot.CompilerIf.Then)), tree.slot(node, cast(u32, Slot.CompilerIf.Else))]
+                .collectExports(result, source, branches, prefix, isPublic)
+
+            case .CompilerSwitch:
+                .collectExports(result, source, tree.listOf(node, cast(u32, Slot.CompilerSwitch.Cases)), prefix, isPublic)
+
+            case .CompilerSwitchCase:
+                .collectExports(result, source, [tree.slot(node, cast(u32, Slot.CompilerSwitchCase.Body))], prefix, isPublic)
 
             case .FunctionDecl:
                 if isPublic

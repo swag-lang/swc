@@ -444,6 +444,16 @@ The luma bytes decode exactly to the source with dav1d and libaom. Their
 CRC32 in Pixel's bottom-up storage order is `1c0bc27d`.
 The fixture uses the same license as this repository.
 
+### Display P3 by code points
+
+`generated-heic-p3-nclx.heic` and `generated-avif-p3-nclx.avif` hold the same row of eight flat 16×16 patches,
+whose Display P3 colors only their `nclx` property declares. Pillow with pillow-heif and x265 wrote the lossless 4:4:4 HEIC
+picture, and FFmpeg with libaom the AVIF one. The expected sRGB values come from Little CMS with an equivalent
+matrix profile. They use the same license as this repository.
+
+- `generated-heic-p3-nclx.heic`: 3,457 bytes, SHA-256 `519168ae7d65ae158b258adefdc5436553adb2205e9f0c1f4065f2e7d2b5573c`.
+- `generated-avif-p3-nclx.avif`: 390 bytes, SHA-256 `ac971009954433dbe05ce033bd74aae6fc94c1b4a5d418f88817a9f00fa8f44c`.
+
 ### AV1 RGB still in AVIF
 
 `generated-avif-libaom-rgb-identity-palette.avif` is a synthetic 64×64 RGB

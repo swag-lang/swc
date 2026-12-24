@@ -187,7 +187,7 @@ private func putAscii(bytes: *Array!{u8}, offset: u64, value: string)
     for row in data.rows where row.name == mediaInfoStrings().iccProfile and
                                Utf8.contains(row.value, "RGB ") and
                                Utf8.contains(row.value, "XYZ ") and
-                               Utf8.contains(row.value, "inspection only") and
+                               Utf8.contains(row.value, "shown as stored") and
                                Utf8.contains(row.value, description)
     {
         found = true

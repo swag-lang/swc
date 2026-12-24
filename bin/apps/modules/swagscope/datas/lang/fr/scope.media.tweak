@@ -43,7 +43,10 @@ channels    Canaux
 empty       Aucune
 unavailable Erreur de lecture
 iccProfile Profil ICC incorporé
-iccInspectionOnly % · inspection uniquement
+colorPoints Couleurs déclarées
+colorPointsValue primaires %, transfert %
+colorsStored % · affiché tel qu’enregistré
+colorsConverted % · converti en sRGB ; les couleurs relevées sont celles affichées
 iccProfileError Profil ICC incorporé impossible à lire : %
 xmpPacketError Paquet XMP impossible à lire : %
 mono        mono

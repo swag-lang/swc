@@ -45,7 +45,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
                                  2)
     }
 
-    var image = try Image.decode(entry.path, bytes.toSlice())
+    var image = try Image.decode(entry.path, bytes.toSlice(), {useDisplayColors: true})
     image.orient(Exif.orientationOf(image.metadata.toSlice()))
     let largest = Math.max(image.width, image.height)
     if largest > maxSide

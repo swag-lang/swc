@@ -30,6 +30,21 @@ private func buildSrgbBytes()->[SrgbSteps + 1] u8
 
 private const SrgbBytes = #run buildSrgbBytes()
 
+#[Swag.Compiler]
+private func buildSrgbLevels()->[SrgbSteps + 2] f32
+{
+    var result: #returntype
+    for ref value, index in result
+    {
+        deref value = linearToSrgb(Math.min(cast(f32, index) / cast(f32, SrgbSteps), 1)) * 65535.0
+    }
+
+    return result
+}
+
+// Interpolating between two entries stays within a tenth of a word of the curve.
+private const SrgbLevels = #run buildSrgbLevels()
+
 // Clips light to [0, 1]. An undefined value has no light.
 #[Swag.Inline]
 private func clipLight(light: f32)->f32 => light > 0 ? Math.min(light, 1) : 0
@@ -40,7 +55,13 @@ private func clipLight(light: f32)->f32 => light > 0 ? Math.min(light, 1) : 0
 public func linearToSrgbByte(light: f32)->u8 => SrgbBytes[cast(u64, clipLight(light) * cast(f32, SrgbSteps) + 0.5)]
 
 // Encodes linear light as an sRGB word. Values outside [0, 1] are clipped, and NaN gives zero.
-internal func linearToSrgbWord(light: f32)->u16 => cast(u16, Math.saturate(linearToSrgb(clipLight(light))) * 65535.0 + 0.5)
+internal func linearToSrgbWord(light: f32)->u16
+{
+    let position = clipLight(light) * cast(f32, SrgbSteps)
+    let index    = cast(u64, position)
+    let level    = SrgbLevels[index]
+    return cast(u16, level + (SrgbLevels[index + 1] - level) * (position - cast(f32, index)) + 0.5)
+}
 
 // Encodes the color of a linear pixel for storage in the integer `format`.
 //

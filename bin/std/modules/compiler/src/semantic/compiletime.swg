@@ -167,10 +167,21 @@ struct ResultReader
     image:   *const Image             // What it ran
     start:   u64                      // Address of the module data
     keeps:   bool                     // The variables of what ran still hold their values
+    isWhole: bool                     // Reads the variables of the program, whose addresses stay the same
     room:    u64 = ResultLimit        // Bytes that can still be added
     copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
     memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
+    inUnion: bool     // Another field can show the same bytes as an address
+    refusal: ReadRefusal
+}
+
+// Tells why the result of an evaluation cannot be a constant.
+enum ReadRefusal: u8
+{
+    NotStatic     // It leads to memory that goes away
+    Address       // It has a number made from an address
+    Absent        // It has a number that can stand for a function which the image does not hold
 }
 
 // Tells where the data has the copy of a value that an evaluation allocated.
@@ -353,10 +364,31 @@ func isPureCall(outer: *Body, node: NodeId)->bool
 // Evaluates `#run value` or `#run { ... }`.
 func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
 {
+    // One that changed variables does it once, however many times its value is asked for.
+    let program = outer.program
+    let place   = RunPlace{outer.unit, node, outer.function, outer.parent, outer.expansion}
+    for ref known in program.changingRuns where known.place == place
+    {
+        return known.value
+    }
+
+    let count  = program.changeCount
+    let result = evaluateRunOnce(outer, node, expected)
+    if program.changeCount != count and result.isKnown()
+    {
+        program.changingRuns.add({place, result})
+    }
+
+    return result
+}
+
+private func evaluateRunOnce(outer: *Body, node: NodeId, expected: TypeId)->Operand
+{
     let program = outer.program
     let inner   = outer.tree().slot(node, 0)
     var body    = openConstant(outer)
     body.readsGlobals = true
+    body.keepsWrites  = true
     if outer.tree().kindOf(node) == .CompilerRunExpr
     {
         var given = evaluate(ref body, inner, expected)
@@ -624,7 +656,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter))
     }
 
-    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, memory: ref memory}
+    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, not program.runs.isEmpty(), memory: ref memory}
     if not program.runs.isEmpty()
     {
         keepVariables(body, ref reader)
@@ -634,9 +666,16 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     let offset = program.addData(record.size, record.align)
     if not reader.readResult(value.type, reader.start + moved, offset)
     {
-        return body.reject(.SemaErrConstantStorageNotStatic, node)
+        if reader.refusal == .Absent
+        {
+            deref needsWhole = true
+            return Operand.error()
+        }
+
+        return rejectResult(body, ref reader, node)
     }
 
+    keepWrites(body, ref reader)
     return body.loadData(value.type, offset)
 }
 
@@ -777,7 +816,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     case .StackOverflow: return reportStop(body, {status: .StackOverflow, position: trap.position}, at)
     }
 
-    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock, memory: memory}
+    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock, not program.runs.isEmpty(), memory: memory}
     if not program.runs.isEmpty()
     {
         keepVariables(body, ref reader)
@@ -785,8 +824,20 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     }
 
     let offset = program.addData(record.size, record.align)
-    return reader.readResult(value.type, reader.start + image.place, offset)
-           ? body.loadData(value.type, offset)
+    if not reader.readResult(value.type, reader.start + image.place, offset)
+    {
+        return rejectResult(body, ref reader, node)
+    }
+
+    keepWrites(body, ref reader)
+    return body.loadData(value.type, offset)
+}
+
+// Reports the result of an evaluation that cannot be a constant.
+private func rejectResult(body: *Body, reader: *const ResultReader, node: NodeId)->Operand
+{
+    return reader.refusal == .Address
+           ? body.reject(.SemaErrExprNotConst, node, {"because", "its result is a number made from an address, which is only known when the program runs"})
            : body.reject(.SemaErrConstantStorageNotStatic, node)
 }
 
@@ -1513,6 +1564,7 @@ func trapText(trap: IrTrap)->string
     case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
     case .Uncaught:     return "uncaught runtime error"
     case .BadAddress:   return "memory access violation"
+    case .BadCount:     return "loop count is negative"
     case .BadShift:     return "shift amount is negative or not below the bit width of the shifted value"
     case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
@@ -1649,7 +1701,10 @@ impl ResultReader
             return true
 
         case .Struct, .Record:
-            let layout = deref types.structOf(type)
+            let layout  = deref types.structOf(type)
+            let isInner = .inUnion
+            defer .inUnion = isInner
+            .inUnion = isInner or record.flags & .Union != .Zero
             for i in layout.fieldCount
             {
                 let field = deref ref types.fields[layout.firstField + i]
@@ -1700,6 +1755,11 @@ impl ResultReader
             {
                 var bits = 0_u64
                 Swag.memcpy(ref bits, cast(*const u8, source), types.sizeOf(type))
+                if types.sizeOf(type) == 8 and TypeTable.isInteger(types.storageKind(type)) and not .isNumber(bits)
+                {
+                    return false
+                }
+
                 .program.writeData(target, types.sizeOf(type), bits)
                 return true
             }
@@ -1777,6 +1837,32 @@ impl ResultReader
             {
                 .run.touch(offset, size)
             }
+        }
+
+        // Returns whether an integer is not an address of the evaluation, which means nothing in the program.
+        //
+        // A `#run` keeps the variables that it changed, whatever they hold.
+        mtd isNumber(bits: u64)->bool
+        {
+            if .inUnion or not .program.runs.isEmpty()
+            {
+                return true
+            }
+
+            if .owns(bits) or .functionAt(bits) != NoValue
+            {
+                .refusal = .Address
+                return false
+            }
+
+            let absent = bits - #wrap AbsentFunction
+            if .image.isPart and absent % AbsentTokenSize == 0 and absent / AbsentTokenSize < .program.module.functions.count
+            {
+                .refusal = .Absent
+                return false
+            }
+
+            return true
         }
 
         mtd const word(address: u64)->u64 => deref cast(*const u64, address)
@@ -1892,7 +1978,7 @@ impl ResultReader
             let record = deref .program.types.get(type)
             let item   = .program.types.sizeOf(type)
             let size   = count <= ResultLimit ? item * count : 0
-            if size == 0 or size > .room or not .program.runs.isEmpty() or not .canRead(address, size)
+            if size == 0 or size > .room or .isWhole or not .canRead(address, size)
             {
                 return false
             }
@@ -1930,7 +2016,7 @@ impl ResultReader
             let size   = .program.types.sizeOf(element)
             let offset = address - #wrap .start
             var place  = 0_u64
-            if not .program.runs.isEmpty() and offset < .image.dataSize
+            if .isWhole and offset < .image.dataSize
             {
                 // A part of another variable stays one.
                 .program.relocate(target, offset)

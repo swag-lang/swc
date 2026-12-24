@@ -673,6 +673,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserNoteMaybeParens,                       "parser_note_maybe_parens",                          .Note,    "this parenthesis is no longer needed around a 'maybe' type"},
     {.SemaErrNotnullAlreadyProven,                 "sema_err_notnull_already_proven",                   .Error,   "'{tok}' asserts a value of type '{type}' that cannot be null here; [help] remove '{tok}'"},
     {.SemaErrExprNotConst,                         "sema_err_expr_not_const",                           .Error,   "a value of type '{type}' that is known at compile time cannot hold only a part of an address; [help] replace the whole address, or use a local variable"},
+    {.SemaErrExprNotConst,                         "sema_err_expr_not_const",                           .Error,   "expression needs a compile-time value, but {because}"},
     {.SemaErrExprNotConst,                         "sema_err_expr_not_const",                           .Error,   "expression needs a compile-time value"},
     {.SemaErrExpectedTypeFam,                      "sema_err_expected_type_fam",                        .Error,   "expression has type '{type}', but this context needs {a-requested-type-fam} type"},
     {.SemaErrOptionalAccessNotNullable,            "sema_err_optional_access_not_nullable",             .Error,   "'?.' needs a nullable left side, but '{type}' can never be null; [help] use '.' for a plain member access"},

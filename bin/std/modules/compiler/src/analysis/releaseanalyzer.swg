@@ -26,6 +26,18 @@ private struct ReleaseName
     offset: u64
 }
 
+// Number of hashes of the names, a power of two.
+private const NameHashes = 512_u32
+
+private func hashOf(name: ReleaseName)->u32
+{
+    const Prime = 0x9E37_79B1_u32
+    var hash = cast(u32, cast(u8, name.kind)) + #wrap name.parent * #wrap Prime
+    hash = (hash ^ name.index) * #wrap Prime
+    hash = (hash ^ cast #wrap (u32, name.offset)) * #wrap Prime
+    return hash >> 23
+}
+
 // Names that always exist, by index.
 private const UnknownName  = 0_u32
 private const NumberName   = 1_u32
@@ -116,8 +128,14 @@ impl ReleaseFacts
         .isSet  = true
     }
 
-    mtd const find(name: u32, offset: u64)->u64
+    // Returns the place of a word, or the number of words. It is looked for at `hint` first.
+    mtd const find(name: u32, offset: u64, hint = Swag.U64.Max)->u64
     {
+        if hint < .words.count and .words[hint].name == name and .words[hint].offset == offset
+        {
+            return hint
+        }
+
         for ref word, i in .words where word.name == name and word.offset == offset
         {
             return i
@@ -288,6 +306,8 @@ struct ReleaseAnalyzer
 
         graph:     FlowGraph
         names:     Array!{ReleaseName}
+        sameHash:  Array!{u32}            // Another name with the same hash plus one, or zero, for each name
+        lastNamed: [NameHashes] u32       // Last name of each hash plus one, or zero
         fixed:     Array!{NamedValue}     // Value of each register that one instruction writes
         isMany:    Array!{bool}           // Whether several ones write it
         tested:    Array!{NullTest}       // What each condition says
@@ -353,10 +373,12 @@ private impl ReleaseAnalyzer
         let function = unwrap .function
         .graph.buildOrder(function)
         .names.clear()
-        .names.add(ReleaseName{kind: .Unknown})
-        .names.add(ReleaseName{kind: .Number})
-        .names.add(ReleaseName{kind: .Register})
-        .names.add(ReleaseName{kind: .Global})
+        .sameHash.clear()
+        Memory.clear(ref .lastNamed, #sizeof(.lastNamed))
+        for kind in [NameKind.Unknown, NameKind.Number, NameKind.Register, NameKind.Global]
+        {
+            discard .nameOf({kind: kind})
+        }
 
         let values = function.values.count
         reset(ref .fixed, values, NamedValue{})
@@ -386,18 +408,25 @@ private impl ReleaseAnalyzer
     // Returns the index of a name.
     mtd nameOf(wanted: ReleaseName)->u32
     {
-        for ref known, i in .names
+        let last = ref .lastNamed[hashOf(wanted)]
+        var at   = deref last
+        while at != 0
         {
+            let known = ref .names[at - 1]
             if known.kind == wanted.kind and
                known.parent == wanted.parent and
                known.index == wanted.index and
                known.offset == wanted.offset
             {
-                return cast(u32, i)
+                return at - 1
             }
+
+            at = .sameHash[at - 1]
         }
 
         .names.add(wanted)
+        .sameHash.add(deref last)
+        deref last = cast(u32, .names.count)
         return cast(u32, .names.count - 1)
     }
 
@@ -501,16 +530,20 @@ private impl ReleaseAnalyzer
     {
         var isLess = false
         var kept   = 0_u64
+        var hint   = 0_u64
         .renewed.clear()
         for i in facts.words.count
         {
+            // Paths that meet mostly hold the same words, in the same order.
             var word  = facts.words[i]
-            let found = other.find(word.name, word.offset)
+            let found = other.find(word.name, word.offset, hint)
             if found == other.words.count
             {
                 isLess = true
                 continue
             }
+
+            hint = found + 1
 
             if word.value != other.words[found].value
             {
@@ -960,8 +993,11 @@ private impl ReleaseAnalyzer
             .setValue(inst.dst, {NumberName, inst.imm})
 
         case .Copy:
-            .setValue(inst.dst, .valueOf(inst.a))
-            .tested[inst.dst] = .tested[inst.a]
+            if inst.dst != inst.a
+            {
+                .setValue(inst.dst, .valueOf(inst.a))
+                .tested[inst.dst] = .tested[inst.a]
+            }
 
         case .Add, .Sub:
             .setValue(inst.dst, .sumOf(.valueOf(inst.a), .valueOf(inst.b), inst.op == .Sub))

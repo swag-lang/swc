@@ -278,7 +278,8 @@ func lowerFor(body: *Body, node: NodeId)
     }
 
     // A literal counts without sign, but a constant with a name has the type that a variable would have.
-    let count = settle(body, value, what, not hasName(body, what))
+    let count = body.detach(settle(body, value, what, not hasName(body, what)))
+    checkCount(body, count, what)
     lowerCounter(body, node, names, Operand.constant(count.type, 0), count, false)
 }
 

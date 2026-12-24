@@ -77,7 +77,8 @@ func withoutModule(program: *const Program, symbol: SymbolId, name: string)->Str
     var outer = program.symbols[symbol].parent
     while outer != 0 and not isModuleSpace(program, outer)
     {
-        outer = program.symbols[outer].parent
+        // The full name starts after a scope that has no name.
+        outer = program.symbols[outer].name != 0 ? program.symbols[outer].parent : 0
     }
 
     let count = outer != 0 ? program.names.get(program.symbols[outer].name).count + 1 : 0_u64

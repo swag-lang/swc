@@ -293,6 +293,8 @@ propose language declarations where they can express facts that the compiler can
   declared captures for caller-owned state. Macros already have hygiene and #code parameters;
   the gap is mixin free-name lookup. Reuse that existing machinery instead of introducing a
   third expansion system. Declared intentional capture must remain distinguishable from a typo.
+- Evidence: a mixin also gives names and control flow to its caller: after `setup()`, a local of the mixin
+  is visible, and a `break` in `stop()` leaves the loop of the caller, while both read as plain calls.
 - Next: Classify free-name mixins and rewrite representative cases with current parameters and
   block bindings. Specify any capture capability those cannot express. Test helper imports,
   shadowing and caller-local renames, and diagnose undeclared free names at the definition.
@@ -580,6 +582,8 @@ propose language declarations where they can express facts that the compiler can
   so a line break changes the kind of the expression. `[..] T`, `[*] T` and `[?] T` have no such doubt.
 - Proposed contract: an expression that starts with `[` is always a value. A type at that place takes
   `#type`, as `#type [3] s32` already does. Places that only accept a type do not change.
+- Evidence: an array literal cannot be indexed: after `let a = [10, 20][1]`, the parser reports
+  `expected a type here` on the next line.
 - Next: count the array types in expressions with the syntax tree, mostly in `#sizeof(...)`, casts and
   generic arguments, and list the ones where the grammar already expects a type and needs no mark.
 - Done when: the parser knows what a `[` opens from the tokens before it, and `[n] (4)` reports what
@@ -608,6 +612,7 @@ propose language declarations where they can express facts that the compiler can
   `#[Swag.Discardable]`, gives no message. A chain on several lines needs its dot at the end of the line.
 - Decisions: whether a statement may start with `.name`, or needs `me.name`; or else whether the
   compiler reports a line that starts with `.` below an expression that has such a member.
+- Evidence: under `var i = 0`, a line `++i` is read `0 + +i` and reports that `i` is unknown.
 - Next: count the statements that start with `.name` below a line that does not end its block. Then
   try the diagnostic alone, as it changes no valid source.
 - Done when: the misread chain is either valid or reported in every case, and the chapter on statements
@@ -637,3 +642,187 @@ propose language declarations where they can express facts that the compiler can
   `var` to them and refuse the others.
 - Done when: the two compilers refuse a write to any part of a read-only capture, with a message that
   proposes `var`, and a test covers a field, an element and a method that changes its receiver.
+
+### language.design.083 — A call through a dot can drop its receiver
+
+- Evidence: with `func clearAll()` and `var list: List`, `list.clearAll()` compiles and calls the function
+  without the list. `a.record(3)` calls `func record(n: s32)`, and `get().foo()` calls `get`, drops its
+  result and calls `func foo()`. A mistyped or invented method name can so become a call to something
+  unrelated, without a message. The source is
+  [call.swg](../std/modules/compiler/src/semantic/call.swg), "A plain function that has no parameter for
+  the value is called without it".
+- Proposed contract: `x.f(a)` calls a member of the type of `x`, or a function whose first parameter takes
+  `x`. It never drops `x`. A function of a type without a receiver is called `T.f()`.
+- Next: refuse the dropped receiver, build the Swag workspaces and classify the calls that fail.
+- Done when: a receiver is passed or the call is reported, with a test for a variable, a temporary and a
+  method body.
+- Related: language.design.050, std.compiler.056.
+
+### language.design.084 — The written order of the arguments chooses between two overloads
+
+- Evidence: with `f(a: s64, b: s32)` and `f(a: s32, b: s64)` and `v: s32`, `f(v, v)` calls the second one
+  whichever is declared first, without ambiguity. `f(b: v, a: v)` calls the first one: swapping two named
+  arguments selects another function. `compareArguments` in
+  [call.swg](../std/modules/compiler/src/semantic/call.swg) returns at the first argument that differs.
+- Proposed contract: a candidate wins only when it is at least as good for every parameter. Otherwise the
+  call is ambiguous.
+- Next: report the calls that the first differing argument decides, and count them in the workspaces.
+- Done when: the two calls above are ambiguous, with a test in `tests/errors/sema`.
+- Related: std.compiler.056.
+
+### language.design.085 — Report a name that has two candidates instead of picking one
+
+- Evidence: after `using Color`, `Red` is `Color.Red` even with a constant `Red` around it, so a value added
+  to an imported enum rebinds names in its users. A function `f(s64)` local to a block loses `f(10_s32)` to
+  an outer `f(s32)`. Two `using` fields that both have `x` give `r.x` to the first one declared, so moving
+  a field changes the program.
+- Proposed contract: the nearest scope that declares a name owns all its overloads. A clash between a lent
+  name and a declared one, or between two lenders of the same depth, is an error that asks for a qualifier.
+- Next: add each report alone, in this order: two `using` fields, lent against declared, outer overload.
+  Count what each one refuses in the workspaces.
+- Done when: the three programs above are refused, and the reference states the lookup in one place.
+- Related: language.design.083, language.design.086, std.compiler.056.
+
+### language.design.086 — Keep a `using` to the file that writes it
+
+- Evidence: with `using N` in `a.swg`, `b.swg` of the same module reads the members of `N` without any
+  qualifier (`isLentTo` in [using.swg](../std/modules/compiler/src/semantic/using.swg)). The names of one
+  file then depend on the headers of all the others, which also prevents checking a file alone.
+- Proposed contract: a `using` lends its names to its file. A module-wide one, if it stays, is declared in
+  one place that a reader knows, such as `module.swg`.
+- Next: make it file-local, build the workspaces and count the files that need a `using` of their own.
+- Done when: the two-file program is refused and the workspaces compile.
+
+### language.design.087 — `#static if` with `#defined` depends on the names of the files
+
+- Evidence: `a.swg` declares `X` under `#static if not #defined(Y)`, and `b.swg` declares `Y` under
+  `#static if not #defined(X)`. Only `X` exists. Swapping the two contents keeps only `Y`. The reference
+  says that global declarations take any order.
+- Proposed contract: a condition around a declaration cannot ask whether a declaration of its own module
+  exists. `#defined` stays for tags, configuration and imported modules, or a cycle is an error.
+- Next: list the uses of `#defined` in the workspaces by what they ask for.
+- Done when: the pair above is reported whatever the files are called.
+
+### language.design.088 — Two `#run` blocks that write the same global depend on the file names
+
+- Evidence: with `G = G * 10 + 1` in `a.swg` and `G = G * 10 + 2` in `b.swg`, `G` is 12, and swapping the
+  contents changes it. The reference calls the order undefined
+  ([014_002_run.swg](../reference/modules/language/src/014_002_run.swg)), while the design of the compiler
+  promises the order of the sources.
+- Proposed contract: either the order follows the data that each block reads, or a second writer is an
+  error.
+- Next: count the globals of the workspaces that more than one `#run` writes, then make the two documents
+  state one rule.
+- Done when: renaming a source cannot change the value of a global.
+
+### language.design.089 — Check the code that nothing instantiates or selects
+
+- Evidence: `func never!{T}(x: T) { x.doesNotExist(); totallyUnknown = 3 }` passes `swc test`, as do an
+  unused macro or mixin with an unknown name, and `#static if false` around one. A wrong generic is only
+  reported when a user of it compiles.
+- Proposed contract: names and types that do not depend on a generic parameter are checked at the
+  definition. Then check the rest against the `where` constraints.
+- Next: resolve the independent names of generic bodies and count the reports in the workspaces.
+- Done when: the generic above is reported without any instantiation.
+
+### language.design.090 — The value of a `"""` string depends on the column of its quotes
+
+- Evidence: the same two lines give two values after `const a = """x` and after `const abcdefgh = """x`,
+  because the indentation removed is that of the opening quotes. Renaming a constant changes its data. A
+  literal whose quotes end their line also keeps a first and a last newline.
+- Proposed contract: the opening `"""` ends its line, the indentation of the closing one is removed, and
+  the first and last newlines are not part of the value.
+- Next: count the literals whose value the new rule changes, then let `swc format` rewrite them.
+- Done when: moving or renaming the start of a literal cannot change its value.
+
+### language.design.091 — A bare name in braces fills a field by its name, not by its place
+
+- Evidence: with `Vec2 { x, y: s32 }` and locals `x` and `y`, `Vec2{y, x}` is not a swap: `y` goes to the
+  field `y`. `Vec2{y + 0, x + 0}` swaps. `{5, a}` for `P { a, b }` reports that `a` is set twice. The
+  reference documents the rule
+  ([006_001_declaration.swg](../reference/modules/language/src/006_001_declaration.swg)).
+- Proposed contract: a value in braces is named or placed by what is written. A shorthand has its own mark,
+  or a bare name that matches another field than its place is an error.
+- Next: report the initializers whose meaning differs between the two readings, and count them.
+- Done when: `Vec2{y, x}` swaps or is refused.
+
+### language.design.092 — Let `{` after a condition or a return type always open the body
+
+- Evidence: `func f()->P{ return {1} }` and `if x{` read `{` as an initializer because it touches the name,
+  then report `keyword 'return' does not belong here` or a missing block. With a blank, both are valid.
+  `atGluedInitializer` is in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
+- Proposed contract: in a return type and in the header of `if`, `while`, `for` and `switch`, `{` opens the
+  body. An initializer there takes parentheses.
+- Next: apply the rule in the two places and build the workspaces.
+- Done when: the two spellings give the same tree.
+
+### language.design.093 — A `?` that touches a name is read as the retired nullable suffix
+
+- Evidence: `let x = c? 1 : 2` reports that a nullable type is written with `maybe`, while `f()? 1 : 2` and
+  `n > 2? 1 : 2` compile. `c ?.A : .B` is read as an optional access, because `?.` is one token.
+- Proposed contract: an expression never looks for the old `T?` form, which stays reported in a type.
+- Next: remove the recovery from expressions and decide how `? .A` is told from `?.`.
+- Done when: the three conditions compile alike.
+
+### language.design.094 — Remove the precedence traps of `not`, `orelse` and comparisons
+
+- Evidence: `not n == 0` is `(not n) == 0`, `a is not s32` does not exist, `m?.n orelse 0 > 5` is
+  `orelse (0 > 5)`, `a == b == c` chains on booleans, and `1 << a + 1` is `1 << (a + 1)`.
+- Evidence: the table of the reference shows `ref` as a level where `&` belongs, and leaves `is` out
+  ([003_006_operators.swg](../reference/modules/language/src/003_006_operators.swg)).
+- Proposed contract: `not` binds looser than a comparison, `orelse` tighter, comparisons do not chain,
+  `is not` exists, and mixing shifts or bit operators with arithmetic takes parentheses.
+- Next: fix the table now. Then report each mixed form and count it in the workspaces before changing what
+  any expression means.
+- Done when: the table matches the parser, and no expression above has a meaning a reader can mistake.
+
+### language.design.095 — Separate the items of every list by the same rule
+
+- Evidence: a struct takes `,`, `;` or a line break, an enum refuses `;`, an interface refuses `,`, and
+  arguments need `,`. A trailing comma is accepted in calls and literals but not in the parameters of a
+  declaration nor in `[2,] s32`.
+- Evidence: a field list `x: s32,` followed by `const`, `using`, `public` or `#[...]` on the next line
+  reports `expected an identifier`, because a comma also continues a group `a: T = v, c: U`.
+- Proposed contract: declarations are separated by a line break or `,`, values by `,` with a trailing one
+  accepted everywhere, `;` stays only in the C form of `for`, and one declaration has one type.
+- Next: count the groups with two types and the `;` of the workspaces.
+- Done when: one table of the reference states the rule and every list follows it.
+
+### language.design.096 — Keep one spelling per declaration and per loop
+
+- Evidence: `public global var` and `global public var` compile, as do `#[A, B]` and `#[A] #[B]`,
+  `func g(const me)` and `mtd const g()`, `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
+  form of `for`, `for {}` and `while true`.
+- Evidence: `010` is ten, and `0X`, `0B` and `1E2` repeat the lowercase prefixes.
+- Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
+  function states its return type instead of inferring it from `=>`.
+- Next: count each pair in the workspaces, choose the one to keep, and let `swc format` rewrite the other.
+- Done when: the listed pairs have one accepted form.
+
+### language.design.097 — A blank decides between a condition and a signature clause
+
+- Evidence: with a constant `on`, `where on.x` is a condition and `where on .x` is the clause `on`.
+  `startsClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg) decides from words that are
+  names elsewhere, the next token, the blank and the line break.
+- Proposed contract: the first token tells a clause from a condition, with an introducer of its own.
+- Next: choose the introducer while the clauses have few users.
+- Done when: the parser no longer reads blanks to tell them apart.
+
+### language.design.098 — `fail` after a function type binds to the inner type
+
+- Evidence: in `func f()->func() fail => ref g`, `fail` belongs to the returned function, and a call of `f`
+  needs no `try`. Making `f` fallible takes `(func()) fail`.
+- Proposed contract: a function type written as a return type takes parentheses.
+- Next: count such return types in the workspaces.
+- Done when: the unparenthesized form is refused.
+
+### language.design.099 — Decide each construct without scanning ahead
+
+- Evidence: every `cast(` searches its parentheses for a comma (`hasTopLevelComma`), and a statement that
+  starts with `{` or `(` searches for a later `=` to know whether it destructures (`atDestructuring`), both
+  in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
+- Proposed contract: the first tokens tell what a construct is, for example with a keyword before a
+  destructuring into existing places.
+- Next: count the destructuring statements without `let` or `var`, and the one-argument forms of `cast`.
+- Done when: these two scans are gone.
+- Related: language.design.078, language.design.079.

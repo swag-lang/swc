@@ -80,7 +80,8 @@ the pin names. To publish one:
 
 1. On Windows, run `python tools/tool.py swcs package`. It writes the new build number in
    `bin/std/modules/compiler/src/version.swg`. Commit and push that file.
-2. On Linux, on that commit, run `python3 tools/tool.py swcs package-apps`. An application evaluates code of its system
+2. On Linux, on that commit, run `python3 tools/tool.py swcs package-apps`. The programs hold the path of their sources,
+   so use a checkout outside the home directory. An application evaluates code of its system
    while it compiles, so Windows cannot build the ones of Linux.
 3. Publish the files of both `tools/compiler/swcs/.output/package` directories, except `swcs-base.json`, under the tag that
    this file names.

@@ -2,6 +2,78 @@
 
 using Core
 
+// Tells which value of the module data holds each address and each distance of the data, and which one it leads to.
+//
+// The first ones are those of [[Compiler.IrModule.relocations]], then come those of [[Compiler.IrModule.distances]].
+struct LinkOwners
+{
+    places:  Array!{u32}     // Index of the value that holds it, or [[Compiler.NoValue]] when it is in none
+    targets: Array!{u32}     // The same for where it leads, or [[Compiler.NoValue]] for a function
+    ends:    Array!{u64}     // Offset that each distance leads to
+}
+
+impl LinkOwners
+{
+    mtd read(module: *const IrModule, workers = 0_u32)
+    {
+        .ends = readDistances(module)
+        let count = module.relocations.count
+        let total = count + .ends.count
+        .places.resize(total)
+        .targets.resize(total)
+        forEachGroup(total, total < MinSharedReads ? 1_u32 : workers, func|me, module, count|(start, end: u64)
+        {
+            for i in start until end
+            {
+                if i < count
+                {
+                    let it = ref module.relocations[i]
+                    me.places[i]  = findVariable(module, it.offset)
+                    me.targets[i] = it.isFunction ? NoValue : findVariable(module, it.target)
+                }
+                else
+                {
+                    me.places[i]  = findVariable(module, module.distances[i - count])
+                    me.targets[i] = findVariable(module, me.ends[i - count])
+                }
+            }
+        })
+    }
+
+    // Gives their new indices to the values. One that became several has [[Compiler.NoValue]], and nothing leads to it.
+    mtd moveValues(module: *const IrModule, values: [..] const u32)
+    {
+        for ref it, i in .places where deref it != NoValue
+        {
+            let value = values[deref it]
+            deref it = value == NoValue ? findVariable(module, module.relocations[i].offset) : value
+        }
+
+        for ref it in .targets where deref it != NoValue
+        {
+            deref it = values[deref it]
+        }
+    }
+
+    // Tells whether each address and each distance is in a value, and leads to a value or to a function.
+    mtd const isWhole(module: *const IrModule)->bool
+    {
+        for i in .places.count
+        {
+            let isFunction = i < module.relocations.count and module.relocations[i].isFunction
+            if .places[i] == NoValue or .targets[i] == NoValue and not isFunction
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+}
+
+// Threads take longer to start than so many values to find.
+private const MinSharedReads = 10_000_u64
+
 // Finds which values of the module data the program can reach.
 //
 // The values are those of [[Compiler.IrModule.variables]]. An address or a distance that a value holds leads to
@@ -14,8 +86,8 @@ struct DataLinks
     private
     {
         first:   Array!{u32}     // For each value, its first link, or [[Compiler.NoValue]]
-        next:    Array!{u32}     // For each link, the next one of the same value: the relocations, then the distances
-        targets: Array!{u64}     // Where each distance leads
+        next:    Array!{u32}     // For each link, the next one of the same value
+        owners:  LinkOwners
         waiting: Array!{u32}     // Reached values whose links are not followed yet
     }
 }
@@ -23,26 +95,27 @@ struct DataLinks
 impl DataLinks
 {
     // Reads the links of all the values, and forgets which ones were reached.
-    mtd build(module: *const IrModule)
+    mtd build(module: *const IrModule, workers = 0_u32)
     {
         let count = module.variables.count
         .isReached.clear()
         .isReached.resize(count)
         .waiting.clear()
-        .next.clear()
-        .next.reserve(module.relocations.count + module.distances.count)
+        .owners.read(module, workers)
+        .next.resize(.owners.places.count)
         .first.resize(count)
         .first.fill(NoValue)
-        .targets = readDistances(module)
         .isWhole = false
-        for ref it in module.relocations
+        for owner, link in .owners.places
         {
-            .addLink(module, it.offset)
-        }
+            if owner == NoValue
+            {
+                .isWhole = true
+                continue
+            }
 
-        for offset in module.distances
-        {
-            .addLink(module, offset)
+            .next[link]   = .first[owner]
+            .first[owner] = cast(u32, link)
         }
 
         if .isWhole
@@ -51,30 +124,23 @@ impl DataLinks
         }
     }
 
-    private mtd addLink(module: *const IrModule, offset: u64)
+    // Counts the value that byte `offset` belongs to as reached.
+    mtd reach(module: *const IrModule, offset: u64)
     {
-        let owner = findVariable(module, offset)
-        let link  = cast(u32, .next.count)
-        .next.add(owner == NoValue ? NoValue : .first[owner])
-        if owner == NoValue
+        if not .isWhole
         {
-            .isWhole = true
-        }
-        else
-        {
-            .first[owner] = link
+            .reachValue(findVariable(module, offset))
         }
     }
 
-    // Counts the value that byte `offset` belongs to as reached.
-    mtd reach(module: *const IrModule, offset: u64)
+    // Counts a value as reached, or all of them for [[Compiler.NoValue]].
+    mtd reachValue(index: u32)
     {
         if .isWhole
         {
             return
         }
 
-        let index = findVariable(module, offset)
         if index == NoValue
         {
             .isWhole = true
@@ -104,17 +170,13 @@ impl DataLinks
             var link = .first[.waiting.popBack()]
             while link != NoValue
             {
-                if link >= module.relocations.count
-                {
-                    .reach(module, .targets[link - module.relocations.count])
-                }
-                else if module.relocations[link].isFunction
+                if link < module.relocations.count and module.relocations[link].isFunction
                 {
                     functions.add(cast(u32, module.relocations[link].target))
                 }
                 else
                 {
-                    .reach(module, module.relocations[link].target)
+                    .reachValue(.owners.targets[link])
                 }
 
                 link = .next[link]
@@ -123,15 +185,19 @@ impl DataLinks
     }
 
     // Removes from the module the values that were not reached, with their links. Their bytes stay.
-    mtd dropOthers(module: *IrModule)
+    //
+    // Returns the new index of each value, or nothing when all of them stay.
+    mtd dropOthers(module: *IrModule)->Array!{u32}
     {
+        var moved: #returntype
         if .isWhole
         {
-            return
+            return moved
         }
 
-        var count = 0_u64
-        for i in module.relocations.count where .isReached[findVariable(module, module.relocations[i].offset)]
+        var count     = 0_u64
+        let distances = module.relocations.count
+        for i in module.relocations.count where .isReached[.owners.places[i]]
         {
             let kept = module.relocations[i]
             module.relocations[count] = kept
@@ -140,7 +206,7 @@ impl DataLinks
 
         module.relocations.resize(count)
         count = 0
-        for i in module.distances.count where .isReached[findVariable(module, module.distances[i])]
+        for i in module.distances.count where .isReached[.owners.places[distances + i]]
         {
             let kept = module.distances[i]
             module.distances[count] = kept
@@ -149,14 +215,18 @@ impl DataLinks
 
         module.distances.resize(count)
         count = 0
+        moved.resize(module.variables.count)
+        moved.fill(NoValue)
         for i in module.variables.count where .isReached[i]
         {
             let kept = module.variables[i]
             module.variables[count] = kept
-            count += 1
+            moved[i] = cast(u32, count)
+            count    += 1
         }
 
         module.variables.resize(count)
+        return moved
     }
 }
 

@@ -14,8 +14,9 @@ struct CallOrder
 
     private
     {
-        callers:   Array!{u32}     // Number of calls to each function, before any is replaced
-        firstCall: Array!{u32}     // Where the calls of each function start in `calls`
+        isKept:    Array!{bool}     // As in [[Compiler.IrFunction.isKept]]
+        callers:   Array!{u32}      // Number of calls to each function, before any is replaced
+        firstCall: Array!{u32}      // Where the calls of each function start in `calls`
         calls:     Array!{u32}
         number:    Array!{u32}     // Order of the visit of each function, or `NoValue`
         low:       Array!{u32}     // Earliest function each one reaches
@@ -40,19 +41,25 @@ impl CallOrder
     //
     // With `hasAddresses`, every call counts, and taking the address of a function too, since the optimizer can
     // find that it is a call: the cycles hold all the functions that reach each other.
-    mtd build(module: *const IrModule, hasAddresses = false)
+    mtd build(module: *const IrModule, names: *const ModuleNames, hasAddresses = false)
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
+        reset(ref .isKept, count, false)
+        for ref function, i in module.functions
+        {
+            .isKept[i] = function.isKept
+        }
+
         .calls.clear()
         .firstCall.clear()
-        for ref function in module.functions
+        for list in names.lists
         {
             .firstCall.add(cast(u32, .calls.count))
-            for ref inst in function.code where inst.op == .Call or hasAddresses and inst.op == .FuncAddress
+            for ref it in list.names where it.op == .Call or hasAddresses and it.op == .FuncAddress
             {
-                .calls.add(inst.a)
-                .callers[inst.a] += 1
+                .calls.add(it.index)
+                .callers[it.index] += 1
             }
         }
 
@@ -73,12 +80,12 @@ impl CallOrder
         var clock = 0_u32
         for isKept in [true, false]
         {
-            for i in cast(u32, count) where .number[i] == NoValue and (module.functions[i].isKept or not isKept)
+            for i in cast(u32, count) where .number[i] == NoValue and (.isKept[i] or not isKept)
             {
                 .enter(i, ref clock)
                 while .visits.count != 0
                 {
-                    .advance(module, hasAddresses, ref clock)
+                    .advance(hasAddresses, ref clock)
                 }
             }
         }
@@ -101,7 +108,7 @@ private impl CallOrder
     }
 
     // Follows one link of the function being visited, or ends its visit.
-    mtd advance(module: *const IrModule, hasAddresses: bool, clock: *u32)
+    mtd advance(hasAddresses: bool, clock: *u32)
     {
         let visit    = .visits.backPtr()
         let function = visit.function
@@ -109,7 +116,7 @@ private impl CallOrder
         {
             let callee = .calls[visit.link]
             visit.link += 1
-            if callee != function and module.functions[callee].isKept and not hasAddresses
+            if callee != function and .isKept[callee] and not hasAddresses
             {
                 .isLate[callee] = .isLate[callee] or .number[callee] == NoValue or .isOpen[callee]
             }

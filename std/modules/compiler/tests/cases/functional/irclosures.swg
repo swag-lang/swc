@@ -16,10 +16,10 @@ private enum Reader
 private enum Setting
 {
     Once
-    Twice        // Two functions are stored, one after the other
-    Partly       // Four bytes of the address are written again
-    Shown        // A function that is not known receives the slot
-    Shifted      // The slot is reached at an address that is computed
+    Twice       // Two functions are stored, one after the other
+    Partly      // Four bytes of the address are written again
+    Shown       // A function that is not known receives the slot
+    Shifted     // The slot is reached at an address that is computed
 }
 
 private const CapturedBytes = 24_u32
@@ -31,7 +31,7 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
     var data: Array!{u8}
     data.resize(16)
     module.data = data
-    var r = IrWriter.start(module, "reader", .I64, [.I64, .I64, .I64])
+    var r    = IrWriter.start(module, "reader", .I64, [.I64, .I64, .I64])
     let kept = r.op(.GlobalAddress, .I64)
     switch reader
     {
@@ -90,9 +90,11 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
             var module: IrModule
             buildClosure(ref module, reader, setting)
             var resolver: IndirectResolver
-            var links: CallOrder
-    links.build(ref module, hasAddresses: true)
-    let isFound = resolver.run(ref module, ref module.functions[3], 3, ref links)
+            var links:    CallOrder
+            var names:    ModuleNames
+            names.read(ref module)
+            links.build(ref module, ref names, hasAddresses: true)
+            let isFound = resolver.run(ref module, ref module.functions[3], 3, ref links)
             let isKnown = setting == .Once and reader == .Plain
             Swag.require(isFound == isKnown, Format.toString("% %", reader, setting).toString())
             var optimized: IrModule

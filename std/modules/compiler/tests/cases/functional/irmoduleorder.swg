@@ -43,6 +43,24 @@ func buildProgram(places: [..] const u32)->IrModule
     return module
 }
 
+// Adds a function that nothing calls, with a value that leads to another one.
+func addUnused(module: *IrModule)
+{
+    let offset = module.data.count
+    module.data.resize(offset + 32)
+    module.variables.add(IrVariable{offset, 25, 8, true})
+    module.relocations.add(IrRelocation{offset: offset + 8, target: 16})
+    var b = IrWriter.start(module, "unused", .I64, [])
+    b.ret(b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: offset)))
+}
+
+func orderOf(module: *IrModule, start: u32)->Array!{u32}
+{
+    var names: ModuleNames
+    names.read(module)
+    return orderModule(module, ref names, [start])
+}
+
 // A program has one form, whatever the order that it was written in.
 #test
 {
@@ -56,9 +74,21 @@ func buildProgram(places: [..] const u32)->IrModule
     for seed in 40_u64
     {
         var module = buildProgram(places.toSlice())
-        let moved  = removeUnusedFunctions(ref module, [places[0]], dropsData: true)
-        let order  = orderModule(ref module, [moved[places[0]]])
-        Swag.require(order[moved[places[0]]] == 0 and verifyModule(ref module).isValid())
+        addUnused(ref module)
+
+        // Removing first what is not used changes nothing.
+        var other = module
+        let moved = removeUnusedFunctions(ref other, [places[0]], dropsData: true)
+        let again = orderOf(ref other, moved[places[0]])
+        let order = orderOf(ref module, places[0])
+        Swag.require(order[places[0]] == 0 and again[moved[places[0]]] == 0 and order.back() == NoValue)
+        Swag.require(printModule(ref module) == printModule(ref other) and module.data.toSlice() == other.data.toSlice())
+        for ref function, i in module.functions
+        {
+            Swag.require(function.isLocal == other.functions[i].isLocal)
+        }
+
+        Swag.require(verifyModule(ref module).isValid())
         Swag.require(compileVariant(ref module, 0).call(0, 0, 0, 0, 0) == NodeCount * (NodeCount + 1) / 2)
         if seed == 0
         {

@@ -99,8 +99,12 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var result: CompiledProgram
     let module    = ref program.module
     let isWindows = options.native.format == .Pe
-    orderHosts(module)
-    var runtime = addNativeRuntime(module, [], isWindows ? .Windows : .Linux, options.isTest)
+
+    // The code is read once here, and once more when the optimizer changed it.
+    var names: ModuleNames
+    names.read(module, options.workers)
+    orderHosts(module, ref names)
+    var runtime = addNativeRuntime(module, ref names, [], isWindows ? .Windows : .Linux, options.isTest)
     for i in runtime.imports.count
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
@@ -120,6 +124,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
                     ref runtime,
                     ref exports,
                     ref linkNames)
+        names.read(module, options.workers)
     }
 
     // The interface of a library names it without what the system adds.
@@ -286,24 +291,25 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         break
     }
 
-    dropInterpreter(module)
-    dropUnused(module, ref native, ref exports, dropsData: true)
+    names.readMore(module)
+    dropInterpreter(module, ref names)
+    dropUnused(module, ref names, ref native, ref exports, ordersData: true)
 
     // Any instruction can fault, and a debugger shows them all.
     let comparesPlaces = options.hasDebugInfo or native.fault != NoValue
     let isOptimized    = options.level != .None
     if isOptimized
     {
-        splitConstants(module)
+        splitConstants(module, ref names)
     }
 
-    native.constantSize = placeData(module)
-    if isOptimized and mergeFunctions(module, comparesPlaces)
+    native.constantSize = placeData(module, ref names)
+    if isOptimized and mergeFunctions(module, ref names, comparesPlaces)
     {
-        dropUnused(module, ref native, ref exports)
+        dropUnused(module, ref names, ref native, ref exports)
     }
 
-    optimizeModule(module, options.level, options.workers)
+    optimizeModule(module, ref names, options.level, options.workers)
     if isOptimized
     {
         if not comparesPlaces
@@ -312,8 +318,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
 
         // Some functions are now copied in all their callers.
-        discard mergeFunctions(module, comparesPlaces)
-        dropUnused(module, ref native, ref exports)
+        names.read(module, options.workers)
+        discard mergeFunctions(module, ref names, comparesPlaces)
+        dropUnused(module, ref names, ref native, ref exports)
         if options.level == .Full and not options.hasDebugInfo
         {
             shareSlots(module, options.workers)
@@ -321,22 +328,24 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     }
 
     let size = module.data.count
-    Semantic.placeSources(module, sources, native.fault != NoValue)
+    Semantic.placeSources(module, sources, native.fault != NoValue, options.workers)
     native.constantSize += module.data.count - size
     result.bytes        = try buildNative(module, native, options.workers, ref result.debugFile)
     return result
 }
 
 // Replaces what tells an interpreter by zero, as no interpreter runs the file.
-private func dropInterpreter(module: *IrModule)
+private func dropInterpreter(module: *IrModule, names: *const ModuleNames)
 {
     if module.interpreted == 0
     {
         return
     }
 
-    for ref function in module.functions
+    let owner = findVariable(module, module.interpreted - 1)
+    for list, i in names.lists where namesValue(list.names, owner)
     {
+        let function = ref module.functions[i]
         for ref block in function.blocks
         {
             // The address comes from the same block, unless an optimizer already moved it.
@@ -363,8 +372,19 @@ private func dropInterpreter(module: *IrModule)
     module.interpreted = 0
 }
 
-// Removes the functions that the program cannot reach, with the data if asked, and translates the indices of the others.
-private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Array!{NativeExport}, dropsData = false)
+private func namesValue(names: [..] const ModuleName, value: u32)->bool
+{
+    for ref it in names where it.op == .GlobalAddress and it.index == value
+    {
+        return true
+    }
+
+    return false
+}
+
+// Removes the functions that the program cannot reach, and translates the indices of the others. With `ordersData`, it
+// removes the data too, and puts everything in order.
+private func dropUnused(module: *IrModule, names: *ModuleNames, native: *NativeOptions, exports: *Array!{NativeExport}, ordersData = false)
 {
     let entries = [ref native.entry, ref native.initialize, ref native.finalize, ref native.trap, ref native.fault]
     var kept: Array!{u32}
@@ -378,22 +398,8 @@ private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Arr
         kept.add(it.function)
     }
 
-    var moved = removeUnusedFunctions(module, kept.toSlice(), dropsData)
-    if dropsData
-    {
-        // The order of the program does not depend on the one that it was checked in.
-        for i in kept.count
-        {
-            kept[i] = moved[kept[i]]
-        }
-
-        let places = orderModule(module, kept.toSlice())
-        for i in moved.count where moved[i] != NoValue
-        {
-            moved[i] = places[moved[i]]
-        }
-    }
-
+    // The order of the program does not depend on the one that it was checked in.
+    let moved = ordersData ? orderModule(module, names, kept.toSlice()) : removeUnusedFunctions(module, names, kept.toSlice())
     for entry in entries where deref entry != NoValue
     {
         deref entry = moved[deref entry]

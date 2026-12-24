@@ -12,14 +12,12 @@ using Core
 // not depend on their number.
 func mergeTails(module: *IrModule, workers = 0_u32)
 {
-    const GroupSize = 64_u64
-    let groups = (module.functions.count + GroupSize - 1) / GroupSize
-    Driver.forEachIndex(groups, workers, func|module|(group: u64)
+    forEachGroup(module.functions.count, workers, func|module|(start, end: u64)
     {
         var merger:   TailMerger
         var deadCode: DeadCodeEliminator
         var cfg:      CfgSimplifier
-        for i in group * GroupSize until Math.min((group + 1) * GroupSize, module.functions.count)
+        for i in start until end
         {
             let function = ref module.functions[i]
             if merger.run(function)

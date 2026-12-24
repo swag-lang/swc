@@ -1253,6 +1253,13 @@ private func lookInsideInterfaces(program: *Program, body: *Body, index: u32, ad
     builder.begin(next)
 }
 
+// Places a described type among the others.
+private struct RankedPlace
+{
+    rank:  u64     // What [[rankOf]] gives for it
+    place: u32     // Its index in [[TypeInfoTable.order]]
+}
+
 // Writes the function that finds a value of a type in a dynamic one, once every type is known.
 func lowerView(program: *Program, index: u32)
 {
@@ -1292,12 +1299,19 @@ func lowerView(program: *Program, index: u32)
         }
     }
 
-    candidates.sort(func|program|(a, b) => rankOf(program, program.infos.order[a]) <=> rankOf(program, program.infos.order[b]))
-    var last = Swag.U64.Max
+    var ranks: Array!{RankedPlace}
+    ranks.reserve(candidates.count)
     for i in candidates
     {
+        ranks.add({rankOf(program, program.infos.order[i]), i})
+    }
+
+    ranks.sort(func(a, b) => a.rank <=> b.rank)
+    var last = Swag.U64.Max
+    for ref candidate in ranks
+    {
         // A type comes again once its description is complete.
-        let key = program.infos.order[i]
+        let key = program.infos.order[candidate.place]
         if key == last
         {
             continue

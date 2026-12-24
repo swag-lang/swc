@@ -535,7 +535,7 @@ impl MemoryChecker
 
     private mtd hintSlot(slot: u32, type: TypeId)
     {
-        if type != Native.Invalid and .program!.types.sizeOf(type) == .code!.slots[slot].size
+        if type == Native.U8 or type != Native.Invalid and .program!.types.sizeOf(type) == .code!.slots[slot].size
         {
             .graph.hint(.slotRegion[slot], type)
         }

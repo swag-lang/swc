@@ -248,6 +248,7 @@ struct Body
         packer:     Packer
         switcher:   Switcher
         combiner:   Combiner
+        zeroJoiner: ZeroJoiner
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -316,6 +317,7 @@ impl Body
         .unroller.run(me)
         .switcher.run(me)
         .combiner.run(me)
+        .zeroJoiner.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()

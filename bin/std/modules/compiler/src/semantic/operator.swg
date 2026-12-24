@@ -371,9 +371,13 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
 
         if value.kind == .Constant
         {
-            var result = Operand.constant(type, kind == .IntegerLiteral ? ~value.bits : canonicalBits(kind, ~value.bits))
-            result.count = kind == .IntegerLiteral ? result.bits >> 63 : 0
-            return result
+            if kind == .IntegerLiteral
+            {
+                let wide = program.wideOf(value)
+                return literalOf(WideInteger.fromWords(~wide.toBits(), ~wide.upperBits()))
+            }
+
+            return Operand.constant(type, canonicalBits(kind, ~value.bits))
         }
 
         body.locate(node)
@@ -420,9 +424,18 @@ private func negate(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Makes an integer constant that still adapts to its context.
+//
+// What it has above 64 bits is where another value has its registers.
 func literalOf(value: WideInteger)->Operand
 {
-    return {kind: .Constant, type: Native.IntegerLiteral, bits: value.toBits(), count: value.isNegative ? 1 : 0}
+    return {
+        kind:   .Constant,
+        type:   Native.IntegerLiteral,
+        first:  cast(u32, value.high & Swag.U32.Max),
+        second: cast(u32, value.high >> 32),
+        bits:   value.toBits(),
+        count:  value.isNegative ? 1 : 0
+        }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -521,8 +534,7 @@ func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
             // Two adaptable constants stay so, in the widest family.
             if peerKind == .FloatLiteral and kind != .FloatLiteral
             {
-                let wide = body.program.wideOf(value)
-                return Operand.float(Native.FloatLiteral, wide.isNegative ? -cast(f64, wide.magnitude) : cast(f64, wide.magnitude))
+                return Operand.float(Native.FloatLiteral, body.program.wideOf(value).toFloat())
             }
 
             var same = value
@@ -1192,50 +1204,32 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
             return Operand.error()
         }
 
-        // A literal has no width to exceed, except the one its value is kept in.
-        let isLoose = kind == .IntegerLiteral
-        if isLoose and amount.magnitude >= 64 and not isLeft
+        // A literal has no width to exceed: the number itself is shifted, whatever type it gets.
+        if kind == .IntegerLiteral and value.kind == .Constant
         {
-            return literalOf(WideInteger{value.count != 0 ? 1 : 0, value.count != 0})
+            var wide  = program.wideOf(value)
+            let count = amount.high != 0 ? Swag.U64.Max : amount.magnitude
+            if not isLeft
+            {
+                wide.shiftRight(count)
+                return literalOf(wide)
+            }
+
+            return wide.shiftLeft(count) ? literalOf(wide) : body.reject(.SafetyErrIntegerOverflow, node)
         }
 
-        if amount.magnitude >= width and not wraps
+        if (amount.high != 0 or amount.magnitude >= width) and not wraps
         {
             body.program.reportToken(body.unit, .SafetyErrLargeShift, body.tree().node(node).token)
             body.report(.SemaNoteLargeShiftAmountHere, rightNode)
             return Operand.error()
         }
 
-        if value.kind == .Constant and isLoose and not wraps
-        {
-            // The number itself is shifted, whatever type it gets.
-            var wide = program.wideOf(value)
-            if isLeft
-            {
-                let shifted = wide.magnitude << cast(u32, amount.magnitude)
-                if shifted >> cast(u32, amount.magnitude) != wide.magnitude or wide.isNegative and shifted > 1_u64 << 63
-                {
-                    return body.reject(.SafetyErrIntegerOverflow, node)
-                }
-
-                wide.magnitude = shifted
-                return literalOf(wide)
-            }
-
-            if not wide.isNegative
-            {
-                wide.magnitude >>= cast(u32, amount.magnitude)
-                return literalOf(wide)
-            }
-        }
-
         if value.kind == .Constant
         {
             var bits = 0_u64
             discard foldShift(kind, isLeft, value.bits, amount.magnitude, false, wraps, ref bits)
-            var result = Operand.constant(value.type, bits)
-            result.count = kind == .IntegerLiteral and value.count != 0 ? bits >> 63 : 0
-            return result
+            return Operand.constant(value.type, bits)
         }
     }
 
@@ -1786,12 +1780,7 @@ private func compareNumbers(body: *Body, operator: TokenKind, left, right: Opera
         }
         else
         {
-            let x       = program.wideOf(a)
-            let y       = program.wideOf(b)
-            let isBelow = x.isNegative != y.isNegative
-                          ? x.isNegative
-                          : (x.magnitude < y.magnitude) != x.isNegative
-            order = x.toBits() == y.toBits() and x.isNegative == y.isNegative ? 0 : isBelow ? -1 : 1
+            order = program.wideOf(a).orderOf(program.wideOf(b))
         }
 
         return foldOrder(operator, order)
@@ -2229,7 +2218,14 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
         body.locate(node)
         var stored = value
         stored.type = isFlags ? body.typeOf(value.type).element : value.type
-        return kind == .FloatLiteral ? Operand.boolean(value.toFloat() != 0) : testNonZero(body, stored)
+        if kind == .FloatLiteral
+        {
+            return Operand.boolean(value.toFloat() != 0)
+        }
+
+        return kind == .IntegerLiteral and value.kind == .Constant
+               ? Operand.boolean(not program.wideOf(value).isZero())
+               : testNonZero(body, stored)
     }
 
     if kind == .Struct and findCast(program, value, Native.Bool, {}) != NoValue

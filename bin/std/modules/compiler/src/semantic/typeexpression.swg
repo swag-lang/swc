@@ -352,6 +352,12 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
         return 0
     }
 
+    if program.wideOf(known).high != 0
+    {
+        body.report(.SemaErrLiteralTooBig, node, {"value", program.constantText(known)})
+        return 0
+    }
+
     if known.bits == 0
     {
         body.report(.SemaErrArrayDimZero, node)

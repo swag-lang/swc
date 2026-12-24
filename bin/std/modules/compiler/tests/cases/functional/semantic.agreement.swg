@@ -1017,7 +1017,7 @@
         """#main { var v = -3_s16
             for i in v.count { Swag.print(i) }
             Swag.print(v.count) }"""
-    expectOutput(source, "-3")
+    expectTrap(source, .BadCount, 2, 12)
 }
 
 #test

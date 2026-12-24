@@ -1566,9 +1566,7 @@ private func convertConstant(body: *Body, value: Operand, target: TypeId, step: 
         return convertConstantInteger(body, value, target, node, context)
 
     case .IntegerToFloat:
-        let wide     = body.program.wideOf(value)
-        let distance = cast(f64, wide.magnitude)
-        return roundTo(target, wide.isNegative ? -distance : distance)
+        return roundTo(target, body.program.wideOf(value).toFloat())
 
     case .Float:
         return roundTo(target, value.toFloat())
@@ -1592,9 +1590,14 @@ private func convertConstant(body: *Body, value: Operand, target: TypeId, step: 
 
     case .ToBool:
         let isFloat = TypeTable.isFloat(source) or source == .FloatLiteral
-        return Operand.boolean(isFloat ? value.toFloat() != 0 : value.bits != 0)
+        return Operand.boolean(isFloat ? value.toFloat() != 0 : not body.program.wideOf(value).isZero())
 
     case .ToBits:
+        if source == .IntegerLiteral and body.program.wideOf(value).high != 0
+        {
+            return rejectOverflow(body, value, target, node, context)
+        }
+
         result.bits = body.machineBits(value)
         let kind = body.program.types.storageKind(target)
         if kind == .F32
@@ -2153,6 +2156,11 @@ func settle(body: *Body, value: Operand, node: NodeId, isUnsigned = false)->Oper
         }
 
         let wide = body.program.wideOf(value)
+        if not wide.fits(.S64) and not wide.fits(.U64)
+        {
+            return body.reject(.SemaErrLiteralTooBig, node, {"value", body.program.constantText(value)})
+        }
+
         if isUnsigned and not wide.isNegative
         {
             return convert(body, value, wide.fits(.U32) ? Native.U32 : Native.U64, node)

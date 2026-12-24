@@ -733,7 +733,8 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
             return Operand.error()
         }
 
-        discard callLibrary(body, "__panic", [host, message, place], node)
+        let rank = Operand.constant(Native.U32, cast(u64, kind == .SafetyPanic ? MessageKind.Safety : MessageKind.Panic))
+        discard callLibrary(body, "__failWith", [host, rank, message, place], node)
         body.builder.trap(.Unreachable)
         return Operand.nothing()
     }

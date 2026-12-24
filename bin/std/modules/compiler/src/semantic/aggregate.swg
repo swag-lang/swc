@@ -1041,7 +1041,7 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
 
             let wide  = program.wideOf(literal)
             let other = program.wideOf(wide.isNegative ? low : far)
-            if wide.isNegative != other.isNegative or wide.magnitude > other.magnitude
+            if wide.isNegative != other.isNegative or other.isNearer(wide)
             {
                 low = wide.isNegative ? literal : low
                 far = wide.isNegative ? far : literal

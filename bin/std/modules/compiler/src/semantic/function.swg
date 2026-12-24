@@ -560,7 +560,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         else if isLent and
                 content != 0 and
                 info.attributes.flags & .Inline and
-                not guardsBorrows(body) and
+                (body.kindOf(local.value.type) == .Array or not guardsBorrows(body)) and
                 local.name != 0 and
                 not isLentStruct(program, local.value.type) and
                 lifetimeOf(program, local.value.type) == .Zero and

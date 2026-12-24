@@ -159,6 +159,7 @@ struct Body
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     isPure:         bool                         // The code run at compile time cannot use the functions of the host
     readsGlobals:   bool                         // The code runs at compile time, with the variables of the program
+    keepsWrites:    bool                         // The variables that the code changes keep their new values
     runsBlock:      bool                         // The value is the one of a `#run` block, which can return its own variables
     outerCount:     u64                          // Names of the function around a constant expression, which come first
     owner:          TypeId                       // Enum whose values are being computed, or `Invalid`

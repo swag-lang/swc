@@ -247,11 +247,10 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   film of ten seconds that takes thirty is also what a person sees on such a machine.
 - Done when: the journey passes on a loaded machine without a GPU, or the owner keeps it for machines with one.
 
-### app.scope.043 — Make the reported multiview and video tests stable
+### app.scope.043 — Make the reported video test stable
 
-- Evidence: reported as unstable, not reproduced yet:
-  `tests/cases/functional/multiview/multiview.swg` near line 157 (restored viewer state) and
-  `tests/cases/functional/viewers/video/video.swg` near line 2225 (picture subtitles after a seek).
-  Both run headless, so the real-time global illumination of Prism is not expected to matter.
-- Next: run each test repeatedly under load and record the failing assertion.
-- Done when: both tests pass repeatedly under load.
+- Evidence: `tests/cases/functional/viewers/video/video.swg` near line 2225 (picture subtitles after a seek) fails in
+  1 run of 24 under load: the index of a cue exceeds the count of cues. The test keeps the first subtitle track that
+  is published.
+- Next: wait for the complete track before asking for a cue.
+- Done when: the test passes repeatedly under load.

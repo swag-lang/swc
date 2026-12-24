@@ -12,11 +12,17 @@ func testWorkspace(host: *Testing.HeadlessHost, light = false, width = 1080, hei
     return workspace
 }
 
+// Completes the loading of every view of the scene, with what their reading lines say of the file.
 func openViews(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace)
 {
     let scene = unwrap workspace.scene()
     for ref view in scene.views
     {
-        completeQueuedViewerFile(host, unwrap view.document)
+        let document = unwrap view.document
+        completeQueuedViewerFile(host, document)
+        if document.currentView is PlainText.Panel as text
+        {
+            completeTextStatistics(host, text)
+        }
     }
 }

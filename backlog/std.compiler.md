@@ -211,6 +211,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
 - Evidence: the JIT registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
   It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
+- Evidence: three more parts were checked for Windows by `swc sema --os windows` only: the line that a program writes
+  before a wrong pointer or too much stack ends it, the reservation of 8 MiB for a thread, and the stack limit
+  of the JIT for a function that is called on another stack.
 - Next: run the suites on Windows with `-e native` too.
 - Done when: the suites of `tests` pass on both systems, or each source left has its reason in the design document.
 - Related: std.compiler.009
@@ -842,3 +845,34 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: find a value by its name with a table beside `types.members`, for large enums only, then measure where the
   formatter reads the whole line again.
 - Done when: twice as many values or statements take about twice the time, up to 100,000.
+
+### std.compiler.105 — Bring the last quadratic shapes of the semantic pass to a linear time
+
+- Evidence: `overloadset.swg` finds the functions of a long list by the type of their first parameter. A name where it
+  does not help still has each call look at each function. On 2026-12-24, `swc sema -j 1` on a loaded machine, for n
+  functions and n calls:
+
+  | Functions | 1,000 | 2,000 | 4,000 | 8,000 |
+  | --- | --- | --- | --- | --- |
+  | Told apart by the first parameter | 0.08 s | 0.11 s | 0.10 s | 0.35 s |
+  | Told apart by the second parameter | 0.8 s | 3.4 s | 7.7 s | 50 s |
+  | Methods | 0.3 s | 1.2 s | 5.5 s | 26 s |
+  | Calls that only a conversion accepts | 0.3 s | 0.8 s | 3.6 s | 12 s |
+
+- Evidence: with 400 functions, the second and third lines take less than 0.2 s. In the sources of `runtime`, `std`,
+  `apps`, `examples` and `reference`, no file declares more than 30 functions of one name.
+- Evidence: a body where n statements such as `if h.p0 == null { return 0; }` each prove a fact takes 0.4 to 0.6 s for
+  6,000, 1.1 to 1.9 s for 12,000 and 6 to 8 s for 24,000: each branch copies the set of facts.
+- Next: nothing until a real program has such a shape. Then choose the argument that tells most functions apart, and skip
+  the receiver of a method.
+- Done when: each of these shapes takes about twice the time for twice as many items.
+
+### std.compiler.106 — End a program of the JIT whose own handler of a fault panics
+
+- Evidence: on Linux, a program that gives `sigaction` its own handler for SIGSEGV, which calls `Swag.panic`, never ends
+  with `swc run --engine jit` once it follows a wrong pointer. The built program writes the panic and exits with 102.
+  The JIT stops the handler, which returns to the system, and the system runs the refused instruction again. The same
+  handler ends the program when `raise` sends the signal, since `raise` returns.
+- Next: when a call that the system made on a signal stops the program, leave to the outermost call of the host, with the
+  signal unblocked, in place of returning to the system.
+- Done when: a test runs this program with both engines, and both report the panic.

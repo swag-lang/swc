@@ -10,33 +10,62 @@ using Core
 //
 // It adds functions at the end of the module. Call it after the optimizer, and not when a debugger shows the variables. A program for
 // Windows passes fewer values in registers.
-func splitEntries(module: *IrModule, isWindows: bool)
+//
+// At most `workers` threads take part, or one per processor when it is zero, and the result does not depend on their number.
+func splitEntries(module: *IrModule, isWindows: bool, workers = 0_u32)
 {
-    var splitter: EntrySplitter
-    var deadCode: DeadCodeEliminator
-    var cfg:      CfgSimplifier
-    splitter.isWindows = isWindows
-    for i in module.functions.count
+    let count = module.functions.count
+    var found: Array!{Array!{SplitRest}}
+    found.resize((count + GroupSize - 1) / GroupSize)
+    forEachGroup(count, workersFor(module, workers), func|module, ref found, isWindows|(start, end: u64)
     {
-        var rest: IrFunction
-        if not splitter.run(ref module.functions[i], ref rest, cast(u32, module.functions.count))
+        var splitter: EntrySplitter
+        var deadCode: DeadCodeEliminator
+        var cfg:      CfgSimplifier
+        splitter.isWindows = isWindows
+        for i in start until end
         {
-            continue
-        }
+            var rest: IrFunction
+            if not splitter.run(ref module.functions[i], ref rest)
+            {
+                continue
+            }
 
-        for function in [ref module.functions[i], ref rest]
+            for function in [ref module.functions[i], ref rest]
+            {
+                discard cfg.run(function)
+                deadCode.compact(function)
+                function.fit()
+            }
+
+            found[start / GroupSize].add(SplitRest{cast(u32, i), #move rest})
+        }
+    })
+
+    // The new functions follow the order of those that they come from.
+    for ref list in found
+    {
+        for ref it in list
         {
-            discard cfg.run(function)
-            deadCode.compact(function)
-            function.fit()
-        }
+            for ref inst in module.functions[it.function].code where inst.op == .Call and inst.a == NoValue
+            {
+                inst.a = cast(u32, module.functions.count)
+            }
 
-        module.functions.add(#move rest)
+            module.functions.add(#move it.rest)
+        }
     }
 }
 
-private const MaxExits       = 3_u32      // Places of the rest where the short way can lead
-private const MaxMoves       = 1_u32      // Values that change of register on the way to the rest
+// The second part of a function that [[Compiler.splitEntries]] cuts.
+private struct SplitRest
+{
+    function: u32     // Index of the first part, which calls the second one `NoValue` until all are known
+    rest:     IrFunction
+}
+
+private const MaxExits       = 3_u32     // Places of the rest where the short way can lead
+private const MaxMoves       = 1_u32     // Values that change of register on the way to the rest
 private const MaxEntryBlocks = 16_u32
 private const MaxEntryInsts  = 40_u32
 
@@ -48,12 +77,12 @@ private struct EntrySplitter
     places:    Array!{u32}      // New index of each block, or `NoValue`
     inRest:    Array!{bool}     // Blocks of the rest
     pending:   Array!{u32}
-    writes:    Array!{u32}      // Definitions of each value
-    origins:   Array!{u32}      // Instruction of the short way that writes each value, or `NoValue`
+    writes:    Array!{u32}     // Definitions of each value
+    origins:   Array!{u32}     // Instruction of the short way that writes each value, or `NoValue`
     isPassed:  Array!{bool}
-    passed:    Array!{u32}      // Values that the rest receives
-    repeated:  Array!{u32}      // Instructions of the short way that the rest does again
-    entry:     Array!{u32}      // Blocks of the short way
+    passed:    Array!{u32}     // Values that the rest receives
+    repeated:  Array!{u32}     // Instructions of the short way that the rest does again
+    entry:     Array!{u32}     // Blocks of the short way
     exits:     [MaxExits] u32
     exitCount: u32
     code:      Array!{IrInst}
@@ -62,8 +91,9 @@ private struct EntrySplitter
 
 private impl EntrySplitter
 {
-    // Cuts `function` in two, and tells whether it did. `rest` receives the second part, which will be function `index`.
-    mtd run(function, rest: *IrFunction, index: u32)->bool
+    // Cuts `function` in two, and tells whether it did. `rest` receives the second part, which the first one
+    // calls `NoValue`.
+    mtd run(function, rest: *IrFunction)->bool
     {
         if function.blocks.count < 3 or
            function.isWindows or
@@ -77,13 +107,16 @@ private impl EntrySplitter
         }
 
         .countArrivals(function)
-        if .arrivals[0] or not .findEntry(function) or not .findRest(function) or not .findPassed(function)
+        if .arrivals[0] or
+           not .findEntry(function) or
+           not .findRest(function) or
+           not .findPassed(function)
         {
             return false
         }
 
         .buildRest(function, rest)
-        .buildEntry(function, index)
+        .buildEntry(function)
         return true
     }
 
@@ -96,7 +129,10 @@ private impl EntrySplitter
             let inst = ref function.code[i]
             switch inst.op
             {
-            case .Call, .CallHost, .CallIndirect, .MemCopy, .MemZero, .MemEqual, .Trap, .Breakpoint, .Vector, .Packed: return false
+            case .Call, .CallHost, .CallIndirect, .MemCopy, .MemZero,
+                 .MemEqual, .Trap, .Breakpoint, .Vector, .Packed:
+                return false
+
             default: break
             }
 
@@ -209,7 +245,7 @@ private impl EntrySplitter
                 }
 
                 .exits[.exitCount] = target
-                .exitCount += 1
+                .exitCount         += 1
             }
         }
 
@@ -464,7 +500,7 @@ private impl EntrySplitter
         for i in cast(u32, function.blocks.count) where .inRest[i]
         {
             .places[i] = next
-            next += 1
+            next       += 1
         }
 
         let position = function.code[function.blocks[.exits[0]].first].position
@@ -548,7 +584,7 @@ private impl EntrySplitter
         }
     }
 
-    mtd buildEntry(function: *IrFunction, index: u32)
+    mtd buildEntry(function: *IrFunction)
     {
         reset(ref .places, function.blocks.count, NoValue)
         .code.clear()
@@ -619,7 +655,7 @@ private impl EntrySplitter
             }
 
             let result = function.returnType == .Void ? NoValue : function.addValue(function.returnType)
-            .code.add({op: .Call, type: function.returnType, dst: result, a: index, b: list, imm: function.arguments.count - list, position: position})
+            .code.add({op: .Call, type: function.returnType, dst: result, a: NoValue, b: list, imm: function.arguments.count - list, position: position})
             .code.add({op: .Return, type: function.returnType, dst: NoValue, a: result, position: position})
             .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
         }

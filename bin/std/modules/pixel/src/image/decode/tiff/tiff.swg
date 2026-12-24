@@ -709,10 +709,15 @@ impl Decoder
             result.metadata.add(try directory.readIccProfile(file, options))
         }
 
+        if options.decodeMetadata
+        {
+            try addDescription(ref result.metadata, file, ref directory, offset, applyOrientation, options)
+        }
+
         // The pixels of a CMYK page are RGB, so its profile no longer describes them.
         if reader.samples.photometric == PHOTO_CMYK and directory.iccProfile
         {
-            for ref record in result.metadata
+            for ref record in result.metadata where record.isTag("ICC")
             {
                 record.tag = "ICC.CMYK"
             }
@@ -765,6 +770,36 @@ impl Decoder
 
 private impl Decoder
 {
+    // Adds the EXIF fields and the XMP packet of a page. The orientation is left out when the
+    // decoder turns the pixels, so that nobody turns them again.
+    func addDescription(metadata: *Array!{ImageMetadata}, file: FileLayout, directory: *const Directory, offset: u64, isUpright: bool, options: DecodeOptions) fail
+    {
+        var fields = Exif.Fields.collect(file, offset)
+        if isUpright
+        {
+            fields.removeImageField(Exif.TagOrientation)
+        }
+
+        if not fields.isEmpty()
+        {
+            var record = ImageMetadata{signature: 1}
+            record.tag   = "Exif"
+            record.value = fields.encode()
+            metadata.add(#move record)
+        }
+
+        if let field = directory.xmp
+        {
+            let entry  = file.readEntry(field)
+            let packet = entry.type == TYPE_BYTE or entry.type == TYPE_UNDEFINED ? catch file.fieldBytes(entry, 1) orelse [] : []
+            try options.checkRetainedBytes(0, packet.count)
+            if packet.count
+            {
+                metadata.add(Metadata.xmpRecord(packet))
+            }
+        }
+    }
+
     // Records which partial reads avoid decoding a whole page.
     mtd addCapabilities(file: FileLayout, offset: u64, options: DecodeOptions) fail
     {

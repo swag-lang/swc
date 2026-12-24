@@ -443,6 +443,11 @@ internal impl IImageDecoder for Decoder
         var result: #returntype
         result.init(bh.biWidth, layout.height, layout.format)
         try options.checkImage(result.width, result.height, result.pixelFormat)
+        if options.decodeMetadata and bh.biXPelsPerMeter and bh.biYPelsPerMeter
+        {
+            result.metadata.add(Metadata.meterRecord(bh.biXPelsPerMeter, bh.biYPelsPerMeter))
+        }
+
         if not options.decodePixels
         {
             return result

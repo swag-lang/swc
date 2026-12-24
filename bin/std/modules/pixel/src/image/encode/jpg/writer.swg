@@ -204,8 +204,13 @@ impl Encoder
 
     mtd writeMetadata(image: *const Image) fail
     {
-        for md in image.metadata
+        for ref md in image.metadata
         {
+            if .writesOwnRecord(md)
+            {
+                continue
+            }
+
             if md.signature > 15
             {
                 fail UnsupportedFormatError{"JPEG metadata signatures must be from 0 through 15"}
@@ -227,13 +232,115 @@ impl Encoder
             }
         }
 
-        for md in image.metadata
+        try .writeJfif(image)
+        for ref md in image.metadata
         {
-            .writeWord(0xFFE0_u16 + cast(u16, md.signature))
-            .writeWord(3 + cast(u16, md.tag.count) + cast(u16, md.value.count))
-            .writeBytes(md.tag.toSlice())
-            .writeByte(0)
-            .writeBytes(md.value.toSlice())
+            if not .writesOwnRecord(md)
+            {
+                .writeRecord(md.signature, md.tag.toSlice(), md.value.toSlice())
+                continue
+            }
+
+            if Metadata.isXmp(md)
+            {
+                // A packet that needs several segments is left out, like by most writers.
+                if md.value.count <= 65_532 - Metadata.JpegXmpTag.count
+                {
+                    .writeRecord(1, cast([..] const u8, Metadata.JpegXmpTag), md.value.toSlice())
+                }
+            }
+            else if md.signature == 1
+            {
+                // The identifier ends with two zeros, whichever format the record comes from.
+                let block = Exif.blockOf(md)
+                .writeWord(0xFFE1)
+                .writeWord(cast(u16, 8 + block.count))
+                .writeBytes(cast([..] const u8, "Exif"))
+                .writeWord(0)
+                .writeBytes(block)
+            }
+            else if isProfile(md)
+            {
+                const PartBytes = 65_000_u64
+                let bytes = md.value.toSlice()
+                let parts = (bytes.count + PartBytes - 1) / PartBytes
+                for i in parts
+                {
+                    var segment: Array!{u8}
+                    segment.add([cast(u8, i + 1), cast(u8, parts)])
+                    segment.add(bytes[i * PartBytes until Math.min((i + 1) * PartBytes, bytes.count)])
+                    .writeRecord(2, cast([..] const u8, "ICC_PROFILE"), segment.toSlice())
+                }
+            }
+            else if isComment(md)
+            {
+                .writeWord(0xFFFE)
+                .writeWord(cast(u16, 2 + md.value.count))
+                .writeBytes(md.value.toSlice())
+            }
+        }
+    }
+
+    mtd writeRecord(segment: u32, tag, value: [..] const u8)
+    {
+        .writeWord(0xFFE0_u16 + cast(u16, segment))
+        .writeWord(3 + cast(u16, tag.count) + cast(u16, value.count))
+        .writeBytes(tag)
+        .writeByte(0)
+        .writeBytes(value)
+    }
+
+    // Other formats keep the profile in one piece, and JPEG numbers up to 255 segments.
+    func isProfile(record: *const ImageMetadata)->bool =>
+        record.signature == 0 and
+        record.isTag("ICC") and
+        record.value.count and
+        record.value.count <= 255 * 65_000
+
+    func isComment(record: *const ImageMetadata)->bool =>
+        record.signature == 0 and record.isTag("Comment") and record.value.count <= 65_533
+
+    // Tells the records that JPEG stores in its own way from the ones that it keeps as they are.
+    func writesOwnRecord(record: *const ImageMetadata)->bool
+    {
+        let isExif = record.signature == 1 and
+                     record.isTag("Exif") and
+                     Exif.blockOf(record).count <= 65_527 and
+                     Exif.blockOf(record).count != 0
+        return isExif or
+               isProfile(record) or
+               isComment(record) or
+               Metadata.isXmp(record) or
+               Metadata.isJfif(record) or
+               Metadata.isDensityRecord(record)
+    }
+
+    // The JFIF header comes first. A picture without density from another format needs none.
+    mtd writeJfif(image: *const Image) fail
+    {
+        var density: Metadata.Density
+        for ref md in image.metadata where Metadata.isDensityRecord(md)
+        {
+            density = Metadata.densityOf(Swag.makeSlice(md, 1))
+        }
+
+        for ref md in image.metadata where Metadata.isJfif(md)
+        {
+            var value = md.value
+            if value[2] == 0 and density.isKnown()
+            {
+                Metadata.writeJfifDensity(value.toSlice()[2 until 7], density)
+            }
+
+            .writeRecord(0, md.tag.toSlice(), value.toSlice())
+            return
+        }
+
+        if density.isKnown()
+        {
+            var value: [9] u8 = [1, 1, 1, 0, 0, 0, 0, 0, 0]     // Version 1.1, without a preview.
+            Metadata.writeJfifDensity(value[2 until 7], density)
+            .writeRecord(0, cast([..] const u8, "JFIF"), value)
         }
     }
 

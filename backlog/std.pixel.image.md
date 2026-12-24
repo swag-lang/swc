@@ -67,10 +67,10 @@ ships; history lives in Git, not here.
 - Evidence: sequential JPEG, still lossy WebP, eligible TIFF/BMP, and a bounded PNG subset have
   reduced paths. PNG still inflates the whole stream; APNG, Adam7, palette, transparency keys,
   and other sample depths use fallback. VP8L needs incremental reverse transforms before a
-  sampled result could save work or peak memory. TIFF currently returns no metadata.
+  sampled result could save work or peak memory. TIFF previews return no metadata.
 - Next: profile embedded JPEG decode separately from SVG parsing. Evaluate independently compressed
-  TIFF storage and native OpenEXR tile previews. Carry normalized TIFF metadata through
-  previews once std.pixel.image.044 defines it.
+  TIFF storage and native OpenEXR tile previews. Carry TIFF metadata, which a
+  full decode now returns, through previews.
 - Done when: new codec paths report native reduction versus fallback and preserve the defined
   region/preview pixels within the resampling tolerance with bounded allocations.
 - Related: std.pixel.image.038, std.pixel.019
@@ -88,12 +88,16 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.044 — Normalize remaining image metadata across codecs
 
-- Evidence: `Exif.orientationOf` and `Exif.captureTimeOf` expose typed EXIF values. Pixel density,
-  textual fields, ICC identity and thumbnails still lack a shared codec-independent contract.
-- Next: define the missing normalized properties over preserved opaque records, starting with
-  density. Verify the load policy for encoded orientation across formats.
-- Done when: JPEG, PNG, WebP and TIFF fixtures share a normalized vocabulary, unknown metadata
-  round-trips where supported, and orientation is applied exactly once.
+- Evidence: `Metadata.densityOf`, `textOf`, `xmpOf` and `thumbnailOf` read the records of JPEG, PNG,
+  WebP, TIFF, JPEG XL, BMP and PSD, and the encoders of the first five exchange density, EXIF, XMP and
+  comments. Pillow reads back the same values from the files that Pixel converts. Three parts are missing:
+  the texts inside an XMP packet; the density of JPEG 2000, JPEG XR and PCX files; and the ICC
+  profile of PNG, whose encoder still writes an `ICC` record as a `tEXt` chunk with binary content.
+  JPEG leaves out an XMP packet that exceeds one segment.
+- Next: write and read the PNG `iCCP` chunk with std.pixel.image.019, then read `dc:title`,
+  `dc:description`, `dc:creator` and `dc:rights` when no other record has the text.
+- Done when: a profile survives JPEG to PNG to JPEG byte for byte, and a photo that carries its
+  description only in XMP answers `Metadata.textOf`.
 - Related: std.pixel.001, std.pixel.image.019
 
 ### std.pixel.image.047 — Improve lossy WebP mode choice and alpha file size
@@ -234,6 +238,10 @@ ships; history lives in Git, not here.
   [[Pixel.CompressedTextureSource]] carries BC1 through BC7, ETC2 RGB8/RGBA8 and ASTC 4x4, so
   signed BC4/BC5, EAC, punch-through ETC2 and the other ASTC footprints reach the renderer
   uncompressed. OpenGL accepts signed RGTC payloads wherever it accepts BC4/BC5.
+  Not started. The changes needed: `CompressedTextureFormat` gets `BC4Signed` and `BC5Signed`, which
+  `TextureBlocks` already decodes (to half floats, not to 8 bits), and which turn their rows like the unsigned ones; ASTC gets block
+  dimensions in `CompressedTextureSource`, since `compressedBlockByteCount` assumes blocks of 4 by 4;
+  the `readCompressed` of DDS, KTX, KTX2, PVR and ASTC map their formats to them.
 - Next: add signed BC4/BC5 to the compressed formats, then a footprint for ASTC on devices that
   report the extension.
 - Done when: signed normal maps and one wide ASTC texture upload unchanged, and their rendered

@@ -108,6 +108,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   error, as the owner decided, so no text stays a view (`tests/jit/flow/error_text_limit.swg`). So `fail` is the only place to check,
   for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an
   error that keeps what a pointer parameter leads to is a hole until it does this.
+- Evidence: the work for a function has a limit, 400,000 steps and 1,000 more for each instruction, past which the function is
+  refused (`strict_err_function_too_large`). Each of the 351 sources of `core` was made strict in turn, alone: no crash and no
+  check without an end, but 38 refusals for this limit, most of them in `serialization/tagbin` and `filesystem`, whose type `Value`
+  contains itself. They can be right code, so the limit or the walk is still to correct.
+- Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
+  that is a field, still joins its views.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and
   `threads.tls.swg` of `open`. The checker of the tasks can already tell both: the call that gives back a lock
   (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`, and `.WaitLimited` or `.WaitUntil` for a wait that

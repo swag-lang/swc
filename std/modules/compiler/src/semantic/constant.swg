@@ -426,18 +426,18 @@ func foldFloat(kind: TypeKind, operator: TokenKind, left, right: f64)->f64
         let b = cast(f32, right)
         switch operator
         {
-        case .SymPlus:     return a + b
+        case .SymPlus:     return addFloats(a, b)
         case .SymMinus:    return a - b
-        case .SymAsterisk: return a * b
+        case .SymAsterisk: return multiplyFloats(a, b)
         default:           return a / b
         }
     }
 
     switch operator
     {
-    case .SymPlus:     return left + right
+    case .SymPlus:     return addFloats(left, right)
     case .SymMinus:    return left - right
-    case .SymAsterisk: return left * right
+    case .SymAsterisk: return multiplyFloats(left, right)
     default:           return left / right
     }
 }

@@ -18,8 +18,12 @@
 //
 // A line starts along the principal axis of its texels, its ends at their extreme projections;
 // least squares then refit the endpoints to the chosen indices while that lowers the error.
+//
+// Ties and near ties between fits are frequent, and one rounding decides them: the floats of this
+// file round after each operation, so an image gives the same blocks in every build configuration.
 
 #global namespace TextureBlocks
+#global #[Swag.StrictFloat]
 
 using Core, Core.Math
 
@@ -217,10 +221,7 @@ func quantizeBc7Channels!{FIRST: s32, COUNT: s32}(value: [4] f32, bits, bit: s32
         let pair  = Bc7Codes[bits - 5, bit + 1, step]
         let delta = cast(f32, pair >> 8) - value[channel]
         (deref codes)[channel] = cast(s32, pair & 255)
-
-        // Preserve the separate rounding of each squared error before summing.
-        // A fused multiply-add can change the winning parity on a near tie.
-        distance += cast(f32, cast(f64, delta) * cast(f64, delta))
+        distance += delta * delta
     }
 
     return distance

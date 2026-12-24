@@ -66,9 +66,9 @@ private func computeFloat!{T}(op: IrVector, a, b, old: T)->u64
     const Ones = #sizeof(T) == 4 ? cast(u64, Swag.U32.Max) : Swag.U64.Max
     switch op
     {
-    case .Add:    return bitsOf(a + b)
+    case .Add:    return bitsOf(addFloats(a, b))
     case .Sub:    return bitsOf(a - b)
-    case .Mul:    return bitsOf(a * b)
+    case .Mul:    return bitsOf(multiplyFloats(a, b))
     case .Div:    return bitsOf(a / b)
     case .MinS:   return bitsOf(a < b ? a : b)
     case .MaxS:   return bitsOf(a > b ? a : b)
@@ -80,7 +80,7 @@ private func computeFloat!{T}(op: IrVector, a, b, old: T)->u64
     case .Floor:  return bitsOf(Swag.floor(a))
     case .Ceil:   return bitsOf(Swag.ceil(a))
     case .Trunc:  return bitsOf(Swag.trunc(a))
-    case .MulAdd: return bitsOf(Swag.fusedMulAdd(old, a, b))
+    case .MulAdd: return bitsOf(fuseFloats(old, a, b))
     default:      unreachable
     }
 }

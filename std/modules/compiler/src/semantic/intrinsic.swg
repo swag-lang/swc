@@ -723,11 +723,11 @@ func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f
 
     case .MulAdd:
         result = isShort
-                 ? cast(f64, cast(f32, x) * cast(f32, y) + cast(f32, z))
-                 : x * y + z
+                 ? cast(f64, addFloats(multiplyFloats(cast(f32, x), cast(f32, y)), cast(f32, z)))
+                 : addFloats(multiplyFloats(x, y), z)
 
     case .FusedMulAdd:
-        result = isShort ? cast(f64, Swag.fusedMulAdd(cast(f32, x), cast(f32, y), cast(f32, z))) : Swag.fusedMulAdd(x, y, z)
+        result = isShort ? cast(f64, fuseFloats(cast(f32, x), cast(f32, y), cast(f32, z))) : fuseFloats(x, y, z)
 
     case .Floor:
         result = Swag.floor(x)
@@ -763,7 +763,8 @@ func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f
         result = Swag.atan(x)
 
     case .ATan2:
-        result = Swag.atan2(x, y)
+        // The function returns the sum of two NaN, with its second argument first.
+        result = x != x or y != y ? addFloats(y, x) : Swag.atan2(x, y)
 
     case .Sinh:
         result = Swag.sinh(x)

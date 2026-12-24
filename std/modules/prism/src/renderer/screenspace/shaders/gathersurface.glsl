@@ -26,9 +26,9 @@ const float GatherCellFrames   = 24.0;        // Most frames a cell averages.
 const float GatherCellMoved    = 4.0;         // The same after a placement moved,
 const float GatherCellRelit    = 1.0;         // and after the lighting changed.
 const uint  GatherCellChain    = 3u;          // Cells one ray may refresh,
-const float GatherCellFew      = 4.0;         // past the first only those with fewer frames than this
-const uint  GatherCellRest     = 4u;          // or without a refresh for this many frames.
-const float GatherCellDensity  = 8.0;         // Cells along the spacing of the finest probes,
+const float GatherCellFew      = 12.0;        // past the first only those with fewer frames than this
+const uint  GatherCellRest     = 2u;          // or without a refresh for this many frames.
+const float GatherCellDensity  = 4.0;         // Cells along the spacing of the finest probes,
 const float GatherCellAngle    = 0.02;        // which double in size to keep this part of their distance to the eye.
 
 // Returns the share of its light that a polished metal mirrors, through the second ray of `gatherRay`.

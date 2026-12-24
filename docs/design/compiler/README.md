@@ -45,6 +45,10 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
 
+What is evaluated at compile time does not depend on how the compiler was built. The IR does not state which NaN a
+float operation gives, and the compiled code of a sum can put either operand first, so `interpreter/floats.swg` states
+it for the interpreter and the constants of the sources: the first operand that is a NaN, an addend being the last one.
+
 An evaluation at compile time gives the interpreter only what it uses. The data of the module is copied by
 pages when the program first reads them, and a large program has far more of it than one evaluation reads, so the
 rest is only copied after many accesses for its size. A short evaluation runs the code as it was lowered. One that
@@ -292,7 +296,8 @@ it, so discuss the contract before the code.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
-  with `backend.math.fma`, which `release` and `release-safe` set.
+  with `backend.math.fma`, which `release` and `release-safe` set. An expression whose operands are all constants is
+  computed by the semantic pass, one operation after the other: its value is the same in every configuration.
 - What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
   whose turns would wait longer, and a function under `Swag.StrictFloat`. Of `a * b - c * d`, the second product is the
   one merged, but the first one in a loop, which then waits less for what it computes from itself. A golden image can

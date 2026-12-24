@@ -326,11 +326,3 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   Another process that holds the new file for a moment would lose the shared copy or the local one.
 - Next: read the counters that the test now prints when it fails.
 - Done when: the cause is known, and the test passes in every full pass.
-
-### std.prism.validation.016 — Explain the BC7 hash of the banded image
-
-- Evidence: on 2026-12-24, `tests/cases/stress/renderer.bc7cook.swg:64` fails on Windows in release, alone and
-  in the whole suite: the cooked levels of the 1024 by 1024 banded image do not give the recorded hash.
-- Next: compare the cooked blocks with those of the revision that recorded the hash.
-- Done when: the difference is explained, and the test passes.
-

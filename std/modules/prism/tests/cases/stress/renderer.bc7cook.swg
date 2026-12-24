@@ -3,7 +3,8 @@
 using Core
 
 // Time the CPU BC7 mip chains of the gallery's embedded material textures.
-// Loading and hashing stay outside the timed interval.
+// Loading and hashing stay outside the timed interval. The hashes of this file
+// hold in every build configuration.
 #[Swag.TestTag("stress")]
 #test
 {
@@ -29,6 +30,7 @@ using Core
         }
     }
 
+    Swag.require(hash == 17753105350495702751_u64)
     Console.printf("% BC7 textures in % us, hash %\n", scene.images.count, watch.elapsedMicroseconds(), hash)
 }
 
@@ -90,6 +92,7 @@ using Core
     }
 
     Swag.require(cooked.format == .Bc7 and cooked.levels.count == 10 and not cooked.vulkanBc7)
+    Swag.require(hash == 6860012585361413954_u64)
     Console.printf("BC7 noise in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 }
 
@@ -122,5 +125,6 @@ using Core
     }
 
     Swag.require(cooked.format == .Bc7 and cooked.levels.count == 11 and not cooked.vulkanBc7)
+    Swag.require(hash == 9023408317051338840_u64)
     Console.printf("BC7 smooth in % us, hash %\n", watch.elapsedMicroseconds(), hash)
 }

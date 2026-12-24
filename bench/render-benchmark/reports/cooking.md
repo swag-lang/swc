@@ -189,6 +189,14 @@ pack reads and graphics pipeline creation are outside the measurement.
   with hash `17845985279778170491` in both runs. Pixel checks 130 repeated
   blocks across worker boundaries and an isolated last-byte difference.
 
+## One result per configuration
+
+- The release build fused products and sums of the BC7 fits, and a few near
+  ties then chose another encoding than devmode. The encoder now rounds after
+  each operation. Both configurations give the ramp hash above, and
+  `17753105350495702751` on the 24 gallery images, which took 88.6 ms in
+  release against 91.7 ms before (one run each).
+
 ## Loading RGBA blocks
 
 - Reading a complete row of four texels with one vector load leaves only

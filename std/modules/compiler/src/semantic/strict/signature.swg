@@ -272,6 +272,13 @@ impl StrictSignatures
     }
 }
 
+// Returns `count` elements of an array, which can be none of them.
+func rangeOf!{T}(list: *const Array!{T}, first, count: u64)->[..] const T
+    where result from list
+{
+    return count != 0 ? list[first until first + count] : []
+}
+
 // Returns whether one of the clauses is about storage: the others say nothing of what the body does with it.
 private func saysMemory(clauses: [..] const Clause)->bool
 {
@@ -321,7 +328,7 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
     }
 
     var isStarted: bool
-    for name in program.clauseFields[place.firstField until place.firstField + place.fieldCount]
+    for name in rangeOf(ref program.clauseFields, place.firstField, place.fieldCount)
     {
         if TypeTable.isAddress(types.kindOf(item))
         {

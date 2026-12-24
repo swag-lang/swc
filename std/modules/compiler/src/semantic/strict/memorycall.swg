@@ -19,7 +19,7 @@ impl MemoryChecker
     mtd readCall(at: u32, inst: *const IrInst)
     {
         let program = unwrap .program
-        let args    = .code!.arguments[inst.b until inst.b + cast(u32, inst.imm)]
+        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
         let callee  = .callees[at]
         if .isEnd[at]
         {

@@ -774,7 +774,7 @@ impl MemoryChecker
 
             let info = ref .program!.functions[event.callee]
             let inst = ref code.code[event.at]
-            let args = code.arguments[inst.b until inst.b + cast(u32, inst.imm)]
+            let args = rangeOf(ref code.arguments, inst.b, inst.imm)
             var at   = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
             for i in info.paramCount
             {
@@ -810,11 +810,7 @@ impl MemoryChecker
     }
 
     // Returns the regions that an event ends.
-    mtd const endedBy(event: *const MemoryEvent)->[..] const u32
-    {
-        let count = event.regionCount
-        return count != 0 ? .ended[event.firstRegion until event.firstRegion + count] : []
-    }
+    mtd const endedBy(event: *const MemoryEvent)->[..] const u32 => rangeOf(ref .ended, event.firstRegion, event.regionCount)
 
     private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
     {

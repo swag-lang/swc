@@ -470,7 +470,7 @@ impl MemoryChecker
             }
 
             let info = ref .program.functions[callee]
-            let args = code.arguments[inst.b until inst.b + cast(u32, inst.imm)]
+            let args = rangeOf(ref code.arguments, inst.b, inst.imm)
             var at   = 0_u32
             if returnsInMemory(.program, info.returnType) and args.count != 0
             {

@@ -78,14 +78,24 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.004 — Check owners and views in strict sources
 
-- Evidence: `src/semantic/strict/memory.swg` receives each strict function with its code, its marks and the signatures, and checks
-  nothing yet. A prototype of the two walks [measured](../docs/design/safety/measures.md) 11 to 25% of today's analyses, and
-  refused 306 of the 368 memory errors of `tests/sanity`, with summaries in place of the signatures.
-- Evidence: today's analyses also report in a strict source, such as `sanity_err_borrow_invalidated` on the line of a
-  `strict_err_ended_view`, or `sanity_err_borrow_escape`: the suite then rejects 6 of the 19 cases `memory.*` of
-  `tests/strict/open`. Proposal: a function of a strict source gets the errors of the strict checker only, once it judges views.
-- Next: the events and the origins of the [design](../docs/design/safety/README.md#storage-and-views), then the clauses of the body
-  against those of the signature, then what a private function does, found in its file.
+- Evidence: `src/semantic/strict/memory*.swg` checks each strict function in two walks, with no body of a callee except those of private
+  functions of the same file, in the order of their calls. It judges ended and moved views, views that leave, the clauses `ends`,
+  `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
+  closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
+  function no longer has the errors of today's analyses on views, releases and changes.
+- Evidence: not judged yet: a pointer field without a mark, an `Up` field outside `Children`, the operations that need a trusted
+  block, a drop that reads its parent, and an arena. The cases are in `tests/strict/open`.
+- Evidence: a value has no value once it moved only when its type owns one object, as `Own` does. An `Array` or a `String` that
+  moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
+- Question: at `copyOver(left, right)`, two parameters of the same type can be the same object, and the design refuses the call. But
+  it also says that a body uses its parameters without asking, since the caller showed that they are apart. Proposal, as it is done:
+  they are apart in the body for reads and for calls alike. `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect
+  the opposite, and leave with the answer.
+- Question: an error shows the view parameters of the call that raised it, so `try load(ref config)` with a local `config` would be
+  refused, though nearly no error keeps a pointer. As it is done, an error shows only the parameters `string`, `cstring`, slice and
+  `any`, and an error that keeps what a pointer parameter leads to is a hole. Proposal: an error always owns what it says, `fail` is
+  the only place that is checked, and a call shows nothing.
+- Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007
 

@@ -530,7 +530,7 @@ impl MemoryChecker
 
         let program = unwrap .program
         let types   = ref program.types
-        let args    = .code!.arguments[inst.b until inst.b + cast(u32, inst.imm)]
+        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
         if inst.op == .CallIndirect
         {
             .readValue(at, inst.a, 0)

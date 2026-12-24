@@ -139,7 +139,7 @@ impl ThreadEffects
     mtd const lendsOf(function: u32)->[..] const TaskLend
     {
         let item = ref .items[function]
-        return .lent[item.firstLend until item.firstLend + item.lendCount]
+        return rangeOf(ref .lent, item.firstLend, item.lendCount)
     }
 
     // Keeps what the body of a function leaves to tasks, unless its signature already says it.
@@ -167,7 +167,7 @@ impl ThreadEffects
     mtd const writeOf(function: u32, capture, size: u64)->u32
     {
         let item = ref .items[function]
-        for ref write in .writes[item.firstWrite until item.firstWrite + item.writeCount] where write.capture >= capture and write.capture < capture + size
+        for ref write in rangeOf(ref .writes, item.firstWrite, item.writeCount) where write.capture >= capture and write.capture < capture + size
         {
             return write.position
         }
@@ -550,7 +550,7 @@ private impl ThreadEffects
                     .items[body].isTurn = true
                 }
 
-                if body != NoValue and not Slice.contains(.tasks[item.firstTask until .tasks.count], body)
+                if body != NoValue and (item.firstTask == .tasks.count or not Slice.contains(.tasks[item.firstTask until .tasks.count], body))
                 {
                     .tasks.add(body)
                 }

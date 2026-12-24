@@ -975,7 +975,7 @@
 <tr><td class="code-type"><a href="#Swag_Allocator_MagicAlloc">Allocator.MagicAlloc</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_Allocator_MagicFree">Allocator.MagicFree</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_Allocator_SlackByte">Allocator.SlackByte</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#AllocatorHostCommitGranularity">AllocatorHostCommitGranularity</a></td><td><p>Windows implementation of the host primitives used by common allocator and TLS policy.</p>
+<tr><td class="code-type"><a href="#AllocatorHostCommitGranularity">AllocatorHostCommitGranularity</a></td><td><p>Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#BootstrapAllocationHeaderSize">BootstrapAllocationHeaderSize</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_F32_Bias">F32.Bias</a></td><td></td></tr>
@@ -1002,7 +1002,7 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_F64_NaN">F64.NaN</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_F64_NegInf">F64.NegInf</a></td><td></td></tr>
-<tr><td class="code-type"><a href="#HostResumeStorageSize">HostResumeStorageSize</a></td><td><p>A resume point for <span class="code-inline">catchPanic</span>, in storage the caller keeps alive.</p>
+<tr><td class="code-type"><a href="#HostResumeStorageSize">HostResumeStorageSize</a></td><td><p>glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the</p>
 </td></tr>
 <tr><td class="code-type"><a href="#MemoryVectorSize">MemoryVectorSize</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#MemoryWideVectorSize">MemoryWideVectorSize</a></td><td></td></tr>
@@ -5041,8 +5041,8 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SlackByte</span>      = <span class="SNum">0x5C</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="AllocatorHostCommitGranularity" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">AllocatorHostCommitGranularity</span> <a class="api-item-permalink" href="#AllocatorHostCommitGranularity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L145">src</a></div>
-<p>Windows implementation of the host primitives used by common allocator and TLS policy.</p>
+<div class="api-item api-item-const"><span id="AllocatorHostCommitGranularity" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">AllocatorHostCommitGranularity</span> <a class="api-item-permalink" href="#AllocatorHostCommitGranularity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.swg#L48">src</a></div>
+<p>Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">AllocatorHostCommitGranularity</span> = <span class="SNum">4096_</span><span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
@@ -5128,10 +5128,9 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NegInf</span>    = <span class="SKwd">cast</span> <span class="SItr">#bit</span> (<span class="STpe">f64</span>, <span class="SNum">0xFFF0000000000000</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L701">src</a></div>
-<p>A resume point for <span class="code-inline">catchPanic</span>, in storage the caller keeps alive.</p>
-<p>RtlCaptureContext and RtlRestoreContext need a 16-byte aligned CONTEXT, so the storage leaves room to align one.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HostResumeStorageSize</span> = <span class="SNum">1360</span> + <span class="SNum">15</span></span></div>
+<div class="api-item api-item-const"><span id="HostResumeStorageSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">HostResumeStorageSize</span> <a class="api-item-permalink" href="#HostResumeStorageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.exception.swg#L267">src</a></div>
+<p>glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the entire storage while the captured frame is live; no C++ frame is crossed by native recovery.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HostResumeStorageSize</span> = <span class="SNum">200</span> + <span class="SNum">7</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="MemoryVectorSize" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">MemoryVectorSize</span> <a class="api-item-permalink" href="#MemoryVectorSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/memory.swg#L7">src</a></div>
@@ -5842,7 +5841,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">region</span>()-&gt;<span class="SCst"><a href="#Swag_AllocatorRegion">AllocatorRegion</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.win32.swg#L472">src</a></div>
+<div class="api-item api-item-func"><span id="allocatorHostPageRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">allocatorHostPageRelease</span> <a class="api-item-permalink" href="#allocatorHostPageRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/os.linux.memory.swg#L324">src</a></div>
 <p>Releases a whole reservation, of which only the first <span class="code-inline">committedSize</span> bytes can still be borrowed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">allocatorHostPageRelease</span>(address: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, reservedSize, committedSize: <span class="STpe">u64</span>)</span></div>
 </section>
@@ -8705,7 +8704,7 @@ work.<span class="SFct">wait</span>()</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>
@@ -9505,9 +9504,9 @@ work.<span class="SFct">wait</span>()</span></div>
 "k|Swag.WarningLevel.Disable|Swag_WarningLevel_Disable|Do not report the warning",
 "k|Swag.WarningLevel.Error|Swag_WarningLevel_Error|Report the warning as an error",
 "k|Swag.WarningLevel.Warning|Swag_WarningLevel_Warning|Report the warning as a warning",
-"c|AllocatorHostCommitGranularity|AllocatorHostCommitGranularity|Windows implementation of the host primitives used by common allocator and TLS policy.",
+"c|AllocatorHostCommitGranularity|AllocatorHostCommitGranularity|Linux x86-64 has 4 KiB base pages; huge pages are not part of the bootstrap allocator.",
 "c|BootstrapAllocationHeaderSize|BootstrapAllocationHeaderSize|",
-"c|HostResumeStorageSize|HostResumeStorageSize|A resume point for 'catchPanic', in storage the caller keeps alive.",
+"c|HostResumeStorageSize|HostResumeStorageSize|glibc x86-64 sigjmp_buf is 200 bytes aligned to eight bytes. The caller retains the",
 "c|MemoryVectorSize|MemoryVectorSize|",
 "c|MemoryWideVectorSize|MemoryWideVectorSize|",
 "c|MemoryWordSize|MemoryWordSize|",

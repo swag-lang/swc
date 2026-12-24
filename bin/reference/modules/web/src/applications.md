@@ -13,9 +13,9 @@ one design language and one test discipline, and each is a native executable.
 A fast, universal file viewer. Open a file and read it: no editor chrome, no
 installer for each format, and no network needed to read a document.
 
-Scope registers 25 viewers: HTML, source code, Markdown, notebooks, subtitles, images,
-video, PDF, sound, fonts, MIDI, tables, EPUB, comic books, DOCX, XLSX, PPTX, ODT, ODS,
-ODP, RTF, archives, hexadecimal and structured binary data. Every decoder is implemented
+Scope registers 29 file viewers: HTML, source code, Markdown, plain text, notebooks, subtitles,
+images, video, PDF, sound, fonts, MIDI, traces, 3D models, tables, EPUB, comic books, DOCX, XLSX,
+PPTX, ODT, ODS, ODP, ODG, RTF, archives, shortcuts, hexadecimal and structured binary data. Every decoder is implemented
 in Swag, so there is no separately installed codec, renderer or helper binary. Opening
 and scrolling stay bounded in memory, and unsupported content is reported where it
 occurs rather than dropped.
@@ -62,8 +62,8 @@ straight from the compiler:
 - **Scripts** are single files you start with `swc file.swgs`: 2048, chess, Pac-Man,
   Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a
   Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.
-- **Module examples** show the GUI toolkit (`gui1` to `gui11`), the vector renderer
-  (`pixel1` to `pixel8`).
+- **Module examples** show the GUI toolkit (`gui1` to `gui11`) and the vector renderer
+  (`pixel1` to `pixel8`), with its OpenGL backend.
 - **Advent of Code** solutions for every year from 2015 to 2024 exercise the language
   on algorithmic work.
 
@@ -78,8 +78,8 @@ audio, line by line.
 
 ## Build the applications
 
-Each application lives in the `bin/apps` workspace and builds with the repository's
-tools. Swag Scope and Swag Capture also package for Linux. See
+The [latest release](https://github.com/swag-lang/swc/releases/latest) has each application for Windows and Linux.
+Their sources are in the `bin/apps` workspace and build with the repository's tools. See
 [Build Swag from source](how-to-build-swag.html) for the compiler, then:
 
 ```text

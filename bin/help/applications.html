@@ -30,7 +30,7 @@
 <p>The applications are products, not samples. They share one GUI toolkit, one renderer, one design language and one test discipline, and each is a native executable.</p>
 <h2 id="Swag_Scope">Swag Scope</h2>
 <p>A fast, universal file viewer. Open a file and read it: no editor chrome, no installer for each format, and no network needed to read a document.</p>
-<p>Scope registers 25 viewers: HTML, source code, Markdown, notebooks, subtitles, images, video, PDF, sound, fonts, MIDI, tables, EPUB, comic books, DOCX, XLSX, PPTX, ODT, ODS, ODP, RTF, archives, hexadecimal and structured binary data. Every decoder is implemented in Swag, so there is no separately installed codec, renderer or helper binary. Opening and scrolling stay bounded in memory, and unsupported content is reported where it occurs rather than dropped.</p>
+<p>Scope registers 29 file viewers: HTML, source code, Markdown, plain text, notebooks, subtitles, images, video, PDF, sound, fonts, MIDI, traces, 3D models, tables, EPUB, comic books, DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, RTF, archives, shortcuts, hexadecimal and structured binary data. Every decoder is implemented in Swag, so there is no separately installed codec, renderer or helper binary. Opening and scrolling stay bounded in memory, and unsupported content is reported where it occurs rather than dropped.</p>
 <p>Open a folder instead and Scope explores it, with thumbnails, filters, archive navigation and optional online lookups for film posters and album covers.</p>
 <h2 id="Swag_Capture">Swag Capture</h2>
 <p>The universal capture, as Scope is the universal viewer. One gesture aims at a screen, a window, an area, or an area anchored to a window. One key chooses what to keep, and one editor annotates the result. Pictures and animated recordings work today; video and sound are next on the roadmap.</p>
@@ -44,20 +44,20 @@
 <p>Not everything needs an installer. The repository's <a href="https://github.com/swag-lang/swc/tree/master/bin/examples">`bin/examples`</a> tree runs straight from the compiler:</p>
 <ul>
 <li><b>Scripts</b> are single files you start with <span class="code-inline">swc file.swgs</span>: 2048, chess, Pac-Man, Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.</li>
-<li><b>Module examples</b> show the GUI toolkit (<span class="code-inline">gui1</span> to <span class="code-inline">gui11</span>), the vector renderer (<span class="code-inline">pixel1</span> to <span class="code-inline">pixel8</span>).</li>
+<li><b>Module examples</b> show the GUI toolkit (<span class="code-inline">gui1</span> to <span class="code-inline">gui11</span>) and the vector renderer (<span class="code-inline">pixel1</span> to <span class="code-inline">pixel8</span>), with its OpenGL backend.</li>
 <li><b>Advent of Code</b> solutions for every year from 2015 to 2024 exercise the language on algorithmic work.</li>
 </ul>
 <p>For example, from the repository root:</p>
 <div class="code-block"><span class="SCde">swc bin/examples/scripts/snake.swgs</span></div>
 <p>The <a href="flappy.html">Flappy Bird walkthrough</a> reads one complete script from imports to audio, line by line.</p>
 <h2 id="Build_the_applications">Build the applications</h2>
-<p>Each application lives in the <span class="code-inline">bin/apps</span> workspace and builds with the repository's tools. Swag Scope and Swag Capture also package for Linux. See <a href="how-to-build-swag.html">Build Swag from source</a> for the compiler, then:</p>
+<p>The <a href="https://github.com/swag-lang/swc/releases/latest">latest release</a> has each application for Windows and Linux. Their sources are in the <span class="code-inline">bin/apps</span> workspace and build with the repository's tools. See <a href="how-to-build-swag.html">Build Swag from source</a> for the compiler, then:</p>
 <div class="code-block"><span class="SCde">python tools/tool.py apps build swagscope -bc release
 python tools/tool.py apps run swagscope</span></div>
 <p>On Linux, use <span class="code-inline">python3 tools/tool.py apps build swagscope -bc release</span> and <span class="code-inline">python3 tools/tool.py apps run swagscope</span>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>

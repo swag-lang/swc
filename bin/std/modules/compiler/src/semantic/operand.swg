@@ -126,14 +126,6 @@ impl Operand
             return cast(bool, .flags & .Mutable) or cast(bool, .flags & .Parameter) and .local != 0
         }
 
-        // Returns whether an array gives access to its elements to what can write them.
-        //
-        // A `let` protects the name alone: the slice made from it can be written.
-        mtd const lendsElements()->bool
-        {
-            return .hasWritableElements() or cast(bool, .flags & .Let)
-        }
-
         // Returns the value of a float constant.
         mtd const toFloat()->f64 => cast #bit (f64, .bits)
     }

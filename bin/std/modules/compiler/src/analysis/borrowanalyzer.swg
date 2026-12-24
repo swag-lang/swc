@@ -2188,6 +2188,12 @@ private impl BorrowAnalyzer
                 isKnown = result != NoPlace
             }
         }
+        else if inst.op == .CallHost
+        {
+            let target = cast(u32, (unwrap .module).functions.count) + inst.a
+            isKnown = (unwrap .summaries).isKnown(target)
+            result  = isKnown ? .apply(inst, target, false) : NoPlace
+        }
         else if inst.op == .CallIndirect
         {
             let target = .factOf(inst.a)
@@ -2294,9 +2300,10 @@ private impl BorrowAnalyzer
             .mapped.add(found)
         }
 
-        // What the language ends by itself, such as the value that an assignment replaces, is not a change.
+        // What the language ends by itself, such as the value that an assignment replaces, is not a change. A foreign
+        // function ends nothing here.
         let marks = unwrap .marks
-        if not marks.isEnd(.at) or marks.changes.isDrop(.at)
+        if summary.endedCount != 0 and (not marks.isEnd(.at) or marks.changes.isDrop(.at))
         {
             let place    = (unwrap .module).functions[target].hasNewResult ? 1_u32 : 0
             let receiver = all.changers[target] and place < .given.count ? .given[place] : NoPlace
@@ -2515,7 +2522,8 @@ private impl BorrowAnalyzer
     // Forgets what a place without name held before a call writes its result there.
     mtd openResult(target: u32)
     {
-        if not (unwrap .module).functions[target].hasNewResult or
+        if target >= (unwrap .module).functions.count or
+           not .module.functions[target].hasNewResult or
            .given.isEmpty() or
            .table.placesOf(.given[0]).count != 1
         {

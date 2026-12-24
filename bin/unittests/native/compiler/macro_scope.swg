@@ -326,7 +326,7 @@ namespace QualifiedMacroScope
 // Generic macro calls keep the trailing code block argument
 #test
 {
-    let values = [1, 2, 3]
+    var values = [1, 2, 3]
     var sum    = 0
     genericAliasFold(values, 10, ref sum)
     {
@@ -373,7 +373,7 @@ namespace QualifiedMacroScope
 // Qualified generic macro calls still consume the implicit trailing code block.
 #test
 {
-    let values = [1, 2, 3]
+    var values = [1, 2, 3]
     var sum    = 0
     QualifiedMacroScope.fold(values, 10, ref sum)
     {
@@ -402,7 +402,7 @@ func variadicSameName!{T}(values: [..] T, sumPtr: *T)
 // Caller variable same name as macro parameter, explicit type (const path: both bug 1 and 2).
 #test
 {
-    let values: [3] s32 = [1, 2, 3]
+    var values: [3] s32 = [1, 2, 3]
     var sum:    s32     = 0
     variadicSameName(values, ref sum)
     Swag.require(sum == 6)
@@ -412,7 +412,7 @@ func variadicSameName!{T}(values: [..] T, sumPtr: *T)
 #test
 {
     var sum: s32 = 0
-    let values   = [1_s32, 2, 3]
+    var values   = [1_s32, 2, 3]
     variadicSameName(values, ref sum)
     Swag.require(sum == 6)
 }
@@ -420,7 +420,7 @@ func variadicSameName!{T}(values: [..] T, sumPtr: *T)
 // Caller variable with a different name — verifies the fix doesn't regress non-collision cases.
 #test
 {
-    let arr: [3] s32 = [1, 2, 3]
+    var arr: [3] s32 = [1, 2, 3]
     var sum: s32     = 0
     variadicSameName(arr, ref sum)
     Swag.require(sum == 6)
@@ -429,7 +429,7 @@ func variadicSameName!{T}(values: [..] T, sumPtr: *T)
 // Different values, same-name (additional const-array regression check).
 #test
 {
-    let values: [3] s32 = [10, 20, 30]
+    var values: [3] s32 = [10, 20, 30]
     var sum:    s32     = 0
     variadicSameName(values, ref sum)
     Swag.require(sum == 60)
@@ -438,7 +438,7 @@ func variadicSameName!{T}(values: [..] T, sumPtr: *T)
 // Different generic T (s64) — verifies generic type resolution is unaffected.
 #test
 {
-    let values: [3] s64 = [10, 20, 30]
+    var values: [3] s64 = [10, 20, 30]
     var sum:    s64     = 0
     variadicSameName(values, ref sum)
     Swag.require(sum == 60)
@@ -447,7 +447,7 @@ func variadicSameName!{T}(values: [..] T, sumPtr: *T)
 // Single-element array — verifies count = 1 works correctly.
 #test
 {
-    let values: [1] s32 = [42]
+    var values: [1] s32 = [42]
     var sum:    s32     = 0
     variadicSameName(values, ref sum)
     Swag.require(sum == 42)

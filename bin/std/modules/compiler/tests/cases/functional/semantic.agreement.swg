@@ -116,7 +116,7 @@
 {
     let source =
         """func f(v: [..] u16) { discard v }
-           #main { let a = [1_u16, 2]
+           #main { var a = [1_u16, 2]
             f(a) }"""
     expectOutput(source, "")
 }
@@ -2285,8 +2285,8 @@
         """#main
            {
                let values: [3] s32 = [1, 2, 3]
-               let slice: [..] s32 = values
-               let n: maybe [..] s32 = slice
+               let slice: [..] const s32 = values
+               let n: maybe [..] const s32 = slice
                Swag.print(n != null, "\\n")
            }"""
     expectOutput(source, "true\n")
@@ -2298,8 +2298,8 @@
         """#main
            {
                let values: [3] s32 = [1, 2, 3]
-               let slice: [..] s32 = values
-               let n: maybe [..] s32 = slice
+               let slice: [..] const s32 = values
+               let n: maybe [..] const s32 = slice
                discard n
            }"""
     expectOutput(source, "")
@@ -3021,7 +3021,7 @@
         """interface I { mtd const f()->s32 }
            struct A { x: s32 }
            impl I for A { mtd const impl f()->s32 => 1 }
-           #main { let a = A{3}
+           #main { var a = A{3}
             let i: I = a
             Swag.print(i.f()) }"""
     expectOutput(source, "1")

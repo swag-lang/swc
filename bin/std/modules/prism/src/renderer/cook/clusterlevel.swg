@@ -224,7 +224,7 @@ impl ClusterLevel
     // attributes and second stream, as the vertices on the border of two clusters are, is shared
     // rather than repeated: the clusters quantize to the grid of the primitive, so such vertices
     // decode to the same bits, and the merge is as watertight as the cut.
-    func merge(output: *Array!{u8}, parts: [..] [..] const u8) fail
+    func merge(output: *Array!{u8}, parts: [..] const ([..] const u8)) fail
     {
         var head:     StreamedGeometry
         var box:      Bounds

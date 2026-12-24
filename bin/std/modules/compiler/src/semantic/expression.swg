@@ -1857,7 +1857,7 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
     let record = deref types.get(value.type)
     if record.kind == .Array
     {
-        let isConst = record.flags & .Const or not value.lendsElements()
+        let isConst = record.flags & .Const or not value.hasWritableElements()
         let type    = types.blockPointerTo(types.leafOf(value.type), isConst ? .Const : .Zero)
         let place   = isConst ? value : body.lent(value)
         return place.kind == .Data ? Operand.data(type, place.bits) : Operand.value(type, body.addressOf(place))
@@ -2272,7 +2272,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 
     let isString = record.kind == .String
     let element  = isString ? Native.U8 : record.element
-    let isConst  = record.flags & .Const or record.kind == .Array and not value.lendsElements()
+    let isConst  = record.flags & .Const or record.kind == .Array and not value.hasWritableElements()
     let type     = isString ? Native.String : types.sliceOf(element, isConst ? .Const : .Zero)
     value = record.kind == .Array and not isConst ? body.lent(value) : value
     let size   = body.sizeOf(element)

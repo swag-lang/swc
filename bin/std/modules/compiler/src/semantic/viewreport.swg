@@ -13,6 +13,7 @@ func reportViews(program: *Program)
         return
     }
 
+    resolveSummaries(program)
     let count = program.module.functions.count
     program.marks.resize(count)
 
@@ -44,6 +45,7 @@ func reportViews(program: *Program)
     var analyzer: BorrowAnalyzer
     summaries.start(ref program.module)
     fixAllocators(program, ref summaries)
+    fixForeign(program, ref summaries)
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
     {

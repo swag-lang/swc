@@ -185,13 +185,18 @@ using Core
     work.add("b.swg", "func   g( ) {}\n")
     work.add("bad.swg", "for }\n")
     work.add(".hidden/h.swg", "func   h( ) {}\n")
-    work.require("format -d . -dr", "format ok: 3 files, 1 rewritten file, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+    const Wrong = "error[cmd_err_format_failed]: cannot format 'bad.swg:1:1': the source does not parse\nformat error\ncommand error: format ., 1 error\nexit 5\n"
+    work.require("format -d . -dr", Wrong)
     Swag.require(work.text("b.swg") == "func   g( ) {}\n")
     work.require("format -d . --style preserve", "format ok: 3 files, 1 parse-error file\ncommand ok: format .\nexit 0\n")
-    work.require("format -d .", "format ok: 3 files, 1 rewritten file, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+    work.require("format -d .", Wrong)
     Swag.require(work.text("b.swg") == "func g() {}\n")
     Swag.require(work.text("bad.swg") == "for }\n")
     Swag.require(work.text(".hidden/h.swg") == "func   h( ) {}\n")
+    work.require("format -d .", Wrong)
+
+    // A directory whose layout is kept can hold sources that are wrong on purpose.
+    work.add(".swc-format", "style = preserve\n")
     work.require("format -d .", "format ok: 3 files, 1 parse-error file\ncommand ok: format .\nexit 0\n")
 }
 

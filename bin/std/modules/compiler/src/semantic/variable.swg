@@ -932,7 +932,9 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valu
 
 func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
-    if isDropped and value.isValue() and setSpecial(body, target, value, .Invalid, node, valueNode)
+    // What `#move` names replaces the target as it is.
+    let isTaken = value.flags & .Moved and value.type == target.type
+    if isDropped and value.isValue() and not isTaken and setSpecial(body, target, value, .Invalid, node, valueNode)
     {
         return
     }

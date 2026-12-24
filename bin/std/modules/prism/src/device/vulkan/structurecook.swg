@@ -121,7 +121,7 @@ impl VulkanDevice
 
     // Starts a complete restore and relocates its TLAS references to the new BLAS addresses.
     // Checks the entire snapshot before recording the first deserialization command.
-    mtd beginAccelerationRestore(handles: [..] const AccelerationStructureHandle, blobs: [..] [..] const u8, activity: maybe *ViewActivityLog = null)->*VulkanAccelerationRestore fail
+    mtd beginAccelerationRestore(handles: [..] const AccelerationStructureHandle, blobs: [..] const ([..] const u8), activity: maybe *ViewActivityLog = null)->*VulkanAccelerationRestore fail
     {
         var sizes:      Array!{u64}
         var structures: Array!{VkAccelerationStructureKHR}
@@ -263,7 +263,7 @@ impl VulkanDevice
         Memory.delete(restore)
     }
 
-    mtd deserializeAcceleration(handles: [..] const AccelerationStructureHandle, blobs: [..] [..] const u8) fail
+    mtd deserializeAcceleration(handles: [..] const AccelerationStructureHandle, blobs: [..] const ([..] const u8)) fail
     {
         let restore = try .beginAccelerationRestore(handles, blobs)
         defer .releaseAccelerationRestore(restore)

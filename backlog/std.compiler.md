@@ -339,17 +339,16 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: use one compiler in a checkout until `src/` is removed.
 - Done when: `src/` is removed.
 
-### std.compiler.044 — Use the borrow summary that a foreign declaration writes
+### std.compiler.044 — State what a foreign function without a borrow summary does
 
-- Evidence: `Swag.BorrowSummary` is accepted and never read. With `strrchr` declared as `Swag.Foreign(...)` and
-  `Swag.BorrowSummary(1)`, `return strrchr(ref a[0], 66)` on a local array gets no error, and `swc-cpp` reports
-  `sanity_err_borrow_escape`. The reference tells to write this attribute on a foreign declaration.
+- Evidence: a call follows the `returns`, `stores`, `into`, `frees` masks and their indirect forms that
+  `Swag.BorrowSummary` gives to a function of the C convention. A structure that is passed or returned by value, the
+  lists of fields and globals, and the functions that a module exports with the Swag convention are not followed.
 - Evidence: a foreign function without a summary is taken as one that keeps nothing. No diagnostic tells that the
   borrow rules stop there.
-- Next: read the attribute in the summaries of the calls. Then choose what a foreign function without a summary does:
-  either it may keep all that it receives, or its call needs the marker of std.compiler.046. Count the declarations of
-  `win32` and `linux` that each choice changes.
-- Done when: the program above is an error, and the reference states the default of a foreign declaration.
+- Next: choose what a foreign function without a summary does: either it may keep all that it receives, or its call
+  needs the marker of std.compiler.046. Count the declarations of `win32` and `linux` that each choice changes.
+- Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.022, std.compiler.046
 
 ### std.compiler.045 — Follow the views that a second block or a container holds
@@ -419,27 +418,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: these four loops have no guard inside, the errors keep their place, and a report counts what stays in
   `core` for each kind of guard.
 - Related: std.compiler.074, language.design.067
-
-### std.compiler.051 — Keep a `let` value read-only through a slice or an interface
-
-- Evidence: a function that takes `[..] u8` accepts `a` from `let a: [4] u8 = [1, 2, 3, 4]`, and its writes change `a`.
-- Evidence: `let i: I = h`, where `h` is a `let` struct, is accepted, and so is `let i: I = h.s`. A method of `I` that
-  writes then changes the value. The same conversion of a field behind a `*const` pointer is refused.
-- Evidence: about 20 calls of `Crypto.secureClear` in `bin/std/modules/core/src/crypto` clear secrets that are declared
-  with `let`. A conversion that copied the array would leave them in memory without a message.
-- Next: declare these secrets with `var`, then refuse the three conversions, with a note at the declaration.
-- Done when: the three forms are errors, unless the slice or the interface is `const`, and `core` compiles.
-- Related: language.design.073
-
-### std.compiler.052 — Move a `String` that is assigned with `#move`
-
-- Evidence: `target = #move source` between two `String` values copies the bytes in another buffer and empties `source`,
-  for a variable and for a field alike. `let target = #move source` and `R{s: #move source}` keep the buffer. The likely
-  cause is that the assignment goes through `opSet` and the conversion to `string`.
-- Next: treat an assignment whose value is a `#move` of the exact type of the target as a move. Then search `bin/` for
-  `= #move` on strings.
-- Done when: the four forms keep the buffer and empty the source, in the JIT and in an executable.
-- Related: language.design.057, language.design.058
 
 ### std.compiler.053 — Offer an edit for a mistyped name
 
@@ -554,10 +532,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.064 — Check the format without writing
 
-- Evidence: `swc format --dry-run` counts the files that it would rewrite, exits with 0 and names none. A source that
-  does not parse is only counted, as `1 parse-error file`, also with the exit code 0.
-- Next: add a mode that names each file that differs, also when only its line endings do, and exits with an error. Name
-  the files that do not parse in every mode.
+- Evidence: `swc format --dry-run` counts the files that it would rewrite, exits with 0 and names none.
+- Next: add a mode that names each file that differs, also when only its line endings do, and exits with an error.
 - Done when: the check changes no byte, fails when a file differs, and can show the difference.
 - Related: std.compiler.065, std.compiler.066
 

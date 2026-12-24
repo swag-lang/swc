@@ -14,7 +14,7 @@ impl Streaming.ISource for MeshReadSource
 {
     mtd impl decompresses(_: Streaming.Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
     {
         let memory: Streaming.ISource = ref .memory
         for read in reads

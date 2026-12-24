@@ -1,0 +1,271 @@
+#global private
+#global #[Swag.Safety(.Overflow, false)]
+
+using Core
+
+const Items   = 64_u32     // Integers of the array
+const Counter = 16_u64     // Where the variables are in the data
+const Fields  = 32_u64
+const Array0  = 80_u64
+const AllData = Array0 + Items * 8
+
+// Writes functions whose loops count in memory, next to an array that they also write.
+struct PlaceWriter
+{
+    b:       IrBuilder
+    dice:    IrDice
+    counter: u32     // Addresses of the variables
+    fields:  u32
+    items:   u32
+    slot:    u32
+    unknown: u32
+    total:   u32
+}
+
+impl PlaceWriter
+{
+    mtd next(count: u32)->u32 => .dice.below(count)
+
+    mtd number(value: u64)->u32 => .b.constant(.I64, value)
+
+    mtd dataAt(offset: u64)->u32 => .b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, offset)
+
+    // Returns the address of one of a few integers that the code often accesses.
+    mtd place()->{at: u32, from: u64}
+    {
+        switch .next(6)
+        {
+        case 0:  return {.fields, 8}
+        case 1:  return {.fields, .next(2) ? 16_u64 : 20}
+        case 2:  return {.slot, .next(2) * 8}
+        case 3:  return {.items, .next(4) * 8}
+        default: return {.counter, 0}
+        }
+    }
+
+    // Returns the address of an integer of the array that depends on `index`.
+    mtd itemOf(index: u32)->u32
+    {
+        let offset = .b.binary(.Shl, .I64, .b.binary(.And, .I64, index, .number(Items - 1)), .number(3))
+        if .next(3) == 0
+        {
+            // An integer before the one of an index that is not zero.
+            let after = .b.binary(.Add, .I64, .items, .b.binary(.Or, .I64, offset, .number(8)))
+            return .b.binary(.Add, .I64, after, .number(0 - #wrap 8_u64))
+        }
+
+        return .next(2) ? .b.binary(.Add, .I64, .items, offset) : .b.binary(.Add, .I64, offset, .items)
+    }
+
+    mtd read()->u32
+    {
+        const Types: [6] IrType = [.I64, .I64, .I64, .I64, .I32, .I8]
+        let type       = Types[.next(6)]
+        let {at, from} = .place()
+        let value      = .next(4) ? .b.load(type, at, from) : .b.load(type, .itemOf(.b.load(.I64, .counter, 0)), 0)
+        return type == .I64 ? value : .b.unary(.ExtendU, .I64, value)
+    }
+
+    mtd writeWork(depth: u32)
+    {
+        for 1 + .next(5)
+        {
+            let value = .read()
+            .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .number(31)), value))
+            switch .next(depth < 2 ? 8 : 6)
+            {
+            case 0, 1:
+                .b.store(.I64, .counter, .b.binary(.Add, .I64, .b.load(.I64, .counter, 0), .number(1)), 0)
+
+            case 2:
+                let {at, from} = .place()
+                .b.store(.I64, at, .b.binary(.Xor, .I64, value, .total), from)
+
+            case 3:
+                .b.store(.I64, .itemOf(value), .total, 0)
+
+            case 4:
+                let {at, from} = .place()
+                .b.store(.I32, at, .b.constant(.I32, .next(1000)), from)
+
+            case 5:
+                if .next(4) == 0
+                {
+                    .b.store(.I64, .unknown, value, 0)
+                }
+
+            case 6:
+                let yes = .b.newBlock()
+                let end = .b.newBlock()
+                .b.branch(.b.compare(.Ne, .I64, .b.binary(.And, .I64, value, .number(1)), .number(0)), yes, end)
+                .b.enter(yes)
+                .writeWork(depth + 1)
+                .b.jump(end)
+                .b.enter(end)
+
+            default:
+                .writeLoop(depth + 1)
+            }
+        }
+    }
+
+    mtd writeLoop(depth: u32)
+    {
+        let turn = .b.value(.I64)
+        let loop = .b.newBlock()
+        let done = .b.newBlock()
+        .b.copy(turn, .number(0))
+        .b.jump(loop)
+        .b.enter(loop)
+        .writeWork(depth)
+        if .next(3) == 0
+        {
+            // The loop can end in the middle.
+            let rest = .b.newBlock()
+            .b.branch(.b.compare(.Eq, .I64, .b.binary(.And, .I64, .total, .number(15)), .number(3)), done, rest)
+            .b.enter(rest)
+        }
+
+        .b.copy(turn, .b.binary(.Add, .I64, turn, .number(1)))
+        .b.branch(.b.compare(.LtU, .I64, turn, .number(2 + .next(5))), loop, done)
+        .b.enter(done)
+    }
+
+    mtd write(seed: u64)
+    {
+        .dice = IrDice{seed}
+        .b.module.data.resize(AllData + 16)
+        .b.module.variables.add(IrVariable{Counter, 9, 8, false})
+        .b.module.variables.add(IrVariable{Fields, 33, 8, false})
+        .b.module.variables.add(IrVariable{Array0, Items * 8 + 1, 8, false})
+
+        discard .b.begin("places", .I64, [.I64, .I64, .I64, .I64])
+        .counter = .dataAt(Counter)
+        .fields  = .dataAt(Fields)
+        .items   = .dataAt(Array0)
+        .slot    = .b.emit(.SlotAddress, .I64, .I64, .b.slot(32), NoValue, 0)
+        for i in 4_u64
+        {
+            .b.store(.I64, .slot, cast(u32, i), i * 8)
+        }
+
+        let start   = .dataAt(0)
+        let at      = .b.value(.I64)
+        let filling = .b.newBlock()
+        let filled  = .b.newBlock()
+        .b.copy(at, .number(0))
+        .b.jump(filling)
+        .b.enter(filling)
+        .b.store(.I64, .b.binary(.Add, .I64, start, at), .b.binary(.Mul, .I64, .b.binary(.Add, .I64, at, 0), .number(0x9E37_79B9)), 0)
+        .b.copy(at, .b.binary(.Add, .I64, at, .number(8)))
+        .b.branch(.b.compare(.LtU, .I64, at, .number(AllData)), filling, filled)
+        .b.enter(filled)
+
+        // One of two addresses, and the code does not tell which one.
+        let {at: one, from: first}    = .place()
+        let {at: other, from: second} = .place()
+        let condition       = .b.compare(.Ne, .I64, .b.binary(.And, .I64, 1, .number(1)), .number(0))
+        .unknown = .b.emit(.Select, .I64, .I64, .b.binary(.Add, .I64, one, .number(first)), .b.binary(.Add, .I64, other, .number(second)), condition)
+        .total = .b.value(.I64)
+        .b.copy(.total, 2)
+        .writeLoop(0)
+        .writeLoop(1)
+
+        // Every byte counts in the result.
+        let sum    = .b.value(.I64)
+        let adding = .b.newBlock()
+        let end    = .b.newBlock()
+        .b.copy(sum, .b.binary(.Add, .I64, .total, .b.binary(.Add, .I64, .b.load(.I64, .slot, 0), .b.load(.I64, .slot, 8))))
+        .b.copy(at, .number(0))
+        .b.jump(adding)
+        .b.enter(adding)
+        let word = .b.load(.I64, .b.binary(.Add, .I64, start, at), 0)
+        .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .number(31)), word))
+        .b.copy(at, .b.binary(.Add, .I64, at, .number(8)))
+        .b.branch(.b.compare(.LtU, .I64, at, .number(AllData)), adding, end)
+        .b.enter(end)
+        .b.ret(.I64, sum)
+    }
+}
+
+// Runs the code as it is written, and once optimized. It first writes all its data.
+#test
+{
+    for seed in seedCount(600)
+    {
+        var writer: PlaceWriter
+        writer.write(seed)
+        let source = ref writer.b.module
+        let check  = verifyModule(source)
+        if not check.isValid()
+        {
+            Console.println(check.message)
+            Swag.require(false)
+        }
+
+        var module = deref source
+        optimizeModule(ref module, .Full)
+        let plain = compileVariant(source, 0)
+        for v in VariantCount
+        {
+            let variant = compileVariant(ref module, v)
+            for i in 4_u64
+            {
+                let wanted = plain.call(0, i, i * 7 + 1, seed, i)
+                let result = variant.call(0, i, i * 7 + 1, seed, i)
+                if result != wanted
+                {
+                    Console.println("seed ", seed, " variant ", v)
+                    Swag.require(false)
+                }
+            }
+        }
+    }
+}
+
+// Writes `while items[counter] != 0 { items[counter + 32] = 1; counter += 1 }`. The store of `isUnknown` can write anything.
+func buildScan(b: *IrBuilder, isUnknown: bool)
+{
+    b.module.data.resize(AllData + 16)
+    b.module.variables.add(IrVariable{Counter, 9, 8, false})
+    b.module.variables.add(IrVariable{Array0, Items * 8 + 1, 8, false})
+    discard b.begin("scan", .I64, [.I64, .I64, .I64, .I64])
+    let counter = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Counter)
+    let items   = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Array0)
+    let target  = isUnknown ? b.emit(.Select, .I64, .I64, counter, items, b.compare(.Eq, .I64, 1, b.constant(.I64, 77))) : items
+    let step    = b.constant(.I64, 1)
+    b.store(.I64, counter, b.binary(.And, .I64, 0, b.constant(.I64, 7)), 0)
+    let loop = b.newBlock()
+    let more = b.newBlock()
+    let done = b.newBlock()
+    b.jump(loop)
+    b.enter(loop)
+    let at    = b.load(.I64, counter, 0)
+    let place = b.binary(.Shl, .I64, b.binary(.And, .I64, at, b.constant(.I64, Items - 1)), b.constant(.I64, 3))
+    b.branch(b.compare(.LtU, .I64, b.binary(.Add, .I64, b.load(.I64, b.binary(.Add, .I64, items, place), 0), at), b.constant(.I64, 20)), more, done)
+    b.enter(more)
+    b.store(.I64, b.binary(.Add, .I64, target, isUnknown ? b.constant(.I64, 0) : place), step, 0)
+    b.store(.I64, counter, b.binary(.Add, .I64, b.load(.I64, counter, 0), step), 0)
+    b.jump(loop)
+    b.enter(done)
+    b.ret(.I64, b.load(.I64, counter, 0))
+}
+
+// The loop does not load the counter, unless a store can change it.
+#test
+{
+    for isUnknown in [false, true]
+    {
+        var b: IrBuilder
+        buildScan(ref b, isUnknown)
+        var module = b.module
+        optimizeModule(ref module, .Full)
+        var loads = 0_u32
+        for ref inst in module.functions[0].code
+        {
+            loads += inst.op == .Load ? 1 : 0
+        }
+
+        Swag.require(loads == (isUnknown ? 3 : 1))
+    }
+}

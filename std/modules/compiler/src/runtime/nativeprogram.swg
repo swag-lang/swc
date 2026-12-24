@@ -330,7 +330,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
     }
 
-    optimizeModule(module, ref names, options.level, options.workers, code: keepsCode ? ref kept : null)
+    optimizeModule(module, ref names, options.level, options.workers, code: keepsCode ? ref kept : null, places: kept.places.toSlice())
     if isOptimized
     {
         if not comparesPlaces

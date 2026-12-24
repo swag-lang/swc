@@ -942,7 +942,7 @@ private impl KeptCode
     }
 
     // Returns the value that holds a byte, or the one after its last. The next value wins.
-    func findPlace(places: [..] const KeptPlace, offset: u64)->u32
+    internal func findPlace(places: [..] const KeptPlace, offset: u64)->u32
     {
         var first = 0_u64
         var end   = places.count

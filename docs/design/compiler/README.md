@@ -330,6 +330,10 @@ it, so discuss the contract before the code.
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
   without calls in another order, where each instruction still comes after what it reads and after the accesses that
   can touch the same bytes. The backend does it for the smaller groups of `packer.swg`, one group of stores at a time
+- `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
+  position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
+  sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
+  What is added to the address of a variable is taken to stay in it.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.

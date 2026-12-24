@@ -5,7 +5,7 @@
 enum TokenFlags: u8
 {
     Zero        = 0x00     // The token touches the previous one and needs no decoding
-    BlankBefore = 0x01     // Whitespace directly precedes the token
+    BlankBefore = 0x01     // Whitespace or a comment directly precedes the token
     EolBefore   = 0x02     // A line ends between the previous token and this one
     EolInside   = 0x04     // The token itself spans several lines
     Escaped     = 0x08     // The literal holds at least one escape sequence

@@ -79,7 +79,7 @@ func paneAt(scene: *const ViewerScene, cell: u64)->*ViewerWindow
     Swag.require(not workspace.followPane(listing, 2))
 }
 
-// A lone folder cannot become a file while nothing is chosen, and a place opens below a pane.
+// A file opens below a pane, on no link.
 #test
 {
     let root = Testing.tempFilePath("scope-panes-below-", "")
@@ -94,7 +94,6 @@ func paneAt(scene: *const ViewerScene, cell: u64)->*ViewerWindow
     let listing = workspace.primary
     listing.openExplorer(root)
     completeExplorer(ref host, explorerOf(listing))
-    Swag.require(not workspace.canSetPaneForm(listing, .File))
 
     Swag.require(workspace.openPane(file, .Below))
     let scene = unwrap workspace.scene()
@@ -160,4 +159,161 @@ func paneAt(scene: *const ViewerScene, cell: u64)->*ViewerWindow
             Swag.require(window.documentPanel.surfaceRect() == below)
         }
     }
+}
+
+// Releases `path` on the workspace at `position`, as the system does after a drag.
+func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point)->bool
+{
+    var data: DragData
+    data.addFile(path)
+    var drop = DragDropEvent{kind: .Drop, data: ref data, surfacePos: position, allowed: .Copy}
+    return workspace.dropFiles(ref drop)
+}
+
+// The centre of a pane takes a drop into the pane, each edge opens a new pane there, and a narrow
+// drop on a following pane cuts its link.
+#test
+{
+    let root = Testing.tempFilePath("scope-pane-drop-", "")
+    let file = Path.combine(root, "Notes.txt")
+    let inside = Path.combine(root, "Inside")
+    expect Directory.create(inside, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(file, "Notes")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let listing = workspace.primary
+    listing.openExplorer(root)
+    completeExplorer(ref host, explorerOf(listing))
+
+    // A file released on the right edge of a listing opens beside it, on no link.
+    let area = listing.surfaceRect()
+    Swag.require(dropOnPanes(workspace, file, {area.right() - 10, area.vertCenter()}))
+    let scene = unwrap workspace.scene()
+    Swag.require(scene.views.count == 2 and scene.dimensions() == {2, 1} and not scene.hasLinks())
+    let reader = paneAt(scene, 1)
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(Path.equals(reader.currentFile, file))
+
+    // A folder released at the centre of a reader makes it a listing of that folder.
+    let target = reader.surfaceRect()
+    Swag.require(dropOnPanes(workspace, inside, target.center()))
+    let replaced = paneAt(scene, 1)
+    completeQueuedViewerFile(ref host, replaced)
+    completeExplorer(ref host, explorerOf(replaced))
+    Swag.require(replaced.paneForm() == .Folder and Path.equals(explorerOf(replaced).listing.path, inside))
+
+    // A file released at the centre of a listing is shown in its folder.
+    let shown = replaced.surfaceRect()
+    Swag.require(dropOnPanes(workspace, file, shown.center()))
+    completeExplorer(ref host, explorerOf(replaced))
+    Swag.require(replaced.paneForm() == .Folder and Path.equals(replaced.paneFile().toString(), file))
+
+    // On a tree, a folder becomes the place and a file is marked where it stands.
+    Swag.require(workspace.setPaneForm(replaced, .Tree))
+    Swag.require(dropOnPanes(workspace, inside, replaced.surfaceRect().center()))
+    completeExplorer(ref host, explorerOf(replaced))
+    Swag.require(replaced.paneForm() == .Tree and Path.equals(explorerOf(replaced).listing.path, inside))
+}
+
+// A pane reading files that is given a folder shows its card, with the way to list it; the form
+// selector goes there and back, and the tree marks the file it was opened from.
+#test
+{
+    let root = Testing.tempFilePath("scope-pane-card-", "")
+    let file = Path.combine(root, "Notes.txt")
+    expect Directory.create(root, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(file, "Notes")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let listing = workspace.primary
+    listing.openExplorer(root)
+    completeExplorer(ref host, explorerOf(listing))
+
+    Swag.require(workspace.setPaneForm(listing, .File) and listing.paneForm() == .File)
+    let card = unwrap listing.folderCard
+    Swag.require(Path.equals(listing.cardFolder, root) and card.isVisible() and listing.paneBar.isVisible())
+    card.list.sigPressed.call(card.list)
+    completeExplorer(ref host, explorerOf(listing))
+    Swag.require(listing.paneForm() == .Folder and listing.cardFolder.isEmpty())
+
+    // Reading a file and going to the tree keeps it marked, and the reader lists files again.
+    let folder = explorerOf(listing)
+    for slot, row in folder.shown where Path.equals(folder.entries[slot].path, file)
+    {
+        folder.revealRow(row)
+        break
+    }
+
+    Swag.require(workspace.setPaneForm(listing, .File))
+    completeQueuedViewerFile(ref host, listing)
+    Swag.require(listing.paneForm() == .File and Path.equals(listing.currentFile, file))
+    Swag.require(workspace.setPaneForm(listing, .Tree) and listing.paneForm() == .Tree)
+    completeExplorer(ref host, explorerOf(listing))
+    let explorer = explorerOf(listing)
+    Swag.require(Path.equals(explorer.treeFile, file) and explorer.treeShowsFiles())
+    Swag.require(listing.runCommand(ViewerCommands.TreeFiles) and not explorer.treeShowsFiles())
+    Swag.require(listing.runCommand(ViewerCommands.TreeFiles) and explorer.treeShowsFiles())
+}
+
+// The glyph on the edge between two panes cuts and restores their link, and a following pane
+// names its source.
+#test
+{
+    let root = Testing.tempFilePath("scope-pane-edge-", "")
+    expect Directory.create(root, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: 1280)
+    defer host.shutdown()
+    let listing = workspace.primary
+    listing.openExplorer(root)
+    completeExplorer(ref host, explorerOf(listing))
+    Swag.require(workspace.addPane(.Left, .Tree))
+    host.pump()
+
+    let scene = unwrap workspace.scene()
+    let tree  = paneAt(scene, 0)
+    Swag.require(workspace.linkEdges.count == 1 and followedPane(scene, listing) == tree)
+    Swag.require(not listing.paneSourceName().isEmpty() and tree.paneSourceName().isEmpty())
+    Swag.require(workspace.toggleEdgeLink(0) and followedPane(scene, listing) == null)
+    Swag.require(listing.paneSourceName().isEmpty())
+    Swag.require(workspace.toggleEdgeLink(0) and followedPane(scene, listing) == tree)
+}
+
+// A reader that follows a tree shows the card of a folder chosen there, and reads again when a
+// file is chosen.
+#test
+{
+    let root = Testing.tempFilePath("scope-pane-chosen-", "")
+    let file = Path.combine(root, "Notes.txt")
+    let inside = Path.combine(root, "Inside")
+    expect Directory.create(inside, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(file, "Notes")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let tree = workspace.primary
+    tree.openExplorer(root)
+    completeExplorer(ref host, explorerOf(tree))
+    Swag.require(workspace.setPaneForm(tree, .Tree))
+    Swag.require(workspace.addPane(.Right, .File))
+
+    let scene  = unwrap workspace.scene()
+    let reader = paneAt(scene, 1)
+    Swag.require(followedPane(scene, reader) == tree)
+    Swag.require(workspace.showLinkedFolderCard(tree, inside))
+    Swag.require(Path.equals(reader.cardFolder, inside) and followedPane(scene, reader) == tree)
+
+    Swag.require(workspace.openLinkedExplorerFile(tree, file))
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(reader.cardFolder.isEmpty() and Path.equals(reader.currentFile, file))
 }

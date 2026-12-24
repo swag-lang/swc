@@ -45,9 +45,11 @@ struct ThreadPlaces
     private
     {
         code:     maybe *const IrFunction
-        defined:  Array!{u32}           // For each value, the instruction that gives it plus one, `Many`, or zero for a parameter
-        contents: Array!{SlotValue}     // Values written in the variables of the stack, by slot
-        firsts:   Array!{u32}           // For each slot, its first one plus one, or `Many` when something else can write there
+        program:  maybe *const Program
+        info:     maybe *const FunctionInfo     // Of a closure, or null
+        defined:  Array!{u32}                   // For each value, the instruction that gives it plus one, `Many`, or zero for a parameter
+        contents: Array!{SlotValue}             // Values written in the variables of the stack, by slot
+        firsts:   Array!{u32}                   // For each slot, its first one plus one, or `Many` when something else can write there
     }
 }
 
@@ -65,10 +67,22 @@ private const Many = Swag.U32.Max
 
 impl ThreadPlaces
 {
-    // Reads a function, forgetting the previous one.
-    mtd read(code: *const IrFunction)
+    // Reads a function and what it captured.
+    mtd readClosure(program: *const Program, code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
+    {
+        .read(code, tests)
+        if info.isClosure and code.paramCount != 0
+        {
+            .program = program
+            .info    = info
+        }
+    }
+
+    // Reads a function, forgetting the previous one. `tests` are the functions that a configuration calls to test the code.
+    mtd read(code: *const IrFunction, tests: [..] const u32)
     {
         .code = code
+        .info = null
         .defined.clear()
         .defined.resize(code.values.count)
         .contents.clear()
@@ -80,10 +94,18 @@ impl ThreadPlaces
             deref known = deref known != 0 or inst.dst < code.paramCount ? Many : cast(u32, i) + 1
         }
 
-        for ref inst in code.code
+        for ref inst in code.code where inst.op != .Call or not Slice.contains(tests, inst.a)
         {
             .readUse(inst)
         }
+    }
+
+    // Leaves the function, which belongs to who calls.
+    mtd forget()
+    {
+        .code    = null
+        .info    = null
+        .program = null
     }
 
     // Returns the place that a value is the address of.
@@ -131,6 +153,11 @@ impl ThreadPlaces
             case .Load where inst.type == .I64:
                 let from   = .placeOf(inst.a).at(inst.imm)
                 let stored = from.root == .Slot ? .contentOf(from) : NoValue
+                if from.root == .Value and .isFixed(from)
+                {
+                    return {.Capture, cast(u32, from.offset), offset}
+                }
+
                 if stored == NoValue
                 {
                     return {.Value, at, offset}
@@ -276,6 +303,26 @@ impl ThreadPlaces
         default:
             return false
         }
+    }
+
+    // Returns whether an address that the closure captured stays the same.
+    private mtd const isFixed(place: ThreadPlace)->bool
+    {
+        // What it captured is at its last parameter.
+        let info = .info
+        if info == null or place.index + 1 != .code!.paramCount
+        {
+            return false
+        }
+
+        let program = unwrap .program
+        for i in info.firstCapture until info.firstCapture + info.captureCount where program.closureCaptures[i].offset == place.offset
+        {
+            let capture = ref program.closureCaptures[i]
+            return capture.isAddress or capture.isFixed and TypeTable.isAddress(program.types.kindOf(capture.type))
+        }
+
+        return false
     }
 
     // Returns the only value that a place of the stack receives, or `NoValue`.

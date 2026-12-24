@@ -208,8 +208,6 @@
                    "5:1 sema_err_interface_base_not_embedded: interface 'I' needs its implementations to start with 'B', but 'S' does not; [help] embed 'B' as the first field of 'S' with 'using'")
     expectMessages("interface I is s32 { }\nstruct S { x = 1 }\nimpl I for S { }\n#main { }",
                    "1:16 sema_err_interface_base_not_struct: the base of interface 'I' needs a struct, found 's32'")
-    expectMessages("interface I { mtd a(me) }\n#main { }",
-                   "1:21 sema_err_tok_outside_impl: 'me' can only be used inside an implementation block; [help] move it into an 'impl <Type> { ... }' block")
 }
 
 // What cannot become an interface, and what an interface does not have.

@@ -122,6 +122,7 @@ private struct SyntaxParser
     forwardActive:  bool     // Inside the body of such a function
     forwardIsMove:  bool     // Form the enclosing function has
     forwardSeen:    bool     // The parameter list being read has a `#fwd` parameter
+    inMethodParams: bool     // The parameter list being read is the one of a `mtd`
     forwardTrigger: bool     // The statement being read must be read again
     nesting:        u32      // Rules under way that a source can nest without bound
     abandoned:      bool     // The source nests too deep: the rest of it is not read
@@ -1919,7 +1920,7 @@ private impl SyntaxParser
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Functions as values
 
-    // Reads one capture: `name`, `ref name`, `var name` or `name = value`.
+    // Reads one capture: `name`, `ref name`, `const name`, `var name`, `#move name` or `name = value`.
     mtd parseCapture()->NodeId
     {
         let token = .index
@@ -1932,6 +1933,14 @@ private impl SyntaxParser
         if .accept(.KwdRef)
         {
             flags |= NodeFlag.CaptureAddress
+        }
+        else if flags == 0 and .accept(.KwdConst)
+        {
+            flags |= NodeFlag.CaptureConst
+        }
+        else if flags == 0 and .accept(.ModifierMove)
+        {
+            flags = NodeFlag.CaptureMove
         }
 
         let context = .context
@@ -2972,7 +2981,10 @@ private impl SyntaxParser
         let active = .forwardActive
         let isMove = .forwardIsMove
         .forwardSeen = false
+        let inMethod = .inMethodParams
+        .inMethodParams = (flags & NodeFlag.FuncMethod) != 0
         let params = .parseFunctionParams()
+        .inMethodParams = inMethod
         if .forwardSeen
         {
             .forwardActive  = true
@@ -3021,10 +3033,21 @@ private impl SyntaxParser
 
         case .KwdConst:
             let token = .consume()
+            let receiver = .index
             discard .expectToken(.KwdMe, .ParserErrExpectedTokenBefore)
+            if .inMethodParams
+            {
+                .error(.ParserErrMeAlreadyDeclared, receiver)
+            }
+
             return .add(.FunctionParamMe, token, 0, 0, NodeFlag.MeConst)
 
         case .KwdMe:
+            if .inMethodParams
+            {
+                .error(.ParserErrMeAlreadyDeclared, .index)
+            }
+
             return .add(.FunctionParamMe, .consume())
 
         default:
@@ -3138,10 +3161,6 @@ private impl SyntaxParser
             if .accept(.KwdTo)
             {
                 target = .parsePostfix()
-            }
-            else
-            {
-                .errorExpectedWord("to")
             }
 
         case "never":

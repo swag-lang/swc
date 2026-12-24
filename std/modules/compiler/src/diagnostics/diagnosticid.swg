@@ -56,6 +56,7 @@ enum DiagnosticId: u16
     ParserErrTypePatternBindingPosition
     ParserErrVarStruct
     ParserErrInterfaceMethodMustUseMtd
+    ParserErrMeAlreadyDeclared
     ParserErrFwdParamOnly
     ParserErrFwdOutside
     ParserErrMtdMissingCapture
@@ -366,6 +367,7 @@ enum DiagnosticId: u16
     SemaErrFunctionWhereFailed
     SemaErrFunctionWhereNotBool
     SemaErrFunctionWhereNotConst
+    SemaErrFunctionConditionUse
     SemaErrGenericFunctionInstantiationFailed
     SemaErrGenericParameterNotDeduced
     SemaErrGenericStructMissingArg
@@ -429,6 +431,7 @@ enum DiagnosticId: u16
     SemaErrClosureCaptureLifecycle
     SemaErrClosureCaptureLetByRef
     SemaErrClosureCaptureMissing
+    SemaErrClosureCaptureMoveParallel
     SemaErrClosureCaptureNocopy
     SemaErrClosureCaptureTooLarge
     SemaErrClosureCaptureVarByRef
@@ -555,11 +558,13 @@ enum DiagnosticId: u16
     StrictErrMissingClause
     StrictErrEffect
     StrictErrUntrustedOperation
+    StrictErrUnprovenCondition
     StrictErrLentStorage
     StrictErrNotSendable
     StrictErrSharedWrite
     StrictErrSharedArgument
     StrictErrEscapingView
+    StrictErrStaleValue
 }
 
 // Holds the English text of one message.
@@ -631,6 +636,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrVarStruct,                          "parser_err_var_struct",                             .Error,   "field declarations in structs and unions do not use 'var' before '{next-tok}'; [help] remove 'var' and keep the field name and type"},
     {.ParserErrVarStruct,                          "parser_err_var_struct",                             .Error,   "field declarations in structs and unions do not use 'var'; [help] remove 'var' and keep the field name and type"},
     {.ParserErrInterfaceMethodMustUseMtd,          "parser_err_interface_method_must_use_mtd",          .Error,   "interface methods use 'mtd', not 'func'; [help] replace 'func' with 'mtd'"},
+    {.ParserErrMeAlreadyDeclared,                  "parser_err_me_already_declared",                    .Error,   "'mtd' already declares 'me'; [help] remove the parameter, and write 'mtd const' for a read-only receiver"},
     {.ParserErrFwdParamOnly,                       "parser_err_fwd_param_only",                         .Error,   "'#fwd' is only allowed on a function parameter type; [help] declare the parameter type as '#fwd <type>' in a function declaration"},
     {.ParserErrFwdOutside,                         "parser_err_fwd_outside",                            .Error,   "'#fwd' can only be used inside a function that declares a '#fwd' parameter; [help] declare a parameter with '#fwd', or use '#move'"},
     {.ParserErrMtdMissingCapture,                  "parser_err_mtd_missing_capture",                    .Error,   "expected a capture list after 'mtd'; [help] write 'mtd||(...)' for no captures, or 'mtd|a, b|(...)' to capture values"},
@@ -1014,6 +1020,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrFunctionWhereFailed,                  "sema_err_function_where_failed",                    .Error,   "cannot use function '{sym}' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint"},
     {.SemaErrFunctionWhereNotBool,                 "sema_err_function_where_not_bool",                  .Error,   "'where' constraint for function '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
     {.SemaErrFunctionWhereNotConst,                "sema_err_function_where_not_const",                 .Error,   "function '{sym}' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
+    {.SemaErrFunctionConditionUse,                 "sema_err_function_condition_use",                   .Error,   "function '{sym}' has a condition on its arguments, which {what} cannot check; [help] test the condition in the body in place of asking for it with 'where'"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}': {what}"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
     {.SemaErrGenericParameterNotDeduced,           "sema_err_generic_parameter_not_deduced",            .Error,   "cannot deduce generic parameter '{value}' from the provided arguments; [help] specify '{value}' explicitly, or pass an argument that determines it"},
@@ -1083,11 +1090,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrClosureCaptureDuplicate,              "sema_err_closure_capture_duplicate",                .Error,   "closure capture '{sym}' is specified more than once"},
     {.SemaErrClosureCaptureInvalid,                "sema_err_closure_capture_invalid",                  .Error,   "cannot capture '{sym}' because it is {a-sym-fam}, not a variable from an outer scope"},
     {.SemaErrClosureCaptureInvalid,                "sema_err_closure_capture_invalid",                  .Error,   "closure capture needs a variable from an outer scope"},
-    {.SemaErrClosureCaptureLifecycle,              "sema_err_closure_capture_lifecycle",                .Error,   "cannot capture a value of type '{type}' by value because it defines 'opDrop', 'opPostCopy', or 'opPostMove'; [help] capture it by reference with 'ref' if the source outlives the closure"},
+    {.SemaErrClosureCaptureLifecycle,              "sema_err_closure_capture_lifecycle",                .Error,   "cannot capture a value of type '{type}' by value because it defines 'opDrop', 'opPostCopy', or 'opPostMove'; [help] take it with '#move', or capture it by reference with 'ref' if the source outlives the closure"},
     {.SemaErrClosureCaptureLetByRef,               "sema_err_closure_capture_let_by_ref",               .Error,   "cannot capture 'let' variable '{sym}' by reference; [help] remove 'ref' to capture it by value, or declare it with 'var'"},
     {.SemaErrClosureCaptureMissing,                "sema_err_closure_capture_missing",                  .Error,   "closure does not capture outer variable '{sym}'; [help] capture it by value with 'func|{sym}| ...', or use 'ref {sym}' when the closure needs to modify the outer variable"},
     {.SemaErrClosureCaptureMissing,                "sema_err_closure_capture_missing",                  .Error,   "closure does not capture this outer-scope identifier"},
-    {.SemaErrClosureCaptureNocopy,                 "sema_err_closure_capture_nocopy",                   .Error,   "cannot capture a value of non-copyable type '{type}'; [help] capture it by reference with 'ref' if the source outlives the closure"},
+    {.SemaErrClosureCaptureMoveParallel,           "sema_err_closure_capture_move_parallel",            .Error,   "a 'parallel for' cannot take '{sym}' with '#move', because several tasks run its body; [help] capture it by reference with 'ref'"},
+    {.SemaErrClosureCaptureNocopy,                 "sema_err_closure_capture_nocopy",                   .Error,   "cannot capture a value of non-copyable type '{type}'; [help] take it with '#move', or capture it by reference with 'ref' if the source outlives the closure"},
     {.SemaErrClosureCaptureTooLarge,               "sema_err_closure_capture_too_large",                .Error,   "closure capture of type '{type}' exceeds the fixed capture buffer size of {value} bytes"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "capture '{sym}' is already writable because 'ref' captures the source variable itself; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "a capture taken by reference is already writable; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
@@ -1236,10 +1244,15 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and nothing here proves it; [help] test it before the call, or ask the same with 'where'"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "this step needs a proof of '{value}' from what comes before; [help] test it, or add the step that is missing"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "a condition can only read values, found {what}"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "parameter '{what}' goes to a task, and the signature does not say it; [help] add 'where lends {what}' with the group that the task belongs to"},
     {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{sym}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

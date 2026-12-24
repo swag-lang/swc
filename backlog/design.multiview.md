@@ -29,38 +29,10 @@ Related entries track the behavior behind the design.
   in the other panes. The two-file comparison keeps its existing behavior.
 - Related: app.scope.diff.001
 
-### design.multiview.009 — Finish the Folder Tree as a pane form
+### design.multiview.009 — Check the pane drags on a real desktop
 
-- Evidence: the tree lists files, drives the pane that follows it, lets folders be dragged and
-  every pane can add another. Starting a folder drag has only run headless; the choice to list
-  files is not kept between sessions, and turning a file view into a tree does not select its file.
-- Next: check the drag on a desktop, keep the choice and select the file.
-- Done when: the form changes of the [pane design](../docs/design/multiview/panes.md) keep the
-  selection, and a folder dragged from the tree lands on a pane on a real desktop.
-- Related: design.multiview.010
-
-### design.multiview.010 — Finish the common pane bar
-
-- Evidence: every pane has the bar and the Tree, Folder, File selector. A narrow pane hides View
-  As, Contents and Information instead of moving them into the path menu; the tree has no bottom
-  action to show files; a folder with nothing chosen has no card in the File form.
-- Next: build the three as the [pane design](../docs/design/multiview/panes.md) states.
-- Done when: the bar table and the narrow rules of the pane design hold in every form.
-- Related: design.multiview.009, design.multiview.011
-
-### design.multiview.011 — Show which pane each pane follows
-
-- Evidence: each following pane stores its source and keeps it through swap, close and change of
-  form. Only the link button's tooltip names that source, and the divider shows nothing.
-- Next: name the source in the bar and put a glyph on the divider that cuts or restores the link.
-- Done when: the link rules of the [pane design](../docs/design/multiview/panes.md) can be read
-  and changed on screen.
-- Related: design.multiview.010
-
-### design.multiview.012 — Name the result of a drop before it happens
-
-- Next: show the centre and edge zones over the hovered pane, and add tabs, pane names, tree rows
-  and breadcrumb segments as drag sources.
-- Done when: every drop in the table of the [pane design](../docs/design/multiview/panes.md) shows
-  its result under the pointer and produces it.
-- Related: design.multiview.009
+- Evidence: folders drag from the listing, the tree, breadcrumb segments and tabs, and the hovered
+  pane names what releasing does. Starting those drags has only run headless.
+- Next: drag each source onto each zone on Windows and on Linux.
+- Done when: every drop in the table of the [pane design](../docs/design/multiview/panes.md)
+  shows its result under the pointer and produces it on a real desktop.

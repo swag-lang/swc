@@ -15,7 +15,7 @@ enum ClauseKind: u8
     Keeps      // `<place> keeps <parameter>`
     Ends       // `ends <place>`, `ends any <type>.<field>`
     Drops      // `drops <type>`: a value of this type can end
-    Lends      // `lends <place> to <group>`
+    Lends      // `lends <place> to <group>`, or `lends <place>` until the end of the call
     Holds      // `holds <lock>`: the caller has it
     Locks      // `locks <level>`: the lowest level that it takes
     Waits      // `waits <level>`

@@ -165,6 +165,25 @@ impl Explorer
         .sortButton.setQuietText(.sortLabel())
         .searchButton.show(listing)
         .addButton.show(.window.workspace?.canAddPane() orelse false)
+        let source    = .window.paneSourceName()
+        let following = not source.isEmpty()
+        .linkButton.show(following or .window.canFollowPane())
+        .linkButton.toolTip = following ? Format.toString(texts.scene_Following, source) : String.from(texts.scene_PaneFollow)
+        if following and space >= 800
+        {
+            .linkButton.updateFlags(remove: .IconOnly)
+            .linkButton.setQuietText(source)
+            .linkButton.resize(Math.ceil(Math.min(.linkButton.itf.measureContent({}).x, 180)), ControlSize)
+        }
+        else
+        {
+            .linkButton.setQuietText("")
+            .linkButton.updateFlags(add: .IconOnly)
+            .linkButton.resize(ControlSize, ControlSize)
+        }
+
+        .linkButton.setChecked(following)
+
         .closeButton.show((.window.workspace?.scene()?.views.count orelse 0) > 1)
         .paneForm.refresh(space < 560)
         .paneForm.show()
@@ -220,9 +239,11 @@ impl Explorer
         .pinFolder.show(.pinFolder.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
 
-        // A very narrow cell then gives up the pane controls, which the lens still reaches.
+        // A very narrow cell then gives up the pane controls, which the menu of the path still
+        // offers.
         if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
         {
+            .linkButton.hide()
             .addButton.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         }
@@ -252,7 +273,7 @@ impl Explorer
             room = right - HeaderGap - .navigationWidth(navCount)
         }
 
-        for button in [.searchButton, .addButton, .modeMenu, .closeButton] where open and room < fieldMinimum
+        for button in [.searchButton, .linkButton, .addButton, .modeMenu, .closeButton] where open and room < fieldMinimum
         {
             button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -666,6 +687,13 @@ impl Explorer
             .hide()
         }
 
+        with .filesLink = IconButton.createQuiet(.foot, menu: false, id: "scope.tree.files")
+        {
+            .style.setStyleSheetColors("btnIcon_Text $link")
+            .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.TreeFiles) }
+            .hide()
+        }
+
         with .skippedLink = IconButton.createQuiet(.foot, menu: true)
         {
             .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.SkippedPlaces) }
@@ -713,9 +741,14 @@ impl Explorer
             .compareLink.hide()
             .stopLink.hide()
             .skippedLink.hide()
+            let tree = .treeMode and (.failure == null or not .failure.isLocallyVisible())
+            .filesLink.setQuietText(.treeShowsFiles() ? appStrings().explore_HideFiles : appStrings().explore_ShowFiles)
+            .filesLink.show(tree)
             .layoutFoot()
             return
         }
+
+        .filesLink.hide()
 
         let text         = appStrings()
         var line: String = .status.text()
@@ -788,7 +821,7 @@ impl Explorer
             right -= HeaderGap
         }
 
-        for link in [.compareLink, .openLink, .skippedLink, .stopLink] where link.isLocallyVisible()
+        for link in [.compareLink, .openLink, .skippedLink, .stopLink, .filesLink] where link.isLocallyVisible()
         {
             let width = link.position.width
             right -= width

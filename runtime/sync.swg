@@ -260,6 +260,13 @@ impl Barrier
     }
 }
 
+// Returns `value`, and says that it can be an old one where the code writes it.
+//
+// In a source with [[Swag.StrictSafety]], what a lock guards is not written from a value that an earlier scope of this lock
+// showed, since another task can have changed it between the two. The program tests again under the second lock, or writes
+// this where the old value is what it wants.
+func stale!{T}(value: T)->T => value
+
 // Locks `syncObj` for the rest of the enclosing scope.
 //
 // The lock is released by the scope's exit, including an early return or a raised error.

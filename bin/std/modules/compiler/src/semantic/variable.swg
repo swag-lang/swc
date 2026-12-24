@@ -95,7 +95,7 @@ func lowerVariables(body: *Body, node: NodeId)
     markVariable(body, tokens, init)
     if flags & NodeFlag.VarConst != 0
     {
-        let given = evaluateConstant(body, init, type, name)
+        let given = wholeConstant(body, evaluateConstant(body, init, type, name), init)
         let value = given.type == Native.FloatLiteral ? settle(body, given, init) : given
         for token in tokens
         {
@@ -224,6 +224,8 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
         {
             writeDefault(body, type, offset, token)
         }
+
+        discard requireWholeAddresses(body, type, offset, record.size, init != 0 ? init : typeNode)
 
         // The functions declared after it can use it too.
         let name   = program.nameOf(body.unit, token)
@@ -934,7 +936,10 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
 {
     // What `#move` names replaces the target as it is.
     let isTaken = value.flags & .Moved and value.type == target.type
-    if isDropped and value.isValue() and not isTaken and setSpecial(body, target, value, .Invalid, node, valueNode)
+    if isDropped and
+       value.isValue() and
+       not isTaken and
+       setSpecial(body, target, value, .Invalid, node, valueNode)
     {
         return
     }

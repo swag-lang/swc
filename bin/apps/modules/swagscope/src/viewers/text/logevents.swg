@@ -455,7 +455,9 @@ impl LogEvents
     {
         if .canZoom()
         {
-            .setRange(.histogram.selected)
+            // setRange writes the selection of the histogram.
+            let selected = .histogram.selected
+            .setRange(selected)
         }
     }
 
@@ -655,7 +657,7 @@ impl LogEvents
     {
         if not .marking and .list.selectedLineCount() == 1 and .list.focusIndex < .rows.count
         {
-            let event  = ref .view.logNavigation.index.events[.rows[.list.focusIndex]]
+            let event = ref .view.logNavigation.index.events[.rows[.list.focusIndex]]
             .view.sendCommand!{LogEventOptions}(LogEventCommand, {offset: event.startOffset})
         }
     }

@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: The slice groups of progressive pictures, in all seven map types.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Supported: The slice groups of progressive and interlaced pictures, in all seven map types.
+//! Not supported: The formats listed in `h264.swg`.
 //! Role: This file reads how a picture set splits a picture into slice groups and maps its macroblocks to them.
 //
 #global namespace H264
@@ -10,27 +10,29 @@ using Core, Core.Errors
 
 const MaxSliceGroups = 8_u32
 
-// How a picture set assigns the macroblocks of a picture to slice groups, section 7.3.2.2.
+// How a picture set assigns the map units of a picture to slice groups, section 7.3.2.2. A map unit
+// is one macroblock of a progressive picture or of a field, and a pair of them, one above the other,
+// in the frames of a stream that can code fields.
 struct SliceGroups
 {
     count:       u32 = 1
-    mbCount:     u32     // The macroblocks of the pictures the set was read for.
+    unitCount:   u32     // The map units of the pictures the set was read for.
     mapType:     u32
-    runLength:   [MaxSliceGroups] u32     // Type 0: the macroblocks each group takes in turn.
+    runLength:   [MaxSliceGroups] u32     // Type 0: the units each group takes in turn.
     topLeft:     [MaxSliceGroups] u32     // Type 2: the first corner of each foreground rectangle.
     bottomRight: [MaxSliceGroups] u32
     direction:   u32            // Types 3 to 5: which way the first group grows.
-    changeRate:  u32            // Types 3 to 5: the macroblocks it grows by.
-    ids:         Array!{u8}     // Type 6: the group of each macroblock.
+    changeRate:  u32            // Types 3 to 5: the units it grows by.
+    ids:         Array!{u8}     // Type 6: the group of each unit.
 }
 
 impl SliceGroups
 {
-    // Reads the groups of a picture set whose pictures have `mbCount` macroblocks.
-    mtd parse(bits: *BitReader, mbCount: u32) fail
+    // Reads the groups of a picture set whose pictures have `unitCount` map units.
+    mtd parse(bits: *BitReader, unitCount: u32) fail
     {
-        .count   = bits.ue() + 1
-        .mbCount = mbCount
+        .count     = bits.ue() + 1
+        .unitCount = unitCount
         if .count == 1
         {
             return
@@ -48,7 +50,7 @@ impl SliceGroups
             for group in .count
             {
                 .runLength[group] = bits.ue() + 1
-                if .runLength[group] > mbCount
+                if .runLength[group] > unitCount
                 {
                     fail InvalidFormatError{"H.264 slice group run is longer than the picture"}
                 }
@@ -59,7 +61,7 @@ impl SliceGroups
             {
                 .topLeft[group]     = bits.ue()
                 .bottomRight[group] = bits.ue()
-                if .topLeft[group] > .bottomRight[group] or .bottomRight[group] >= mbCount
+                if .topLeft[group] > .bottomRight[group] or .bottomRight[group] >= unitCount
                 {
                     fail InvalidFormatError{"H.264 slice group rectangle lies outside the picture"}
                 }
@@ -68,19 +70,19 @@ impl SliceGroups
         case 3, 4, 5:
             .direction  = bits.bit()
             .changeRate = bits.ue() + 1
-            if .changeRate > mbCount
+            if .changeRate > unitCount
             {
                 fail InvalidFormatError{"H.264 slice group grows by more than the picture"}
             }
 
         case 6:
-            if bits.ue() + 1 != mbCount
+            if bits.ue() + 1 != unitCount
             {
                 fail InvalidFormatError{"H.264 slice group map does not cover the picture"}
             }
 
             let width = .count > 4 ? 3_u32 : .count > 2 ? 2_u32 : 1_u32
-            .ids.resize(mbCount)
+            .ids.resize(unitCount)
             for ref id in .ids
             {
                 deref id = cast(u8, bits.read(width))
@@ -100,9 +102,9 @@ impl SliceGroups
     mtd const evolves()->bool => .count > 1 and .mapType >= 3 and .mapType <= 5
 
     // Returns how many bits a slice uses for its place in that growth.
-    mtd const cycleBits(mbCount: u32)->u32
+    mtd const cycleBits()->u32
     {
-        let steps = (mbCount + .changeRate - 1) / .changeRate + 1
+        let steps = (.unitCount + .changeRate - 1) / .changeRate + 1
         var bits  = 0_u32
         while (1_u32 << bits) < steps
         {
@@ -112,23 +114,23 @@ impl SliceGroups
         return bits
     }
 
-    // Writes the group of every macroblock, section 8.2.2.
-    mtd const map(result: *Array!{u8}, width, height: u32, cycle: u32)
+    // Writes the group of every map unit, section 8.2.2. The picture is `width` units wide.
+    mtd const map(result: *Array!{u8}, width: u32, cycle: u32)
     {
-        let mbCount = width * height
-        result.resize(mbCount)
-        let grown     = cast(u32, Math.min(cast(u64, cycle) * .changeRate, cast(u64, mbCount)))
-        let upperLeft = .direction ? mbCount - grown : grown
+        let height = .unitCount / width
+        result.resize(.unitCount)
+        let grown     = cast(u32, Math.min(cast(u64, cycle) * .changeRate, cast(u64, .unitCount)))
+        let upperLeft = .direction ? .unitCount - grown : grown
         switch .mapType
         {
         case 0:
             var index = 0_u32
             var group = 0_u32
-            while index < mbCount
+            while index < .unitCount
             {
                 for .runLength[group]
                 {
-                    if index == mbCount
+                    if index == .unitCount
                     {
                         break
                     }
@@ -141,13 +143,13 @@ impl SliceGroups
             }
 
         case 1:
-            for index in mbCount
+            for index in .unitCount
             {
                 result[index] = cast(u8, ((index % width + index / width * .count / 2) % .count))
             }
 
         case 2:
-            Memory.set(result.storage(), cast(u8, .count - 1), mbCount)
+            Memory.set(result.storage(), cast(u8, .count - 1), .unitCount)
             var group = .count - 1
             while group > 0
             {
@@ -168,7 +170,7 @@ impl SliceGroups
             .mapBox(result, cast(s32, width), cast(s32, height), grown)
 
         case 4:
-            for index in mbCount
+            for index in .unitCount
             {
                 result[index] = cast(u8, (index < upperLeft ? .direction : 1 - .direction))
             }
@@ -185,7 +187,7 @@ impl SliceGroups
             }
 
         default:
-            Memory.copy(result.storage(), .ids.storage(), mbCount)
+            Memory.copy(result.storage(), .ids.storage(), .unitCount)
         }
     }
 

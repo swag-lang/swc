@@ -272,7 +272,9 @@ func writeLongFile(bytes: [..] const u8, extension: string)->LongFile
 // What the reader cannot index past the beginning stops playback there, with the reason.
 #test
 {
-    let other  = expect File.readAllBytes(videoFixturePath("ffmpeg-ts-mpeg2-ac3.ts"))
+    // The pictures go on in a codec without a decoder.
+    var other = expect File.readAllBytes(videoFixturePath("ffmpeg-ts-mpeg2-ac3.ts"))
+    videoRetypeTrack(ref other, 0x100, 0x33)
     let file   = repeatFixture("ffmpeg-ts-avc-open-gop-wrap.ts", other.toSlice())
     let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-ts-avc-open-gop-wrap.sha256"))
     var reader = expect Reader.open(file.path)

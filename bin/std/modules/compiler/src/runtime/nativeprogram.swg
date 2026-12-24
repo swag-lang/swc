@@ -238,11 +238,12 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first)
 
     case .SharedLibrary:
+
         // The program that uses the library through its interface calls its start and its end. The loader only calls those
         // of the objects of other languages.
         let isAlone = not isShared
         let starts: [..] const EntryKind = isAlone ? [.Need, .Run, .Init] : []
-        let stops: [..] const EntryKind = isAlone ? [.Drop, .Stop] : []
+        let stops:  [..] const EntryKind = isAlone ? [.Drop, .Stop] : []
         if isAlone and (hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)) or first != NoValue
         {
             native.initialize = addEntry(program, "initialize", starts, ref runtime, sources, first)
@@ -287,6 +288,11 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     optimizeModule(module, options.level, options.workers)
     if isOptimized
     {
+        if not comparesPlaces
+        {
+            mergeTails(module, options.workers)
+        }
+
         // Some functions are now copied in all their callers.
         discard mergeFunctions(module, comparesPlaces)
         dropUnused(module, ref native, ref exports)

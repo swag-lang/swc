@@ -246,7 +246,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   Core Audio, Matroska and LATM files that carry them. HE-AAC, AAC Main and AAC LTP are read.
 - Next: read correction files or older Monkey's Audio versions only when files that need them turn up.
 - Done when: the decision changes.
-- Related: std.video.048
 
 ### std.audio.038 — Decode DTS Express (LBR) sound
 

@@ -807,7 +807,17 @@ impl Decoder
                 }
 
                 let black = channels[3]
-                if .hasCmykColorKey
+                if .keepsInks
+                {
+                    for lane in 8
+                    {
+                        for component in 4
+                        {
+                            destination[lane * 4 + component] = channels[component][lane]
+                        }
+                    }
+                }
+                else if .hasCmykColorKey
                 {
                     let first = packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[First], black))
                     let green = packUnsigned(multiplyLight(channels[1], black), multiplyLight(channels[1], black))

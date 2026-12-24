@@ -1,6 +1,6 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
-//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, VC-1, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, closed captions, teletext subtitles, clock breaks, and lost packets.
-//! Not supported: Scrambled programs, MPEG Layer I sound, and programs whose pictures change their codec.
+//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, VC-1, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, closed captions, teletext subtitles, pictures that go on in another codec, clock breaks, and lost packets.
+//! Not supported: Scrambled programs, MPEG Layer I sound, and programs without pictures that get some later.
 //! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
 #global namespace MpegTs
@@ -57,7 +57,7 @@ struct StreamIndex
 
     layout:     ElementaryLayout     // Bytes of the picture track, which `pictures` presents.
     pictures:   ByteSource
-    video:      PictureStream
+    video:      JoinedStream
     duration:   s64     // End of the last picture on the timeline.
     marks:      Array!{ClockMark}      // In decoding order: every one of a part, some of them otherwise.
     sounds:     Array!{SoundIndex}     // Sound files borrow the layouts: not resized once they are open.
@@ -87,32 +87,7 @@ impl StreamIndex
             return
         }
 
-        // Every video codec enters the reader here.
-        switch track.codec
-        {
-        case .Avc:
-            var parser: AvcParser
-            try .indexPictures(source, program, track.pid, ref parser)
-            .info.codecName = "H.264 / AVC"
-
-        case .Hevc:
-            var parser: HevcParser
-            try .indexPictures(source, program, track.pid, ref parser)
-            .info.codecName = "H.265 / HEVC"
-
-        case .Vc1:
-            var parser: Vc1Parser
-            try .indexPictures(source, program, track.pid, ref parser)
-            .info.codecName = "VC-1"
-
-        case .MpegVideo:
-            var parser: Mpeg2Parser
-            try .indexPictures(source, program, track.pid, ref parser)
-            .info.codecName = Mpeg2.codecName(parser.sequence.isMpeg1)
-
-        default:
-            fail UnsupportedFormatError{"MPEG transport stream carries pictures in an unsupported video codec"}
-        }
+        try .indexPictures(source, program, track)
     }
 
     // Reads the tables and chooses the program to index.
@@ -279,7 +254,7 @@ impl StreamIndex
     }
 
     // Reads the whole file once and hands every payload of the program to its index.
-    private mtd scan(source: *ByteSource, program: *const Program, picturePid: u32, pictures: maybe *PictureIndex, clock: *ProgramClock) fail
+    private mtd scan(source: *ByteSource, program: *const Program, picturePid: u32, pictures: maybe *PictureRuns, clock: *ProgramClock) fail
     {
         const PictureSlot  = 1_u8
         const SoundSlot    = 2_u8
@@ -327,7 +302,7 @@ impl StreamIndex
 
         var pid     = picturePid
         let track   = program.pictureTrack()
-        let codec   = track ? track.codec : TrackCodec.Other
+        var codec   = track ? track.codec : TrackCodec.Other
         var packets = .packetReader(source)
         var payload: PayloadReader
         var packet:  Packet
@@ -376,17 +351,17 @@ impl StreamIndex
                     // Files joined end to end break the packet counter as a loss does. The new
                     // clock and the new PES packet tell that nothing is missing.
                     let isSplice = clock.current != epoch and span.startsUnit
-                    try pictures.interrupt(not isSplice)
+                    try pictures.current().interrupt(not isSplice)
                 }
 
                 if span.startsUnit and span.hasTime
                 {
-                    pictures.addTime(clock.place(span.time, drives: true))
+                    pictures.current().addTime(clock.place(span.time, drives: true))
                 }
 
                 epoch = clock.current
                 .layout.append(span)
-                try pictures.accept(span.bytes)
+                try pictures.current().accept(span.bytes)
             }
             else if .table.accept(ref packet)
             {
@@ -398,14 +373,23 @@ impl StreamIndex
                 }
 
                 let moved = try .movedPictures(number, pictures ? pid : NullPid, codec)
-                if moved != pid and pictures and not slots[moved]
+                if (moved.pid == pid and moved.codec == codec) or
+                   not pictures or
+                   (moved.pid != pid and slots[moved.pid])
                 {
-                    slots[pid]   = 0
-                    slots[moved] = PictureSlot
-                    try pictures.interrupt(payload.isUnfinished())
-                    payload = {}
-                    pid     = moved
-                    .layout.moveTo(pid, packet.position)
+                    continue
+                }
+
+                slots[pid]       = 0
+                slots[moved.pid] = PictureSlot
+                try pictures.current().interrupt(payload.isUnfinished())
+                payload = {}
+                pid     = moved.pid
+                .layout.moveTo(pid, packet.position)
+                if moved.codec != codec
+                {
+                    codec = moved.codec
+                    try pictures.start(codec, .layout.count)
                 }
             }
         }
@@ -431,15 +415,15 @@ impl StreamIndex
             return
         }
 
-        try pictures.interrupt(payload.isUnfinished() or packets.endsInsidePacket())
-        if not pictures.frames.count
+        try pictures.current().interrupt(payload.isUnfinished() or packets.endsInsidePacket())
+        if not pictures.firstUsed()
         {
             if payload.isScrambled
             {
                 fail UnsupportedFormatError{"MPEG transport stream program is scrambled"}
             }
 
-            if pictures.dropped
+            if pictures.droppedCount()
             {
                 fail UnsupportedFormatError{"MPEG transport stream has no intact random access picture"}
             }
@@ -448,12 +432,13 @@ impl StreamIndex
         }
     }
 
-    // Returns the program that goes on with the selected one: itself, or the one that replaces it with
-    // pictures of the same codec. A recorder or a splice can renumber it.
+    // Returns the program that goes on with the selected one: itself, or the one that replaces it, with
+    // pictures of the same codec if possible. A recorder or a splice can renumber it.
     private mtd const followedProgram(number: u32, codec: TrackCodec)->u32 fail
     {
         var isComplete = true
         var result     = number
+        var other      = number
         for ref program in .table.programs
         {
             if program.number == number and not program.isGone
@@ -475,10 +460,23 @@ impl StreamIndex
             {
                 result = program.number
             }
+            else if other == number and
+                    codec != .Other and
+                    program.hasMap and
+                    track and
+                    track.isSupportedPicture()
+            {
+                other = program.number
+            }
         }
 
         if result == number and isComplete
         {
+            if other != number
+            {
+                return other
+            }
+
             fail UnsupportedFormatError{"MPEG transport stream replaces its program"}
         }
 
@@ -518,39 +516,38 @@ impl StreamIndex
         }
     }
 
-    // Returns where the pictures of the selected program, found in track `picturePid` so far, go on.
-    // Fails when it no longer is what the index was started for.
-    private mtd const movedPictures(number, picturePid: u32, codec: TrackCodec)->u32 fail
+    // Returns where the pictures of the selected program, found in track `picturePid` so far, go on, and in
+    // which codec. Fails when it no longer is what the index was started for.
+    private mtd const movedPictures(number, picturePid: u32, codec: TrackCodec)->{ pid: u32, codec: TrackCodec } fail
     {
         for ref program in .table.programs where program.number == number and not program.isGone
         {
             for ref track in program.tracks where track.pid == picturePid and track.codec == codec
             {
-                return picturePid
+                return {picturePid, codec}
             }
 
             // A radio program between two others has no pictures for a while.
             let track = program.pictureTrack()
             if track
             {
-                if track.codec != codec
+                if track.codec != codec and (codec == .Other or not track.isSupportedPicture())
                 {
                     fail UnsupportedFormatError{"MPEG transport stream changes the codec of its pictures"}
                 }
 
-                return track.pid
+                return {track.pid, track.codec}
             }
         }
 
-        return picturePid
+        return {picturePid, codec}
     }
 
-    private mtd indexPictures(source: *ByteSource, program: *const Program, pid: u32, parser: IPictureParser) fail
+    private mtd indexPictures(source: *ByteSource, program: *const Program, track: *const Track) fail
     {
         var clock:    ProgramClock
         var captions: Subtitle.CaptionData
-        var index:    PictureIndex
-        index.parser = parser
+        var index:    PictureRuns
 
         // A part around one time is only there to show a picture.
         if not .options.pictureOnly and not .limit
@@ -558,53 +555,33 @@ impl StreamIndex
             index.captions = ref captions
         }
 
-        try .scan(source, program, pid, ref index, ref clock)
-        if .limit
-        {
-            index.leaveOutLast()
-        }
-        else if index.finish() and .isPrefix and not index.keepWholeGroups()
+        try index.start(track.codec, 0)
+        try .scan(source, program, track.pid, ref index, ref clock)
+        index.finish(isPart: .limit != 0, isPrefix: .isPrefix)
+        let run = index.firstUsed()
+        if not run
         {
             fail InvalidFormatError{"MPEG transport stream prefix holds no whole group of pictures"}
         }
 
-        try index.settleTimes(ref clock)
-        clock.close()
-        index.resolveTimes(ref clock, ref .marks, .limit ? 1 : MarkInterval)
-
-        var shownCount = 0_u64
-        var first      = Swag.S64.Max
-        var last       = Swag.S64.Min
-        for ref frame in index.frames where frame.presentationTime != NoDisplaySampleTime
-        {
-            first      = Math.min(first, frame.presentationTime)
-            last       = Math.max(last, frame.presentationTime)
-            shownCount += 1
-        }
-
-        if not shownCount
+        try index.resolveTimes(ref clock, ref .marks, .limit ? 1 : MarkInterval)
+        let shown = index.shown()
+        if not shown.count
         {
             fail InvalidFormatError{"MPEG transport stream program shows no picture"}
         }
 
-        var rate = try frameRateOf(shownCount, last - first, parser.frameRate())
+        var rate = try frameRateOf(shown.count, shown.last - shown.first, run.index.parser!.frameRate())
         .shift    = clock.epochs[0].shift
-        .duration = last + cast(s64, Math.round(cast(f64, ClockRate) / rate.framesPerSecond()))
+        .duration = shown.last + cast(s64, Math.round(cast(f64, ClockRate) / rate.framesPerSecond()))
         .pictures = try source.openLayout(ref .layout, .ReadWrite | .Delete)
-        captions.keepPictures(index.frames.count)
-        .texts = captions.decode(index.displaySeconds().toSlice(), .endInSeconds())
-        try index.openStream(ref .video)
-        if .video.kind == PictureKind.Hevc and .video.hevc.showsFields
+        .texts    = captions.decode(index.displaySeconds().toSlice(), .endInSeconds())
+        try .video.open(ref index, isPart: .limit != 0)
+        if .video.hasFields
         {
             // Two pictures make a frame, which lasts twice as long.
-            shownCount = .video.hevc.shownCount()
-            if .limit and shownCount > 1 and .video.hevc.endsWithField()
-            {
-                shownCount -= 1
-            }
-
-            let span = .video.presentationTimeAtRank(shownCount - 1) - .video.presentationTimeAtRank(0)
-            rate = try frameRateOf(shownCount, span, try Hevc.frameRateOfFields(rate))
+            let span = .video.presentationTimeAtRank(.video.count - 1) - .video.presentationTimeAtRank(0)
+            rate = try frameRateOf(.video.count, span, .video.runs.count == 1 ? try Hevc.frameRateOfFields(rate) : rate)
         }
 
         let width   = .video.width()
@@ -615,7 +592,8 @@ impl StreamIndex
         .info.displayWidth  = display.width
         .info.displayHeight = display.height
         .info.frameRate     = rate
-        .info.frameCount    = shownCount
+        .info.frameCount    = .video.count
+        .info.codecName     = run.codecName()
         try .openSounds(source, ref clock)
         for ref subtitle in .subtitles
         {
@@ -702,8 +680,18 @@ impl StreamIndex
             }
         }
 
-        let period = .info.frameRate.isValid() ? 1 / .info.frameRate.framesPerSecond() : 0
-        return last < 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + period
+        if last < 0
+        {
+            return 0
+        }
+
+        // The clock starts over every 26.5 hours. The size of the file tells how often it did.
+        let share    = cast(f64, source.size() - .framing.start) / cast(f64, .layout.storedSize - .framing.start)
+        let expected = cast(f64, .duration) * share
+        let turns    = Math.round((expected - cast(f64, last)) / cast(f64, ClockModulo))
+        let end      = cast(f64, last) + Math.max(turns, 0) * cast(f64, ClockModulo)
+        let period   = .info.frameRate.isValid() ? 1 / .info.frameRate.framesPerSecond() : 0
+        return end / cast(f64, ClockRate) + period
     }
 
     // Returns the mark of the picture shown at `time`, in an index that has one for every picture.

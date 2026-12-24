@@ -232,7 +232,7 @@ private func readSample!{T}(plane: [*] const u8, x: u64)->u32
 }
 
 // Converts inks with the profile of the document. Neighbors often repeat their color.
-private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32, profile: *const Icc.InkProfile)
+private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32, profile: *const Icc.Transform)
 {
     const FullScale = T == u16 ? 65535_u32 : 255_u32
     let target = cast([*] T, destination)
@@ -459,10 +459,10 @@ impl Plane
 // Describes how the planes of a document become pixels.
 struct ColorLayout
 {
-    mode:    u16     // Photoshop color mode.
-    depth:   u16     // Bits per stored sample.
-    palette: [..] const u8 = []     // Colors of an indexed document.
-    inks:    maybe *const Icc.InkProfile     // Colors of the inks of a CMYK document that names them.
+    mode:    u16                            // Photoshop color mode.
+    depth:   u16                            // Bits per stored sample.
+    palette: [..] const u8 = []             // Colors of an indexed document.
+    inks:    maybe *const Icc.Transform     // Colors of the inks of a CMYK document that names them.
 }
 
 impl ColorLayout

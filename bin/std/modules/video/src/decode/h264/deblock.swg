@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns normative in-loop edge filtering.
 //
 
@@ -333,7 +333,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
         return
     }
 
-    let qIntra = info.class != MbClassInter
+    let qIntra = info.filtersAsIntra()
     if qIntra and sps.chromaArrayType == 1 and not distinctChromaQp
     {
         deblockIntra420!{T}(dec, frame, info, mbIndex, mbX, mbY)
@@ -390,7 +390,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
         {
             let qFirst   = cast(u64, (mbY * 4 * gw + mbX * 4 + edge))
             let pMbIndex = edge == 0 ? mbIndex - 1 : mbIndex
-            let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].class != MbClassInter : qIntra
+            let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].filtersAsIntra() : qIntra
             if edge != 0 and info.innerMotion <= (edge & 1)
             {
                 hasAny = codedEdgeStrengths(dec, qFirst - 1, qFirst, cast(u64, gw), ref strengths)
@@ -542,7 +542,7 @@ private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
         {
             let qFirst   = cast(u64, ((mbY * 4 + edge) * gw + mbX * 4))
             let pMbIndex = edge == 0 ? mbIndex - cast(u64, sps.mbWidth) : mbIndex
-            let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].class != MbClassInter : qIntra
+            let pIntra   = edge == 0 ? dec.mbInfo[pMbIndex].filtersAsIntra() : qIntra
             if edge != 0 and info.innerMotion <= (edge & 1)
             {
                 hasAny = codedEdgeStrengths(dec, qFirst - cast(u64, gw), qFirst, 1, ref strengths)

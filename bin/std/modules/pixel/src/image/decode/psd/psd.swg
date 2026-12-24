@@ -47,7 +47,7 @@ internal struct Decoder
 {
     bytes:   maybe [..] const u8
     header:  Header
-    inks:    Icc.InkProfile
+    inks:    Icc.Transform
     layers:  Array!{Layer}
     sources: Array!{FrameSource}
 }
@@ -259,7 +259,7 @@ impl Header
     mtd const maskLayout()->ColorLayout => {mode: cast(u16, ModeGrayscale), depth: .layout.depth}
 
     // Uses the profile of a CMYK document. Without a usable one, inks filter the light evenly.
-    mtd readInks(resources: [..] const u8, storage: *Icc.InkProfile)
+    mtd readInks(resources: [..] const u8, storage: *Icc.Transform)
     {
         .layout.inks = null
         if .layout.mode != ModeCmyk
@@ -273,8 +273,13 @@ impl Header
             return
         }
 
-        deref storage = catch Icc.InkProfile.parse(bytes) { return; }
-        .layout.inks  = storage
+        deref storage = catch Icc.Transform.parse(bytes) { return; }
+        if storage.space != .Cmyk
+        {
+            return
+        }
+
+        .layout.inks = storage
     }
 
     // Reads the signed layer count of the document, which is zero for deeper samples.
@@ -461,7 +466,7 @@ internal impl IImageDecoder for Decoder
         }
 
         let compression = Math.readBigEndian!{u16}(buffer.buffer + offset)
-        var inks: Icc.InkProfile
+        var inks: Icc.Transform
         header.readInks(resources, ref inks)
         var unpacked: Array!{u8}
         var planes = try openComposite(header, buffer[offset + 2 to], compression, ref unpacked)

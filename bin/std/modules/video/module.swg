@@ -234,7 +234,7 @@ The built-in formats cover these streams.
   picture past the part indexed so far without waiting for what precedes it. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
   and a stream that restarts its clock, such as joined recordings, continues on one timeline, also when
-  its program number or its packet identifiers change.
+  its program number, its packet identifiers or the codec of its pictures change.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost
   sound becomes silence, so what remains keeps its time. A program that is scrambled or changes
   its sequence parameters fails to open.
@@ -360,10 +360,11 @@ H.264 readers support monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures of 8, 9, and 
 CAVLC and CABAC and the High 10, High 4:2:2, and High 4:4:4 Predictive profiles. Planar output
 rounds deeper samples to eight bits, and luma and chroma must share one depth. High 4:4:4 Predictive
 supports transform bypass at luma QP zero for monochrome and jointly coded colour.
-Separately coded colour planes are supported in progressive 8-bit streams, with any number of slices
-in each plane. Baseline streams may split their pictures into slice groups, order their slices freely
-and repeat them, and Extended ones may partition the data of CAVLC slices. A picture that lost the
-residual partition of a slice decodes without that residual. Scalable and multiview streams give the
+Separately coded colour planes are supported in 8-bit streams, with any number of slices in each
+plane. Baseline streams may split their pictures into slice groups, order their slices freely and
+repeat them, and Extended ones may also partition the data of CAVLC slices and use SP slices, but not
+SI ones. A picture that lost the residual partition of a slice decodes without that residual, unless
+that partition held raw samples. Scalable and multiview streams give the
 pictures of their base layer or view.
 Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
 chroma planes and retains the source luma range.

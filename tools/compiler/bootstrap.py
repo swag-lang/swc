@@ -1,15 +1,15 @@
 """Build swc, the compiler written in Swag, from its frozen predecessor.
 
-Usage: tool.py swc [build|check|package|package-apps] [--base FILE] [--output DIR]
+Usage: tool.py swc [build|check|package|package-apps|published] [--base FILE] [--output DIR]
 
 build    The base compiler builds the current sources, then each result builds them again until two
          results in a row are identical. That one becomes `release/swc`, and builds `devmode/swc`.
 check    Build, then run the tests of the compiler module with the result.
-package  Give the compiler the next build number, check it, then write the files of a release: the compiler
-         for both systems, the applications for this one, in release and in devmode, and the file that
-         pins the next base.
+package  Build, check, then write the files of a release: the compiler for both systems, the applications
+         for this one, in release and in devmode, and the file that pins the next base.
 package-apps  Build, then write the applications for this system, with the version of the sources. Run it
          on the other system, on the commit of the release.
+published  Once the release is public, pin it as the base and give the sources the next build number.
 
 The base is, in this order, the file of --base or SWC_BASE, the release that `swc-base.json` pins,
 or the `swc-cpp` of the checkout.
@@ -35,8 +35,8 @@ SOURCES = ROOT / 'tools/compiler/swc'
 PIN = ROOT / 'tools/compiler/swc-base.json'
 VERSION = ROOT / 'bin/std/modules/compiler/src/version.swg'
 BUILD_NUMBER = re.compile(r'(?<=const CompilerBuildNum = )\d+')
-# The number that swc took from swc-cpp, before its first release.
-FIRST_BUILD_NUMBER = 1197
+# What makes the compiler: a change there that has no commit is said in its version.
+COMPILER_SOURCES = ('tools/compiler/swc', 'bin/runtime', 'bin/std/modules/core', 'bin/std/modules/compiler')
 # swc finds the runtime and `std` from the directories above its own.
 OUTPUT = SOURCES / '.output'
 SYSTEMS = ('windows', 'linux')
@@ -118,19 +118,40 @@ def find_base(requested, output, pin=PIN):
     return base, True
 
 
-def build_command(compiler, directory, configuration, system=None):
-    command = [str(compiler), 'build', '--module', str(SOURCES), '-bc', configuration, '--out-dir', str(directory)]
+def git(*arguments):
+    return subprocess.run(['git', *arguments], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True, check=True).stdout.strip()
+
+
+def stamp(is_release=False):
+    """Return what follows the version of the compiler, such as `-dev (652d12a275, 2026-12-24)`.
+
+    It holds the date of the commit and not the one of the build, so that two builds of the same
+    sources stay identical.
+    """
+    state = [] if is_release else ['-dev']
+    try:
+        commit = git('log', '-1', '--abbrev=10', '--format=%h, %cs')
+        changed = git('status', '--porcelain', '--', *COMPILER_SOURCES)
+    except (OSError, subprocess.CalledProcessError):
+        return ''.join(state)  # The sources come from an archive.
+    return ' '.join([*state, f'({commit}{", modified" if changed else ""})'])
+
+
+def build_command(compiler, directory, configuration, system=None, origin='-dev'):
+    command = [str(compiler), 'build', '--module', str(SOURCES), '-bc', configuration, '--out-dir', str(directory),
+               '--tag', f'Swag.CompilerStamp:string={origin}']
     return command + (['--os', system] if system else [])
 
 
-def build(compiler, is_cpp, directory, configuration='release', system=None):
+def build(compiler, is_cpp, directory, configuration='release', system=None, origin='-dev'):
     """Build the current sources with `compiler`, and return the program."""
     directory.mkdir(parents=True, exist_ok=True)
     name = 'swc' + ('.exe' if (system or host()) == 'windows' else '')
     target = directory / name
     target.unlink(missing_ok=True)
     for attempt in range(CPP_ATTEMPTS if is_cpp else 1):
-        result = subprocess.run(build_command(compiler, directory, configuration, system), cwd=ROOT,
+        result = subprocess.run(build_command(compiler, directory, configuration, system, origin), cwd=ROOT,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', check=False)
         if result.returncode == 0 and target.is_file():
             return target
@@ -154,13 +175,13 @@ def install(source, target):
     partial.rename(target)
 
 
-def build_generations(base, is_cpp, output):
+def build_generations(base, is_cpp, output, origin='-dev'):
     """Build until two results in a row are identical, and install the last one."""
     print(f'base {base} {digest(base)[:16]}', flush=True)
     previous = None
     compiler = base
     for number in range(1, GENERATIONS + 1):
-        compiler = build(compiler, is_cpp and number == 1, output / f'stage{number}')
+        compiler = build(compiler, is_cpp and number == 1, output / f'stage{number}', origin=origin)
         current = digest(compiler)
         print(f'stage {number} {current[:16]} {compiler.stat().st_size} bytes', flush=True)
         if current == previous:
@@ -170,7 +191,7 @@ def build_generations(base, is_cpp, output):
         raise ValueError(f'{GENERATIONS} generations gave no two identical compilers in a row')
     release = program(output / 'release')
     install(compiler, release)
-    install(build(release, False, output / 'stage-devmode', 'devmode'), program(output / 'devmode'))
+    install(build(release, False, output / 'stage-devmode', 'devmode', origin=origin), program(output / 'devmode'))
     print(f'ready {release}', flush=True)
     return release
 
@@ -183,15 +204,20 @@ def check(compiler):
         raise ValueError('the tests of the compiler module do not pass')
 
 
-def next_version(source=VERSION, pin=PIN):
-    """Give the sources the build number that follows the published one, and return the version.
+def mark_published(packaged, source=VERSION, pin=PIN):
+    """Pin the release that `packaged` describes, give the sources the number that follows, and return their version.
 
-    A second package before the release is published keeps the number.
+    A compiler built from then on cannot be taken for the published one.
     """
-    published = json.loads(pin.read_text(encoding='utf-8'))['build'] if pin.is_file() else FIRST_BUILD_NUMBER
+    if not packaged.is_file():
+        raise ValueError(f'no release to pin: {packaged} does not exist')
+    number = json.loads(packaged.read_text(encoding='utf-8'))['build']
+    if number < json.loads(pin.read_text(encoding='utf-8'))['build']:
+        raise ValueError(f'{packaged} is older than the release that {pin.name} pins')
+    shutil.copyfile(packaged, pin)
     text = source.read_bytes().decode('utf-8')
-    source.write_bytes(BUILD_NUMBER.sub(str(published + 1), text).encode('utf-8'))
-    return version_in(source), published + 1
+    source.write_bytes(BUILD_NUMBER.sub(str(number + 1), text).encode('utf-8'))
+    return version_in(source)
 
 
 def version_in(source=VERSION):
@@ -280,19 +306,19 @@ def package_programs(compiler, output, version, system_builds):
         print(f'archive {target.name} {target.stat().st_size} bytes', flush=True)
 
 
-def package(compiler, output, version, number):
+def package(compiler, output, version, origin):
     """Write the files of the release `version`, and the pin that names its bases."""
     directory = output / 'package'
     shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True)
     tag = 'swc-' + version
-    pin = {'tag': tag, 'build': number, 'assets': {}}
+    pin = {'tag': tag, 'build': int(version.rsplit('.', 1)[1]), 'assets': {}}
     builds = {}
     for system in SYSTEMS:
         for configuration in ('release', 'devmode'):
             place = output / f'stage-{system}-{configuration}'
             shutil.rmtree(place, ignore_errors=True)
-            source = build(compiler, False, place, configuration, system)
+            source = build(compiler, False, place, configuration, system, origin)
             builds[system, configuration] = place
             if configuration == 'release':
                 target, name, *_ = archive_jobs(directory, version, system, configuration, 'swag', [])
@@ -302,36 +328,41 @@ def package(compiler, output, version, number):
     guide('page', version, output / 'texts')
     package_programs(compiler, output, version, builds)
     print(f'packaged {tag} in {directory}', flush=True)
-    print(f'commit {VERSION.relative_to(ROOT).as_posix()}, add the archives of the other system, publish the release on that '
-          f'commit, then commit {PIN.name}', flush=True)
+    print(f'add the archives of the other system, publish the release on the commit {git("rev-parse", "HEAD")}, then run '
+          '`tool.py swc published`', flush=True)
 
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(prog='tool.py swc', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('action', nargs='?', choices=('build', 'check', 'package', 'package-apps'), default='build')
+    parser.add_argument('action', nargs='?', choices=('build', 'check', 'package', 'package-apps', 'published'), default='build')
     parser.add_argument('--base', help='use this compiler as the base')
     parser.add_argument('--output', type=Path, default=OUTPUT, help='write the compilers in this directory')
     options = parser.parse_args(arguments)
     output = options.output.absolute()
+    if options.action == 'published':
+        print(f'the sources are now {mark_published(output / "package" / PIN.name)}: commit {PIN.relative_to(ROOT).as_posix()} '
+              f'and {VERSION.relative_to(ROOT).as_posix()}', flush=True)
+        return 0
     base, is_cpp = find_base(options.base, output)
     if options.action.startswith('package'):
         if ROOT.is_relative_to(Path.home()):
             raise ValueError(f'the programs hold the path of their sources, and {ROOT} names an account: use a checkout elsewhere')
-        changes = subprocess.run(['git', 'status', '--porcelain', '--', '.', f':!{VERSION.relative_to(ROOT).as_posix()}'],
-                                 cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True).stdout
-        if changes.strip():
+        if git('status', '--porcelain'):
             raise ValueError('commit the changes of the checkout first: a release is built from a commit')
-    if options.action == 'package':
-        version, number = next_version()
-    compiler = build_generations(base, is_cpp, output)
+    is_release = options.action == 'package'
+    version = version_in()
+    if is_release and int(version.rsplit('.', 1)[1]) <= json.loads(PIN.read_text(encoding='utf-8'))['build']:
+        raise ValueError(f'{version} is already published: run `tool.py swc published` and commit the new number')
+    origin = stamp(is_release)
+    compiler = build_generations(base, is_cpp, output, origin)
     if options.action in ('check', 'package'):
         check(compiler)
     if options.action == 'package':
-        package(compiler, output, version, number)
+        package(compiler, output, version, origin)
     if options.action == 'package-apps':
         (output / 'package').mkdir(parents=True, exist_ok=True)
-        package_programs(compiler, output, version_in(), {})
+        package_programs(compiler, output, version, {})
     return 0
 
 

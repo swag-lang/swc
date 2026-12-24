@@ -196,6 +196,7 @@ struct Inliner
 }
 
 private const MaxCalleeSize   = 24       // Instructions
+private const MaxCallerSize   = 7        // Instructions of a function that makes calls
 private const MaxLoopSize     = 48       // Instructions of a function called in a loop
 private const MaxOnlySize     = 400      // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128      // Bytes of stack variables
@@ -720,7 +721,18 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
         return MaxOnlySize
     }
 
-    return isInLoop ? MaxLoopSize : MaxCalleeSize
+    if isInLoop
+    {
+        return MaxLoopSize
+    }
+
+    // The calls that such a function makes cost more than the one to it.
+    for ref inst in callee.code where inst.op == .Call or inst.op == .CallIndirect or inst.op == .CallHost
+    {
+        return MaxCallerSize
+    }
+
+    return MaxCalleeSize
 }
 
 private func sizeOfSlots(function: *const IrFunction)->u64

@@ -120,6 +120,6 @@ compiler versions and inputs recorded above.
 Other harnesses compare whole subsystems with established libraries:
 [`bench/pdf-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/pdf-benchmark) against PDFium,
 [`bench/serialization-benchmark`](https://github.com/swag-lang/swc/tree/master/bench/serialization-benchmark)
-against Protobuf and FlatBuffers. The dated
-[cryptography reports](https://github.com/swag-lang/swc/tree/master/docs/campaigns/crypto) compare with
-OpenSSL and ISA-L.
+against Protobuf and FlatBuffers. Each benchmark of
+[`bench/`](https://github.com/swag-lang/swc/tree/master/bench) keeps its last results, with the version of `swc`
+that gave them.

@@ -1,5 +1,7 @@
 # Prism CPU cooking measurements
 
+Compiler: `swc-cpp` 0.1.1194, the version of its sources when this report was added. Not measured again with `swc`.
+
 Produced by [`bench/render-benchmark`](../README.md).
 
 These are elapsed times on a Linux cloud host with a four-core CPU quota, using native

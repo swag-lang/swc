@@ -83,6 +83,31 @@ impl ParameterUses
         .spread()
     }
 
+    // Makes room for the functions of `module`, about which nothing is known yet.
+    mtd start(module: *const IrModule)
+    {
+        .uses.clear()
+        .uses.resize(module.functions.count)
+    }
+
+    // Reads the final code of function `index`. The functions of other cycles that it calls were read before it.
+    mtd describe(function: *const IrFunction, index: u32, links: *const CallOrder)
+    {
+        var finder: ParameterFinder
+        finder.run(function)
+        for link in finder.links
+        {
+            let isKnown = links.cycleOf[link.callee] != links.cycleOf[index]
+            let callee  = isKnown ? .uses[link.callee] : ParameterUse{}
+            let bit     = 1_u64 << link.into
+            finder.use.kept    |= callee.kept & bit ? link.from : 0
+            finder.use.read    |= callee.read & bit ? link.from : 0
+            finder.use.written |= callee.written & bit ? link.from : 0
+        }
+
+        .uses[index] = finder.use
+    }
+
     // A function does what those that it gives its parameters to do.
     private mtd spread()
     {
@@ -129,6 +154,12 @@ private impl ParameterFinder
 {
     mtd run(function: *const IrFunction)
     {
+        .use = {}
+        if function.code.isEmpty()
+        {
+            return
+        }
+
         .use = {0, 0, 0}
         if function.paramCount == 0
         {

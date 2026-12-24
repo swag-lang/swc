@@ -26,7 +26,10 @@ struct ValueNumbering
         current:     Array!{u32}      // Number each value holds at this point
         buckets:     Array!{u32}      // Table of the expressions available at this point
         undo:        Array!{Undo}
-        memory:      u32     // Number that stands for the content of the memory
+        memory:      u32     // Number that stands for the content of the memory, but for the slots of `own`
+        ownMemory:   u32     // The same for these slots, that only the function can reach
+        own:         PrivateSlots
+        callees:     CalleeUses
         context:     u32     // Number that stands for the calls that can change the context of the thread
         recentLoads: [RecentLoadCount] u32     // Last loads and stores of the block, by number
         recentCount: u32
@@ -81,6 +84,7 @@ private struct Fact
     next:   u32 = NoValue     // Next fact of the same bucket
     stored: u32 = NoValue     // Number of the content, for a load whose place was just written
     equal:  u32 = NoValue     // Constant that the branches taken so far imply
+    root:   u32 = NoValue     // Slot that the number is an address in, when that is known
 }
 
 private enum UndoKind: u8
@@ -92,6 +96,7 @@ private enum UndoKind: u8
     Equal
     Bucket      // `index` is a bucket
     Memory      // The content of the memory
+    OwnMemory   // The content of the slots that only the function can reach
     Context     // The context of the thread
 }
 
@@ -117,13 +122,15 @@ private const RecentStoreCount = 16
 impl ValueNumbering
 {
     // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures)
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures, callees: CalleeUses = {})
     {
+        .callees     = callees
         .module      = module
         .signatures  = signatures
         .function    = function
         .variables   = definitions.isVariable.toSlice()
         .definitions = definitions
+        .own.find(function, graph, definitions, ref .callees)
         .prepare(function, graph, definitions.hasVariables)
         var isSorted  = true
         var following = 0_u32
@@ -167,12 +174,14 @@ private impl ValueNumbering
 {
     mtd prepare(function: *IrFunction, graph: *FlowGraph, hasVariables: bool)
     {
-        // The content of the memory is a variable of its own, after the values, then the context of the thread.
+        // The content of the memory is a variable of its own, after the values, then the context of the thread, and
+        // what the slots of `own` hold.
         let memoryVariable  = cast(u32, function.values.count)
         let contextVariable = memoryVariable + 1
+        let ownVariable     = memoryVariable + 2
         graph.findFrontiers()
         let hasMerges = graph.hasMerges()
-        .placer.start(function.blocks.count, hasMerges ? function.values.count + 2 : 0)
+        .placer.start(function.blocks.count, hasMerges ? function.values.count + 3 : 0)
         for ref block, i in function.blocks where hasMerges
         {
             if hasVariables
@@ -187,9 +196,15 @@ private impl ValueNumbering
                 }
             }
 
-            for at in block.first until block.first + block.count where changesMemory(function.code[at].op)
+            for at in block.first until block.first + block.count where .changesMemory(ref function.code[at])
             {
                 .placer.addDefinition(memoryVariable, cast(u32, i))
+                break
+            }
+
+            for at in block.first until block.first + block.count where .changesOwn(ref function.code[at])
+            {
+                .placer.addDefinition(ownVariable, cast(u32, i))
                 break
             }
 
@@ -214,8 +229,9 @@ private impl ValueNumbering
         .facts.clear()
         .undo.clear()
         .code.clear()
-        .memory  = .newNumber(.Void)
-        .context = .newNumber(.Void)
+        .memory    = .newNumber(.Void)
+        .context   = .newNumber(.Void)
+        .ownMemory = .newNumber(.Void)
         for i in function.paramCount
         {
             discard .numberOf(cast(u32, i))
@@ -230,14 +246,15 @@ private impl ValueNumbering
             let it = .undo.popBack()
             switch it.kind
             {
-            case .Current: .current[it.index] = it.old
-            case .Holder:  .facts[it.index].holder = it.old
-            case .Spare:   .facts[it.index].spare = it.old
-            case .Known:   .facts[it.index].known = cast(u8, it.old)
-            case .Equal:   .facts[it.index].equal = it.old
-            case .Bucket:  .buckets[it.index] = it.old
-            case .Memory:  .memory = it.old
-            case .Context: .context = it.old
+            case .Current:   .current[it.index] = it.old
+            case .Holder:    .facts[it.index].holder = it.old
+            case .Spare:     .facts[it.index].spare = it.old
+            case .Known:     .facts[it.index].known = cast(u8, it.old)
+            case .Equal:     .facts[it.index].equal = it.old
+            case .Bucket:    .buckets[it.index] = it.old
+            case .Memory:    .memory = it.old
+            case .OwnMemory: .ownMemory = it.old
+            case .Context:   .context = it.old
             }
         }
     }
@@ -360,11 +377,27 @@ private impl ValueNumbering
         }
 
         let number = cast(u32, .facts.count)
-        deref append(ref .facts) = Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head}
+        deref append(ref .facts) = Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head, root: .rootOf(op, left, right)}
         deref append(ref .undo)  = Undo{.Bucket, cast(u32, bucket), head}
         .buckets[bucket]         = number
         return number
     }
+
+    // Returns the slot that an expression is an address in, when that is known.
+    mtd rootOf(op: IrOp, a, b: u32)->u32
+    {
+        switch op
+        {
+        case .SlotAddress: return a
+        case .Add:         return .facts[a].root != NoValue ? .facts[a].root : .facts[b].root
+        case .Sub:         return .facts[a].root
+        default:           return NoValue
+        }
+    }
+
+    // Tells whether only the function can reach what is at an address with number `base`.
+    #[Swag.Inline]
+    mtd isOwn(base: u32)->bool => .own.hasAny and .own.holds(.facts[base].root)
 
     mtd isBoolean(op: IrOp, a, b: u32, imm: u64)->bool
     {
@@ -434,6 +467,10 @@ private impl ValueNumbering
             if variable == .variables.count
             {
                 .changeMemory()
+            }
+            else if variable == .variables.count + 2
+            {
+                .changeOwnMemory()
             }
             else if variable == .variables.count + 1
             {
@@ -528,6 +565,12 @@ private impl ValueNumbering
         .memory = .newNumber(.Void)
     }
 
+    mtd changeOwnMemory()
+    {
+        deref append(ref .undo) = Undo{.OwnMemory, 0, .ownMemory}
+        .ownMemory = .newNumber(.Void)
+    }
+
     // Forgets the context that a call gave.
     mtd changeContext()
     {
@@ -602,9 +645,13 @@ private impl ValueNumbering
         case .MemCopy, .MemZero:
             if inst.imm != 0
             {
+                if inst.op == .MemCopy
+                {
+                    .keepUnread(.numberOf(inst.b))
+                }
+
                 .emit(deref inst)
-                .forgetMemory()
-                .unreadCount = 0
+                .forgetWritten(.splitAddress(inst.a, 0), inst.imm)
             }
 
         case .MemEqual:
@@ -623,7 +670,16 @@ private impl ValueNumbering
             // Another thread can change the memory: what follows reads it again.
             .visitCall(inst)
 
-        case .Jump, .Return, .Trap, .Prefetch, .Breakpoint:
+        case .Return:
+            // Nothing reads the slots of the function after it.
+            for i in .unreadCount where .isOwn(.unread[i].base)
+            {
+                .code[.unread[i].at] = IrInst{op: .Nop, dst: NoValue}
+            }
+
+            .emit(deref inst)
+
+        case .Jump, .Trap, .Prefetch, .Breakpoint:
             .emit(deref inst)
 
         default:
@@ -668,8 +724,9 @@ private impl ValueNumbering
             inst.imm = .constant(.I64, size.bits)
         }
 
+        .keepUnread(.numberOf(inst.a))
+        .keepUnread(.numberOf(inst.b))
         .emit(deref inst)
-        .unreadCount = 0
         .defineUnknown(inst.dst)
     }
 
@@ -688,10 +745,140 @@ private impl ValueNumbering
         return added.dst
     }
 
-    mtd forgetMemory()
+    // Forgets the content of the slots of `own`, of the others, or both.
+    mtd forgetMemory(isOther = true, isOwn = true)
     {
-        .changeMemory()
-        .recentCount = 0
+        if isOther
+        {
+            .changeMemory()
+        }
+
+        if isOwn
+        {
+            .changeOwnMemory()
+        }
+
+        var kept = 0_u32
+        for i in .recentCount
+        {
+            let load = .recentLoads[i]
+            if not (.isOwn(.facts[load].a) ? isOwn : isOther)
+            {
+                .recentLoads[kept] = load
+                kept += 1
+            }
+        }
+
+        .recentCount = kept
+    }
+
+    // Forgets the stores that a read at an address with number `base`, of any size, can find.
+    mtd keepUnread(base: u32)
+    {
+        let root = .facts[base].root
+        var kept = 0_u32
+        for i in .unreadCount
+        {
+            let store = .unread[i]
+            let other = .facts[store.base].root
+            if other != root and (.own.hasAny and (.own.holds(other) or .own.holds(root)))
+            {
+                .unread[kept] = store
+                kept += 1
+            }
+        }
+
+        .unreadCount = kept
+    }
+
+    // Tells whether `inst` can write to what other functions can reach.
+    mtd changesMemory(inst: *const IrInst)->bool
+    {
+        let isKnown = inst.op == .Store or inst.op == .MemCopy or inst.op == .MemZero
+        return inst.op >= .Store and
+               inst.op <= .CallIndirect and
+               traitsOf(inst.op) & .Effect and
+               not (isKnown and .own.hasAny and .own.of(inst.a) != NoValue)
+    }
+
+    // Tells whether `inst` can write to the slots that only the function can reach.
+    mtd changesOwn(inst: *const IrInst)->bool
+    {
+        if not .own.hasAny
+        {
+            return false
+        }
+
+        switch inst.op
+        {
+        case .Store, .MemCopy, .MemZero:
+            return .own.of(inst.a) != NoValue
+
+        case .Call:
+            for value, i in rangeOf(ref .function!.arguments, inst.b, inst.imm) where .own.holds(.rootOfValue(value)) and .callees.ofArgument(inst, i).isWritten
+            {
+                return true
+            }
+
+            return false
+
+        default:
+            return false
+        }
+    }
+
+    // Tells whether a call can write to `slot`, that only the function can reach.
+    mtd writesSlot(inst: *const IrInst, slot: u32)->bool
+    {
+        for value, i in rangeOf(ref .function!.arguments, inst.b, inst.imm) where .rootOfValue(value) == slot and .callees.ofArgument(inst, i).isWritten
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the slot that `value` is an address in. A value of the new code only has its number.
+    mtd rootOfValue(value: u32)->u32
+    {
+        if value < .own.roots.count
+        {
+            return .own.roots[value]
+        }
+
+        return .facts[.numberOf(value)].root
+    }
+
+    // Forgets the stores that a call can read.
+    mtd keepUnreadByCall(inst: *const IrInst)
+    {
+        var kept = 0_u32
+        for i in .unreadCount
+        {
+            let store = .unread[i]
+            let root  = .facts[store.base].root
+            if not .own.hasAny or not .own.holds(root)
+            {
+                continue
+            }
+
+            var isRead: bool
+            if inst.op == .Call
+            {
+                for value, k in rangeOf(ref .function!.arguments, inst.b, inst.imm) where .facts[.numberOf(value)].root == root
+                {
+                    isRead = isRead or .callees.ofArgument(inst, k).isRead
+                }
+            }
+
+            if not isRead
+            {
+                .unread[kept] = store
+                kept += 1
+            }
+        }
+
+        .unreadCount = kept
     }
 
     mtd visitCall(inst: *IrInst)
@@ -720,9 +907,22 @@ private impl ValueNumbering
             .changeContext()
         }
 
+        .keepUnreadByCall(inst)
+        let isOwn = .changesOwn(inst)
+        let loads = .recentLoads
+        let count = .recentCount
         .emit(deref inst)
-        .forgetMemory()
-        .unreadCount = 0
+        .forgetMemory(isOwn: isOwn)
+        for i in count where isOwn
+        {
+            // The other slots keep their content.
+            let load = .facts[loads[i]]
+            if .isOwn(load.a) and not .writesSlot(inst, .facts[load.a].root)
+            {
+                .keepContent(loads[i])
+            }
+        }
+
         if inst.dst != NoValue
         {
             .defineUnknown(inst.dst)
@@ -943,7 +1143,35 @@ private impl ValueNumbering
     // Returns the number of what a load of type `type` finds now.
     mtd numberInMemory(type: IrType, base: u32, offset: u64)->u32
     {
-        return .numberOfExpression(.Load, type, type, base, .memory, offset)
+        return .numberOfExpression(.Load, type, type, base, .isOwn(base) ? .ownMemory : .memory, offset)
+    }
+
+    // Forgets what a write of `size` bytes at `address` can change. The places that it cannot touch keep their content.
+    mtd forgetWritten(address: {base: u32, offset: u64}, size: u64)
+    {
+        let loads = .recentLoads
+        let count = .recentCount
+        let isOwn = .isOwn(address.base)
+        .forgetMemory(isOther: not isOwn, isOwn: isOwn)
+        for i in count
+        {
+            let load = .facts[loads[i]]
+            if .isOwn(load.a) == isOwn and
+               .areDisjoint(load.a, load.imm, sizeOf(load.type), address.base, address.offset, size)
+            {
+                .keepContent(loads[i])
+            }
+        }
+    }
+
+    // States that the place of the load `number`, of the memory before, has the same content in the one after.
+    mtd keepContent(number: u32)
+    {
+        let load    = .facts[number]
+        let content = .contentOf(number)
+        let kept    = .numberInMemory(load.type, load.a, load.imm)
+        .facts[kept].stored = content
+        .remember(kept)
     }
 
     mtd remember(number: u32)
@@ -1053,22 +1281,7 @@ private impl ValueNumbering
 
         .emit(deref inst)
 
-        // The places that this store cannot touch keep their content.
-        let loads = .recentLoads
-        let count = .recentCount
-        .forgetMemory()
-        for i in count
-        {
-            let load = .facts[loads[i]]
-            if .areDisjoint(load.a, load.imm, sizeOf(load.type), address.base, address.offset, sizeOf(inst.type))
-            {
-                let content = .contentOf(loads[i])
-                let kept    = .numberInMemory(load.type, load.a, load.imm)
-                .facts[kept].stored = content
-                .remember(kept)
-            }
-        }
-
+        .forgetWritten(address, sizeOf(inst.type))
         let written = .numberInMemory(inst.type, address.base, address.offset)
         .facts[written].stored = value
         .remember(written)
@@ -1076,7 +1289,7 @@ private impl ValueNumbering
     }
 
     // Tells whether two accesses are known not to share a byte.
-    mtd areDisjoint(baseA: u32, offsetA: u64, sizeA: u32, baseB: u32, offsetB: u64, sizeB: u32)->bool
+    mtd areDisjoint(baseA: u32, offsetA: u64, sizeA: u64, baseB: u32, offsetB: u64, sizeB: u64)->bool
     {
         if baseA == baseB
         {
@@ -1086,6 +1299,11 @@ private impl ValueNumbering
         // Two stack variables, or one and the module data, are separate objects.
         let a = ref .facts[baseA]
         let b = ref .facts[baseB]
+        if a.root != b.root and (.isOwn(baseA) or .isOwn(baseB))
+        {
+            return true
+        }
+
         return isObject(a.op) and isObject(b.op) and (a.op != b.op or a.a != b.a)
     }
 
@@ -1951,7 +2169,6 @@ private impl ValueNumbering
 
 #[Swag.Inline]
 {
-    private func changesMemory(op: IrOp)->bool => op >= .Store and op <= .CallIndirect and traitsOf(op) & .Effect
     private func isObject(op: IrOp)->bool      => op == .SlotAddress or op == .GlobalAddress
 }
 

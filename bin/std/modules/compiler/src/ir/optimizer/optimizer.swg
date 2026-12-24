@@ -65,6 +65,7 @@ internal struct OptimizationPlan
     copies:     CycleCopies     // First code of functions that call each other
     kept:       KeptFunctions
     signatures: Signatures
+    parameters: ParameterUses
     queue:      FunctionQueue
     isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
 }
@@ -84,6 +85,7 @@ internal impl OptimizationPlan
         .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
+        .parameters.start(module)
         .queue.start(module, ref .calls, ref .links, ref .copies)
     }
 }
@@ -124,6 +126,7 @@ internal struct Optimizer
     reducer:   StrengthReducer
 
     arguments: Array!{IrValue}
+    callees:   CalleeUses     // What is known of the functions that this one calls
 }
 
 internal impl Optimizer
@@ -146,6 +149,7 @@ internal impl Optimizer
             if plan.isDone.count == 0 or not plan.isDone[function]
             {
                 .optimizeFunction(module, function, level)
+                plan.parameters.describe(ref module.functions[function], function, ref plan.links)
             }
 
             function = plan.queue.next(function)
@@ -159,10 +163,12 @@ internal impl Optimizer
         .graph.forgetValues()
         .separateArguments(function)
         .evaluator.startFunction(index)
+        let plan = unwrap .plan
+        .callees = {ref plan.parameters, ref plan.links, plan.links.cycleOf[index]}
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links, ref .plan.copies)
+            discard .inliner.run(module, index, ref plan.calls, ref plan.links, ref plan.copies)
         }
 
         discard .lifter.run(module, function)
@@ -186,7 +192,7 @@ internal impl Optimizer
             .numberValues(module, function)
         }
 
-        if level == .Full and .plan!.calls.isRecursive[index]
+        if level == .Full and plan.calls.isRecursive[index]
         {
             .unfoldRecursion(module, function, index)
         }
@@ -514,7 +520,7 @@ internal impl Optimizer
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees)
         .deadCode.run(module, function)
         .graph.forgetValues()
     }

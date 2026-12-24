@@ -355,7 +355,8 @@ it, so discuss the contract before the code.
   access is in, for this pass and for `placekeeper.swg`.
 - `inliner.swg` allows more instructions to a function without calls that two places call, when it writes a variable of the
   module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
-  register while it reads a text.
+  register while it reads a text. A larger function that two loops call is copied too when the constants that it
+  gets remove a third of it, such as the direction of an image filter.
 - `testsplitter.swg`, in the backend, gives two branches to a condition that needs a number to be under a limit and its
   bit to be set in a constant, such as a test of blanks. It comes last, for the other passes to see one condition.
 - `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields

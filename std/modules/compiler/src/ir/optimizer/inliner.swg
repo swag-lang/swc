@@ -221,6 +221,7 @@ private const MinGrowthBudget = 200      // Instructions a caller can always gai
 private const MinAskedBudget  = 8000     // The same, for the functions that ask to be copied
 private const MinFoldedBudget = 400      // The same, for those that the constants of the call make shorter
 private const MaxFoldedSize   = 120      // Instructions of a function called in a loop with constants or variables
+private const MaxPairFolded   = 240      // The same, for one called in two places
 private const MinFolded       = 4        // Instructions that they must remove
 
 impl Inliner
@@ -469,21 +470,25 @@ private impl Inliner
                 // Nothing tells how many times a call that comes from a copy is in the program. Such a call can
                 // name a function of the same cycle that another thread is changing.
                 let callers = .isCopied ? NoValue : calls.callers[target]
+                let isPair  = callee.isLocal and callers == 2
                 let isFit   = size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])
                 var chosen  = target != index and
                               not calls.callsItself[target] and
                               not callee.isKept and
                               (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
                               sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
-                              (isFit or (depth > 0 and size <= MaxFoldedSize))
+                              (isFit or (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)))
                 if chosen and not isFit
                 {
                     reads.add(target << 2 | cast(u32, copy ? KeptRead.Input : .Output))
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
-                    chosen = rest <= Math.min(.folded, MaxLoopSize)
+
+                    // Constants that remove a third of a function called in two places are worth two versions of it.
+                    chosen = rest <= Math.min(.folded, MaxLoopSize) or (isPair and rest * 3 <= size * 2 and rest <= .asked)
                     if chosen
                     {
-                        .folded -= rest
+                        let left = rest <= Math.min(.folded, MaxLoopSize) ? ref .folded : ref .asked
+                        deref left -= rest
                     }
                 }
                 else if chosen and size > AlwaysInlined
@@ -743,7 +748,7 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop, isInCycle:
 
     // The caller then keeps in registers the variables of the module that the function writes, such as the position of a
     // parser. A function that calls itself back runs often too.
-    if callee.isLocal and callers == 2 and (isInLoop or isInCycle) and isPair(callee)
+    if callee.isLocal and callers == 2 and (isInLoop or isInCycle) and writesVariable(callee)
     {
         return MaxPairSize
     }
@@ -766,16 +771,17 @@ func outlineOfSize(callee: *const IrFunction, isCalledOnce, isCalledTwice: bool)
     }
 
     let isLarge = callee.isInlined or callee.isLocal and isCalledOnce
-    let limit   = Math.max(cast(u64, MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MaxLoopSize)
+    let limit   = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MaxLoopSize)
     let size    = Math.min(callee.code.count, limit + 1)
-    return (size << 3) |
-           (isCalledTwice and callee.isLocal and isPair(callee) ? 4_u64 : 0) |
+    return (size << 4) |
+           (isCalledTwice and callee.isLocal ? 4_u64 : 0) |
+           (isCalledTwice and callee.isLocal and writesVariable(callee) ? 8_u64 : 0) |
            (makesCalls(callee) ? 1_u64 : 0) |
            (sizeOfSlots(callee) > MaxCalleeSlots ? 2_u64 : 0)
 }
 
 // Tells whether two copies of a function are better than two calls to it, where it runs often.
-private func isPair(function: *const IrFunction)->bool
+private func writesVariable(function: *const IrFunction)->bool
 {
     if function.code.count > MaxPairSize or makesCalls(function)
     {

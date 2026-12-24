@@ -24,11 +24,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   it, and `runtime_context_dynamic_consumer` checks it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
-- Evidence: `verify_expectations` misses these. `list_nodes`: `list.remove(node)` gives
-  `sanity_err_borrow_invalidated` where `sanity_err_use_after_free` is expected, and the node that `addFront` returns
-  is not followed after `clear`. `lifecycle_summary`: a second use of released memory that a global still leads to.
-  `borrow_effects`, `borrow_indirect` and `opaque/lifecycle`: an imported function without a summary can read the
-  memory of the caller (std.compiler.044). `opaque/defaults.errors` and `opaque/union.defaults`: `sema_err_expr_not_const`.
+- Evidence: `verify_expectations` misses `sema_err_expr_not_const` in `opaque/defaults.errors` and `opaque/union.defaults`.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
@@ -291,8 +287,12 @@ that `swc` has to reach, not work on `swc-cpp`.
   lists of fields and globals, and the functions that a module exports with the Swag convention are not followed.
 - Evidence: a foreign function without a summary is taken as one that keeps nothing. No diagnostic tells that the
   borrow rules stop there.
+- Evidence: a written summary that leaves out `observesExternal: false` states that the function can copy an address that
+  its caller clears afterwards. `swc-cpp` takes a foreign function without a summary for one that can, too.
+- Evidence: `win32` declares 483 foreign functions and `linux` 152. An address is among the parameters of 321 and 113 of
+  them. Only 4 and 13 have a summary, and each one says `observesExternal: false`.
 - Next: choose what a foreign function without a summary does: either it may keep all that it receives, or its call
-  needs the marker of std.compiler.046. Count the declarations of `win32` and `linux` that each choice changes.
+  needs the marker of std.compiler.046. Both change nearly all the declarations that receive an address.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.046
 

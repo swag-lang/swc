@@ -169,7 +169,7 @@ impl PlusPlayer
                 var letter = .letterOf(code, ref face)
                 letter.isMarked = isMarked and format.hotkey == 1
                 letter.advance  *= format.tracking
-                lines.back().letters.add(letter)
+                lines.backPtr().letters.add(letter)
             }
 
             isMarked = false

@@ -23,6 +23,8 @@ using Core
         Swag.require(error.value() is Errors.UnsupportedFormatError)
     }
 
-    let decoder = expect ImageFileDecoder.find("", expect File.readAllBytes(getTestFixturePath("shapes.wmf")).toSlice(), [ImageCodecs.pngDecoder(), ImageCodecs.metafileDecoder()])
+    let codecs: [2] ImageFileDecoder = [ImageCodecs.pngDecoder(), ImageCodecs.metafileDecoder()]
+    let encoded = expect File.readAllBytes(getTestFixturePath("shapes.wmf"))
+    let decoder = expect ImageFileDecoder.find("", encoded.toSlice(), codecs)
     Swag.require(decoder.format.matches("drawing.wmf") and decoder.format.matches("drawing.emf"))
 }

@@ -255,17 +255,16 @@ internal func convertInkRow!{T, Rgb: bool}(source: [*] const T, target: [*] T, p
     }
 }
 
-// Moves the profile of a CMYK file, whose pixels were decoded to RGB, out of the records that describe the pixels.
-internal func keepInkProfile(metadata: *Array!{ImageMetadata}, profile: #move Array!{u8})
+// Returns the record of the profile of a CMYK file whose pixels were decoded to RGB. The profile does not describe them.
+internal func inkProfileRecord(profile: #move Array!{u8})->ImageMetadata
 {
-    removeProfile(metadata)
-    var record: ImageMetadata
+    var record: #returntype
     record.tag   = "ICC.CMYK"
     record.value = #move profile
-    metadata.add(#move record)
+    return record
 }
 
-private func removeProfile(metadata: *Array!{ImageMetadata})
+internal func removeProfile(metadata: *Array!{ImageMetadata})
 {
     var index = metadata.count
     while index

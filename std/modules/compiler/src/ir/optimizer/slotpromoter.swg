@@ -432,7 +432,11 @@ private impl SlotPromoter
                     continue
                 }
 
-                changed = .shareRange(target, source, inst.imm) or changed
+                // What stays in memory can be read by other pieces than the ones it is written by.
+                if not .slots[target.slot].isKept
+                {
+                    changed = .shareRange(target, source, inst.imm) or changed
+                }
 
                 // Writing the fields of a destination in memory only to read it as a whole makes the reader wait.
                 if not .slots[source.slot].isKept
@@ -531,7 +535,7 @@ private impl SlotPromoter
                 }
 
                 let covered = .coverageOf(promoted, inst.imm)
-                if covered.count > (isBuilt ? MaxBuiltPieces : MaxCopiedPieces) or keepsTarget and covered.size != inst.imm and state.isReceiver
+                if covered.count > (state.isFilled ? MaxBuiltPieces : MaxCopiedPieces) or keepsTarget and covered.size != inst.imm and state.isReceiver
                 {
                     state.isKept = true
                     changed      = true

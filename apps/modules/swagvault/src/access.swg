@@ -106,6 +106,7 @@ impl VaultAccess
 {
     // Replaces this input with one snapshot of the controls the operation consumes.
     mtd setInputs(password: [..] const u8, keyFiles: [..] const String)
+        where ends .keyFiles
     {
         .clear()
         .password.add(password)
@@ -117,6 +118,7 @@ impl VaultAccess
 
     // Wipes the password bytes and forgets the key-file paths.
     mtd clear()
+        where ends .keyFiles
     {
         Core.Crypto.secureClear(.password.toSlice())
         .password.clear()

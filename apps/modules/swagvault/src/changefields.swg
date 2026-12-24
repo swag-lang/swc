@@ -20,6 +20,8 @@ struct VaultResizeFields
 // Built apart from the gesture that opens the box so the shape of the form can be measured in
 // every language without running a modal loop.
 func buildPasswordChangeForm(dialog: *FormDlg)->PasswordChangeFields
+    where ends any FormLayoutCtrl.children
+    where ends any FormLayoutCtrl.rows
 {
     let texts = appStrings()
     let form  = dialog.form
@@ -65,6 +67,9 @@ func buildVaultResizeForm(dialog: *FormDlg)->VaultResizeFields
 // only the list being changed. `canGenerate` offers the action that creates a random key file,
 // which only makes sense where a new access is being chosen.
 func buildKeyFileChangeForm(dialog: *FormDlg, current: [..] const String, canGenerate = true)->*KeyFileField
+    where result from nothing
+    where ends any FormLayoutCtrl.children
+    where ends any FormLayoutCtrl.rows
 {
     let result = KeyFileField.create(dialog.form, canGenerate)
     result.setPaths(current)

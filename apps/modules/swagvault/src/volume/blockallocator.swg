@@ -23,6 +23,7 @@ impl BlockAllocator
 {
     // Makes all `blockCount` blocks of a fresh volume free.
     mtd initialize(blockCount: u64)
+        where ends .free
     {
         Swag.assert(.free.isEmpty() and .deferredFree.isEmpty())
         if blockCount
@@ -39,6 +40,7 @@ impl BlockAllocator
     // fragmented container from growing its header without bound, and what lets
     // a journal record describe a change without naming a single free extent.
     mtd rebuild(used: *const BitArray, blockCount: u64)
+        where ends .free
     {
         .free.clear()
         .deferredFree.clear()
@@ -80,6 +82,7 @@ impl BlockAllocator
     // exists: they either extend the last free extent or become one of their own. Nothing
     // else in the list can be touched by them.
     mtd extend(first, count: u64)
+        where ends .free
     {
         if not count
         {
@@ -181,6 +184,7 @@ impl BlockAllocator
     // Returns the blocks `[first, first + count)` to the free list, merging them with their
     // neighbours.
     mtd releaseRun(first, count: u64)
+        where ends .free
     {
         if not count
         {
@@ -216,10 +220,12 @@ impl BlockAllocator
     }
 
     // Returns one block to the free list.
-    mtd release(block: u64) { .releaseRun(block, 1) }
+    mtd release(block: u64)
+        where ends .free { .releaseRun(block, 1) }
 
     // Frees the blocks `[first, first + count)` once the pending change is durable.
     mtd deferReleaseRun(first, count: u64)
+        where ends .deferredFree
     {
         if count
         {
@@ -228,11 +234,13 @@ impl BlockAllocator
     }
 
     // Frees one block once the pending change is durable.
-    mtd deferRelease(block: u64) { .deferReleaseRun(block, 1) }
+    mtd deferRelease(block: u64)
+        where ends .deferredFree { .deferReleaseRun(block, 1) }
 
     // Returns every deferred extent to the free list. Called once the change that dropped them
     // is durable, and followed by [[BlockAllocator.completeCommit]].
     mtd publishDeferred()
+        where ends .free
     {
         for extent in .deferredFree
         {

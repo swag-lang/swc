@@ -238,6 +238,7 @@ impl Volume
     // every journal record have to describe extents it does not own. The
     // complement of the referenced blocks is the same answer and cannot drift.
     mtd rebuildFreeList() fail
+        where ends .blocks.free
     {
         var used: BitArray
         used.resize(.blockCount)
@@ -328,6 +329,7 @@ impl Volume
     // header is on disk, so an interrupted checkpoint leaves the previous one
     // entirely usable.
     mtd checkpoint() fail
+        where ends .blocks.free
     {
         try .requireWritable()
         if not .dirty
@@ -515,6 +517,7 @@ impl Volume
     // Records that `id` changed. The next `commit` folds every touched node into
     // one journal record.
     mtd touch(id: u64)
+        where ends .touched
     {
         .dirty = true
         if .metadataTouchedSet.contains(id)
@@ -539,6 +542,7 @@ impl Volume
 
     // Records a namespace, attribute, or timestamp change without serializing the file's data map.
     mtd touchMetadata(id: u64)
+        where ends .metadataTouched
     {
         .dirty = true
         if .touchedSet.contains(id) or .metadataTouchedSet.contains(id)
@@ -552,6 +556,7 @@ impl Volume
 
     // Records that `id` was deleted, and withdraws any pending change to it.
     mtd drop(id: u64)
+        where ends .removed
     {
         .dirty = true
         if .touchedSet.contains(id)

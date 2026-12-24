@@ -277,6 +277,7 @@ func appStrings()->*const AppStrings => ref g_AppStrings
 
 // Registers the Swag Vault string table and its embedded translations.
 func registerAppStrings(bundle: *Core.Resources.Bundle)
+    where ends bundle.embedded
 {
     Gui.registerStrings!{AppStrings}(ref g_AppStrings, "vault")
     bundle.addEmbedded(FrenchStringsName, FrenchStrings)

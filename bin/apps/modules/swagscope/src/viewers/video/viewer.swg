@@ -147,6 +147,8 @@ func soundSample(sound: *const SoundFile, seconds: f64)->u64
 struct Slot
 {
     planes:   PlanarFrame
+    deep:     DeepFrame     // Used by a high dynamic range stream, whose colors the renderer converts.
+    isDeep:   bool
     image:    Image     // Used only by a stream whose codec does not reconstruct planes.
     index:    u64
     shown:    {width, height: s32}     // Size the picture is shown at.
@@ -239,6 +241,7 @@ struct Panel
     // Opening retains bounded metadata while progressive indexes and payloads stay in the file.
     video:               Reader
     planar:              bool     // The codec hands its pictures over without converting them.
+    isDeep:              bool     // The pictures are PQ or HLG and leave the conversion to the renderer.
     audio:               maybe *const SoundFile
     voice:               maybe *Voice
     audioTrackIndex:     u32
@@ -308,6 +311,7 @@ struct Panel
     anchorPending:        bool     // The next published picture re-anchors the playback clock on itself.
     hasFrame:             bool
     resumeAudioAfterSeek: bool
+    keepsReplacedTracks:  bool     // A voice that failed to stop may still read a replaced track.
     audioRangePending:    bool     // The progressive sound index does not reach the picture yet.
 
     timer:              maybe *Timer
@@ -322,6 +326,7 @@ struct Panel
     startupSteadySince: u64
     sceneViewport:      Math.Point
     sceneScratch:       PlanarFrame
+    deepScratch:        DeepFrame
     sceneSeconds:       f64  = -1
     sceneSilent:        bool
     keepPlayingHidden:  bool
@@ -1522,6 +1527,7 @@ private impl Panel
 
         .video  = #move .pendingVideo
         .planar = .video.hasPlanarFrames()
+        .isDeep = .planar and .video.streamInfo().color.isHighDynamicRange()
         loadSidecars(.openFileName, ref .subtitleOverlay.sidecars)
         .prepareSlots()
 
@@ -1600,6 +1606,12 @@ private impl Panel
             {
                 try .selectAudioTrack(.audioTrackIndex)
             }
+        }
+
+        // A long film replaces its tracks as it plays. The worker that reads a subtitle picture still uses one.
+        if not .pictureLoad.started and not .keepsReplacedTracks
+        {
+            .video.releaseReplacedTracks(.audio)
         }
     }
 

@@ -451,6 +451,118 @@ func assertPlanarOpacity(renderer: IRenderer)
     }
 }
 
+// Fills a high dynamic range picture whose samples differ everywhere. The second variant has other depths, range and primaries.
+func makeHdrPlanarPicture(storage: *Array!{u16}, isSecond: bool, format: PixelFormat, transfer: HdrTransfer, matrix: YuvMatrix, hasAlpha: bool)->HdrPlanarView
+{
+    const Width  = 37_s32
+    const Height = 11_s32
+    const Stride = 40_u64
+    let depth = isSecond ? 12_u32 : 10_u32
+    let limit = 1_u32 << depth
+    let size  = Stride * cast(u64, Height)
+    storage.resize(size * 4)
+    for at in storage.count
+    {
+        let x = cast(u32, at % Stride)
+        let y = cast(u32, at % size / Stride)
+        var sample: u32
+        switch at / size
+        {
+        case 0:  sample = (x * limit / 40 + y * 13) % limit
+        case 1:  sample = limit * 3 / 8 + (x * 7 + y * 11) * limit / 1024 % (limit / 4)
+        case 2:  sample = limit * 5 / 8 - (x * 5 + y * 17) * limit / 1024 % (limit / 4)
+        default: sample = x * 1500 + y
+        }
+
+        storage[at] = cast(u16, sample)
+    }
+
+    let first = storage.storage()
+    return {
+        luma: first,
+        chromaB: first + size,
+        chromaR: first + size * 2,
+        lumaStride: Stride,
+        chromaStride: Stride,
+        width: Width,
+        height: Height,
+        bitDepth: depth,
+        chromaBitDepth: depth,
+        chromaShift: format == .Yuv444 ? 0 : 1,
+        fullHeightChroma: format == .Yuv422,
+        matrix: matrix,
+        studioRange: not isSecond,
+        transfer: transfer,
+        primaries: expect ColorPrimaries.fromCicp(isSecond ? 12 : 9),
+        alpha: hasAlpha ? first + size * 3 : null,
+        alphaStride: Stride,
+        alphaBitDepth: 16}
+}
+
+// Checks that a renderer converts high dynamic range planes as the processor does, for every chroma
+// layout, curve and matrix, and that an update replaces the picture.
+func assertHdrPlanarConversion(renderer: IRenderer)
+{
+    var display:  HdrDisplay
+    var expected: Image
+    var storage, otherStorage: Array!{u16}
+    for format in [PixelFormat.Yuv420, .Yuv422, .Yuv444]
+    {
+        for transfer in [HdrTransfer.Pq, .Hlg]
+        {
+            for matrix in [YuvMatrix.Bt2020, .Bt709, .Identity] where matrix != .Identity or format == .Yuv444
+            {
+                let hasAlpha = matrix == .Bt709
+                let first    = makeHdrPlanarPicture(ref storage, false, format, transfer, matrix, hasAlpha)
+                let second   = makeHdrPlanarPicture(ref otherStorage, true, format, transfer, matrix, hasAlpha)
+                Swag.require(first.isValidLayout() and second.isValidLayout())
+
+                var texture = renderer.addImage(ref first)
+                defer renderer.removeTexture(ref texture)
+                Swag.require(texture.isValid() and texture.pixelFormat == (hasAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8))
+                for view in [ref first, ref second, ref first]
+                {
+                    Swag.require(renderer.updateTexture(texture, view))
+                    expect display.convertToImage(view, ref expected)
+                    let actual = renderer.readTexturePixels(texture, expected.pixelFormat)
+                    Swag.require(actual.count == expected.pixels.count)
+                    for value, at in actual
+                    {
+                        Swag.require(Math.abs(cast(s32, value) - cast(s32, expected.pixels[at])) <= 1,
+                                     Format.toString("% % % %: % %", format, transfer, matrix, at, value, expected.pixels[at]))
+                    }
+                }
+
+                // The picture stands upright, and drawing it finds the state of the renderer untouched.
+                if not hasAlpha
+                {
+                    let drawn = drawPlanarOver(renderer, texture, Color.fromRgb(1, 2, 3))
+                    for corner in 4_s32
+                    {
+                        let x     = corner & 1 ? first.width - 1 : 0
+                        let y     = corner & 2 ? first.height - 1 : 0
+                        let shown = drawn.pixelColor(x, y)
+                        let color = expected.pixelColor(x, y)
+                        Swag.require(Math.abs(cast(s32, shown.r) - cast(s32, color.r)) <= 1 and
+                                     Math.abs(cast(s32, shown.g) - cast(s32, color.g)) <= 1 and
+                                     Math.abs(cast(s32, shown.b) - cast(s32, color.b)) <= 1)
+                    }
+                }
+
+                // Another size, chroma layout or opacity needs another texture.
+                var other = first
+                other.width -= 1
+                Swag.require(not renderer.updateTexture(texture, ref other))
+                other       = first
+                other.alpha = other.alpha ? null : storage.storage()
+                Swag.require(not renderer.updateTexture(texture, ref other))
+                other.bitDepth = 17
+                Swag.require(not renderer.addImage(ref other).isValid())
+            }
+        }
+    }
+}
+
 // The deterministic CPU backend is the exact, reviewable reference for portable painter output.
 // Builds a planar 4:2:0 picture with a different value in every corner: a luma ramp that rises
 // along both axes, and chroma held constant over each half so bilinear chroma upsampling only

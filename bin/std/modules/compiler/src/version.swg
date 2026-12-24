@@ -4,4 +4,4 @@
 // `python tools/tool.py swc package` increments the build number for each release, and nothing else changes it.
 const CompilerVersion  = 0
 const CompilerRevision = 1
-const CompilerBuildNum = 1199
+const CompilerBuildNum = 1200

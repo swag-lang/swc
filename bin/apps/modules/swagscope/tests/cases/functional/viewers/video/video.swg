@@ -1593,6 +1593,14 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     let sampleDrift    = switchedSample > currentSample ? switchedSample - currentSample : currentSample - switchedSample
     Swag.require(switchedSample >= seekSample and sampleDrift < 4_410)
 
+    // Another index of the track that plays takes over without another voice.
+    var earlier = deref view.audio
+    expect pausedVoice.continueWith(ref earlier)
+    view.audio = ref earlier
+    view.updatePlayback()
+    Swag.require(view.voice == pausedVoice and view.audio == view.video.audioTrack(1))
+    Swag.require(pausedVoice.playbackSampleFrame() == switchedSample)
+
     view.setMuted(false)
     Swag.require(view.volumeControl.slider.isEnabled() and Math.isEqualEpsilon(expect view.voice.volume(), 0.4, 0.001))
     view.togglePlayback()
@@ -1848,6 +1856,37 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
         {
             expected += 1
             Swag.require(view.slots[cast(u64, slot)].index == expected)
+        }
+    }
+}
+
+// A high dynamic range film leaves its colors to the renderer, whole or reduced to a small viewport, and
+// shows those that the reader would give.
+#test
+{
+    let fileName = scopeTestFixturePath("mp4/hevc-pq.mp4")
+    var reader   = expect Reader.open(fileName)
+    var planes: PlanarFrame
+    expect reader.decodeFramePlanesInto(ref planes, 0)
+    Swag.require(planes.color.isHighDynamicRange())
+    var expected: Image
+    planes.view().convertToRgb(ref expected)
+    for isWhole in [true, false]
+    {
+        var host: Testing.HeadlessHost
+        host.setup(640, 360)
+        var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
+        let view   = assume cast(*Film.Panel, result.view)
+        view.autoPlayPending = false
+        view.sceneViewport   = isWhole ? {0, 0} : {40, 40}
+        waitForVideoFrame(view)
+        Swag.require(view.isDeep)
+        let texture = view.imageView.presentationTexture()
+        Swag.require(texture.isValid() and texture.pixelFormat == .RGB8)
+        Swag.require(isWhole ? texture.width == planes.width and texture.height == planes.height : texture.width == 40)
+        if isWhole
+        {
+            Swag.require(host.app.renderer.readTexturePixels(texture, .RGB8) == expected.pixels)
         }
     }
 }

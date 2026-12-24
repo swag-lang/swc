@@ -965,6 +965,7 @@ impl ImageView
         if .movie.isValid() or
            .image.isValid() or
            not .uploadedTexture.isValid() or
+           .uploadedTexture.pixelFormat.isPacked() or
            view.width != .planarWidth or
            view.height != .planarHeight or
            view.chromaShift != .planarChromaShift or
@@ -988,6 +989,53 @@ impl ImageView
         }
 
         .planarHasAlpha = view.alpha != null
+        if not .app().renderer.updateTexture(.uploadedTexture, view)
+        {
+            .app().renderer.removeTexture(ref .uploadedTexture)
+        }
+
+        .invalidate()
+    }
+
+    // Displays a PQ or HLG picture, which the renderer converts to sRGB.
+    //
+    // It behaves as the overload for a [[Pixel.YuvPlanarView]], for the high dynamic range films of a player.
+    mtd updateVideoFrame(view: *const HdrPlanarView)
+    {
+        if view.width <= 0 or view.height <= 0
+        {
+            .clear()
+            return
+        }
+
+        let hasAlpha = view.alpha != null
+        if .movie.isValid() or
+           .image.isValid() or
+           not .uploadedTexture.isValid() or
+           not .uploadedTexture.pixelFormat.isPacked() or
+           view.width != .planarWidth or
+           view.height != .planarHeight or
+           view.chromaShift != .planarChromaShift or
+           view.fullHeightChroma != .planarFullHeightChroma or
+           hasAlpha != .planarHasAlpha
+        {
+            let uploaded = .app().renderer.addImage(view)
+            if not uploaded.isValid()
+            {
+                return
+            }
+
+            .clear()
+            .planarWidth            = view.width
+            .planarHeight           = view.height
+            .planarChromaShift      = view.chromaShift
+            .planarFullHeightChroma = view.fullHeightChroma
+            .planarHasAlpha         = hasAlpha
+            .uploadedTexture        = uploaded
+            .zoomToFit()
+            return
+        }
+
         if not .app().renderer.updateTexture(.uploadedTexture, view)
         {
             .app().renderer.removeTexture(ref .uploadedTexture)

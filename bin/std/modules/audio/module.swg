@@ -34,6 +34,7 @@ interruption. A recording that passes 4 GiB becomes an RF64 file.
 [[Audio.Flac.Writer]] compresses recordings of 16-bit or 24-bit samples into resumable native FLAC files.
 [[Audio.SoundMarkers.read]] gives the cue points and the loops of WAVE, AIFF and Core Audio files,
 and [[Audio.Voice.setLoopRange]] repeats such a loop without a gap.
+[[Audio.Voice.continueWith]] moves a voice to a later index of a recording that is indexed in parts, without a gap.
 [[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
 [[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a
 sound bank, and [[Audio.Midi.SequencePlayer]] plays timed MIDI messages through it.

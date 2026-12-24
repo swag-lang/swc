@@ -135,6 +135,12 @@ impl HeldImports
             names.read(source.file.text())
         }
 
+        if .memory != null
+        {
+            // Another build confirms the results of evaluations, and this memory still names the one that made it.
+            .content().lowering.program.evaluations.open(options.evaluations, options.evaluationKey, not options.skipsKept)
+        }
+
         if .memory != null and .content().names != names
         {
             .isSeen = false

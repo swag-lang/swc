@@ -56,6 +56,9 @@ struct SourceProgram
         madeCount:   u64                   // Number of functions of the program it holds
         madeTests:   u32                   // Number of tests of the program it holds
         making:      Time.Stopwatch        // Time that this file takes
+
+        evaluations:   String     // Directory that keeps the results of the long evaluations, or nothing
+        evaluationKey: String     // Tells which compiler finds them
         linked:      Array!{String}        // Files that the linker looked for
         written:     Array!{String}        // Files that `build` wrote
         copied:      Array!{String}        // Libraries that it put beside them
@@ -339,6 +342,13 @@ impl SourceProgram
             .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count), isLoaded: isLoaded})
         }
 
+        let stamp = .options.cacheDirectory.length != 0 ? stampOfFile(.options.compiler) : 0
+        if stamp != 0
+        {
+            .evaluations   = Path.combine(.options.cacheDirectory, "evaluations")
+            .evaluationKey = Format.toString("%\n%", .options.compiler, stamp)
+        }
+
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         let options = .loweringOptions(cast(u64, ref .printed))
         if .held.lower(ref .sources, ref .imports, options, ref .lowered)
@@ -477,6 +487,9 @@ impl SourceProgram
             isLoaded: isBuild and .artifact == .SharedLibrary and .options.exportDirectory.length == 0,
             isRuntime: .isRuntime,
             facts: .facts,
+            evaluations: .evaluations.toString(),
+            evaluationKey: .evaluationKey.toString(),
+            skipsKept: .options.isRebuild,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,

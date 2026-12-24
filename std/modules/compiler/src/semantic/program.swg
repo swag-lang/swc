@@ -247,6 +247,7 @@ struct Program
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     constrained:     Array!{u32}                        // Functions that have a `where`
     constrainedIn:   HashSet!{SymbolId}                 // Scopes that hold them
+    evaluations:     EvaluationCache                    // Results of the long evaluations, from one build to the next
     optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
     judged:          Array!{JudgedTest}                 // Functions that run the tests, when one of the checks can fail

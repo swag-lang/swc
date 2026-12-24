@@ -63,6 +63,21 @@ Under the same condition, an evaluation can print. The text waits until the eval
 that starts again would print twice, and comes out before the program runs. The code of a script that prints
 while it is compiled is not kept, so that each run says the same.
 
+An evaluation that passes the first limit can have its result kept for the next programs. Who calls `lowerSources` gives
+the directory; the driver gives `evaluations`, beside the code of the scripts. `EvaluationWalk` writes all that decides the
+result: the code of the functions that it can reach, the data that they read, and what this data leads to. It names them by
+the order that it meets them in, never by an index or a place, so an edit elsewhere leaves the key as it was. The key also
+has the compiler, the system, the processor and the layout of the type of the result.
+
+- `ResultLog` records what reading the result adds to the data. The same steps in the same order give another program the same
+  data, so the file is the same with the cache, without it, and with `--rebuild`.
+- What an evaluation prints or reports, and the variables that it changes, are not in the result: it is not kept. Neither
+  is one whose code can reach a library, such as the clock: it is evaluated in each build.
+- When the evaluation can take an address for a number, the first result is not used. A second build evaluates again, in
+  another process with its memory elsewhere. The same result can be used from there on, and another one makes the file
+  useless for good.
+- A file of someone else, or one that is not whole, is not read. The directory keeps 256 MB at most.
+
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
 that needs it writes it again when types came since. When its code comes out the same, the functions that call it stay
 as an earlier evaluation optimized them. `viewCandidates` remembers which ones can hold the type, and

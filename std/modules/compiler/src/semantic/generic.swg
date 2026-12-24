@@ -426,6 +426,51 @@ func bareStruct(body: *Body, symbol: SymbolId, node: NodeId)->TypeId
     return structInstance(body, index, ref binding, node)
 }
 
+// Returns whether a type is an instance of `Swag.MovedFunc`, which holds a closure that owns something.
+func isMovedFunc(program: *const Program, type: TypeId)->bool
+{
+    if program.types.kindOf(type) != .Struct
+    {
+        return false
+    }
+
+    let instance = instanceOfType(program, type)
+    if instance == 0
+    {
+        return false
+    }
+
+    let symbol = ref program.symbols[program.generics[program.instances[instance - 1].generic].symbol]
+    return program.names.get(symbol.name) == "MovedFunc" and program.names.get(program.symbols[symbol.parent].name) == "Swag"
+}
+
+// Returns the `Swag.MovedFunc` that holds a closure of a type, or `Invalid` after an error.
+func movedFuncOf(body: *Body, closure: TypeId, node: NodeId)->TypeId
+{
+    let program = body.program
+    let space   = program.find(RootSymbol, program.names.intern("Swag"))
+    let name    = program.names.intern("MovedFunc")
+    var id      = program.find(space, name)
+    if id == 0 and loadMissing(program, space, "MovedFunc")
+    {
+        id = program.find(space, name)
+    }
+
+    if id == 0
+    {
+        discard body.unsupported(node, "a closure that owns something without the runtime")
+        return Native.Invalid
+    }
+
+    let index   = program.symbols[id].index
+    var binding = openBinding(program, index)
+    binding.values[0] = Operand{kind: .Type, type: closure}
+    binding.nodes[0]  = node
+    let type = structInstance(body, index, ref binding, node)
+    completeType(program, type)
+    return type
+}
+
 // Gives the missing arguments of a declaration those of the instances around `place`.
 //
 // An argument of the same name is preferred, then the next one of the same nature for a struct.

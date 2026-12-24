@@ -126,6 +126,22 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         return body.reject(.SemaErrBlockAfterCallNotCode, after)
     }
 
+    if target.isValue() and isMovedFunc(body.program, target.type)
+    {
+        // Its closure is called where it is, since the call can change what it owns.
+        let holder  = body.placeOf(target)
+        let closure = Operand.place(closureGoal(body.program, target.type), holder.first, holder.bits, holder.flags)
+        if body.has(.Null)
+        {
+            // It was handed over to something else.
+            body.locate(callee)
+            let entry = body.builder.load(.I64, closure.first, closure.bits)
+            body.builder.trapWhen(body.builder.compare(.Eq, .I64, entry, body.builder.constant(.I64, 0)), .NullAddress)
+        }
+
+        return callValue(body, closure, ref site)
+    }
+
     if target.isValue() and (body.kindOf(target.type) == .Function or body.kindOf(target.type) == .Closure)
     {
         return callValue(body, target, ref site)
@@ -1732,8 +1748,8 @@ private func compareArguments(body: *Body, site: *const CallSite, left, right: u
         }
 
         // A function becomes a closure for both, and only one of them fails as it does.
-        let leftType  = deref body.typeOf(leftParam.type)
-        let rightType = deref body.typeOf(rightParam.type)
+        let leftType  = deref body.typeOf(closureGoal(program, leftParam.type))
+        let rightType = deref body.typeOf(closureGoal(program, rightParam.type))
         if leftType.kind == .Closure and
            rightType.kind == .Closure and
            (leftType.flags ^ rightType.flags) & .Fail != .Zero
@@ -1796,7 +1812,7 @@ private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *A
     for i in (site.hasReceiver ? 1_u64 : 0_u64) until site.arguments.count
     {
         let param = paramFor(body, function, order, i)
-        if body.kindOf(param.type) == .Closure
+        if body.kindOf(closureGoal(program, param.type)) == .Closure
         {
             return NoRank
         }

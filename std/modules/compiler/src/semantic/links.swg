@@ -123,10 +123,14 @@ private func isAtTop(program: *const Program, symbol: SymbolId)->bool
 
 // Tells whether the programs that use a function need its code: they copy it, they run it at compile time, or it gives
 // the type of the result.
+//
+// A parameter `#fwd` makes two functions of one declaration, which could name only one of them in the library.
 private func keepsBody(program: *const Program, index: u32)->bool
 {
     let info = ref program.functions[index]
     return info.isInferred or
+           hasForward(program, index) or
            info.attributes.flags & (AttributeFlags.Inline | .Macro | .Mixin | .ConstExpr | .Compiler | .CalleeReturn) != .Zero or
-           info.target < program.evaluated.count and program.evaluated[info.target]
+           info.target < program.evaluated.count and
+           program.evaluated[info.target]
 }

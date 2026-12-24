@@ -99,7 +99,8 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var result: CompiledProgram
     let module    = ref program.module
     let isWindows = options.native.format == .Pe
-    var runtime   = addNativeRuntime(module, [], isWindows ? .Windows : .Linux, options.isTest)
+    orderHosts(module)
+    var runtime = addNativeRuntime(module, [], isWindows ? .Windows : .Linux, options.isTest)
     for i in runtime.imports.count
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
@@ -267,6 +268,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
 
     case .Object where not isShared and not isWindows:
+
         // What holds the object can be a program in C, which only knows the lists that a linker joins. Those of Windows are not
         // written yet.
         let hasStart = hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
@@ -377,7 +379,22 @@ private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Arr
         kept.add(it.function)
     }
 
-    let moved = removeUnusedFunctions(module, kept.toSlice(), dropsData)
+    var moved = removeUnusedFunctions(module, kept.toSlice(), dropsData)
+    if dropsData
+    {
+        // The order of the program does not depend on the one that it was checked in.
+        for i in kept.count
+        {
+            kept[i] = moved[kept[i]]
+        }
+
+        let places = orderModule(module, kept.toSlice())
+        for i in moved.count where moved[i] != NoValue
+        {
+            moved[i] = places[moved[i]]
+        }
+    }
+
     for entry in entries where deref entry != NoValue
     {
         deref entry = moved[deref entry]

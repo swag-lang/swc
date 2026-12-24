@@ -57,33 +57,11 @@ impl EvaluationCache
 
     mtd const isOpen()->bool => .directory.length != 0
 
-    // Reads the functions that an evaluation ran the last time, by their order in its walk. `outline` is the key of the
-    // expression itself.
-    mtd const readFunctions(outline: EvaluationKey)->Array!{bool}
-    {
-        var result: #returntype
-        var bytes:  Array!{u8}
-        if .isRead and .readFile(.pathOf(outline, "calls"), outline, ref bytes)
-        {
-            var reader = Driver.CacheReader{bytes: bytes.toSlice()}
-            reader.items(ref result)
-        }
-
-        return result
-    }
-
-    mtd const writeFunctions(outline: EvaluationKey, functions: *const Array!{bool})
-    {
-        var writer = startFile(outline)
-        writer.items(functions)
-        .writeFile(.pathOf(outline, "calls"), ref writer)
-    }
-
     // Reads a result that can be used, with the instructions that it takes to find it.
     mtd const readResult(key: EvaluationKey, log: *ResultLog, steps: *s64)->bool
     {
         var bytes: Array!{u8}
-        if not .isRead or not .readFile(.pathOf(key, "value"), key, ref bytes)
+        if not .isRead or not .readFile(.pathOf(key), key, ref bytes)
         {
             return false
         }
@@ -109,7 +87,7 @@ impl EvaluationCache
             return
         }
 
-        let path  = .pathOf(key, "value")
+        let path  = .pathOf(key)
         var state = isSure ? ResultState.Known : ResultState.Once
         var before: Array!{u8}
         if .readFile(path, key, ref before)
@@ -138,9 +116,9 @@ impl EvaluationCache
 
 private impl EvaluationCache
 {
-    mtd const pathOf(key: EvaluationKey, extension: string)->String
+    mtd const pathOf(key: EvaluationKey)->String
     {
-        return Path.combine(.directory, Format.toString("%-%.%", key[0], key[1], extension))
+        return Path.combine(.directory, Format.toString("%-%.value", key[0], key[1]))
     }
 
     func startFile(key: EvaluationKey)->Driver.CacheWriter

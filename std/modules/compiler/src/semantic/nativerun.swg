@@ -12,14 +12,13 @@ struct NativeRun
 {
     memory:   *CompilerMemory
     dataSize: u64        // Bytes of the data, with the result
-    ownHosts: u32        // Number of host functions that the runtime calls, before those of the others, or zero when nobody asks which are called
     why:      String     // Why it could not start
 
     private
     {
         libraries: Array!{LoadedLibrary}     // They must stay longer than the code
         code:      JitProgram
-        gates:     ExecutableMemory     // Notes the calls of the functions that can change the result, or that the next build must ask again
+        gates:     ExecutableMemory     // Notes the calls of the functions that [[Compiler.Semantic.staysInside]] refuses
         gateCount: u64
         functions: HashTable!{u64, u32}     // Functions by address
         stackTop:  u64
@@ -44,10 +43,8 @@ private const NoCodeMemory = "the system does not give the memory of its code"
 // What the gate of a function reads and writes.
 private struct GateSlot
 {
-    isUsed:       u64
-    target:       u64      // Address of the function
-    asksSystem:   bool     // The next build can find something else
-    isRepeatable: bool     // It cannot change the result of the evaluation
+    isUsed: u64
+    target: u64     // Address of the function
 }
 
 impl NativeRun
@@ -113,30 +110,12 @@ impl NativeRun
         }
 
         let slots = cast([*] const GateSlot, unwrap .gates.pages)
-        for i in .gateCount where slots[i].isUsed != 0 and slots[i].asksSystem
+        for i in .gateCount where slots[i].isUsed != 0
         {
             return true
         }
 
         return false
-    }
-
-    // Returns whether another run gives the same result. Only what the allocator of the runtime needs is known to change
-    // nothing: which pages the system gives, and who has them. It is not known without [[ownHosts]].
-    mtd const isRepeatable()->bool
-    {
-        if .ownHosts == 0 or .gateCount == 0
-        {
-            return .ownHosts != 0
-        }
-
-        let slots = cast([*] const GateSlot, unwrap .gates.pages)
-        for i in .gateCount where slots[i].isUsed != 0 and not slots[i].isRepeatable
-        {
-            return false
-        }
-
-        return true
     }
 
     // Returns the address of a byte of the data.
@@ -210,7 +189,7 @@ impl NativeRun
                                               host.library.length != 0 and
                                               not host.isIndirect and
                                               not host.isWindows and
-                                              (.ownHosts != 0 or not staysInside(host.library, host.name))
+                                              not staysInside(host.library, host.name)
         {
             asked.add(cast(u32, i))
         }
@@ -235,9 +214,7 @@ impl NativeRun
         for index, i in hosts
         {
             let host = ref module.hosts[index]
-            slots[i] = {target: cast(u64, host.address),
-                        asksSystem: not staysInside(host.library, host.name),
-                        isRepeatable: index < .ownHosts and isMemoryCall(host.name)}
+            slots[i] = {0, cast(u64, host.address)}
 
             // mov byte [rip + isUsed], 1
             // jmp [rip + target]
@@ -313,26 +290,6 @@ private func printValue(call: RuntimeCall, bits: u64)
     if let run = running()
     {
         appendPrinted(ref run.memory.printed, call, bits)
-    }
-}
-
-// Returns whether the runtime calls a function of the system for its memory and for nothing else.
-private func isMemoryCall(name: string)->bool
-{
-    switch name
-    {
-    case "mmap", "munmap", "mprotect", "madvise",
-         "getpid",      // The allocator looks for a process that was copied
-         "pthread_key_create", "pthread_key_delete", "pthread_getspecific", "pthread_setspecific",
-         "pthread_self", "GetCurrentThreadId", "GetCurrentProcessId",
-         "VirtualAlloc", "VirtualFree", "VirtualProtect",
-         "TlsAlloc", "TlsFree", "TlsGetValue", "TlsSetValue",
-         "FlsAlloc", "FlsFree", "FlsGetValue", "FlsSetValue",
-         "AcquireSRWLockExclusive", "ReleaseSRWLockExclusive", "TryAcquireSRWLockExclusive",
-         "AcquireSRWLockShared", "ReleaseSRWLockShared", "TryAcquireSRWLockShared":
-        return true
-
-    default: return false
     }
 }
 

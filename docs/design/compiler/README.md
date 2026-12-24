@@ -63,25 +63,20 @@ Under the same condition, an evaluation can print. The text waits until the eval
 that starts again would print twice, and comes out before the program runs. The code of a script that prints
 while it is compiled is not kept, so that each run says the same.
 
-An evaluation that passes the first limit, or that machine code runs, can have its result kept for the next programs. Who
-calls `lowerSources` gives the directory; the driver gives `evaluations`, beside the code of the scripts. `EvaluationWalk`
-writes all that decides the result: the code of the functions, the data that it reads, and what this data leads to. It names
-them by the order that it meets them in, never by an index or a place, so an edit elsewhere leaves the key as it was. The
-key also has the compiler, the system, the processor and the layout of the type of the result.
+An evaluation that passes the first limit can have its result kept for the next programs. Who calls `lowerSources` gives
+the directory; the driver gives `evaluations`, beside the code of the scripts. `EvaluationWalk` writes all that decides the
+result: the code of the functions that it can reach, the data that they read, and what this data leads to. It names them by
+the order that it meets them in, never by an index or a place, so an edit elsewhere leaves the key as it was. The key also
+has the compiler, the system, the processor and the layout of the type of the result.
 
-- The interpreter does not tell which functions ran: the key has all those that the code can reach. Machine code tells
-  it, because each function sets a byte when it starts. The key then only has those, and another file remembers the list.
 - `ResultLog` records what reading the result adds to the data. The same steps in the same order give another program the same
   data, so the file is the same with the cache, without it, and with `--rebuild`.
-- What an evaluation prints or reports, and the variables that it changes, are not in the result: it is not kept.
-- One that calls a library is not kept either. The gates of `NativeRun` tell which functions machine code called. Only
-  those that the allocator needs are accepted, when the runtime calls them itself. They exclude the clock.
-- When the evaluation can take an address for a number, or runs as machine code, the first result is not used. A second
-  build evaluates again, in another process with its memory elsewhere. The same result can be used from there on, and
-  another one makes the file useless for good.
+- What an evaluation prints or reports, and the variables that it changes, are not in the result: it is not kept. Neither
+  is one whose code can reach a library, such as the clock: it is evaluated in each build.
+- When the evaluation can take an address for a number, the first result is not used. A second build evaluates again, in
+  another process with its memory elsewhere. The same result can be used from there on, and another one makes the file
+  useless for good.
 - A file of someone else, or one that is not whole, is not read. The directory keeps 256 MB at most.
-
-`swagscope` keeps 106 results, which take 4 MB. The one of `sky.builtin.swg` comes back in 6 ms instead of 0.6 s.
 
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
 that needs it writes it again when types came since. When its code comes out the same, the functions that call it stay
@@ -271,7 +266,16 @@ it, so discuss the contract before the code.
 - `--import-api-dir`, `--import-api-module` and `--import-api-file` find such an interface before the sources of an
   import. The build puts the shared libraries beside the program, which looks for them there.
 - A library exports every function that is not generic, private ones too, by its whole name, since the code of a generic
-  function can call them. The second function with a name gets `#2`, and the interface says which one it means.
+  function can call them. The first function with a name keeps it, the second one gets `#2`, the next one `#3`, in the
+  order of the declarations. Nobody computes this symbol again: the interface, written by the same build, says which one
+  each declaration means. The numbers can change when the library is built again, or for another system, so an interface
+  only goes with its own library.
+- A public function also has a short symbol for C, the last part of its name. When another function has it already, the
+  symbol is the whole name, and a library with an interface has that one already. The other overloads
+  have no short symbol.
+- A parameter `#fwd` makes two functions of one declaration, which can name only one symbol, so its body stays.
+- The files that `#include` reads come with the interface. Those in `src` keep their place, and the others go to
+  `included`, where the new text of the source finds them. A path that the source computes must stay in `src`.
 - Each library holds its own copy of the runtime and of the modules it took from sources, but they must share their
   variables: the context, the allocator, the scheduler, and the globals. The first program that has a variable owns it.
   The others read its address in a slot, which `runtime/links.swg` adds and which their start fills from the keys of the
@@ -513,6 +517,31 @@ it, so discuss the contract before the code.
   hold functions that they never reach.
 - The clock and the identity of the process are no input: a build that nothing changed keeps the former date.
   `#swcversion` and the other numbers of the compiler change with the compiler.
+
+### Kept imports
+
+- Most of the time of the semantic pass goes to the modules that a program imports, which rarely change. `HeldImports`
+  keeps what the compiler knows of them, and the next builds only check the sources of the program itself.
+- `Lowering` works in two parts. `startImports` declares the imports and checks what every program needs of them, then
+  what an earlier build used. `startOwn` adds the sources of the program. Its positions come after those of the imports, and
+  the ones of the runtime library after all.
+- A first build notes in a `.use` file the functions, types, constants and variables that it used. The next build of the
+  same imports checks these first, in a `HeldMemory`, and writes this memory to a `.held` file. The ones after it map this
+  file: a page is read when something looks at it, and a change stays in the process.
+- `HeldMemory` is an allocator at an address that its file names, where no system puts anything by itself, so that every
+  pointer in it stays right. While it is open, all that the imports need comes from it. Once closed it only lends:
+  a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
+  the place is taken, or on Windows, which can load the compiler elsewhere after a restart, the build starts from nothing.
+- `BuildInputs.stateOfImports` is the key, with the identity of the running system: the memory also holds addresses of the
+  compiler. The files that the imports include are compared one by one. Three names in the sources of the program change the
+  code of the imports, and `HeldNames` lists them.
+- Nothing is kept when an evaluation of the imports read something outside, or when they gave a message: the next build has
+  to show it again. The build of a whole workspace keeps nothing, as the memories of its modules would be there together.
+- The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all of them at most
+  6 GB: the oldest ones leave. `clean --cache` removes them.
+- The file of a program does not depend on what was kept. `orderModule` puts the functions, the data and the shown types in
+  the order that the entry leads to, `orderHosts` sorts the functions of the system, and the functions that compare types
+  follow `rankOf`, which depends on the name of a type and not on when it was met.
 
 ### Scripts
 

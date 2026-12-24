@@ -3,44 +3,36 @@
 
 using Core
 
-// Only what the allocator needs from the system keeps the result of machine code.
+// An evaluation that calls a library runs in each build: what it gives can change, as the clock does.
 #test
 {
     const Source = """
+        struct Moment
+        {
+            seconds, rest: s64
+        }
         #[Swag.Foreign("libc.so.6", callconv: .C)]
         {
             func getpid()->s32
-            func abs(value: s32)->s32
+            func clock_gettime(clock: s32, moment: *Moment)->s32
         }
-        func unused()->u32 => 3
-        func fill()->u32
+        #[Swag.ConstExpr]
+        func fill()->u64
         {
-            var allocator: Swag.Allocator
-            let source    = cast(Swag.IAllocator, ref allocator)
-            var request = Swag.AllocatorRequest{size: 40000}
-            source.alloc(ref request)
-            let bytes = cast([*] u32, unwrap request.address)
-            var result = 0_u32
-            for i in 1000_u32 { bytes[i] = i }
-            for i in 1000_u32 { result += bytes[i] }
+            var result = 0_u64
+            for i in 100000_u64 { result ^= i * i }
             return result
         }
         const Result = #run fill()
-        #main { Swag.print(Result, unused()) }
+        #main { Swag.print(Result) }
         """
     let store = ResultStore.create()
     store.compile(Source, 0, 1)
-    store.compile(Source, 0, 1)
     store.compile(Source, 1, 0)
-
-    // A function that did not run changes nothing, unlike one that did.
-    store.compile(changed(Source, "=> 3", "=> 4"), 1, 0)
-    store.compile(changed(Source, "= i }", "= i + 1 }"), 0, 1)
-
-    // Another function of the program can ask for anything.
-    for call in ["discard getpid()", "discard abs(-1)"]
+    for call in ["discard getpid()", "var now: Moment; discard clock_gettime(1, ref now); result += now.seconds < 0 ? 1_u64 : 0"]
     {
         let source = changed(Source, "return result", Format.toString("%; return result", call))
+        store.compile(source, 0, 0)
         store.compile(source, 0, 0)
         store.compile(source, 0, 0)
     }

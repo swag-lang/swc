@@ -154,7 +154,7 @@ func changed(source, text, other: string)->String
         func thrice(x: s32)->s32 => x * 3
         func one(text: string, isOdd: bool)->Item
         {
-            return {text: text, place: ref g_Value, next: null, call: isOdd ? ref twice : ref thrice, bound: "bc", list: @Texts}
+            return {text: text, place: ref g_Value, next: null, call: isOdd ? ref twice : ref thrice, bound: "bc", list: Texts}
         }
         func make()->[2] Item
         {
@@ -165,10 +165,9 @@ func changed(source, text, other: string)->String
         const Items = #run make()
         #main { for ref item in Items { Swag.print(item.text, item.call!(2), deref unwrap item.place, item.list.count, item.list[1], assume cast(string, item.bound)) } }
         """
-    let store  = ResultStore.create()
-    let source = changed(Source, "@Texts", "Texts")
-    store.compile(source, 0, 1)
-    store.compile(source, 1, 0)
+    let store = ResultStore.create()
+    store.compile(Source, 0, 1)
+    store.compile(Source, 1, 0)
 }
 
 // An evaluation that can take an address for a number needs a second build to give the same result.
@@ -203,11 +202,11 @@ func changed(source, text, other: string)->String
 // What an evaluation says or changes is not in its result.
 #test
 {
-    const Sources = [
+    let sources = [
         changed(Long, "return x", "Swag.print(\"told\"); return x"),
         changed(Long, "return x", "g_Start = 9; return x")]
     let store = ResultStore.create()
-    for ref source in Sources
+    for ref source in sources
     {
         store.compile(source.toString(), 0, 0)
         store.compile(source.toString(), 0, 0)

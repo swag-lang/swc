@@ -274,11 +274,17 @@ private func scanSources(program: *Program)
             continue
         }
 
-        let text = cast([..] const u8, unit.source.text())
-        program.asksBorrows   = program.asksBorrows or not unit.isLazy and Utf8.contains(text, "ValueBorrow")
-        program.readsPanics   = program.readsPanics or not unit.isLazy and Utf8.contains(text, "catchPanic")
-        program.makesMessages = program.makesMessages or Utf8.contains(text, "errorAllocator")
+        scanText(program, unit.source.text(), unit.isLazy)
     }
+}
+
+// Looks for these names in a source, which the program can receive later.
+func scanText(program: *Program, text: string, isLazy: bool)
+{
+    let bytes = cast([..] const u8, text)
+    program.asksBorrows   = program.asksBorrows or not isLazy and Utf8.contains(bytes, "ValueBorrow")
+    program.readsPanics   = program.readsPanics or not isLazy and Utf8.contains(bytes, "catchPanic")
+    program.makesMessages = program.makesMessages or Utf8.contains(bytes, "errorAllocator")
 }
 
 // Returns whether an assertion that fails can only be a trap: what reports the other ones is not there.

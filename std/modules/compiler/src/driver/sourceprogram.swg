@@ -28,8 +28,9 @@ struct SourceProgram
     isAlone: bool                               // No other program uses the sources of these modules
 
     cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
+    held:   HeldImports                     // Keeps what is known of the imports
     record: maybe *BuildRecord = null       // Remembers the files that `build` writes
-    passed: u32     // Number of tests that passed
+    passed: u32                             // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
 
     private
@@ -350,6 +351,11 @@ impl SourceProgram
 
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         let options = .loweringOptions(cast(u64, ref .printed))
+        if .held.lower(ref .sources, ref .imports, options, ref .lowered)
+        {
+            return
+        }
+
         if .cache == null or .options.workers == 1 or .imports.isEmpty()
         {
             .lowered = lowerSources(.sources.toSlice(), options)
@@ -785,17 +791,23 @@ impl SourceProgram
 
         let directory = absolutePath(options.directory, options.exportDirectory)
         let first     = Path.combine(.home, "src")
+        let included  = .interfaceFiles(.home.length ? first.toString() : "")
         var files: Array!{String}
         files.add(Path.combine(directory, "module.swg"))
-        var isWritten = writeProgram(files[0], cast([..] const u8, setup.toString()), false)
+        for ref file in included
+        {
+            files.add(Path.combine(directory, file.place))
+        }
+
+        var isWritten = writeProgram(files[0], cast([..] const u8, setup.toString()), false) and copyFiles(included.toSlice(), directory)
         for ref source, i in .sources where source.module == .imports.count
         {
             let path  = source.file.path.toString()
             let isIn  = .home.length and Utf8.startsWith(cast([..] const u8, path), first.toString())
-            let place = Path.combine(directory, "src", isIn ? displayPath(first, path) : Path.fileName(path) orelse "")
-            let text  = .artifact == .Export ? String.from(cast(string, source.file.slice(0, source.file.count()))) : writeInterface(source, cast(u32, i), ref .lowered, .name)
-            isWritten = isWritten and writeProgram(place, cast([..] const u8, text.toString()), false)
-            files.add(place)
+            let place = Path.combine("src", isIn ? displayPath(first, path) : Path.fileName(path) orelse "")
+            let text  = writeInterface(source, cast(u32, i), ref .lowered, .artifact == .Export ? "" : .name.toString(), place, included.toSlice())
+            files.add(Path.combine(directory, place))
+            isWritten = isWritten and writeProgram(files.back(), cast([..] const u8, text.toString()), false)
         }
 
         .written.add(files.toSlice())
@@ -803,6 +815,41 @@ impl SourceProgram
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write the interface in '%': the system refuses it", displayPath(options.directory, directory)))
         }
+    }
+
+    // Lists the files that the sources of the module read with `#include`, with their places in its interface.
+    //
+    // Those of `first`, the directory of these sources, keep their place there.
+    private mtd const interfaceFiles(first: string)->Array!{InterfaceFile}
+    {
+        var result: #returntype
+        var known:  HashSet!{String}
+        var others: HashSet!{String}
+        for ref path in .lowered.included
+        {
+            let whole = absolutePath(.options.directory, path.toString())
+            let place = displayPath(first, whole)
+            if place.count == whole.length
+            {
+                others.add(path)
+            }
+            else if not known.contains(path)
+            {
+                known.add(path)
+                result.add(InterfaceFile{path, Path.combine("src", place)})
+            }
+        }
+
+        for ref source in .sources where source.module == .imports.count
+        {
+            for ref path in includedPaths(source) where others.contains(path) and not known.contains(path)
+            {
+                known.add(path)
+                result.add(InterfaceFile{path, Format.toString("%/%/%", IncludedDirectory, result.count, Path.fileName(path.toString()) orelse "")})
+            }
+        }
+
+        return result
     }
 
     // Puts the shared libraries that the program uses beside its file.
@@ -1160,6 +1207,13 @@ impl SourceProgram
             symbols.add(host.name.toString())
         }
 
+        // The interface names the functions of the library already, each one by a symbol of its own.
+        let hasInterface = .options.exportDirectory.length != 0 and (artifact == .SharedLibrary or artifact == .StaticLibrary)
+        for ref it in .lowered.functions where hasInterface and it.module == .imports.count
+        {
+            symbols.add(it.symbol.toString())
+        }
+
         for ref name in names
         {
             // Another function has the short name already, here or in a library: the whole name tells them apart. Two
@@ -1222,9 +1276,8 @@ impl SourceProgram
             libraryModules.add(cast(u32, i))
         }
 
-        let isLibrary = artifact == .SharedLibrary or artifact == .StaticLibrary
-        let choices   = ProgramOptions{
-            interfaceName: isLibrary and .options.exportDirectory.length ? .name.toString() : "",
+        let choices = ProgramOptions{
+            interfaceName: hasInterface ? .name.toString() : "",
             libraries: libraries.toSlice(),
             libraryArchives: archives.toSlice(),
             libraryModules: libraryModules.toSlice(),
@@ -1310,13 +1363,13 @@ impl SourceProgram
 
         if isWindows and artifact == .SharedLibrary
         {
-            var symbols: Array!{string}
-            for ref name in names
+            var shown: Array!{string}
+            for ref it in exports
             {
-                symbols.add(lastPart(name.toString()))
+                shown.add(it.symbol orelse "")
             }
 
-            .madeLibrary = buildImportLibrary(file, symbols.toSlice())
+            .madeLibrary = buildImportLibrary(file, shown.toSlice())
         }
 
         return true

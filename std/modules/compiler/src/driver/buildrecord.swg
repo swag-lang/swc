@@ -29,12 +29,7 @@ impl BuildInputs
     // It has to be called before the sources are read: one that changes later then gives another state to the next build.
     mtd keyOf(index: u32)->Array!{u8}
     {
-        if .common.isEmpty()
-        {
-            .readCommon()
-            .states.resize(.set.modules.count)
-        }
-
+        .readCommon()
         var writer = CacheWriter{bytes: .common}
         if index < .set.modules.count
         {
@@ -71,8 +66,30 @@ impl BuildInputs
         return writer.bytes
     }
 
+    // Returns the state of all that the modules imported by another one are checked from: neither its own sources nor what
+    // it only gives to the linker.
+    mtd stateOfImports(index: u32)->u64
+    {
+        .readCommon()
+        var writer: CacheWriter
+        writer.items(ref .common)
+        for other in .set.closureOf(index)
+        {
+            writer.value(.stateOf(other))
+        }
+
+        .addSetup(ref writer, index)
+        return Hash.xxHash64(writer.bytes.toSlice())
+    }
+
     private mtd readCommon()
     {
+        if not .common.isEmpty()
+        {
+            return
+        }
+
+        .states.resize(.set.modules.count)
         let options = .options
         var writer: CacheWriter
         writer.value(RecordVersion)
@@ -115,23 +132,7 @@ impl BuildInputs
 
         let setup = ref .set.modules[index]
         var writer: CacheWriter
-        writer.text(setup.directory)
-        writer.text(setup.file.path)
-        writer.text(setup.file.text())
-        writer.text(setup.space)
-        writer.value(setup.artifact)
-        writer.value(setup.isInterface)
-        setup.writeConfig(ref writer)
-        for ref path in setup.loaded
-        {
-            .addFile(ref writer, path)
-        }
-
-        for ref path in setup.kept
-        {
-            .addFile(ref writer, path)
-        }
-
+        .addSetup(ref writer, index)
         if not setup.isScript
         {
             .addDirectory(ref writer, Path.combine(setup.directory, "src"))
@@ -144,6 +145,28 @@ impl BuildInputs
 
         .states[index] = Hash.xxHash64(writer.bytes.toSlice())
         return .states[index]
+    }
+
+    // Adds the setup of a module, and what it chose.
+    private mtd const addSetup(writer: *CacheWriter, index: u32)
+    {
+        let setup = ref .set.modules[index]
+        writer.text(setup.directory)
+        writer.text(setup.file.path)
+        writer.text(setup.file.text())
+        writer.text(setup.space)
+        writer.value(setup.artifact)
+        writer.value(setup.isInterface)
+        setup.writeConfig(writer)
+        for ref path in setup.loaded
+        {
+            .addFile(writer, path)
+        }
+
+        for ref path in setup.kept
+        {
+            .addFile(writer, path)
+        }
     }
 
     private mtd const addFile(writer: *CacheWriter, path: String)

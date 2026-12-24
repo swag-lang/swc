@@ -15,9 +15,8 @@ struct EvaluationWalk
     image:   *const Image
 
     words:     Array!{u64}
-    functions: Array!{u32}      // Functions in order, by their index in the program. The first one is `NoValue`
-    values:    Array!{u32}      // Values in order, by their place in the data map
-    expanded:  Array!{bool}     // Tells the functions whose code is in the words
+    functions: Array!{u32}     // Functions in order, by their index in the program. The first one is `NoValue`
+    values:    Array!{u32}     // Values in order, by their place in the data map
 
     private
     {
@@ -34,19 +33,10 @@ struct EvaluationWalk
 // Stands for the words of a walk.
 alias EvaluationKey = [2] u64
 
-// Tells which code a walk reads. The other functions only count as something with an address.
-enum WalkDepth
-{
-    Whole       // Every function of the image
-    Outline     // The expression and what it calls itself
-    Ran         // The functions that a list gives, by their place in the image
-    Chosen      // The functions that a list gives, by their order in the walk
-}
-
 impl EvaluationWalk
 {
-    // Walks through the image of an evaluation of `body`. `chosen` is the list of `.Ran` and of `.Chosen`.
-    mtd run(body: *const Body, depth: WalkDepth, chosen: [..] const bool = [])
+    // Walks through the image of an evaluation of `body`.
+    mtd run(body: *const Body)
     {
         let own = ref .program.units[body.unit]
         .keepsWrites = body.keepsWrites and not own.isLazy
@@ -55,7 +45,6 @@ impl EvaluationWalk
         .words.clear()
         .functions.clear()
         .values.clear()
-        .expanded.clear()
         .hosts.clear()
         .functionOrders.clear()
         .valueOrders.clear()
@@ -64,22 +53,12 @@ impl EvaluationWalk
         .functionOrders.add(NoValue, 0)
 
         var function, value, host: u64
-        var outline = 1_u64
         while function < .functions.count or value < .values.count or host < .hosts.count
         {
             if function < .functions.count
             {
                 let place  = .image.places.tryFind(.functions[function])
-                var isRead = function == 0 or place != null
-                switch depth
-                {
-                case .Whole:   break
-                case .Outline: isRead = isRead and function < outline
-                case .Ran:     isRead = isRead and chosen[place != null ? place.value : 0]
-                case .Chosen:  isRead = isRead and function < chosen.count and chosen[function]
-                }
-
-                .expanded.add(isRead)
+                let isRead = function == 0 or place != null
                 .words.add(isRead ? 1 : 0)
                 if isRead
                 {
@@ -87,10 +66,6 @@ impl EvaluationWalk
                 }
 
                 function += 1
-                if function == 1
-                {
-                    outline = .functions.count
-                }
             }
             else if value < .values.count
             {

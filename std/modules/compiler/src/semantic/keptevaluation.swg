@@ -12,14 +12,12 @@ struct KeptEvaluation
 
     private
     {
-        body:       *const Body
-        type:       TypeId
-        walk:       EvaluationWalk
-        context:    Array!{u64}       // Words for what decides the result besides the program
-        outline:    EvaluationKey     // Names the list of the functions that ran as machine code
-        isCompiled: bool
-        key:        EvaluationKey
-        state:      ProgramState
+        body:    *const Body
+        type:    TypeId
+        walk:    EvaluationWalk
+        context: Array!{u64}     // Words for what decides the result besides the program
+        key:     EvaluationKey
+        state:   ProgramState
     }
 }
 
@@ -61,39 +59,9 @@ impl KeptEvaluation
             return false
         }
 
-        .walk.run(.body, .Whole)
+        .walk.run(.body)
         .key = .keyOf()
         return .read(limit)
-    }
-
-    // Looks for a result that machine code found. Only what the functions that ran do can change it.
-    mtd findCompiled()->bool
-    {
-        if not .isOpen
-        {
-            return false
-        }
-
-        .walk.run(.body, .Outline)
-        .walk.addText(.body.program.units[.body.unit].source.path)
-        .outline = .keyOf()
-        let functions = .body.program.evaluations.readFunctions(.outline)
-        if functions.isEmpty()
-        {
-            return false
-        }
-
-        .walk.run(.body, .Chosen, functions.toSlice())
-        .key = .keyOf()
-        return .read(0)
-    }
-
-    // Tells which functions of the image ran as machine code.
-    mtd setFunctions(ran: [..] const bool)
-    {
-        .walk.run(.body, .Ran, ran)
-        .key        = .keyOf()
-        .isCompiled = true
     }
 
     // Adds the result that was found to the program, and returns its place.
@@ -124,11 +92,6 @@ impl KeptEvaluation
         let cache = ref .body.program.evaluations
         if .isOpen and .state == .programState()
         {
-            if .isCompiled
-            {
-                cache.writeFunctions(.outline, ref .walk.expanded)
-            }
-
             cache.writeResult(.key, ref .log, .steps, isSure)
         }
     }

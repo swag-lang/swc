@@ -617,9 +617,9 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
             limit = program.steps
         }
 
-        if not isPartial
+        if not isPartial and not callsForeign(program, ref image)
         {
-            // Another build can have found the result.
+            // Another build can have found the result. What a library gives can change from one to the next.
             kept.open(contextOf(body, ref image, ref memory))
             if kept.find(limit)
             {
@@ -848,16 +848,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     let program = body.program
     let record  = deref body.typeOf(value.type)
     let module  = ref image.module
-    var kept    = KeptEvaluation.of(body, image, value.type)
-    kept.open(contextOf(body, image, memory))
-    if kept.findCompiled()
-    {
-        return body.loadData(value.type, kept.addResult())
-    }
-
-    // The optimizer copies functions in others, whose calls then tell nothing.
-    let isOptimized = not module.functions.isEmpty()
-    if not isOptimized
+    if module.functions.isEmpty()
     {
         for i in cast(u32, image.sources.count)
         {
@@ -895,13 +886,6 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     }
 
     var native = NativeRun{memory: memory, dataSize: image.size}
-    if kept.isOpen
-    {
-        native.ownHosts = splitHosts(program, image)
-        noteFunctions(module)
-    }
-
-    let marks = module.data.count - #wrap module.functions.count
     native.begin()
     defer native.end()
     let trap = native.run(module)
@@ -909,18 +893,6 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     if native.why.length
     {
         return body.reject(.SemaErrCompilerError, node, {"because", native.why})
-    }
-
-    kept.isOpen = kept.isOpen and memory.isSilent() and trap.reason == .None and native.isRepeatable()
-    if kept.isOpen
-    {
-        var ran: Array!{bool}
-        for i in image.sources.count
-        {
-            ran.add(isOptimized or deref cast(*const u8, native.dataAddress(marks + i)) != 0)
-        }
-
-        kept.setFunctions(ran.toSlice())
     }
 
     let at = placeOfRun(body, native.dataAddress(image.place), node)
@@ -951,72 +923,13 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     }
 
     let offset = program.addData(record.size, record.align)
-    if kept.isOpen
-    {
-        kept.start(offset, record.size, record.align)
-        reader.log = ref kept.log
-    }
-
     if not reader.readResult(value.type, reader.start + image.place, offset)
     {
         return rejectResult(body, ref reader, node)
     }
 
-    kept.close()
-    reader.log = null
     keepWrites(body, ref reader)
-    kept.save(false)
     return body.loadData(value.type, offset)
-}
-
-// Gives their own host functions to the functions of an image that are not those of the runtime, so that who calls what is
-// known. Returns the number of those of the runtime.
-private func splitHosts(program: *const Program, image: *Image)->u32
-{
-    let module = ref image.module
-    let count  = cast(u32, module.hosts.count)
-    for i in count
-    {
-        module.hosts.add(#copy module.hosts[i])
-    }
-
-    for source, i in image.sources
-    {
-        if source == NoValue or not program.units[program.functions[program.owners[source]].unit].isOwn
-        {
-            for ref inst in module.functions[i].code where inst.op == .CallHost or inst.op == .HostAddress
-            {
-                inst.a += count
-            }
-        }
-    }
-
-    return count
-}
-
-// Makes each function of a module set a byte of its own at the end of the data when it starts.
-private func noteFunctions(module: *IrModule)
-{
-    let start = module.data.count
-    module.data.resize(start + module.functions.count)
-    for ref function, i in module.functions
-    {
-        let place = cast(u32, function.values.count)
-        let bit   = place + 1
-        function.values.add([IrType.I64, .I8])
-        let first = function.blocks[0].first
-        let at    = function.code[first].position
-        let notes: [3] IrInst = [{op: .GlobalAddress, type: .I64, dst: place, a: NoValue, b: NoValue, position: at, imm: start + i},
-                                 {op: .Const, type: .I8, dst: bit, a: NoValue, b: NoValue, position: at, imm: 1},
-                                 {op: .Store, type: .I8, dst: NoValue, a: place, b: bit, position: at}]
-        function.code.insertAt(first, notes)
-        for ref block, j in function.blocks where j != 0 and block.first >= first
-        {
-            block.first += 3
-        }
-
-        function.blocks[0].count += 3
-    }
 }
 
 // Returns whether a function of an image can take an address for a number.

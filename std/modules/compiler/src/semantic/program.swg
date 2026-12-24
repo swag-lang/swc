@@ -107,6 +107,7 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
+    placed:          Array!{u32}                        // Those that the compiler did not write itself, in the order of their positions
     scanned:         u64                                // Number of them that were searched for those names
     makesMessages:   bool                               // One of the sources names `errorAllocator`
     readsPanics:     bool                               // One of them names `Swag.catchPanic`
@@ -181,7 +182,7 @@ struct Program
     changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
-    locations:       HashTable!{u64, u64}               // Place in the data of each written part of a source, by the positions of its ends
+    locations:       HashTable!{u64, u64}               // Place in the data of each written part of a source, by its position and its length
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
     depth:           u32                                // Weight of the expressions and declarations under way
@@ -289,6 +290,7 @@ impl Program
     mtd clear()
     {
         .units.clear()
+        .placed.clear()
         .modules.clear()
         .types.clear()
         .names.clear()
@@ -381,6 +383,7 @@ impl Program
         .library.contextUnit = 0
         .library.runtime.clear()
         .library.count = 0
+        .library.end   = 0
         .literals.clear()
         .literalData.clear()
         .locations.clear()

@@ -528,15 +528,19 @@ func lowerTexts(program: *Program, index: u32)
     builder.start("Swag.textsOf", .I64)
     let kind = builder.newValue(.I64)
     builder.target.paramCount = 1
-    for key in program.infos.order where key < ReadOnlyKey
+    var keys: Array!{u64}
+    for key in program.infos.order where key < ReadOnlyKey and
+                                         program.types.sizeOf(cast(u32, key)) <= ErrorCapacity and
+                                         textsOf(program, cast(u32, key), 0) != 0
+    {
+        keys.add(key)
+    }
+
+    keys.sort(func|program|(a, b) => rankOf(program, a) <=> rankOf(program, b))
+    for key, i in keys where i == 0 or keys[i - 1] != key
     {
         let type  = cast(u32, key)
-        let texts = program.types.sizeOf(type) <= ErrorCapacity ? textsOf(program, type, 0) : 0_u64
-        if texts == 0
-        {
-            continue
-        }
-
+        let texts = textsOf(program, type, 0)
         let found = builder.addBlock()
         let next  = builder.addBlock()
         builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: describe(program, type))), found, next)
@@ -1270,11 +1274,36 @@ func lowerView(program: *Program, index: u32)
     {
         candidates = viewCandidates(program, index, goal)
     }
-
-    for place in isShape ? program.infos.order.count : candidates.count
+    else
     {
-        let i          = isShape ? place : candidates[place]
-        let key        = program.infos.order[i]
+        for key, i in program.infos.order
+        {
+            let type   = cast #wrap (u32, key)
+            let record = deref types.get(type)
+            var made: ViewTarget
+            if record.kind == .Interface or
+               findShape(program, type, goal, ref made) or
+               record.kind == .Pointer and
+               record.element != Native.Invalid and
+               findShape(program, record.element, goal, ref made)
+            {
+                candidates.add(cast(u32, i))
+            }
+        }
+    }
+
+    candidates.sort(func|program|(a, b) => rankOf(program, program.infos.order[a]) <=> rankOf(program, program.infos.order[b]))
+    var last = Swag.U64.Max
+    for i in candidates
+    {
+        // A type comes again once its description is complete.
+        let key = program.infos.order[i]
+        if key == last
+        {
+            continue
+        }
+
+        last = key
         let type       = cast #wrap (u32, key)
         let record     = deref types.get(type)
         let isReadOnly = key >= ReadOnlyKey

@@ -4112,6 +4112,17 @@ private impl Emitter
 
     mtd emitTruncate(inst: *const Inst)
     {
+        // The low bits are already there. Writing them alone would make a wide read that follows wait for them.
+        let place = .allocator.places[inst.dst]
+        if place >= 32 and
+           place != NoPlace and
+           place == .allocator.places[inst.a] and
+           not .body.values[inst.a].remat and
+           not .allocator.isWidened(inst.dst)
+        {
+            return
+        }
+
         let source = .source(inst.a, R10)
         if source.reg != NoReg
         {

@@ -1464,7 +1464,7 @@ impl SourceProgram
             libraryModules.add(cast(u32, i))
         }
 
-        let choices = ProgramOptions{
+        var choices = ProgramOptions{
             interfaceName: hasInterface ? .name.toString() : "",
             libraries: libraries.toSlice(),
             libraryArchives: archives.toSlice(),
@@ -1478,6 +1478,18 @@ impl SourceProgram
             workers: .options.workers,
             directory: .options.directory.toString(),
             native: native}
+
+        var codePath: String
+        if .held.isOpen()
+        {
+            codePath          = .held.codePath(artifact)
+            choices.keptPath  = codePath.toString()
+            choices.keptState = .held.choices()
+            if .options.isRebuild
+            {
+                discard catch File.delete(codePath.toString())
+            }
+        }
 
         if .options.command == .Build
         {

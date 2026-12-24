@@ -176,6 +176,7 @@ struct Program
     changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
+    locations:       HashTable!{u64, u64}               // Place in the data of each written part of a source, by the positions of its ends
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
     depth:           u32                                // Weight of the expressions and declarations under way
@@ -374,6 +375,7 @@ impl Program
         .library.count = 0
         .literals.clear()
         .literalData.clear()
+        .locations.clear()
         .owners.clear()
         .steps  = TotalSteps
         .module = {}

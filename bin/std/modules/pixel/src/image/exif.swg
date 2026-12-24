@@ -137,19 +137,13 @@ func decode(bytes: [..] const u8)->Array!{Property} fail
 // Decodes the EXIF record retained in image metadata.
 //
 // JPEG APP1, PNG eXIf, and WebP EXIF payloads are recognized, with or without the optional
-// `Exif` identifier and its NUL terminator. The result owns its text. Fails when a retained EXIF
+// `Exif` identifier and its NUL terminator, and so are the descriptive fields of a TIFF page. The result owns its text. Fails when a retained EXIF
 // record is malformed; returns an empty array when the image has no EXIF record.
 func decodeMetadata(metadata: [..] const ImageMetadata)->Array!{Property} fail
 {
-    for record in metadata where record.signature == 1 and record.isTag("Exif")
+    for ref record in metadata where record.signature == 1 and record.isTag("Exif")
     {
-        var payload = record.toSlice()
-        while payload.count and payload[0] != 'I' and payload[0] != 'M'
-        {
-            payload = payload[1 to]
-        }
-
-        return try decode(payload)
+        return try decode(blockOf(record))
     }
 
     return {}

@@ -175,14 +175,14 @@ private impl AnimationWriter
             loops: .options.loopCount,
             wide: (try sampleBytes(.options.pixelFormat)) == 2,
             animated: true,
-            profile: records.profile}
+            profile: records.profile.toSlice()}
 
         // A profile describes gray or RGB samples, and the stored ones can differ from the image.
         const SpaceAt = 16
         let space = .channels >= 3 ? "RGB " : "GRAY"
         if records.profile.count and
            (records.profile.count < SpaceAt + 4 or
-            Memory.compare(records.profile.buffer + SpaceAt, space.buffer, 4) != 0)
+            Memory.compare(records.profile.storage() + SpaceAt, space.buffer, 4) != 0)
         {
             fail UnsupportedFormatError{"JPEG XL animation pixel format does not match the ICC profile of the frame"}
         }

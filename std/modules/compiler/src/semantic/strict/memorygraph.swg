@@ -44,10 +44,10 @@ struct RegionLink
 // Holds an address that is in a region.
 struct RegionWord
 {
-    offset: u64            // Or [[Compiler.Semantic.AnyOffset]]
-    target: u32            // Region that it shows
-    shift:  u64            // Where in this region
-    size:   u64            // With the count or the type that follows it
+    offset: u64     // Or [[Compiler.Semantic.AnyOffset]]
+    target: u32     // Region that it shows
+    shift:  u64     // Where in this region
+    size:   u64     // With the count or the type that follows it
     use:    AddressUse
     next:   u32
 }
@@ -57,16 +57,16 @@ struct Region
     up:         u32        // The region that it became, or itself
     type:       TypeId     // Type of what is at its start, or `Invalid`
     flags:      RegionFlags
-    root:       u32        // Slot, parameter or symbol of the global
+    root:       u32     // Slot, parameter or symbol of the global
     firstWord:  u32
     wordCount:  u32
     firstLink:  u32
-    isShowing:  bool       // It owns nothing that its addresses show
-    isLoose:    bool       // It can be any part of what it is inside
-    isEmpty:    bool       // What a variable of the function shows before anything is known of it
-    isMixed:    bool       // It is perhaps not the variable that it stands for, but something without a name
-    isLost:     bool       // It is perhaps something that no link tells the place of
-    firstAlias: u32        // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
+    isShowing:  bool     // It owns nothing that its addresses show
+    isLoose:    bool     // It can be any part of what it is inside
+    isEmpty:    bool     // What a variable of the function shows before anything is known of it
+    isMixed:    bool     // It is perhaps not the variable that it stands for, but something without a name
+    isLost:     bool     // It is perhaps something that no link tells the place of
+    firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
 }
 
 // Holds a variable or a parameter that a region stands for beside its first one.
@@ -75,6 +75,12 @@ struct RegionAlias
     flags: RegionFlags
     root:  u32
     next:  u32
+}
+
+private struct KnownLink
+{
+    owner: u32     // Region that has it
+    link:  u32
 }
 
 private struct RegionPair
@@ -89,14 +95,72 @@ struct RegionGraph
     words:   Array!{RegionWord}
     links:   Array!{RegionLink}
     aliases: Array!{RegionAlias}
+    steps:   u64     // Work done for the function, which has a limit
+    limit:   u64
 
     private pending: Array!{RegionPair}
+    private known:   HashTable!{u64, KnownLink}     // By what a link says
+}
+
+// Tells which regions a search already met, and forgets them all at once.
+struct RegionVisits
+{
+    private stamps: Array!{u32}
+    private stamp:  u32
+}
+
+impl RegionVisits
+{
+    // Starts a new search among `count` regions.
+    mtd start(count: u64)
+    {
+        if .stamps.count < count or .stamp == Swag.U32.Max
+        {
+            reset(ref .stamps, count, 0_u32)
+            .stamp = 0
+        }
+
+        .stamp += 1
+    }
+
+    mtd const contains(region: u32)->bool => .stamps[region] == .stamp
+
+    // Remembers a region. Returns false when it was there.
+    mtd add(region: u32)->bool
+    {
+        if .stamps[region] == .stamp
+        {
+            return false
+        }
+
+        .stamps[region] = .stamp
+        return true
+    }
 }
 
 const WholeSize = Swag.U64.Max
 
 // Words of a region above which they are no longer told apart.
 private const MaxWords = 64_u32
+
+// Adds a number to a key, where each bit of the two counts.
+func mixed(key, part: u64)->u64
+{
+    let result = (key ^ part) * #wrap 0x9E3779B97F4A7C15
+    return result ^ result >> 32
+}
+
+// Returns a number that two links with the same content have, and that others can have too.
+private func linkKey(start, goal: u32, link: *const RegionLink)->u64
+{
+    var result = cast(u64, start) << 32 | goal
+    for part in [link.first, link.size, link.from, cast(u64, cast(u8, link.kind))]
+    {
+        result = mixed(result, part)
+    }
+
+    return result
+}
 
 // Returns the sum of two offsets, one of which can be unknown.
 #[Swag.Inline]
@@ -124,12 +188,19 @@ impl RegionGraph
         .words.clear()
         .links.clear()
         .aliases.clear()
+        .known.clear()
+        .steps = 0
     }
+
+    // Returns whether the function needs more work than its size allows. What is known of it is then not whole.
+    #[Swag.Inline]
+    mtd const isOver()->bool => .steps > .limit
 
     mtd add(flags: RegionFlags, root: u32, type: TypeId)->u32
         where ends .regions
     {
         let index = cast(u32, .regions.count)
+        .steps += 1
         .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, false, NoValue})
         return index
     }
@@ -227,22 +298,24 @@ impl RegionGraph
         where ends .links
     {
         let start = .find(region)
-        var at    = .regions[start].firstLink
-        while at != NoValue
+        let goal  = .find(link.region)
+        let key   = linkKey(start, goal, ref link)
+        let entry = .known.tryFind(key)
+        .steps += 1
+        if entry != null and entry.value.owner == start
         {
-            let known = ref .links[at]
+            let known = ref .links[entry.value.link]
             if known.kind == link.kind and
-               known.region == link.region and
+               .find(known.region) == goal and
                known.first == link.first and
                known.size == link.size and
                known.from == link.from
             {
                 return
             }
-
-            at = known.next
         }
 
+        .known.add(key, KnownLink{start, cast(u32, .links.count)})
         var added = link
         added.next = .regions[start].firstLink
         .regions[start].firstLink = cast(u32, .links.count)
@@ -280,7 +353,7 @@ impl RegionGraph
         let start  = .find(region)
         let width  = types.sizeOf(.regions[start].type)
         let offset = place != AnyOffset and width != 0 ? place % width : place
-        let known = .wordOf(start, offset)
+        let known  = .wordOf(start, offset)
         if known != NoValue and (offset != AnyOffset or .words[known].offset == AnyOffset)
         {
             return known
@@ -293,7 +366,7 @@ impl RegionGraph
             return .regions[.find(start)].firstWord
         }
 
-        var fact   = offset == AnyOffset ? types.anyWord(.regions[start].type) : types.wordAt(.regions[start].type, offset)
+        var fact = offset == AnyOffset ? types.anyWord(.regions[start].type) : types.wordAt(.regions[start].type, offset)
         fact.use = .regions[start].isShowing and fact.use != .None ? AddressUse.View : fact.use
         return .addWord(start, offset, fact)
     }
@@ -316,7 +389,9 @@ impl RegionGraph
             return index
         }
 
-        .regions[target].isEmpty = (fact.use == .View or fact.use == .Up) and (.regions[start].flags == .Local or .regions[start].flags == .Result) and .isOne(start)
+        .regions[target].isEmpty = (fact.use == .View or fact.use == .Up) and
+                                   (.regions[start].flags == .Local or .regions[start].flags == .Result) and
+                                   .isOne(start)
         let size = fact.size != 0 ? fact.size : 8_u64
         if fact.use != .Owned
         {
@@ -341,8 +416,8 @@ impl RegionGraph
         }
 
         var at = .words[first].next
-        .words[first].next   = NoValue
-        .words[first].offset = AnyOffset
+        .words[first].next        = NoValue
+        .words[first].offset      = AnyOffset
         .regions[start].wordCount = 1
         while at != NoValue
         {
@@ -374,6 +449,7 @@ impl RegionGraph
         while not .pending.isEmpty()
         {
             let pair = .pending.popBack()
+            .steps += 1
             var into = .find(pair.first)
             var from = .find(pair.second)
             if into == from
@@ -392,10 +468,9 @@ impl RegionGraph
             .regions[from].up = into
             let kept    = ref .regions[into]
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
-            kept.isLost  = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and
-                           (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
-            kept.isEmpty = kept.isEmpty and item.isEmpty
-            kept.isMixed = false
+            kept.isLost    = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
+            kept.isEmpty   = kept.isEmpty and item.isEmpty
+            kept.isMixed   = false
             kept.isLoose   = kept.isLoose or item.isLoose
             kept.isShowing = kept.isShowing and item.isShowing
             if item.flags != .Zero
@@ -417,7 +492,7 @@ impl RegionGraph
             {
                 let next = .aliases[other].next
                 .aliases[other].next = kept.firstAlias
-                kept.firstAlias = other
+                kept.firstAlias      = other
                 other = next
             }
 
@@ -436,7 +511,7 @@ impl RegionGraph
             {
                 let next = .links[link].next
                 .links[link].next = kept.firstLink
-                kept.firstLink = link
+                kept.firstLink    = link
                 link = next
             }
 

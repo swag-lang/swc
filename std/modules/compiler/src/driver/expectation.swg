@@ -134,6 +134,37 @@ impl ExpectationList
         return false
     }
 
+    // Returns whether something is only expected from the program that runs.
+    mtd const awaitsStop()->bool
+    {
+        for ref item in .items where item.isLate
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether what a program writes when it stops names a line where it is expected to.
+    mtd const awaitsStopIn(text: string)->bool
+    {
+        for ref item in .items where item.isLate
+        {
+            for range in item.lines
+            {
+                for line in range.first to range.last
+                {
+                    if Utf8.contains(cast([..] const u8, text), Format.toString(":%:", line).toString())
+                    {
+                        return true
+                    }
+                }
+            }
+        }
+
+        return false
+    }
+
     // Expects again what each run of the program does.
     mtd restartStops()
     {

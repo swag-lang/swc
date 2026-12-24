@@ -87,6 +87,38 @@ private func requireMessage(id: DiagnosticId, args: [..] const DiagnosticArgumen
     Swag.require(list.items[0].message == "this opening delimiter needs a closing '{expect-tok}'")
 }
 
+// A note of an overload repeats the error of a candidate without the call: no text of an error keeps a placeholder.
+#test
+{
+    for ref template in DiagnosticTemplates
+    {
+        var error = Semantic.KeptMessage{id: template.id}
+        var from  = 0_u64
+        while from < template.text.count
+        {
+            let start = Utf8.indexOf(cast([..] const u8, template.text), '{', from)
+            let end   = start == Swag.U64.Max ? start : Utf8.indexOf(cast([..] const u8, template.text), '}', start)
+            if end == Swag.U64.Max
+            {
+                break
+            }
+
+            error.values.add(Semantic.KeptValue{template.text[start + 1 until end], "x"})
+            from = end + 1
+        }
+
+        let reason = Semantic.reasonOf(ref error, "")
+        Swag.require(openPlaceholder(reason) == "", Format.toString("%: %", template.name, reason))
+    }
+}
+
+// A brace of a source is not a placeholder.
+#test
+{
+    Swag.require(openPlaceholder("unknown name '{sym}'") == "{sym}")
+    Swag.require(openPlaceholder("write 'use {x} {' and { sym }") == "")
+}
+
 // The messages are plain ASCII lines.
 #test
 {

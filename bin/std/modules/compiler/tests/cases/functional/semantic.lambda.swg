@@ -145,7 +145,7 @@
     expectMessages("#main { let f: func(s32)->s32 = func(a = 5) => a\n Swag.print(f()) }",
                    "2:13 sema_err_too_few_arguments: call to 'f' needs 1 argument, found 0")
     expectMessages("#main { let f = func(a: s32, b: s32) => a + b\n Swag.print(f(1), f(1, 2, 3), f(a: 1, c: 2), f(\"a\", 1)) }",
-                   "2:13 sema_err_too_few_arguments: call to 'f' is missing required parameter 'b'; it needs 2 arguments, found 1\n2:27 sema_err_too_many_arguments: call to 'f' accepts 2 arguments, found 3\n2:39 sema_err_named_argument_unknown: unknown named argument 'c' in call to 'f'\n2:48 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'a' needs 's32'")
+                   "2:13 sema_err_too_few_arguments: call to 'f' is missing required parameter 'b'; it needs 2 arguments, found 1\n2:27 sema_err_too_many_arguments: call to 'f' accepts 2 arguments, found 3\n2:39 sema_err_named_argument_unknown: unknown named argument 'c' in call to 'f'\n2:39 sema_note_available_named_arguments: available named arguments: 'a', 'b'\n2:48 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'a' needs 's32'")
     expectMessages("#main { var f: maybe func()->s32\n f = null\n Swag.print(f()) }",
                    "3:13 sema_err_nullable_call: cannot call a 'maybe func()->s32' value that can still be null; [help] test the function value against null before calling. Use '!' only when null would break an invariant")
 }

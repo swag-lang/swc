@@ -493,7 +493,8 @@
         """func f(x: s32)->s32 { return x }
            #main { Swag.print(f(w: 3)) }"""
     let expected =
-        """2:22 sema_err_named_argument_unknown: unknown named argument 'w' in call to 'f'"""
+        """2:22 sema_err_named_argument_unknown: unknown named argument 'w' in call to 'f'
+        2:22 sema_note_available_named_arguments: available named arguments: 'x'"""
     expectMessages(source, expected)
 }
 
@@ -2105,7 +2106,7 @@
            func f!{T}(x: T) { discard x }
            #main { f((.A, 1)) }"""
     let expected =
-        """3:12 sema_err_cannot_compute_auto_scope: cannot infer a scope for '.A' in this context; [help] qualify it explicitly, for example '<Type>.A'"""
+        """3:12 sema_err_cannot_infer_aggregate_field_type: cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"""
     expectMessages(source, expected)
 }
 
@@ -2145,5 +2146,49 @@
         """3:25 sema_err_ambiguous_symbol: ambiguous function name 'f'
         1:6 sema_note_could_be: could refer to a function 'f'
         2:6 sema_note_could_be: could refer to a function 'f'"""
+    expectMessages(source, expected)
+}
+
+// Checks a record without a name whose fields, one of which has a hook, get their values one by one.
+#test
+{
+    let source =
+        """struct H { n: u64 }
+           impl H { mtd opDrop() { Swag.print(.n) } }
+           func make(l: [..] const u8)->{levels: [..] const u8, parts: H, count: u64}
+           {
+               var result: #returntype
+               result.levels = l
+               result.parts  = H{n: 7}
+               result.count  = l.count
+               return result
+           }
+           #main
+           {
+               let bytes: [3] u8 = [1, 2, 3]
+               let made = make(bytes)
+               Swag.print(made.parts.n + made.count, " ")
+           }"""
+    expectOutput(source, "10 7")
+}
+
+// Checks that a parameter that takes both forms accepts the moved value of a `let`, and a `#move` one does not.
+#test
+{
+    let source =
+        """struct H { n: u64 }
+           func both(x: #fwd H) { discard x.n }
+           func one(x: #move H) { discard x.n }
+           func make()->H => {n: 1}
+           #main
+           {
+               let a = make()
+               both(#move a)
+               let b = make()
+               one(#move b)
+           }"""
+    let expected =
+        """10:9 sema_err_cannot_cast: argument 1 for call to 'one' has type '#move const H', but parameter 'x' needs '#move H'
+           3:10 sema_note_parameter_declared_here: parameter 'x' of 'one' is declared here"""
     expectMessages(source, expected)
 }

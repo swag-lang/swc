@@ -2146,7 +2146,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             }
 
             value = info.shared != 0 ? fitErased(program, value, param.type) : value
-            value = param.isMove and (lendsAddress(body, value, param.type) or isTakenFromLet(value))
+            value = param.isMove and (lendsAddress(body, value, param.type) or not param.isForward and isTakenFromLet(value))
                     ? rejectLent(body, value, param.type, argument.node, context)
                     : convert(body, value, param.type, argument.node, context)
             if param.type != base and value.isValue()

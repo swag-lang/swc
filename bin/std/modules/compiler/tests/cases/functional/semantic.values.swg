@@ -813,7 +813,7 @@
            #main {}"""
     let expected =
         """2:36 sema_err_cannot_cast: argument 1 for call to 'fill' has type '[..] *s32', but parameter 'items' needs '[..] maybe *s32'
-           2:36 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           1:11 sema_note_parameter_declared_here: parameter 'items' of 'fill' is declared here"""
     expectMessages(refused, expected)
 }
 

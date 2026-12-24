@@ -728,7 +728,7 @@ func markVacant(body: *Body, index: u32)
     let type = body.locals[index - 1].value.type
     let path = addPath(body, 0, index)
     body.checked.add(addPath(body, path, VacantName))
-    if body.kindOf(type) != .Struct
+    if body.kindOf(type) != .Struct and body.kindOf(type) != .Record
     {
         return
     }

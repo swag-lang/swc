@@ -67,15 +67,23 @@ was there stays.
 The base is, in this order:
 
 1. The file of `--base`, or of the `SWCS_BASE` environment variable.
-2. The release that `tools/compiler/swcs-base.json` pins, with the SHA-256 of its files. It is downloaded once.
+2. The release that `tools/compiler/swcs-base.json` pins, with the SHA-256 of its compilers. The archive is downloaded once,
+   and only `swcs` is kept.
 3. `bin/swc[.exe]`, when no release is pinned.
 
-Each release has its own version, such as `0.1.1198`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
+Each release has its own version, such as `0.1.1199`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.
 
-The release is public, so it holds every program, in release and in devmode, for Windows and for Linux: `swcs` with
-the runtime and the standard modules, Swag Scope, Swag Capture and Swag Vault. It also holds the two bare `swcs` that
-the pin names. To publish one:
+A release is also what users download, for Windows and for Linux:
+
+| File | For |
+| --- | --- |
+| `swag-<version>-<system>` | A user of the language: `swcs`, the one with its internal checks, and the whole `bin/` directory. `tool.py swcs` takes its base from it too |
+| `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>[-devmode]` | A user of an application |
+
+Each archive has a `README.md` that tells its user what to do. These texts and the page of the release are in
+`tools/compiler/release/`. Before publishing, extract each archive in an empty folder outside the checkout, and follow its
+text. To publish a release:
 
 1. On Windows, run `python tools/tool.py swcs package`. It writes the new build number in
    `bin/std/modules/compiler/src/version.swg`. Commit and push that file.
@@ -83,7 +91,7 @@ the pin names. To publish one:
    so use a checkout outside the home directory. An application evaluates code of its system
    while it compiles, so Windows cannot build the ones of Linux.
 3. Publish the files of both `tools/compiler/swcs/.output/package` directories, except `swcs-base.json`, under the tag that
-   this file names.
+   this file names. The text of the page is `tools/compiler/swcs/.output/texts/page.md`.
 4. Copy `swcs-base.json` to `tools/compiler/` and commit it. Every machine then starts from this release.
 
 Publish a new base only when the current one no longer builds the sources, for example before they use a new form of

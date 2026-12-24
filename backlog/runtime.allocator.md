@@ -47,7 +47,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
   binary controls to separate concurrent noise and layout effects from generated work.
 - Done when: throughput and retention meet runtime.allocator.001's gates with ownership and
   allocator fallback behavior intact.
-- Related: runtime.allocator.001, compiler.optimization.113, compiler.optimization.114
+- Related: runtime.allocator.001, std.compiler.075, std.compiler.079
 
 ### runtime.allocator.005 — Scale the large-block cache with threads
 

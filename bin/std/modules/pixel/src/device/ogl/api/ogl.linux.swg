@@ -150,6 +150,28 @@ namespace Platform.Xcb
         }
     }
 
+    // Ends every EGL display opened on an XCB connection, with the contexts and surfaces that it still holds.
+    //
+    // Call it on the rendering thread before disconnecting a connection whose contexts can still be alive, such as
+    // those of an application that stops: EGL uses the connection when it ends a display. Owners left behind can
+    // only be destroyed afterwards. Does nothing for a connection without a display.
+    public func releaseConnection(connection: *void)
+    {
+        g_DisplayLock.lock()
+        defer g_DisplayLock.unlock()
+        for i in reversed(g_Displays.count) where g_Displays[i].connection == connection
+        {
+            let display = g_Displays[i].display
+            if eglGetCurrentDisplay() == display
+            {
+                discard eglMakeCurrent(display, null, null, null)
+            }
+
+            discard eglTerminate(display)
+            g_Displays.removeAt(i)
+        }
+    }
+
     private func createPbuffer(display: Linux.EGLDisplay, config: Linux.EGLConfig, width, height: s32)->Linux.EGLSurface fail
     {
         if width <= 0 or height <= 0
@@ -515,9 +537,11 @@ namespace Platform.Xcb
         try check(eglSwapInterval(eglGetCurrentDisplay(), interval), "eglSwapInterval")
     }
 
+    // An X11 connection belongs to the module that opened it, which ends before this one. EGL still uses it, so only
+    // the displays without one are terminated here. The end of the process releases the others.
     #drop
     {
-        for owner in g_Displays
+        for owner in g_Displays where owner.connection == null
         {
             discard eglTerminate(owner.display)
         }

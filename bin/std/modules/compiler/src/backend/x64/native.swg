@@ -35,7 +35,8 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
     var emitter = Emitter{module: module, abi: abi, isNative: true, hasPlaces: true, trap: trap}
     var result: #returntype
     emitter.begin()
-    result.trap = Native.Range{0, emitter.asm.size()}
+    result.trap     = Native.Range{0, emitter.byteRoutines}
+    result.routines = Native.Range{emitter.byteRoutines, emitter.asm.size() - emitter.byteRoutines}
     emitFunctions(ref emitter, workers)
     result.functions.reserve(module.functions.count)
     for i in module.functions.count

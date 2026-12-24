@@ -57,6 +57,7 @@ private enum DynamicTag: u64
     Initialize   = 12              // Function that the loader calls first
     Finalize     = 13              // Function that the loader calls last
     Name         = 14              // Name that the programs linked with the library look for
+    RunPath      = 29              // Where to look first for the libraries
     Debug        = 21              // A place for the loader to help a debugger
     Versions     = 0x6FFF_FFF0     // Version of each symbol
     RelativeRela = 0x6FFF_FFF9     // Number of relocations that need no symbol, which come first
@@ -406,6 +407,11 @@ private impl ImageWriter
         if program.name.count
         {
             .addDynamic(.Name, names.add(program.name))
+        }
+
+        if program.runPath.count
+        {
+            .addDynamic(.RunPath, names.add(program.runPath))
         }
 
         start = .size()

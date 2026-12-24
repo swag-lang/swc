@@ -14,7 +14,7 @@
 
 > **Work in progress.** Swag is pre-1.0 and everything here is under active work: the language,
 > the compiler, the libraries, the applications and this documentation. Syntax and APIs change
-> between revisions, the repository publishes no binary release, and some results are still being
+> between revisions, and some results are still being
 > measured. Open work, with its evidence, is listed in [`backlog/`](backlog).
 
 Swag compiles to native code with its own backend and its own linker, and the compiler can run
@@ -100,26 +100,17 @@ The standard library and every shipped application are written in Swag.
 
 ## Get started
 
-`swcs` is written in Swag, and the repository publishes no binary release yet. You first build `swc`, the
-earlier compiler in C++, which then builds `swcs`. Windows and Linux on x86-64 are supported as hosts and as
-targets.
+Download the `swag` archive of your system from the [latest release](https://github.com/swag-lang/swc/releases/latest): Windows or Linux
+on x86-64. Extract it, and add its folder to your `PATH`. It holds the compiler, the standard modules, the examples and
+the help pages, and there is nothing else to install. The same page has Swag Scope, Swag Capture and Swag Vault.
 
-**Linux** needs GCC 14 or later. Run these from the repository root:
+To work on the compiler itself, clone this repository, then build `swcs` from its last release:
 
 ```sh
-python3 tools/tool.py compiler --build-dir "$HOME/swc-build" --configuration release --cxx g++-14
-cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-python3 tools/tool.py swcs --base "$HOME/swc-build/release/swc"
-python3 tools/tool.py setup --install --compiler "$PWD/tools/compiler/swcs/.output/release/swcs"
+python3 tools/tool.py swcs
 ```
 
-**Windows** needs Visual Studio 2026 or its Build Tools with the C++ desktop workload, and run these from the repository root:
-
-```bat
-python tools/tool.py compiler --configuration release
-python tools/tool.py swcs
-python tools/tool.py setup
-```
+[tools/README.md](tools/README.md) describes that cycle.
 
 Open a new terminal, then:
 

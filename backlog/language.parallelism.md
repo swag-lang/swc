@@ -35,8 +35,8 @@ consumer migration stay in [std.core.md](std.core.md), general memory-safety pre
   shutdown and state the enforced guarantees in the language and runtime references.
 - Done when: those four entries close under a single contract for ownership, suspension,
   cancellation, failure and memory access.
-- Related: std.core.025, language.parallelism.011, std.core.028, compiler.safety.033,
-  compiler.safety.007, compiler.safety.034, platform.portability.035.
+- Related: std.core.025, language.parallelism.011, std.core.028, std.compiler.046,
+  std.compiler.044, std.compiler.047, platform.portability.035.
 
 #### Progress constraints
 
@@ -198,13 +198,13 @@ of simplicity when every useful helper needs an unchecked contract.
   memory model of the language reference lists. Scope it to one build configuration with a
   stated slowdown budget, start from the accesses the compiler already instruments for bounds and
   lifetime, and decide what it does with a foreign call, which is opaque to it for the same reason
-  it is opaque to compiler.safety.007.
+  it is opaque to std.compiler.044.
 - Done when: a test writing one element from two partitions fails deterministically in that
   configuration, naming both accesses and the edge that is missing between them, and a correct
   partitioned loop reports nothing.
 - Elsewhere: [Go’s race detector](https://go.dev/doc/articles/race_detector) reports both
   conflicting accesses and where the involved goroutines started.
-- Related: language.parallelism.015, compiler.safety.007, compiler.safety.034
+- Related: language.parallelism.015, std.compiler.044, std.compiler.047
 
 ### language.parallelism.011 — No channel abstraction
 
@@ -311,7 +311,7 @@ of simplicity when every useful helper needs an unchecked contract.
   constraint and points at a valid partition or ownership alternative; semantic tests reject
   hidden aliases, escaped borrows and cross-module global writes without optional analysis.
   Until then the capture list states intent rather than proving race freedom.
-- Related: compiler.safety.033, compiler.safety.007, compiler.safety.034,
+- Related: std.compiler.046, std.compiler.044, std.compiler.047,
   language.parallelism.001, language.design.070, language.design.071.
 
 ### language.parallelism.016 — Lock order is a convention the compiler does not check

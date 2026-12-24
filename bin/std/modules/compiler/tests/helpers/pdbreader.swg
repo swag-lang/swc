@@ -34,7 +34,8 @@ func partsOf(file: [..] const u8)->Array!{Array!{u8}}
     for i in count
     {
         let size = cast(u64, Math.readLittleEndian!{u32}(directory.toSlice(), 4 + i * 4_u64))
-        result.add(read(file, directory[list until directory.count], size))
+        // The list ends before a last part that is empty.
+        result.add(size ? read(file, directory[list until directory.count], size) : Array!{u8}{})
         list += (size + BlockSize - 1) / BlockSize * 4
     }
 

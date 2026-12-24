@@ -65,13 +65,6 @@ impl DataMap
         return Swag.U64.Max
     }
 
-    // Returns whether a distance to other data is at `offset`, a multiple of 4.
-    mtd const hasDistance(offset: u64)->bool
-    {
-        let half = offset / 4
-        return half / 64 < .distances.count and (.distances[half / 64] >> cast(u32, half % 64)) & 1 != 0
-    }
-
     // Returns the index of the value that holds byte `offset`.
     mtd const indexOf(offset: u64)->u32
     {
@@ -189,7 +182,10 @@ private func readAddresses(program: *Program, reached: *Array!{IrRelocation}, wa
                 break
             }
 
-            if offset % 4 == 0 and map.hasDistance(offset)
+            let half = offset / 4
+            if offset % 4 == 0 and
+               half / 64 < map.distances.count and
+               (map.distances[half / 64] >> cast(u32, half % 64)) & 1 != 0
             {
                 let distance = cast #wrap (s32, program.readData(offset, 4))
                 reach(program, waiting, cast #wrap (u64, cast(s64, offset + 4) + distance))

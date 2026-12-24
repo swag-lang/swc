@@ -1,5 +1,4 @@
 #global private
-#global if #os == Swag.TargetOs.Linux
 
 using Core
 
@@ -73,8 +72,9 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
     let plain = work.run(Format.toString("% -od plain", command).toString())
     work.options.cacheDirectory = cache
     Swag.require(plain.endsWith("exit 0\n"), plain.toString(), loc)
-    let left  = expect File.readAllBytes(Path.combine(work.directory, "out/app"))
-    let right = expect File.readAllBytes(Path.combine(work.directory, "plain/app"))
+    let name  = #os == Swag.TargetOs.Windows ? "app.exe" : "app"
+    let left  = expect File.readAllBytes(Path.combine(work.directory, "out", name))
+    let right = expect File.readAllBytes(Path.combine(work.directory, "plain", name))
     Swag.require(left.toSlice() == right.toSlice(), "another file", loc)
     return dateOf(work)
 }
@@ -99,6 +99,8 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
     // This name changes the code of the imports: another memory replaces the first one.
     discard requireSame(ref work, "// catchPanic\n#main { Swag.print(Lib.sum(3)) }\n")
     let second = requireSame(ref work, "// catchPanic\n#main { Swag.print(Lib.sum(4)) }\n")
+    Swag.require(second != first)
+    Swag.require(requireSame(ref work, "// catchPanic\n#main { Swag.print(Lib.sum(5)) }\n") == second)
 
     // A change of the module that is imported, then of a file that it includes.
     let other = String.join(Library, "\nfunc more()->s32 => #include(\"../more.txt\").count\n")

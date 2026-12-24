@@ -1,5 +1,4 @@
 #global private
-#global if #os == Swag.TargetOs.Linux
 
 using Core
 
@@ -77,8 +76,7 @@ struct HeldItem
 
     Swag.require(Driver.HeldMemory.read(path, key + 1) == null)
     let again = unwrap Driver.HeldMemory.read(path, key)
-    defer again.drop()
-    let item = cast(*HeldItem, unwrap again.content())
+    let item  = cast(*HeldItem, unwrap again.content())
     Swag.require(cast(u64, item) == cast(u64, first))
     Swag.require(item.text.startsWith("a text that") and
                  item.next!.items.count == 10000 and
@@ -99,6 +97,12 @@ struct HeldItem
     // Two of them cannot be at the same place, and a file that was cut is no memory.
     Swag.require(Driver.HeldMemory.read(path, key) == null)
     let bytes = expect File.readAllBytes(path)
-    expect File.writeAllBytes(path, bytes.toSlice()[0 until bytes.count / 2])
-    Swag.require(Driver.HeldMemory.read(path, key) == null)
+    let half  = Format.toString("%.half", path)
+    defer { discard catch File.delete(half); }
+    expect File.writeAllBytes(half, bytes.toSlice()[0 until bytes.count / 2])
+    again.drop()
+    Swag.require(Driver.HeldMemory.read(half, key) == null)
+    let last = unwrap Driver.HeldMemory.read(path, key)
+    defer last.drop()
+    Swag.require(cast(*HeldItem, unwrap last.content()).next!.items.count == 10000)
 }

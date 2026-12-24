@@ -1118,13 +1118,13 @@ private impl Interpreter
 
             // Floats
             case .AddF32:
-                registers[inst.d] = bitsOf(asF32(registers[inst.a]) + asF32(registers[inst.b]))
+                registers[inst.d] = bitsOf(addFloats(asF32(registers[inst.a]), asF32(registers[inst.b])))
 
             case .SubF32:
                 registers[inst.d] = bitsOf(asF32(registers[inst.a]) - asF32(registers[inst.b]))
 
             case .MulF32:
-                registers[inst.d] = bitsOf(asF32(registers[inst.a]) * asF32(registers[inst.b]))
+                registers[inst.d] = bitsOf(multiplyFloats(asF32(registers[inst.a]), asF32(registers[inst.b])))
 
             case .DivF32:
                 registers[inst.d] = bitsOf(asF32(registers[inst.a]) / asF32(registers[inst.b]))
@@ -1148,13 +1148,13 @@ private impl Interpreter
                 registers[inst.d] = bitsOf(cast(f32, roundAway(asF32(registers[inst.a]))))
 
             case .AddF64:
-                registers[inst.d] = bitsOf(asF64(registers[inst.a]) + asF64(registers[inst.b]))
+                registers[inst.d] = bitsOf(addFloats(asF64(registers[inst.a]), asF64(registers[inst.b])))
 
             case .SubF64:
                 registers[inst.d] = bitsOf(asF64(registers[inst.a]) - asF64(registers[inst.b]))
 
             case .MulF64:
-                registers[inst.d] = bitsOf(asF64(registers[inst.a]) * asF64(registers[inst.b]))
+                registers[inst.d] = bitsOf(multiplyFloats(asF64(registers[inst.a]), asF64(registers[inst.b])))
 
             case .DivF64:
                 registers[inst.d] = bitsOf(asF64(registers[inst.a]) / asF64(registers[inst.b]))
@@ -1252,12 +1252,12 @@ private impl Interpreter
 
             case .MulAddF32:
                 let addend = asF32(registers[inst[1].a])
-                registers[inst.d] = bitsOf(Swag.fusedMulAdd(asF32(registers[inst.a]), asF32(registers[inst.b]), addend))
+                registers[inst.d] = bitsOf(fuseFloats(asF32(registers[inst.a]), asF32(registers[inst.b]), addend))
                 inst += 1
 
             case .MulAddF64:
                 let addend = asF64(registers[inst[1].a])
-                registers[inst.d] = bitsOf(Swag.fusedMulAdd(asF64(registers[inst.a]), asF64(registers[inst.b]), addend))
+                registers[inst.d] = bitsOf(fuseFloats(asF64(registers[inst.a]), asF64(registers[inst.b]), addend))
                 inst += 1
 
             case .Select:

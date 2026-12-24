@@ -23,6 +23,8 @@ struct HeldImports
         state:    u64                          // Everything that the content depends on, the sources of the module itself aside
         memory:   maybe *HeldMemory = null     // What was read, or made
         use:      Semantic.ImportUse           // What the last builds used, when they had the same state
+        useKey:   u64                          // Names the file that tells it, and so the memory made from it
+        names:    HeldNames                    // Those of the last build, then those of this one
         isSeen:   bool                         // The last build had the same state
         isBarred: bool                         // No memory can replace the check of the imports
     }
@@ -59,8 +61,7 @@ impl HeldImports
     // something that is not in the state, or for all the modules of a workspace, whose memories would be there together.
     mtd open(options: *const Options, inputs: *BuildInputs, index: u32)
     {
-        if not holdsMemory() or
-           options.command != .Build or
+        if options.command != .Build or
            options.workspace.length != 0 and
            options.workspaceModule.isEmpty() or
            options.cacheDirectory.isEmpty() or
@@ -72,10 +73,16 @@ impl HeldImports
             return
         }
 
-        let boot  = catch File.readAllBytes("/proc/sys/kernel/random/boot_id") { return; }
+        let start = placeOfCompiler()
+        if start == 0
+        {
+            return
+        }
+
         let setup = ref inputs.set.modules[index]
         let place = Format.toString("%\n%\n%", setup.directory, choicesOf(options), options.os)
-        .state = Hash.xxHash64(boot.toSlice(), inputs.stateOfImports(index) + HeldVersion)
+        let state = Format.toString("% % %", start, inputs.stateOfImports(index), HeldVersion)
+        .state = Hash.xxHash64(cast([..] const u8, state.toString()))
         .path  = Path.combine(options.cacheDirectory, "imports", Format.toString("%", Hash.xxHash64(cast([..] const u8, place.toString()))))
         if options.isRebuild
         {
@@ -85,7 +92,7 @@ impl HeldImports
         .readUse()
         if .isSeen
         {
-            .memory = HeldMemory.read(.file("held"), .state)
+            .memory = HeldMemory.read(.file("held"), .useKey)
             if .memory != null and not .isSame()
             {
                 .memory.drop()
@@ -135,12 +142,7 @@ impl HeldImports
             names.read(source.file.text())
         }
 
-        if .memory != null
-        {
-            // Another build confirms the results of evaluations, and this memory still names the one that made it.
-            .content().lowering.program.evaluations.open(options.evaluations, options.evaluationKey, not options.skipsKept)
-        }
-
+        .names = names
         if .memory != null and .content().names != names
         {
             .isSeen = false
@@ -209,7 +211,7 @@ private impl HeldImports
     // Checks the imported modules in a new memory, and writes it.
     mtd make(sources: *Array!{LoweringSource}, imports: *Array!{ImportedModule}, options: LoweringOptions, names: HeldNames)
     {
-        let memory = HeldMemory.make(.state)
+        let memory = HeldMemory.make(.useKey)
         if memory == null
         {
             return
@@ -277,10 +279,10 @@ private impl HeldImports
             {
                 return
             }
-
-            discard catch File.delete(.file("held"))
         }
 
+        // The memory made from the last file is no longer the one of this file, and the next build makes another. It is
+        // not deleted here: Windows refuses that while something maps it.
         .writeUse(use)
     }
 
@@ -308,6 +310,7 @@ private impl HeldImports
         var writer: CacheWriter
         writer.value(.state)
         writer.value(.isBarred)
+        writer.value(.names)
         for list in [ref use.functions, ref use.symbols]
         {
             writer.value(list.count)
@@ -342,6 +345,7 @@ private impl HeldImports
         }
 
         .isBarred = reader.value!{bool}()
+        .names    = reader.value!{HeldNames}()
         for list in [ref .use.functions, ref .use.symbols]
         {
             let count = reader.count()
@@ -353,6 +357,7 @@ private impl HeldImports
         }
 
         .isSeen = not reader.isWrong
+        .useKey = Hash.xxHash64(content)
     }
 
     // Deletes the oldest memories when all of them take too much room.

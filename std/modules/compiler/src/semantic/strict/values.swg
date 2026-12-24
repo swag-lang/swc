@@ -15,5 +15,6 @@ impl ValueChecker
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
     {
         .effects.check(function, findings)
+        checkHiddenEnds(function, findings)
     }
 }

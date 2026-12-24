@@ -7,8 +7,11 @@ using Core, Compiler
     var options: Driver.Options
     var writer    = Driver.RecordWriter{output: func(text) => Console.print(text)}
     options.directory      = expect Directory.currentPath()
-    options.root           = Driver.findRoot(Path.directoryName(Env.executablePath()) orelse ".", options.directory)
-    options.compiler       = Env.executablePath()
+
+    // The system gives the file of this program. Argument zero is only its name when `PATH` found it.
+    let program            = catch Env.Process.currentExecutablePath() orelse String.from(Env.executablePath())
+    options.root           = Driver.findRoot(Path.directoryName(program.toString()) orelse ".", options.directory)
+    options.compiler       = program
     options.cacheDirectory = Driver.cacheDirectory()
     if Driver.parseArguments(arguments[1 until arguments.count], ref options, ref writer)
     {

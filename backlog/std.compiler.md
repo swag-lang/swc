@@ -771,14 +771,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
 - Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
   release and a new base. Until then, compare a strange release result with devmode.
-- Done when: the latest published release and the base compiler hold the correction.
-
-### std.compiler.090 — Find the standard library when `swc` is started through `PATH`
-
-- Evidence: with release 0.1.1200 on Linux, `PATH=<folder>:$PATH swc a.swgs`, where `a.swgs` imports `core`, stops with
-  `cmd_err_module_import_missing`, and `swc info` shows no standard library. The full path of `swc`, or `SWAG_PATH`,
-  finds it. `Env.executablePath` returns `args[0]`, which is only the name then, and `findRoot` of
-  `driver/moduleset.swg` starts from it.
-- Next: make `Env.executablePath` ask the system for the path of the executable, and test it with a bare name.
-- Done when: the command above runs without `SWAG_PATH`. Then remove the note about `SWAG_PATH` from `README.md` and
+- Done when: the latest published release and the base compiler hold the correction. That release also finds its
+  standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
   `getting-started.md`.

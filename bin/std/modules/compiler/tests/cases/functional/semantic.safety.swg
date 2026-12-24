@@ -280,3 +280,18 @@
     // A range whose first number is after its last one is empty.
     expectOutput("func run(low, high: s32)->s32 { var n = 0; for low until high { n += 1 }; return n; }\n#main { Swag.print(run(0, -2)) }", "0")
 }
+
+// A slice without an end stops at the length of what it takes, which can be zero.
+#test
+{
+    func rest(text: string, first: u64)->String
+    {
+        return Format.toString("func rest(text: string, first: u64)->u64 { return text[first to].count; }\n#main { Swag.print(rest(\"%\", %)) }", text, first)
+    }
+
+    expectOutput(rest("abc", 1), "2")
+    expectOutput(rest("abc", 3), "0")
+    expectOutput(rest("", 0), "0")
+    expectTrap(rest("abc", 4), .Bounds, 1, 56)
+    expectTrap(rest("", 1), .Bounds, 1, 56)
+}

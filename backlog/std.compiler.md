@@ -14,8 +14,8 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
-- Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes 39 of the 40 modules of
-  `bin/unittests/workspace` on Linux. `verify_expectations` is the one that fails.
+- Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes the 40 modules of
+  `bin/unittests/workspace` on Linux.
 - Evidence: a plain `swc test` of `runtime_context_dynamic_consumer` fails, and is not meant to pass. The test needs the
   path of a library that must be built first, `--dynamic-runtime-library=<path>`. `linux-tests workspace` and
   `linux-tests dynamic-library` build it and give the path.
@@ -23,16 +23,11 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   it, and `runtime_context_dynamic_consumer` checks it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
-- Evidence: `verify_expectations` misses these. `list_nodes`: `list.remove(node)` gives
-  `sanity_err_borrow_invalidated` where `sanity_err_use_after_free` is expected, and the node that `addFront` returns
-  is not followed after `clear`. `lifecycle_summary`: a second use of released memory that a global still leads to.
-  `borrow_effects`, `borrow_indirect` and `opaque/lifecycle`: an imported function without a summary can read the
-  memory of the caller (std.compiler.044).
 - Evidence: the modules give the same results in `devmode`, and under Wine 9 with the compiler for Windows.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
-- Next: correct what `verify_expectations` misses. Try the objects of `cl.exe` on Windows.
+- Next: try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
 - Related: platform.portability.003
 
@@ -253,8 +248,12 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   lists of fields and globals, and the functions that a module exports with the Swag convention are not followed.
 - Evidence: a foreign function without a summary is taken as one that keeps nothing. No diagnostic tells that the
   borrow rules stop there.
+- Evidence: a written summary that leaves out `observesExternal: false` states that the function can copy an address that
+  its caller clears afterwards.
+- Evidence: `win32` declares 483 foreign functions and `linux` 152. An address is among the parameters of 321 and 113 of
+  them. Only 4 and 13 have a summary, and each one says `observesExternal: false`.
 - Next: choose what a foreign function without a summary does: either it may keep all that it receives, or its call
-  needs the marker of std.compiler.046. Count the declarations of `win32` and `linux` that each choice changes.
+  needs the marker of std.compiler.046. Both change nearly all the declarations that receive an address.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.046
 

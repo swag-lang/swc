@@ -50,6 +50,7 @@ func reportViews(program: *Program, workers = 0_u32)
     summaries.start(ref program.module)
     fixAllocators(program, ref summaries)
     fixForeign(program, ref summaries)
+    addStated(program, ref summaries)
     for function in borrowChecks(program)
     {
         summaries.keepNothing(function, 0, 0)
@@ -103,6 +104,7 @@ func reportViews(program: *Program, workers = 0_u32)
     // The rest is only judged in a function that is finished.
     program.spare.mark(ref isWrong, true)
     reportReleases(program, ref order, ref isWrong)
+    reportEndedViews(program)
 }
 
 // Finds the function that ends the receiver of each method that can write it.

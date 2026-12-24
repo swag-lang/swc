@@ -508,22 +508,14 @@ public impl Font
             }
         }
 
-        #static if #os == Swag.TargetOs.Windows
+        if not face and .owner.useSystemFallback
         {
-            if not face and .owner.useSystemFallback
+            if not searchSystemFallback
             {
-                if not searchSystemFallback
-                {
-                    return me
-                }
-
-                face = FontFamily.findSystemFallback(c, .cache.typeFace.isBold() or .cache.typeFace.forceBold or .forceBold, .cache.typeFace.isItalic() or .cache.typeFace.forceItalic or .forceItalic)
+                return me
             }
-        }
-        else
-        {
-            // Only the Windows backend has a system search to skip.
-            discard searchSystemFallback
+
+            face = FontFamily.findSystemFallback(c, .cache.typeFace.isBold() or .cache.typeFace.forceBold or .forceBold, .cache.typeFace.isItalic() or .cache.typeFace.forceItalic or .forceItalic)
         }
 
         let resolved = face ? .withTypeFace(face) : me

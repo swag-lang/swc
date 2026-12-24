@@ -254,3 +254,197 @@ func release(address: *void, size: u64)
     release(box, #sizeof(Box))
 }""", [.SanityErrFreeBorrowed])
 }
+
+// A function that keeps an address found in the memory of others can take one that its caller clears afterwards. So can
+// one whose declaration does not say that it never does.
+#test
+{
+    const Start = """struct Slot { shown: maybe *s32 }
+var g_Slot: Slot
+var g_Owner: maybe *Slot
+var g_Kept: maybe *s32
+var g_Count: s32
+#[Swag.NoInline, Swag.BorrowSummary(0, observesExternal: false)]
+func look() { let owner = g_Owner; if owner { g_Kept = owner.shown } }
+#[Swag.NoInline, Swag.BorrowSummary(0)]
+func unsaid() {}
+#[Swag.NoInline]
+func count() { g_Count = 1 }
+struct Watcher { mark: s32 }
+impl Watcher { mtd opDrop() { look() } }
+#[Swag.NoInline]
+func byLook(slot: *Slot, v: *s32) { slot.shown = v; look(); slot.shown = null }
+#[Swag.NoInline]
+func byUnsaid(slot: *Slot, v: *s32) { slot.shown = v; unsaid(); slot.shown = null }
+#[Swag.NoInline]
+func byDrop(slot: *Slot, v: *s32) { slot.shown = v; scope { var w: Watcher; discard ref w }; slot.shown = null }
+#[Swag.NoInline]
+func byCount(slot: *Slot, v: *s32) { slot.shown = v; count(); slot.shown = null }
+#[Swag.NoInline]
+func before(slot: *Slot, v: *s32) { look(); slot.shown = v; slot.shown = null; look() }
+"""
+    expectAfter(Start, """func first() { var v = 1; byLook(ref g_Slot, ref v) }
+func second() { var v = 1; byUnsaid(ref g_Slot, ref v) }
+func third() { var v = 1; byDrop(ref g_Slot, ref v) }
+#main { g_Owner = ref g_Slot; first(); second(); third() }""", [.SanityErrBorrowEscape, .SanityErrBorrowEscape, .SanityErrBorrowEscape])
+    expectAfter(Start, """func first() { var v = 1; byCount(ref g_Slot, ref v) }
+func second() { var v = 1; before(ref g_Slot, ref v) }
+#main { g_Owner = ref g_Slot; first(); second() }""", [])
+}
+
+// The declaration of a function that has code adds to what the code shows, and takes nothing back.
+#test
+{
+    const Start = """struct Slot { shown: maybe *s32 }
+var g_Slot: Slot
+#[Swag.NoInline, Swag.BorrowSummary(0, into: 2, observesExternal: false)]
+func into(a, b: *Slot) { deref a = deref b }
+#[Swag.NoInline, Swag.BorrowSummary(0, stores: 2, observesExternal: false)]
+func store(_: s32, _: *Slot) {}
+#[Swag.NoInline, Swag.BorrowSummary(1, observesExternal: false)]
+func same(_: *Slot)->*Slot => ref g_Slot
+#[Swag.NoInline, Swag.BorrowSummary(0, observesExternal: false)]
+func plain(a, b: *Slot) { deref a = deref b }
+#[Swag.NoInline, Swag.BorrowSummary(0, observesExternal: false)]
+func keep(a: *Slot, b: *s32) { a.shown = b }
+"""
+    expectAfter(Start, """func first(a: *Slot) { var s: Slot; into(a, ref s) }
+func second() { var s: Slot; store(1, ref s) }
+func third()->*Slot { var s: Slot; return same(ref s) }
+func fourth(a: *Slot) { var v = 1; keep(a, ref v) }
+#main { first(ref g_Slot); second(); discard third(); fourth(ref g_Slot) }""", [.SanityErrBorrowEscape, .SanityErrBorrowEscape, .SanityErrBorrowEscape, .SanityErrBorrowEscape])
+    expectAfter(Start, """func first(a: *Slot) { var s: Slot; plain(a, ref s) }
+#main { first(ref g_Slot) }""", [])
+}
+
+// Declares a list that owns its nodes, whose links nobody marks.
+private const ListSource = """struct Node { next, prev: maybe *Node; v: s32 }
+#[Swag.NoInline]
+func free(n: *Node)
+{
+    var r: Swag.AllocatorRequest
+    r.address = n
+    r.size    = #sizeof(Node)
+    (unwrap Swag.getContext().allocator).free(ref r)
+}
+#[Swag.NoInline]
+func make()->*Node
+{
+    var r: Swag.AllocatorRequest
+    r.size = #sizeof(Node)
+    (unwrap Swag.getContext().allocator).alloc(ref r)
+    let n = cast(*Node, unwrap r.address)
+    deref n = {}
+    return n
+}
+struct List { #[Swag.Owns] head: maybe *Node; tail: maybe *Node }
+impl List
+{
+    mtd front()->*Node { let n = make(); if .head { n.next = .head; .head.prev, .head = n } else { .head, .tail = n }; return n }
+    mtd back()->*Node { let n = make(); if .tail { n.prev = .tail; .tail.next, .tail = n } else { .head, .tail = n }; return n }
+    mtd clear() { var n = .head; while n { let next = n.next; free(n); n = next }; .head, .tail = null }
+    mtd popFront() { let n = .head; if n { .head = n.next; free(n) } }
+    mtd remove(node: *Node)
+    {
+        if node.prev { node.prev.next = node.next } else { .head = node.next }
+        if node.next { node.next.prev = node.prev } else { .tail = node.prev }
+        free(node)
+    }
+    mtd opDrop() { .clear() }
+}
+"""
+
+// A node that a list made and gave out is one of its own, whichever end received it. The removal of another node leaves
+// it, and so does the one of a node that can be another.
+#test
+{
+    expectAfter(ListSource, """func front()->s32 { var l: List; let n = l.front(); l.clear(); return n.v }
+func back()->s32 { var l: List; let n = l.back(); l.clear(); return n.v }
+func given(l: *List)->s32 { let n = l.front(); l.clear(); return n.v }
+#main { var l: List; discard front(); discard back(); discard given(ref l) }""", [.SanityErrBorrowInvalidated, .SanityErrBorrowInvalidated, .SanityErrBorrowInvalidated])
+    expectAfter(ListSource, """func older()->s32 { var l: List; let n = l.front(); discard l.front(); l.popFront(); return n.v }
+func newer(l: *List)->s32 { let n = l.back(); l.popFront(); return n.v }
+func turns()->s32 { var l: List; var n = l.back(); for 3 { n = l.back(); }; l.popFront(); return n.v }
+func again()->s32 { var l: List; var n = l.front(); l.clear(); n = l.front(); return n.v }
+func other(l: *List)->s32 { let a = l.back(); let b = l.back(); l.remove(a); return b.v }
+#main { var l: List; discard older(); discard newer(ref l); discard turns(); discard again(); discard other(ref l) }""", [])
+}
+
+// A use of a node after its removal is one mistake, which names the release when every path goes through it.
+#test
+{
+    expectAfter(ListSource, """func always(l: *List)->s32 { let n = l.back(); l.remove(n); return n.v }
+#main { var l: List; discard always(ref l) }""", [.SanityErrUseAfterFree])
+    expectAfter(ListSource, """func maybeSo(l: *List, c: bool)->s32 { let n = l.back(); if c { l.remove(n) }; return n.v }
+#main { var l: List; discard maybeSo(ref l, true) }""", [.SanityErrBorrowInvalidated])
+}
+
+// A variable of the module that still leads to a released block gives it to the next function that reads it, also when
+// some paths set it to null, or when a failure leaves first.
+#test
+{
+    const Start = """var g_Block: maybe *s32
+#[Swag.NoInline]
+func free(p: *s32)
+{
+    var r: Swag.AllocatorRequest
+    r.address = p
+    r.size    = 4
+    (unwrap Swag.getContext().allocator).free(ref r)
+}
+#[Swag.NoInline]
+func renew()
+{
+    var r: Swag.AllocatorRequest
+    r.size = 4
+    (unwrap Swag.getContext().allocator).alloc(ref r)
+    g_Block = cast(*s32, unwrap r.address)
+}
+#[Swag.NoInline]
+func get()->*s32 => unwrap g_Block
+func reset() { free(unwrap g_Block); g_Block = null }
+func restore() { let old = unwrap g_Block; free(old); g_Block = old }
+func early(c: bool) { free(unwrap g_Block); if c { return; }; g_Block = null }
+func after(c: bool) { free(unwrap g_Block); if c { g_Block = null } }
+func other(c: bool) { free(unwrap g_Block); if c { renew() } }
+func some(c: bool) { if c { free(unwrap g_Block); g_Block = null } }
+struct Problem { using base: Swag.BaseError }
+func never()->s32 fail { fail Problem{} }
+func failing() fail { free(unwrap g_Block); discard try never(); g_Block = null }
+"""
+    expectAfter(Start, """func a() { renew(); restore(); Swag.require(deref get() == 1) }
+func b() { renew(); early(true); Swag.require(deref get() == 1) }
+func c() { renew(); after(false); Swag.require(deref get() == 1) }
+func d() { renew(); catch { try failing() }; Swag.require(deref get() == 1) }
+#main { a(); b(); c(); d() }""", [.SanityErrUseAfterFree, .SanityErrUseAfterFree, .SanityErrUseAfterFree, .SanityErrUseAfterFree])
+    expectAfter(Start, """func a() { renew(); reset(); renew(); Swag.require(deref get() == 1) }
+func b() { renew(); early(true); renew(); Swag.require(deref get() == 1) }
+func c() { renew(); some(false); Swag.require(deref get() == 1) }
+func d() { renew(); after(true); if g_Block == null { renew() } else { g_Block = null; renew() }; Swag.require(deref get() == 1) }
+func e() { renew(); early(false); let left = g_Block; if left == null { renew() } }
+#main { a(); b(); c(); d(); e() }""", [])
+}
+
+// What something else can write is not known after a call that nothing tells about.
+#test
+{
+    const Start = """var g_Block: maybe *s32
+var g_Where: maybe *maybe *s32
+var g_Hook: maybe func()
+#[Swag.NoInline]
+func free(p: *s32)
+{
+    var r: Swag.AllocatorRequest
+    r.address = p
+    r.size    = 4
+    (unwrap Swag.getContext().allocator).free(ref r)
+}
+func give()->*s32 => ref g_Other
+var g_Other: s32
+#[Swag.NoInline]
+func get()->*s32 => unwrap g_Block
+"""
+    expectAfter(Start, """func renew() { if let place = g_Where { deref place = give() } }
+func a() { free(unwrap g_Block); if let hook = g_Hook { hook() }; Swag.require(deref get() == 1) }
+#main { g_Where = ref g_Block; g_Hook = ref renew; a() }""", [])
+}

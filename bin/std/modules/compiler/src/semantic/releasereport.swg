@@ -59,7 +59,7 @@ func reportReleases(program: *Program, groups: *const CallGroups, isWrong: *cons
     follower.isTried.resize(count)
     for ref code, i in program.module.functions where findsContext(code)
     {
-        follower.isTried[i]           = true
+        follower.isTried[i] = true
         follower.summaries[i].isKnown = true
     }
 
@@ -72,7 +72,15 @@ func reportReleases(program: *Program, groups: *const CallGroups, isWrong: *cons
         follower.summaries[function].isKnown = true
     }
 
-    follower.groups = groups
+    for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
+    {
+        follower.uses.variables.add({symbol.value.bits, symbol.value.bits + program.types.sizeOf(symbol.type)})
+    }
+
+    follower.analyzer.module = ref program.module
+    follower.analyzer.uses   = ref follower.uses
+    follower.uses.watchers   = follower.isWatcher
+    follower.groups          = groups
     follower.groupOf.resize(count)
     for i in groups.starts.count - 1
     {
@@ -91,7 +99,9 @@ func reportReleases(program: *Program, groups: *const CallGroups, isWrong: *cons
 // Returns whether a function only looks for the context of the thread, which changes nothing that the program sees.
 private func findsContext(function: *const IrFunction)->bool
 {
-    return function.isOpening or function.name == "Swag.__getContext" or function.name == "Swag.__contextOf"
+    return function.isOpening or
+           function.name == "Swag.__getContext" or
+           function.name == "Swag.__contextOf"
 }
 
 // What is known of the functions of a program while they are followed, each one after those that it calls.
@@ -104,8 +114,9 @@ private struct ReleaseFollower
     isTried:   Array!{bool}     // Functions whose code was looked at
     isWatcher: Array!{bool}     // Functions that check the program, and change nothing that it sees
     groups:    maybe *const CallGroups
-    groupOf:   Array!{u32}      // Group of each function, by index in `groups`
+    groupOf:   Array!{u32}     // Group of each function, by index in `groups`
     analyzer:  ReleaseAnalyzer
+    uses:      VariableUses
 }
 
 private impl ReleaseFollower
@@ -217,7 +228,7 @@ private impl ReleaseFollower
 
                 var found: ReleaseSummary = .analyzer.summary
                 keepShown(program, function, ref found)
-                isDone               = isDone and found.isLike(ref .summaries[function])
+                isDone = isDone and found.isLike(ref .summaries[function])
                 .summaries[function] = found
                 if group.count == 1 and not .callsItself(function)
                 {
@@ -272,7 +283,7 @@ private func keepShown(program: *Program, function: u32, summary: *ReleaseSummar
         if isShown(program, function, ref item)
         {
             summary.releases[count] = item
-            count                   += 1
+            count += 1
         }
     }
 

@@ -319,6 +319,9 @@ func completeViewerRetirement(host: *Testing.HeadlessHost, window: *ViewerWindow
     {
         Swag.drainWork()
         host.pump()
+
+        // A viewer whose work outlived the request is asked again by this timer.
+        host.fireTimer(window.startupTimer)
     }
 }
 

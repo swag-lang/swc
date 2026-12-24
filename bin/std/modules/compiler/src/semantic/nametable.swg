@@ -14,18 +14,11 @@ struct NameTable
 {
     private
     {
-        text:    Array!{u8}         // Characters of every name, one after the other
-        starts:  Array!{u32}        // Start of each name in `text`, then the end of the last one
-        hashes:  Array!{u32}        // Hash of each name
-        buckets: Array!{Bucket}     // Open-addressed table of names, whose count is a power of two
+        text:    Array!{u8}      // Characters of every name, one after the other
+        starts:  Array!{u32}     // Start of each name in `text`, then the end of the last one
+        hashes:  Array!{u32}     // Hash of each name
+        buckets: Array!{u32}     // Open-addressed table of names, whose count is a power of two
     }
-}
-
-// Holds the hash beside the name, so that a search reads one place of the memory for each name that it passes.
-private struct Bucket
-{
-    id:   NameId     // Zero for none
-    hash: u32
 }
 
 impl NameTable
@@ -39,7 +32,7 @@ impl NameTable
         .starts.clear()
         .hashes.clear()
         .buckets.resize(InitialBuckets)
-        .buckets.fill(Bucket{})
+        .buckets.fill(0)
         .starts.add(0)
         .starts.add(0)
         .hashes.add(0)
@@ -57,12 +50,12 @@ impl NameTable
         let hash = Hash.hash32(name)
         let mask = .buckets.count - 1
         var slot = hash & mask
-        while .buckets[slot].id != 0
+        while .buckets[slot] != 0
         {
-            let known = .buckets[slot]
-            if known.hash == hash and .get(known.id) == name
+            let id = .buckets[slot]
+            if .hashes[id] == hash and .get(id) == name
             {
-                return known.id
+                return id
             }
 
             slot = (slot + 1) & mask
@@ -72,7 +65,7 @@ impl NameTable
         .hashes.add(hash)
         .text.add(cast([..] const u8, name))
         .starts.add(cast(u32, .text.count))
-        .buckets[slot] = Bucket{id, hash}
+        .buckets[slot] = id
         if .hashes.count * 2 > .buckets.count
         {
             .grow()
@@ -92,16 +85,16 @@ impl NameTable
     {
         let count = .buckets.count * 2
         .buckets.resize(count)
-        .buckets.fill(Bucket{})
+        .buckets.fill(0)
         for id in 1 until cast(u32, .hashes.count)
         {
             var slot = .hashes[id] & (count - 1)
-            while .buckets[slot].id != 0
+            while .buckets[slot] != 0
             {
                 slot = (slot + 1) & (count - 1)
             }
 
-            .buckets[slot] = Bucket{id, .hashes[id]}
+            .buckets[slot] = id
         }
     }
 }

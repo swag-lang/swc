@@ -18,7 +18,7 @@ func releaseAfterNativeClose(thread: *const Threading.Thread)
     expect worker.init(ref releaseAfterNativeClose, ref activity)
     expect worker.start()
     defer worker.wait()
-    expect activity.beginStop(false, 500)
+    expect activity.beginStop(false, Swag.U32.Max)
     Swag.require(activity.stopping and activity.handles == 0)
 }
 

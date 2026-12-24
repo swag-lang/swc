@@ -925,7 +925,7 @@ impl SoundFile
     // Opens the stream that the payload offsets of this sound address.
     internal mtd const openSource(share: File.FileShare)->ByteSource fail
     {
-        let layout: maybe IByteLayout = .reordered.count ? .reordered : .restored.count ? .restored : .layout
+        let layout: maybe const IByteLayout = .reordered.count ? .reordered : .restored.count ? .restored : .layout
         return try ByteSource.openFile(.path.toString(), share, layout)
     }
 

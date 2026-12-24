@@ -16,13 +16,13 @@ struct LexOptions
 // Whitespace and comments leave no token: they survive as the flags of the token that follows.
 struct TokenList
 {
-    public items:        Array!{Token}          // Every token, the last one being [[Compiler.TokenKind.EndOfFile]]
-    public skipped:      bool     // A false `#global if` excludes this source from the compilation
-    private longLengths: Array!{LongLength}     // Lengths that do not fit a token, in token order
+    public items:         Array!{Token}          // Every token, the last one being [[Compiler.TokenKind.EndOfFile]]
+    public skipped:       bool     // A false `#global if` excludes this source from the compilation
+    internal longLengths: Array!{LongLength}     // Lengths that do not fit a token, in token order
 }
 
 // Holds the length of one token that is too long for [[Compiler.Token.shortLength]].
-private struct LongLength
+internal struct LongLength
 {
     token:  u32
     length: u32

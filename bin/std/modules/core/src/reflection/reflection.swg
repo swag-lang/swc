@@ -174,6 +174,7 @@ private var g_HashNameToType: HashTable!{string, typeinfo}
 private var g_AmbiguousCrcs:  HashSet!{u32}
 private var g_HashKeyToType:  HashTable!{string, maybe typeinfo}
 private var g_HashLock:       Swag.RWLock
+private var g_HashFilled:     u32     // Whether the types of the loaded modules are in the tables
 
 // Returns whether `crc` is the one of the full name of `type`, rather than of its bare name.
 private func isFullNameCrc(type: typeinfo, crc: u32)->bool
@@ -373,18 +374,38 @@ private func registerTypeGraphNoLock(type: maybe typeinfo)
 // Registers `type` and every type reachable from its reflected graph.
 //
 // Registered types can then be found by [[Core.Reflection.typeFromCrc]] and [[Core.Reflection.typeFromName]].
-// Types exported by loaded modules are registered automatically at startup.
+// Types exported by loaded modules are registered automatically, at the first use of the registry.
 func registerType(type: typeinfo)
 {
     Sync.scopedLock(ref g_HashLock)
+    registerModuleTypesNoLock()
     registerTypeGraphNoLock(type)
 }
 
 // #premain can run more than once when several modules using Core are compiled or run at
-// the same time, so registration takes the lock.
+// the same time: the next use of the registry then looks at the modules again. A program that
+// never uses it does not pay for the tables.
 #premain
 {
-    Sync.scopedLock(ref g_HashLock)
+    Atomic.set(ref g_HashFilled, 0)
+}
+
+// Registers the types of the loaded modules, unless it is done already.
+private func registerModuleTypes()
+{
+    if Atomic.get(ref g_HashFilled) == 0
+    {
+        Sync.scopedLock(ref g_HashLock)
+        registerModuleTypesNoLock()
+    }
+}
+
+private func registerModuleTypesNoLock()
+{
+    if Atomic.get(ref g_HashFilled) != 0
+    {
+        return
+    }
 
     let nativeTypes: [?] typeinfo = [bool, u8, u16, u32, u64, s8, s16, s32, s64, f32, f64, rune]
     for type in nativeTypes
@@ -399,11 +420,15 @@ func registerType(type: typeinfo)
             registerTypeGraphNoLock(t)
         }
     }
+
+    // Another thread that sees it reads complete tables.
+    Atomic.set(ref g_HashFilled, 1)
 }
 
 // Returns the registered type whose CRC is `crc`, or null when none is registered.
 func typeFromCrc(crc: u32)->maybe typeinfo
 {
+    registerModuleTypes()
     Sync.sharedLock(ref g_HashLock)
     return g_HashCrcToType.tryFind(crc)?.value
 }
@@ -413,6 +438,7 @@ func typeFromCrc(crc: u32)->maybe typeinfo
 // `name` is the type's full name; a type without a full name is registered under its bare name.
 func typeFromName(name: string)->maybe typeinfo
 {
+    registerModuleTypes()
     Sync.sharedLock(ref g_HashLock)
     return g_HashNameToType.tryFind(name)?.value
 }
@@ -422,6 +448,7 @@ func typeFromName(name: string)->maybe typeinfo
 // Returns null when the key is unknown or declared by more than one struct.
 internal func typeFromKey(key: string)->maybe typeinfo
 {
+    registerModuleTypes()
     Sync.sharedLock(ref g_HashLock)
     return g_HashKeyToType.tryFind(key)?.value
 }

@@ -33,17 +33,19 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .Nop:                                                             break
         case .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress: traits = .Writes
         case .Copy, .Neg, .Not, .NegF, .SqrtF:                                 traits = Unary
+        case .FloorF, .CeilF, .TruncF, .RoundF:                               traits = Unary
+        case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:            traits = Unary
         case .ExtendS, .ExtendU, .Truncate, .IntToFloatS, .IntToFloatU:        traits = Unary
         case .FloatToIntS, .FloatToIntU, .FloatToFloat, .BitCast:              traits = Unary
         case .Sub, .Shl, .ShrS, .ShrU:                                         traits = Binary
         case .AddF, .SubF, .MulF, .DivF:                                       traits = Binary
-        case .Add, .Mul, .And, .Or, .Xor:                                      traits = Binary | IrTraits.Commutes
+        case .Add, .Mul, .MulHigh, .And, .Or, .Xor:                            traits = Binary | IrTraits.Commutes
         case .DivS, .DivU, .RemS, .RemU:                                       traits = Binary | IrTraits.Divides
         case .Eq, .Ne, .EqF, .NeF:                                             traits = Binary | IrTraits.Compares | IrTraits.Commutes
         case .LtS, .LeS, .LtU, .LeU, .LtF, .LeF:                               traits = Binary | IrTraits.Compares
         case .MulAddF:                                                         traits = Binary | IrTraits.ReadsImm
         case .Select:                                                          traits = Binary | IrTraits.ReadsImm
-        case .Load:                                                            traits = Unary | IrTraits.LoadsMemory
+        case .Load, .LoadThread:                                               traits = Unary | IrTraits.LoadsMemory
         case .MemEqual:                                                        traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory
         case .Store, .MemCopy:                                                 traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .MemZero, .Prefetch:                                              traits = IrTraits.ReadsA | IrTraits.Effect
@@ -52,6 +54,7 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .AtomicStore:                                                     traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:   traits = Binary | IrTraits.LoadsMemory | IrTraits.Effect
         case .AtomicCompare:                                                   traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory | IrTraits.Effect
+        case .Packed:                                                          traits = Binary | IrTraits.ReadsImm
         case .Vector:                                                          traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.ReadsImm | IrTraits.Effect
         case .Call, .CallHost:                                                 traits = IrTraits.Writes | IrTraits.ReadsList | IrTraits.Effect
         case .CallIndirect:                                                    traits = Unary | IrTraits.ReadsList | IrTraits.Effect
@@ -66,15 +69,21 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
     return table
 }
 
+// Tells whether `inst` is an operation on floats that [[Compiler.RoundedFloat]] marks.
+#[Swag.Inline]
+func isRounded(inst: *const IrInst)->bool => inst.op >= .AddF and inst.op <= .DivF and inst.imm == RoundedFloat
+
 private const Traits: [#typeof(IrOp).values.count] IrTraits = #run buildTraits()
 
-private const TypeSizes: [7] u8  = [0, 1, 2, 4, 8, 4, 8]
-private const TypeMasks: [7] u64 = [0,
+private const TypeSizes: [9] u8  = [0, 1, 2, 4, 8, 4, 8, 16, 32]
+private const TypeMasks: [9] u64 = [0,
                                     0xFF,
                                     0xFFFF,
                                     0xFFFF_FFFF,
                                     0xFFFF_FFFF_FFFF_FFFF,
                                     0xFFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF,
                                     0xFFFF_FFFF_FFFF_FFFF]
 
 #[Swag.Inline]
@@ -100,7 +109,8 @@ private const TypeMasks: [7] u64 = [0,
     func maskOf(type: IrType)->u64 => TypeMasks[cast(u8, type)]
 
     func isInteger(type: IrType)->bool => type >= .I8 and type <= .I64
-    func isFloat(type: IrType)->bool   => type >= .F32
+    func isFloat(type: IrType)->bool   => type == .F32 or type == .F64
+    func isVector(type: IrType)->bool  => type >= .V128
 }
 
 // Reads `bits`, the value of an integer of type `type`, as a signed number.

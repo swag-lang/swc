@@ -131,6 +131,10 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
         let op = #typeof(IrVector).values[cast(u8, vectorOpOf(inst.detail))]
         Format.append(buffer, " % % % [v%], [v%], [v%]", op.name, isWideVector(inst.detail) ? 32 : 16, selectorOf(inst.detail), inst.a, inst.b, inst.imm)
 
+    case .Packed:
+        let op = #typeof(IrVector).values[cast(u8, vectorOpOf(inst.detail))]
+        Format.append(buffer, " % % % v%, v%, v%", op.name, nameOf(packedLane(inst.detail)), selectorOf(inst.detail), inst.a, inst.b, inst.imm)
+
     case .AtomicCompare:
         Format.append(buffer, " [v%], v% ? v%", inst.a, inst.imm, inst.b)
 
@@ -195,6 +199,11 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
         {
             Format.append(buffer, ", v%", inst.b)
         }
+
+        if isRounded(inst)
+        {
+            buffer.addBytes(", rounded")
+        }
     }
 }
 
@@ -203,9 +212,10 @@ private func appendConstant(buffer: *ConcatBuffer, inst: *const IrInst)
 {
     switch inst.type
     {
-    case .F32: Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
-    case .F64: Format.append(buffer, " %", cast #bit (f64, inst.imm))
-    default:   Format.append(buffer, " %", isInteger(inst.type) ? signedOf(inst.imm, inst.type) : 0)
+    case .F32:         Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
+    case .F64:         Format.append(buffer, " %", cast #bit (f64, inst.imm))
+    case .V128, .V256: Format.append(buffer, " %{x16}", inst.imm)
+    default:           Format.append(buffer, " %", isInteger(inst.type) ? signedOf(inst.imm, inst.type) : 0)
     }
 }
 

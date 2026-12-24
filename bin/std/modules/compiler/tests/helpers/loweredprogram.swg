@@ -68,6 +68,20 @@ func expectTrap(source: string, trap: IrTrap, line, column: u32, options: Loweri
     }
 }
 
+// Checks that a program stops at an `expect` for an error, with what the runtime says of it.
+func expectUncaught(source, error: string, line, column: u32, caller = #callerlocation)
+{
+    let expected = Format.toString("[panic at %:%: uncaught runtime error %]", line, column, error)
+    for mode in RunMode
+    {
+        let report = runProgram(source, mode, {skipsValues: true}, caller)
+        if not Utf8.endsWith(report.output.toString(), expected)
+        {
+            Swag.panic(Format.toString("%: printed `%` instead of `%`", mode, report.output, expected), caller)
+        }
+    }
+}
+
 // Checks that a program reads or writes at null at a position. Machine code does not test the addresses that it uses.
 func expectNullAccess(source: string, line, column: u32, caller = #callerlocation)
 {
@@ -136,7 +150,7 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
         Swag.panic(unit.diagnostics.items[0].message.toString(), caller)
     }
 
-    for ref host in program.module.hosts where not host.isIndirect and not host.isWindows
+    for ref host in program.module.hosts where host.name != "Swag.Context" and not (host.isIndirect or host.isWindows)
     {
         host.address = host.library.isEmpty()
                        ? hostFunction(host.name.toString())
@@ -195,7 +209,7 @@ private func runFunctions(module: *const IrModule, functions: [..] const u32, mo
             interpreter.bindHost(cast(u32, i), func(call)
             {
                 let values = call.arguments
-                stopWithPanic(cast(*RunOutput, values[0]), values[1], values[2], values[3], values[4], cast(u32, values[5]), cast(u32, values[6]))
+                stopWithPanic(cast(*RunOutput, values[0]), values[1], values[2], values[3], values[4], cast(u32, values[5]), cast(u32, values[6]), cast(u32, values[7]))
                 call.stops = true
             })
         }
@@ -292,14 +306,12 @@ private func hostFunction(name: string)->*const void
     case "Swag.PrintUnsigned", "Swag.PrintAddress": return cast(*const void, ref printUnsigned)
     case "Swag.PrintFloat":      return cast(*const void, ref printFloat)
     case "Swag.PrintBool":       return cast(*const void, ref printBool)
-    case "Swag.Floor":           return cast(*const void, ref floor)
-    case "Swag.Ceil":            return cast(*const void, ref ceil)
-    case "Swag.Round":           return cast(*const void, ref round)
-    case "Swag.Trunc":           return cast(*const void, ref trunc)
     case "Swag.__ReserveMemory": return cast(*const void, ref reserveMemory)
     case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
     case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
     case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
+    case "Swag.__ReportCheck":   return cast(*const void, ref reportCheck)
+    case "Swag.__EndChecks":     return cast(*const void, ref endChecks)
     default: Swag.panic("no host function has this name", #curlocation)
     }
 }
@@ -334,16 +346,20 @@ private func hostFunction(name: string)->*const void
         return Arguments.count
     }
 
-    private func stopWithPanic(output: *RunOutput, text, count, _, fileCount: u64, line, column: u32)
+    private func stopWithPanic(output: *RunOutput, text, count, _, fileCount: u64, line, column, kind: u32)
     {
         let message = count == 0 ? "" : Swag.makeString(cast([*] const u8, text), count)
-        output.text.appendFormat("[panic at %:%: %]", line, column, message)
+        output.text.appendFormat("[% at %:%: %]", kind == 3 ? "assertion" : kind == 4 ? "check" : "panic", line, column, message)
         Swag.require(fileCount != 0)
         if output.running != 0
         {
             cast(*JitProgram, output.running).stop(.Unreachable)
         }
     }
+
+    // No test runs in these programs.
+    private func reportCheck(_: *RunOutput, _, _, _, _: u64, _, _: u32)->u64 => 0
+    private func endChecks(_: *RunOutput, _: u64) {}
 
     private func printText(output: *StrConv.StringBuilder, text: [*] const u8, count: u64, _: u8)
     {
@@ -388,9 +404,4 @@ private func hostFunction(name: string)->*const void
 
         output.appendFormat("%", decimal)
     }
-
-    private func floor(x: f64)->f64 => Swag.floor(x)
-    private func ceil(x: f64)->f64  => Swag.ceil(x)
-    private func round(x: f64)->f64 => Swag.round(x)
-    private func trunc(x: f64)->f64 => Swag.trunc(x)
 }

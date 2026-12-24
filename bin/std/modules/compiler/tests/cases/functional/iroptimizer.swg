@@ -664,7 +664,7 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
         let first = b.addBlock()
         let other = b.addBlock()
         let after = b.addBlock()
-        let left = b.op(.Sub, .I64, b.integer(.I64, 32), 0)
+        let left  = b.op(.Sub, .I64, b.integer(.I64, 32), 0)
         b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 100)), first, other)
         b.begin(other)
         b.copy(0, b.integer(.I64, 5))
@@ -688,5 +688,45 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
                 Swag.require(runOnce(ref copy, 0, [input]).value == runOnce(ref source, 0, [input]).value)
             }
         }
+    }
+}
+
+// Small functions that call each other through a rare path are still copied in their callers, those of the
+// cycle included.
+#test
+{
+    var module: IrModule
+
+    // append -> grow -> reserve -> append
+    for name, f in ["grow", "append", "reserve"]
+    {
+        var b = IrWriter.start(ref module, name, .I64, [.I64])
+        let rare = b.addBlock()
+        let end  = b.addBlock()
+        b.branch(b.op(.LtU, .I64, 0, b.integer(.I64, f == 2 ? 50 : 100)), rare, end)
+        b.begin(rare)
+        b.ret(b.call(.Call, .I64, f == 0 ? 2_u32 : f == 1 ? 0_u32 : 1_u32, [b.op(.Add, .I64, 0, b.integer(.I64, 30))]))
+        b.begin(end)
+        b.ret(b.op(.Mul, .I64, 0, b.integer(.I64, cast(s64, f) + 3)))
+        module.functions[f].isInlined = f != 2
+        module.functions[f].isKept    = f == 2
+    }
+
+    var b = IrWriter.start(ref module, "main", .I64, [.I64])
+    b.ret(b.call(.Call, .I64, 1, [0]))
+    let original = module
+    optimizeModule(ref module, .Full)
+    Swag.require(verifyModule(ref module).isValid())
+    for index in [1_u32, 3]
+    {
+        for ref inst in module.functions[index].code
+        {
+            Swag.require(inst.op != .Call or inst.a == 2)
+        }
+    }
+
+    for value in [0_u64, 25, 49, 60, 99, 100, 1000]
+    {
+        Swag.require(runOnce(ref module, 3, [value]).value == runOnce(ref original, 3, [value]).value)
     }
 }

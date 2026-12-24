@@ -40,13 +40,14 @@ impl TreeWriter
         {
             let type: IrType = .dice.chance(50) ? .I32 : .I64
             var result: u32
-            switch .dice.below(6)
+            switch .dice.below(7)
             {
             case 0:  result = .turn(type)
             case 1:  result = .turnBy(type)
             case 2:  result = .bytes(type)
             case 3:  result = .halves(type)
             case 4:  result = .choices(type)
+            case 5:  result = .carries(type)
             default: result = .masks(type)
             }
 
@@ -130,6 +131,56 @@ impl TreeWriter
         let right  = .b.binary(.ShrU, type, source, isLeft == .dice.chance(90) ? back : amount)
         .reuse(type, right)
         return .dice.chance(15) ? .b.binary(.Add, type, left, right) : .join(type, left, right)
+    }
+
+    // Adds or subtracts wide numbers, whose carry a comparison tells, or almost.
+    mtd carries(type: IrType)->u32
+    {
+        let factor = .b.constant(.I64, 0x9E37_79B9_7F4A_7C15)
+        let first  = .b.binary(.Mul, .I64, .operand(.I64), factor)
+        let second = .b.binary(.Mul, .I64, .operand(.I64), factor)
+        var a      = type == .I64 ? first : .b.emit(.Truncate, type, type, first)
+        var b      = type == .I64 ? second : .b.emit(.Truncate, type, type, second)
+        var high   = .operand(type)
+        if type == .I64 and .dice.chance(60)
+        {
+            let isTurned = .dice.chance(30)
+            let isHigh   = .dice.chance(50)
+            let top      = .b.binary(isHigh ? .MulHigh : .Mul, .I64, a, b)
+            .disturb(5)
+            let low      = .b.binary(isHigh ? .Mul : .MulHigh, .I64, isTurned ? b : a, isTurned ? a : b)
+            high = top
+            a    = low
+        }
+
+        if .dice.chance(20)
+        {
+            b = .b.constant(type, .dice.pick([1_u64, 0x7FFF_FFF0, 0x8000_0001]))
+        }
+
+        for 1 + .dice.below(3)
+        {
+            let isSum  = .dice.chance(75)
+            let source = .dice.chance(50) ? a : .b.value(type)
+            if source != a
+            {
+                .b.copy(source, a)
+            }
+
+            let total = .b.binary(isSum ? .Add : .Sub, type, source, b)
+            .reuse(type, total)
+            .disturb(5)
+            let less  = isSum ? total : source
+            let more  = isSum and .dice.chance(50) ? source : b
+            let isUp  = .dice.chance(80)
+            let test  = .b.compare(.dice.chance(85) ? .LtU : .LeU, type, isUp ? less : more, isUp ? more : less)
+            let carry = .b.emit(.ExtendU, type, type, test)
+            .disturb(5)
+            high = .dice.chance(85) ? .b.binary(.Add, type, high, carry) : .b.binary(.Sub, type, high, carry)
+            a    = total
+        }
+
+        return .b.binary(.Xor, type, high, a)
     }
 
     // Puts bytes next to each other in an integer, in one order or the other.
@@ -327,4 +378,27 @@ func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
     Swag.require(not isJoined([4, 5, 5, 6], false, false))
     Swag.require(not isJoined([5, 4, 6, 7], false, false))
     Swag.require(not isJoined([7, 6, 4, 5], false, true))
+}
+
+// A sum of products takes one multiplication for the two halves, and no comparison.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("wide", .I64, [.I64, .I64, .I64])
+    let high  = b.binary(.MulHigh, .I64, 0, 1)
+    let low   = b.binary(.Mul, .I64, 0, 1)
+    let total = b.binary(.Add, .I64, low, 2)
+    let carry = b.emit(.ExtendU, .I64, .I64, b.compare(.LtU, .I64, total, 2))
+    b.ret(.I64, b.binary(.Xor, .I64, total, b.binary(.Add, .I64, high, carry)))
+    optimizeModule(ref b.module, .Full)
+    let compiled = compileVariant(ref b.module, 0)
+    for a in [0_u64, 1, 0xFFFF_FFFF, 1 << 63, Swag.U64.Max]
+    {
+        for c in [0_u64, 1, 1 << 63, Swag.U64.Max]
+        {
+            var top: u64
+            let expected = Swag.mulWide(a, a, c, 0, ref top)
+            Swag.require(compiled.call(0, a, a, c, 0) == (expected ^ top))
+        }
+    }
 }

@@ -149,9 +149,9 @@ The built-in formats cover these streams.
   Windows Media Video pictures are refused, and so is a file protected by Windows Media DRM.
 - Material Exchange Format (`.mxf`) reads the first picture track of an OP1a or OP-Atom file that holds MPEG-1,
   MPEG-2, H.264, advanced profile VC-1, ProRes, or DNxHD, wrapped by frame, by field, or by clip, and exposes every PCM, AES3, and A-law
-  sound track. Two tracks of one channel that match each other are one stereo sound. The lines that a file states around
-  its picture, as D-10 recordings have, are left out. Pictures before
-  the start of the track are decoded for the ones that need them, and not shown. A file without its footer
+  sound track. In a file with exactly two tracks of one channel, those play as one stereo sound when they match
+  each other. The lines that a file states around its picture, as D-10 recordings have, are left out. Pictures
+  before the start of the track are decoded for the ones that need them, and not shown. A file without its footer
   plays as far as it goes. The first opening of a Windows Media file reads the headers of all its packets.
 - A long Flash Video or Material Exchange Format file opens on its first pictures, and the rest of it is indexed in
   the background. Until then [[Video.Reader.decodeFrameNear]] reaches a time by the keyframe list of the one, by the

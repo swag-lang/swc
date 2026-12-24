@@ -60,7 +60,7 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         return codeChangesPlace(body, body.codes[body.locals[body.findLocal(body.nameOf(node)) - 1].value.first], place, depth + 1)
     }
 
-    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or kind == .CallExpr and nextMixin(body, node, 0) != Swag.U64.Max
+    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or kind == .CallExpr and callsMixin(body, node)
     {
         // What it writes is somewhere else.
         return true
@@ -84,7 +84,9 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         return true
     }
 
-    if place.isLoose and kind == .MemberAccessExpr and matchTarget(body, tree.child(node, Slot.MemberAccessExpr.Left), place) != .None
+    if place.isLoose and
+       kind == .MemberAccessExpr and
+       matchTarget(body, tree.child(node, Slot.MemberAccessExpr.Left), place) != .None
     {
         // It can be a method that writes its receiver.
         return true
@@ -130,6 +132,55 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         default:
             break
         }
+    }
+
+    return false
+}
+
+// Returns whether a node can call a macro or a mixin, whose code can write the variables of its caller.
+private func callsMixin(body: *Body, node: NodeId)->bool
+{
+    if nextMixin(body, node, 0) == Swag.U64.Max
+    {
+        return false
+    }
+
+    let tree   = body.tree()
+    var callee = tree.child(node, Slot.CallExpr.Callee)
+    if tree.kindOf(callee) == .GenericArgListExpr
+    {
+        callee = tree.child(callee, Slot.GenericArgListExpr.What)
+    }
+
+    if tree.kindOf(callee) != .Identifier
+    {
+        return true
+    }
+
+    // One of this name can be somewhere else, where this code does not see it.
+    let program = body.program
+    let start   = findSymbol(body, body.nameOf(callee))
+    if start == 0 or program.symbols[start].kind != .Function
+    {
+        return true
+    }
+
+    var next = nextMixin(body, node, 0)
+    while next != Swag.U64.Max
+    {
+        var item = start
+        while item != 0
+        {
+            let symbol = deref ref program.symbols[item]
+            if symbol.kind == .Function and symbol.index == program.mixins[next].function
+            {
+                return true
+            }
+
+            item = symbol.next
+        }
+
+        next = nextMixin(body, node, next + 1)
     }
 
     return false
@@ -688,11 +739,19 @@ func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
 }
 
 // Forgets what was proven since `facts` were saved, and keeps which places have a value.
-func forgetNewProofs(body: *Body, facts: *const Array!{u32})
+//
+// `isFieldOnly` keeps what is known about whole variables.
+func forgetNewProofs(body: *Body, facts: *const Array!{u32}, isFieldOnly = false)
 {
-    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name != AssignedName and not facts.contains(body.checked[i])
+    for i in reversed(body.checked.count)
     {
-        body.checked.removeAt(i)
+        let path   = body.checked[i]
+        let record = ref body.paths[path - 1]
+        let isKept = record.name == AssignedName or isFieldOnly and record.parent == 0
+        if not isKept and not facts.contains(path)
+        {
+            body.checked.removeAt(i)
+        }
     }
 }
 
@@ -764,6 +823,8 @@ func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
         return false
     }
 
+    // Its other uses would only say the same.
+    body.locals[index - 1].isUnset = false
     body.report(.SemaErrDefiniteInitUse, node, {"sym", text})
     return false
 }
@@ -781,7 +842,9 @@ func forgetChanged(body: *Body, nodes: NodeId...)
         }
 
         let record = deref ref body.paths[path - 1]
-        if record.parent == 0 and record.name <= body.locals.count and body.locals[record.name - 1].value.flags & .Let
+        if record.parent == 0 and
+           record.name <= body.locals.count and
+           body.locals[record.name - 1].value.flags & .Let
         {
             // Nothing gives another value to a `let`.
             continue

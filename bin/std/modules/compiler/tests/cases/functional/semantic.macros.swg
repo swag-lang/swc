@@ -82,7 +82,7 @@
             { break }
             Swag.print("j") } }"""
     let expected =
-        """5:2 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
+        """6:7 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
            4:22 sema_note_flow_stops_here: the flow of the block stops here
            4:13 sema_err_unused_variable: unused variable 'j'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
     expectMessages(source, expected)
@@ -981,7 +981,8 @@
            #main
            {
                var p = P{4}
-               let q: maybe *P = ref p
+               var q: maybe *P = ref p
+               if p.x == 9 { q = null }
                Swag.print(p.get())
                if q { Swag.print(q.get()) }
            }"""
@@ -1091,4 +1092,33 @@
                Swag.print(s,)
            }"""
     expectOutput(source, "32")
+}
+
+// The constant of a generic macro hides the variable of that name where it is called.
+#test
+{
+    let source =
+        """struct A { n: s32 }
+           impl A
+           {
+               #[Swag.Macro]
+               mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+               {
+                   for i in 2_u64
+                   {
+                       #static if ptr { #inject(stmt, item = i, index = i); }
+                       else { #inject(stmt, item = i + 10, index = i); }
+                   }
+               }
+           }
+           func g(n: u32)->u32
+           {
+               let ptr = n
+               var a: A
+               var t = ptr
+               for x in a { t += cast(u32, x); }
+               return t
+           }
+           #main { Swag.print(g(3)) }"""
+    expectOutput(source, "24")
 }

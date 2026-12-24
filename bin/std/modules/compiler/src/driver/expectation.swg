@@ -80,6 +80,18 @@ impl ExpectationList
         return isExpected
     }
 
+    // Returns whether a line expects a message, even one that came already.
+    mtd const awaits(file: *SourceFile, item: *const Diagnostic)->bool
+    {
+        let line = file.locationOf(item.start).line
+        for ref expected in .items where expected.accepts(item, line)
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Tells that what did not come yet and stops a program is expected from the one that runs, which this returns.
     mtd expectStops()->bool
     {

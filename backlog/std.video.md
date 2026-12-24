@@ -379,3 +379,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: add an optional opacity plane to `PlanarFrame` and to `Pixel.YuvPlanarView`, sampled by both renderers.
 - Done when: a 4444 film shows the background of Scope through its transparent parts at playback speed.
 - Related: std.pixel.001, app.scope.video.007
+
+### std.video.073 — Follow the sound groups that an MXF file states
+
+- Evidence: `mxf/mxf.swg` joins the two mono tracks of a file that has exactly two, and lists every track apart in any
+  other file. A file can state which tracks belong together: the multichannel audio labels of SMPTE ST 377-4 name the
+  channels, and the soundfield groups they make. FATE `mxf/omneon_8.3.0.0_xdcam_startc_footer.mxf` has eight mono
+  tracks without such labels.
+- Next: read the audio channel and soundfield group label sets of the sound descriptors, and give the tracks of
+  one group as one sound with its speaker mask, through `Audio.SoundFileEncoding.PcmPlanar`.
+- Done when: a file whose labels group its mono tracks into stereo and 5.1 plays each group as one sound, and one
+  without labels plays as today.
+- Related: std.video.059

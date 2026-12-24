@@ -35,6 +35,51 @@
     expectOutput(source, "641616 33092.50000000\n15161718 24 #simd [4] s32\n16 2\n")
 }
 
+// Gives each variable lanes of its own, when one constant fills them.
+#test
+{
+    let source =
+        #raw """alias Four = #simd [4] s32
+           #[Swag.NoInline] func change(lanes: *Four) { deref lanes += 1_s32 }
+           #[Swag.NoInline]
+           func fresh()->s32
+           {
+               var lanes = Swag.vecSplat(5_s32)
+               let first = lanes[0]
+               change(ref lanes)
+               lanes[1] = 9
+               return first * 100 + lanes[0] * 10 + lanes[1]
+           }
+           #main
+           {
+               Swag.print(fresh(), " ", fresh(), "\n")
+               var wide = Swag.vecSplatWide(-511_s16)
+               let kept = Swag.vecSplatWide(-511_s16)
+               wide /= -255_s16
+               wide /= 2_s16
+               Swag.print(wide[0], " ", wide[15], " ", kept[0], "\n")
+           }"""
+    expectOutput(source, "569 569\n1 1 -511\n")
+}
+
+// Fills the lanes with a float that the program computes.
+#test
+{
+    let source =
+        #raw """alias Eight = #simd [8] f32
+           alias Two   = #simd [2] f64
+           #[Swag.NoInline] func scaled(lanes: Eight, by: f32)->Eight => lanes * Swag.vecSplatWide(by)
+           #[Swag.NoInline] func filled(by: f32)->Eight => Swag.vecSplatWide(by)
+           #[Swag.NoInline] func same(value: f64)->Two => Swag.vecSplat(value * 2)
+           #main
+           {
+               let list = cast([8] f32, scaled(filled(1.5), 2))
+               let two  = cast([2] f64, same(0.25))
+               Swag.print(list[0] == 3, list[7] == 3, two[0] == 0.5, two[1] == 0.5, "\n")
+           }"""
+    expectOutput(source, "truetruetruetrue\n")
+}
+
 // Applies every operator, on lanes that wrap.
 #test
 {
@@ -147,4 +192,48 @@ truetrue
         """2:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] s32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'
            4:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] f32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"""
     expectMessages(source, expected)
+}
+
+// Refuses to write in the vector that one constant fills, which no variable holds.
+#test
+{
+    expectMessages(
+        "#main { Swag.vecSplat(1_s32) = Swag.vecSplat(2_s32) }",
+        "1:14 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first")
+}
+
+// A variable has its own copy of the vector that it starts with, a constant or another variable.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func divide()->s16
+           {
+               var v = Swag.vecSplat(-511_s16)
+               v /= -255_s16
+               return cast([8] s16, v)[7]
+           }
+           #[Swag.NoInline]
+           func set()->s16
+           {
+               var v = Swag.vecSplat(-511_s16)
+               let old = cast([8] s16, v)[7]
+               v = Swag.vecSplat(5_s16)
+               return old + cast([8] s16, v)[7]
+           }
+           #[Swag.NoInline]
+           func share(a: #simd [4] s32)->s32
+           {
+               var v = a << 0
+               v += 1
+               var w = v >> 0
+               w /= 3
+               return cast([4] s32, a)[1] * 100 + cast([4] s32, v)[1] * 10 + cast([4] s32, w)[1]
+           }
+           #main
+           {
+               Swag.print(divide(), " ", divide(), " ", divide(), " ")
+               Swag.print(set(), " ", set(), " ", share(Swag.vecSplat(8_s32)))
+           }"""
+    expectOutput(source, "2 2 2 -506 -506 893")
 }

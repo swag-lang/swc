@@ -3122,6 +3122,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   from 4.13 to 4.05 and Sponza from 5.695 to 5.700.
 - Evidence: with one packet and the former filter, the error in motion rises by 23 % in Sponza. The
   history of the probes themselves is worth nothing there: without it the image is the same.
+- Evidence: the world probes spend half their ray budget at rest, but each step of the grid gave a moving
+  camera the full one, although the grid keeps most of its probes. They now spend a quarter while it moves.
+  On `Parcours`, the median probe trace goes from 4.0 to 1.9 ms with an equal image in motion, and in Sponza
+  from 3.1 to 2.7. The slowest frames keep their 6 ms: those that change the spacing of a cascade.
 - Next: at High, trace fewer probes a frame and let the filter and the history share them, as the
   stochastic interpolation of Lumen does. Compare against Cycles after 700 frames, and in motion on
   the same six seconds. Then end the rays of the gather in the world probes past a short distance.

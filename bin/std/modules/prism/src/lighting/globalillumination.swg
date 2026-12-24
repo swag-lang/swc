@@ -56,7 +56,8 @@ struct GlobalIllumination
     lightingHash:    u64            // Hash of the lights, environment and geometry of the last frame.
     lightingKnown:   bool           // Whether `lightingHash` holds a frame's lighting.
     gatherFrame:     u32            // The directional cache can outlive a probe layout.
-    gridFrame:       u32            // Last frame that introduced a new cascade layout.
+    gridFrame:       u32            // Last frame that replaced a large part of the probes: a first layout, a cut, or a new spacing.
+    scrollFrame:     u32            // Last frame whose grid was not the one of the frame before.
     lightingFrame:   u32            // Frame of the last edit of the lighting, zero before any.
     lightingMoving:  bool           // Whether that edit followed another one by a few frames.
     placementHash:   u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
@@ -523,7 +524,13 @@ impl GlobalIllumination
         .volume.fillConstants(ref .constants, settings, .volume.frame)
         if .volume.frame == 1 or previous != .constants.cascades
         {
-            .gridFrame = .volume.frame
+            // A grid that follows a moving camera keeps most of its probes.
+            .scrollFrame = .volume.frame
+            let kept = .volume.keptProbes(previous)
+            if .volume.frame == 1 or 4 * kept < 3 * .volume.probeCount()
+            {
+                .gridFrame = .volume.frame
+            }
         }
 
         .constants.atlases  = [.irradianceEntry.index, .visibilityEntry.index, .samplerEntry.index, .dataEntry.index]
@@ -531,9 +538,14 @@ impl GlobalIllumination
         .active = true
     }
 
-    // Leave the full budget to new cells and lighting changes. Once a
-    // stable layout has had time for an initial sweep and six more to
-    // propagate bounces, spend half the budget on background refresh.
+    // Frames after a step of the grid during which the camera counts as moving.
+    const ScrollFrames = 32
+
+    // Leave the full budget to lighting changes and to a layout made of new
+    // cells. Once a layout has had time for an initial sweep and six more to
+    // propagate bounces, spend half the budget on background refresh, and a
+    // quarter while the camera moves: the few cells it brings in come first
+    // in the schedule, and the others light surfaces that soon leave the view.
     // Count every slot as active so inactive probes cannot shorten the ramp.
     mtd limitSettledUpdates()
     {
@@ -542,7 +554,8 @@ impl GlobalIllumination
         let sweep    = (.volume.probeCount() + perFrame - 1) / perFrame
         if .volume.frame > last and .volume.frame - last >= 7 * sweep
         {
-            .constants.rays[2] = Math.max(.volume.raysPerProbe, .volume.rayBudget / 2)
+            let scrolls = .volume.frame - .scrollFrame < ScrollFrames
+            .constants.rays[2] = Math.max(.volume.raysPerProbe, .volume.rayBudget / (scrolls ? 4 : 2))
         }
     }
 

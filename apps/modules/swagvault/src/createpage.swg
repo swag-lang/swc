@@ -272,6 +272,7 @@ impl CreatePage
 
     // Says how many key files the new vault will need, on the link that chooses them.
     mtd setKeyFileCount(count: u64)
+        where ends any IconButton.name
     {
         let texts = appStrings()
         if count

@@ -88,6 +88,12 @@ impl GroupSchedule
             me.work(ref workers[index])
         })
 
+        // The workers hold the summaries.
+        if let proposal = .program.proposal
+        {
+            proposeClauses(.program, .summaries, proposal)
+        }
+
         .reportViews(ref workers)
         .reportReleases(ref workers)
     }

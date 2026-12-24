@@ -32,6 +32,7 @@ struct SourceProgram
     record: maybe *BuildRecord = null       // Remembers the files that `build` writes
     passed: u32                             // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
+    proposal: maybe *Semantic.ClauseProposal     // Receives the clauses that the signatures lack
 
     private
     {
@@ -103,9 +104,9 @@ impl SourceProgram
         .warnings = WarningNames.of(options)
         let isTest = options.command == .Test
         var last   = isTest ? options.stage : .All
-        if options.command == .Syntax or options.command == .Sema
+        if options.command == .Syntax or options.command == .Audit or options.command == .Sema
         {
-            last = options.command == .Syntax ? .Syntax : .Sema
+            last = options.command == .Sema ? .Sema : .Syntax
         }
 
         .load(paths, isTest, last == .Lex)
@@ -116,6 +117,13 @@ impl SourceProgram
         {
             .stage("syntax", [files.toString()], .watch.elapsedMicroseconds())
             .reportMissing()
+            if options.command == .Audit and not .writer.errorCount
+            {
+                var audit: SafetyAudit
+                audit.read(ref .set, .writer)
+                audit.write(.writer, .watch.elapsedMicroseconds())
+            }
+
             return
         }
 
@@ -478,6 +486,7 @@ impl SourceProgram
             isLoaded: isBuild and .artifact == .SharedLibrary and .options.exportDirectory.length == 0,
             isRuntime: .isRuntime,
             facts: .facts,
+            proposal: .proposal,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,

@@ -80,6 +80,7 @@ impl Volume
     // The directory that holds `path`, and the last name of the path; a null parent when a
     // directory on the way is missing.
     mtd resolveParent(path: string)->{parent: maybe *Node, name: string}
+        where result from me or path
     {
         let parts = splitPath(path)
         if parts.isEmpty()
@@ -188,6 +189,7 @@ impl Volume
     mtd nodeIndex(id: u64)->u64 => .nodeLookup.nodePosition(id)
 
     mtd removeNodeAt(index: u64)
+        where ends .nodes
     {
         Swag.assert(index < .nodes.count)
         .nodeLookup.remove(ref .nodes[index])

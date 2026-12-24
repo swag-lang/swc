@@ -13,6 +13,7 @@ struct AutoUnmountMonitor
 impl AutoUnmountMonitor
 {
     mtd start(window: *MainWindow)
+        where .window keeps window
     {
         .window = window
         .session.start()

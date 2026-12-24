@@ -49,6 +49,7 @@ func run(options: *const Options, writer: *RecordWriter)->s32
         let errors   = writer.errorCount ? countText(writer.errorCount, "error") : String{}
         let warnings = writer.warningCount ? countText(writer.warningCount, "warning") : String{}
         let hasCode  = options.command != .Syntax and
+                       options.command != .Audit and
                        options.command != .Sema and
                        options.command != .Format and
                        options.command != .Clean and
@@ -156,7 +157,7 @@ private impl Session
         {
         case .Clean: return Cleaner{.options, .writer}.run()
         case .New:   return ProjectMaker{.options, .writer}.run()
-        case .Fix:   return Fixer{.options, .writer}.run()
+        case .Fix:   return .options.writesClauses ? ClauseWriter{.options, .writer}.run() : Fixer{.options, .writer}.run()
         case .Info:  return Information{.options, .writer}.run()
         default:     break
         }

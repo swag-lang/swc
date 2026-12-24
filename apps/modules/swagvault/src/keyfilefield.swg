@@ -218,6 +218,7 @@ private impl KeyFileField
 impl KeyFileField
 {
     mtd computeKeyFileCommandState(evt: *CommandStateEvent)->bool
+        where evt.icon.imageList keeps me
     {
         let texts = appStrings()
         var name: string
@@ -250,6 +251,7 @@ impl KeyFileField
     }
 
     mtd runKeyFileCommand(id: WndId, arguments: [..] const string)->bool
+        where ends .paths
     {
         switch id
         {
@@ -353,6 +355,7 @@ impl KeyFileField
 
     // Replaces the selection with a copy of `paths`, in order.
     mtd setPaths(paths: [..] const String)
+        where ends .paths
     {
         .paths.clear()
         for path in paths
@@ -365,6 +368,7 @@ impl KeyFileField
 
     // Replaces `destination` with a copy of the selected paths, in order.
     mtd copyPaths(destination: *Array!{String})
+        where ends destination
     {
         destination.clear()
         for path in .paths

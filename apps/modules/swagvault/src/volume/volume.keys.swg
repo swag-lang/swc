@@ -115,6 +115,7 @@ impl Volume
     // deliberate downgrade a caller states outright, unlike [[Volume.addPassword]],
     // which refuses to add an unprotected way into a container that has one.
     mtd changePassword(current, replacement: [..] const u8) fail
+        where ends .blocks.free
     {
         try .requireWritable()
         if .file.base and (not replacement.count or (try HiddenLocator.opensOuter(ref .file.stream, replacement)))
@@ -187,6 +188,7 @@ impl Volume
     // undo the protection of every other slot without saying so. Removing the
     // protection is [[Volume.changePassword]] with an empty replacement.
     mtd addPassword(additional: [..] const u8)->u64 fail
+        where ends .blocks.free
     {
         try .requireWritable()
         if .file.base and (not additional.count or (try HiddenLocator.opensOuter(ref .file.stream, additional)))
@@ -226,6 +228,7 @@ impl Volume
     // another password that opens a different active slot prevents an interrupted
     // add from being mistaken for a usable way into the container.
     mtd removePassword(password, retainedPassword: [..] const u8) fail
+        where ends .blocks.free
     {
         try .requireWritable()
         let index = try .findKeySlot(password)

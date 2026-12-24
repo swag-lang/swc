@@ -197,6 +197,9 @@ impl MainWindow
 
     // Opens an error box and keeps its summary and cause on the notice line.
     mtd showError(key: *const string, err: maybe any = null, shortTitle = false, number = 0_u64)
+        where .statusHeadline.key keeps key
+        where ends any Application
+        where ends any Timer
     {
         .statusHeadline = {key, number}
         let failure = describeFailure(err)

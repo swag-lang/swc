@@ -65,6 +65,7 @@ impl MountedDrives
     // The caller becomes responsible for closing and releasing what it gets back: this model
     // holds a mount only while it shows it.
     mtd detach(index: u64)->maybe *MountedVault
+        where ends .drives
     {
         Swag.assert(index < .drives.count)
         let result = .drives[index].volume

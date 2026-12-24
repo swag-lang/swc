@@ -203,6 +203,7 @@ impl UnlockCard
 
     // Opens or closes the in-card list, keeping the mount choices and their context together.
     mtd toggleKeyFiles()
+        where ends any Surface
     {
         .keyFileList.show(not .keyFileList.isLocallyVisible())
         .setKeyFileCount(.window.unlockKeyFiles.count)

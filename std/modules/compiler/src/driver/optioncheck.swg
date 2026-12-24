@@ -18,10 +18,30 @@ func checkOptions(options: *const Options, writer: *RecordWriter)->bool
         return true
     }
 
-    if options.command == .Fix and options.editsFile.isEmpty()
+    if options.command == .Fix
     {
-        writer.error("cmd_err_fix_no_edits", "command 'fix' needs '--edits'", "", "save the compiler output to a file and pass it as '--edits <file>'")
-        return false
+        if options.writesClauses and options.editsFile.length
+        {
+            return reportConflict(writer, "--clauses", "--edits")
+        }
+
+        if options.writesClauses and options.module.isEmpty()
+        {
+            writer.error("cmd_err_fix_no_module", "'fix --clauses' needs '--module'", "", "name the directory of the module, which holds 'module.swg'")
+            return false
+        }
+
+        if not options.writesClauses and options.module.length
+        {
+            writer.error("cmd_err_fix_no_clauses", "'fix' takes '--module' with '--clauses' only", "", "the records of '--edits' name the files that they change")
+            return false
+        }
+
+        if not options.writesClauses and options.editsFile.isEmpty()
+        {
+            writer.error("cmd_err_fix_no_edits", "command 'fix' needs '--edits' or '--clauses'", "", "save the compiler output to a file and pass it as '--edits <file>'")
+            return false
+        }
     }
 
     if options.command == .Info and

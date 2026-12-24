@@ -149,6 +149,8 @@ impl Volume
     // Replaces a logical range with one physical run and defers the old physical ranges until
     // the metadata commit makes the new mapping durable.
     mtd replaceBlockRun(node: *Node, logical, physical, count: u64)
+        where ends .blocks.deferredFree
+        where ends node.blocks
     {
         Swag.assert(count != 0 and logical <= Swag.U64.Max - count)
         let end = logical + count
@@ -266,6 +268,8 @@ impl Volume
 
     // Releases every block of a node at the next commit.
     mtd freeNodeBlocks(node: *Node)
+        where ends .blocks.deferredFree
+        where ends .touched
     {
         for mapping in node.blocks
         {
@@ -278,6 +282,8 @@ impl Volume
 
     // Releases, at the next commit, the blocks of a node past `newSize`.
     mtd trimNode(node: *Node, newSize: u64)
+        where ends .blocks.deferredFree
+        where ends .touched
     {
         var keepBlocks = newSize / BlockSize
         if newSize % BlockSize
@@ -337,6 +343,8 @@ impl Volume
     // Sets the size of a file: a longer file reads zeros past its old end, and a shorter one
     // releases the blocks it no longer reaches.
     mtd resizeNode(nodeId, newSize: u64) fail
+        where ends .blocks.deferredFree
+        where ends .touched
     {
         try .requireWritable()
         let node = unwrap .nodeById(nodeId)
@@ -444,6 +452,7 @@ impl Volume
     // Writes to a file at `offset`, or at its end; a constrained write stays within the current
     // size. Returns the bytes written.
     mtd writeNode(nodeId: u64, offset: u64, source: [..] const u8, writeToEnd, constrained: bool)->u32 fail
+        where ends .touched
     {
         try .requireWritable()
         let node = try .fileNode(nodeId)

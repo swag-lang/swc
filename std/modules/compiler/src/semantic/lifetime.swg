@@ -103,7 +103,7 @@ func isLifetimeName(name: string)->bool
 }
 
 // Returns the function a struct declares itself for a part of the lifetime of its values, or zero.
-private func hookOf(program: *Program, type: TypeId, hook: LifetimeFlags)->SymbolId
+func hookOf(program: *Program, type: TypeId, hook: LifetimeFlags)->SymbolId
 {
     let owner = program.types.structOf(type).symbol
     let found = program.find(owner, program.names.intern(hookName(hook)))

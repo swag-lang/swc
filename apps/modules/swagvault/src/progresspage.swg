@@ -19,6 +19,8 @@ impl ProgressFigure
 
     // Creates the figure in `parent`, at zero.
     func create(parent: *Wnd)->*ProgressFigure
+        where ends any FontCache
+        where ends parent.children
     {
         let height      = parent.theme().createDefaultFont(NumberSize, .Light).height
         with let result = Wnd.create!{ProgressFigure}(parent, Math.Rectangle{0, 0, 0, Math.ceil(height)})

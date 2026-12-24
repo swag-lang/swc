@@ -62,6 +62,7 @@ namespace Fuse
     }
 
     func lookup(owner: *MountedVolume, path: maybe [*] const u8, info: maybe *Linux.fuse_file_info)->*Node fail
+        where result from owner
     {
         var node: maybe *Node
         if info and info.fh
@@ -387,6 +388,7 @@ namespace Fuse
         => callbackRead(current(), path, buffer, size, offset, info)
 
     func callbackWrite(owner: *MountedVolume, path: maybe [*] const u8, buffer: [*] const u8, size: u64, offset: s64, info: *Linux.fuse_file_info)->s32
+        where ends owner
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
@@ -441,6 +443,7 @@ namespace Fuse
         => callbackWrite(current(), path, buffer, size, offset, info)
 
     func callbackTruncate(owner: *MountedVolume, path: maybe [*] const u8, size: s64, info: maybe *Linux.fuse_file_info)->s32
+        where ends owner
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
@@ -630,6 +633,7 @@ namespace Fuse
         => callbackAccess(current(), path, requested)
 
     func callbackChmod(owner: *MountedVolume, path: maybe [*] const u8, permissions: u32, info: maybe *Linux.fuse_file_info)->s32
+        where ends owner
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()
@@ -688,6 +692,7 @@ namespace Fuse
         => callbackChown(current(), path, uid, gid, info)
 
     func callbackUtimens(owner: *MountedVolume, path: maybe [*] const u8, times: maybe [*] const Linux.timespec, info: maybe *Linux.fuse_file_info)->s32
+        where ends owner
     {
         owner.volume.accessLock.lock()
         defer owner.volume.accessLock.unlock()

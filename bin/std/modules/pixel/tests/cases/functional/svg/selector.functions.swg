@@ -12,13 +12,13 @@ private const Row = """\
 
 func requireSelected(selector: string, expected: string)
 {
-    let source  = Format.toString("<svg xmlns='http://www.w3.org/2000/svg' width='80' height='10'><style>@namespace s url(http://www.w3.org/2000/svg);@namespace o url(urn:o);%{fill:red}</style><g>%</g></svg>", selector, Row)
+    let source  = Format.toString("<svg xmlns='http://www.w3.org/2000/svg' width='80' height='10'><style>@namespace s url(http://www.w3.org/2000/svg);@namespace o url(urn:o);% {fill:red}</style><g>%</g></svg>", selector, Row)
     let drawing = expect Svg.Drawing.parse(source)
     let image   = drawing.rasterize(80, 10, 1)
-    for mark, index in expected.toSlice()
+    for index in expected.count
     {
         let isRed = image.pixelColor(cast(s32, index) * 10 + 5, 5).argb == 0xFFFF0000
-        Swag.require(isRed == (mark == 'x'), selector)
+        Swag.require(isRed == (expected[index] == 'x'), Format.toString("% %", selector, image.pixelColor(cast(s32, index) * 10 + 5, 5)).toString())
     }
 }
 

@@ -153,6 +153,7 @@ struct Program
     module:          IrModule                           // Result
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
+    linked:          Array!{String}                     // Names that `#foreignlib` gives
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
@@ -273,6 +274,7 @@ impl Program
         .tokenNames.clear()
         .nameScopes.clear()
         .provided.clear()
+        .linked.clear()
         .included.clear()
         .printed.clear()
         .lookup.clear()

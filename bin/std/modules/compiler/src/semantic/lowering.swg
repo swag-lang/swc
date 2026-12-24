@@ -119,6 +119,8 @@ struct LoweredProgram
     // Functions whose code is not whole because of an error, which nothing can call.
     public broken: Array!{u32}
 
+    public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
+
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
 
@@ -537,6 +539,7 @@ internal impl Lowering
 
         Semantic.describeShown(ref .program)
         result.included = #move .program.included
+        result.linked   = #move .program.linked
         result.printed  = #move .program.printed
         result.module   = #move .program.module
         return result
@@ -578,6 +581,7 @@ internal impl Lowering
         split.calls     = program.addData(count, 1, isVariable: true)
         result.module   = program.module
         result.included = program.included
+        result.linked   = program.linked
         result.printed  = #move program.printed
         return result
     }

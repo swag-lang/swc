@@ -61,7 +61,8 @@ was there stays.
 | --- | --- |
 | `tool.py swcs` | Build and install `swcs` |
 | `tool.py swcs check` | Build, then run the tests of the compiler module |
-| `tool.py swcs package` | Check, then write the compilers of the next base release, for both systems |
+| `tool.py swcs package` | Increment the build number of `swcs`, check it, then write the files of the next release |
+| `tool.py swcs package-apps` | Write the applications of the release for the other system |
 
 The base is, in this order:
 
@@ -69,6 +70,22 @@ The base is, in this order:
 2. The release that `tools/compiler/swcs-base.json` pins, with the SHA-256 of its files. It is downloaded once. No release is
    pinned yet.
 3. `bin/swc[.exe]`. On Linux, build it as described below, then pass it with `--base`.
+
+Each release has its own version, such as `0.1.1198`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
+program. An ordinary build or commit keeps the number.
+
+The release is public, so it holds every program, in release and in devmode, for Windows and for Linux: `swcs` with
+the runtime and the standard modules, Swag Scope, Swag Capture and Swag Vault. It also holds the two bare `swcs` that
+the pin names. To publish one:
+
+1. On Windows, run `python tools/tool.py swcs package`. It writes the new build number in
+   `bin/std/modules/compiler/src/version.swg`. Commit and push that file.
+2. On Linux, on that commit, run `python3 tools/tool.py swcs package-apps`. The programs hold the path of their sources,
+   so use a checkout outside the home directory. An application evaluates code of its system
+   while it compiles, so Windows cannot build the ones of Linux.
+3. Publish the files of both `tools/compiler/swcs/.output/package` directories, except `swcs-base.json`, under the tag that
+   this file names.
+4. Copy `swcs-base.json` to `tools/compiler/` and commit it. Every machine then starts from this release.
 
 Publish a new base only when the current one no longer builds the sources, for example before they use a new form of
 the language: first a commit that teaches the form to `swcs`, then the release, then the sources that use it.

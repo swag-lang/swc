@@ -76,3 +76,5 @@ checksums. The report flags differences in the presence of ink on a 32 by 32 sam
 Compare checksums between Swag builds to detect raster changes. Review pixels
 separately when comparing visual output with PDFium. A successful timing alone can also
 cover a fallback path, so check the returned object and ink counts when adding a case.
+
+The last results are in [reports/results.md](reports/results.md).

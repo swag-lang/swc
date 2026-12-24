@@ -203,6 +203,13 @@ impl Decoder
     // APNG fields live in chunk payloads whose addresses are not necessarily aligned.
     func safeDatas(chunk: DecodeChunk)->[..] const u8 => cast([..] const u8, unwrap chunk.datas)
 
+    // Tells whether a compressed or international text starts with a keyword and holds more.
+    func isTextChunk(payload: [..] const u8)->bool
+    {
+        let count = Slice.findLinear(payload, 0_u8)
+        return count >= 1 and count <= 79 and payload.count > count + 2
+    }
+
     mtd getExpectedDecompressedSize()->u64
     {
         if .header.interlaceMethod == .None
@@ -854,6 +861,28 @@ impl Decoder
                         result.metadata.add(md)
                     }
                 }
+
+            // An invalid density or text does not prevent reading the picture.
+            case .PHYs, .ZTXt, .ITXt:
+                let isDensity = ch.type == PHYs
+                let isPacked  = ch.type == ZTXt
+                let payload   = Decoder.safeDatas(try .readChunk(ch))
+                if not .decOptions.decodeMetadata or not (isDensity ? payload.count == 9 : isTextChunk(payload))
+                {
+                    break
+                }
+
+                let packet = isDensity or isPacked ? Array!{u8}{} : Metadata.internationalPacket(payload)
+                if packet.count
+                {
+                    result.metadata.add(Metadata.xmpRecord(packet.toSlice()))
+                    break
+                }
+
+                var record: ImageMetadata
+                record.tag = isDensity ? "pHYs" : isPacked ? "zTXt" : "iTXt"
+                record.value.add(payload)
+                result.metadata.add(#move record)
 
             case .EXIf:
                 let chunk = try .readChunk(ch)

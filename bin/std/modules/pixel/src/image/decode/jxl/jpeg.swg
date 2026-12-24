@@ -817,7 +817,7 @@ public func reconstructJpeg(buffer: [..] const u8, options: DecodeOptions = {})-
     var data: JpegData
     try data.read(view.jpeg)
     var stream: Codestream
-    try stream.open(view.bytes, "", options)
+    try stream.open(view.bytes, "", "", options)
     var profile: [..] const u8 = ""
     for ref entry in stream.metadata where entry.isTag("ICC")
     {

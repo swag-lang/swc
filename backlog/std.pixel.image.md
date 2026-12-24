@@ -25,7 +25,9 @@ ships; history lives in Git, not here.
   channel, which differs from the exact transform by up to twelve steps of eight bits at the edge of the gamut
   (`image.displaycolors.swg` checks both ways against each other).
   [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
-- Next: attach the PNG profile.
+- Next: attach the PNG profile in the decoder. Inflate it with a size limit, check its length and its
+  color space against the picture, and compare the conversion with Little CMS. Then take the CMYK
+  profiles of JPEG XR and JPEG 2000, 12-bit and lossless CMYK JPEG, and black point compensation.
 - Done when: every format that carries a profile attaches it, and a PNG picture in Display P3 shows in Scope
   as it does in Chrome.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
@@ -70,10 +72,10 @@ ships; history lives in Git, not here.
 - Evidence: sequential JPEG, still lossy WebP, eligible TIFF/BMP, and a bounded PNG subset have
   reduced paths. PNG still inflates the whole stream; APNG, Adam7, palette, transparency keys,
   and other sample depths use fallback. VP8L needs incremental reverse transforms before a
-  sampled result could save work or peak memory. TIFF currently returns no metadata.
+  sampled result could save work or peak memory. TIFF previews return no metadata.
 - Next: profile embedded JPEG decode separately from SVG parsing. Evaluate independently compressed
-  TIFF storage and native OpenEXR tile previews. Carry normalized TIFF metadata through
-  previews once std.pixel.image.044 defines it.
+  TIFF storage and native OpenEXR tile previews. Carry TIFF metadata, which a
+  full decode now returns, through previews.
 - Done when: new codec paths report native reduction versus fallback and preserve the defined
   region/preview pixels within the resampling tolerance with bounded allocations.
 - Related: std.pixel.image.038, std.pixel.019
@@ -91,12 +93,16 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.044 — Normalize remaining image metadata across codecs
 
-- Evidence: `Exif.orientationOf` and `Exif.captureTimeOf` expose typed EXIF values. Pixel density,
-  textual fields, ICC identity and thumbnails still lack a shared codec-independent contract.
-- Next: define the missing normalized properties over preserved opaque records, starting with
-  density. Verify the load policy for encoded orientation across formats.
-- Done when: JPEG, PNG, WebP and TIFF fixtures share a normalized vocabulary, unknown metadata
-  round-trips where supported, and orientation is applied exactly once.
+- Evidence: `Metadata.densityOf`, `textOf`, `xmpOf` and `thumbnailOf` read the records of JPEG, PNG,
+  WebP, TIFF, JPEG XL, BMP and PSD, and the encoders of the first five exchange density, EXIF, XMP and
+  comments. Pillow reads back the same values from the files that Pixel converts. Three parts are missing:
+  the texts inside an XMP packet; the density of JPEG 2000, JPEG XR and PCX files; and the ICC
+  profile of PNG, whose encoder still writes an `ICC` record as a `tEXt` chunk with binary content.
+  JPEG leaves out an XMP packet that exceeds one segment.
+- Next: write and read the PNG `iCCP` chunk with std.pixel.image.019, then read `dc:title`,
+  `dc:description`, `dc:creator` and `dc:rights` when no other record has the text.
+- Done when: a profile survives JPEG to PNG to JPEG byte for byte, and a photo that carries its
+  description only in XMP answers `Metadata.textOf`.
 - Related: std.pixel.001, std.pixel.image.019
 
 ### std.pixel.image.047 — Improve lossy WebP mode choice and alpha file size
@@ -237,6 +243,10 @@ ships; history lives in Git, not here.
   [[Pixel.CompressedTextureSource]] carries BC1 through BC7, ETC2 RGB8/RGBA8 and ASTC 4x4, so
   signed BC4/BC5, EAC, punch-through ETC2 and the other ASTC footprints reach the renderer
   uncompressed. OpenGL accepts signed RGTC payloads wherever it accepts BC4/BC5.
+  Not started. The changes needed: `CompressedTextureFormat` gets `BC4Signed` and `BC5Signed`, which
+  `TextureBlocks` already decodes (to half floats, not to 8 bits), and which turn their rows like the unsigned ones; ASTC gets block
+  dimensions in `CompressedTextureSource`, since `compressedBlockByteCount` assumes blocks of 4 by 4;
+  the `readCompressed` of DDS, KTX, KTX2, PVR and ASTC map their formats to them.
 - Next: add signed BC4/BC5 to the compressed formats, then a footprint for ASTC on devices that
   report the extension.
 - Done when: signed normal maps and one wide ASTC texture upload unchanged, and their rendered
@@ -323,20 +333,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.097 — SVG masks and filter graphs need an upright view
-
-- Evidence: `Svg.Drawing.paintSvgMaskScope` and `paintSvgFilterScope` rasterize their group on the
-  device grid and give up when the transform turns or mirrors it. The group is then painted
-  without its mask or its filter. A masked or filtered element that is itself turned inside an
-  upright drawing keeps its mask, but not its filter graph. A mask or a filter in box units also
-  needs geometry, so a group that holds text gets the region of the whole drawing for a mask and
-  no filter.
-- Next: rasterize the group in its own axes, then draw the result under the transform. Measure
-  text when the drawing is parsed.
-- Done when: a masked and a filtered group match a browser under 30 and 90 degrees, and box units
-  include the text of the group.
-- Related: std.pixel.018, std.pixel.image.096
-
 ### std.pixel.image.098 — Draw the metafile records that `Metafile.convert` simplifies
 
 - Evidence: `src/metafile/` reads WMF, EMF and EMF+ and names what it leaves out in
@@ -351,13 +347,14 @@ ships; history lives in Git, not here.
   of one.
 - Related: app.scope.pptx.008
 
-### std.pixel.image.099 — Match the functional pseudo-classes in SVG stylesheets
+### std.pixel.image.099 — Match the remaining SVG style conditions
 
-- Evidence: `StyleSheet` agrees with Chromium on tags, classes, identifiers, attributes, combinators,
-  `:root`, `:first-child`, `:last-child`, `:only-child`, `!important` and `@media`. A selector with
-  `:not`, `:is`, `:where`, an `:nth-` or an `-of-type` pseudo-class, a namespace prefix or an escaped
-  character matches nothing. Rules inside `@supports` and `@layer` are skipped.
-- Next: collect published drawings that need one of them, starting with `:not` and `:nth-child`.
+- Evidence: on random stylesheets, `StyleSheet` agrees with Chromium on tags, classes, combinators, `:not`,
+  `:is`, `:where`, the `:nth-` and `-of-type` pseudo-classes, namespace prefixes of elements, escapes,
+  `@media`, `@supports` and `@layer`. A selector with `:has`, `:empty`, `:lang`, `:link`, `:nth-child(n of S)`,
+  or a namespace or an escape in an attribute condition matches nothing. `@supports` accepts any property
+  name and value without a foreign vendor prefix, such as `(x:y)`.
+- Next: collect published drawings that need one of them before adding it.
 - Done when: the forms that published drawings use match Chromium, or the entry is closed for lack of one.
 
 ### std.pixel.image.100 — Composite the opacity of an SVG element once
@@ -365,6 +362,9 @@ ships; history lives in Git, not here.
 - Evidence: `opacity` multiplies the alpha of each fill, stroke, and child. Where they overlap, the
   picture is darker than in Chromium, which paints the element or the group whole and then fades it:
   a rectangle with `opacity='.4'`, a fill and a stroke shows its fill through half of the stroke.
+  A filter also reads the faded inks, so a merge of an offset copy with its source shows both.
+- Evidence: when a document repeats an identifier, an element outside `defs` does not hide a later one
+  inside `defs` from a `use`. Chromium takes the first.
 - Next: when an element with an opacity paints more than one overlapping ink, record its range like a
   mask does and fade the composed picture; keep the present path for a single ink.
 - Done when: a stroked shape and a group of overlapping shapes match Chromium at partial opacity, and

@@ -172,7 +172,7 @@ func requireShown(view: *Picture.Panel, index: s32, parts: [..] const string)
     }
 }
 
-// A document layer tells how its document shows it, and a mask names its layer.
+// A document layer tells how its document shows it, a mask names its layer, and a selection its name.
 #test
 {
     var host: Testing.HeadlessHost
@@ -187,6 +187,7 @@ func requireShown(view: *Picture.Panel, index: s32, parts: [..] const string)
     requireShown(view, 2, [shown.ui_ItemHidden, shown.ui_BlendMultiply, faded.toString()])
     requireShown(view, 3, [mask.toString(), shown.ui_ItemDisabled, origin.toString()])
     requireShown(view, 4, [shown.ui_ItemClipped, shown.ui_BlendLinearDodge, shown.ui_ItemEffects])
+    requireShown(view, 8, [shown.ui_ItemSelection, "Alpha 1"])
 }
 
 // Over a set of independent images the summary names the item in view, its size and its place in

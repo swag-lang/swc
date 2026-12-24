@@ -68,6 +68,8 @@ private func imageSetCommandWidth(metrics: *const ThemeMetrics, animated: bool)-
     (animated ? 128 + 12 : ImageItemSelectorWidth + 12) +
     (animated ? themeActionButtonSize(metrics) + 10 : 0)
 
+private func channelText(info: *const ImageFrameInfo)->string => info.channelState.isInk ? texts().ui_ItemInk : texts().ui_ItemSelection
+
 private func imageItemDescription(info: *const ImageFrameInfo, index, count: s32)->String
 {
     var result = Viewer.pageText(cast(u64, index), cast(u64, count))
@@ -85,6 +87,9 @@ private func imageItemDescription(info: *const ImageFrameInfo, index, count: s32
 
     case .Mask:
         result += Format.toString(" · %", Format.toString(texts().ui_ItemMask, info.layer))
+
+    case .Channel:
+        result += Format.toString(" · %", channelText(info))
 
     case .Texture:
         result += Format.toString(" · %", Format.toString(texts().ui_ItemLevel, info.level))
@@ -905,6 +910,10 @@ impl Panel
         if info.kind == .Mask
         {
             result += Format.toString(" · %", Format.toString(texts().ui_ItemMask, info.layer))
+        }
+        else if info.kind == .Channel
+        {
+            result += Format.toString(" · %", channelText(info))
         }
 
         if not info.name.isEmpty()

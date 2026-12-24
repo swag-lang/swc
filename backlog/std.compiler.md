@@ -79,19 +79,27 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   a type, 1 % a description of a type, 10 % a name, 13 % a function, 31 % a symbol, and 54 % some data. Those that add
   nothing but data are 63 % of the bodies, but take only 21 % of the time. So it is not enough to give the threads the
   bodies that are alone: the ones that add something must run beside the others too. `swagcapture` gives the same shares.
-- Plan: lower the bodies by waves. A wave takes the functions that wait, in their order. Each thread reads the tables
-  as they were when the wave started, and writes what it adds in tables of its own: names, types, symbols, functions,
-  instances, descriptions, and data with its relocations. Their numbers start after those of the shared tables.
-- Plan: after a wave, one thread adds the results to the shared tables, in the order of the functions, and gives the
-  numbers their last value in the code and in the marks. An instance that two bodies asked for is made once. The
-  order never depends on the threads, so neither do the numbers, the data or the messages.
-- Plan: a body that needs more than the shared tables stops, and one thread lowers it after the wave. This is the case
-  of an evaluation that runs a body of the same wave, of a return type that another body tells, and of a value that
-  changes state for all, such as the steps left for the evaluations.
-- Plan: go there in steps that each keep the same files. First, keep the symbols of the inside of a body out of the
-  shared table. Then make `Body` reach the tables only through functions that can add, and record what a body added.
-  Then lower one wave on one thread with separate tables, and compare its files. Threads come last.
-- Next: measure the scaling of the parsing on a quiet machine, then take the first step of this plan.
+- Evidence: lowering the bodies takes 9.3 s of the 18.5 s of the semantic pass of `swagscope` in devmode with one thread.
+  The optimizer that follows is not in the way: its order lets four threads do four times the work of one, by a
+  simulation on the size of the functions. In devmode the processor time of a build is the same with 1, 2 and 4 threads
+  (19.7, 19.3 and 18.6 s). In release it went from 24.4 to 29.7 s with two threads, on a loaded machine: to measure again.
+- Evidence: what a body changes in the records that exist already matters more than what it adds. In `swagscope`, 21 %
+  of the bodies settle a declaration or ask for a function that nothing used before, and they take 70 % of the time:
+  25 % of the bodies and 73 % in `swagcapture`. The bodies that change nothing but data are two thirds, for 9 % of it.
+- Evidence: settling itself, with the bodies that it needs at once, takes 25 % of the time of the bodies of `swagscope`
+  and 22 % in `swagcapture`. The evaluations outside of it take 7 %. About 67 % is left for the plain work of the
+  bodies, between two of these steps. So four threads can at best make the bodies twice as fast.
+- Rejected: waves where a body that needs more than the shared tables stops, and is lowered again by one thread. The
+  bodies that would stop take 70 % of the time.
+- Plan: let a body wait for a declaration rather than stop. The threads read the tables while one of them, which holds a
+  lock, settles what a body asks for. The tables must then grow without moving their records: many functions keep the
+  address of a symbol, a type or a function. This part changes no output and can come first, one table at a time.
+- Plan: the numbers would depend on the threads, so each body records what it asked for first. Once all the bodies are
+  written, one thread gives the types, the symbols, the functions and the data their last numbers, in the order that one
+  thread would have met them. The messages wait too, and come out in that order. What reads a number before the end,
+  such as an evaluation that looks at the descriptions of the types, is the risk of this plan.
+- Next: give the symbols a table that does not move its records, and check that one thread is not slower. Then measure
+  the time that the threads would wait for the lock, from the steps that one thread records.
 - Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
@@ -573,13 +581,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
-- Evidence: on Linux with four threads, the peak of a build is 952 MB for `swagscope` in release and 998 MB in devmode,
-  559 and 603 MB for `swagcapture`. It is at the analysis of the views. In `swagscope`, 5.4 million instructions then
-  take 175 MB, the trees 100, the tokens 58, the texts 46, the symbols 57, the marks 49 and the names of the tokens 29.
-- Evidence: the allocator keeps blocks and pages for later, up to 290 MB in the native writer. Freeing the names of the
-  tokens before the analysis changes nothing, for this reason. Its attributes still read the trees.
-- Next: resolve the attributes before the analysis, then free the trees and the names together. Let a command compare a
-  build with its limit.
+- Evidence: on Linux with four threads, the peak of a build of `swagscope` is 890 MB in release and 957 MB in devmode.
+  It is at the analysis of the views, a little above the evaluations that end the bodies. The instructions then take
+  200 MB, the trees 100, the tokens 59, the symbols 57, the texts 47 and the marks 35. The writer of the file stays
+  under 810 MB, now that the allocator gives back what it keeps before the optimizer and before that writer.
+- Evidence: each thread of the analysis of the views adds about 15 MB: 60 MB with one thread and 100 with four.
+- Evidence: about forty places read the trees by their source, and some of them resolve a symbol of the runtime after the
+  bodies. A task can still write the trees of a module for the next command.
+- Next: list what reads the trees once the bodies are written, with a compiler in devmode that finds them empty, then
+  free those of the imported modules there. Let a command compare a build with its limit.
 - Done when: the builds of `core`, `gui` and `swagscope` have a limit that a command checks, and stay under it.
 - Related: std.compiler.072
 

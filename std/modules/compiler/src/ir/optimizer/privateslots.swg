@@ -12,6 +12,8 @@ struct PrivateSlots
     isPrivate: Array!{bool}     // For each slot
     isRead:    Array!{bool}     // For each slot, when something can read it
     hasAny:    bool             // There is one
+
+    private left: u64     // Number of them
 }
 
 // Tells what a function that is being optimized knows of the ones that it calls.
@@ -54,13 +56,15 @@ impl PrivateSlots
         reset(ref .roots, function.values.count, NoValue)
         reset(ref .isPrivate, function.slots.count, true)
         reset(ref .isRead, function.slots.count, false)
+        .left = function.slots.count
         for ref slot, i in function.slots where slot.isShown
         {
-            .isPrivate[i] = false
+            .lose(cast(u32, i))
         }
 
-        // A value that is written once comes before what reads it in this order.
-        for index in graph.order
+        // A value that is written once comes before what reads it in this order. The rest of the function says nothing
+        // more once no variable is left.
+        for index in graph.order where .left != 0
         {
             let block = function.blocks[index]
             for at in block.first until block.first + block.count
@@ -69,11 +73,7 @@ impl PrivateSlots
             }
         }
 
-        for flag in .isPrivate where flag
-        {
-            .hasAny = true
-            break
-        }
+        .hasAny = .left != 0
     }
 
     // Returns the slot that only the function can reach and that `value` is an address in, or `NoValue`.
@@ -95,6 +95,16 @@ impl PrivateSlots
 
 private impl PrivateSlots
 {
+    // Notes that something else can reach slot `root`.
+    mtd lose(root: u32)
+    {
+        if .isPrivate[root]
+        {
+            .isPrivate[root] = false
+            .left            -= 1
+        }
+    }
+
     mtd visit(function: *IrFunction, inst: *IrInst, definitions: *const Definitions, callees: *const CalleeUses)
     {
         switch inst.op
@@ -102,7 +112,7 @@ private impl PrivateSlots
         case .SlotAddress:
             if definitions.isVariable[inst.dst]
             {
-                .isPrivate[inst.a] = false
+                .lose(inst.a)
             }
             else
             {
@@ -181,7 +191,7 @@ private impl PrivateSlots
 
         if definitions.isVariable[inst.dst]
         {
-            .isPrivate[root] = false
+            .lose(root)
         }
         else
         {
@@ -201,7 +211,7 @@ private impl PrivateSlots
     {
         if value < .roots.count and .roots[value] != NoValue
         {
-            .isPrivate[.roots[value]] = false
+            .lose(.roots[value])
         }
     }
 }

@@ -180,7 +180,7 @@ struct Program
     changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
-    locations:       HashTable!{u64, u64}               // Place in the data of each written part of a source, by the positions of its ends
+    locations:       HashTable!{u64, u64}               // Place in the data of each written part of a source, by its position and its length
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
     depth:           u32                                // Weight of the expressions and declarations under way
@@ -485,6 +485,12 @@ impl Program
 
         let tokens = ref .units[unit].syntax.tokens
         return .units[unit].source.slice(tokens.items[token].start, tokens.lengthOf(token))
+    }
+
+    // Gives back what remembers the name of each token, which only a message still asks for once the bodies are written.
+    mtd forgetTokenNames()
+    {
+        .tokenNames.free()
     }
 
     // Returns the name a token spells.
@@ -1096,6 +1102,9 @@ impl Program
         let known = .relocatedAt(offset)
         return known == 0 ? null : ref .module.relocations[known - 1]
     }
+
+    // Returns, for each 8 bytes of the data, the relocation of the address that starts there plus one, or zero.
+    mtd const relocatedPlaces()->*const Array!{u32} => ref .relocated
 
     // Returns the place in the relocations plus one of the address at `offset`, or zero.
     private mtd const relocatedAt(offset: u64)->u32

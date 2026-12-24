@@ -309,7 +309,7 @@ impl BorrowTable
     {
         .work.clear()
         .work.add(place)
-        return .keep()
+        return .keepSettled()
     }
 
     // Returns the set of the addresses of two others.
@@ -334,8 +334,7 @@ impl BorrowTable
         var result = a
         if not .holds(a, b)
         {
-            .mergeInto(a, b)
-            result = .keep()
+            result = .mergeInto(a, b) ? .keep() : .keepSettled()
         }
 
         deref known = {a, b, result}
@@ -343,15 +342,18 @@ impl BorrowTable
         return result
     }
 
-    // Writes in `work` the addresses of two sets, in their order.
-    private mtd mergeInto(first, second: PlaceSet)
+    // Writes in `work` the addresses of two sets, in their order. Returns whether both have some in the same region:
+    // otherwise, there is nothing to settle.
+    private mtd mergeInto(first, second: PlaceSet)->bool
     {
         .work.clear()
         let left  = .placesOf(first)
         let right = .placesOf(second)
         var a, b  = 0_u64
+        var meets = false
         while a < left.count and b < right.count
         {
+            meets = meets or left[a].region == right[b].region
             if right[b].isBefore(ref left[a])
             {
                 .work.add(right[b])
@@ -366,6 +368,7 @@ impl BorrowTable
 
         .work.add(left[a to])
         .work.add(right[b to])
+        return meets
     }
 
     // Returns whether every address of a set is in another one.
@@ -639,6 +642,12 @@ impl BorrowTable
     private mtd keep()->PlaceSet
     {
         .settle()
+        return .keepSettled()
+    }
+
+    // Returns the set of the addresses in `work`, which are sorted and as few as they can be.
+    private mtd keepSettled()->PlaceSet
+    {
         var hash = 2166136261_u32
         for ref place in .work
         {
@@ -697,13 +706,24 @@ impl BorrowTable
                 at        -= 1
             }
 
-            .work[at] = place
+            if at != i
+            {
+                .work[at] = place
+            }
         }
 
         var kept, from = 0_u64
         while from < .work.count
         {
             let place = .work[from]
+            if from + 1 == .work.count or .work[from + 1].region != place.region
+            {
+                // Most regions have one address in a set.
+                .work[kept] = place.isWhole() ? {place.region, AnyWord, 0} : place
+                kept        += 1
+                from        += 1
+                continue
+            }
 
             // One that can be at any word of the region takes the place of the others.
             var isWhole = false

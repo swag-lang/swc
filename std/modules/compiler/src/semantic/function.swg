@@ -513,6 +513,11 @@ private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, i
     program.around = body
     defer program.around = before
     openFunction(body, info, node)
+    if info.hasConstraints and body.function != NoValue and hasConditions(program, body.function)
+    {
+        takeConditions(body, info)
+    }
+
     if isWrong and info.isInferred
     {
         body.locals.resize(body.captured)
@@ -526,6 +531,37 @@ private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, i
     else
     {
         lowerStatement(body, node)
+    }
+}
+
+// Starts a function with what its callers have shown. Only the checkers of a strict source look at this code.
+private func takeConditions(body: *Body, info: FunctionInfo)
+{
+    let program = body.program
+    let builder = ref body.builder
+    let symbol  = deref ref program.symbols[info.symbol]
+    if info.receiver != Native.Invalid and isLifetimeName(program.names.get(symbol.name))
+    {
+        program.reportToken(info.unit, .SemaErrFunctionConditionUse, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", "the end or the copy of a value"})
+        return
+    }
+
+    let tree = body.tree()
+    for child in tree.childList(info.node, Slot.FunctionDecl.Constraints) where tree.kindOf(child) == .ConstraintExpr
+    {
+        let condition = tree.child(child, Slot.ConstraintExpr.Condition)
+        let mark      = builder.mark()
+        let first     = builder.target.code.count
+        let passed    = builder.addBlock()
+        let failed    = builder.addBlock()
+        discard lowerCondition(body, condition, passed, failed)
+        lowerRefusal(body, condition, passed, failed, first, ConditionMark{function: body.function, node: condition, unit: body.unit, isGiven: true})
+        if not builder.isStrict
+        {
+            builder.rewind(mark)
+        }
+
+        applyFacts(body, condition, true)
     }
 }
 

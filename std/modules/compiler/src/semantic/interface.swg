@@ -154,6 +154,13 @@ func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
         {
             return false
         }
+
+        if hasConditions(program, index)
+        {
+            let name = program.names.get(program.symbols[info.symbol].name)
+            body.report(.SemaErrFunctionConditionUse, node, {"sym", name}, {"what", "a call through its interface"})
+            return false
+        }
     }
 
     return true

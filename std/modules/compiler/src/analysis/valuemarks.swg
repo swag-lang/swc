@@ -144,6 +144,17 @@ struct MethodMark
     function: u32     // Its declaration in the interface
 }
 
+// Tells that a trap of a strict source stops what a condition refuses.
+struct ConditionMark
+{
+    at:       u32     // Index of the trap
+    first:    u32     // First instruction of the condition
+    function: u32     // Function that asks for it, or `NoValue` for `Swag.prove`
+    node:     u32     // The condition, in the source of the function or in the one of the code
+    unit:     u32     // This source
+    isGiven:  bool    // The function starts with what its callers have shown
+}
+
 // Tells from where on the code comes from another macro, or from none.
 struct ExpansionMark
 {
@@ -185,6 +196,7 @@ struct FunctionMarks
     requests:       Array!{RequestMark}       // In the order of the instructions
     fields:         Array!{FieldMark}         // In the order of the instructions, for a strict source only
     methods:        Array!{MethodMark}        // The same
+    conditions:     Array!{ConditionMark}     // The same
     failures:       Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
     counts:         Array!{IrValue}           // Words that are numbers for the program, and never addresses
     numbers:        Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
@@ -218,6 +230,7 @@ impl FunctionMarks
         .requests.clear()
         .fields.clear()
         .methods.clear()
+        .conditions.clear()
         .failures.clear()
         .counts.clear()
         .numbers.clear()
@@ -293,6 +306,11 @@ impl FunctionMarks
         while .methods.count != 0 and .methods.back().at >= count
         {
             .methods.removeBack()
+        }
+
+        while .conditions.count != 0 and .conditions.back().at >= count
+        {
+            .conditions.removeBack()
         }
 
         while .failures.count != 0 and .failures.back() >= count
@@ -393,6 +411,12 @@ impl FunctionMarks
         for ref item in .methods
         {
             item.at = places[item.at + 1] - 1
+        }
+
+        for ref item in .conditions
+        {
+            item.at    = places[item.at + 1] - 1
+            item.first = places[item.first]
         }
 
         for list in [ref .renewals, ref .ends, ref .failures, ref .numbers]

@@ -564,6 +564,19 @@ impl FunctionBuilder
         }
     }
 
+    // Tells the strict checkers that the trap just written stops what a condition refuses. `first` is where its code starts.
+    mtd markCondition(mark: ConditionMark, first: u64)
+        where ends .marks.conditions
+    {
+        if .isStrict and .target.code.back().op == .Trap
+        {
+            var added = mark
+            added.at    = cast(u32, .target.code.count - 1)
+            added.first = cast(u32, first)
+            .marks.conditions.add(added)
+        }
+    }
+
     // Tells the analysis of the views that the call just written runs what a value does at its end.
     mtd markEnd()
         where ends .marks.ends

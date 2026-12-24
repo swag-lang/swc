@@ -233,7 +233,7 @@ private impl ThreadChecker
         let state = .states.opIndexPtr(block)
         state.isEntered = true
         .held.clear()
-        .held.add(.kept[state.first until state.first + state.count])
+        .held.add(rangeOf(ref .kept, state.first, state.count))
     }
 
     // Notes the locks that a jump to a block leaves there.

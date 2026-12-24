@@ -31,6 +31,11 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     body.destination = {}
+    if kind == .Prove
+    {
+        return lowerProof(body, node, list)
+    }
+
     if kind == .Check or kind == .Assert or kind == .Require
     {
         var given: GivenAssertion
@@ -399,6 +404,75 @@ func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind:
     // Otherwise the program stops here: nothing is dropped.
     discard setAside(body, mark)
     restoreFacts(body, ref facts)
+}
+
+// Writes a step that the checkers of a strict source prove. It stops the program elsewhere, where nothing does.
+private func lowerProof(body: *Body, node: NodeId, list: [..] const u32)->Operand
+{
+    var given: GivenAssertion
+    if not readAssertion(body, node, list, ref given)
+    {
+        return Operand.error()
+    }
+
+    let builder = ref body.builder
+    let first   = builder.target.code.count
+    let passed  = builder.addBlock()
+    let failed  = builder.addBlock()
+    discard lowerCondition(body, given.value, passed, failed)
+    lowerRefusal(body, node, passed, failed, first, ConditionMark{function: NoValue, node: given.value, unit: body.unit})
+    applyFacts(body, given.value, true)
+    return Operand.nothing()
+}
+
+// Ends a condition written as jumps to `passed` or to `failed`: stops in the second block, and goes on in the first one.
+func lowerRefusal(body: *Body, node: NodeId, passed, failed: u32, first: u64, mark: ConditionMark)
+{
+    let program = body.program
+    let builder = ref body.builder
+    beginAfter(builder, failed)
+    if not builder.isDead
+    {
+        body.locate(node)
+        if not mark.isGiven and not stopsAlone(body)
+        {
+            let text   = textOnLine(program, mark.unit, mark.node)
+            let facts  = saveFacts(body)
+            let start  = body.defers.count
+            let type   = program.types.withFlags(Native.String, .Maybe)
+            let reason = mark.function == NoValue
+                         ? Format.toString("condition '%' does not hold", text)
+                         : Format.toString("'%' needs '%', which does not hold", program.names.get(program.symbols[program.function(mark.function).symbol].name), text)
+            discard loadProcess(program)
+            let message = convert(body, program.stringOperand(reason.toString()), type, node)
+            let place   = convert(body, expressionLocation(body, node), locationType(program), node)
+            let host    = Operand.value(Native.U64, hostContext(body))
+            let rank    = Operand.constant(Native.U32, cast(u64, MessageKind.Assertion))
+            if not message.isError() and not place.isError()
+            {
+                discard callLibrary(body, "__failWith", [host, rank, message, place], node)
+            }
+
+            discard setAside(body, start)
+            restoreFacts(body, ref facts)
+        }
+
+        if not builder.isDead
+        {
+            builder.trap(.Assert)
+            builder.markCondition(mark, first)
+        }
+    }
+
+    // The code that follows is never said to be out of reach.
+    if builder.isReached(passed)
+    {
+        beginAfter(builder, passed)
+    }
+    else
+    {
+        builder.beginFree(passed)
+    }
 }
 
 private func lowerAssert(body: *Body, node: NodeId, given: *const GivenAssertion, isRequired: bool)->Operand

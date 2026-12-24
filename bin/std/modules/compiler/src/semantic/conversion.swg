@@ -1935,8 +1935,7 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}
         var item    = readLate(body, placeOfField(body, value, ref other), 0)
         item.flags |= isSplit and lifetimeOf(program, item.type) != .Zero ? .Owned : .Zero
-        if item.kind == .Place and
-           item.type == field.type and
+        if item.type == field.type and
            not (item.flags & .Owned) and
            lifetimeOf(program, item.type) & .Unique != .Zero
         {

@@ -145,14 +145,20 @@ func rejectAddress(body: *Body, asked, node: NodeId)->Operand
     return Operand.error()
 }
 
-// Reports an expression that only the running program knows, with the variable that it reads.
-func rejectNotConst(body: *Body, node: NodeId)->Operand
+// Reports an expression that only the running program knows, with the variable that it reads. `used` is the one that the
+// functions it calls read, or zero.
+func rejectNotConst(body: *Body, node: NodeId, used: SymbolId = 0)->Operand
 {
     body.report(.SemaErrExprNotConst, node)
     let name = variableIn(body, node)
     if name != 0
     {
         body.report(.SemaNoteNotConstant, name, {"sym", body.program.names.get(body.nameOf(name))}, {"a-sym-fam", "a variable"})
+    }
+    else if used != 0
+    {
+        let symbol = deref ref body.program.symbols[used]
+        body.program.reportToken(symbol.unit, .SemaNoteNotConstant, symbol.token, {"sym", body.program.names.get(symbol.name)}, {"a-sym-fam", "a variable"})
     }
 
     return Operand.error()

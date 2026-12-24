@@ -891,7 +891,9 @@ func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode
 {
     let program   = body.program
     let token     = body.tree().node(node).token
-    let isLeftBad = not TypeTable.isNumeric(body.kindOf(left.type))
+    let pointed   = body.typeOf(right.type)
+    let isAddress = pointed.kind == .Pointer and pointed.element == left.type
+    let isLeftBad = not isAddress and not TypeTable.isNumeric(body.kindOf(left.type))
     let first     = operandType(body, left, leftNode)
     let second    = operandType(body, right, rightNode)
     program.reportToken(body.unit, id, token, {"tok", program.tokenText(body.unit, token)}, {"left", first}, {"right", second})
@@ -903,8 +905,7 @@ func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode
     }
 
     body.report(.SemaNoteOperandHasType, isLeftBad ? leftNode : rightNode, {"type", isLeftBad ? first : second})
-    let pointed = body.typeOf(right.type)
-    if pointed.kind == .Pointer and pointed.element == left.type
+    if isAddress
     {
         program.explain(.SemaHelpDereferencePointerOperand, {"type", program.typeName(left.type)})
     }
@@ -1285,7 +1286,9 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
 
     if program.types.plainOf(record.element) == Native.Void
     {
-        return body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(left.type)})
+        discard body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(left.type)})
+        body.report(.SemaNotePointerOperandHasType, leftNode, {"type", program.typeName(left.type)})
+        return Operand.error()
     }
 
     let builder = ref body.builder

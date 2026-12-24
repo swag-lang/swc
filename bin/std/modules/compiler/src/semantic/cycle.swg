@@ -131,10 +131,11 @@ private func mentionOf(program: *const Program, symbol: SymbolId, name: NameId)-
     let item = ref program.symbols[symbol]
     return item.token == NoToken or item.node == 0
            ? NoToken
-           : mentionIn(program, item.unit, item.node, program.names.get(name), 0)
+           : mentionIn(program, item.unit, item.node, program.names.get(name))
 }
 
-private func mentionIn(program: *const Program, unit: u32, node: NodeId, name: string, level: u32)->TokenId
+// Returns the first name in an expression or a declaration that is this one, or `NoToken`.
+func mentionIn(program: *const Program, unit: u32, node: NodeId, name: string, level = 0_u32)->TokenId
 {
     let tree = program.treeOf(unit)
     if tree.kindOf(node) == .Identifier and program.tokenText(unit, tree.node(node).token) == name

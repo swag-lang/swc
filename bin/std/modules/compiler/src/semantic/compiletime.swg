@@ -258,7 +258,7 @@ func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
 
 // Prepares the evaluation of a constant inside the code of `outer`, whose names it sees.
 //
-// A variable has no value there: `usesVariable` tells afterwards whether one was needed.
+// A variable has no value there: `usedVariable` tells afterwards whether one was needed.
 func openConstant(outer: *Body)->Body
 {
     var body = Body.forConstants(outer.program, outer.unit, outer.parent)
@@ -493,9 +493,14 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
-    if not body.readsGlobals and (body.isPure and image.hasHosts or usesVariable(program, ref image))
+    if not body.readsGlobals
     {
-        return rejectNotConst(body, node)
+        let isHosted = body.isPure and image.hasHosts
+        let used     = isHosted ? 0_u32 : usedVariable(program, ref image)
+        if isHosted or used != 0
+        {
+            return rejectNotConst(body, node, used)
+        }
     }
 
     // A function that always fails is not run: its mistake is reported where it is.
@@ -1252,10 +1257,10 @@ private func readsValue(function: *const IrFunction, value: IrValue)->bool
     return function.arguments.contains(value)
 }
 
-// Tells whether a constant depends on a variable of the program, which its functions read or change.
+// Returns a variable of the program that the functions of a constant read or change, or zero.
 //
 // Only `#run` can ask for the value that a variable has at first. A function marked `Swag.ConstExpr` can too.
-private func usesVariable(program: *Program, image: *Image)->bool
+private func usedVariable(program: *Program, image: *Image)->SymbolId
 {
     var waiting: Array!{u32}
     var isSeen:  Array!{bool}
@@ -1275,7 +1280,7 @@ private func usesVariable(program: *Program, image: *Image)->bool
                    not program.units[program.symbols[known.value].unit].isOwn and
                    readsValue(function, inst.dst)
                 {
-                    return true
+                    return known.value
                 }
             }
 
@@ -1292,7 +1297,7 @@ private func usesVariable(program: *Program, image: *Image)->bool
         }
     }
 
-    return false
+    return 0
 }
 
 // Gives null for the address of a function being written, which the description of its type has in the functions that an

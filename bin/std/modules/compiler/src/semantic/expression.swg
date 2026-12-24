@@ -2069,7 +2069,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return listedElement(body, value, index, indexNode)
 
     case .BlockPointer where program.types.plainOf(record.element) == Native.Void:
-        return body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+        return rejectVoid(body, value, node)
 
     case .Array, .Slice, .String, .BlockPointer, .CString, .Variadic:
         break
@@ -2237,6 +2237,15 @@ private func openCString(body: *Body, value: Operand, node: NodeId)->Operand
     return record.kind == .CString and isOpen ? viewCString(body, value, node) : value
 }
 
+// Reports an index in a pointer whose elements have no size.
+private func rejectVoid(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let type = body.program.typeName(value.type)
+    discard body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", type})
+    body.report(.SemaNotePointerOperandHasType, body.tree().slot(node, 0), {"type", type})
+    return Operand.error()
+}
+
 private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 {
     var value     = openCString(body, whole, node)
@@ -2247,7 +2256,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let isPointer = record.kind == .BlockPointer or record.kind == .Pointer
     if isPointer and types.plainOf(record.element) == Native.Void
     {
-        return body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+        return rejectVoid(body, value, node)
     }
 
     let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or isPointer or record.kind == .CString

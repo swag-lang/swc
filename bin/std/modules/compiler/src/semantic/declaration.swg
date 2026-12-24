@@ -2510,10 +2510,12 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             param.typeNode  = typeNode
 
             // A default value only sees what is around the function.
-            let isLinked = not body.isPattern and namesParam(body, param.init, params)
+            let linked   = body.isPattern ? 0_u32 : namesParam(body, param.init, params)
+            let isLinked = linked != 0
             if isLinked
             {
                 body.report(.SemaErrExprNotConst, param.init)
+                body.report(.SemaNoteNotConstant, linked, {"sym", body.program.names.get(body.nameOf(linked))}, {"a-sym-fam", "a parameter"})
             }
 
             if body.isPattern
@@ -2586,14 +2588,14 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
     }
 }
 
-// Tells whether a value reads one of the parameters before it.
-private func namesParam(body: *Body, node: NodeId, params: *const Array!{Parameter})->bool
+// Returns the first name in a value that is one of the parameters before it, or zero.
+private func namesParam(body: *Body, node: NodeId, params: *const Array!{Parameter})->NodeId
 {
     let tree = body.tree()
     let kind = tree.kindOf(node)
     if node == 0 or kind == .FunctionExpr or kind == .ClosureExpr or params.isEmpty()
     {
-        return false
+        return 0
     }
 
     if kind == .Identifier
@@ -2601,10 +2603,10 @@ private func namesParam(body: *Body, node: NodeId, params: *const Array!{Paramet
         let name = body.nameOf(node)
         for ref param in params where param.name == name
         {
-            return true
+            return node
         }
 
-        return false
+        return 0
     }
 
     if kind == .MemberAccessExpr
@@ -2614,12 +2616,16 @@ private func namesParam(body: *Body, node: NodeId, params: *const Array!{Paramet
 
     var children: Array!{NodeId}
     tree.children(node, ref children)
-    for child in children where namesParam(body, child, params)
+    for child in children
     {
-        return true
+        let found = namesParam(body, child, params)
+        if found != 0
+        {
+            return found
+        }
     }
 
-    return false
+    return 0
 }
 
 func parameterName(body: *Body, token: TokenId)->NameId

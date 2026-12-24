@@ -77,13 +77,13 @@ private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
 
 func noteFunction(body: *Body, info: FunctionInfo)
 {
-    if info.isLambda
+    let symbol = deref ref body.program.symbols[info.symbol]
+    if info.isLambda or body.program.names.get(symbol.name).count == 0
     {
         // It has no name to show.
         return
     }
 
-    let symbol = deref ref body.program.symbols[info.symbol]
     body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
 }
 

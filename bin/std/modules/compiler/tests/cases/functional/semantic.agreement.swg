@@ -1307,7 +1307,8 @@
         """#main { var x = 5_s8
             x += 300 }"""
     let expected =
-        """2:7 sema_err_literal_overflow: literal '300' overflows type 's8'"""
+        """2:7 sema_err_literal_overflow: literal '300' overflows type 's8'
+           2:2 sema_note_assignment_target_here: while checking this assignment target"""
     expectMessages(source, expected)
 }
 
@@ -5075,7 +5076,8 @@
         """func d(a: s32, b: s32 = a + 1)->s32 { return a + b; }
            #main { }"""
     let expected =
-        """1:25 sema_err_expr_not_const: expression needs a compile-time value"""
+        """1:25 sema_err_expr_not_const: expression needs a compile-time value
+           1:25 sema_note_not_constant: 'a' is not a compile-time constant (it is a parameter)"""
     expectMessages(source, expected)
 }
 
@@ -5129,7 +5131,8 @@
            func d(a: s32, b: s32 = a + 1)->s32 { return a + b; }
            #main { Swag.print(d(3)) }"""
     let expected =
-        """2:25 sema_err_expr_not_const: expression needs a compile-time value"""
+        """2:25 sema_err_expr_not_const: expression needs a compile-time value
+           2:25 sema_note_not_constant: 'a' is not a compile-time constant (it is a parameter)"""
     expectMessages(source, expected)
 }
 
@@ -5139,7 +5142,8 @@
         """func d(a: s32, b = a + 1)->s32 { return a + b; }
            #main { Swag.print(d(3)) }"""
     let expected =
-        """1:20 sema_err_expr_not_const: expression needs a compile-time value"""
+        """1:20 sema_err_expr_not_const: expression needs a compile-time value
+           1:20 sema_note_not_constant: 'a' is not a compile-time constant (it is a parameter)"""
     expectMessages(source, expected)
 }
 
@@ -5149,7 +5153,8 @@
         """func d(a: s32, b = a + 1)->s32 { return a + b; }
            #main { }"""
     let expected =
-        """1:20 sema_err_expr_not_const: expression needs a compile-time value"""
+        """1:20 sema_err_expr_not_const: expression needs a compile-time value
+           1:20 sema_note_not_constant: 'a' is not a compile-time constant (it is a parameter)"""
     expectMessages(source, expected)
 }
 

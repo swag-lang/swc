@@ -1,13 +1,13 @@
 # The compiler module
 
-`bin/std/modules/compiler` is a Swag compiler written in Swag, as a library. It is meant to replace
-the C++ compiler in `src/`, and to serve every program that has to read or run Swag: an editor, a
+`bin/std/modules/compiler` is the Swag compiler, written in Swag as a library. `swc`, the program of
+`tools/compiler/swc`, is built on it. It replaces the C++ compiler in `src/`, and serves every program that has to read or run Swag: an editor, a
 formatter, a documentation tool, a game that embeds scripts. This page states its design for the
 people who change it. Remaining work is in
 [std.compiler.md](../../../backlog/std.compiler.md).
 
-The C++ compiler still builds this module, this repository and every shipped application. Read the
-status of each layer below before relying on it.
+`swc` builds itself, this repository and every shipped application. The C++ compiler, `swc-cpp`, stays as
+a fallback until it is deleted. Read the status of each layer below before relying on it.
 
 ## Goals
 
@@ -259,6 +259,17 @@ it, so discuss the contract before the code.
   no slot and no table.
 - The program calls `name#start` of each library when its runtime is ready, in the order of the imports, then its own
   `#init`. It calls `name#stop` in the other order at the end.
+- A shared library without an interface is one that a program loads itself, with `dlopen` or `LoadLibrary`. It starts
+  while the system loads it, before the program can give it anything, so there is no `name#start` to call. The program
+  lends the function that finds the context of a thread instead: it calls `Swag.__lendContext` before each call that
+  loads a library, which writes the address of a record in the memory that every copy of the runtime in the process can
+  find. The start of the library takes it. Both then have the same context in each thread, and the allocator of the
+  program, so a block can cross and nothing points into a library that is gone.
+- The library keeps its own globals and its own scheduler, since its threads must end before its code goes away. A
+  program without such a call has none of this. A program in C lends nothing, and the library then has a runtime of its
+  own; so has one loaded by a program that the compiler runs in memory, or that only takes the address of `dlopen`.
+- The record starts with a hash of the code of `context.swg`, without its comments and its spaces. A library with another
+  one stops the process with a message, because a block that crosses would corrupt the other allocator.
 - A dynamic cast compares addresses of descriptions, which are different in each library. When none is known, a program
   that uses libraries asks the runtime, which compares what the descriptions say. The same is done for the texts of an
   error that comes from another library.
@@ -412,6 +423,12 @@ it, so discuss the contract before the code.
   function: `PlaceMarkKind.Cast` names it.
 - A summary also tells which address of the caller is in the memory of the caller when a check fails. What a function
   writes later to take the address back does not run then, and the handler of the failure can read it.
+- The address of a variable of the function, stored in memory that stays after it, is wrong when a check can fail
+  before it is taken back. `swc-cpp` refuses every such store; here one that is always taken back is accepted. A
+  check that a configuration leaves out cannot fail there. The context is left out, since `defer` puts it back.
+- A type with a lifetime owns what it holds. When a conversion makes such a value and its `opSet` keeps an address
+  that it was given, the conversion is the mistake, and `ChangeKind.Set` marks its call. The value then shows
+  nothing, so that the mistake is reported once.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
   wrong.
 - After a move or a copy, the new value shows its own content and no longer the old place. A type with
@@ -669,36 +686,19 @@ follows the others for the subset it accepts: a case enters its tests with the f
   names, not a sandbox: a script that writes through an address can write anywhere.
 - No layer exists only for embedding. A host combines the same layers as the compiler.
 
-## The road to self-hosting
+## Building and trying it
 
-The C++ compiler retires in stages. Each one is a command that passes or fails, and none starts by
-trusting the previous one: the corpus is `bin/`, and the C++ compiler is the oracle.
-
-| Stage | Proof |
-| --- | --- |
-| 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
-| 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
-| 3. Tools | The public API pages of `bin/help` come out identical, the differences listed above aside. Reached during development. `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. Reached during development, on clean and on damaged sources with several configurations. |
-| 4. Semantic | `bin/unittests/sema` passes, errors included. |
-| 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
-| 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |
-| 7. Bootstrap | The compiler builds itself (A), A builds B, B builds C, and B and C are identical files. |
-| 8. Parity | Build time, memory and speed of the generated programs are within the agreed bounds of the C++ compiler, on `bench/`. |
-| 9. Switch | The shipped `swc` is this one for a whole release, then `src/` is removed. |
-
-Stage 7 needs a published compiler to start from. `bin/published/` holds one for each host, and keeps
-that role after the C++ sources are gone.
-
-## Trying it
-
-`tools/compiler/swc` is the program over the driver. It takes the commands of `swc-cpp` for sources that
-the semantic pass accepts:
+`python tools/tool.py swc` builds the compiler with its last published release, which
+`tools/compiler/swc-base.json` pins, as [tools/README.md](../../../tools/README.md) describes. The program takes
+the commands below:
 
 ```text
-swc build --module tools/compiler/swc -bc release -od <output>
-<output>/swc run -f hello.swg
-<output>/swc hello.swgs arguments
+swc run -f hello.swg
+swc hello.swgs arguments
 ```
+
+What remains before the C++ sources can go is
+[std.compiler.020](../../../backlog/std.compiler.md).
 
 ## Validation
 

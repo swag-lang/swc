@@ -19,7 +19,10 @@ Add the folder to your `PATH`, open a new terminal, then check the result:
 swc help
 ```
 
-Keep `swc` in that folder: it finds `runtime` and `std` beside itself. On Linux, a program with a window also needs
+Keep `swc` in that folder: it finds `runtime` and `std` beside itself. On Linux, also set the `SWAG_PATH` variable
+to this folder. Release 0.1.1200 needs it to find the standard modules when you start `swc` by its name.
+
+On Linux, a program with a window also needs
 X11 or XWayland, and the packages `libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`. Sound needs `libfaudio0`.
 
 To work on the compiler itself, see [Build Swag from source](how-to-build-swag.html).
@@ -69,8 +72,8 @@ using Core
 }
 ```
 
-The `swag@std` location is the standard library that sits beside the compiler. The
-first run builds the module and caches the result, so later runs start quickly. The
+The `swag@std` location is the standard library that sits beside the compiler, which compiles
+it from its sources. `swc` keeps the code of a script that ran, so the next run starts faster. The
 [standard library](std.html) has modules for collections, files, text, JSON, networking,
 graphics, audio, video and desktop interfaces.
 
@@ -99,13 +102,8 @@ hello/
 dependencies. It is written in Swag like everything else. The starter selects an
 executable backend, and `src/main.swg` contains the same `#main` hook as the script.
 
-Compilation keeps its generated files out of the way:
-
-| Where | What it holds |
-|---|---|
-| `.output/` | Native artifacts and exported APIs, grouped by configuration |
-| `.tmp/` | Intermediate compiler and native-tool files |
-| Global dependency cache | Content-addressed artifacts shared by every workspace |
+A build writes its files in the `.output` directory of the workspace, grouped by module and configuration.
+The code that is kept for scripts is in a cache of your user, which `swc info` shows.
 
 Add another module to the same workspace with `swc new module tools --workspace hello`.
 
@@ -123,7 +121,7 @@ so it is the right choice while you write the program. `release` drops the runti
 guards and favors speed. Neither emits debug information. Add `--debug` when a debugger
 needs symbols and line mappings; the build then keeps its artifacts in a directory of
 its own, so the plain build is never disturbed. `swc help build` lists every option, and
-`--show-config` prints the resolved toolchain and output paths.
+`--show-config` prints the value of every option.
 
 ## Where to go next
 

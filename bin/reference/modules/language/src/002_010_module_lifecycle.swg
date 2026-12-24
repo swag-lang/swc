@@ -61,12 +61,21 @@ Loading a Swag shared library dynamically acquires its dependencies first. All d
 and library '#init' hooks finish before their '#premain' hooks begin. Closing the last
 dynamic reference runs the library's '#drop' hooks before its dependencies' hooks.
 
-A library that a program loads itself shares nothing with that program. It has its own runtime,
-its own [[Swag.Context]] and its own allocators:
+A library that a program loads itself shares the [[Swag.Context]] of that program, in every
+thread. It keeps its own global variables and its own worker threads:
 
-- pass what the library needs as arguments,
-- release the memory in the program or the library that allocated it,
-- do not let an error cross the border: catch it on the side that raised it.
+- the allocator is the one of the program, so either side can release a block that the other one
+  allocated, even after the library is closed,
+- an error can cross the border, but its type belongs to the side that raised it: a type test on
+  the other side is false, and the error must not be kept after the library is closed,
+- the worker threads of the library end before it closes; end the threads that you started
+  yourself before that,
+- both files must have the same layout of [[Swag.Context]], so build them with the same version of
+  the compiler: a library with another layout stops the process with a message.
+
+A program that is not written in Swag has no context to share. The library then has a runtime, a
+context and an allocator of its own, and the program must give its blocks back to it. The same is
+true of a program that the compiler runs in memory, for example with `swc run`.
 
 A script still drops initialized dependencies after a recoverable failure in its '#main',
 '#init', or '#premain'. A recoverable failure during '#drop' allows the remaining hooks to

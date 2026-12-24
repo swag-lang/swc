@@ -26,6 +26,14 @@ private func expectViews(source: string, ids: [..] const DiagnosticId, notes: [.
     Swag.require(errors == ids.count and others == notes.count, "a message is missing", caller)
 }
 
+// Does the same for a source that begins with `start`.
+private func expectAfter(start, source: string, ids: [..] const DiagnosticId, caller = #callerlocation)
+{
+    var text = String.from(start)
+    text.append(source)
+    expectViews(text.toString(), ids, caller: caller)
+}
+
 // A view that is wrong hides the names that its function declares for nothing, and no other one does.
 #test
 {
@@ -138,6 +146,80 @@ func wrong(slot: *Slot, n: u8) { var v = 1; discard through(slot, ref v, n); dis
 func right(slot: *Slot, n: u8) { var v = 1; discard wrapped(slot, ref v, n) }
 func own(n: u8) { var slot: Slot; if n { var v = 1; discard direct(ref slot, ref v, n) } }
 #main { var slot: Slot; wrong(ref slot, 1); right(ref slot, 1); own(1) }""", [.SanityErrBorrowEscape, .SanityErrBorrowEscape])
+}
+
+// The same for the address of a variable of the function, also when a hook fails the check. Without one, or when what
+// runs in between only reads it, nothing is wrong.
+#test
+{
+    const Start = """struct Slot { shown: maybe *s32 }
+struct Owner { count: s32 }
+impl Owner { mtd opDrop() { Swag.require(.count == 0) } }
+#[Swag.NoInline]
+func read(slot: *Slot)->s32 => deref (slot.shown orelse ref g_None)
+#[Swag.NoInline]
+func keep(slot: *Slot, v: *s32) { slot.shown = v }
+var g_None: s32
+var g_Slot: Slot
+"""
+    expectAfter(Start, """func checked(slot: *Slot) { var v = 1; slot.shown = ref v; Swag.require(v == 1); slot.shown = null }
+func onGlobal() { var v = 1; g_Slot.shown = ref v; Swag.require(v == 1); g_Slot.shown = null }
+func byCall(slot: *Slot) { var v = 1; keep(slot, ref v); Swag.require(v == 1); slot.shown = null }
+func byHook(slot: *Slot) { var v = 1; slot.shown = ref v; scope { var o: Owner; discard ref o }; slot.shown = null }
+#main { checked(ref g_Slot); onGlobal(); byCall(ref g_Slot); byHook(ref g_Slot) }""", [.SanityErrBorrowEscape, .SanityErrBorrowEscape, .SanityErrBorrowEscape, .SanityErrBorrowEscape])
+    expectAfter(Start, """func cleared(slot: *Slot) { var v = 1; slot.shown = ref v; slot.shown = null; Swag.require(v == 1) }
+func reading(slot: *Slot) { var v = 1; slot.shown = ref v; discard read(slot); slot.shown = null }
+struct Shared { target: maybe *s32 }
+impl Shared { mtd opPostCopy() { if let target = .target { deref target += 1 } } }
+var g_Shared: Shared
+func copied() { var v = 1; var shared: Shared; shared.target = ref v; g_Shared = shared; Swag.require(v == 2); g_Shared = {} }
+func inside() { var v = 1; var slot: Slot; slot.shown = ref v; Swag.require(v == 1); discard read(ref slot) }
+func context()
+{
+    var other = deref Swag.getContext()
+    let old   = Swag.getContext()
+    Swag.setContext(ref other)
+    defer Swag.setContext(old)
+    Swag.require(g_None == 0)
+}
+#main { cleared(ref g_Slot); reading(ref g_Slot); copied(); inside(); context() }""", [])
+}
+
+// A value of a type with a lifetime does not keep what its `opSet` was given. A constant text lasts, and so does a copy.
+#test
+{
+    const Start = """struct Keep { text: string = "" }
+impl Keep
+{
+    #[Swag.Implicit]
+    mtd opSet(text: string) { .text = text }
+    mtd opPostMove() {}
+}
+struct Plain { text: string = "" }
+impl Plain
+{
+    #[Swag.Implicit]
+    mtd opSet(text: string) { .text = text }
+}
+struct Count { count: u64 }
+impl Count
+{
+    #[Swag.Implicit]
+    mtd opSet(text: string) { .count = text.count }
+    mtd opDrop() { .count = 0 }
+}
+func size(keep: Keep)->u64 => keep.text.count
+"""
+    expectAfter(Start, """func start(text: string)->Keep { var keep: Keep = text; return keep }
+func give(text: string)->u64 => size(text)
+func leave()->Keep { var bytes: [4] u8; return cast(Keep, cast(string, bytes)) }
+#main { discard start("a"); discard give("b"); discard leave() }""", [.SanityErrBorrowOwningCast, .SanityErrBorrowOwningCast, .SanityErrBorrowOwningCast])
+    expectAfter(Start, """func start()->Keep { var keep: Keep = "a"; return keep }
+func plain(text: string)->Plain { var plain: Plain = text; return plain }
+func count(text: string)->Count { var count: Count = text; return count }
+func name()->string => "d"
+func result()->Keep => name()
+#main { discard result(); discard start(); discard plain("b"); discard count("c") }""", [])
 }
 
 // A block that a function creates leads to what it was given, which is not a block.

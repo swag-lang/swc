@@ -471,8 +471,8 @@ swc new module app --workspace my-project</span></div>
 </table>
 <p>Each configuration also asks for a backend optimization level, which <span class="code-inline">--optim-level</span> (<span class="code-inline">-O</span>) overrides: <span class="code-inline">0</span> runs no backend optimization, <span class="code-inline">1</span> runs everything that costs no compilation time, and <span class="code-inline">2</span> also runs what does. <span class="code-inline">devmode</span> asks for <span class="code-inline">1</span>; <span class="code-inline">release</span> and <span class="code-inline">release-safe</span> ask for <span class="code-inline">2</span>.</p>
 <p>No configuration emits debug information by default. Add <span class="code-inline">--debug</span> to a <span class="code-inline">test</span>, <span class="code-inline">build</span>, or <span class="code-inline">run</span> command when a debugger needs symbols, types, and source line mappings. The option does not change optimization or guard policy.</p>
-<p><span class="code-inline">--debug</span> covers the whole program, not only the module being built: every dependency the program takes in is built with debug information too, and its symbols reach the program's own debug file. A debug build keeps what a debugger needs, such as a stack copy of each parameter, so it is a different program and lives beside the plain one instead of replacing it: its artifacts go under the configuration name followed by <span class="code-inline">-debug</span>, as in <span class="code-inline">devmode-debug</span>. Alternating between the two rebuilds neither.</p>
-<p>The target architecture currently exposed by <span class="code-inline">--arch</span> is <span class="code-inline">x86_64</span>. Select the artifact with <span class="code-inline">--artifact-kind</span> (<span class="code-inline">-ak</span>): <span class="code-inline">executable</span>, <span class="code-inline">shared-library</span>, <span class="code-inline">object</span>, or <span class="code-inline">test</span>.</p>
+<p><span class="code-inline">--debug</span> covers the whole program, not only the module being built: every dependency the program takes in is built with debug information too, and its symbols reach the program's own debug file. A debug build keeps what a debugger needs, such as a stack copy of each parameter, so it is a different program and lives beside the plain one instead of replacing it: its artifacts go under the configuration name followed by <span class="code-inline">-debug</span>, as in <span class="code-inline">devmode-debug</span>.</p>
+<p>The target architecture currently exposed by <span class="code-inline">--arch</span> is <span class="code-inline">x86_64</span>. Select the artifact with <span class="code-inline">--artifact-kind</span> (<span class="code-inline">-ak</span>): <span class="code-inline">executable</span>, <span class="code-inline">shared-library</span>, <span class="code-inline">static-library</span>, <span class="code-inline">object</span>, <span class="code-inline">export</span>, or <span class="code-inline">test</span>.</p>
 <h3 id="_001_004_swc_command_line_swg_Common_Workflows">Common Workflows</h3>
 <div class="code-block"><span class="SCde">swc new script hello
 swc new module app --workspace my-project
@@ -482,7 +482,7 @@ swc sema  -w &lt;workspace&gt; -m app
 swc doc   -w &lt;workspace&gt; -m app --doc-output-dir &lt;directory&gt;
 swc syntax -mf &lt;workspace&gt;/modules/app
 swc format -mf &lt;workspace&gt;/modules/app --dry-run</span></div>
-<p><span class="code-inline">--dry-run</span> previews planned stages without executing compile-time code, native tools, tests, or emitted programs. <span class="code-inline">--show-config</span> prints the resolved command, environment, toolchain, and artifact configuration, then exits.</p>
+<p><span class="code-inline">--dry-run</span> previews planned stages without executing compile-time code, native tools, tests, or emitted programs. <span class="code-inline">--show-config</span> prints the value of the options, then exits.</p>
 <p>A build compiles the selected module and those that it imports from their sources, each time, into one file. It keeps no compiled code between two builds, so nothing can be out of date. <span class="code-inline">--rebuild</span> only matters for a script, whose code is kept after a run: it compiles the script again and replaces that code.</p>
 <h3 id="_001_004_swc_command_line_swg_Cleaning">Cleaning</h3>
 <p>'swc clean' removes what a build wrote, and nothing else. It compiles nothing, so it still answers on a tree that no longer builds.</p>
@@ -491,8 +491,8 @@ swc format -mf &lt;workspace&gt;/modules/app --dry-run</span></div>
 <tr><th>Option</th><th>Removes</th></tr>
 </thead>
 <tbody>
-<tr><td>'--workspace PATH'</td><td>The <span class="code-inline">.output</span> and <span class="code-inline">.tmp</span> directories of that workspace</td></tr>
-<tr><td>'--workspace-module NAME'</td><td>That module's artifacts and intermediate files</td></tr>
+<tr><td>'--workspace PATH'</td><td>The <span class="code-inline">.output</span> directory of that workspace</td></tr>
+<tr><td>'--workspace-module NAME'</td><td>That module's artifacts</td></tr>
 <tr><td>'--module PATH'</td><td>The <span class="code-inline">.output</span> directory under that module root, and <span class="code-inline">--out-dir</span> and <span class="code-inline">--work-dir</span> when they are set</td></tr>
 <tr><td><span class="code-inline">--cache</span></td><td>The code that is kept for the next run of the scripts</td></tr>
 <tr><td>'--cache-days N'</td><td>With <span class="code-inline">--cache</span>, only the copies unused for at least N days</td></tr>
@@ -595,49 +595,10 @@ indent-style = spaces</span></div>
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
 <p><span class="code-inline">#load</span> includes source selected by the compiler, while <span class="code-inline">#import</span> establishes a module dependency. They solve different problems and are not interchangeable.</p>
 </div>
-<h3 id="_002_001_workspaces_modules_and_dependencies_swg_Where_a_Dependency_Lives">Where a Dependency Lives</h3>
-<p>A workspace keeps the same dependency in more than one place, and each answers a question the others cannot:</p>
-<table class="table-markdown">
-<thead>
-<tr><th>Directory</th><th>Holds</th></tr>
-</thead>
-<tbody>
-<tr><td><span class="code-inline">&lt;workspace&gt;/.output/&lt;module&gt;</span></td><td>what building that module produced and what modules in the same workspace consume</td></tr>
-<tr><td>'global dependency cache'</td><td>immutable, content-addressed copies of dependencies imported from outside the workspace</td></tr>
-<tr><td>beside the executable</td><td>the shared libraries a program still imports at run time</td></tr>
-</tbody>
-</table>
-<p>Modules in the same workspace compile and link directly against their producer's <span class="code-inline">.output</span> artifacts. External dependencies use the global content-addressed cache, so workspaces share a copy when its module layout and files are identical. The cache entry is published atomically and is never rewritten while a compiler may have it loaded.</p>
-<p>The cache keeps entries immutable because compile-time execution can hold a dependency's shared library open for the lifetime of the compiler process. A rebuilt module therefore publishes a new entry while existing compiler processes keep reading the previous one.</p>
 <h3 id="_002_001_workspaces_modules_and_dependencies_swg_How_a_Dependency_Is_Taken_In">How a Dependency Is Taken In</h3>
-<p>A module that builds a library publishes its code twice, from one compilation:</p>
-<table class="table-markdown">
-<thead>
-<tr><th>Directory</th><th>Holds</th></tr>
-</thead>
-<tbody>
-<tr><td><span class="code-inline">&lt;module&gt;/shared-library/&lt;config&gt;/&lt;arch&gt;</span></td><td>the shared library, and the API every consumer compiles against</td></tr>
-<tr><td><span class="code-inline">&lt;module&gt;/static-library/&lt;config&gt;/&lt;arch&gt;</span></td><td>an archive of the same code, one function per member</td></tr>
-</tbody>
-</table>
-<p><span class="code-inline">&lt;config&gt;</span> is the build configuration, followed by <span class="code-inline">-debug</span> when <span class="code-inline">--debug</span> asked for debug information. A consumer reads its dependencies from the directory of its own configuration, so a program built with <span class="code-inline">--debug</span> takes in dependencies built with <span class="code-inline">--debug</span> as well. The compiler builds standard modules on demand; a dependency imported from a <span class="code-inline">location:</span> it does not build has to provide that directory itself.</p>
-<p>Both are needed, and they answer different questions. The compiler loads the shared library to run that module's code at compile time — a <span class="code-inline">#run</span> calling into <span class="code-inline">core</span> calls into <span class="code-inline">core.dll</span>. The archive is what a program links.</p>
-<p>The consumer chooses, and its own kind chooses for it:</p>
-<ul>
-<li>An <b>executable</b> links its dependencies' code in. It ships as one file, and it carries only the functions it actually reaches, because the linker pulls archive members on demand.</li>
-<li>A <b>shared library</b> keeps importing its dependencies, so everything that loads it shares one copy of a module's code and of the runtime state that comes with it — one allocator, one context.</li>
-</ul>
-<p>An import states a kind explicitly with <span class="code-inline">link:</span>:</p>
-<div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"plugin_host"</span>, link: <span class="SStr">"shared-library"</span>)</span></div>
-<p>Asking for one shared library asks for all of them. An executable that linked one module in while loading another built against that same module's library would run two copies of it, with two allocators and two runtime contexts, and memory could not cross between them. So the answer covers the whole import closure or none of it: one 'link: "shared-library"' makes every dependency of that executable shared.</p>
-<p>An executable that still imports at run time asks for its libraries to be placed beside it:</p>
-<div class="code-block"><span class="SCde"><span class="SFct">#run</span>
-{
-    <span class="SKwd">let</span> cfg = <span class="SKwd">unwrap</span> <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>().<span class="SFct">getBuildCfg</span>()
-    cfg.backendKind         = .<span class="SCst">Executable</span>
-    cfg.publishDependencies = <span class="SKwd">true</span>
-}</span></div>
-<p>The link then places every shared library the program still needs beside it, and takes back out any that an earlier build left there and the program no longer imports. Whether a program has to stand on its own is a fact about the program, so it is stated in <span class="code-inline">module.swg</span> and not on the command line: no later command can take it away.</p>
+<p>A program is made of its own module and of all those behind its imports, compiled together from their sources. There is no compiled interface to publish, no library to load, and no copy of a dependency to keep up to date: an executable holds the code of every module it uses, and ships as one file.</p>
+<p>What a build writes goes under <span class="code-inline">&lt;workspace&gt;/.output/&lt;module&gt;</span>, grouped by artifact kind, configuration, and architecture. <span class="code-inline">&lt;config&gt;</span> is the build configuration, followed by <span class="code-inline">-debug</span> when <span class="code-inline">--debug</span> asked for debug information.</p>
+<p>A module can also be handed to other programs as a library. 'swc build' with <span class="code-inline">--export-api-dir</span> writes the interface of a shared or static library, and <span class="code-inline">--import-api-dir</span>, <span class="code-inline">--import-api-module</span>, or <span class="code-inline">--import-api-file</span> make a later build use that interface in place of the sources. The build then puts the shared libraries beside the program, which looks for them there.</p>
 <h3 id="_002_001_workspaces_modules_and_dependencies_swg_Sharing_Source_Between_Modules">Sharing Source Between Modules</h3>
 <p><span class="code-inline">#load</span> belongs in <span class="code-inline">module.swg</span> too, and names one extra source file by path. The file becomes part of the module, exactly as if it sat under <span class="code-inline">src</span>:</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"gui"</span>, location: <span class="SStr">"swag@std"</span>)
@@ -1182,6 +1143,12 @@ indent-style = spaces</span></div>
 <h3 id="_002_010_module_lifecycle_swg_Shutdown">Shutdown</h3>
 <p><span class="code-inline">#drop</span> hooks run when a module unloads. Use them to release resources acquired by <span class="code-inline">#init</span>. Multiple module drop hooks execute in reverse source-location order. Dependency modules unload after modules that import them.</p>
 <p>Loading a Swag shared library dynamically acquires its dependencies first. All dependency and library <span class="code-inline">#init</span> hooks finish before their <span class="code-inline">#premain</span> hooks begin. Closing the last dynamic reference runs the library's <span class="code-inline">#drop</span> hooks before its dependencies' hooks.</p>
+<p>A library that a program loads itself shares nothing with that program. It has its own runtime, its own <a href="swag.runtime.html#Swag_Context">Swag.Context</a> and its own allocators:</p>
+<ul>
+<li>pass what the library needs as arguments,</li>
+<li>release the memory in the program or the library that allocated it,</li>
+<li>do not let an error cross the border: catch it on the side that raised it.</li>
+</ul>
 <p>A script still drops initialized dependencies after a recoverable failure in its <span class="code-inline">#main</span>, <span class="code-inline">#init</span>, or <span class="code-inline">#premain</span>. A recoverable failure during <span class="code-inline">#drop</span> allows the remaining hooks to run and makes the command report failure. An uncaught panic or hardware fault stops subsequent hooks in native, script, and JIT execution. An abandoned frame may still hold resources that further cleanup would need.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#drop</span>
 {
@@ -10975,6 +10942,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_013_004_borrowing_swg_Across_Calls">Across Calls</h3>
 <p>The rule is not confined to one function body. Each function carries a summary of what it does with the storage its parameters view: whether the result borrows a parameter, whether the callee keeps one, whether it frees one, whether it can move what a parameter owns. Summaries are inferred, never written, they chain through wrappers, and they cross module boundaries in the generated module API (the <span class="code-inline">Swag.BorrowSummary</span> attribute).</p>
 <p>The call site is then judged against what was really passed in. Wrapping a borrowing function does not hide the borrow.</p>
+<p>A foreign function has no body to infer from. Without <span class="code-inline">Swag.BorrowSummary</span> it is taken as one that keeps nothing and returns nothing of its parameters, so write the attribute on one that does.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">func</span> <span class="SFct">passthrough</span>(p: *<span class="STpe">s32</span>)-&gt;*<span class="STpe">s32</span>
@@ -11063,6 +11031,7 @@ text.<span class="SFct">append</span>(<span class="SStr">" world"</span>)       
 <p>Who owns the storage makes no difference here. A global outlives every frame, so a view of one can never dangle by outliving its owner — that is why the rules about ESCAPING leave globals alone — but growing a global container moves the very bytes a view was reading, exactly like growing a local one, and both are rejected. What is judged is one function body at a time: a global changed by some other function, while a view taken here is still live, is beyond what the compiler can see, and it stays silent rather than guess.</p>
 <h4 id="_013_004_borrowing_swg_Saying_Which_Pointer_Owns">Saying Which Pointer Owns</h4>
 <p>What a value owns is read from its fields. A '[<i>] T' buffer inside a type with a lifecycle of its own — an <span class="code-inline">opDrop</span>, say — is owned storage. A plain '</i>T' field is not: nothing tells a child node from a back-reference to a parent or a callback target, and treating every pointer as an owner would report borrows that do not exist.</p>
+<p>What the code does can still show it. When the <span class="code-inline">opDrop</span> of a type releases the block that a plain field leads to, a view of this block ends with the value, and with each method that releases the same block.</p>
 <p><span class="code-inline">#[Swag.Owns]</span> on the field removes the doubt. The pointee then lives and dies with the struct exactly like a buffer does, and a pointer read out of the field is a view that a releasing or replacing method invalidates.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Tree</span>
 {
@@ -12016,7 +11985,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>
@@ -12305,7 +12274,6 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Workspaces and Modules|_002_001_workspaces_modules_and_dependencies_swg_Workspaces_and_Modules|",
 "h|The module.swg File|_002_001_workspaces_modules_and_dependencies_swg_The__module_swg__File|",
 "h|Importing Another Module|_002_001_workspaces_modules_and_dependencies_swg_Importing_Another_Module|",
-"h|Where a Dependency Lives|_002_001_workspaces_modules_and_dependencies_swg_Where_a_Dependency_Lives|",
 "h|How a Dependency Is Taken In|_002_001_workspaces_modules_and_dependencies_swg_How_a_Dependency_Is_Taken_In|",
 "h|Sharing Source Between Modules|_002_001_workspaces_modules_and_dependencies_swg_Sharing_Source_Between_Modules|",
 "h|Source Files|_002_002_source_files_swg|",

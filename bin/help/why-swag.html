@@ -59,7 +59,7 @@ help: use 'try' to propagate from a 'fail' function, 'catch' to recover locally,
 }</span></div>
 <div class="code-block"><span class="SCde">e3.swgs:4:23-24: error[safety_err_division_zero]: division by zero
     let ratio = total / 0
-e3.swgs:4:25-26: note: zero divisor is here
+    4:25-26: zero divisor is here
     let ratio = total / 0</span></div>
 <p>These static proofs, called sanity checks, also cover overflow, null dereference, constant out-of-bounds access, reads of uninitialized storage, use after free and use after move. They cost the program nothing, and they stay on in <span class="code-inline">release</span>.</p>
 <h2 id="It_rejects_views_that_outlive_their_storage">It rejects views that outlive their storage</h2>
@@ -75,15 +75,22 @@ e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
 help: copy the data or keep 'buf' alive longer</span></div>
 <p>The rule also covers a collection that is modified while it is being walked:</p>
-<div class="code-block"><span class="SCde"><span class="SLgc">for</span> name <span class="SLgc">in</span> names
+<div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"core"</span>, location: <span class="SStr">"swag@std"</span>)
+<span class="SKwd">using</span> <span class="SCst">Core</span>
+
+<span class="SFct">#main</span>
 {
-    names.<span class="SFct">add</span>(<span class="SStr">"Linus"</span>)
+    <span class="SKwd">var</span> names: <span class="SCst">Array</span>!{<span class="SCst">String</span>}
+    names.<span class="SFct">add</span>(<span class="SStr">"Ada"</span>)
+
+    <span class="SLgc">for</span> name <span class="SLgc">in</span> names
+    {
+        names.<span class="SFct">add</span>(<span class="SStr">"Linus"</span>)
+    }
 }</span></div>
-<div class="code-block"><span class="SCde">e4.swgs:12:9-26: error[sanity_err_collection_mutated]: 'add' structurally modifies 'names' during its iteration
+<div class="code-block"><span class="SCde">e4.swgs:11:18-19: error[sanity_err_collection_mutated]: 'add' structurally modifies 'names' during its iteration
     names.add("Linus")
-e4.swgs:10:5-8: note: macro 'opVisit' was expanded from this call
-    for name in names
-e4.swgs:10:17-22: note: 'names' is being iterated here
+e4.swgs:9:17-22: note: 'names' is being iterated here
     for name in names
 help: break out of the loop before calling 'add', or apply the changes after iteration</span></div>
 <p>A rule a caller can switch off is not a guarantee, so the language separates what is always on from what is a choice:</p>
@@ -143,14 +150,14 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <tr><td>Hosts</td><td><span class="code-inline">swc</span> builds and runs on both Windows and Linux</td></tr>
 <tr><td>Distribution</td><td><a href="https://github.com/swag-lang/swc/releases/latest">Archives</a> for Windows and Linux, with the sources of the standard modules</td></tr>
 <tr><td>Stability</td><td>Syntax and library APIs can change between revisions</td></tr>
-<tr><td>Memory proofs</td><td>The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/compiler.safety.md">safety backlog</a></td></tr>
-<tr><td>First import</td><td>The first script or module that imports <span class="code-inline">core</span> builds it, which took about ten seconds on four cores. The result is cached</td></tr>
+<tr><td>Memory proofs</td><td>The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md">compiler backlog</a></td></tr>
+<tr><td>Builds</td><td>A build compiles the module and all its imports from their sources, each time. It keeps no compiled code between two builds</td></tr>
 </tbody>
 </table>
 <p>The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the repository's <a href="https://github.com/swag-lang/swc/tree/master/backlog">`backlog`</a> folder. If this fits what you want from a language, <a href="getting-started.html">run a first program</a> and then read the <a href="language.html#_001_002_language_tour_swg">language tour</a>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>

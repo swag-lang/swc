@@ -90,15 +90,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
 - Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
-  (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in
-  a list or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A pointer to a number of a tagged union outlives its
-  case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the
-  drop that reads its parent.
-- Refusals of right programs, found by the attack: after a call that `ends any`, a call that can fail, the `join` of a new group and the result of a
-  closure are ended views; and in a closure with `ref box`, `box.numbers[0]` after `box.numbers.add` is one (`memory.taken_again.swg`). A
-  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`). Two records with a text and a number
-  of 8 bits cannot change places, since a text shows numbers of this type (`memory.swapped_records.swg`).
-- Evidence: `core`, `compiler` and `swagvault`, marked as strict without one clause, are read to their end, in 1, 3 and 20 seconds with one
+  (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in a list
+  or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A pointer to a number of a
+  tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
+  which goes with the drop that reads its parent.
+- Refusals of right programs, found by the attack. A closure cannot give its parameter to a call that changes its capture
+  (`memory.closure_argument.swg`). Two records with a text and a number of 8 bits cannot change places, since a text shows numbers of this
+  type (`memory.swapped_records.swg`). The result of a closure is an ended view when what it shows changed before the call
+  (`memory.taken_again.swg`): the second walk clears the place of a result only for a callee that it knows. A mark of the code generator on
+  each call that leaves its result in memory, read in `memoryflow.swg`, corrects this case and takes the refusals of the 25 seeds from 736
+  to 449 without a new accepted fault. It waits for the end of the merge of the walks.
+- Evidence: `core`, `compiler` and `swagvault`, marked as strict without one clause, are read to their end, in 1, 3 and 20 seconds.
   Past 256 places that one call can show, those of one type are no longer told apart.
 - Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
   `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect the opposite, and leave.

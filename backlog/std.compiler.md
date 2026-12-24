@@ -762,6 +762,8 @@ that `swc` has to reach, not work on `swc-cpp`.
   commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
 - Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
   release and a new base. Until then, compare a strange release result with devmode.
+- Next: before that release, run the goldens of prism once with `PRISM_CPU_CHECKED=1`. The tests now check the shaders
+  of the first image only.
 - Done when: the latest published release and the base compiler hold the correction. That release also finds its
   standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
   `getting-started.md`.

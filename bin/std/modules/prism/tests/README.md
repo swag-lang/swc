@@ -65,6 +65,11 @@ The CPU renderer, the shader compiler and the math functions give the same bits 
 Linux, so a golden has one file. When the two hosts differ, find the operation that differs: never
 record a second reference.
 
+The CPU device can check that the shaders read no value that was never set, which takes most of the
+time of a golden. The tests that draw several images keep this check on the first one only, through
+`endShaderChecks`. Set `PRISM_CPU_CHECKED=1` to keep it on every image: run the goldens this way
+before a release, and after a change to the shaders.
+
 ## Render graph goldens
 
 `goldens/graph/*.txt` are text goldens of what the renderer decides to do, not of what it draws.

@@ -29,6 +29,7 @@ using Core, Core.Math
     var open = expect renderImage(gpu, ref renderer, ref sunScene, camera, unshadowed)
     Swag.require(differ(ref sunImage, ref open), "the sun shadow is inert")
     Pixel.Testing.assertImageGolden(ref sunImage, "cpu/lights/directional")
+    endShaderChecks(device)
 
     let lamp:      [1] Light     = [Light{kind: .Point, intensity: 12, color: {1, 0.7, 0.4}}]
     let lampPlace: [1] Matrix4x4 = [Matrix4x4.createTranslation({-1.2, 1.8, 1})]

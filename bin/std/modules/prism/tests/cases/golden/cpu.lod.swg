@@ -86,6 +86,7 @@ func settledFrame(rig: *GoldenRig, renderer: *Prism.Renderer, world: *const Pris
     for camera in cameras
     {
         lod.add(settledFrame(ref rig, renderer, ref world, camera, target, false))
+        endShaderChecks(rig.device)
         levels.add(renderer.meshStreamingStats().drawnTriangles)
     }
 

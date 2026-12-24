@@ -37,6 +37,7 @@ func renderConverged(gpu: IDevice, name: string, settings: RenderSettings)->Pixe
     settings.globalIllumination.raysPerProbe = 16
     settings.globalIllumination.rayBudget    = 8192
     var warm = expect renderConverged(gpu, "shade-warm", settings)
+    endShaderChecks(device)
     var cool = expect renderConverged(gpu, "shade-cool", settings)
     Swag.require(differ(ref warm, ref cool), "the shade color does not change the light")
     Pixel.Testing.assertImageGolden(ref warm, "cpu/lights/probes-shade-warm")

@@ -13,6 +13,7 @@ using Core, Core.Math
     let gpu: IDevice = device
 
     let relayDark   = checkGiCase(gpu, {fixture: "relay-dark", golden: "relay-dark", exposure: 20, environment: 0})
+    endShaderChecks(device)
     let relayGold   = checkGiCase(gpu, {fixture: "relay-gold", golden: "relay-gold", exposure: 6, environment: 0})
     let relaySilver = checkGiCase(gpu, {fixture: "relay-silver", golden: "relay-silver", exposure: 6, environment: 0})
     let arcadeDark  = checkGiCase(gpu, {fixture: "arcade-dark", golden: "arcade-dark", exposure: 6, environment: 0})

@@ -23,6 +23,7 @@ using Core, Core.Math
         var image = expect rig.twice(ref world, camera, size.width, size.height)
         Swag.require(image.width == size.width and image.height == size.height)
         goldenCheck(ref image, Format.toString("cpu/aspect/%", size.name))
+        endShaderChecks(rig.device)
         for other in images where other.width == image.width and other.height == image.height
         {
             requireDifferent(image, other, 1, "two sizes render the same image")

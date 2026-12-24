@@ -7,7 +7,7 @@ using Core.Math
 // one run to the next while developing. The variable PRISM_CPU_SERIAL keeps the device on the
 // calling thread, to compare a run with the threaded one, and PRISM_CPU_UNCHECKED runs the shaders
 // without their checks, to measure the speed of a program. The device has ray queries with `rayQuery` and mesh
-// pipelines with `meshShaders`.
+// pipelines with `meshShaders`. See `endShaderChecks` for the checks of the goldens.
 func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuDevice fail
 {
     let cache  = Env.variable("PRISM_CPU_TEST_CACHE")
@@ -15,6 +15,35 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuD
     result.threads      = Env.variable("PRISM_CPU_SERIAL").count == 0
     result.checkShaders = Env.variable("PRISM_CPU_UNCHECKED").count == 0
     return result
+}
+
+// Ends the checks of the shaders of `device`, those of its pipelines included. A golden test calls it
+// once its first image is drawn: the checks take most of its time. The variable PRISM_CPU_CHECKED
+// keeps them on every image, as a release must run the goldens.
+func endShaderChecks(device: *CpuDevice)
+{
+    if not device.checkShaders or Env.variable("PRISM_CPU_CHECKED").count != 0
+    {
+        return
+    }
+
+    device.checkShaders = false
+    for pipeline in device.pipelines.live()
+    {
+        uncheckStage(pipeline.vertexWords.toSlice(), ref pipeline.vertex, ref pipeline.vertexCopies)
+        uncheckStage(pipeline.fragmentWords.toSlice(), ref pipeline.fragment, ref pipeline.fragmentCopies)
+        uncheckStage(pipeline.compiledWords.toSlice(), ref pipeline.compiled, ref pipeline.compiledCopies)
+    }
+}
+
+// Decodes a stage of a pipeline again, without its checks. The device makes its copies again when it needs them.
+private func uncheckStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, copies: *Array!{SoftGpu.Spirv.Module})
+{
+    if words.count != 0
+    {
+        deref module = expect SoftGpu.Spirv.Module.parse(words, false)
+        copies.clear()
+    }
 }
 
 // Returns whether a call failed with `error`.

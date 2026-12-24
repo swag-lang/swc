@@ -43,6 +43,7 @@ func renderPoses(rig: *GoldenRig, scene: *Prism.Scene, camera: Prism.OrbitCamera
         pose.evaluate(ref world)
         var image = expect rig.twice(ref world, camera, 64, 64)
         goldenCheck(ref image, Format.toString("cpu/animation/%-%", name, index))
+        endShaderChecks(rig.device)
         for other in images
         {
             requireDifferent(image, other, 20, "two poses render the same image")

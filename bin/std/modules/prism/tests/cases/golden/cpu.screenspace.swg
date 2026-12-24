@@ -17,6 +17,7 @@ using Core, Core.Math
     // Reflections: the mirrors of the forge show the room instead of the sky alone.
     var settings  = screenSpaceSettings()
     var reflected = expect renderGi(gpu, "forge-mirror.glb", size, settings, frames)
+    endShaderChecks(device)
     settings.screenSpace.reflections.enabled = false
     let flat = expect renderGi(gpu, "forge-mirror.glb", size, settings, frames)
     Swag.check(hashOf(ref reflected) != hashOf(ref flat), "the reflections change nothing")

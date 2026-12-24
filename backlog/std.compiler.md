@@ -64,6 +64,16 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   copies between registers 6 to 11%, depending on the stream. The arithmetic decoders and the transforms show no other
   waste above about 1%. The CPU side of `bench/render-benchmark` is mostly the decoding of JPEG, with the same reloads.
 - Evidence: the automaton of `Parser.RegExp` was not measured with this compiler.
+- Evidence: when `swc` builds itself on one thread, it executes 15.9 billion instructions. 10% save registers or make
+  calls, and 0.4% copy to its place a value built on the stack. `list.add(T{...})` and `deref p = T{...}` do this: the
+  copy reads together what several stores wrote, so the processor waits, at least 15 million times.
+- Evidence: a test done twice, a truth value tested again and a mask tested after its operation take less than 0.2% of
+  these instructions together.
+- Next: let `SlotMerger` do the writes that fill such a variable where the copy is, directly in the place, when each one
+  dominates the copy and nothing else reads the variable. A first version passed the `jit` and `native` suites, but the
+  compiler that it built crashed: find the wrong function by building `swc` with the pass on a part of the functions.
+- Next: raise `MaxOnlySize` of the inliner from 400 to 1000. It removes 0.7% of these instructions and adds 0.15% to the
+  size of `swc`. Times, applications and suites were not checked.
 - Next: take the largest gap first, and add the transformation that closes it. Measure with the runs of the compilers
   interleaved: one measure on a loaded machine is wrong by up to 40%.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the best C compiler, or an entry

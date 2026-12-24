@@ -11,6 +11,7 @@ enum ChangeKind: u8
     Error         // Gives another error to a `Swag.Error`, which releases the one it held
     Structure     // Calls a method that can write its receiver
     Set           // Calls the `opSet` that makes a value of a type with a lifetime
+    End           // Ends a variable with its block
 }
 
 // Tells that an instruction changes what is at an address.
@@ -138,10 +139,15 @@ impl ChangeMarks
     }
 
     // Returns whether the source asks for the end of a value at an instruction.
-    mtd const isDrop(at: u32)->bool
+    mtd const isDrop(at: u32)->bool => .isKind(at, .Drop)
+
+    // Returns whether a variable ends with its block at an instruction.
+    mtd const isBlockEnd(at: u32)->bool => .isKind(at, .End)
+
+    private mtd const isKind(at: u32, kind: ChangeKind)->bool
     {
         let index = .find(at)
-        return index < .changes.count and .changes[index].at == at and .changes[index].kind == .Drop
+        return index < .changes.count and .changes[index].at == at and .changes[index].kind == kind
     }
 
     // Returns the first change at or after an instruction, by index.
@@ -217,7 +223,7 @@ func markStructure(body: *Body, info: *const FunctionInfo, first: u64)
     if place < inst.imm
     {
         let address = builder.target.arguments[inst.b + place]
-        builder.marks.changes.changes.add(ChangeMark{at, .Structure, address, 0, 0, inst.position, program.symbols[info.symbol].name, info.receiver})
+        builder.marks.changes.insert(ChangeMark{at, .Structure, address, 0, 0, inst.position, program.symbols[info.symbol].name, info.receiver})
     }
 }
 

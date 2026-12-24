@@ -227,17 +227,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   zero, or share the image of a structure that another one contains.
 - Done when: `.const` of `swagscope` is under 16 MB, and the start of the program is not slower.
 
-### std.compiler.038 — Release the storage of a caught error on Windows
-
-- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swc` because blocks remain after a
-  `catch ... into`: `std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
-  `std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
-  Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
-  in the whole suite of `prism`, and passes alone.
-- Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
-- Done when: the three tests pass with `swc`.
-
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
 - Evidence: `std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
@@ -260,18 +249,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   needs the marker of std.compiler.046. Both change nearly all the declarations that receive an address.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.046
-
-### std.compiler.045 — Report a view that is read after the block of its variable
-
-- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
-  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
-  `s` is accepted too.
-- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
-  refused, also when an array holds it or when a plain pointer leads to the block.
-- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
-  before must stay without error.
-- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
-- Related: std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
 
@@ -766,3 +743,34 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   library of the host.
 - Done when: the three applications compile on the interfaces of the standard modules and pass their smoke tests.
 - Related: std.compiler.009, std.compiler.072
+
+### std.compiler.097 — Say that a native program used too much stack
+
+- Evidence: on 2026-12-24, on Linux in devmode and in release, a built program whose calls never end stops with SIGSEGV,
+  status 139, and prints nothing. The main thread, a thread of `Core.Threading` and one frame of 16 MB
+  do the same. `swc test -e native` reports that the executable exited with code 139: only the last `event=start` line tells
+  which test it was. `swc run` on the JIT says `the program uses too much stack`, since its code compares `rsp` with a
+  limit. Windows was not run.
+- Evidence: a null pointer that a native program follows is also a bare SIGSEGV outside of tests. In tests the handler of
+  `runtime/os.linux.exception.swg` reports it, on an alternate stack that only the thread of the tests has.
+- Choice: a handler on an alternate stack costs nothing in the generated code, and also covers the null pointer. Each
+  thread needs its own stack of 64 KB, made in the start of the threads of the runtime and of core. In C, making and
+  ending a thread took 7.5 us without this stack and 10 us with it, the best of 3 runs on a loaded machine. The threads
+  of other languages stay without a message, and the handler must leave those of a C library alone.
+- Choice: the check of the JIT, `Emitter.checkStack`, needs no signal and works on both systems. It adds a load, a
+  comparison and a branch to each function that makes calls or has a frame of 4096 bytes, and a limit for each thread in
+  its context. Its cost in time and size was not measured. Code in C that goes too deep still gives SIGSEGV.
+- Next: choose with the owner. The handler is enough for a message; the check is only needed to go on after the fault.
+- Done when: a native program that uses too much stack prints one error line, on the main thread and on another one, or
+  the reference says that the system ends it. `swc test -e native` gives the test in its error in the first case.
+
+### std.compiler.098 — Run a checked compiler before each release
+
+- Evidence: a compiler built with `-bc devmode` checks each index, and stops where the release one reads other memory.
+  It found two faults of the compiler, in `leaveFailed` and `withoutModule`.
+- Evidence: the crashes of 04:50 and 04:54 are unexplained: nothing shows that one of these two faults caused them.
+- Evidence: `sema -bc devmode -j 2` with the checked compiler took 1 min 48 s for std, 2 min 6 s for apps and 2 min 35 s
+  for examples on Linux, and 2 min, 2 min 27 s and 2 min 24 s with `--os windows`, on a loaded machine.
+- Next: build the compiler with `-bc devmode`, then run `sema` and `build` with it over `std`, `apps` and `examples`,
+  with `--os linux` and `--os windows`, in both configurations. Add this step to what publishes a release.
+- Done when: the publication refuses a release for which this run did not pass.

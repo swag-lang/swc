@@ -1072,6 +1072,7 @@ func endLocal(body: *Body, item: Deferred)
     if hasValueAt(body, item.local)
     {
         emitHook(body, .Drop, item.place)
+        markChange(body, .End, item.place)
         spoil(body, item.place)
         return
     }

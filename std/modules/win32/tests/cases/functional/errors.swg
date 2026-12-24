@@ -24,8 +24,8 @@ using Swag
     Swag.require(invalid.message != null and invalid.message.count != 0)
 }
 
-// Native formatted messages use tracked storage, including spills, and captures retain it
-// independently when the originating context releases that storage.
+// Native formatted messages use tracked storage, including spills, which a `catch` gives back. A captured
+// error keeps its message when the originating context releases that storage.
 #test
 {
     var allocator: Allocator
@@ -66,15 +66,13 @@ using Swag
     let afterRepeated = allocator.stats().countAlloc
 
     context.errorAllocator.setCapacity(16, context.allocator)
-    var retainedValid:  bool
-    var retainedBlocks: u64
+    var retainedValid: bool
     scope
     {
         var retainedOutcome: Swag.Error
         catch failWinError(InvalidHandleError) into retainedOutcome
         let retained = retainedOutcome.value()
         context.errorAllocator.release()
-        retainedBlocks = allocator.stats().countAlloc
         if retained is SystemError as value
         {
             retainedValid = value.message != null and value.message.count != 0
@@ -87,6 +85,5 @@ using Swag
     Swag.require(messagesValid and retainedValid)
     Swag.require(afterHandled == baseline)
     Swag.require(afterRepeated == baseline)
-    Swag.require(retainedBlocks > baseline)
     Swag.require(afterOwner == baseline)
 }

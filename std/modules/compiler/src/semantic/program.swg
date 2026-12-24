@@ -174,6 +174,8 @@ struct Program
     needs:           Array!{SymbolId}                   // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
+    unstarted:       Array!{u32}                        // Those of them that start a module, but need a library that is not on this machine
+    unset:           HashSet!{u64}                      // Variables that these would give a value, by their place in the data
     changingRuns:    Array!{ChangingRun}                // Those with a value that changed variables
     changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data

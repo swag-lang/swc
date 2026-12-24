@@ -156,6 +156,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   clause. In `std/modules/compiler`, 10894 of 11157 are not proven. 1170 of these are proven once each function that writes nothing
   promises it, and 412 more if no call ever made anything forgotten. In `core` it is 290 of 328, then 40 and 17. So one refusal in seven
   comes only from a call before it, and the clause answers three quarters of them. The others are indexes that come from memory or from another function.
+- Evidence: `writesproposal.swg` finds these functions for `swc fix --clauses`, and an unproven condition names the call that made it
+  forgotten. In the code of today, a test of a caller needs the clause on few of them: 11 clauses in `core`, and 51 in
+  `std/modules/compiler`. The checker refuses none, in the 28 sources where it was tried.
 - Evidence: a strict caller needs `never writes` on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.

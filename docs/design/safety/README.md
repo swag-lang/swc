@@ -513,7 +513,8 @@ this budget becomes a statement that the program writes.
   When two answers are right, such as `Up` or `Handle`, the message gives both and what each one means.
 - `swc fix --clauses` writes the clauses of existing code. The analyses of today already find them: they become the
   tool that proposes, and the new checker the one that decides. A wrong proposal can only be refused. It leaves out what
-  these analyses do not know: locks, waits, effects, `lends` and `drops`.
+  these analyses do not know: locks, waits, effects, `lends` and `drops`. It writes `never writes` only where a caller needs it to prove
+  one of its tests, and on what this function calls.
 - A clause that says too much is accepted, and its callers pay for it: `ends any Wnd` on a function that ends nothing
   makes them take their views again. `swc audit` lists the clauses that the body does not need.
 - A changed clause of an exported function is a change of its interface, and is reported as one.

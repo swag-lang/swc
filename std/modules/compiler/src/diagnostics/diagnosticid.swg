@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Names every message the front end can report.
@@ -1270,6 +1271,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and nothing here proves it; [help] test it before the call, or ask the same with 'where'"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and the call to '{what}' can change it; [help] add 'where never writes' to '{what}' if it writes nothing, or test it after this call"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "this step needs a proof of '{value}', and the call to '{what}' can change it; [help] add 'where never writes' to '{what}' if it writes nothing, or test it after this call"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "this step needs a proof of '{value}' from what comes before; [help] test it, or add the step that is missing"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "a condition can only read values, found {what}"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "parameter '{what}' goes to a task, and the signature does not say it; [help] add 'where lends {what}' with the group that the task belongs to"},

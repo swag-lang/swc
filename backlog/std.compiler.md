@@ -14,10 +14,11 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
-- Evidence: run one by one in release on Linux, 37 of the 40 modules of `bin/unittests/workspace` pass their tests.
-  `runtime_context_dynamic_consumer` fails without `--dynamic-runtime-library=<path>`, which a plain `swc test` does not give.
-  In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
-  the shared context does not hold.
+- Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes 39 of the 40 modules of
+  `bin/unittests/workspace` on Linux. `verify_expectations` is the one that fails.
+- Evidence: a plain `swc test` of `runtime_context_dynamic_consumer` fails, and is not meant to pass. The test needs the
+  path of a library that must be built first, `--dynamic-runtime-library=<path>`. `linux-tests workspace` and
+  `linux-tests dynamic-library` build it and give the path.
 - Decision of the owner: a library that a program loads itself shares the context of the program. The reference states
   it, and `runtime_context_dynamic_consumer` checks it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
@@ -31,7 +32,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
-- Next: decide what a `#run` shares with a module linked as a shared library. Try the objects of `cl.exe` on Windows.
+- Next: correct what `verify_expectations` misses. Try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
 - Related: platform.portability.003
 
@@ -718,18 +719,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Done when: the latest published release and the base compiler hold the correction. That release also finds its
   standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
   `getting-started.md`.
-
-### std.compiler.090 — Recognize a type across a library that a program loads itself
-
-- Evidence: a program catches an error that a function of such a library raised, and `error is Swag.BaseError` is false, in
-  release and devmode on Linux. The same holds for a structure that both sources declare alike. Each file has its own
-  descriptions of types, and the test compares their addresses.
-- Evidence: a program that uses a library through its interface asks the runtime then, which compares what the
-  descriptions say (`__viewElsewhere` in `src/semantic/runtimeglue.swg`). A library loaded with `dlopen` has no such tables.
-- Next: let `Swag.__lendContext` lend what the comparison needs too, without a cost for a program that loads nothing.
-- Done when: a program recognizes the type of an error that a loaded library raised, or the owner keeps the rule that
-  the language reference states.
-- Related: std.compiler.009
 
 ### std.compiler.091 — Bring the checks of the CPU shaders to the speed they had
 

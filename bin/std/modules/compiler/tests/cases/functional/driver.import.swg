@@ -164,6 +164,20 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     Swag.require(Utf8.contains(cast([..] const u8, actual), "done\nrun ok: jit\n"), actual.toString())
 }
 
+// Their `#premain` functions have run too, after every `#init` of theirs, and nothing of the module that holds `#run`.
+#test
+{
+    var work: DriverWorkspace
+    prepare(ref work, "var g: s32\n#init { g = 1 }\n#premain { Swag.require(g == 1) }\n#run { Swag.require(Beta.started() == 9 and g == 0) }\n#main { Swag.print(g, \" \", Beta.started(), \"\\n\") }\n")
+    work.add("w/modules/beta/src/i.swg", "var gState: s32\n#premain { gState += Delta.ready() }\n#init { gState = 7 }\npublic func started()->s32 => gState\n")
+    work.add("w/modules/delta/src/i.swg", "#global public\nprivate var gReady: s32\n#init { gReady = 2 }\nfunc ready()->s32 => gReady\n")
+    for engine in ["jit", "native"]
+    {
+        let actual = work.run(Format.toString("run -w w -m alpha -e %", engine))
+        Swag.require(actual.contains("1 9\n") and actual.contains(Format.toString("run ok: %", engine).toString()), actual.toString())
+    }
+}
+
 // What an unnamed struct or union of a public type borrows is known in the modules that need it.
 #test
 {

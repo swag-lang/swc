@@ -153,6 +153,7 @@ struct Program
     warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
     describesLinks:  bool                               // Other programs can share its functions and its variables
+    meetsOthers:     bool                               // Its values can come from another program of the process, whose types have other descriptions
     isLoaded:        bool                               // The file is a library that a program can load itself
     showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
@@ -351,6 +352,7 @@ impl Program
         .kept.clear()
         .keptLevel           = 0
         .texts               = 0
+        .meetsOthers         = false
         .library.space       = 0
         .library.spaceName   = 0
         .library.mathScope   = 0

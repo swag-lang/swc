@@ -217,7 +217,7 @@ impl MemoryChecker
         }
     }
 
-    // Adds a root of a region, unless one of the `allowed` places is a part of this root.
+    // Adds a root of a region, unless one of the `allowed` places is in it and covers the step.
     //
     // The region can stand for several ones: a clause that names one of them says nothing of the others.
     private mtd addClimbed(step: *const MemoryRoot, flags: RegionFlags, index: u32, allowed: [..] const MemoryPlace)

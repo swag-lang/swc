@@ -117,6 +117,7 @@ struct Application
     focusRevision:        u64                // Changes whenever the keyboard recipient changes.
     mouseCaptureWnd:      maybe *Wnd         // Window currently holding the mouse capture.
     mouseEnterWnd:        maybe *Wnd         // Window the mouse last entered.
+    mouseTargetWnd:       maybe *Wnd         // Window that receives the motion being dispatched.
     nativeMouseButtons:   bool               // The native adapter dispatches queued mouse-button transitions.
     nativeKeyboardEvents: bool               // The native adapter dispatches queued keyboard transitions.
     nativeFocusSurface:   maybe *Surface     // Surface confirmed by the native keyboard-focus backend.
@@ -392,6 +393,11 @@ private impl Application
             targetWnd = evt.target
         }
 
+        // A handler of the events below can detach or destroy the target: what is left of it is read
+        // back from here, where the teardown of a window clears it.
+        .mouseTargetWnd = targetWnd
+        defer .mouseTargetWnd = null
+
         // Mouse enter/leave
         if not targetWnd or targetWnd != .mouseEnterWnd
         {
@@ -403,7 +409,8 @@ private impl Application
                 evt.target     = targetWnd
                 .sendEventPrivate(ref evt, .mouseEnterWnd)
 
-                if not targetWnd.toolTip.isEmpty()
+                targetWnd = .mouseTargetWnd
+                if targetWnd and not targetWnd.toolTip.isEmpty()
                 {
                     .toolTip.show(targetWnd, evt.surfacePos, targetWnd.toolTip, shortcut: targetWnd.toolTipShortcut, hints: targetWnd.toolTipHints.toSlice())
                 }
@@ -417,6 +424,8 @@ private impl Application
                 evt.target     = .mouseEnterWnd
                 .sendEventPrivate(ref evt, .mouseCaptureWnd)
             }
+
+            targetWnd = .mouseTargetWnd
 
             // The tip decides for itself whether this move ends it: one carrying a link has to
             // survive the pointer reaching it, or the link could never be clicked.
@@ -438,6 +447,7 @@ private impl Application
             evt.kind       = .Move
             evt.delta      = move
             targetWnd.sendEvent(ref evt)
+            targetWnd = .mouseTargetWnd
             if Math.abs(move.x) >= 0.5 or Math.abs(move.y) >= 0.5
             {
                 .toolTip.resetTimer(evt.surfacePos)
@@ -1575,6 +1585,11 @@ impl Application
         if wnd == .mouseEnterWnd or wnd.isOwnerOf(.mouseEnterWnd)
         {
             .mouseEnterWnd = null
+        }
+
+        if wnd == .mouseTargetWnd or wnd.isOwnerOf(.mouseTargetWnd)
+        {
+            .mouseTargetWnd = null
         }
 
         if wnd == .mouseCaptureWnd or wnd.isOwnerOf(.mouseCaptureWnd)

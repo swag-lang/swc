@@ -167,15 +167,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `opDrop` module by module, the importing module first, each one after its own `#drop`.
 - Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
 
-### std.compiler.033 — Decide what a loop on a negative count does
-
-- Evidence: the reference says that the count of `for count` must not be negative, but no check says so while the
-  program runs. `for i in v.count` with `v.count == -3` runs no iteration, in every configuration.
-  A constant count is refused.
-- Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
-  count runs no iteration.
-- Done when: `reference/modules/language/src/005_002_for.swg` and a test agree.
-
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
 - Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of

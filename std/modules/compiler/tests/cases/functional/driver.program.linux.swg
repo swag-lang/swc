@@ -315,3 +315,20 @@ using Core
     let actual = work.run("sema -f averylongnameofmodule.swg")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
 }
+
+// A program without the panics of the runtime tells why it stops, where its configuration checks it.
+#test
+{
+    var work: DriverWorkspace
+    work.add("count.swg", "#main\n{\n    var count = 3\n    count -= 6\n    for count {}\n    Swag.print(\"end\")\n}\n")
+    work.add("shift.swg", "#main\n{\n    var count = 3\n    count -= 6\n    Swag.print(1 << count)\n}\n")
+    for name, i in ["count", "shift"]
+    {
+        let built = work.run(Format.toString("build -f %.swg -bc devmode -od out", name))
+        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        let process  = expect Env.runProcess(Path.combine(work.directory, "out", name))
+        let expected = i == 0 ? "loop count is negative" : "shift amount is negative or not below the bit width of the shifted value"
+        Swag.require(process.exitCode() == 102)
+        Swag.require(Utf8.contains(cast([..] const u8, process.standardError()), expected), process.standardError())
+    }
+}

@@ -12,7 +12,8 @@ range iteration, and advanced filtering using the `where` clause.
 # Basic Usage
 
 The `for` expression specifies the number of iterations and is evaluated **once** before the loop starts.
-An integer iteration count must be **non-negative**. A zero count runs no iterations.
+An integer iteration count must be **non-negative**. A zero count runs no iterations. A negative
+constant is a compile-time error, and a negative runtime count panics under `.BoundCheck`.
 */
 #test
 {

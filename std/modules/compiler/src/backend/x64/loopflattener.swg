@@ -774,13 +774,91 @@ private impl LoopFlattener
             .add(copy, mask)
         }
 
-        .add(Inst{op: .Select, type: type, dst: target, a: new, b: old, c: mask})
+        let other = .otherSide(old, new, mask)
+        .add(Inst{op: .Select, type: type, dst: target, a: new, b: other, c: mask})
+    }
+
+    // Returns what `old`, the content of a variable, holds where truth value `mask` is not set.
+    //
+    // When the last write of the variable was on the other side of the same condition, that is what it wrote, and the
+    // content that the variable had before plays no part. `new` is what the variable takes now.
+    //
+    // A total stays as it is: the turn reads what it had before to add to it.
+    mtd otherSide(old, new, mask: u32)->u32
+    {
+        let choice = .definitionOf(old)
+        if not choice or
+           choice.op != .Select or
+           (choice.flags & .Fused) or
+           not .areOpposite(choice.c, mask)
+        {
+            return old
+        }
+
+        var isAfter: bool
+        var isRead = new == old
+        for i in .first until cast(u32, .body().insts.count)
+        {
+            let inst = ref .body().insts[i]
+            if inst.op == .Nop
+            {
+                continue
+            }
+
+            if inst == choice
+            {
+                isAfter = true
+                continue
+            }
+
+            // The other side could have read a variable that has another content now.
+            if isAfter and inst.dst == choice.a
+            {
+                return old
+            }
+
+            var uses: UseList
+            .body().collectUses(inst, ref uses)
+            for u in uses.count
+            {
+                if uses.items[u] == choice.b
+                {
+                    return old
+                }
+
+                isRead = isRead or uses.items[u] == old
+            }
+        }
+
+        let value = choice.a
+        if not isRead
+        {
+            choice.op  = .Nop
+            choice.dst = NoValue
+        }
+
+        return value
+    }
+
+    // Returns whether one of two truth values is computed as the inverse of the other.
+    mtd areOpposite(a, b: u32)->bool
+    {
+        for pair in [[a, b], [b, a]]
+        {
+            let inst = .definitionOf(pair[0])
+            if inst and inst.op == .Xor and (inst.flags & .ImmB) and inst.imm == 1 and inst.a == pair[1]
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns the only instruction of the copy that writes `value`, or null.
-    mtd definitionOf(value: u32)->maybe *const Inst
+    mtd definitionOf(value: u32)->maybe *Inst
     {
-        var found: maybe *const Inst
+        var found: maybe *Inst
         for i in .first until cast(u32, .body().insts.count)
         {
             let inst = ref .body().insts[i]

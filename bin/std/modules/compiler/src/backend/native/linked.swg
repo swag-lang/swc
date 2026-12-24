@@ -17,26 +17,29 @@ const LinkedPartCount = 4_u64
 // Names what a field of a linked part refers to.
 enum LinkedTarget: u8
 {
-    Nothing       // The number zero
-    Part          // A byte of a part
-    Import        // The function or the variable of a library
-    Slot          // The slot with the address of an import
+    Nothing     // The number zero
+    Part        // A byte of a part
+    Import      // The function or the variable of a library
+    Slot        // The slot with the address of an import
+    Image       // The first byte of the file
 }
 
 // Names how an address is written in its field.
 enum LinkedForm: u8
 {
-    Address       // 64 bits
-    Address4      // 32 bits, for a file that cannot move
-    Distance      // 32 bits, from the field
-    Distance8     // 64 bits, from the field
+    Address          // 64 bits
+    Address4         // 32 bits, for a file that cannot move
+    Distance         // 32 bits, from the field
+    Distance8        // 64 bits, from the field
+    Image4           // 32 bits, from the first byte of the file
+    SectionIndex     // 16 bits, the number of the section of the place
 }
 
 struct LinkedPlace
 {
     target: LinkedTarget
     part:   LinkedPart
-    index:  u32          // Number of the import
+    index:  u32     // Number of the import
     offset: u64
 }
 
@@ -71,10 +74,17 @@ struct Linked
     fields: Array!{LinkedField}
     copies: Array!{LinkedCopy}
     frames: Array!{LinkedFrame}
+
+    // Place in the constants of what describes the variables of the threads, for Windows, or `NoValue`.
+    threads: u32 = NoValue
 }
 
 // Symbol of the function that runs the constructors of the objects. The writer makes it.
 const LinkedStart = "Swag.startLinked"
+
+// Symbols of the ones that run the destructors, and that end the process after them. Only Windows needs them.
+const LinkedStop = "Swag.stopLinked"
+const LinkedExit = "Swag.exitLinked"
 
 // Alignment of each part, which no section can exceed.
 const LinkedAlign = 64_u64
@@ -184,7 +194,11 @@ private func memberName(field: string, long: [..] const u8)->string
     }
 
     var end = 0_u64
-    while end < bytes.count and bytes[end] != '/' and bytes[end] != '\n' and bytes[end] != 0 and bytes[end] != ' '
+    while end < bytes.count and
+          bytes[end] != '/' and
+          bytes[end] != '\n' and
+          bytes[end] != 0 and
+          bytes[end] != ' '
     {
         end += 1
     }

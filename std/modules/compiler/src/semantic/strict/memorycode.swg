@@ -538,8 +538,8 @@ impl MemoryChecker
     {
         let code  = unwrap .code
         let marks = unwrap .marks
-        var slotOf: Array!{u32}
-        reset(ref slotOf, code.values.count, NoValue)
+        let slotOf = ref .slotOf
+        reset(slotOf, code.values.count, NoValue)
         for ref inst in code.code where inst.op == .SlotAddress and .writes[inst.dst] == 1
         {
             slotOf[inst.dst] = inst.a

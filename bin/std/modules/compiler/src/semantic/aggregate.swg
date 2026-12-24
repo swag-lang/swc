@@ -48,7 +48,7 @@ private impl AggregateWriter
     // Adds an element that has its final type.
     mtd add(body: *Body, offset: u64, value: Operand, node: NodeId, destination: Operand)
     {
-        if value.isError()
+        if value.isError() or not givesElement(body, value, node)
         {
             .isFailed = true
             return
@@ -496,6 +496,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
 
             let name = program.names.get(field.name)
             body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"value", name})
+            noteField(program, layout, field)
             writer.isFailed = true
         }
     }
@@ -646,6 +647,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     var values: Array!{Operand}
     var nodes:  Array!{NodeId}
     var isKnown = true
+    let isGiven = body.isArgument or node == body.untyped
     discard body.takeDestination(0)
     for child in children
     {
@@ -664,7 +666,9 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
         }
 
         // A value known not to be null gives a field that never is.
+        body.untyped = isGiven ? insideParens(tree, valueNode) : 0_u32
         let value = body.detach(evaluateGivenItem(body, valueNode))
+        body.untyped = isGiven ? node : 0_u32
         if value.isError()
         {
             return value
@@ -830,6 +834,11 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     }
 
     completeType(program, element)
+    if isArray and children.count < count and needsValue(body, element)
+    {
+        return rejectDefault(body, expected, node)
+    }
+
     let isWhole = isArray and wanted.count != OpenCount
     let type    = isWhole
                   ? expected
@@ -840,7 +849,12 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     {
         let offset = i * size
         let value  = evaluateElement(body, ref writer, child, element, offset)
-        writer.add(body, offset, convert(body, value, element, child, {isGiven: true, isPassed: body.isArgument}), child, placed)
+        let result = convert(body, value, element, child, {isGiven: true, isPassed: body.isArgument})
+        if not writer.isFailed or result.isError()
+        {
+            // An element that cannot be written says it for the next ones, which have the same type.
+            writer.add(body, offset, result, child, placed)
+        }
     }
 
     var result = writer.finish(body)

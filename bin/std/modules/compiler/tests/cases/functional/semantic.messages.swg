@@ -472,8 +472,8 @@
            #main { Swag.print(f(true)) }"""
     let expected =
         """3:20 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
-           3:22 sema_note_overload_candidate_failed: candidate 'f' stops here: parameter 'x' needs 's32', but argument 1 has type 'bool'
-           3:22 sema_note_overload_candidate_failed: candidate 'f' stops here: parameter 'x' needs 'string', but argument 1 has type 'bool'"""
+           3:22 sema_note_overload_candidate_argument_type: candidate 'f' stops here: parameter 'x' needs 's32', but argument 1 has type 'bool'
+           3:22 sema_note_overload_candidate_argument_type: candidate 'f' stops here: parameter 'x' needs 'string', but argument 1 has type 'bool'"""
     expectMessages(source, expected)
 }
 
@@ -493,7 +493,8 @@
         """func f(x: s32)->s32 { return x }
            #main { Swag.print(f(w: 3)) }"""
     let expected =
-        """2:22 sema_err_named_argument_unknown: unknown named argument 'w' in call to 'f'"""
+        """2:22 sema_err_named_argument_unknown: unknown named argument 'w' in call to 'f'
+        2:22 sema_note_available_named_arguments: available named arguments: 'x'"""
     expectMessages(source, expected)
 }
 
@@ -503,7 +504,8 @@
         """func f(x: s32)->s32 { return x }
            #main { Swag.print(f("a")) }"""
     let expected =
-        """2:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'x' needs 's32'"""
+        """2:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'x' needs 's32'
+           1:8 sema_note_parameter_declared_here: parameter 'x' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -759,7 +761,7 @@
             f(ref a) }"""
     let expected =
         """3:4 sema_err_cannot_cast: argument 1 for call to 'f' has type '*s32', but parameter 'a' needs '*u8'
-           3:4 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           1:8 sema_note_parameter_declared_here: parameter 'a' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -771,7 +773,8 @@
             let p = ref a
             Swag.print(f(p)) }"""
     let expected =
-        """4:15 sema_err_cannot_cast: argument 1 for call to 'f' has type '*s32', but parameter 'a' needs 's32'"""
+        """4:15 sema_err_cannot_cast: argument 1 for call to 'f' has type '*s32', but parameter 'a' needs 's32'
+           1:8 sema_note_parameter_declared_here: parameter 'a' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -786,7 +789,7 @@
             Swag.print(b.x, b == p) }"""
     let expected =
         """6:20 sema_err_compare_operand_type: cannot compare 'P' with '*P' using '=='
-           6:18 sema_note_operand_has_type: operand has type 'P'"""
+           1:8 sema_help_missing_spec_op: operator overload 'opEquals' is not implemented for current-module type 'P'"""
     expectMessages(source, expected)
 }
 
@@ -864,7 +867,7 @@
             Swag.print(f(e)) }"""
     let expected =
         """5:15 sema_err_cannot_cast: argument 1 for call to 'f' has type 'E', but parameter 'x' needs 's32'
-           5:15 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           3:8 sema_note_parameter_declared_here: parameter 'x' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -880,7 +883,8 @@
             var c = b
             Swag.print(g(ref c), g(c)) }"""
     let expected =
-        """8:25 sema_err_cannot_cast: argument 1 for call to 'g' has type 'B', but parameter 'p' needs '*A'"""
+        """8:25 sema_err_cannot_cast: argument 1 for call to 'g' has type 'B', but parameter 'p' needs '*A'
+           5:8 sema_note_parameter_declared_here: parameter 'p' of 'g' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -895,7 +899,8 @@
             var b = B{y: 1, a: ref a}
             Swag.print(g(ref b)) }"""
     let expected =
-        """7:15 sema_err_cannot_cast: argument 1 for call to 'g' has type '*B', but parameter 'p' needs '*A'"""
+        """7:15 sema_err_cannot_cast: argument 1 for call to 'g' has type '*B', but parameter 'p' needs '*A'
+           4:8 sema_note_parameter_declared_here: parameter 'p' of 'g' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1139,7 +1144,8 @@
            var g: S
            #main { Swag.print(g.p.count) }"""
     let expected =
-        """2:5 sema_err_type_requires_init: type 'S' needs complete initialization because it has no valid implicit default; [help] initialize every required value"""
+        """2:5 sema_err_type_requires_init: type 'S' needs complete initialization because it has no valid implicit default; [help] initialize every required value
+           1:12 sema_note_required_struct_field_declared_here: required field 'p' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1323,7 +1329,8 @@
         """func f(a: [2] s32)->s32 => a[1]
            #main { Swag.print(f(5)) }"""
     let expected =
-        """2:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'a' needs '[2] s32'"""
+        """2:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'a' needs '[2] s32'
+           1:8 sema_note_parameter_declared_here: parameter 'a' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1383,7 +1390,7 @@
            #main { Swag.print(f("abc")) }"""
     let expected =
         """3:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 's' needs 'S'
-           3:22 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           2:8 sema_note_parameter_declared_here: parameter 's' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1586,7 +1593,7 @@
            #main { f(4) }"""
     let expected =
         """4:11 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'x' needs 'M'
-           4:11 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           3:8 sema_note_parameter_declared_here: parameter 'x' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1599,7 +1606,7 @@
            #main { f(cast(M, 4)) }"""
     let expected =
         """4:11 sema_err_cannot_cast: argument 1 for call to 'f' has type 'M', but parameter 'x' needs 's32'
-           4:11 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           3:8 sema_note_parameter_declared_here: parameter 'x' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1634,7 +1641,9 @@
            using N, M
            #main { Swag.print(A) }"""
     let expected =
-        """4:20 sema_err_ambiguous_symbol: ambiguous constant name 'A'"""
+        """4:20 sema_err_ambiguous_symbol: ambiguous constant name 'A'
+           2:21 sema_note_could_be: could refer to a constant 'A'
+           1:21 sema_note_could_be: could refer to a constant 'A'"""
     expectMessages(source, expected)
 }
 
@@ -1913,5 +1922,273 @@
     let expected =
         """2:29 sema_err_cannot_cast: cannot cast from '*u32' to '*u64'
            2:29 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+// Checks overloads by argument count and by type.
+#test
+{
+    let source =
+        """func f(a: s32) { discard a }
+           func f(a, b: s32) { discard a + b }
+           struct S { x: s32 }
+           #main { f()
+            f(1, 2, 3)
+            f("a")
+            f(S{1}, 2) }"""
+    let expected =
+        """4:9 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
+        4:9 sema_note_overload_candidate_too_few_arguments: candidate 'func(a: s32)' stops here: parameter 'a' has no argument; needs 1 argument, found 0
+        4:9 sema_note_overload_candidate_too_few_arguments: candidate 'func(a: s32, b: s32)' stops here: parameter 'a' has no argument; needs 2 arguments, found 0
+        5:2 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
+        5:10 sema_note_overload_candidate_too_many_arguments: candidate 'func(a: s32, b: s32)' stops here: accepts 2 arguments, found 3
+        5:7 sema_note_overload_candidate_too_many_arguments: candidate 'func(a: s32)' stops here: accepts 1 argument, found 3
+        6:2 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
+        6:4 sema_note_overload_candidate_argument_type: candidate 'f' stops here: parameter 'a' needs 's32', but argument 1 has type 'string'
+        6:2 sema_note_overload_candidate_too_few_arguments: candidate 'func(a: s32, b: s32)' stops here: parameter 'b' has no argument; needs 2 arguments, found 1
+        7:2 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
+        7:4 sema_note_overload_candidate_argument_type: candidate 'f' stops here: parameter 'a' needs 's32', but argument 1 has type 'S'
+        7:10 sema_note_overload_candidate_too_many_arguments: candidate 'func(a: s32)' stops here: accepts 1 argument, found 2"""
+    expectMessages(source, expected)
+}
+
+// Checks the function a macro declares cannot use a variable of the caller.
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(stmt: #code)
+           {
+            func run() { #inject(stmt) }
+            run()
+           }
+           #main { var a, b = 1
+            m()
+           { a = b } }"""
+    let expected =
+        """9:3 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'a'; [help] use a closure expression if you need to capture outer locals
+        8:2 sema_note_expansion_invoked_here: macro 'm' was expanded from this call
+        4:7 sema_note_function_declared_here: function 'run' is declared here
+        7:13 sema_note_capture_source_declared_here: outer-scope variable 'a' is declared here"""
+    expectMessages(source, expected)
+}
+
+// Checks constants that do not fit.
+#test
+{
+    let source =
+        """const A = 0xFFFFFFFF_FFFFFFFF_F
+           const B: u32 = 0xFFFFFFFF_FFFFFFFF_F
+           const C: s32 = 300
+           const D: u8 = C
+           const E: u8 = -1"""
+    let expected =
+        """1:11 sema_err_literal_too_big: literal '295147905179352825855' overflows all native types
+        2:16 sema_err_literal_overflow: literal '295147905179352825855' overflows type 'u32'
+        4:15 sema_err_literal_overflow: 'C' has value '300', which overflows type 'u8'
+        5:15 sema_err_signed_unsigned: cannot cast '-1' to 'u8'; value is out of the target type's range
+        5:15 sema_note_signed_unsigned: value is negative, but the target type is unsigned"""
+    expectMessages(source, expected)
+}
+
+// Checks a constant made of a function of a variable.
+#test
+{
+    let source =
+        """var G: s32
+           struct P { p: *const s32 }
+           const A = P{ref G}"""
+    let expected =
+        """3:17 sema_err_expr_not_const: expression needs a compile-time value"""
+    expectMessages(source, expected)
+}
+
+// Checks an array with too few elements and a struct without its field.
+#test
+{
+    let source =
+        """struct P { p: *s32 }
+           #main { var a: [3] string = ["a"]
+            discard a
+            let b = P{}
+            discard b
+            var c: P
+            discard c }"""
+    let expected =
+        """2:29 sema_err_type_requires_init: type '[3] string' needs complete initialization because it has no valid implicit default; [help] initialize every required value
+        4:10 sema_err_struct_cast_missing_field_no_default: struct literal for 'P' is missing required field 'p'; [help] initialize 'p', or give it a default value in the struct declaration
+        1:12 sema_note_required_struct_field_declared_here: required field 'p' is declared here"""
+    expectMessages(source, expected)
+}
+
+// Checks a conversion that gives no value to a field.
+#test
+{
+    let source =
+        """struct P { p: *s32 }
+           impl P { mtd opSet(v: s32) { discard v } }
+           #main { let a = cast(P, 1)
+            discard a }"""
+    let expected =
+        """3:17 sema_err_type_requires_init: type 'P' needs complete initialization because it has no valid implicit default; [help] initialize every required value
+        1:12 sema_note_required_struct_field_declared_here: required field 'p' is declared here"""
+    expectMessages(source, expected)
+}
+
+// Checks values taken by a part of a struct.
+#test
+{
+    let source =
+        """struct O { v: s32 }
+           impl O { mtd opDrop() {} }
+           struct B { o: O }
+           func f(o: #move O) { let b = B{o}
+            discard b }
+           func g(o: #move O) { discard o.v }
+           #main { let o = O{1}
+            let b = B{#move o}
+            discard b
+            let p = O{1}
+            g(#move p) }"""
+    let expected =
+        """4:32 sema_err_move_ref_type_context: move type '#move O' is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site
+        8:12 sema_err_cannot_cast: cannot cast from '#move const O' to 'O'
+        11:4 sema_err_cannot_cast: argument 1 for call to 'g' has type '#move const O', but parameter 'o' needs '#move O'
+        6:8 sema_note_parameter_declared_here: parameter 'o' of 'g' is declared here"""
+    expectMessages(source, expected)
+}
+
+// Checks the parameter of a macro cannot be written.
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(v: [2] s32) { v[1] += 1 }
+           #[Swag.Mixin]
+           func n(v: s32) { v = 1 }
+           #main { var a: [2] s32 = [1, 2]
+            m(a)
+            var b = 1
+            n(b) }"""
+    let expected =
+        """2:22 sema_err_assign_to_const: cannot modify read-only parameter 'v' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value
+        6:2 sema_note_expansion_invoked_here: macro 'm' was expanded from this call
+        4:18 sema_err_assign_to_const: cannot modify read-only parameter 'v' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value
+        8:2 sema_note_expansion_invoked_here: mixin 'n' was expanded from this call"""
+    expectMessages(source, expected)
+}
+
+// Checks a name after a dot that the subject does not have.
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           impl S { mtd g()->s32 => .miss() }
+           #main { var s: S
+            with s { .x = 1
+             .y = 2
+             .run() } }"""
+    let expected =
+        """5:4 sema_err_auto_scope_missing_struct_member: struct 'S' has no field 'y'
+        5:4 sema_note_available_struct_fields: available fields: 'x'
+        6:4 sema_err_auto_scope_missing_struct_member: struct 'S' has no field 'run'
+        6:4 sema_note_available_struct_fields: available fields: 'x'
+        2:27 sema_err_auto_scope_missing_struct_member: struct 'S' has no field 'miss'
+        2:27 sema_note_available_struct_fields: available fields: 'x'"""
+    expectMessages(source, expected)
+}
+
+// Checks the elements of an argument without a type.
+#test
+{
+    let source =
+        """enum E { A, B }
+           func f!{T}(x: T) { discard x }
+           #main { f((.A, 1)) }"""
+    let expected =
+        """3:12 sema_err_cannot_infer_aggregate_field_type: cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"""
+    expectMessages(source, expected)
+}
+
+// Checks a namespace taken from a variable.
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           #main { var s: S
+            using s
+            s.x = 1 }"""
+    let expected =
+        """3:8 sema_err_using_not_scope: 'using' needs a namespace, struct, or enum, but 's' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"""
+    expectMessages(source, expected)
+}
+
+// Checks a function that is only announced.
+#test
+{
+    let source =
+        """func f(a: s32)
+           #main { f(1)
+            discard #nameof(f) }"""
+    let expected =
+        """2:9 sema_err_unknown_symbol: unknown name 'f'"""
+    expectMessages(source, expected)
+}
+
+// Checks one declared field and one overload that is ambiguous.
+#test
+{
+    let source =
+        """func f()
+           func f(a: s32)
+           #main { discard #nameof(f) }"""
+    let expected =
+        """3:25 sema_err_ambiguous_symbol: ambiguous function name 'f'
+        1:6 sema_note_could_be: could refer to a function 'f'
+        2:6 sema_note_could_be: could refer to a function 'f'"""
+    expectMessages(source, expected)
+}
+
+// Checks a record without a name whose fields, one of which has a hook, get their values one by one.
+#test
+{
+    let source =
+        """struct H { n: u64 }
+           impl H { mtd opDrop() { Swag.print(.n) } }
+           func make(l: [..] const u8)->{levels: [..] const u8, parts: H, count: u64}
+           {
+               var result: #returntype
+               result.levels = l
+               result.parts  = H{n: 7}
+               result.count  = l.count
+               return result
+           }
+           #main
+           {
+               let bytes: [3] u8 = [1, 2, 3]
+               let made = make(bytes)
+               Swag.print(made.parts.n + made.count, " ")
+           }"""
+    expectOutput(source, "10 7")
+}
+
+// Checks that a parameter that takes both forms accepts the moved value of a `let`, and a `#move` one does not.
+#test
+{
+    let source =
+        """struct H { n: u64 }
+           func both(x: #fwd H) { discard x.n }
+           func one(x: #move H) { discard x.n }
+           func make()->H => {n: 1}
+           #main
+           {
+               let a = make()
+               both(#move a)
+               let b = make()
+               one(#move b)
+           }"""
+    let expected =
+        """10:9 sema_err_cannot_cast: argument 1 for call to 'one' has type '#move const H', but parameter 'x' needs '#move H'
+           3:10 sema_note_parameter_declared_here: parameter 'x' of 'one' is declared here"""
     expectMessages(source, expected)
 }

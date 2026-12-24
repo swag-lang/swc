@@ -327,6 +327,7 @@
     let expected =
         """9:18 sema_err_operator_attribute_invalid_operator: 'Swag.Operators' cannot generate operator overload 'opBinary'; [help] generated operators are limited to 'opEquals' and 'opCompare'
            3:12 sema_err_operator_generation_field_unsupported: cannot generate operator overload 'opEquals' for type 'A' because field 'plain' does not support it
+           1:8 sema_help_missing_spec_op: operator overload 'opEquals' is not implemented for current-module type 'Plain'
            5:12 sema_err_operator_generation_field_unsupported: cannot generate operator overload 'opCompare' for type 'B' because field 'text' does not support it
            6:18 sema_err_operator_generation_duplicate: cannot generate operator overload 'opEquals' for type 'C' because an overload is already declared
            8:20 sema_note_other_definition: previous definition of 'opEquals' is here"""

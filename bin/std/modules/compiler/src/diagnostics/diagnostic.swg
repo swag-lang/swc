@@ -23,6 +23,7 @@ struct Diagnostic
     public message:  String                      // Complete English text, with its suggestion after `; [help] `
     public labels:   Array!{DiagnosticLabel}     // Other places that explain the message, in the order to show them
     public edits:    Array!{DiagnosticEdit}      // Changes of the source that correct the message
+    public isBare:   bool                        // Explains the error before it as a whole, so that its range says nothing
     private breaks:  Array!{u32}                 // Offset in `message` of each `;` that ends a part of it
 }
 
@@ -179,6 +180,16 @@ impl DiagnosticList
     mtd label(start, length: u32, text: string)
     {
         .items.backPtr().labels.add(DiagnosticLabel{start, length, text})
+    }
+
+    // Adds a place to the last message that is not a note.
+    mtd labelError(start, length: u32, text: string)
+    {
+        for ref item in .items.toSlice().reversed() where item.severity != .Note
+        {
+            item.labels.add(DiagnosticLabel{start, length, text})
+            break
+        }
     }
 
     // Adds a change that corrects the last message: `text` replaces `length` bytes from its start.

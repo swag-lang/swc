@@ -883,7 +883,7 @@ impl TypeTable
         // Without these, `const` would also seem to be about what the inner type points at.
         let inner   = .get(record.element)
         let isPlain = inner.strict == 0 and
-                      not (inner.flags & (TypeFlags.Const | .Maybe)) and
+                      not (inner.flags & .Maybe) and
                       not .isInfo(record.element)
         let isWrapped = record.flags & .Const and
                         isPlain and

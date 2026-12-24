@@ -25,6 +25,15 @@ impl SourceUnit
     mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
 }
 
+// Holds the range of an error.
+struct ErrorPlace
+{
+    unit:   u32     // Source
+    start:  u32     // Byte offset
+    length: u32     // Byte length
+    id:     DiagnosticId     // Which error it is
+}
+
 // Fills one placeholder of a message.
 struct Argument
 {
@@ -189,6 +198,7 @@ struct Program
     checkedUses:     u64                                // Number of attributes already checked
     origins:         Array!{ForeignOrigin}              // Where the functions without a body come from
     foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
+    announced:       Array!{AnnouncedFunction}          // Functions without a body met until now
     generics:        Array!{GenericDecl}                // Generic declarations
     mixins:          Array!{MixinName}                  // Macros and mixins
     firstMixins:     HashTable!{NameId, u32}            // Place of the first one of each name
@@ -207,7 +217,10 @@ struct Program
     quiet:           u32                                // Number of attempts under way, whose errors only count
     hushed:          u32                                // Number of errors that were not shown
     lastHushed:      DiagnosticId                       // The last of them
+    kept:            Array!{KeptMessage}                // Messages of the attempt that keeps them
+    keptLevel:       u32                                // Value of `quiet` in this attempt, or zero
     wasReported:     bool                               // The last error was added to the messages
+    lastPlace:       ErrorPlace                         // Where the last error is
     isFlushing:      bool                               // The statements that wait for every name are being handled
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
@@ -301,6 +314,7 @@ impl Program
         .attributeValues.clear()
         .checkedUses = 0
         .foreignHosts.clear()
+        .announced.clear()
         .generics.clear()
         .mixins.clear()
         .firstMixins.clear()
@@ -316,12 +330,14 @@ impl Program
         .instances.clear()
         .instanceKeys.clear()
         .conditions.clear()
-        .assumed             = Swag.U64.Max
-        .instance            = 0
-        .expansion           = 0
-        .lastExpansion       = 0
-        .quiet               = 0
-        .hushed              = 0
+        .assumed       = Swag.U64.Max
+        .instance      = 0
+        .expansion     = 0
+        .lastExpansion = 0
+        .quiet         = 0
+        .hushed        = 0
+        .kept.clear()
+        .keptLevel           = 0
         .texts               = 0
         .library.space       = 0
         .library.spaceName   = 0
@@ -569,6 +585,11 @@ impl Program
     mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
     {
         .wasReported = false
+        if isError(id)
+        {
+            .lastPlace = {unit, start, length, id}
+        }
+
         if .quiet != 0
         {
             let count = isError(id) ? 1_u32 : 0_u32
@@ -577,6 +598,11 @@ impl Program
             if count != 0
             {
                 .lastHushed = id
+            }
+
+            if .keepsMessages()
+            {
+                .keepMessage(unit, id, start, length, args)
             }
 
             return
@@ -602,7 +628,7 @@ impl Program
         var first   = 0_u64
         for ref known, i in list.items where known.id == id and known.start == start and known.length == length
         {
-            if known.severity != .Note
+            if known.severity <= .Warning
             {
                 .errors += known.severity == .Error ? 1 : 0
                 return
@@ -639,6 +665,15 @@ impl Program
     // Adds a note to the error that was just reported, unless it was not shown.
     mtd note(unit: u32, id: DiagnosticId, first, last: TokenId, args: Argument...)
     {
+        let tokens = ref .units[unit].syntax.tokens
+        let start  = tokens.items[first].start
+        let length = tokens.items[last].start + tokens.lengthOf(last) - start
+        if .keepsMessages()
+        {
+            .keepMessage(unit, id, start, length, args)
+            return
+        }
+
         if not .wasReported
         {
             return
@@ -651,9 +686,55 @@ impl Program
             values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
         }
 
-        let tokens = ref .units[unit].syntax.tokens
-        let start  = tokens.items[first].start
-        .units[unit].diagnostics().report(id, start, tokens.items[last].start + tokens.lengthOf(last) - start, values.toSlice())
+        .units[unit].diagnostics().report(id, start, length, values.toSlice())
+    }
+
+    // Adds a note that has no place of its own to the error that was just reported, unless it was not shown.
+    mtd explain(id: DiagnosticId, args: Argument...)
+    {
+        let place = .lastPlace
+        if .keepsMessages()
+        {
+            .keepMessage(place.unit, id, place.start, place.length, args)
+            return
+        }
+
+        if not .wasReported
+        {
+            return
+        }
+
+        var values: Array!{DiagnosticArgument}
+        values.add(DiagnosticArgument{"", ""})
+        for arg in args
+        {
+            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+        }
+
+        let list = .units[place.unit].diagnostics()
+        list.report(id, place.start, place.length, values.toSlice())
+        list.items.backPtr().isBare = true
+    }
+
+    // Shows a token of the same source beside the error that was just reported.
+    mtd label(unit: u32, token: TokenId, text: string)
+    {
+        if .wasReported
+        {
+            let tokens = ref .units[unit].syntax.tokens
+            .units[unit].diagnostics().labelError(tokens.items[token].start, tokens.lengthOf(token), text)
+        }
+    }
+
+    // Shows other tokens of the same source beside the error that was just reported.
+    mtd labelRange(unit: u32, first, last: TokenId, text: string)
+    {
+        if .wasReported
+        {
+            let tokens = ref .units[unit].syntax.tokens
+            let start  = tokens.items[first].start
+            .units[unit].diagnostics().labelError(start, tokens.items[last].start + tokens.lengthOf(last) - start, text)
+        }
     }
 
     // Reports a message at a token.
@@ -704,8 +785,9 @@ impl Program
             deref first = tree.slot(node, 0) == NoToken ? tree.node(node).token : tree.slot(node, 0)
             deref last  = deref first
 
-        case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr, .IndexListExpr, .ParenExpr,
-             .StructLiteral, .ArrayLiteral, .StructInitializerList, .CastExpr, .CompilerCallOne:
+        case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr,
+             .IndexListExpr, .ParenExpr, .StructLiteral, .ArrayLiteral,
+             .StructInitializerList, .CastExpr, .CompilerCallOne, .ConstraintBlock:
             var depth = 0
             for i in deref first until cast(u32, tokens.items.count)
             {

@@ -4,7 +4,7 @@ A `.swgs` file is a standalone Swag program that you run the way you would run a
 shell script. There is no
 project to create, no build step to remember, and no executable left behind.
 
-`swc` compiles the file and runs its lifecycle hooks through the JIT. That makes
+`swcs` compiles the file and runs its lifecycle hooks through the JIT. That makes
 scripts a good fit for build tools, asset processing, data crunching, experiments, and
 whole small applications: the repository's games, simulations and visualizations are
 all single-file scripts.
@@ -16,8 +16,8 @@ move its source into a workspace module without rewriting it.
 ## Create and run a script
 
 ```text
-swc new script hello
-swc hello.swgs
+swcs new script hello
+swcs hello.swgs
 ```
 
 The generated file contains a `#main` hook:
@@ -35,14 +35,14 @@ configures the compilation, and everything after it is the script's own command
 line, reaching it through `Swag.args()` and the Core environment helpers.
 
 ```text
-swc -bc release hello.swgs --colors 16 report.txt
+swcs -bc release hello.swgs --colors 16 report.txt
 ```
 
 `-bc release` is read by the compiler and `--colors 16 report.txt` by the
 script, whatever the words look like. A script therefore owns its own grammar,
 including options that spell like the compiler's own.
 
-The script is recognized wherever it sits, so `swc` may still be given ordinary
+The script is recognized wherever it sits, so `swcs` may still be given ordinary
 `run` options as long as they precede the path. `--run-arg` remains the way a
 *module* receives arguments; a script has no use for it.
 
@@ -66,12 +66,10 @@ library are one thing, so a second checkout on the same machine keeps its own
 rather than the one the environment happens to name. A module that library has
 but has not been built for this configuration is built there and then, rather
 than reported missing, so a script runs from a checkout that has never been
-registered or built. The compiler builds imported dependencies as native modules
-and reuses compatible output on later runs.
+registered or built. The compiler takes the imported modules in from their sources.
 
-Script dependencies are cached by content under the system temporary directory
-in `swag/dep`, so compatible scripts can share the same dependency output. Run
-`swc clean --cache` to remove these copies (and the legacy `swag/scripts` cache).
+It keeps the code of a script that ran, and the next run starts from it while neither the script, nor a
+module that it imports, nor the compiler has changed. Run `swcs clean --cache` to remove this code.
 Use `--show-config` to inspect resolved paths and tools.
 
 ## Split a script across files

@@ -343,6 +343,7 @@ The proof needs that a task that has started owes each thing that is waited for:
 - `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
   while it holds them, so that they are above all the others. When the program brings its own allocator, what this one
   locks counts at each request. `never waits` leaves out nothing.
+- A lock in a local that no task ever has needs no clause: nobody else can wait for it. Taking it twice is still an error.
 - `where locks Beta`, the name of a module, stands for all the locks of this module.
 - Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same
   one once.

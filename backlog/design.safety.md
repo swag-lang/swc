@@ -107,7 +107,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   error that keeps what a pointer parameter leads to is a hole until it does this.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and
   `threads.tls.swg` of `open`. The checker of the tasks can already tell both: the call that gives back a lock
-  (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`) ends the views of the fields that `levels.guardOf` binds to this lock, and
+  (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`, and `.WaitLimited` or `.WaitUntil` for a wait that
+  gives it back) ends the views of the fields that `levels.guardOf` binds to this lock, and
   a call that waits (`effects.of(program, callee).waits`, or `.Wait`, `.Meet`, `.Join` and `parallel for`) ends the views of `tls`.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
@@ -135,6 +136,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   atomic operation: the checker does not know then which field.
 - Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. The rest of an object that only starts with a `T`
   is not seen.
+- Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
+  lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
+- Question: a `Mutex` has no room for who waits on its condition, so `waitUntil` looks again after 1 to 8 milliseconds, where the design
+  says that each change wakes who waits. Waking needs a second field in `Mutex`, tested at each `unlock` of every program. Proposal:
+  keep it so, and use a promise where the delay counts.
+- Evidence: the lock of a local that no task has needs no clause where the function takes it itself. A private function without a
+  clause that does so still counts as one that takes it.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),

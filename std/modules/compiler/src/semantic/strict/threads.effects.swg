@@ -19,6 +19,7 @@ enum ThreadCall: u8
     Help            // Runs any task of the program until something is true, without a limit of time
     Meet            // Waits for the other parts of a barrier
     WaitLimited     // Gives back the lock that it receives, waits, and takes it again
+    WaitUntil       // The same, until the function that it receives tells that it is enough
     Start           // Starts a task, or runs it when nothing else can
     Join            // Waits for the children of a group, or for a task
     Stop            // Ends the program
@@ -59,6 +60,14 @@ private struct FoundEffect
     isOpen:       bool     // It starts one that nothing names, so that they can do anything
 }
 
+// Holds the lock that a closure runs under, because the closure is written in a call of `waitUntil`.
+struct WaitedLock
+{
+    function: u32
+    place:    ThreadPlace     // As the closure sees it
+    level:    u32
+}
+
 // Holds what the calls of a program do. Nothing changes it once the checkers run.
 struct ThreadEffects
 {
@@ -70,6 +79,7 @@ struct ThreadEffects
         closed:   Array!{u32}              // Strict functions whose effect was found, each one after those that it calls
         lent:     Array!{TaskLend}         // What the functions leave to tasks, together for each function
         writes:   Array!{TaskWrite}        // What the closures write, together for each one
+        waited:   Array!{WaitedLock}       // The locks of the functions that only `waitUntil` calls
         owner:    NameId                   // `Up`
         owners:   HashTable!{u32, u32}     // For the end of an `Own`, the first of its `ends` plus one
         ends:     Array!{u32}              // What the end of the object of an `Own` runs, then `NoValue`, for each one
@@ -206,6 +216,17 @@ impl ThreadEffects
         return NoValue
     }
 
+    // Returns the lock that a function runs under because `waitUntil` alone calls it, or null.
+    mtd const waitedLock(function: u32)->maybe *const WaitedLock
+    {
+        for ref item in .waited where item.function == function
+        {
+            return item
+        }
+
+        return null
+    }
+
     // Returns whether a function is the body of a parallel loop.
     mtd const isTurn(function: u32)->bool => .items[function].isTurn
 
@@ -323,7 +344,7 @@ impl ThreadEffects
     mtd const ofTasks(program: *const Program, function: u32, places: *const ThreadPlaces, inst: *const IrInst)->ThreadEffect
     {
         let code = ref program.module.functions[program.functions[function].target]
-        if .items[program.owners[inst.a]].call == .Start
+        if .items[program.owners[inst.a]].call != .Join
         {
             let body = bodyStarted(program, code, places, inst)
             return {level: body == NoValue ? AnyLevel : .of(program, body).level}
@@ -579,13 +600,13 @@ private impl ThreadEffects
     }
 
     // Returns what the addresses of a function show.
-    mtd placesOf(code: *const IrFunction)->*const ThreadPlaces
+    mtd placesOf(program: *const Program, function: u32, code: *const IrFunction)->*const ThreadPlaces
         where result from .places
     {
         if .readCode != code
         {
             .readCode = code
-            .places.read(code, .testCalls())
+            .places.readClosure(program, code, ref program.functions[function], .testCalls())
         }
 
         return ref .places
@@ -599,16 +620,15 @@ private impl ThreadEffects
         for ref inst in code.code where inst.op == .Call
         {
             let call = .items[program.owners[inst.a]].call
-            if call != .Start and call != .Join
+            if call == .Start or call == .WaitUntil
             {
-                continue
-            }
-
-            if call == .Start
-            {
-                let body = bodyStarted(program, code, .placesOf(code), inst)
+                let body = bodyStarted(program, code, .placesOf(program, function, code), inst)
                 item.isOpen = item.isOpen or body == NoValue
-                if body != NoValue and program.functions[program.owners[inst.a]].receiver == Native.Invalid
+                if body != NoValue and call == .WaitUntil
+                {
+                    .readWaited(program, function, code, inst, body)
+                }
+                else if body != NoValue and program.functions[program.owners[inst.a]].receiver == Native.Invalid
                 {
                     .items[body].isTurn = true
                 }
@@ -621,6 +641,44 @@ private impl ThreadEffects
         }
 
         item.taskCount = cast(u32, .tasks.count) - item.firstTask
+    }
+
+    // Notes the lock that the condition of a wait runs under, when nothing else can call this condition.
+    mtd readWaited(program: *const Program, function: u32, code: *const IrFunction, inst: *const IrInst, body: u32)
+    {
+        let places  = .placesOf(program, function, code)
+        let info    = ref program.functions[body]
+        let closure = places.placeOf(places.argumentOf(inst, 1))
+        if not info.isLambda or not isOnlyGiven(code, places, closure, inst, .testCalls())
+        {
+            return
+        }
+
+        let value = places.argumentOf(inst, 0)
+        let lock  = places.placeOf(value)
+        let level = .levelOfLock(program, function, places, value)
+        if lock.root == .Global
+        {
+            .waited.add({body, lock, level})
+            return
+        }
+
+        for i in info.firstCapture until info.firstCapture + info.captureCount where closure.root == .Slot and lock.root != .Unknown
+        {
+            // What it captured comes after the address of its code.
+            let capture   = ref program.closureCaptures[i]
+            let isAddress = capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))
+            let captured  = isAddress ? places.valueIn(closure.at(#sizeof(u64) + capture.offset)) : NoValue
+            let start     = captured == NoValue ? ThreadPlace{} : places.placeOf(captured)
+            if start.root == lock.root and start.index == lock.index
+            {
+                .waited.add({body, {.Capture, cast(u32, capture.offset), lock.offset - #wrap start.offset}, level})
+                return
+            }
+        }
+
+        // It never reads what the lock guards.
+        .waited.add({body, {}, level})
     }
 
     // Goes on in the body of a function until a call whose effect is not known yet, which it returns, or `NoValue`.
@@ -668,7 +726,7 @@ private impl ThreadEffects
             case .Lock, .LockShared, .LockTwo:
                 item.level = .levels.lowest(item.level, .levelTaken(program, step.function, code, inst))
 
-            case .TryLock, .Unlock, .UnlockTwo, .WaitLimited, .Stop, .Test:
+            case .TryLock, .Unlock, .UnlockTwo, .Stop, .Test:
                 break
 
             case .Request:
@@ -678,10 +736,10 @@ private impl ThreadEffects
                 item.level = AnyLevel
                 item.waits = true
 
-            case .Wait, .Meet:
+            case .Wait, .Meet, .WaitLimited:
                 item.waits = true
 
-            case .Start, .Join:
+            case .Start, .Join, .WaitUntil:
                 let last = item.firstTask + item.taskCount
                 for i in item.firstTask until last where .items[.tasks[i]].state == .Unknown
                 {
@@ -695,7 +753,8 @@ private impl ThreadEffects
                     .join(program, step.function, .tasks[i])
                 }
 
-                item.level = .levels.lowest(item.level, .ofTasks(program, step.function, .placesOf(code), inst).level)
+                item.level = .levels.lowest(item.level, .ofTasks(program, step.function, .placesOf(program, step.function, code), inst).level)
+                item.waits = item.waits or .items[callee].call == .WaitUntil
 
             case .None:
                 var effect: ThreadEffect
@@ -766,7 +825,7 @@ private impl ThreadEffects
             return .levels.bottomOf(moduleOf(program, info.unit))
         }
 
-        let places = .placesOf(code)
+        let places = .placesOf(program, function, code)
         return .levelOfLock(program, function, places, code.arguments[inst.b])
     }
 }
@@ -835,6 +894,49 @@ private func bodyStarted(program: *const Program, code: *const IrFunction, place
     return NoValue
 }
 
+// Returns whether a call is all that uses a closure, once it is made.
+private func isOnlyGiven(code: *const IrFunction, places: *const ThreadPlaces, closure: ThreadPlace, call: *const IrInst, tests: [..] const u32)->bool
+{
+    var made = 0_u32
+    for ref inst in code.code where inst != call
+    {
+        switch inst.op
+        {
+        case .Call where Slice.contains(tests, inst.a):
+            break
+
+        case .Call, .CallHost, .CallIndirect:
+            for i in cast(u32, inst.imm) where isIn(places.placeOf(code.arguments[inst.b + i]), closure)
+            {
+                return false
+            }
+
+        case .GlobalAddress where isIn({.Global, 0, inst.imm}, closure):
+            made += 1
+
+        case .Load where isIn(places.placeOf(inst.a), closure):
+            return false
+
+        case .MemCopy, .Store where isIn(places.placeOf(inst.b), closure):
+            return false
+
+        default:
+            break
+        }
+    }
+
+    return made <= 1
+}
+
+// Returns whether a place is in a closure, which has the address of its code and what it captured.
+private func isIn(place, closure: ThreadPlace)->bool
+{
+    const ClosureSize = 72_u64
+    return place.root == closure.root and
+           place.index == closure.index and
+           place.offset - #wrap closure.offset < ClosureSize
+}
+
 // Returns the function whose address is in the data of the program, or `NoValue`.
 private func functionIn(program: *const Program, offset: u64)->u32
 {
@@ -848,6 +950,7 @@ private const SharedTypes = ["AtomicValue", "AtomicFlag", "Mutex", "RWLock", "Co
 private const CallNames: [..] const {type: string, name: string, call: ThreadCall} = [
     {"Mutex",     "lock",                .Lock},
     {"Mutex",     "unlock",              .Unlock},
+    {"Mutex",     "waitUntil",           .WaitUntil},
     {"Mutex",     "tryLock",             .TryLock},
     {"RWLock",    "lock",                .Lock},
     {"RWLock",    "unlock",              .Unlock},

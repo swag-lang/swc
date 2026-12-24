@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns picture storage, edge extension, collocated motion, and planar export.
 //
 #global namespace Hevc
@@ -541,16 +541,16 @@ impl Frame
             var column = 0_s32
             while column + 32 <= width
             {
-                let low  = (Simd.loadWide(line + column) + wideRounding) >> shift
-                let high = (Simd.loadWide(line + column + 16) + wideRounding) >> shift
+                let low  = Simd.addSaturating(Simd.loadWide(line + column), wideRounding) >> shift
+                let high = Simd.addSaturating(Simd.loadWide(line + column + 16), wideRounding) >> shift
                 Simd.store(out + column, .packPlanarWide(low, high))
                 column += 32
             }
 
             if column + 16 <= width
             {
-                let low  = cast #bit(Simd.S16x8, (Simd.load(line + column) + packedRounding) >> shift)
-                let high = cast #bit(Simd.S16x8, (Simd.load(line + column + 8) + packedRounding) >> shift)
+                let low  = cast #bit(Simd.S16x8, Simd.addSaturating(Simd.load(line + column), packedRounding) >> shift)
+                let high = cast #bit(Simd.S16x8, Simd.addSaturating(Simd.load(line + column + 8), packedRounding) >> shift)
                 Simd.store(out + column, Simd.packUnsigned(low, high))
                 column += 16
             }

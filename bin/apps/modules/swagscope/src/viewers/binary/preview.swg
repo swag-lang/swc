@@ -92,7 +92,7 @@ func reportIconContainer(image: *BinaryImage, report: *Report, previews: *Array!
         Memory.copy(one.storage() + IconDirectoryHeaderSize, image.bytes.buffer + at, IconDirectoryEntrySize)
         writePreviewU32(ref one, IconDirectoryHeaderSize + 12, cast(u32, PreviewPayloadAt))
         Memory.copy(one.storage() + PreviewPayloadAt, image.bytes.buffer + offset, size)
-        let decoded    = catch Image.decode(kind == 1 ? "entry.ico" : "entry.cur", one.toSlice()) { continue }
+        let decoded    = catch Image.decode(kind == 1 ? "entry.ico" : "entry.cur", one.toSlice(), {useDisplayColors: true}) { continue }
         let headerSize = displaySize(PreviewPayloadAt)
         report.derived(texts.ui_Preview, hexAndDecimalText(one.count, 8), Format.toString("ICONDIR + ICONDIRENTRY · %", headerSize))
         var preview: Preview

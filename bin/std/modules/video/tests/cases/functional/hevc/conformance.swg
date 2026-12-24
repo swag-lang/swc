@@ -177,7 +177,7 @@ impl ConformanceRun
         }
 
         var text: String
-        for component in 3_u32
+        for component in sps.chromaArrayType ? 3_u32 : 1_u32
         {
             let bitDepth = component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
             let width    = component == 0 ? sps.width : sps.width / sps.subWidthC
@@ -385,4 +385,28 @@ func checkConformance(name: string, pictures: u32)
 #test
 {
     checkConformance("x265-cu-lossless.hevc", 8)
+}
+
+// Sixteen-bit monochrome samples in every stage of an intra picture.
+#test
+{
+    checkConformance("hevc-general-16b-400-rext-sony-1-start.bit", 1)
+}
+
+// Extended precision: coefficients past sixteen bits, and the binarization that limits them.
+#test
+{
+    checkConformance("hevc-extprec-main-444-16-intra-8bit-rext-sony-1-end.bit", 1)
+}
+
+// Sixteen-bit 4:4:4 samples in wavefront rows that restart with each tile.
+#test
+{
+    checkConformance("hevc-wavetiles-rext-sony-2-start.bit", 1)
+}
+
+// Extended precision in predicted pictures, with wavefront rows inside tiles.
+#test
+{
+    checkConformance("hevc-wpp-and-tile-ext-prec-rext-apple-2.bit", 3)
 }

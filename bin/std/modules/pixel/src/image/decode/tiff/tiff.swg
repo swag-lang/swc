@@ -704,28 +704,36 @@ impl Decoder
             result.setColorEncoding(.Linear)
         }
 
-        if options.decodeMetadata and directory.iccProfile
+        let isInk = reader.samples.photometric == PHOTO_CMYK
+        var profile: ImageMetadata
+        if directory.iccProfile and (options.decodeMetadata or (isInk and options.decodePixels))
         {
-            result.metadata.add(try directory.readIccProfile(file, options))
+            var profileError: Swag.Error
+            catch { profile = try directory.readIccProfile(file, options) } into profileError
+            if not profileError.isEmpty() and not options.skipsDamagedProfile
+            {
+                try profileError.raise()
+            }
         }
 
-        // The pixels of a CMYK page are RGB, so its profile no longer describes them.
-        if reader.samples.photometric == PHOTO_CMYK and directory.iccProfile
+        if isInk and options.decodePixels
         {
-            for ref record in result.metadata
+            inks = catch Icc.Transform.parse(profile.value.toSlice()) orelse {}
+            if inks.space == .Cmyk
             {
-                record.tag = "ICC.CMYK"
+                reader.samples.inks = ref inks
+            }
+        }
+
+        if options.decodeMetadata and profile.value.count
+        {
+            // The pixels of a CMYK page are RGB, so its profile no longer describes them.
+            if isInk
+            {
+                profile.tag = "ICC.CMYK"
             }
 
-            if options.decodePixels
-            {
-                let profile = try directory.readIccProfile(file, options)
-                inks = catch Icc.Transform.parse(profile.value.toSlice()) orelse {}
-                if inks.space == .Cmyk
-                {
-                    reader.samples.inks = ref inks
-                }
-            }
+            result.metadata.add(#move profile)
         }
 
         if not options.decodePixels

@@ -205,6 +205,9 @@ not claim a usable color transform.
 
 - SHA-256: `85aa7f2de7f429d5c23390fdc131c34da0e987f9008a2611af92689f94b42875`
 
+`tif/icc-p3.tif` and `jpg/icc-p3.jpg` are the Pixel fixtures of the same names: eight flat patches of Display P3
+with a made-up matrix profile, which its `tests/README.md` describes.
+
 `jpg/icc-profile.jpg` is the same generated patch encoded as JPEG with the same synthetic ICC
 identity profile, split into APP2 `ICC_PROFILE` records. It exercises segment assembly and profile
 inspection without claiming a color transform.

@@ -20,6 +20,14 @@ impl ColorSignal
 {
     mtd const isHighRange()->bool => isHighRangeTransfer(.transfer)
 
+    // Reports whether decoded samples of standard range have other colors than sRGB. The curves of video show as the
+    // sRGB one, and samples of high range already became sRGB light.
+    mtd const needsConversion()->bool
+    {
+        let isPlain = .primaries == 1 or .primaries == 2
+        return not .isHighRange() and (not isPlain or .transfer == 4 or .transfer == 5 or .transfer == 8)
+    }
+
     mtd const conversion()->HdrColor fail
     {
         // BT.2100 pictures use the primaries of BT.2020 unless they name others.

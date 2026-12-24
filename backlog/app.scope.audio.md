@@ -67,7 +67,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.
 
-### app.scope.audio.004 — Show the chapters of a recording and export session markers
+### app.scope.audio.004 — Export the session markers of a recording
 
 - Evidence: an adjacent `.cue` sidecar is read without changing the media; matching `FILE` records
   contribute validated `INDEX 01` landmarks, and malformed, out-of-order, or out-of-duration times
@@ -76,10 +76,9 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   back/forward seek history. Embedded, sidecar and session origins remain distinct. Markers and
   history last only for this viewer session. The wave shows the markers and the loops that WAVE, AIFF
   and CAF files hold, and plays each loop forward, whatever direction the file asks for. The length of a
-  region that a marker opens is only in the report of `scope.sound.readMarkers`. Embedded chapters
-  are unavailable.
-- Next: display the chapters `Video.Reader` already reads from `.m4b` and `.mka` files, then add a
-  temporary marker export that preserves timebase and labels.
+  region that a marker opens is only in the report of `scope.sound.readMarkers`. The chapters of MP4
+  and Matroska sound are such markers.
+- Next: add a temporary marker export that preserves timebase and labels.
 - Done when: embedded and sidecar landmarks show labels and times, previous/next and filtered list
   navigation work, temporary bookmarks can be exported without modifying media, back/forward
   history remains bounded to the session, and invalid cue timing warns.

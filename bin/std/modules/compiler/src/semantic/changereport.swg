@@ -8,6 +8,11 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
 {
     let marks = ref program.marks[function]
     let code  = ref program.module.functions[function].code
+    if analyzer.changes.hasMistakes()
+    {
+        retractUnused(program, function)
+    }
+
     for ref view in analyzer.changes.views
     {
         let mark     = ref marks.places[view.mark]

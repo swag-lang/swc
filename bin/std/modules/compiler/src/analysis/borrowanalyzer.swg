@@ -5,11 +5,12 @@ using Core
 // Holds a view that outlives what it shows.
 struct BorrowFinding
 {
-    id:          DiagnosticId
-    position:    u32        // Byte offset in the source, as in [[Compiler.IrInst]]
-    source:      u32        // Index in the marks of what the view shows
-    destination: u32        // Index in the marks of the variable that keeps it, or `NoValue`
-    what:        string     // How it leaves
+    id:          DiagnosticId = .SanityErrBorrowEscape
+    position:    u32                   // Byte offset in the source, as in [[Compiler.IrInst]]
+    source:      u32                   // Index in the marks of what the view shows
+    destination: u32                   // Index in the marks of the variable that keeps it, or `NoValue`
+    what:        string       = ""     // How it leaves
+    route:       Array!{u32}           // Functions that gave the view, before the last one
 }
 
 // Holds some bytes read from memory, to be written somewhere else.
@@ -59,6 +60,9 @@ struct BorrowAnalyzer
     returned: PlaceSet                 // What it returns in a register
     writes:   u64                      // One bit for each parameter whose own bytes it can write
     hasLeft:  bool                     // An end was reached
+    hasLent:  bool                     // It wrote an address that a parameter gives in the memory of its caller
+    canTrap:  bool                     // One of its checks can fail
+    trapped:  Array!{TrappedWord}      // Addresses that are in the memory of its caller then
     isLeaky:  bool                     // It copies an address from a variable of the module to a place that lasts
     level:    MergeLevel               // How far it had to put together the places it reaches
     lost:     Array!{bool}             // Whether something unknown received each region that a parameter leads to
@@ -192,9 +196,12 @@ private impl BorrowAnalyzer
 {
     mtd prepare(function: *IrFunction, isSame: bool)
     {
-        .at       = Swag.U32.Max
-        .visits   = 0
-        .hasLeft  = false
+        .at      = Swag.U32.Max
+        .visits  = 0
+        .hasLeft = false
+        .hasLent = false
+        .canTrap = false
+        .trapped.clear()
         .returned = NoPlace
         .writes   = 0
         .leaving.entries.clear()
@@ -339,8 +346,14 @@ private impl BorrowAnalyzer
             let never     = last.op == .Branch ? .neverTaken(block, last) : NoValue
             for target in [next.first, next.second] where target != NoValue
             {
-                if target == never or function.code[function.blocks[target].first].op == .Trap
+                if target == never
                 {
+                    continue
+                }
+
+                if function.code[function.blocks[target].first].op == .Trap
+                {
+                    .meetTrap()
                     continue
                 }
 
@@ -642,7 +655,13 @@ private impl BorrowAnalyzer
             .returned = .table.join(.returned, .adopted(set))
             if not (unwrap .marks).keepsViews
             {
+                let count = .findings.count
                 .judgeLeaving(set, position, "a return value")
+                for i in count until .findings.count
+                {
+                    .findings[i].route = .routeOf(value, .findings[i].source)
+                }
+
                 .judgeFresh(set, position)
             }
         }
@@ -903,7 +922,7 @@ private impl BorrowAnalyzer
     }
 
     // Returns whether the caller, or another function, can read a region.
-    mtd const isOutside(region: u32)->bool
+    internal mtd const isOutside(region: u32)->bool
     {
         let known = .table.regions[region].root
         let root  = ref .table.regions[known]
@@ -924,7 +943,7 @@ private impl BorrowAnalyzer
     }
 
     // Returns the mark of what ends with the function or before, and holds the bytes of a region, or `NoValue`.
-    mtd const holderOf(region: u32)->u32
+    internal mtd const holderOf(region: u32)->u32
     {
         let known = ref .table.regions[region]
         let root  = ref .table.regions[known.root]
@@ -1314,6 +1333,7 @@ private impl BorrowAnalyzer
                 if not piece.isRange
                 {
                     .judgeStored(place.region, piece.set, position, isCall)
+                    .noteLent(place.region, piece.set)
                 }
 
                 let offset = place.offset + #wrap piece.offset
@@ -1486,7 +1506,7 @@ private impl BorrowAnalyzer
 
 private impl BorrowAnalyzer
 {
-    mtd report(id: DiagnosticId, position, source, destination: u32, what: string)
+    internal mtd report(id: DiagnosticId, position, source, destination: u32, what: string)
     {
         // What has no name is made at one place, and only its first way out counts.
         let isNamed = (unwrap .marks).places[source].name != 0
@@ -1502,12 +1522,13 @@ private impl BorrowAnalyzer
     }
 
     // Returns the message about what a mark names, `other` being the one of a variable.
-    mtd const messageOf(mark: u32, other: DiagnosticId)->DiagnosticId
+    internal mtd const messageOf(mark: u32, other: DiagnosticId)->DiagnosticId
     {
         switch (unwrap .marks).places[mark].kind
         {
         case .Temporary: return .SanityErrBorrowTemporary
         case .Frame:     return .SanityErrBorrowMaterialized
+        case .Cast:      return .SanityErrBorrowEscape
         default:         return other
         }
     }
@@ -1515,7 +1536,7 @@ private impl BorrowAnalyzer
     // Returns the mark of what an address shows, when it ends with the function, or `NoValue`.
     //
     // What a variable owns is not judged yet: it can go to another place, or be shown by an element that is read.
-    mtd const sourceOf(region: u32)->u32 => .holderOf(region)
+    internal mtd const sourceOf(region: u32)->u32 => .holderOf(region)
 
     mtd const isTemporary(mark: u32)->bool => (unwrap .marks).places[mark].kind == .Temporary
 
@@ -1637,13 +1658,13 @@ private impl BorrowAnalyzer
         }
     }
 
-    mtd const isResult(region: u32)->bool
+    internal mtd const isResult(region: u32)->bool
     {
         return (unwrap .function).hasNewResult and .table.regions[region].root == .firstParam
     }
 
     // Returns whether a region is where the error of the function goes, which is judged where the error is raised.
-    mtd const isError(region: u32)->bool
+    internal mtd const isError(region: u32)->bool
     {
         let value = (unwrap .marks).errorValue
         return value != NoValue and .table.regions[region].root == .firstParam + value
@@ -1812,7 +1833,8 @@ private impl BorrowAnalyzer
                entry.isUnsure or
                entry.set <= NullPlace or
                entry.region == RegisterRegion or
-               not .isOutside(entry.region) or
+               not .isOutside(entry.region) and
+               not .table.regions[entry.region].isForeign or
                .isResult(entry.region) or
                .isError(entry.region)
             {
@@ -2134,6 +2156,11 @@ private impl BorrowAnalyzer
         for i in inst.imm
         {
             .given.add(.factOf(function.arguments[inst.b + i]))
+            for place in .table.placesOf(.given.back())
+            {
+                // The call can release it.
+                .table.regions[.table.regions[place.region].root].isForeign = false
+            }
         }
 
         let request = .marks.requestAt(.at)
@@ -2155,6 +2182,11 @@ private impl BorrowAnalyzer
         {
             isKnown = (unwrap .summaries).isKnown(inst.a)
             result  = isKnown ? .apply(inst, inst.a, false) : NoPlace
+            if not isKnown and .summaries.viewers[inst.a]
+            {
+                result  = .viewedBy(inst.a)
+                isKnown = result != NoPlace
+            }
         }
         else if inst.op == .CallIndirect
         {
@@ -2198,7 +2230,14 @@ private impl BorrowAnalyzer
             .setNumber(inst.dst, {0, 1})
             if inst.type == .I64 and result <= NullPlace
             {
-                result = .table.only({.resultRegion(), 0, 0})
+                let count  = .table.regions.count
+                let region = .resultRegion()
+                if not isKnown and inst.op == .CallIndirect and .table.regions.count != count
+                {
+                    .table.regions[region].isForeign = true
+                }
+
+                result = .table.only({region, 0, 0})
             }
 
             .setFact(inst.dst, inst.type == .I64 ? result : NoPlace)
@@ -2363,6 +2402,7 @@ private impl BorrowAnalyzer
             .put(address, entry.size, inst.position, true, isWeak or entry.isWeak, entry.region == NoValue)
         }
 
+        .callTrap(summary)
         .openLoss()
         for i in summary.lostCount
         {

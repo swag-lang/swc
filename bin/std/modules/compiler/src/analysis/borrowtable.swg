@@ -31,6 +31,7 @@ struct BorrowRegion
     contents:   u32                    // Regions that this root leads to
     start:      PlaceSet = NoPlace     // The set of its first address, once something asked for it
     isWritten:  bool                   // The function wrote in it, on one path or another
+    isForeign:  bool                   // Unknown code gave it, and the function never lent it to a call
 }
 
 // Holds an address: `offset` bytes after the start of a region, plus any number of times `stride`.

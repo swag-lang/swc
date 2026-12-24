@@ -49,6 +49,7 @@ enum PlaceMarkKind: u8
     Parameter     // Until the end of the function that received it
     Temporary     // Until the end of the statement that built it
     Frame         // The same as a variable, without a name
+    Cast          // Until the end of the function: a cast to a type known at run time keeps there what its result can show
     Caught        // Until the end of the handler that names an error, with everything that the error leads to
 }
 

@@ -39,15 +39,17 @@ struct SummaryEntry
 // Tells what a function does with the addresses that its caller gives it.
 struct CallSummary
 {
-    isKnown:                  bool
-    isFixed:                  bool     // Its code does not tell it
-    writes:                   u64      // One bit for each parameter whose own bytes it can write, the last one for those after it too
-    isLeaky:                  bool     // It copies an address from a variable of the module to a place that lasts
-    firstRegion, regionCount: u32
-    firstEntry, entryCount:   u32
-    firstResult, resultCount: u32     // What it returns in a register, as places
-    firstLost, lostCount:     u32     // Regions that something unknown can write
-    firstEnded, endedCount:   u32     // Regions that it can release or move, one path at least leading there
+    isKnown:                    bool
+    isFixed:                    bool     // Its code does not tell it
+    writes:                     u64      // One bit for each parameter whose own bytes it can write, the last one for those after it too
+    isLeaky:                    bool     // It copies an address from a variable of the module to a place that lasts
+    firstRegion, regionCount:   u32
+    firstEntry, entryCount:     u32
+    firstResult, resultCount:   u32      // What it returns in a register, as places
+    firstLost, lostCount:       u32      // Regions that something unknown can write
+    firstEnded, endedCount:     u32      // Regions that it can release or move, one path at least leading there
+    firstTrapped, trappedCount: u32      // Addresses that are in the memory of its caller when one of its checks fails
+    canTrap:                    bool     // One of its checks can fail
 }
 
 // Holds the summaries of the functions of a module.
@@ -59,7 +61,9 @@ struct BorrowSummaries
     places:   Array!{BorrowPlace}     // Their regions are those of the summary that holds them
     lost:     Array!{u32}
     ended:    Array!{u32}
+    trapped:  Array!{TrappedWord}
     changers: Array!{bool}           // Whether each function is a method that can write its receiver
+    viewers:  Array!{bool}           // Whether each function looks for a value of a type in one that is known at run time
     levels:   Array!{MergeLevel}     // How far each function had to put together the places it reaches
     settled:  u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
 
@@ -227,11 +231,13 @@ impl BorrowSummaries
             isKnown: true,
             writes: analyzer.writes,
             isLeaky: analyzer.isLeaky,
+            canTrap: analyzer.canTrap,
             firstRegion: cast(u32, .regions.count),
             firstEntry: cast(u32, .entries.count),
             firstResult: cast(u32, .places.count),
             firstLost: cast(u32, .lost.count),
-            firstEnded: cast(u32, .ended.count)}
+            firstEnded: cast(u32, .ended.count),
+            firstTrapped: cast(u32, .trapped.count)}
 
         .findFresh(analyzer)
         .owner.resultCount = .keepPlaces(table, analyzer.returned)
@@ -308,10 +314,17 @@ impl BorrowSummaries
             .ended.add(.keepRegion(table, region))
         }
 
-        .owner.endedCount  = cast(u32, .ended.count) - .owner.firstEnded
-        .owner.regionCount = cast(u32, .regions.count) - .owner.firstRegion
-        .owner.entryCount  = cast(u32, .entries.count) - .owner.firstEntry
-        .owner.lostCount   = cast(u32, .lost.count) - .owner.firstLost
+        for word in analyzer.trapped
+        {
+            let shown = BorrowPlace{.keepRegion(table, word.shown.region), word.shown.stride, word.shown.offset}
+            .trapped.add(TrappedWord{.keepRegion(table, word.region), word.offset, shown})
+        }
+
+        .owner.trappedCount = cast(u32, .trapped.count) - .owner.firstTrapped
+        .owner.endedCount   = cast(u32, .ended.count) - .owner.firstEnded
+        .owner.regionCount  = cast(u32, .regions.count) - .owner.firstRegion
+        .owner.entryCount   = cast(u32, .entries.count) - .owner.firstEntry
+        .owner.lostCount    = cast(u32, .lost.count) - .owner.firstLost
 
         // Once places are put together, what is written in one seems to be in the others too.
         let isLarge = .owner.entryCount > MaxEntries or analyzer.level != .Apart
@@ -322,6 +335,7 @@ impl BorrowSummaries
             .places.resize(.owner.firstResult)
             .lost.resize(.owner.firstLost)
             .ended.resize(.owner.firstEnded)
+            .trapped.resize(.owner.firstTrapped)
             if isLarge
             {
                 .giveUp(function)
@@ -444,6 +458,8 @@ impl BorrowSummaries
     {
         if a.isKnown != b.isKnown or
            a.isLeaky != b.isLeaky or
+           a.canTrap != b.canTrap or
+           a.trappedCount != b.trappedCount or
            a.writes != b.writes or
            a.regionCount != b.regionCount or
            a.entryCount != b.entryCount or
@@ -490,6 +506,14 @@ impl BorrowSummaries
         for i in a.lostCount
         {
             if .lost[a.firstLost + i] != .lost[b.firstLost + i]
+            {
+                return false
+            }
+        }
+
+        for i in a.trappedCount
+        {
+            if .trapped[a.firstTrapped + i] != .trapped[b.firstTrapped + i]
             {
                 return false
             }

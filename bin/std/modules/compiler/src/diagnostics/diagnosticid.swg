@@ -308,6 +308,7 @@ enum DiagnosticId: u16
     SemaNoteBorrowDestinationDeclaredHere
     SanityNoteMoveOrigin
     SemaNoteBorrowTakenHere
+    SemaNoteBorrowPropagatedThrough
     SemaNoteBorrowReadHere
     SemaNoteIterationSourceHere
     SemaErrAssertFailed
@@ -882,6 +883,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrNullCall,                           "sanity_err_null_call",                              .Error,   "cannot call a null function pointer; [help] handle the null case before calling, or assign a function on this path"},
     {.SanityErrUseAfterMove,                       "sanity_err_use_after_move",                         .Error,   "cannot read a moved-from value; [help] assign the value before reading it"},
     {.SanityErrWriteAfterMove,                     "sanity_err_write_after_move",                       .Error,   "cannot write through a pointer into moved-from storage; [help] rebind the pointer before writing through it"},
+    {.SanityErrBorrowEscape,                       "sanity_err_borrow_escape",                          .Error,   "the value of '{cast}' can refer to storage of this function, and escapes through {what}; [help] convert it to a type known at compile time, or copy the data"},
     {.SanityErrBorrowEscape,                       "sanity_err_borrow_escape",                          .Error,   "borrowed data from local variable '{sym}' escapes through {what}; [help] copy the data or keep '{sym}' alive longer"},
     {.SanityErrBorrowScopeEscape,                  "sanity_err_borrow_scope_escape",                    .Error,   "destination '{value}' outlives the storage it borrows from '{sym}'; [help] declare '{sym}' in a scope that outlives '{value}', or copy the data"},
     {.SanityErrBorrowTemporary,                    "sanity_err_borrow_temporary",                       .Error,   "borrowed data from a temporary value escapes through {what}; [help] keep the owner in a scope that outlives the borrow, or return or store an owned copy"},
@@ -901,6 +903,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteBorrowDestinationDeclaredHere,       "sema_note_borrow_destination_declared_here",        .Note,    "destination '{value}' is declared here"},
     {.SanityNoteMoveOrigin,                        "sanity_note_move_origin",                           .Note,    "move of '{sym}' originates here"},
     {.SemaNoteBorrowTakenHere,                     "sema_note_borrow_taken_here",                       .Note,    "'{sym}' takes its view here"},
+    {.SemaNoteBorrowPropagatedThrough,             "sema_note_borrow_propagated_through",               .Note,    "the borrow is propagated through '{sym}'"},
     {.SemaNoteBorrowReadHere,                      "sema_note_borrow_read_here",                        .Note,    "'{sym}' is read here"},
     {.SemaNoteIterationSourceHere,                 "sema_note_iteration_source_here",                   .Note,    "'{sym}' is being iterated here"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold{because}"},

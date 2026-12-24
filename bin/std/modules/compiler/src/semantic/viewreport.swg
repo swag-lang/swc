@@ -21,10 +21,18 @@ func reportViews(program: *Program)
     var summaries: BorrowSummaries
     isWrong.resize(count)
     summaries.changers.resize(count)
+    summaries.viewers.resize(count)
+    for ref info in program.functions where info.kind == .View and info.target < count
+    {
+        summaries.viewers[info.target] = true
+    }
+
     for ref info in program.functions where info.bodyState == .Failed and info.target < count
     {
         isWrong[info.target] = true
     }
+
+    program.spare.mark(ref isWrong, false)
 
     // The language runs those of a lifetime by itself.
     for ref info in program.functions where info.target < count and info.hook == .Zero and canWriteReceiver(program, info)
@@ -55,6 +63,8 @@ func reportViews(program: *Program)
         analyzeGroup(program, group, ref isWrong, ref summaries, ref analyzer)
     }
 
+    // The rest is only judged in a function that is finished.
+    program.spare.mark(ref isWrong, true)
     reportReleases(program, ref order, ref isWrong)
 }
 
@@ -193,17 +203,29 @@ private func isRecursive(code: *const IrFunction, function: u32)->bool
 func expansionOf(program: *Program, function, position: u32)->u32
 {
     let marks = ref program.marks[function]
-    for ref inst, i in program.module.functions[function].code where not marks.expansions.isEmpty() and inst.position == position
+    for ref inst, i in program.module.functions[function].code where inst.position == position
     {
-        return marks.expansionAt(cast(u32, i))
+        let expansion = marks.expansionAt(cast(u32, i))
+        if expansion != 0
+        {
+            return expansion
+        }
+
+        break
     }
 
-    return 0
+    // The function itself can be in a macro.
+    return function < program.owners.count ? expansionAround(program, program.function(program.owners[function])) : 0
 }
 
 private func reportFindings(program: *Program, function: u32, findings: *const Array!{BorrowFinding})
 {
     let marks = ref program.marks[function]
+    if not findings.isEmpty()
+    {
+        retractUnused(program, function)
+    }
+
     for ref finding in deref findings
     {
         // Several instances of a generic function come from one source.
@@ -226,6 +248,12 @@ private func reportFindings(program: *Program, function: u32, findings: *const A
         let source = ref marks.places[finding.source]
         let name   = program.names.get(source.name)
         let keeper = finding.destination == NoValue ? "" : program.names.get(marks.places[finding.destination].name)
+        if source.kind == .Cast
+        {
+            program.reportToken(place.unit, finding.id, place.token, {"cast", "cast"}, {"what", finding.what})
+            continue
+        }
+
         program.reportToken(place.unit, finding.id, place.token, {"sym", name}, {"what", finding.what}, {"value", keeper})
         let origin = stopPlace(program, source.position)
         if origin.token != NoToken
@@ -242,6 +270,16 @@ private func reportFindings(program: *Program, function: u32, findings: *const A
         if target.token != NoToken
         {
             program.reportToken(target.unit, .SemaNoteBorrowDestinationDeclaredHere, target.token, {"value", keeper})
+        }
+
+        for index in finding.route
+        {
+            let symbol = index < program.owners.count ? program.function(program.owners[index]).symbol : 0
+            if symbol != 0
+            {
+                let item = ref program.symbols[symbol]
+                program.reportToken(item.unit, .SemaNoteBorrowPropagatedThrough, item.token, {"sym", program.names.get(item.name)})
+            }
         }
     }
 }

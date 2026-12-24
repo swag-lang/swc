@@ -132,7 +132,7 @@ struct Pair { first, second: List, other: maybe *List }
     expectChanges("""#main { var list: List; list.add(1); for item in list { list.add(item) } }     //!""", [.SanityErrCollectionMutated])
     expectChanges("""#main { var list: List; for item in list { if item == 1 { list.reset(); continue } } }     //!""", [.SanityErrCollectionMutated])
     expectChanges("""#main { var list: List; for item in list { if item == 1 { list.reset(); break } } }""", [])
-    expectChanges("""#main { var list: List; for item in list { for i in 2 { list.add(item) }; return; } }""", [])
+    expectChanges("""#main { var list: List; for item in list { for 2 { list.add(item) }; return; } }""", [])
 
     // One that gives a view, or that changes an element, keeps the structure.
     expectChanges("""#main { var list: List; for item in list { list.set(0, item); discard keep(list.slice()[0]) } }""", [])

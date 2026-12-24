@@ -293,15 +293,15 @@ in the `compiler.*` files.
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
-- Evidence: 57 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
-  applications and `swcs` give no false error. What is missing: a variable of a loop that is not read
-  (`borrow_escape.swg:356`), a store that a panic hook can see before it is cleared (`borrow_escape_cleared_store.swg`),
-  an interface to a temporary value (`borrow_escape_temporary.swg:446`), the release of what a created value leads to
-  (`borrow_free_carrier.swg:268`), a note at the macro around a function (`context_escape.swg:128`), and the views
-  through a dynamic cast (`dynamic_borrow.swg`). `sanity_err_borrow_owning_cast` does not exist here either.
-- Evidence: `union_constant_relocations.swg` expects the refusal of a constant that holds a part of an address, which
-  this compiler accepts: see std.compiler.028.
-- Next: write them one at a time. `docs/design/compiler/README.md` states where the analyses run.
+- Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
+  applications and `swcs` give no false error, in `release` and in `devmode`.
+- Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
+  an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
+- Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
+  `verify_expectations` of `bin/unittests/workspace`, expects it.
+- Evidence: a function that stores the address of its own variable in the memory of its caller, then clears it, is
+  refused by `swc`. Here it is accepted, also when a check can fail in between.
+- Next: write `sanity_err_borrow_owning_cast`, then decide the last case.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 

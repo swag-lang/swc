@@ -1920,7 +1920,7 @@ private impl SyntaxParser
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Functions as values
 
-    // Reads one capture: `name`, `ref name`, `const name`, `var name` or `name = value`.
+    // Reads one capture: `name`, `ref name`, `const name`, `var name`, `#move name` or `name = value`.
     mtd parseCapture()->NodeId
     {
         let token = .index
@@ -1937,6 +1937,10 @@ private impl SyntaxParser
         else if flags == 0 and .accept(.KwdConst)
         {
             flags |= NodeFlag.CaptureConst
+        }
+        else if flags == 0 and .accept(.ModifierMove)
+        {
+            flags = NodeFlag.CaptureMove
         }
 
         let context = .context
@@ -3157,10 +3161,6 @@ private impl SyntaxParser
             if .accept(.KwdTo)
             {
                 target = .parsePostfix()
-            }
-            else
-            {
-                .errorExpectedWord("to")
             }
 
         case "never":

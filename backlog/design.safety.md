@@ -27,9 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. Three are left: whether code
-  that is not strict stays in the language at the end, `lends <place>` alone, and a capture `|#move name|`.
-- Next: the owner chooses the first one before step 6, and the two others before the tasks of `pixel` and `core` are strict.
+- Evidence: ten [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+  that is not strict stays in the language at the end.
+- Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 
@@ -106,10 +106,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   to the runtime for the levels: one that takes a lock of the program is not seen.
 - Evidence: a turn of a loop that calls a closure captured from outside is refused, unless the closure can write nothing, since its
   type does not say what it writes.
-- Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
-  moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
-- Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
-  loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
 - Refusals of right programs, found by the generator: a view that is replaced by a part of itself, `text = same(text)`, is taken for a view
   of its own variable (`threads.lend_updated_view.swg`). A public function that allocates or releases memory cannot say `never locks`,
   because of the lock of the runtime, and nothing else that it can say lets a caller use it under its highest lock
@@ -119,6 +115,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   which the scheduler publishes a node).
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
+- Evidence: `lends <place>` alone and `func|#move name|` are in the language since 2026-12-24. Nothing checks yet the first one
+  against the loops of the body, nor takes a moved capture as storage of the task alone.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   with `lends values` alone and the captures that move, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

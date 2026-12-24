@@ -81,25 +81,27 @@ being compiled by it.
   paths for attempted stages, and a partial run identifies every remaining stage.
 - Related: std.compiler.061, platform.portability.001
 
-### repo.tooling.016 — Make `batches` run every test that it counts
-
-- Evidence: `python3 tools/tool.py batches --module std/truetype` prints `32 passed, 0 failed`, and the module has 252
-  tests. The tool builds the test program with one file as filter, then chooses the others when it runs. A program
-  that `swc` builds holds only the tests chosen at build time, and ignores `swag.test-file=` and `swag.test-tag=`. The
-  Vulkan pass of `prism` uses this tool: do not trust it before this is corrected.
-- Next: make the test programs obey these two arguments, natively and with the JIT. Build with all the tests, and fail
-  when the batches together do not run them all.
-- Evidence: on 2026-12-24 the session "Release officielle GitHub" saw the same on Windows, and changed
-  `tools/test-batches.py` in a local commit that is not pushed yet: each batch builds its own tests, and one that runs
-  none fails. Do not correct it a second time. The same session takes app.scope.043, app.scope.video.023 and
-  app.scope.viewers.024.
-- Done when: the tool runs the 252 tests, and fails when a batch chooses nothing.
-
 ### repo.tooling.017 — Check on Windows the programs that end their global variables
 
-- Evidence: the `opDrop` of the global variables runs at the end of the program. On Linux this showed that `audio`
-  left its engine running, which blocked the program. Nothing ran on Windows with this change.
-- Next: with the compiler of `master`, close `swagcapture`, `swagvault` and `swagscope`, and run their tests. Load and
-  close a DLL that has a global variable with `opDrop`.
+- Evidence: the `opDrop` of the global variables runs at the end of the program. On Windows, in release and devmode, a
+  DLL with such a variable loads and closes twice and drops it each time, and the test programs of `swagcapture`,
+  `swagvault` and `swagscope` end without an error.
+- Next: start each of the three applications, quit it, and read its exit code.
 - Done when: each of them ends by itself, without an error.
 - Related: std.compiler.099
+
+### repo.tooling.018 — Finish removing what makes a test depend on the load or the machine
+
+- Evidence: `events.swg` of `gui` (near line 395) overlaps work for 20 ms, the tray tests pace at 500 ms and the idle
+  session test at 60 ms; the busy wait of the `memory_model` reference, the unseeded random of the example smokes, the
+  opt-in time budgets of `webcapture`, and the FAudio underrun timing remain.
+- Evidence: `filebrowserctrl.swg` and `library.swg` of Swag Capture read `DateTime.now()`; `encoder.slices.swg` needs more
+  than one processor; XAudio2 and installed-font tests are opt-in; `requireNoKeptBlock` of `prism` loops.
+- Evidence: tests use the real desktop (screen integration), a just closed port as a refused connection, IPv6 and
+  multicast, and on Linux `http_proxy`. Some bounded loops remain where each turn is synchronous.
+- Evidence: only part of the golden coverage gaps of the document viewers, `prism` and its importers is closed.
+- Evidence: the changes of Linux-only test files were not run, and a Linux semantic check reported `Sync.Event` not found
+  in `core/tests/cases/integration/thread/event.linux.swg`.
+- Next: take the cases that decide a result first (timed overlaps, clock reads), then the coverage gaps.
+- Done when: no test result depends on elapsed time, the date or what is installed, unless the test says that it skips.
+

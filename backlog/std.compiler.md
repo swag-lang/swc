@@ -859,3 +859,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   fails on some paths only is not, which is what a caller of the other module seems to see.
 - Next: compare what the summary of the callee says about its success path inside its module and in an importer.
 - Done when: the workspace suite passes.
+
+### std.compiler.104 — Refuse every time a constant made from the digits of an address
+
+- Evidence: the test of `semantic.partial.swg` near line 109 failed once under load and passed thirty times alone. The
+  refusal of `cast #wrap (u16, Alone >> 6)` was missing: the two evaluations can place the data at addresses that give
+  the same bits 6 to 21, and the constant is then accepted.
+- Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
+- Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.

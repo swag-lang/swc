@@ -297,8 +297,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.023 — Take the picture of the subtitle menu once the sound is ready
 
-- Evidence: on a machine that runs four other jobs, the golden `menus.video.subtitles.fr.paper`
-  (`tests/interactions.swg:56`) failed once with 462 different pixels: the volume was still grayed out, as it is before
-  the audio track opens. The same program passes this test when it runs alone.
-- Next: make the test wait for the audio track before it takes the picture.
+- Evidence: every capture of a film now goes through `pinVideoFrame`, which waits for the index and the sound tracks.
+  It passes on an idle machine; it was not repeated under load.
+- Next: run `menus.video.subtitles.fr.paper` while other jobs use every processor.
 - Done when: the test passes while other jobs use every processor.

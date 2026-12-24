@@ -131,6 +131,11 @@ func motionLuminance(color: Color)->f32
     checkGatherPath(gpu, "dye-honey", travel: false, maxError: 3, maxEdge: 4, maxStopped: 3)
     checkGatherPath(gpu, "relay-silver", travel: false, maxError: 5.5, maxEdge: 9, maxStopped: 4.5)
     checkGatherPath(gpu, "uplink-gold", travel: false, maxError: 5, maxEdge: 7, maxStopped: 4)
+    checkGatherPath(gpu, "periscope-black", travel: false, maxError: 5, maxEdge: 6, maxStopped: 5)
+    checkGatherPath(gpu, "shade-cool", travel: true, maxError: 3.5, maxEdge: 4, maxStopped: 3.5)
+    checkGatherPath(gpu, "arcade-gold", travel: true, maxError: 4, maxEdge: 5, maxStopped: 3.5)
+    checkGatherPath(gpu, "canopy-cyanfirst", travel: true, maxError: 3, maxEdge: 3, maxStopped: 2.5)
+    checkGatherPath(gpu, "dye-ocean", travel: false, maxError: 3, maxEdge: 4, maxStopped: 3)
 }
 
 func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge, maxStopped: f32)
@@ -145,22 +150,27 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     renderer.settings.resolution.dynamic  = false
     renderer.settings.resolution.maxScale = 0.5
     renderer.settings.autoExposure.adaptationSpeed = 0
-    let pillar = name == "duo-split" or name == "dye-honey"
+    let pillar = name == "duo-split" or name == "dye-honey" or name == "dye-ocean"
     let wall   = name == "relay-silver" or name == "uplink-gold"
-    if name == "courtyard-porch" or name == "canopy-amberfirst"
+    let canopy = name == "canopy-amberfirst" or name == "canopy-cyanfirst"
+    if name == "courtyard-porch" or canopy
     {
         renderer.settings.solarSky = {enabled: true, hour: 12}
-        if name == "canopy-amberfirst"
+        if canopy
         {
             renderer.settings.exposure = {0.3}
         }
     }
-    else if pillar or name == "shade-warm"
+    else if pillar or name == "shade-warm" or name == "shade-cool"
     {
         renderer.settings.environmentIntensity = 0
         renderer.settings.exposure = {1}
     }
-    else if wall or name == "relay-gold" or name == "uplink-silver" or name == "hall-pin"
+    else if wall or
+            name == "relay-gold" or
+            name == "uplink-silver" or
+            name == "hall-pin" or
+            name == "arcade-gold"
     {
         renderer.settings.environmentIntensity = 0
         renderer.settings.exposure = {name == "hall-pin" ? 4.0 : 6.0}
@@ -182,7 +192,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
 
     // Stop with the pillar or the unbroken wall just inside the left edge.
     var firstContrast: f32
-    let frames = pillar ? 31 : (wall ? 24 : 32)
+    let frames = (pillar or name == "periscope-black") ? 31 : (wall or name == "shade-cool" ? 24 : 32)
     for frame in frames
     {
         camera = start
@@ -279,10 +289,29 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
         Swag.check(bands < 1, Format.toString("% wall stripes average % levels during the turn", name, bands))
     }
 
-    if name == "periscope-silver" and not travel
+    if name == "shade-cool"
+    {
+        // The entering ceiling corner is a small fraction of the full edge strip.
+        var excess: f32
+        for y in 64
+        {
+            for x in 880 until 944
+            {
+                let px = cast(s32, x)
+                let py = cast(s32, y)
+                excess += motionLuminance(moving.pixelColor(px, py)) - motionLuminance(settled.pixelColor(px, py))
+            }
+        }
+
+        excess /= 64 * 64
+        Swag.check(Math.abs(excess) < 7, Format.toString("shade corner differs by % levels during travel", excess))
+    }
+
+    if (name == "periscope-silver" or name == "periscope-black") and not travel
     {
         // The floor seam fills only a few rows. A frame average misses it.
-        var bright: u32
+        var bright:    u32
+        var seamError: f32
         for y in 480 until 540
         {
             for x in 140 until 220
@@ -290,11 +319,14 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
                 let px     = cast(s32, x)
                 let py     = cast(s32, y)
                 let excess = motionLuminance(moving.pixelColor(px, py)) - motionLuminance(settled.pixelColor(px, py))
-                bright += excess > 60 ? 1 : 0
+                bright    += excess > 60 ? 1 : 0
+                seamError += Math.abs(excess)
             }
         }
 
-        Swag.check(bright < 48, Format.toString("the periscope floor seam covers % bright pixels", bright))
+        seamError /= 80 * 60
+        Swag.check(bright < 48, Format.toString("% floor seam covers % bright pixels", name, bright))
+        Swag.check(seamError < 11, Format.toString("% floor seam differs by % levels", name, seamError))
     }
 
     if name != "salon-cove"

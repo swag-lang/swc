@@ -36,6 +36,10 @@ The corpus has three origins, and each file states which one it has.
 | `hevc-pps-a-qualcomm-7.bit` | JCT-VC `PPS_A_qualcomm_7`, unmodified | Picture parameter sets that change between pictures, with their own chroma quantizer offsets, 81 pictures | 407 074 | `2382b56a09bc9bff001cc4b1e90826219c17324de944acce5dde490032322128` |
 | `hevc-rps-c-ericsson-5.bit` | JCT-VC `RPS_C_ericsson_5`, unmodified | Missing reference pictures, and a picture parameter set sent before its sequence, 40 pictures | 354 259 | `b0aa060407b3ad9a558a1212645a1bf137187f2dce8bf47f312efa1bd19ded6e` |
 | `hevc-wpp-high-tp-444-8bit-rext-apple-2.bit` | JCT-VC `WPP_HIGH_TP_444_8BIT_RExt_Apple_2`, unmodified | The 4:4:4 range extensions: cross-component prediction, residual DPCM, persistent Rice adaptation, 3 pictures | 49 108 | `2b7110f868bfb62da8282a0a6300408d7abad70a5a940a6a0ba1fbc69536f870` |
+| `hevc-general-16b-400-rext-sony-1-start.bit` | JCT-VC `GENERAL_16b_400_RExt_Sony_1`, first picture | Sixteen-bit monochrome samples in every stage of an intra picture, 1 picture | 76 789 | `cd4b8cc6e528849a7884825dd09247b0aa8b84ba392ce545f5cf3fbdc2c0518d` |
+| `hevc-extprec-main-444-16-intra-8bit-rext-sony-1-end.bit` | JCT-VC `EXTPREC_MAIN_444_16_INTRA_8BIT_RExt_Sony_1`, second sequence | Extended precision: coefficients past sixteen bits and their limited binarization, 1 picture | 92 766 | `fce492b3cc19818008d4b694ce0bc301ab3e9113ba0f354137e40290e326b79b` |
+| `hevc-wavetiles-rext-sony-2-start.bit` | JCT-VC `WAVETILES_RExt_Sony_2`, first sequence | Sixteen-bit 4:4:4 samples in wavefront rows inside tiles, 1 picture | 119 036 | `9b3293f80257d7be553ce5a8a57383cb90f8bf35ba8d690f4fcecb5a76ffd00d` |
+| `hevc-wpp-and-tile-ext-prec-rext-apple-2.bit` | JCT-VC `WPP_AND_TILE_AND_CABAC_EXT_PREC_1_HIGH_TP_444_14BIT_RExt_Apple_2`, unmodified | Extended precision in predicted pictures, with wavefront rows inside tiles, 3 pictures | 49 523 | `be5be06a8dd2c873e8b386b4e4eab2f45713277f1d6f2e6bde5c96e6d7426af4` |
 | `hevc-adjust-ipred-angle-a-rext-mitsubishi-1.bit` | JCT-VC `ADJUST_IPRED_ANGLE_A_RExt_Mitsubishi_1`, unmodified | Intra 4:2:2 chroma angle adjustment, ten bits, 3 pictures | 180 029 | `6063fb81c57d8596af226960f17b8dea06eb0661f97d76509ce331fa99e1ba46` |
 | `hevc-qmatrix-a-rext-sony-1.bit` | JCT-VC `QMATRIX_A_RExt_Sony_1`, unmodified | Scaling lists over 4:4:4 transforms, 32x32 chroma included, 20 pictures | 236 915 | `74847e07f3298923da0e9b68b1f861930d227bd5ad83a834a8280cf042a7e78f` |
 | `hevc-ext-a-ericsson-4.bit` | JCT-VC `EXT_A_ericsson_4`, unmodified | Extension data and flags a decoder has to skip, 3 pictures | 27 554 | `1322c36a7c283f258fed90fc15f6f8dfe40bd621b090716dde9cce5c06f71e05` |
@@ -49,8 +53,9 @@ Video Coding, distributed from the JCT-VC bitstream exchange under
 `https://www.itu.int/wftp3/av-arch/jctvc-site/bitstream_exchange/draft_conformance/` and published
 there for the express purpose of testing decoders against Rec. ITU-T H.265. Each carries the digest
 of every picture it decodes to inside the stream, so it is its own reference and no separate
-expectation is stored for it. They are redistributed unmodified, under their name in that
+expectation is stored for it. They are redistributed under their name in that
 collection, and are used here for exactly what they were published for.
+They are unmodified, except that a name ending in `-start` or `-end` holds only the pictures its row states.
 
 `cogliati-turning-pages.avi` is granted to the public domain by its author, on the page linked
 above. `rav1e-c420jpeg.y4m` is BSD 2-Clause; see the BSD 2-Clause text below. The two `xiph-`

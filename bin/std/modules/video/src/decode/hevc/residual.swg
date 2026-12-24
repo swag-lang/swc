@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns residual coding syntax and coefficient decoding.
 //
 #global namespace Hevc
@@ -43,6 +43,10 @@ private func updateRiceLevel(level: *u8, remaining: u32)
     }
 }
 
+// A remaining level past every coefficient range. Damaged data reads as this at most, which bounds
+// the Rice parameter it adapts and the sum of the levels of one sub-block.
+private const LargestRemainingLevel = 0x00FF_FFFF_u32
+
 // What one call to residual coding reports back about the block it read.
 struct ResidualResult
 {
@@ -58,14 +62,25 @@ impl Decoder
     //
     // The parsed levels are left in `.coefficients` in raster order, and everything the transform
     // needs to know about where they sit is reported back.
-    mtd residualCoding(_, _: s32, log2TrafoSize, component: u32, predModeIntra: u32, isIntra, bypass: bool)->ResidualResult fail
+    //
+    // `Wide` reads levels past sixteen bits, which go to `.wideCoefficients` instead.
+    mtd residualCoding!{Wide: bool}(log2TrafoSize, component: u32, predModeIntra: u32, isIntra, bypass: bool)->ResidualResult fail
     {
         let pps  = unwrap .activePps
         let sps  = unwrap .activeSps
         let size = 1_u32 << log2TrafoSize
 
         var result: #returntype
-        Memory.set(ref .coefficients, 0, cast(u64, (size * size)) * #sizeof(s16))
+        #static if Wide
+        {
+            let range = sps.log2TransformRange(component)
+            Memory.set(ref .wideCoefficients, 0, cast(u64, (size * size)) * #sizeof(s32))
+        }
+        else
+        {
+            Memory.set(ref .coefficients, 0, cast(u64, (size * size)) * #sizeof(s16))
+        }
+
         Memory.set(ref .coefficientRows, 0, #sizeof(.coefficientRows))
         .coefficientColumns = 0
 
@@ -351,7 +366,15 @@ impl Decoder
                         riceParam = Math.min(riceParam + (lastAbsLevel > 3 * (1_u32 << riceParam) ? 1_u32 : 0_u32), maximumRice)
                     }
 
-                    let remaining = .readCoeffAbsLevelRemaining(riceParam)
+                    #static if Wide
+                    {
+                        let remaining = Math.min(sps.extendedPrecision ? .readLimitedLevel(riceParam, range) : .readCoeffAbsLevelRemaining(riceParam), LargestRemainingLevel)
+                    }
+                    else
+                    {
+                        let remaining = Math.min(.readCoeffAbsLevelRemaining(riceParam), LargestRemainingLevel)
+                    }
+
                     if firstRemaining and sps.persistentRiceAdaptation
                     {
                         updateRiceLevel(riceLevel, remaining)
@@ -376,9 +399,18 @@ impl Decoder
 
                 let xC      = (xS << 2) + cast(u32, positionsX[scanPos])
                 let yC      = (yS << 2) + cast(u32, positionsY[scanPos])
-                let value   = cast(s32, Math.min(level, sign ? 32768_u32 : 32767_u32))
                 let rowBits = 1_u32 << yC
-                .coefficients[yC * size + xC] = cast(s16, (sign ? -value : value))
+                #static if Wide
+                {
+                    let value = cast(s32, Math.min(level, (1_u32 << range) - (sign ? 0_u32 : 1_u32)))
+                    .wideCoefficients[yC * size + xC] = sign ? -value : value
+                }
+                else
+                {
+                    let value = cast(s32, Math.min(level, sign ? 32768_u32 : 32767_u32))
+                    .coefficients[yC * size + xC] = cast(s16, (sign ? -value : value))
+                }
+
                 .coefficientRows[xC] |= rowBits
                 rows    |= rowBits
                 columns |= 1_u32 << xC
@@ -476,7 +508,7 @@ impl Decoder
         // Past the truncated Rice prefix the value continues as an Exp-Golomb code of order one
         // above the Rice parameter, equation 9-13.
         var extension = 0_u32
-        while extension < 24 and .cabac.bypass() != 0
+        while extension + riceParam < 24 and .cabac.bypass() != 0
         {
             extension += 1
         }
@@ -484,6 +516,34 @@ impl Decoder
         let order  = riceParam + 1
         let escape = ((1_u32 << extension) - 1) << order
         return (4_u32 << riceParam) + escape + .cabac.bypassBits(order + extension)
+    }
+
+    // Reads one `coeff_abs_level_remaining` of a sequence with extended precision, whose escape prefix
+    // stops at a length that depends on the range of a coefficient, clause 9.3.3.4.
+    private mtd readLimitedLevel(riceParam, range: u32)->u32
+    {
+        var prefix = 0_u32
+        while prefix < 4 and .cabac.bypass() != 0
+        {
+            prefix += 1
+        }
+
+        if prefix < 4
+        {
+            return (prefix << riceParam) + .cabac.bypassBits(riceParam)
+        }
+
+        let limit     = 28 - range
+        var extension = 0_u32
+        while extension < limit and .cabac.bypass() != 0
+        {
+            extension += 1
+        }
+
+        let order  = riceParam + 1
+        let length = extension == limit ? range : order + extension
+        let escape = ((1_u32 << extension) - 1) << order
+        return (4_u32 << riceParam) + escape + .cabac.bypassBits(length)
     }
 
     // Returns the context of one `coded_sub_block_flag`, clause 9.3.4.2.4.

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -190,8 +190,9 @@ struct Decoder
 
     // Coefficient and prediction scratch, reused by every transform block.
     coefficients:       [32 * 32] s16
-    coefficientRows:    [32] u32     // Significant coefficient rows, one bitset per column.
-    coefficientColumns: u32          // Columns that contain at least one significant coefficient.
+    wideCoefficients:   [32 * 32] s32     // Takes their place when a level can exceed sixteen bits.
+    coefficientRows:    [32] u32          // Significant coefficient rows, one bitset per column.
+    coefficientColumns: u32               // Columns that contain at least one significant coefficient.
     residual:           [32 * 32] s32
     lumaResidual:       [32 * 32] s32        // Kept for the chroma blocks predicted from it.
     predSamples:        [64 * 67] u16        // Also holds the chroma intermediate and its filter taps.

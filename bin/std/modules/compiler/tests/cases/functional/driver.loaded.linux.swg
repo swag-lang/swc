@@ -128,3 +128,32 @@ const Loader = #raw """
         }
     }
 }
+
+// A library built for another layout of the context stops the process before it uses anything of the program.
+#test
+{
+    var work: DriverWorkspace
+    work.add("loaded.swg", Loaded)
+    work.require("build -f loaded.swg -ak shared-library -od lib -bc release -s", "exit 0\n")
+    let library = Path.combine(work.directory, "lib/loaded.so")
+    var bytes   = expect File.readAllBytes(library)
+    let layout  = Semantic.contextLayout()
+    var count: u32
+    for i in bytes.count - 7
+    {
+        if Swag.memcmp(ref bytes[i], cast(*const u8, ref layout), 8) == 0
+        {
+            bytes[i] ^= 1
+            count    += 1
+        }
+    }
+
+    Swag.require(count == 1)
+    discard expect File.writeAllBytes(library, bytes.toSlice())
+    var source = String.from(Loader)
+    source.replace("@PATH@", library)
+    source.replace("@SHARED@", "true")
+    work.add("loader.swg", source)
+    let actual = work.run("run -f loader.swg -e native -od out -bc release -s")
+    Swag.require(actual.contains("different layouts of `Swag.Context`") and not actual.contains("true"), actual.toString())
+}

@@ -581,6 +581,7 @@ func loadContext(program: *Program)->bool
     library.contextUnit = cast(u32, program.units.count)
     addRuntime(program)
     discard addLibrary(program, "context.link", LinkText, RootSymbol)
+    discard addLibrary(program, "context.layout", Format.toString("namespace Swag { const __ContextLayout = %_u64 }\n", contextLayout()).toString(), RootSymbol)
     discard addLibrary(program, "context.find", program.isLoaded ? LentContextText : OwnContextText, RootSymbol)
     discard addLibrary(program, "context.borrow", BorrowText, RootSymbol)
     discard addLibrary(program, "context.text", ContextText, RootSymbol)
@@ -599,6 +600,24 @@ func loadContext(program: *Program)->bool
     }
 
     return true
+}
+
+// Returns a number that changes with the code that declares the context, and not with its comments or its spaces.
+func contextLayout()->u64
+{
+    var code: Array!{u8}
+    code.reserve(ContextSource.count)
+    var isComment = false
+    for byte, i in ContextSource
+    {
+        isComment = byte != '\n' and (isComment or byte == '/' and i + 1 < ContextSource.count and ContextSource[i + 1] == '/')
+        if not isComment and byte > ' '
+        {
+            code.add(byte)
+        }
+    }
+
+    return Hash.xxHash64(code.toSlice())
 }
 
 // Names the functions that start and end the runtime.

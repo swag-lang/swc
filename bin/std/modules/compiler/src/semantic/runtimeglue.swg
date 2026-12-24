@@ -49,7 +49,15 @@ namespace Swag
             return
         }
 
-        __lender = cast(func()->*Context, cast(*const void, known))
+        let loan = cast(*const __Loan, known)
+        if loan.layout != __ContextLayout
+        {
+            // Going on with another allocator would corrupt the first block that crosses.
+            __printString("error: a library and the program that loads it have different layouts of `Swag.Context`; build both with the same version of the compiler\\n")
+            __exitError()
+        }
+
+        __lender = loan.find
         __hook   = ref __callHook
         let context = __findContext()
         __contextOffset = __hostTlsThreadOffset(context.runtimeTlsIdPlusOne - 1)
@@ -68,7 +76,7 @@ namespace Swag
                 // The next library must not find this one.
                 if let place = __hostProcessStorage(__LentContextKey, 8)
                 {
-                    discard Swag.atomicCompareExchange(cast(*u64, place), cast(u64, ref __findContext), 0)
+                    discard Swag.atomicCompareExchange(cast(*u64, place), cast(u64, ref __loan), 0)
                     __closeStorage(place, 8)
                 }
             }
@@ -125,7 +133,16 @@ namespace Swag
         return __findContext()
     }
 
-    // Lends the context to the libraries that this program loads itself: they find this function in the memory that all
+    // What a program lends. Every version of the compiler finds the layout of `Context` first.
+    struct __Loan
+    {
+        layout: u64
+        find:   maybe func()->*Context
+    }
+
+    var __loan: __Loan
+
+    // Lends the context to the libraries that this program loads itself: they find this record in the memory that all
     // the copies of the runtime share. The program calls it before it loads one, so one that never does pays nothing.
     var __isLent: u32
 
@@ -135,7 +152,8 @@ namespace Swag
         if __isInterpreted != 0 or __isCompiler != 0 or Swag.atomicExchange(ref __isLent, 1) != 0 { return; }
         if let place = __hostProcessStorage(__LentContextKey, 8)
         {
-            discard Swag.atomicCompareExchange(cast(*u64, place), 0, cast(u64, ref __findContext))
+            __loan = {__ContextLayout, ref __findContext}
+            discard Swag.atomicCompareExchange(cast(*u64, place), 0, cast(u64, ref __loan))
             __closeStorage(place, 8)
         }
     }

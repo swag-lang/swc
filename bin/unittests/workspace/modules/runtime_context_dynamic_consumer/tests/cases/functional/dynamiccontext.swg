@@ -15,8 +15,10 @@ func verifyDynamicallyLoadedRuntimeContext()
     let contextSymbol = library.symbol("ctxDynamicReadContext")
     Swag.assert(contextSymbol != null)
     let readContext = cast(func()->*Swag.Context, contextSymbol)
-    // The library has a runtime of its own: it shares no context with the program.
-    Swag.assert(readContext() != Swag.getContext())
+    // The library shares the context of a program of its own. In memory, where the first argument is a
+    // source, the process is the compiler: the library has a runtime of its own.
+    let isInMemory = Path.extension(Env.executablePath()) == ".swg"
+    Swag.assert((readContext() == Swag.getContext()) == not isInMemory)
     Swag.assert(readContext() == readContext())
 
     let symbol = library.symbol("ctxDynamicCatchesCoreFailure")
@@ -57,6 +59,25 @@ func verifyDynamicallyLoadedRuntimeContext()
         Swag.assert(blockSymbol != null)
         let releasesBlock = cast(func()->bool, blockSymbol)
         Swag.assert(releasesBlock())
+
+        // A block only crosses between two sides that share their runtime.
+        if not isInMemory
+        {
+            let createSymbol  = library.symbol("ctxDynamicCreateElectricBlock")
+            let releaseSymbol = library.symbol("ctxDynamicReleaseElectricAllocator")
+            Swag.assert(createSymbol != null and releaseSymbol != null)
+            let createBlock      = cast(func(*u64)->*Swag.Allocator, createSymbol)
+            let releaseAllocator = cast(func(), releaseSymbol)
+            var address          = 0_u64
+            let allocator        = createBlock(ref address)
+            Swag.assert(address != 0)
+            let header = allocator.headerOf(address)
+            Swag.assert(header.isElectric and header.userAddr == address)
+            var request = Swag.AllocatorRequest{address: cast(*void, address), size: 4096}
+            allocator.freeBlock(ref request)
+            Swag.assert(request.address == null)
+            releaseAllocator()
+        }
     }
 
     library.close()

@@ -1,5 +1,5 @@
-// The library is only known by a path computed at run time: it has a runtime, a context and an
-// allocator of its own.
+// The library is only known by a path computed at run time. It shares the context and the allocator
+// of this program, and uses the same Core.
 #import("core", location: "swag@std", link: "shared-library")
 #static if #os == Swag.TargetOs.Windows
 {

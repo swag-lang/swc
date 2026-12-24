@@ -340,14 +340,19 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too. Vorbis
-  named `vorb` or `msVo` in a QuickTime entry has no known configuration and is refused, as are MACE and the other
-  old QuickTime codecs. The `iTunSMPB` priming applies to sound files, not to films, and only without an edit list.
+- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too. The
+  `iTunSMPB` priming applies to sound files, not to films, and only without an edit list. Two kinds are
+  left: the narrowband AMR (`samr`) of clips from old phones, FATE `mov/amr-multiframe.3gp`, which has no decoder, and
+  MPEG Layer III that a QuickTime table cuts into samples of one frame each, which no file at hand has.
+- Declined: MACE 3 and 6, QDesign Music (`QDM2`), Qualcomm PureVoice (`Qclp`) and iLBC. No free description of the
+  first three was found, only decoders under the LGPL, and iLBC was a codec of calls and not of films. The Vorbis headers
+  that XiphQT cuts into boxes of their own (`vCtH`) are not read either: no file was found.
+- Next: decide whether AMR is worth a decoder. Its tables are published as the reference code of 3GPP TS 26.073.
 - Decision: uncompressed and ADPCM channels whose stated layout (`chan`, `chnl`, Core Audio `chan`) is outside WAVE
   order are put in WAVE order on every read (`src/file/reorderedframes.swg`). A layout that WAVE positions cannot
   express keeps its stored order, and `SoundFile.hasUnmappedLayout` reports it. An edit list is followed to the
   sample: FFmpeg starts HE-AAC 128 frames earlier for `sbr_edit_end.mp4`.
-- Done when: a file with one of the refused codecs that people still have plays, or the codec is declined here.
+- Done when: a phone clip with AMR sound plays, or the codec is declined here.
 
 ### std.video.073 — Follow the sound groups that an MXF file states
 

@@ -108,7 +108,7 @@ clang -O3 -march=x86-64-v3 -o nbody nbody.c -lm
 rustc -C opt-level=3 -o nbody nbody.rs
 go build -o nbody nbody.go</span></div>
 <p>Absolute times depend on the host. Read the ratios, and treat any result as valid only on the hardware, compiler versions and inputs recorded above.</p>
-<p>Other harnesses compare whole subsystems with established libraries: <a href="https://github.com/swag-lang/swc/tree/master/bench/pdf-benchmark">`bench/pdf-benchmark`</a> against PDFium, <a href="https://github.com/swag-lang/swc/tree/master/bench/serialization-benchmark">`bench/serialization-benchmark`</a> against Protobuf and FlatBuffers. The dated <a href="https://github.com/swag-lang/swc/tree/master/docs/campaigns/crypto">cryptography reports</a> compare with OpenSSL and ISA-L.</p>
+<p>Other harnesses compare whole subsystems with established libraries: <a href="https://github.com/swag-lang/swc/tree/master/bench/pdf-benchmark">`bench/pdf-benchmark`</a> against PDFium, <a href="https://github.com/swag-lang/swc/tree/master/bench/serialization-benchmark">`bench/serialization-benchmark`</a> against Protobuf and FlatBuffers. Each benchmark of <a href="https://github.com/swag-lang/swc/tree/master/bench">`bench/`</a> keeps its last results, with the version of <span class="code-inline">swc</span> that gave them.</p>
 </article>
 <footer class="site-footer">
 <div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>

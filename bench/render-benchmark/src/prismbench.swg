@@ -65,6 +65,7 @@ struct Options
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
     sky:                  Array!{f32}                        // Radiance r g b of a constant sky, in candela per square meter.
     sun:                  Array!{f32}                        // Direction toward the sun x y z, then its illuminance r g b in lux.
+    sceneLights:          bool = true                          // Whether a rig keeps the lights of the scene's file beside its own.
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
@@ -96,6 +97,12 @@ struct Options
     shaderCache:          String                             // Cache directory of the device in a loading measure, whose `shaders` directory is the local tier of cooked shaders; empty for its default.
     bakedShaders:         String                             // Baked shader set of the device in a loading measure; empty for its default.
     compileShaders:       bool = true                        // Whether the device of a loading measure compiles the shaders no tier holds.
+    motion:               MotionPath = .None                 // Camera path of a motion measure, after the steady frames. See [[measureMotion]].
+    motionFrames:         u32 = 48                           // Frames of the path, one pose each.
+    motionYaw:            f32 = 0.6                          // Degrees the camera turns per frame of a turn.
+    motionTravel:         f32 = 0.02                         // Share of the distance to its target the camera moves sideways per frame of a travel.
+    clip:                 s32 = -1                           // Animation clip a motion measure poses the scene and its authored camera with, or -1 for none.
+    clipTime:             f32                                // Seconds into `-clip` of the still frames, where the path starts.
 }
 
 // Applies a preset after the individual options that affect quality. The benchmark renders at the
@@ -130,6 +137,15 @@ enum Loading
     Decoded     // Images decoded at import; the device builds their levels.
     Blocks      // Images transcoded at import to the block format of the device, every level uploaded.
     Streamed    // Image files streamed by the renderer after the upload, by level for KTX2.
+}
+
+// How the camera moves in a motion measure.
+enum MotionPath
+{
+    None       // No motion measure.
+    Turn       // About the eye, by `-motionYaw` each frame.
+    Travel     // Sideways, looking the same way.
+    Clip       // Along `-clip`, which also moves the scene, at thirty frames per second.
 }
 
 // Pose of a measured scene.
@@ -959,7 +975,15 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 
     deref stage = "import"
     watch.start()
-    var scene = try Prism.Scene.load(path)
+    var scene = try Prism.Scene.load(path, {deferMeshBuffers: options.deferMeshes, deferImageFiles: options.deferMeshes})
+    if not options.sceneLights
+    {
+        for ref light in scene.lights
+        {
+            light.intensity = 0
+        }
+    }
+
     let imported = watch.elapsedMicroseconds()
 
     let triangles = scene.triangleCount()
@@ -1029,6 +1053,25 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var image = try renderFrame(device, ref renderer, world, camera, target, background)
     let first = watch.elapsedMicroseconds()
 
+    // Geometry and images left in the file reach their full detail before the measured frames.
+    deref stage = "full detail"
+    var quiet = 0_u32
+    while options.deferMeshes and quiet < 8
+    {
+        if watch.elapsedMicroseconds() > 400_000_000
+        {
+            fail Errors.OverflowError{"the scene took too long to reach its full detail"}
+        }
+
+        image = try renderFrame(device, ref renderer, world, camera, target, background)
+        let shown  = renderer.imageStreamingStats()
+        let drawn  = renderer.meshStreamingStats()
+        let images = shown.loader.queued + shown.loader.reading + shown.loader.waiting + shown.loader.decoding
+        let packs  = drawn.loader.queued + drawn.loader.reading + drawn.loader.waiting + drawn.loader.decoding + drawn.loader.ready + drawn.pendingPacks
+        let ready  = images == 0 and packs == 0 and shown.visibleSettled == shown.visible and drawn.resident + drawn.failed == drawn.primitives
+        quiet      = ready ? quiet + 1 : 0
+    }
+
     // The sun before the change, then the rig's: the first light of the rig is its sun.
     if options.beforeFrames
     {
@@ -1095,12 +1138,21 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
             try image.save(Format.toString("%.direct.pam", output))
         }
 
-        settings.toneMapper = .Clamp
+        // The linear frames hold the exposure asked for and the light of the pixel alone.
+        settings.toneMapper           = .Clamp
+        settings.autoExposure.enabled = false
+        settings.bloom.intensity      = 0
         for stop, index in options.stops
         {
             settings.exposure = {options.exposure * Math.exp2(stop)}
             renderer.settings = settings
-            image = try renderFrame(device, ref renderer, world, camera, target, background)
+
+            // A temporal history needs a few frames to forget the last exposure.
+            for settings.screenSpace.antiAliasing.enabled ? 8 : 1
+            {
+                image = try renderFrame(device, ref renderer, world, camera, target, background)
+            }
+
             try image.save(Format.toString("%.%.%.pam", output, name, index))
         }
     }
@@ -1127,7 +1179,11 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var outcome: Swag.Error
     catch
     {
-        if options.load != .Measure
+        if options.motion != .None
+        {
+            try measureMotion(args[0], args[1], width, height, frames, options, ref stage)
+        }
+        else if options.load != .Measure
         {
             try measureLoading(args[0], args[1], width, height, options, ref stage)
         }

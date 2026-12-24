@@ -92,6 +92,12 @@ func ctxDynamicCatchesCoreFailure()->bool
     return raised != null
 }
 
+// Raises an error of a module that the program imports too.
+func ctxDynamicRaises() fail
+{
+    fail Errors.BadParameterError{"raised by the library"}
+}
+
 func ctxDynamicLifecycleCounts()->u64 => cast(u64, g_InitCount) | cast(u64, g_PreMainCount) << 32
 
 func ctxDynamicSetDropCounter(counter: *u32)

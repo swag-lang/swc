@@ -1,5 +1,7 @@
 # Prism render corpus on Intel Arc
 
+Compiler: version 0.1.1193, older than the current `swc`. Not measured again since.
+
 Produced by [`bench/render-benchmark`](../README.md).
 
 All 90 corpus scenes rendered, produced image scores and returned Vulkan GPU timings. The

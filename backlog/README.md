@@ -23,7 +23,7 @@ unfinished work follows the same domain file format as the rest of the backlog.
 
 Everything about the compiler, `swc`, is in [std.compiler.md](std.compiler.md): its commands, its semantic
 layer, its safety rules, its backends and its optimizer. Entries name `swc`, its commands and its sources only.
-The retired C++ compiler has no entry here.
+
 
 The table below is a navigation index, ordered by file name. Add or remove a row with its domain
 file. Do not add status, dates, or progress summaries to the index.

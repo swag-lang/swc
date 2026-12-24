@@ -30,6 +30,23 @@ float sectorSupport(vec3 direction, vec3 delta, float hit, float otherHit)
     return smoothstep(0.8660254, 1.0, cosine);
 }
 
+// How much of its neighbors a probe that moves on screen shares. The relief of a texture turns the
+// normals of two probes of one wall apart: bound the angle under which each sees the other above
+// its plane, not their distance to it.
+float sharedSupport(vec3 position, vec3 normal, float footprint, float light, vec3 otherPosition, vec4 surface)
+{
+    if ((abs(normal.z) < 0.999) != (abs(surface.z) < 0.999) ||
+        dot(tangentFrame(normal)[0], tangentFrame(surface.xyz)[0]) < 0.5)
+        return 0.0;
+    vec3 delta = (otherPosition - position) / footprint;
+    float reach = length(delta);
+    float plane = max(abs(dot(delta, normal)), abs(dot(delta, surface.xyz)));
+    float change = abs(light - surface.w) / max(light + surface.w, 1e-4);
+    return smoothstep(0.3, 0.7, dot(normal, surface.xyz)) *
+           (1.0 - smoothstep(0.35, 0.7, plane / max(reach, 4.0))) * exp2(-reach * reach / 144.0) *
+           (1.0 - smoothstep(0.3, 0.8, change));
+}
+
 // Only compare sectors on the same receiver plane and tangent chart.
 float probeSupport(vec3 position, vec3 normal, float footprint, float light,
                    vec3 oldPosition, vec4 surface, float radius)

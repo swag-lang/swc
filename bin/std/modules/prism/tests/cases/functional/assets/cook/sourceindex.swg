@@ -72,3 +72,24 @@ func copierKey(cache: *Cook.Cache, path: string)->Cook.Key
     Swag.require(copierKey(ref verifying, source) == key)
     Swag.require(verifying.stats().sources.hashed == 2)
 }
+
+// A burst of lookups stamps a file once for the ranges that follow each other in it, and a file
+// that cannot be read has a zero stamp. The next burst sees what changed since.
+#test
+{
+    let directory = CookDirectory.create("cookstamps")
+    let source    = directory.file("source.txt")
+    let other     = directory.file("other.txt")
+    writeCookText(source, "first")
+    writeCookText(other, "another content")
+
+    var burst: Cook.SourceStamps
+    Swag.require(burst.stampOf(source).size == 5)
+    writeCookText(source, "second content")
+    Swag.require(burst.stampOf(source).size == 5)
+    Swag.require(burst.stampOf(other).size == 15)
+    Swag.require(burst.stampOf(directory.file("missing.txt")).size == 0)
+
+    var next: Cook.SourceStamps
+    Swag.require(next.stampOf(source).size == 14)
+}

@@ -242,6 +242,8 @@ impl TracedReflections
                                     pushConstantBytes: cast(u32, #sizeof(GlassReflectionConstants))})
     }
 
+    // The trace of a frame. The software one stands in while the hardware one compiles in the
+    // background ([[adoptPipelines]]).
     mtd const traceFor(hardware: bool)->PipelineHandle
     {
         return hardware and .hardwarePipeline.isValid() ? .hardwarePipeline : .tracePipeline
@@ -296,10 +298,14 @@ impl TracedReflections
     }
 
     // Compiles the pipelines and creates the parameter buffer, once, then writes the parameters
-    // of a frame of `width` by `height` pixels.
-    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware: bool) fail
+    // of a frame of `width` by `height` pixels. With `adopted`, [[adoptPipelines]] supplies the
+    // pipelines, and a trace still compiling keeps its stand-in.
+    mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool) fail
     {
-        if not .traceFor(hardware).isValid()
+        // A scene drawn before its top level exists starts with the software trace. That trace must
+        // not pass for the hardware one afterward: on an Arc GPU, it costs close to ten times as much.
+        let current = hardware and not adopted ? .hardwarePipeline : .traceFor(hardware)
+        if not current.isValid()
         {
             let source   = traceSource(hardware)
             let pipeline = try device.createComputePipeline(traceDesc(source, hardware))

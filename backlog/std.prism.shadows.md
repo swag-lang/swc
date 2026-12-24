@@ -536,16 +536,16 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.007 — Keep and stagger the classic shadow maps
 
-- Evidence: `retainShadows` is false while the mesh or image streaming has active elements
-  (`renderer.frame.swg`), which stays true for a streamed scene, and any pose change drops the
-  whole atlas (`viewworlds.swg`). Every cascade follows the camera each frame and no local light
-  slows its updates with distance. At Medium the Bistro redraws its 7.2 ms of shadows each frame
-  at rest.
-- Next: invalidate on the residency events of the streaming, as the virtual pages do, rather than
-  on its activity; invalidate a view by the boxes of the instances that moved; update the far
-  cascades in turn (the first each frame, the second every other frame, the last two every fourth,
-  each read with the matrix it was drawn with); lower the update rate of local light shadows with
-  their distance and size on screen.
+- Evidence: a pose change drops the whole atlas (`viewworlds.swg`), and a frame with several views
+  retains nothing. Every cascade follows the camera each frame and no local light slows its updates
+  with distance. Local tiles are handed out by importance each frame while retention matches views
+  by index, which may redraw them as the camera turns. The retained views of a streamed scene all
+  draw together every 48 plans, in one frame.
+- Next: measure the Bistro at Medium at rest; invalidate a view by the boxes of the instances that
+  moved; keep the tile of a light whose projection and size stay; renew the retained views in turn;
+  update the far cascades in turn (the first each frame, the second every other frame, the last two
+  every fourth, each read with the matrix it was drawn with); lower the update rate of local light
+  shadows with their distance and size on screen.
 - Done when: the Bistro at Medium draws no shadow view at rest, and in motion its cascade cost
   falls by half with no visible lag of the near cascade.
 - Related: std.prism.shadows.001, std.prism.shadows.006

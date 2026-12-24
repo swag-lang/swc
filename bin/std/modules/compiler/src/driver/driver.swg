@@ -3,7 +3,7 @@
 
 using Core
 
-// Holds the results that a driver gives to the process that called it, with the values of `swc-cpp`.
+// Holds the results that a driver gives to the process that called it.
 namespace ExitCode
 {
     const Success      = 0_s32     // Everything was accepted
@@ -430,7 +430,7 @@ private impl ModuleQueue
         .done   += .writer.errorCount == errors ? 1 : 0
     }
 
-    // What needs a wrong module would repeat its errors, and `swc-cpp` stops there too.
+    // What needs a wrong module would repeat its errors.
     mtd isStopped()->bool => .writer.errorCount != 0 and not isReadOnly(.options.command)
 }
 

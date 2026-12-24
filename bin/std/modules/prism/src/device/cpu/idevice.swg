@@ -94,6 +94,20 @@ impl IDevice for CpuDevice
         }
     }
 
+    mtd impl writeBufferRanges(buffer: BufferHandle, writes: [..] const BufferWrite) fail
+    {
+        let owned = try .buffer(buffer)
+        for write in writes where owned.desc.memory != .Device or write.offset + write.data.count > owned.desc.size
+        {
+            fail Errors.BadParameterError{"a written range is not in a buffer of device memory"}
+        }
+
+        for write in writes where write.data.count
+        {
+            Memory.copy(owned.data.storage() + write.offset, write.data.buffer, write.data.count)
+        }
+    }
+
     mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
     {
         let expected = try .pixelBytes(desc)

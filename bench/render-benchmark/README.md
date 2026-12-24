@@ -130,6 +130,13 @@ direct frames of `gi-run` turn screen-space lighting off; `-direct-screen-shadow
 its shadow passes there so traced or contact shadows reach the direct score. `-fog true` adds
 the volumetric fog to a rig's full frames, which brings back the cascades of a traced sun.
 
+`-scene-lights false` turns off the lights of the scene's file, so that the rig of the command line
+is the only one. Pass it when the reference renderer drops them too.
+
+`-motion Turn`, `Travel` or `Clip` measures a moving camera after the settled frames: the GPU time
+of each pass while it moves and once it stops. `-motion-frames`, `-motion-yaw` and `-motion-travel`
+set its path, and `-clip` the animation clip a `Clip` follows.
+
 For coverage beyond the terrace, keep the same lights and radius and substitute either camera
 below. The oblique view includes the storefront windows and the side street. The elevated view
 shows the roofs, sunlit façades and shadowed streets.

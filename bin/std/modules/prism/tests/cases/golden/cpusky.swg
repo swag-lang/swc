@@ -34,7 +34,7 @@ func skyImage()->Pixel.Image
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu:     IDevice       = device
     var renderer               = expect createLightingRenderer(gpu)
@@ -79,7 +79,7 @@ func skyImage()->Pixel.Image
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu:       IDevice       = device
     var renderer                 = expect createLightingRenderer(gpu)

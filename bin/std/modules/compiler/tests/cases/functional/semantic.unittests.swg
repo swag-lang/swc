@@ -1,4 +1,4 @@
-// Checks what programs of `bin/unittests` need, and what the C++ compiler does with it.
+// Checks what programs of `bin/unittests` need, and what the compiler does with it.
 
 #test
 {

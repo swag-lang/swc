@@ -326,3 +326,13 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   Another process that holds the new file for a moment would lose the shared copy or the local one.
 - Next: read the counters that the test now prints when it fails.
 - Done when: the cause is known, and the test passes in every full pass.
+
+### std.prism.validation.015 — Check the shaders that only goldens run
+
+- Evidence: on 2026-12-24, goldens stopped drawing with checked shaders. A shader cache filled by the golden
+  pass held 253 shaders, and 122 of them are run by no checked test: `cpu.shaderchecks.swg` and the other
+  functional tests run the rest. The largest shares come from `cpu.debug.swg`, `cpu.orthographic.swg` and
+  `cpuprobes.swg`.
+- Decision to take: write checked tests for these variants, or add a pass, run on demand, that draws the
+  golden scenes with checks.
+- Done when: a checked run executes every shader that the golden pass executes.

@@ -2,9 +2,7 @@
 
 This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` and the program
 `tools/compiler/swc`. Its design and its contracts are in
-[docs/design/compiler/README.md](../docs/design/compiler/README.md). Only std.compiler.020 and 042 concern
-`swc-cpp`, the C++ compiler it replaces, until `src/` is deleted. Where an evidence names `swc-cpp`, it is a result
-that `swc` has to reach, not work on `swc-cpp`.
+[docs/design/compiler/README.md](../docs/design/compiler/README.md).
 
 ### std.compiler.003 — Report where a syntax error came from
 
@@ -16,10 +14,11 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
-- Evidence: run one by one in release on Linux, 37 of the 40 modules of `bin/unittests/workspace` pass their tests.
-  `runtime_context_dynamic_consumer` fails without `--dynamic-runtime-library=<path>`, which a plain `swc test` does not give.
-  In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
-  the shared context does not hold.
+- Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes 39 of the 40 modules of
+  `bin/unittests/workspace` on Linux. `verify_expectations` is the one that fails.
+- Evidence: a plain `swc test` of `runtime_context_dynamic_consumer` fails, and is not meant to pass. The test needs the
+  path of a library that must be built first, `--dynamic-runtime-library=<path>`. `linux-tests workspace` and
+  `linux-tests dynamic-library` build it and give the path.
 - Decision of the owner: a library that a program loads itself shares the context of the program. The reference states
   it, and `runtime_context_dynamic_consumer` checks it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
@@ -28,11 +27,12 @@ that `swc` has to reach, not work on `swc-cpp`.
   `sanity_err_borrow_invalidated` where `sanity_err_use_after_free` is expected, and the node that `addFront` returns
   is not followed after `clear`. `lifecycle_summary`: a second use of released memory that a global still leads to.
   `borrow_effects`, `borrow_indirect` and `opaque/lifecycle`: an imported function without a summary can read the
-  memory of the caller (std.compiler.044). `opaque/defaults.errors` and `opaque/union.defaults`: `sema_err_expr_not_const`.
+  memory of the caller (std.compiler.044).
+- Evidence: the modules give the same results in `devmode`, and under Wine 9 with the compiler for Windows.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
-- Next: decide what a `#run` shares with a module linked as a shared library. Try the objects of `cl.exe` on Windows.
+- Next: correct what `verify_expectations` misses. Try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
 - Related: platform.portability.003
 
@@ -51,10 +51,9 @@ that `swc` has to reach, not work on `swc-cpp`.
 ### std.compiler.012 — Reach the speed of the best native compilers
 
 - Evidence: with `-bc release`, on a shared machine with interleaved runs, 13 small programs written like real ones
-  (codecs, hashes, parsers, containers, images, matrices) take 0.98 times the time of clang 18 `-O2` and 0.68 times that
-  of `swc-cpp`, as a geometric mean. The largest gaps with clang are a JSON reader (59.7 against 32.5 ms), a product of
+  (codecs, hashes, parsers, containers, images, matrices) take 0.98 times the time of clang 18 `-O2`, as a geometric mean. The largest gaps with clang are a JSON reader (59.7 against 32.5 ms), a product of
   a matrix and a vector (38.3 against 24.4) and a UTF-8 decoder (45.4 against 33.4). ChaCha20 (261 against 226) and an
-  image resize (236 against 204) are behind too. The JSON reader is also behind `swc-cpp` (52.5).
+  image resize (236 against 204) are behind too.
 - Evidence: a matrix applied to the elements of an array stays scalar, since the matrix and the array can be the same
   memory; clang tests it once before the loop. The short sides of a loop, as in a decoder, all jump to the same end,
   where clang repeats it.
@@ -120,29 +119,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
   let the suite count apart a source that its `#global if` leaves out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
-
-### std.compiler.020 — Retire the C++ sources
-
-- Evidence: decisions of the owner. The compiler written in Swag is `swc`, the name that the C++ one had, which is now `swc-cpp`. It fuses the
-  multiplications in `release`, and records every golden image. `src/` stays as a fallback until the known
-  differences are settled, then goes away. No compiler is stored in the repository: a published release holds the
-  base that builds the current sources, `tools/compiler/swc-base.json` pins it, and it is replaced only when
-  the sources need a newer one.
-- Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools, its backlog
-  and its coding rules. Outside it, `tools/tool.py`, `tools/linux.py`, `tools/linux-tests.py`, `tools/windows_tools.py`,
-  `tools/setup.sh` and `tools/README.md` still name it.
-- Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
-  devmode asserts.
-- Evidence: the pages of `bin/help` were not written again since `swc` became the compiler of the repository.
-- Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
-  `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
-  before the rename, which needs every session to pause.
-- Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
-  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.036, 038, 039 and 040, then these tools.
-- Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swc` and every
-  workspace.
-- Related: std.compiler.035, std.compiler.042
 
 ### std.compiler.024 — Run long compile-time evaluations as machine code
 
@@ -210,7 +186,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
   `opDrop` module by module, the importing module first, each one after its own `#drop`.
 - Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
-- Related: std.compiler.020
 
 ### std.compiler.033 — Decide what a loop on a negative count does
 
@@ -220,7 +195,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
   count runs no iteration.
 - Done when: `bin/reference/modules/language/src/005_002_for.swg` and a test agree.
-- Related: std.compiler.020
 
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
@@ -235,8 +209,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 - Evidence: decision of the owner: `release` fuses the multiplications, and every golden reference comes from `swc`.
   210 references were recorded again on Linux: `pixel` 1, `gui` 42, `swagvault` 9,
-  `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion,
-  `swc` and `swc-cpp` gave the same pixels on every image compared that way, 5 of `prism` among them. The light image
+  `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion, every image compared with the references of before was
+  the same, 5 of `prism` among them. The light image
   `spot` and the text `graph/lod.clusters` of `prism` were not compared without it.
 - Evidence: three of the references of `prism` have a second version for Windows (`upscale-30`, `sky-noon` and
   `graph/lod.clusters`), and `swc` on Linux now gives exactly that version.
@@ -246,7 +220,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   and `viewer.video.shortcuts.ink` do not depend on the fusion.
 - Next: pass the goldens of `prism` on Windows, and explain the four video images.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
-- Related: std.compiler.020
 
 ### std.compiler.036 — Pass the language suites on Windows
 
@@ -255,6 +228,8 @@ that `swc` has to reach, not work on `swc-cpp`.
   allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
+- Evidence: the JIT registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
+  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: run the suites on Windows with `-e native` too.
 - Done when: the suites of `bin/unittests` pass on both systems, or each source left has its reason in the design document.
 - Related: std.compiler.009
@@ -274,7 +249,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
   `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
   Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` failed once with `each run keeps blocks`
+- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
   in the whole suite of `prism`, and passes alone.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
@@ -285,14 +260,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   [[Net.NetworkError]]` at line 176 with `swc`, on Windows 11 in release.
 - Next: print the code of the error, then compare the call of WinHTTP that fails.
 - Done when: `python tools/tool.py std test net -bc release` passes.
-
-### std.compiler.042 — Keep the outputs of the two compilers apart
-
-- Evidence: `swc-cpp` and `swc` write a module in the same `.output` directory. After `swc` built `std`, `swc-cpp` takes the
-  library of `win32` for its own and stops with `cannot resolve external symbol '__swc_rt_stage_c26d131b'`, even with
-  `--rebuild`. It passes once `bin/std/.output/win32` is removed.
-- Next: use one compiler in a checkout until `src/` is removed.
-- Done when: `src/` is removed.
 
 ### std.compiler.044 — State what a foreign function without a borrow summary does
 
@@ -748,28 +715,31 @@ that `swc` has to reach, not work on `swc-cpp`.
   standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
   `getting-started.md`.
 
-### std.compiler.090 — Recognize a type across a library that a program loads itself
-
-- Evidence: a program catches an error that a function of such a library raised, and `error is Swag.BaseError` is false, in
-  release and devmode on Linux. The same holds for a structure that both sources declare alike. Each file has its own
-  descriptions of types, and the test compares their addresses.
-- Evidence: a program that uses a library through its interface asks the runtime then, which compares what the
-  descriptions say (`__viewElsewhere` in `src/semantic/runtimeglue.swg`). A library loaded with `dlopen` has no such tables.
-- Next: let `Swag.__lendContext` lend what the comparison needs too, without a cost for a program that loads nothing.
-- Done when: a program recognizes the type of an error that a loaded library raised, or the owner keeps the rule that
-  the language reference states.
-- Related: std.compiler.009
-
-### std.compiler.091 — Bring the checks of the CPU shaders to the speed of `swc-cpp`
+### std.compiler.091 — Bring the checks of the CPU shaders to the speed they had
 
 - Evidence: `cpu.gi.emissive` and `cpu.gi.sky` of prism took 105 s and 117 s of processor time with `swc` in release on
-  Linux, and 87 s and 90 s with `swc-cpp`. Without the checks of the shaders (`PRISM_CPU_UNCHECKED=1`) they took 30 to
-  32 s and 32 s with `swc`, and 29 to 30 s and 28 s with `swc-cpp`. The machine was loaded, so a tenth means nothing.
+  Linux, against 87 s and 90 s with the earlier code generator. Without the checks of the shaders
+  (`PRISM_CPU_UNCHECKED=1`) they took 30 to 32 s and 32 s, against 29 to 30 s and 28 s. The machine was loaded, so a
+  tenth means nothing.
 - Evidence: in 60 samples of the first part of `cpu.gi.emissive`, `Machine.checkFlow` of
   `bin/std/modules/prism/src/device/cpu/softgpu/spirv/checks.swg` held 43 of the 96 that did not wait. 27 of them were on
-  its two lines that read the arrays of a lane, before the `switch` in the loop over the lanes. The code of the two
-  compilers was not compared.
-- Next: compare the machine code of `checkFlow` from both compilers: the reads of the two arrays, then the `switch` whose
-  value does not change in the loop.
-- Done when: both tests take no more processor time with `swc` than with `swc-cpp`, measured on a quiet machine.
+  its two lines that read the arrays of a lane, before the `switch` in the loop over the lanes. Its machine code was not read.
+- Next: read the machine code of `checkFlow`: the reads of the two arrays, then the `switch` whose value does not
+  change in the loop.
+- Done when: the two tests take 87 s and 90 s of processor time or less, measured on a quiet machine.
 - Related: std.softgpu.006
+
+### std.compiler.092 — Infer the size of an array of constant elements
+
+- Evidence: `let a: [?] const u32 = [1, 2, 3]` stops with `sema_err_array_cast_too_many_values`, cannot cast from
+  `[3] u32` to `[?] const u32`. `swc` accepts `[?] u32`, and the prefix form in a parser test.
+- Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
+- Done when: the declaration compiles in a local, a global and a field, and a test covers it.
+
+### std.compiler.093 — Give the sources of `bin/` their final place
+
+- Evidence: `bin/` only holds sources, and `src/` is free. `src/` would give paths such as `src/std/modules/core/src/`.
+  `findRoot` of `driver/moduleset.swg` finds `runtime/` and `std/modules/` in a parent directory or in its `bin`, so
+  moving them to the root of the repository asks for no new base. This was read in the code, not tried.
+- Next: the owner chooses the root of the repository or another name, then moves them while no other session works.
+- Done when: the sources are at their final place, or the owner keeps `bin/`.

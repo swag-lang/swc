@@ -49,6 +49,7 @@ func run(options: *const Options, writer: *RecordWriter)->s32
         let errors   = writer.errorCount ? countText(writer.errorCount, "error") : String{}
         let warnings = writer.warningCount ? countText(writer.warningCount, "warning") : String{}
         let hasCode  = options.command != .Syntax and
+                       options.command != .Audit and
                        options.command != .Sema and
                        options.command != .Format and
                        options.command != .Clean and

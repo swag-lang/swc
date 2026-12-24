@@ -27,10 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: six [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24 from the numbers of
-  design.safety.001. Two are left: how a collection tells its elements who owns them (`Up`), and whether code that is not
-  strict stays in the language at the end.
-- Next: the owner chooses the first one before the memory checker starts, the second one before step 6.
+- Evidence: seven [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+  that is not strict stays in the language at the end.
+- Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 
@@ -45,8 +44,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that is only known when the program runs is still refused, and the names after `locks`, `waits` and `on` are not looked
   for, since levels and executors do not exist. The first one is for the memory checker, the second one for the values,
   the third one for the threads.
-- Next, in this order: what the end of each type does, in the table; `Own`, `Handle`, `Up` and the marks of fields;
-  `#[Swag.Trusted]` and `#[Swag.Strict]`; `swc fix --clauses` and `swc audit`.
+- Evidence: `#[Swag.View]`, `#[Swag.Up]`, `#[Swag.Trusted("...")]` and `#[Swag.StrictSafety]` exist since 2026-12-24, and
+  `swc audit` counts them with the clauses: `swc audit --workspace std` finds 2,204 pointer fields without a mark in 0.14 s.
+  The compiler refuses a mark on a field that cannot have it, and nothing else. `Swag.Strict` was taken: it keeps an alias
+  apart from its target. `Swag.Owns` stays for what an `opDrop` releases by hand.
+- Evidence: `Core.Own`, `Core.Children`, `Core.Handle` and `Core.HandleTable` exist since 2026-12-24. The links of
+  `Children` follow an owner that moves. An insertion that would make a circle panics in every configuration, but only
+  when the owner and the child have the same type. Two rules need the compiler: nothing else than `Children` holds an
+  object with an `Up` field, and the links are cleared before the first field of the owner is released, where today they
+  are when the field `Children` is.
+- Next, in this order: what the end of each type does, in the table; `swc fix --clauses`;
+  in `swc audit`, the tests that stay in the program (std.compiler.050 counts them) and the modules that are imported.
 - Done when: the tool has written the clauses of `swagvault` and `core`, both programs are the same as before, and `sema`
   is not slower.
 - Related: design.safety.001, std.compiler.046, std.compiler.047

@@ -61,10 +61,12 @@ What it does not say:
 | Written | Meaning |
 | --- | --- |
 | `T`, `String`, `Array!{T}` | Owns its content, as today |
-| `Own!{T}` | Owns one object on the heap, and releases it at its end. Never null, moved with `#move` |
+| `Own!{T}` | Owns one object on the heap, and releases it at its end. Moved with `#move`, and not read once it is moved out |
+| `Children!{T}` | Owns the objects of a tree under another one, and keeps their `Up` fields. The only place for an object that has one |
 | `*T`, `[..] T`, `string`, `any` as a parameter or a local | A view, which ends with the call or the block |
 | A view in a field, with `#[Swag.View]` | Makes the whole struct a view: it cannot outlive what the field shows |
 | `#[Swag.Up] parent: maybe *T` | Shows the owner of this object. Written by the compiler only |
+| `#[Swag.Owns] root: *T`, as today | Owned, and released by the `opDrop` of the struct. For the inside of a collection: the rest uses `Own` |
 | `Handle!{T}` | A number that finds the object, or nothing once the object is gone |
 
 A pointer field without one of these marks is refused in strict code. It is the only question that today's rules leave
@@ -72,9 +74,12 @@ open, since a plain `*T` can own, look or point back. The workspaces have about 
 pointers in their sources are parameters, results and locals, which need no mark.
 
 `Up` is for trees, such as the windows of `gui`. The compiler writes the field when an owner receives the object, and
-clears it when the object leaves. It needs no test at run time, with these conditions:
+clears it when the object leaves. Reading it needs no test at run time, with these conditions:
 
-- The owner has a fixed address: it is itself in an `Own`, and is not moved out of it.
+- Only a field of type `Children!{T}` receives an object that has an `Up` field. `Array` and the other collections
+  refuse it, so they know nothing of owners.
+- When the owner moves, the `Up` fields of what it owns follow, in `opPostMove` of `Children`. An owner in an `Own` does
+  not move, which costs nothing.
 - When an owner ends, the `Up` fields of what it owns are cleared before its first field is released.
 - An object with an `Up` field is not lent to a task. The whole tree moves, or nothing does.
 
@@ -428,8 +433,8 @@ remove `const`, or leave a `lock` to be released elsewhere. The clauses of its f
 The text says why the block is right, for the next reader.
 
 - An application refuses these blocks unless its `module.swg` accepts them.
-- `swc audit` lists them for a module and all that it imports, with the tests that stay in the program and the modules
-  that are not strict. Two runs can be compared, so that a change that adds one is seen.
+- `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
+  the pointer fields without a mark. It reads the syntax only. Two runs can be compared, so that a change that adds one is seen.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.
 
@@ -559,11 +564,9 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
    clause. It had a hole: a callback of an application can take a lock of `gui` that `gui` holds while it calls it, and
    its signature would not have said so.
 6. **One function in four can need a clause**, where the first limit was one in five. A tool writes them.
+7. **`Children!{T}` holds the objects that have an `Up` field**, and the collections of `core` stay as they are. The other
+   choice was that each collection calls the compiler to tell its elements who owns them.
 
 ### To take
 
-1. **`Up` in a collection.** `Array!{Own!{Wnd}}` has to tell its elements who owns them. Either the collections of
-   `core` call the compiler for this, or only a field of the runtime type `Children!{T}` can hold them. The memory
-   checker needs the answer first, since most of the correct functions that the prototype refused have a link to a
-   parent.
-2. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.
+1. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.

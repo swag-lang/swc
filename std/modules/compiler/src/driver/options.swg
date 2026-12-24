@@ -18,6 +18,7 @@ enum Command: u8
     New        // Write the first sources of a script or of a module
     Fix        // Apply the changes that the output of an earlier command describes
     Info       // Show where the compiler finds and keeps its files
+    Audit      // Count what the sources leave to trust
 }
 
 // Selects what `new` writes.
@@ -235,9 +236,9 @@ private enum OptionKind: u8
     SemaOnly
 }
 
-private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc", "clean", "smoke", "new", "fix", "info"]
+private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc", "clean", "smoke", "new", "fix", "info", "audit"]
 
-private const Commands: [?] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite, .Doc, .Clean, .Run, .New, .Fix, .Info]
+private const Commands: [?] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite, .Doc, .Clean, .Run, .New, .Fix, .Info, .Audit]
 
 private const CommandHelps = [
     "Check source syntax without checking its meaning",
@@ -252,7 +253,8 @@ private const CommandHelps = [
     "Run the program as a file for a few frames, away from the machine, to check that it starts",
     "Write a script or a module that runs, as a start for a program",
     "Apply the 'edit' records of a saved output to the sources that they were made for",
-    "Show the compiler, its libraries, and the directories where it keeps files"]
+    "Show the compiler, its libraries, and the directories where it keeps files",
+    "List the trusted blocks of the sources, and count what they say for the strict safety rules"]
 
 private const Specs: [?] OptionSpec = [
     {"--directory",             "-d",   .Directory,       "",                                         "!clean, new, fix, info",                    "Take every source of a directory and of the directories inside, from the directory of the module if there is one; repeat the option to add more"},

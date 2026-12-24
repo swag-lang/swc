@@ -103,9 +103,9 @@ impl SourceProgram
         .warnings = WarningNames.of(options)
         let isTest = options.command == .Test
         var last   = isTest ? options.stage : .All
-        if options.command == .Syntax or options.command == .Sema
+        if options.command == .Syntax or options.command == .Audit or options.command == .Sema
         {
-            last = options.command == .Syntax ? .Syntax : .Sema
+            last = options.command == .Sema ? .Sema : .Syntax
         }
 
         .load(paths, isTest, last == .Lex)
@@ -116,6 +116,13 @@ impl SourceProgram
         {
             .stage("syntax", [files.toString()], .watch.elapsedMicroseconds())
             .reportMissing()
+            if options.command == .Audit and not .writer.errorCount
+            {
+                var audit: SafetyAudit
+                audit.read(ref .set, .writer)
+                audit.write(.writer, .watch.elapsedMicroseconds())
+            }
+
             return
         }
 

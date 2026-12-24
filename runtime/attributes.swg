@@ -224,6 +224,28 @@ namespace Swag
     #[AttrUsage(AttributeUsage.StructVariable)]
     attr Owns()
 
+    // States that a field refers to something that the struct does not own.
+    //
+    // A value of the struct is then a view itself: it cannot outlive what the field shows. The compiler
+    // does not check this yet.
+    // ```swag
+    // struct Cursor
+    // {
+    //     #[Swag.View]
+    //     text: string     // Belongs to who made the cursor.
+    //     at:   u64
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.StructVariable)]
+    attr View()
+
+    // States that a field refers to the object that owns this one, such as the parent of a window.
+    //
+    // The field must be a `maybe *T`: it is null when nothing owns the object. The compiler does not
+    // check yet that it is kept right.
+    #[AttrUsage(AttributeUsage.StructVariable)]
+    attr Up()
+
     // Makes a 'return' in the macro or mixin leave the macro itself rather than its caller.
     #[AttrUsage(AttributeUsage.Function)]
     attr CalleeReturn()
@@ -508,6 +530,23 @@ namespace Swag
     // Keeps the alias distinct from its target: no implicit conversion goes between them.
     #[AttrUsage(AttributeUsage.Alias)]
     attr Strict()
+
+    // Asks for the strict safety rules in a file, which has no meaning yet: `swc audit` counts the files without it.
+    #[AttrUsage(AttributeUsage.File)]
+    attr StrictSafety()
+
+    // Marks a function or a block whose safety somebody read instead of the compiler.
+    //
+    // `reason` says why it is right, for the next reader, and cannot be empty. `swc audit` lists these
+    // blocks. The compiler does not ask for them yet.
+    // ```swag
+    // #[Swag.Trusted("The buffer has 'count' elements: 'resize' is the only place that writes both")]
+    // {
+    //     return .buffer[index]
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.Function | AttributeUsage.Scope)]
+    attr Trusted(reason: string)
 
     // Sets the alignment of a struct or a struct field, in bytes.
     #[AttrUsage(AttributeUsage.Struct | AttributeUsage.StructVariable)]

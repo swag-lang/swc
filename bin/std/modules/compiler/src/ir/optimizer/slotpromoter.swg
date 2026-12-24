@@ -20,6 +20,7 @@ struct SlotPromoter
         copies:     Array!{u32}     // Instructions that copy from or to a slot
         code:       Array!{IrInst}
         position:   u32
+        hasHalves:  bool     // The two halves of a vector are written one after the other
     }
 }
 
@@ -555,7 +556,17 @@ private impl SlotPromoter
             return
         }
 
-        let lane   = cast(u8, (offset - piece.offset) / sizeOf(type))
+        let lane = cast(u8, (offset - piece.offset) / sizeOf(type))
+        if type == .V128
+        {
+            // The second half gives the first one something to start from, in `joinHalves`.
+            .hasHalves = .hasHalves or lane == 1
+            if lane == 0
+            {
+                .emit({op: .Nop, dst: NoValue})
+            }
+        }
+
         let detail = packedDetail(.Insert, type, piece.type == .V256, lane)
         .emit({op: .Packed, type: piece.type, dst: piece.value, a: piece.value, b: source, imm: piece.value, detail: detail})
     }
@@ -577,6 +588,77 @@ private impl SlotPromoter
         }
 
         swap(ref function.code, ref .code)
+        if .hasHalves
+        {
+            .joinHalves(function)
+        }
+    }
+
+    // Finds the vectors whose two halves are written, the low one first, and starts them from zeros.
+    //
+    // They would otherwise keep a half of what the variable held, that nothing reads: each turn of a loop would wait
+    // for the one before it.
+    mtd joinHalves(function: *IrFunction)
+    {
+        const MaxDistance = 24_u32
+
+        .hasHalves = false
+        for block in function.blocks
+        {
+            for at in block.first until block.first + block.count
+            {
+                let last = ref function.code[at]
+                if not isHalf(last, 1)
+                {
+                    continue
+                }
+
+                let whole = last.dst
+                var first = at
+                while first > block.first and at - first < MaxDistance
+                {
+                    first -= 1
+                    let inst = ref function.code[first]
+                    if isHalf(inst, 0) and inst.dst == whole
+                    {
+                        .startHalves(function, first, at)
+                        break
+                    }
+
+                    var isUsed = inst.dst == whole
+                    visitReads(function, inst)
+                    {
+                        isUsed = isUsed or deref operand == whole
+                    }
+
+                    if isUsed
+                    {
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    // Writes the halves at `first` and at `last` through a value that starts from zeros.
+    mtd startHalves(function: *IrFunction, first, last: u32)
+    {
+        let start = ref function.code[first - 1]
+        if start.op != .Nop
+        {
+            return
+        }
+
+        let zeros = function.addValue(.V256)
+        let low   = function.addValue(.V256)
+        deref start = IrInst{op: .Const, type: .V256, dst: zeros, position: start.position}
+        let half = ref function.code[first]
+        half.dst = low
+        half.a   = zeros
+        half.imm = zeros
+        let other = ref function.code[last]
+        other.a   = low
+        other.imm = low
     }
 
     mtd emit(inst: IrInst)
@@ -688,4 +770,13 @@ private impl SlotPromoter
             }
         }
     }
+}
+
+// Tells whether `inst` writes half `half` of a vector of 32 bytes.
+private func isHalf(inst: *const IrInst, half: u32)->bool
+{
+    return inst.op == .Packed and
+           vectorOpOf(inst.detail) == .Insert and
+           packedLane(inst.detail) == .V128 and
+           selectorOf(inst.detail) == half
 }

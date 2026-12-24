@@ -61,7 +61,14 @@ private func addTable(module: *IrModule, shape: CounterShape, seed: u64)
         b.store(.I32, last, sum)
     }
 
-    let grown = b.op(.Add, .I64, k, b.integer(.I64, step))
+    let half    = b.op(.Truncate, .I32, k)
+    let grown   = b.op(.Add, .I64, k, b.integer(.I64, step))
+    let isEarly = dice.chance(50)
+    if isEarly
+    {
+        addScaled(ref b, table, sum, half)
+    }
+
     switch shape
     {
     case .Step, .FromInput:
@@ -84,12 +91,26 @@ private func addTable(module: *IrModule, shape: CounterShape, seed: u64)
         b.copy(k, b.op(.Add, .I64, b.op(.Mul, .I64, k, b.integer(.I64, 3)), b.integer(.I64, 1)))
     }
 
+    // The counter may have changed since.
+    if not isEarly
+    {
+        addScaled(ref b, table, sum, dice.chance(50) ? half : b.op(.Truncate, .I32, k))
+    }
+
     b.branch(b.op(.LtU, .I64, k, b.integer(.I64, 12)), inner, next)
     b.begin(next)
     b.copy(row, b.op(.Add, .I64, row, b.integer(.I64, 1)))
     b.branch(b.op(.LtU, .I64, row, limit), outer, done)
     b.begin(done)
     b.ret(b.op(.Add, .I64, b.op(.ExtendU, .I64, sum), b.op(.Mul, .I64, k, factor)))
+}
+
+// Adds what the table has at `half * 408 >> 5` to `sum`.
+private func addScaled(b: *IrWriter, table, sum, half: u32)
+{
+    let place = b.op(.ShrU, .I32, b.op(.Mul, .I32, half, b.integer(.I32, 408)), b.integer(.I32, 5))
+    let index = b.op(.ExtendU, .I64, b.op(.And, .I32, place, b.integer(.I32, 255)))
+    b.copy(sum, b.op(.Xor, .I32, sum, b.op(.Load, .I32, b.op(.Add, .I64, table, b.op(.Mul, .I64, index, b.integer(.I64, 4))))))
 }
 
 // Products of counters become counters, and products of what does not change leave the loop.
@@ -148,6 +169,33 @@ private func addColumn(module: *IrModule, factor: u64, isNumber: bool)
     b.begin(done)
     b.ret(sum)
     optimizeModule(module, .Full)
+}
+
+// The low half of a counter has its products too, when they tell a place.
+#test
+{
+    for isPlace in [true, false]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "scale", .I64, [.I64, .I64])
+        let i     = b.value(.I64)
+        let sum   = b.value(.I64)
+        let loop  = b.addBlock()
+        let done  = b.addBlock()
+        b.copy(i, b.integer(.I64, 0))
+        b.copy(sum, i)
+        b.jump(loop)
+        b.begin(loop)
+        let wide  = b.op(.Mul, .I32, b.op(.Truncate, .I32, i), b.integer(.I32, 408))
+        let place = b.op(.ExtendU, .I64, b.op(.ShrU, .I32, wide, b.integer(.I32, 8)))
+        b.copy(sum, b.op(.Xor, .I64, b.op(.Add, .I64, sum, sum), isPlace ? b.op(.Load, .I64, b.op(.Add, .I64, 0, place)) : place))
+        b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, i, 1), loop, done)
+        b.begin(done)
+        b.ret(sum)
+        optimizeModule(ref module, .Full)
+        Swag.require(countLoopProducts(ref module, .I32) == (isPlace ? 0 : 1))
+    }
 }
 
 #test

@@ -226,9 +226,20 @@ func lowerInit(body: *Body, node: NodeId)
         else
         {
             guardValues(body, ref range, node)
-            var loop = RangeLoop.start(body, ref range)
-            initialize(body, loop.value)
-            loop.finish(body)
+            if range.count != NoValue and body.sizeOf(type) and not holdsDefaults(body, type)
+            {
+                let types   = ref body.program.types
+                let builder = ref body.builder
+                let size    = builder.compute(.Mul, .I64, range.count, builder.constant(.I64, body.sizeOf(type)))
+                let start   = Operand.value(types.blockPointerTo(Native.U8), body.addressOf(range.first))
+                discard callMemory(body, "fill", [start, Operand.constant(Native.U8, 0), Operand.value(Native.U64, size)], node)
+            }
+            else
+            {
+                var loop = RangeLoop.start(body, ref range)
+                initialize(body, loop.value)
+                loop.finish(body)
+            }
         }
 
         markInitialized(body, what)

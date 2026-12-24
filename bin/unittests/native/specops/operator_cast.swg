@@ -17,7 +17,7 @@ impl RuntimeCastBox
     }
 
     #[Swag.NoInline]
-    mtd const opCast()->bool
+    mtd opCast()->bool
     {
         .boolCalls += 1
         return .value != 0

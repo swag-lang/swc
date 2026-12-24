@@ -114,7 +114,7 @@ enum InstForm: u8
     Found         // Part of a vector loop: takes the iteration of the element that the total just before found
     Leave         // Part of a vector loop: forgets the high half of the vector registers
     Pack          // Does the work of several stores on vectors, with the operations of [[PackOp]]
-    MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
+    MulAdd        // `a * c + b`, with `-a` for flag `Invert` and `-b` for flag `Swapped`, rounded once; with flag `MemB`, `c` is an address
     Mask          // `Eq` and `Ne`: compares `a & b` with zero
     Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
@@ -123,6 +123,7 @@ enum InstForm: u8
     Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
+    Scaled        // `Add`: `a + (b << imm)`
     SwapBytes     // `Load` and `Store`: the first byte is the highest one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }

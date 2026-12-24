@@ -283,11 +283,10 @@ it, so discuss the contract before the code.
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
   with `backend.math.fma`, which `release` and `release-safe` set, as with `swc-cpp`.
-- `swc-cpp` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
-  merged and not the other. We copy the part that a rule can state: never `a * b - c`, a product read twice, a
-  total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc-cpp` can
-  differ from ours: by one level in most cases, and by more where a rounding decides the side of an edge or the sign of
-  a zero.
+- What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
+  whose turns would wait longer, and a function under `Swag.StrictFloat`. Of `a * b - c * d`, the first product is the one
+  merged. Golden images made by `swc-cpp` can differ from ours: by one level in most cases, and by more where a rounding
+  decides the side of an edge or the sign of a zero.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
@@ -325,6 +324,9 @@ it, so discuss the contract before the code.
   is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
   instruction that can stop the program is only shared with one of the same source line. The pass does not run when
   any instruction can fault, or when a debugger shows them all.
+- `shareSlots` comes last: it gives one place in the frame to the stack variables that never hold something at the same
+  time. `ParameterUses` tells it which functions keep the address that they receive, for the whole module at once. A
+  variable whose address goes elsewhere is taken as in use from there on, wherever the code leads.
 - Only `--debug` writes debug information, in any configuration: the lines and the variables.
   `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
   the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these
@@ -617,8 +619,8 @@ The semantic layer differs on purpose in these cases:
   program stops with an invalid memory access.
 - The name of a function without a call is an error where its value would be dropped.
 - A struct literal that a function returns is built in the place that receives it, also when the function
-  is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
-  the one that the C++ compiler runs, so it fails here.
+  is expanded in its caller. No `opPostMove` runs, while the C++ compiler runs one:
+  `native/operators/fresh_aggregate_ownership.swg` counts none.
 - A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
 - `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
   `swc-cpp` the write goes to a copy of the argument, and the caller never sees it.

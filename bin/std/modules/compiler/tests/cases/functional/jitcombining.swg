@@ -40,7 +40,7 @@ impl TreeWriter
         {
             let type: IrType = .dice.chance(50) ? .I32 : .I64
             var result: u32
-            switch .dice.below(7)
+            switch .dice.below(8)
             {
             case 0:  result = .turn(type)
             case 1:  result = .turnBy(type)
@@ -48,6 +48,7 @@ impl TreeWriter
             case 3:  result = .halves(type)
             case 4:  result = .choices(type)
             case 5:  result = .carries(type)
+            case 6:  result = .scales(type)
             default: result = .masks(type)
             }
 
@@ -82,6 +83,30 @@ impl TreeWriter
     {
         let value = .values[.dice.below(3)]
         return type == .I64 ? value : .b.emit(.Truncate, type, type, value)
+    }
+
+    // Adds a multiple of a value, and sometimes tests whether the sum is too large.
+    mtd scales(type: IrType)->u32
+    {
+        let value  = .operand(type)
+        let base   = .operand(type)
+        let factor = .dice.pick([6_u64, 7, 10, 12, 16, 18, 20, 24, 40, 72, 80, 144])
+        let scaled = .dice.chance(50) ? .b.binary(.Mul, type, value, .b.constant(type, factor))
+                     : .b.binary(.Shl, type, value, .b.constant(type, 1 + .dice.below(4)))
+        if .dice.chance(30)
+        {
+            .disturb(60)
+        }
+
+        let isFirst = .dice.chance(50)
+        let sum     = .b.binary(.Add, type, isFirst ? scaled : base, isFirst ? base : scaled)
+        if .dice.chance(60)
+        {
+            return sum
+        }
+
+        let carry = .b.compare(.LtU, type, sum, base)
+        return .b.binary(.Xor, type, sum, .b.emit(.ExtendU, type, type, carry))
     }
 
     mtd join(type: IrType, a, b: u32)->u32
@@ -317,7 +342,7 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
 #test
 {
     let seeds = seedCount(500)
-    var turns, swaps, inverted, counts: u32
+    var turns, swaps, inverted, counts, scaled: u32
     for seed in seeds
     {
         var writer: TreeWriter
@@ -331,9 +356,15 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
         swaps    += countForm(source, .SwapBytes)
         inverted += countForm(source, .AndNot)
         counts   += countForm(source, .Count)
+        scaled   += countForm(source, .Scaled)
     }
 
-    Swag.require(turns > seeds / 2 and swaps > seeds / 7 and inverted > seeds / 7 and counts > seeds / 20, Format.toString("% % % %", turns, swaps, inverted, counts).toString())
+    Swag.require(scaled > seeds / 10 and
+                 turns > seeds / 2 and
+                 swaps > seeds / 7 and
+                 inverted > seeds / 7 and
+                 counts > seeds / 20,
+                 Format.toString("% % % % %", turns, swaps, inverted, counts, scaled).toString())
 }
 
 // Returns whether four bytes read at `offsets`, each one shifted by eight more than the one before, become one

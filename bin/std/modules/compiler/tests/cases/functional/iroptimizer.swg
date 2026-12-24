@@ -873,3 +873,20 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
         Swag.require((countOf(ref module, 2, .Mul) == 0) != isInLoop)
     }
 }
+
+#test
+{
+    // The address of a variable is never null, but an address that comes from elsewhere can be.
+    for op in [IrOp.Eq, .Ne]
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "own", .I8, [.I64])
+        b.ret(b.op(op, .I64, b.op(.SlotAddress, .I64, b.slot(8)), b.integer(.I64, 0)))
+        var c = IrWriter.start(ref module, "other", .I8, [.I64])
+        c.ret(c.op(op, .I64, 0, c.integer(.I64, 0)))
+        optimizeModule(ref module)
+        let code = ref module.functions[0].code
+        Swag.require(code.count == 2 and code[0].op == .Const and code[0].imm == (op == .Ne ? 1_u64 : 0_u64))
+        Swag.require(module.functions[1].code.count > 2)
+    }
+}

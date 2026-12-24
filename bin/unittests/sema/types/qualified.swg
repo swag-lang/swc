@@ -80,7 +80,7 @@ func semaTest001()
 
     var values:              [3] s32        = [1, 2, 3]
     let slice:               [..] s32       = values
-    let nullableSlice:       maybe [..] s32 = slice
+    var nullableSlice:       maybe [..] s32 = slice
     var nullableStrictSlice: maybe QualifiedStrictSlice = cast(QualifiedStrictSlice, slice)
     let widenedSlice:        maybe [..] s32 = widenNullableSlice(slice)
     acceptNullableSlice(slice)
@@ -134,6 +134,7 @@ func semaTest001()
     nullableCstr        = null
     nullableStrictCstr  = null
     nullableStrictText  = null
+    nullableSlice       = null
     nullableStrictSlice = null
     nullableStrictInfo  = null
 }

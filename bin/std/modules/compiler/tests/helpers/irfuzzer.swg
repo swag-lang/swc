@@ -380,7 +380,55 @@ impl IrFuzzer
         .keep(b.emit(.MemEqual, .I8, .I8, .address(.I8), into, b.constant(.I64, .random(50))))
     }
 
-    private mtd call()
+    // Writes a loop of one block that goes through a slot. Its counter grows early, and a call can take it before or
+    // after.
+    private mtd turns()
+    {
+        let b     = ref .builder
+        let count = b.value(.I64)
+        let loop  = b.newBlock()
+        let done  = b.newBlock()
+        b.copy(count, b.constant(.I64, 0))
+        b.jump(loop)
+        b.enter(loop)
+        let known = .temps.count
+        let slot  = b.emit(.SlotAddress, .I64, .I64, .floats[0], imm: .random(8))
+        let place = b.binary(.Add, .I64, slot, b.binary(.Shl, .I64, count, b.constant(.I64, 3)))
+        let grows = .random(4)
+        let calls = .random(5)
+        for i in 4_u32
+        {
+            if i == calls
+            {
+                .call(count)
+            }
+
+            if i == grows
+            {
+                b.copy(count, b.binary(.Add, .I64, count, b.constant(.I64, 1)))
+            }
+
+            if .random(3) == 0
+            {
+                let held = .random(3) ? place : b.binary(.Add, .I64, slot, b.binary(.Mul, .I64, count, b.constant(.I64, 8)))
+                if .random(2)
+                {
+                    b.store(.I64, held, .pick(.I64), .random(3) * 8)
+                }
+                else
+                {
+                    .keep(b.load(.I64, held, .random(3) * 8))
+                }
+            }
+        }
+
+        b.branch(b.compare(.LtU, .I64, count, b.constant(.I64, 1 + .random(6))), loop, done)
+        b.enter(done)
+        .temps.resize(known)
+    }
+
+    // Calls a function that is already written. The integers of 64 bits that it takes are `value`, if there is one.
+    private mtd call(value = NoValue)
     {
         let b     = ref .builder
         let count = cast(u32, b.module.functions.count - 1)
@@ -393,7 +441,8 @@ impl IrFuzzer
         var args: Array!{IrValue}
         for i in b.module.functions[target].paramCount
         {
-            args.add(.pick(b.module.functions[target].values[i]))
+            let type = b.module.functions[target].values[i]
+            args.add(value != NoValue and type == .I64 ? value : .pick(type))
         }
 
         .keep(b.call(.Call, b.module.functions[target].returnType, target, args.toSlice()))
@@ -408,8 +457,11 @@ impl IrFuzzer
 
         let b = ref .builder
         .depth += 1
-        switch .random(8)
+        switch .random(9)
         {
+        case 8:
+            .turns()
+
         case 0 to 3:
             let test = .condition()
             let yes  = b.newBlock()

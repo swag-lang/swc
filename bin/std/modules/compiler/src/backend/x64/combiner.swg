@@ -14,6 +14,8 @@ using Core
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
 //   the bytes when the first one is the highest;
 // - `~x & y` is one operation;
+// - `-x * y + z` and `x * y - z`, rounded once, are one operation too;
+// - `x << 3 + y` is one operation, and `x * 10 + y` is two that are faster than the product alone;
 // - `(x & y) ^ (x & z)` is `x & (y ^ z)`, and the same with `|`.
 //
 // What a tree is made of must have no other use, and be computed in its block.
@@ -61,6 +63,13 @@ impl Combiner
                     continue
                 }
 
+                if inst.form == .MulAdd and body.values[inst.dst].uses
+                {
+                    .at = i
+                    .foldOpposites(inst)
+                    continue
+                }
+
                 if (inst.type != .I32 and inst.type != .I64) or
                    inst.form != .None or
                    inst.flags != .Zero or
@@ -81,9 +90,9 @@ impl Combiner
 
                 case .Add:
                     // The two parts share no bit.
-                    if not .rotate(inst)
+                    if not .rotate(inst) and not .addCarry(inst)
                     {
-                        .addCarry(inst)
+                        .scale(inst)
                     }
 
                 case .And:
@@ -428,7 +437,7 @@ private impl Combiner
     }
 
     // Finds the sum of an integer and of a comparison that the carry tells.
-    mtd addCarry(inst: *Inst)
+    mtd addCarry(inst: *Inst)->bool
     {
         let body = .body()
         for isSecond in [false, true]
@@ -461,6 +470,56 @@ private impl Combiner
             inst.flags    = .Fused
             inst.a        = NoValue
             inst.b        = base
+            return true
+        }
+
+        return false
+    }
+
+    // Adds twice, four or eight times a value with the instruction that computes addresses. Another factor can leave
+    // three, five or nine, which the same instruction multiplies by.
+    mtd scale(inst: *Inst)
+    {
+        if inst.a == inst.b
+        {
+            return
+        }
+
+        for isSecond in [true, false]
+        {
+            let scaled = .innerDef(isSecond ? inst.b : inst.a)
+            if not scaled or scaled.form != .None or scaled.flags != .ImmB or scaled.type != inst.type
+            {
+                continue
+            }
+
+            var value = scaled.dst
+            var shift = scaled.imm
+            if scaled.op == .Shl and shift >= 1 and shift <= 3 and .isSame(scaled.a, .indexOf(scaled))
+            {
+                value = scaled.a
+                .erase(scaled)
+            }
+            else if scaled.op == .Mul and scaled.imm
+            {
+                shift = Swag.trailingZeros(scaled.imm)
+                let odd = scaled.imm >> shift
+                if shift < 1 or shift > 3 or odd != 3 and odd != 5 and odd != 9
+                {
+                    continue
+                }
+
+                scaled.imm = odd
+            }
+            else
+            {
+                continue
+            }
+
+            inst.a    = isSecond ? inst.a : inst.b
+            inst.b    = value
+            inst.imm  = shift
+            inst.form = .Scaled
             return
         }
     }
@@ -504,6 +563,44 @@ private impl Combiner
         inst.c    = NoValue
         inst.form = .LowHalf
         return true
+    }
+
+    // `-x * y + z` subtracts the product, two opposites cancel out, and `x * y + -z` subtracts `z`.
+    mtd foldOpposites(inst: *Inst)
+    {
+        for isSecond in [false, true]
+        {
+            if isSecond and inst.flags & .MemB
+            {
+                break
+            }
+
+            let def = .innerDef(isSecond ? inst.c : inst.a)
+            if not def or def.op != .NegF or def.form != .None or def.flags != .Zero or not .isSame(def.a, .indexOf(def))
+            {
+                continue
+            }
+
+            if isSecond
+            {
+                inst.c = def.a
+            }
+            else
+            {
+                inst.a = def.a
+            }
+
+            inst.flags ^= .Invert
+            .erase(def)
+        }
+
+        let def = .innerDef(inst.b)
+        if def and def.op == .NegF and def.form == .None and def.flags == .Zero and .isSame(def.a, .indexOf(def))
+        {
+            inst.b     = def.a
+            inst.flags |= .Swapped
+            .erase(def)
+        }
     }
 
     mtd invertOperand(inst: *Inst)

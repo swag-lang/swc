@@ -326,14 +326,3 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   Another process that holds the new file for a moment would lose the shared copy or the local one.
 - Next: read the counters that the test now prints when it fails.
 - Done when: the cause is known, and the test passes in every full pass.
-
-### std.prism.validation.015 — Check the shaders that only goldens run
-
-- Evidence: on 2026-12-24, goldens stopped drawing with checked shaders. A trace of the shader loads of the
-  golden pass shows 96 pipeline stages, and no checked test runs 28 of them, from 18 programs: `compose.frag`,
-  `cull.comp`, `glyphs`, `grid.frag`, `jointpalette.comp`, `lines`, `material.TransmissionDepth`, `points`,
-  `rects`, `restir.comp`, `solid`, `tracedshadow.comp`, `upscale.spatial.comp`, `upscale.temporal.comp`,
-  `virtualshadows.copy`, `virtualshadows.mark`, `virtualshadows.page` and `wire`.
-- Next: add to `cpu.shaderchecks.swg` the debug views, the overlay, both upscalers, virtual shadows, skinning
-  and traced shadows.
-- Done when: a checked run executes every pipeline stage that the golden pass executes.

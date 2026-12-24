@@ -30,7 +30,7 @@
         <img src="imgs/swag_mark.svg" alt="" width="86" height="86">
         <h1 class="hero-word">SWAG</h1>
     </div>
-    <p class="hero-line">A native language whose compiler answers in milliseconds and refuses what it cannot prove safe.</p>
+    <p class="hero-line">A native language whose compiler answers in milliseconds and catches dangling views before the program runs.</p>
     <div class="hero-actions">
         <div class="round-button"><a href="getting-started.html">Run your first program</a></div>
         <div class="round-button"><a href="why-swag.html">What the compiler does</a></div>
@@ -51,7 +51,7 @@
     </section>
     <section class="feature-item">
         <h3>Memory safety without annotations</h3>
-        <p>A view must not outlive the storage it reads. The compiler infers that from the code as written, with no lifetime parameters, borrow sigils or ownership markers, and it enforces it in every build configuration.</p>
+        <p>A view must not outlive the storage it reads. The compiler infers that from the code as written, with no lifetime parameters, borrow sigils or ownership markers, and it applies the rule in every build configuration. Not every case is proven yet.</p>
     </section>
     <section class="feature-item">
         <h3>Failure the caller must answer</h3>

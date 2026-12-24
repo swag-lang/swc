@@ -1152,6 +1152,10 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
        isNumber(body.program, target)
     {
         body.builder.marks.encoded.add(value.first)
+        if body.builder.isStrict
+        {
+            body.builder.marks.digits.add(cast(u32, body.builder.target.code.count))
+        }
     }
 
     if decided.step == .FromAddress

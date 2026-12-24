@@ -204,9 +204,9 @@
     expectMessages("#main { var a = 1\n a += 1\nlet f = func|b = 1|()->s32 => a + b\n Swag.print(f()) }",
                    "3:31 sema_err_closure_capture_missing: closure does not capture outer variable 'a'; [help] capture it by value with 'func|a| ...', or use 'ref a' when the closure needs to modify the outer variable\n1:13 sema_note_capture_source_declared_here: outer-scope variable 'a' is declared here")
     expectMessages("struct D { x = 1 }\nimpl D { mtd opDrop() {} }\n#main { var d: D\n let f = func|d|()->s32 => d.x\n Swag.print(f()) }",
-                   "4:15 sema_err_closure_capture_lifecycle: cannot capture a value of type 'D' by value because it defines 'opDrop', 'opPostCopy', or 'opPostMove'; [help] capture it by reference with 'ref' if the source outlives the closure")
+                   "4:15 sema_err_closure_capture_lifecycle: cannot capture a value of type 'D' by value because it defines 'opDrop', 'opPostCopy', or 'opPostMove'; [help] take it with '#move', or capture it by reference with 'ref' if the source outlives the closure")
     expectMessages("#[Swag.NoCopy]\nstruct D { x = 1 }\n#main { var d: D\n let f = func|d|()->s32 => d.x\n Swag.print(f()) }",
-                   "4:15 sema_err_closure_capture_nocopy: cannot capture a value of non-copyable type 'D'; [help] capture it by reference with 'ref' if the source outlives the closure")
+                   "4:15 sema_err_closure_capture_nocopy: cannot capture a value of non-copyable type 'D'; [help] take it with '#move', or capture it by reference with 'ref' if the source outlives the closure")
     expectMessages("struct D { x: [17] s32 }\n#main { var d: D\n let f = func|d|()->s32 => d.x[0]\n Swag.print(f()) }",
                    "3:15 sema_err_closure_capture_too_large: closure capture of type 'D' exceeds the fixed capture buffer size of 64 bytes")
     expectMessages("#main { let a = 1\n let f = func|ref a|()->s32 => a\n Swag.print(f()) }",

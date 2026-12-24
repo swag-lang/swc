@@ -27,9 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. Three are left: whether code
-  that is not strict stays in the language at the end, `lends <place>` alone, and a capture `|#move name|`.
-- Next: the owner chooses the first one before step 6, and the two others before the tasks of `pixel` and `core` are strict.
+- Evidence: ten [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+  that is not strict stays in the language at the end.
+- Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 
@@ -106,10 +106,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   to the runtime for the levels: one that takes a lock of the program is not seen.
 - Evidence: a turn of a loop that calls a closure captured from outside is refused, unless the closure can write nothing, since its
   type does not say what it writes.
-- Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
-  moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
-- Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
-  loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
 - Refusals of right programs, found by the generator: a view that is replaced by a part of itself, `text = same(text)`, is taken for a view
   of its own variable (`threads.lend_updated_view.swg`). A public function that allocates or releases memory cannot say `never locks`,
   because of the lock of the runtime, and nothing else that it can say lets a caller use it under its highest lock
@@ -119,6 +115,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   which the scheduler publishes a node).
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
+- Evidence: `lends <place>` alone and `func|#move name|` are in the language since 2026-12-24. Nothing checks yet the first one
+  against the loops of the body, nor takes a moved capture as storage of the task alone.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   with `lends values` alone and the captures that move, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
@@ -128,27 +126,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Evidence: `valueseffect.swg` checks `never`, and `valuescircle.swg` finds the functions that call each other. A call does all that its
   callee does not deny, and only the body of a function that its source alone can call is read.
-- Evidence: a call through a function value or an interface is always refused, even when the interface has the clause. A test that
-  `Swag.Safety` turns off inside a function that never panics is not seen: this should be an operation of trusted code.
-- Evidence: a test on a value in memory, such as `if i < list.count { list.items[i] }` with two reads of the count, is not
-  proven yet. `where <condition>` on a value that is only known when the program runs is still refused.
+- Evidence: a condition after `where` can depend on the arguments. Each call tests it, and a strict source proves it there, as
+  a step of `Swag.prove`: no test stays. `valuesmemory.swg` finds the reads that give the same value, and `GuardProver` does the
+  rest, on the code as it was written.
+- Evidence: a function with such a condition has no address and implements no method of an interface, and an `opDrop` cannot have
+  one. A condition that writes is refused.
+- Evidence: a call through a function value is always refused under `never`. A call through an interface has the clauses of
+  its method, and nothing checks yet that the implementation keeps them. A test that `Swag.Safety` turns off inside a function that never
+  panics is not seen: this should be an operation of trusted code.
 - Evidence: a function that never writes can write its own variables, its result and its error, and nothing else.
   `values.writes_new.swg`, which writes what it just allocated, is refused too: such a block is not told from the storage of
-  the caller yet.
-- Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
-  Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
-  or an integer that is not proven keeps its test, and is an error only where `never panics` is.
-- Evidence: `values.writes.swg` and `values.condition.later.swg` hold the cases of `never writes`. A strict caller needs this
-  promise on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in `tests/strict/support`.
-- Question: a private function that writes only through its parameter, called with a variable of the caller, is refused in
-  `fillsLocal`: the promise is one bit, and does not say which parameter is written.
-- Evidence: `values.writes_closure.swg` is refused in the same way: a closure that writes what it captured by reference.
-- Hole, found by the attack: `never varies` accepts the address of an object as a value, which the design refuses
-  (`values.varies_address.swg`).
-- Evidence, found by the attack: a write through a view of a variable of the function, held in a structure, is refused as one of the
-  caller: `values.writes_local_view.swg`.
-- Next: the conditions at the calls and `Swag.prove`, with the reads of memory that nothing changed. Then the clauses of interfaces
-  and of function types.
+  the caller yet. So is a closure that writes what it captured by reference, in `values.writes_closure.swg`.
+- Evidence: a strict caller needs `never writes` on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in
+  `tests/strict/support`.
+- Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
+- Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
+- Question: `Swag.prove` in a source that is not strict is a test that stays, since nothing checks it there. The other choice is an error.
+- Next: the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 

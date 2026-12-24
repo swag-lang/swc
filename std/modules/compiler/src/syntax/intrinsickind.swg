@@ -66,6 +66,7 @@ enum IntrinsicKind: u8
     Prefetch                     // `Swag.prefetch`
     Print                        // `Swag.print`
     ProcessInfo                  // `Swag.processInfo`
+    Prove                        // `Swag.prove`
     Require                      // `Swag.require`
     Rol                          // `Swag.rol`
     Ror                          // `Swag.ror`
@@ -214,6 +215,7 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.Prefetch,                 "prefetch",                 1, 1},
     {.Print,                    "print",                    1, AnyCount},
     {.ProcessInfo,              "processInfo",              0, 0},
+    {.Prove,                    "prove",                    1, 1},
     {.Require,                  "require",                  1, 3},
     {.Rol,                      "rol",                      2, 2},
     {.Ror,                      "ror",                      2, 2},

@@ -143,9 +143,18 @@ private func isStatement(body: *Body, search: *MoveSearch)->bool
 private func isExposed(body: *Body, search: *MoveSearch)->bool
 {
     let tree = body.tree()
-    for node in search.ancestors
+    for node, i in search.ancestors
     {
         let kind = tree.kindOf(node)
+        if kind == .ClosureExpr and
+           i + 1 < search.ancestors.count and
+           tree.kindOf(search.ancestors[i + 1]) == .ClosureArgument and
+           tree.node(search.ancestors[i + 1]).flags & NodeFlag.CaptureMove != 0
+        {
+            // The closure takes the value now.
+            continue
+        }
+
         if kind == .DeferStmt or kind == .ClosureExpr or kind == .FunctionExpr
         {
             return true

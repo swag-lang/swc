@@ -7,7 +7,7 @@ using Core
 //
 // Those that it can need alone are in `library.swg`, `buildconfig.swg` and `context.swg`. The intrinsics have no code, and the
 // limits are in the text of the compiler.
-private const RuntimeSources: [19] [..] const u8 = [
+private const RuntimeSources: [20] [..] const u8 = [
     #include("../../../../../runtime/atomic.swg"),
     #include("../../../../../runtime/bootstrapallocator.swg"),
     #include("../../../../../runtime/commandline.swg"),
@@ -15,6 +15,7 @@ private const RuntimeSources: [19] [..] const u8 = [
     #include("../../../../../runtime/error.swg"),
     #include("../../../../../runtime/executor.swg"),
     #include("../../../../../runtime/memory.swg"),
+    #include("../../../../../runtime/movedfunc.swg"),
     #include("../../../../../runtime/parallel.swg"),
     #include("../../../../../runtime/print.swg"),
     #include("../../../../../runtime/scratchallocator.swg"),
@@ -37,12 +38,12 @@ private const LinuxSources: [5] [..] const u8 = [
     #include("../../../../../runtime/os.linux.symbols.swg")]
 
 // Their names, for the errors.
-private const RuntimeNames: [19] string = [
+private const RuntimeNames: [20] string = [
     "atomic.swg", "bootstrapallocator.swg", "commandline.swg", "core.swg",
-    "error.swg", "executor.swg", "memory.swg", "parallel.swg",
-    "print.swg", "scratchallocator.swg", "symbols.swg", "sync.swg",
-    "task.swg", "tests.swg", "thread.swg", "tls.swg",
-    "valueborrow.swg", "work.swg", "workpressure.swg"]
+    "error.swg", "executor.swg", "memory.swg", "movedfunc.swg",
+    "parallel.swg", "print.swg", "scratchallocator.swg", "symbols.swg",
+    "sync.swg", "task.swg", "tests.swg", "thread.swg",
+    "tls.swg", "valueborrow.swg", "work.swg", "workpressure.swg"]
 
 private const LinuxNames: [5] string = [
     "os.linux.exception.swg", "os.linux.pressure.swg", "os.linux.process.swg", "os.linux.swg",

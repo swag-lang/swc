@@ -217,7 +217,8 @@ private func repeat(unit: string, count: u64)->String
     Swag.require(shape("func f() where never touches disk where result == 1 where on(1) where locks.x { }").toString() ==
                  "(FunctionDecl (FunctionParamList) (ClauseDecl touches disk) (ConstraintExpr (RelationalExpr result 1)) (ConstraintExpr (CallExpr on 1)) (ConstraintExpr (MemberAccessExpr locks x)) (EmbeddedBlock))")
     Swag.require(errors("func f(v: *T) where result v { }") == "parser_err_clause_needs_word")
-    Swag.require(errors("func f(v: *T) where lends v { }") == "parser_err_clause_needs_word")
+    Swag.require(shape("func f(v: *T) where lends v { }").toString() ==
+                 "(FunctionDecl (FunctionParamList (SingleVarDecl (ValuePointerType (NamedType T)))) (ClauseDecl v) (EmbeddedBlock))")
 
     // Only a function has clauses.
     Swag.require(not errors("struct S where ends any T { x: s32 }").isEmpty())

@@ -61,8 +61,9 @@ was there stays.
 | --- | --- |
 | `tool.py swc` | Build and install `swc` |
 | `tool.py swc check` | Build, then run the tests of the compiler module |
-| `tool.py swc package` | Increment the build number of `swc`, check it, then write the files of the next release |
+| `tool.py swc package` | Build, check, then write the files of the next release |
 | `tool.py swc package-apps` | Write the applications of the release for the other system |
+| `tool.py swc published` | Once the release is public, pin it as the base and give the sources the next build number |
 
 The base is, in this order:
 
@@ -73,6 +74,17 @@ The base is, in this order:
 
 Each release has its own version, such as `0.1.1200`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.
+
+The sources always hold the number of the next release, so a compiler built after a release cannot be taken for it.
+The first line of `swc info` also names the commit of the sources and the date of that commit:
+
+| First line of `swc info` | Compiler |
+| --- | --- |
+| `Swag compiler 0.1.1201 (<commit>, <date>)` | The published release |
+| `Swag compiler 0.1.1201-dev (<commit>, <date>)` | One built from the sources before that release |
+| `Swag compiler 0.1.1201-dev (<commit>, <date>, modified)` | The same, with changes of the compiler that have no commit |
+
+The date of the build is not there, because two builds of the same sources must stay identical.
 
 A release is also what users download, for Windows and for Linux:
 
@@ -85,14 +97,14 @@ Each archive has a `README.md` that tells its user what to do. These texts and t
 `tools/compiler/release/`. Before publishing, extract each archive in an empty folder outside the checkout, and follow its
 text. To publish a release:
 
-1. On Windows, run `python tools/tool.py swc package`. It writes the new build number in
-   `bin/std/modules/compiler/src/version.swg`. Commit and push that file.
+1. On Windows, run `python tools/tool.py swc package` on a pushed commit, without any other change.
 2. On Linux, on that commit, run `python3 tools/tool.py swc package-apps`. The programs hold the path of their sources,
    so use a checkout outside the home directory. An application evaluates code of its system
    while it compiles, so Windows cannot build the ones of Linux.
 3. Publish the files of both `tools/compiler/swc/.output/package` directories, except `swc-base.json`, under the tag that
    this file names. The text of the page is `tools/compiler/swc/.output/texts/page.md`.
-4. Copy `swc-base.json` to `tools/compiler/` and commit it. Every machine then starts from this release.
+4. On Windows, run `python tools/tool.py swc published`, then commit and push the two files that it names. Every machine
+   then starts from this release, and the sources have the next number.
 
 Publish a new base only when the current one no longer builds the sources, for example before they use a new form of
 the language: first a commit that teaches the form to `swc`, then the release, then the sources that use it.

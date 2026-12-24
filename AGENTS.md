@@ -72,7 +72,7 @@ present. Treat [bin/help/](bin/help/) as generated output: edit its source under
 relevant module, then regenerate it through `python tools/tool.py docs`.
 
 Keep the build number of [version.swg](bin/std/modules/compiler/src/version.swg) during ordinary
-compiler changes: only `python tools/tool.py swc package` increments it, for a release. The kept code of the
+compiler changes: only `python tools/tool.py swc published` increments it, once a release is public. The kept code of the
 scripts can be cleared with `swc clean --cache` before validating a changed compiler.
 
 Do not commit built executables: neither compilers nor applications are stored in the repository.

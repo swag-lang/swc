@@ -344,6 +344,10 @@ it, so discuss the contract before the code.
   A constant added to an unsigned number is read as a signed one, so `count - 1` takes one away. `irproofs.swg` compares
   random functions before and after, with their numbers near the ends of the types.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
+- `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
+  `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test
+  runs. When it does not, the loop that was written runs: its first turns happen, and the program stops at the same place.
+  Only a loop whose tests can all go is copied. `--show-checks` still counts the tests of the loop that was written.
 - `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.

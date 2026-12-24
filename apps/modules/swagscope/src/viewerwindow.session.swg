@@ -158,6 +158,7 @@ impl ViewerWindow
                   archiveRecord = Swag.U64.Max)
     {
         .hideViewerRecent()
+        .hideFolderCard()
         .pendingRecentViewer = recentViewer
         .pendingViewerVisit  = viewerVisit or remember or fileStep or preserveViewerBar
         .pendingLocation     = {}
@@ -550,6 +551,7 @@ impl ViewerWindow
     mtd closeFile(forExplorer = false, rememberExplorer = true)
     {
         .hideViewerRecent()
+        .hideFolderCard()
         .sceneAutoPlay = false
         .captureResume()
         .showPointer()
@@ -628,7 +630,7 @@ impl ViewerWindow
         .stopLoadingIndicator()
 
         .home.setMessage(message == appStrings().ui_DropTitle ? "" : message)
-        if .explorerActive or .home.retiring
+        if .explorerActive or .home.retiring or not .cardFolder.isEmpty()
         {
             .home.hide(keepActivities: true)
         }

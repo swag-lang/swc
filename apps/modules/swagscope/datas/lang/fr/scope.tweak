@@ -319,6 +319,7 @@ cmd_Find Rechercher dans le document
 cmd_FindNext Occurrence suivante
 cmd_FindPrevious Occurrence précédente
 cmd_Information Informations
+cmd_ViewerMenu  Choisir la visionneuse
 cmd_ComputeSha256 Calculer SHA-256
 cmd_CancelSha256 Annuler le calcul SHA-256
 cmd_CopySha256 Copier SHA-256
@@ -418,6 +419,9 @@ explore_ListingOptions Options du dossier
 explore_View Vue
 explore_FolderTree Panneau gauche
 explore_CollapseAll Tout replier
+explore_TreeFiles  Fichiers dans l’arbre
+explore_ShowFiles  Afficher les fichiers
+explore_HideFiles  Masquer les fichiers
 explore_ToggleSection Replier ou déplier une section
 explore_MovePinUp Monter
 explore_MovePinDown Descendre
@@ -536,6 +540,17 @@ scene_AddRight  À droite :
 scene_PaneAdd  Ajouter un volet
 scene_PaneFollow  Suivre un volet
 scene_PaneOpen  Ouvrir dans un volet
+scene_PaneListFolder  Lister le dossier
+scene_PaneLink  Lier les volets
+scene_PaneUnlink  Délier les volets
+drop_TreeRoot  Ouvrir le dossier dans l’arbre
+drop_ShowInTree  Montrer dans l’arbre
+drop_ShowInFolder  Montrer dans son dossier
+drop_ListContents  Lister le contenu
+drop_OpenFile  Ouvrir le fichier
+drop_NewLeft  Nouveau volet à gauche
+drop_NewRight  Nouveau volet à droite
+drop_NewBelow  Nouveau volet en dessous
 help_PaneSetKind  Affiche le volet en arbre, en liste de dossier ou en fichier.
 help_PaneAdd  Ouvre un volet à gauche ou à droite de celui-ci.
 help_PaneFollow  Fait suivre à ce volet les choix d'un autre volet.
@@ -1092,6 +1107,8 @@ help_HiddenItems  Lister les fichiers et dossiers masqués, estompés, ou les om
 help_FolderTree  Afficher ou masquer le panneau lié à gauche.
 help_ReadFolderTree  Indiquer si le panneau gauche est ouvert et visible.
 help_CollapseAll  Refermer tous les dossiers ouverts de l’arbre.
+help_TreeFiles  Afficher ou masquer les fichiers de l’arbre des dossiers.
+help_ViewAs  Choisir la visionneuse qui lit le fichier.
 help_ToggleSection  Masquer ou afficher les lignes d’une section de l’arbre.
 help_MovePinUp  Monter un dossier épinglé d’une place.
 help_MovePinDown  Descendre un dossier épinglé d’une place.

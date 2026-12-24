@@ -27,6 +27,8 @@ struct SceneView
     leftPane:        bool
     treeMode:        bool
     openFolders:     Array!{String}     // Open branches of the tree while its document is away.
+    treeFiles:       TreeFilesChoice    // Whether the reader chose to list the files of the tree.
+    card:            String             // Folder whose card a pane reading files shows.
     location:        LocationViewRequest
     exploredFolder:  String     // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
@@ -421,6 +423,9 @@ struct ViewerWorkspace
     late primary:        *ViewerWindow
     late tabs:           *SceneTabs
     late newTabButton:   *IconButton
+    linkGlyphs:          Array!{*IconButton}     // Glyphs on the edges two panes share.
+    linkEdges:           Array!{PaneEdge}
+    dropZones:           maybe *PaneDropZones
     columnDividers:      [3] maybe *SceneDivider
     rowDividers:         [3] maybe *SceneDivider
     late mediaLinks:     *CaptionButton
@@ -515,15 +520,21 @@ impl ViewerWorkspace
             case KeyEvent as key:
                 return key.target != null and workspace.routeSceneKey(key, key.target)
 
-            case DragDropEvent as drag where (drag.data.hasFiles() or drag.data.hasContents()) and
-                                             (workspace.isTiled() or workspace.documentCount() > 1):
+            case DragDropEvent as drag where drag.data.hasFiles() or drag.data.hasContents():
 
-                // A cell owns its file drops. An explorer still ignores its own drag.
+                // A cell owns its file drops. Over its own pane, an explorer only offers the edges
+                // that open a new one.
                 let explorer = workspace.activeDocument().explorer
-                if not explorer or not explorer.draggingFile or not explorer.isOwnerOf(drag.target)
+                let own      = explorer and explorer.draggingFile and explorer.isOwnerOf(drag.target)
+                if not workspace.isTiled() and workspace.documentCount() <= 1 and not own
+                {
+                    return false
+                }
+
+                if not own or drag.data.hasFiles()
                 {
                     let onTabs = drag.target == workspace.tabs or workspace.tabs.isAncestorOf(drag.target)
-                    return workspace.dropFiles(drag, onTabs: onTabs)
+                    return workspace.dropFiles(drag, onTabs: onTabs, ownPane: own ? workspace.activeDocument() : null)
                 }
 
             case MouseEvent as pointer where pointer.kind == .Move or pointer.kind == .Enter or pointer.kind == .Leave:
@@ -668,11 +679,18 @@ impl ViewerWorkspace
             let history = view.explorerHistory.entries.isEmpty() ? null : ref view.explorerHistory
             document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: history, tree: view.treeMode)
             document.explorer?.folderTree?.restoreFolders(view.openFolders.toSlice())
+            document.explorer?.setTreeFiles(view.treeFiles)
             if not view.location.key.isEmpty()
             {
                 discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
             }
 
+            return
+        }
+
+        if not view.card.isEmpty()
+        {
+            discard document.showFolderCard(view.card)
             return
         }
 
@@ -1060,6 +1078,8 @@ impl ViewerWorkspace
 
             view.explorerHistory = explorer.history
             view.treeMode        = explorer.treeMode
+            view.treeFiles       = explorer.treeFiles
+            view.card.clear()
             if explorer.treeMode
             {
                 view.openFolders = explorer.folderTree!.openFolders()
@@ -1077,6 +1097,13 @@ impl ViewerWorkspace
         view.explorerHistory.clear()
         view.explorerArchive = false
         view.treeMode        = false
+        view.card            = document.cardFolder
+        if not view.card.isEmpty()
+        {
+            view.path.clear()
+            return
+        }
+
         if document.currentFile != view.path or
            document.activeChoiceIndex >= document.instances.count
         {
@@ -1679,6 +1706,8 @@ impl ViewerWorkspace
             .columnDividers[index]!.place(.dividerRect(columns: true, track: index + 1))
             .rowDividers[index]!.place(.dividerRect(columns: false, track: index + 1))
         }
+
+        .placeLinkGlyphs()
 
         .switchBackdrop?.setPosition(area, computeLayout: false)
         .refreshComparison()

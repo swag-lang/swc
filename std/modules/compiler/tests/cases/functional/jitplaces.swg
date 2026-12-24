@@ -20,6 +20,9 @@ struct PlaceWriter
     slot:    u32
     unknown: u32
     total:   u32
+    walker:  u32     // An address in the array, that the code changes
+    index:   u32     // The same, from its start
+    mark:    u32     // Another index, which is often the same
 }
 
 impl PlaceWriter
@@ -66,13 +69,65 @@ impl PlaceWriter
         return type == .I64 ? value : .b.unary(.ExtendU, .I64, value)
     }
 
+    // Moves the address or the index by a few integers, back to the start past the middle.
+    mtd writeStep()
+    {
+        let step = .number((1 + .next(2)) * 8)
+        let mask = .number(Items * 4 - 1)
+        switch .next(6)
+        {
+        case 0:
+            .b.copy(.walker, .b.binary(.Add, .I64, .items, .index))
+            return
+
+        case 1:
+            .b.copy(.mark, .index)
+            return
+
+        case 2:
+            .b.copy(.index, .mark)
+            return
+        }
+
+        if .next(2)
+        {
+            let index = .next(3) ? .index : .mark
+            .b.raw(.And, .I64, index, .b.binary(.Add, .I64, index, step), mask, 0)
+            return
+        }
+
+        let from = .b.binary(.Sub, .I64, .b.binary(.Add, .I64, .walker, step), .items)
+        .b.copy(.walker, .b.binary(.Add, .I64, .items, .b.binary(.And, .I64, from, mask)))
+    }
+
+    // Returns the place that the address or the index gives, or one next to it.
+    mtd movingPlace()->{at: u32, from: u64}
+    {
+        let from = .next(3) * 8
+        if .next(3) == 0
+        {
+            // The address is the one of before the step, or what gives it is.
+            let old     = .b.unary(.Copy, .I64, .index)
+            let address = .b.binary(.Add, .I64, .items, .index)
+            .writeStep()
+            if .next(2)
+            {
+                .b.copy(.total, .b.binary(.Add, .I64, .total, .b.load(.I64, .b.binary(.Add, .I64, .items, .index), from)))
+            }
+
+            return {.next(2) ? address : .b.binary(.Add, .I64, .items, old), from}
+        }
+
+        return {.next(3) == 0 ? .walker : .b.binary(.Add, .I64, .items, .next(2) ? .index : .mark), from}
+    }
+
     mtd writeWork(depth: u32)
     {
         for 1 + .next(5)
         {
             let value = .read()
             .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .number(31)), value))
-            switch .next(depth < 2 ? 8 : 6)
+            switch .next(depth < 2 ? 13 : 11)
             {
             case 0, 1:
                 .b.store(.I64, .counter, .b.binary(.Add, .I64, .b.load(.I64, .counter, 0), .number(1)), 0)
@@ -94,7 +149,24 @@ impl PlaceWriter
                     .b.store(.I64, .unknown, value, 0)
                 }
 
-            case 6:
+            case 6, 7:
+                let {at, from} = .movingPlace()
+                .b.copy(.total, .b.binary(.Xor, .I64, .total, .b.load(.I64, at, from)))
+
+            case 8:
+                let {at, from} = .movingPlace()
+                .b.store(.I64, at, .total, from)
+
+            case 9:
+                .writeStep()
+
+            case 10:
+                if .next(3) == 0
+                {
+                    discard .b.call(.Call, .Void, 1, [.counter])
+                }
+
+            case 11:
                 let yes = .b.newBlock()
                 let end = .b.newBlock()
                 .b.branch(.b.compare(.Ne, .I64, .b.binary(.And, .I64, value, .number(1)), .number(0)), yes, end)
@@ -167,7 +239,13 @@ impl PlaceWriter
         let condition = .b.compare(.Ne, .I64, .b.binary(.And, .I64, 1, .number(1)), .number(0))
         .unknown = .b.emit(.Select, .I64, .I64, .b.binary(.Add, .I64, one, .number(first)), .b.binary(.Add, .I64, other, .number(second)), condition)
         .total   = .b.value(.I64)
+        .walker  = .b.value(.I64)
+        .index   = .b.value(.I64)
+        .mark    = .b.value(.I64)
         .b.copy(.total, 2)
+        .b.copy(.walker, .items)
+        .b.copy(.index, .number(8))
+        .b.copy(.mark, .number(16))
         .writeLoop(0)
         .writeLoop(1)
 
@@ -185,12 +263,36 @@ impl PlaceWriter
         .b.branch(.b.compare(.LtU, .I64, at, .number(AllData)), adding, end)
         .b.enter(end)
         .b.ret(.I64, sum)
+
+        // Adds one to an integer.
+        discard .b.begin("touch", .Void, [.I64])
+        .b.current().isKept = true
+        .b.store(.I64, 0, .b.binary(.Add, .I64, .b.load(.I64, 0, 0), .number(1)), 0)
+        .b.retVoid()
     }
 }
 
-// Runs the code as it is written, and once optimized. It first writes all its data.
+// Only lets the loads read what the memory is known to have.
+func reusePlaces(module: *IrModule)->bool
+{
+    var places: Array!{KeptPlace}
+    for it in module.variables
+    {
+        places.add(KeptPlace{it.offset, it.size})
+    }
+
+    var graph:  FlowGraph
+    var reuser: PlaceReuser
+    let function = ref module.functions[0]
+    graph.build(function)
+    graph.findLoops()
+    return reuser.run(function, places.toSlice(), ref graph)
+}
+
+// Runs the code as it is written, with the places alone, and once optimized. It first writes all its data.
 #test
 {
+    var reused = 0_u32
     for seed in seedCount(600)
     {
         var writer: PlaceWriter
@@ -203,9 +305,23 @@ impl PlaceWriter
             Swag.require(false)
         }
 
+        let plain = compileVariant(source, 0)
+        var first = deref source
+        reused += reusePlaces(ref first) ? 1 : 0
+
+        Swag.require(verifyModule(ref first).isValid())
+        let alone = compileVariant(ref first, 0)
+        for i in 4_u64
+        {
+            if alone.call(0, i, i * 7 + 1, seed, i) != plain.call(0, i, i * 7 + 1, seed, i)
+            {
+                Console.println("seed ", seed, " alone")
+                Swag.require(false)
+            }
+        }
+
         var module = deref source
         optimizeModule(ref module, .Full)
-        let plain = compileVariant(source, 0)
         for v in VariantCount
         {
             let variant = compileVariant(ref module, v)
@@ -221,6 +337,8 @@ impl PlaceWriter
             }
         }
     }
+
+    Swag.require(reused > seedCount(600) * 3 / 4, Format.toString("% reused", reused).toString())
 }
 
 // Writes `while items[counter] != 0 { items[counter + 32] = 1; counter += 1 }`. The store of `isUnknown` can write anything.
@@ -266,6 +384,6 @@ func buildScan(b: *IrBuilder, isUnknown: bool)
             loads += inst.op == .Load ? 1 : 0
         }
 
-        Swag.require(loads == (isUnknown ? 3 : 1))
+        Swag.require(loads == (isUnknown ? 2 : 1))
     }
 }

@@ -165,6 +165,7 @@ internal struct Optimizer
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
     places:    PlaceKeeper
+    reuser:    PlaceReuser
     guards:    GuardProver
     products:  ProductNarrower
     safeLoops: LoopGuardMover
@@ -619,6 +620,7 @@ internal impl Optimizer
 
         .moveGuards(module, function)
         .jamLoops(module, function)
+        .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()
         if .places.run(function, .plan!.places.toSlice(), ref .graph)
@@ -666,6 +668,26 @@ internal impl Optimizer
 
         if .reducer.run(function, ref .graph)
         {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+    }
+
+    // Reads in values what the memory is known to have. An address can come from such a value: the places that it gives
+    // are only seen the next time.
+    mtd reusePlaces(module: *IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if not .reuser.run(function, .plan!.places.toSlice(), ref .graph)
+            {
+                return
+            }
+
+            .graph.forgetValues()
             .numberValues(module, function)
             discard .cfg.run(function)
         }

@@ -201,6 +201,7 @@ impl ViewerWindow
         .hideSearch()
         .closeInformation()
         .home.hide(keepActivities: true)
+        .hideFolderCard()
         .explorer?.setShown(false, rememberFolder: false)
         let view = unwrap .locationView.view
         view.show()

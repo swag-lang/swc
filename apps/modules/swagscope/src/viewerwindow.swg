@@ -117,6 +117,10 @@ struct ViewerWindow
     }
 
     workspace:          maybe *ViewerWorkspace
+    folderCard:         maybe *FolderCard     // Stands in for a file in a pane given a folder.
+    cardFolder:         String                // The folder that card names, or empty.
+    pathDragPath:       String                // Level of a breadcrumb under a press that may become a drag.
+    pathDragOrigin:     Math.Point
     thumbnailMode:      bool
     explorerActive:     bool
     explorerTransition: bool     // Keep the folder visible until the file viewer can replace it.
@@ -2655,6 +2659,7 @@ impl ViewerWindow
         }
 
         .home.hide(keepActivities: true)
+        .hideFolderCard()
         .searchBox.setText(.explorer.filter.text(), notify: false)
         .explorer.setShown(true)
         if source.isEmpty() or (history and explorerHistoryShowsPlaces(history))

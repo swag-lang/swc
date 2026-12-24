@@ -6,9 +6,11 @@ import json
 import os
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'compiler'))
 import bootstrap
@@ -68,6 +70,33 @@ class BootstrapTests(unittest.TestCase):
             base.write_bytes(b'damaged')
             with self.assertRaisesRegex(ValueError, 'not the one'):
                 bootstrap.find_base(None, self.output, pin)
+
+    def test_each_release_takes_the_next_build_number(self):
+        source, pin = self.root / 'version.swg', self.root / 'pin.json'
+        source.write_text('const CompilerVersion  = 0\nconst CompilerRevision = 1\nconst CompilerBuildNum = 1197\n')
+        for _ in range(2):  # A second package before the release is published keeps the number.
+            self.assertEqual(bootstrap.next_version(source, pin), ('0.1.1198', 1198))
+            self.assertIn('CompilerBuildNum = 1198\n', source.read_text())
+        pin.write_text('{"build": 1198}')
+        self.assertEqual(bootstrap.next_version(source, pin), ('0.1.1199', 1199))
+
+    def test_archives_hold_programs_and_licences(self):
+        built = self.root / 'built'
+        built.mkdir()
+        for name in ('swcs', 'swcs.pdb', '.swc-artifacts', 'part.swgsrc'):
+            (built / name).write_bytes(b'x')
+        files = bootstrap.program_files(built)
+        self.assertEqual([name for _, name in files], ['swcs', 'swcs.pdb'])
+        for name in ('a.zip', 'a.tar.gz'):
+            bootstrap.write_archive(self.root / name, 'a', files, {'swcs'})
+        expected = {'a/swcs', 'a/swcs.pdb', 'a/LICENCE', 'a/THIRDPARTY.md'}
+        with zipfile.ZipFile(self.root / 'a.zip') as archive:
+            self.assertEqual(set(archive.namelist()), expected)
+        with tarfile.open(self.root / 'a.tar.gz') as archive:
+            self.assertEqual(set(archive.getnames()), expected)
+            self.assertEqual(archive.getmember('a/swcs').mode, 0o755)
+            self.assertEqual(archive.getmember('a/LICENCE').mode, 0o644)
+            self.assertEqual({entry.uname for entry in archive}, {''})
 
     def test_a_requested_base_wins_and_the_cpp_one_is_recognized(self):
         cpp = self.root / 'swc.exe'

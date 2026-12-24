@@ -64,6 +64,73 @@ func requireToneAt(sound: *const SoundFile, first: u64)
     videoRequirePictures(ref atom, "ffmpeg-mxf-opatom-dnxhr")
 }
 
+// Counts how often the channel `channel` of `sound` rises through zero.
+func crossingsOf(sound: *const SoundFile, channel: u64)->u32
+{
+    let channels = cast(u64, sound.numChannels())
+    var samples: Array!{s16}
+    samples.resize(cast(u64, sound.sampleFrameCount()) * channels)
+    expect sound.decodePcm16(0, samples.toSlice())
+    var result = 0_u32
+    for frame in 1_u64 until samples.count / channels
+    {
+        let at = frame * channels + channel
+        if samples[at - channels] < 0 and samples[at] >= 0
+        {
+            result += 1
+        }
+    }
+
+    return result
+}
+
+// The layout of a D-10 tape: pictures with lines above the part that is shown, whose height is that of a field,
+// and sound in the first four of eight AES3 channels. The tones are 100 Hz apart.
+#test
+{
+    const Name = "generated-mxf-d10"
+    var reader = expect Reader.open(fixturePath(Name))
+    let info   = reader.streamInfo()
+    Swag.require(info.width == 96 and info.height == 48 and info.displayWidth == 64 and info.displayHeight == 48)
+    videoRequirePictures(ref reader, Name)
+
+    Swag.require(reader.audioTrackCount() == 1 and reader.track(1)!.codecId == "PCM")
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .PcmAes3 and sound.sampleRateHz() == 8000 and sound.numChannels() == 4)
+    Swag.require(sound.sampleFrameCount() == 1280)
+    for channel in 4_u64
+    {
+        let expected = cast(f64, 200 + channel * 100) * 1280 / 8000
+        Swag.require(Math.abs(cast(f64, crossingsOf(sound, channel)) - expected) <= 1)
+    }
+}
+
+// Two tracks of one channel are the sides of one sound.
+#test
+{
+    var reader = expect Reader.open(fixturePath("ffmpeg-mxf-mono-pair"))
+    Swag.require(reader.trackCount() == 3 and reader.audioTrackCount() == 1)
+    Swag.require(reader.track(1)!.isPlayable and reader.track(2)!.isPlayable)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.numChannels() == 2 and sound.sampleRateHz() == 48_000 and sound.sampleFrameCount() == 4800)
+    Swag.require(Math.abs(cast(f64, crossingsOf(sound, 0)) - 44) <= 1)
+    Swag.require(Math.abs(cast(f64, crossingsOf(sound, 1)) - 88) <= 1)
+}
+
+// VC-1 pictures of the advanced profile, wrapped by frame.
+#test
+{
+    var reader = expect Reader.open(fixturePath("generated-mxf-vc1"))
+    Swag.require(reader.streamInfo().codecName == "VC-1" and reader.frameCount() == 12)
+    for index in reader.frameCount()
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 0.0001)
+        Swag.require(reader.syncFrameAt(index) == (index + 3) / 4 * 4)
+    }
+
+    videoRequirePictures(ref reader, "generated-vc1-groups")
+}
+
 // H.264 fields of several slices each. The second field predicts from the first one, and the picture
 // still starts a decode.
 #test
@@ -126,7 +193,7 @@ func requireToneAt(sound: *const SoundFile, first: u64)
 // No damage makes the reader leave its buffers.
 #test
 {
-    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices"]
+    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-vc1"]
     {
         let bytes = expect File.readAllBytes(fixturePath(name))
         var random: Random.Generator!{Random.MersenneTwister64}

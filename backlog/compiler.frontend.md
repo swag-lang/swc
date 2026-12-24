@@ -250,6 +250,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   (`006_002_impl.swg`) says that `mtd const` has a read-only receiver.
 - Evidence: `native/specops/operator_cast.swg` counts its calls in a field from a `const` method, so it
   depends on the defect.
+- Evidence: the compiler written in Swag follows the reference, and rejects these other sources for that reason, on
+  2026-12-23: `jit/compiler/generic_specialization_drop_isolation.swg:165`, and under `native/`
+  `compiler/generic_specialization_drop_isolation.swg:165`, `operators/self_pointer_literal.swg:33` and
+  `specops/operator_slice_extra.swg:137`. Each one takes the address of a field, or a slice of it, that can be written.
 - Next: treat the receiver of a `const` method as read-only storage for assignments, `ref` and calls of
   methods that are not `const`, then correct the sources that this rejects.
 - Done when: the method above is an error at the assignment, and `core` and the unit tests compile.
@@ -378,3 +382,57 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   after its own, and the body of that attempt is checked. Start at `src/Compiler/Sema/Generic/SemaGeneric.Deduce.cpp`.
 - Next: find the attempt that pairs `output` with `header`, and drop it before its body is checked.
 - Done when: the program above compiles, with a sema test.
+
+### compiler.frontend.043 — A recursion of generic functions called with constants never ends the analysis
+
+- Evidence: this valid program keeps `swc` busy forever, in `devmode` and `release` alike:
+
+  ```swag
+  func even!{T}(n: T)->T => n == 0 ? 1 : odd!{T}(0)
+  func odd!{T}(n: T)->T => n == 0 ? 0 : even!{T}(0)
+
+  #main
+  {
+      discard odd!{s32}(1)
+  }
+  ```
+
+  The same program without the generic parameters runs. A call with constant arguments waits for the purity
+  of its callee through `Sema::waitSemaCompletedOptional`, and the body of a generic instance is analyzed by a
+  nested `Sema` that shares the task of its parent. `releaseOptionalWaits` releases the wait on the `Sema` of
+  the job, while the nested one keeps an empty `releasedOptionalWaits_` and waits again. A debugger shows the
+  two addresses alternate. The loop also hides ordinary errors: with a duplicate `struct` in a large module, the
+  compiler ran until the cycle check was forced, and then printed the error.
+- Next: release the wait on the `Sema` that asked, or keep the released symbols where nested ones share
+  them, in the task context for example. `Sema::waitPostCopyDecided` waits the same way.
+- Done when: the program above runs, an unknown name added to it is reported, and a test covers both.
+
+### compiler.frontend.044 — An inferred function literal body fails without a diagnostic in a generic call
+
+- Evidence: this program stops on `internal compiler error: job 'Sema' returned an error without a diagnostic`
+  at the `return`:
+
+  ```swag
+  func apply!{T}(value: T, change: func(T)->s32)->s32 => change(value)
+
+  #main
+  {
+      discard apply(1, func(a) { return a })
+  }
+  ```
+
+  It compiles with `func(a)->s32 { return a }`, with `func(a) => a`, and when `apply` is not generic.
+  `Slice.sort(items, func(a, b) { return a.x <=> b.x })` fails for the same reason.
+- Next: find what the body is analyzed against before `T` is known, and either wait for the type of the
+  parameter or infer the result from the `return`, as the arrow form does.
+- Done when: the program runs and a test covers it, and a body whose result does not fit reports an error.
+
+### compiler.frontend.045 — Refuse a read-only field as a writable interface
+
+- Evidence: in `struct H { s: S }`, `func f(p: *const H) { let i: I = p.s }` compiles, and so does `let i: I = .s`
+  in a `mtd const`. A method of `I` can then write the field. `p.l[1]`, `deref p` and a field of a `let` are
+  refused with `sema_err_cannot_cast_const`, as they should be.
+- Evidence: `swcs` refuses the field of a read-only place. It accepts the field of a `let`, which is the
+  opposite mistake.
+- Next: give the field of a read-only place the `const` that an element of an array already gets.
+- Done when: both compilers refuse the two forms, unless the interface is `const`.

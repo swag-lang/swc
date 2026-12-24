@@ -82,6 +82,8 @@ func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
     case .Vorbis:          return Vorbis.packetCodec()
     case .Opus:            return Opus.packetCodec()
     case .PcmDvd:          return dvdPcmPacketCodec()
+    case .PcmAes3:         return aes3PacketCodec()
+    case .PcmPlanar:       return planarPacketCodec()
     case .Alac:            return Alac.packetCodec()
     case .WavPack:         return WavPack.packetCodec()
     case .Ape:             return Ape.packetCodec()

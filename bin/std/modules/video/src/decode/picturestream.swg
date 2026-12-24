@@ -32,6 +32,30 @@ struct PictureGeometry
     sampleAspectHeight: u32 = 1
 }
 
+// A part of the coded pictures of a track.
+struct PictureArea
+{
+    x:      u32
+    y:      u32
+    width:  u32
+    height: u32
+}
+
+impl PictureArea
+{
+    // Whether the part holds something, lies in a picture of `width` by `height`, and starts at a chroma sample.
+    mtd const fitsIn(width, height: u32)->bool
+    {
+        return .width != 0 and
+               .height != 0 and
+               .width <= width and
+               .height <= height and
+               .x <= width - .width and
+               .y <= height - .height and
+               not ((.x | .y) & 1)
+    }
+}
+
 // Selects the pictures of an indexed track by display rank.
 interface IPictureTrack
 {

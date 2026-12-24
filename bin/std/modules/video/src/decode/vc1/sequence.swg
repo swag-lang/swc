@@ -18,7 +18,9 @@ const CodeFrame         = 0x0D_u8
 const CodeEntryPoint    = 0x0E_u8
 const CodeSequence      = 0x0F_u8
 
-// Bytes of the user after an entry point and after a sequence header.
+// Bytes of the user after a field, a frame, an entry point and a sequence header.
+const CodeFieldUser      = 0x1C_u8
+const CodeFrameUser      = 0x1D_u8
 const CodeEntryPointUser = 0x1E_u8
 const CodeSequenceUser   = 0x1F_u8
 

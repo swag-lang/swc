@@ -42,6 +42,64 @@ func videoRequirePictures(reader: *Reader, name: string)
     }
 }
 
+// Checks that `picture` is the picture `index` of the fixture `name`.
+func videoRequirePicture(picture: *const PlanarFrame, name: string, index: u64)
+{
+    const DigestSize = 32_u64
+    let hashes = videoPictureHashes(name)
+    var hash: Hash.Sha256
+    hash.reset()
+    hash.update(picture.luma.toSlice())
+    hash.update(picture.chromaB.toSlice())
+    hash.update(picture.chromaR.toSlice())
+    for word, at in hash.finalize()
+    {
+        let offset = index * DigestSize + at * 4
+        Swag.require(word == Math.make32(hashes[offset], hashes[offset + 1], hashes[offset + 2], hashes[offset + 3]))
+    }
+}
+
+// Checks a long file made of `count` copies of the fixture `name`, which has `pieceCount` pictures at 25 a
+// second. Times past the first index are asked for before the index of the whole file is there.
+//
+// `isPlaced` tells that the file says where they are. Their ranks are the final ones once it does not lie.
+func videoRequireNearbyPictures(path, name: string, count, pieceCount: u64, isPlaced: bool)
+{
+    const Checks = 5_u64
+    var reader = expect Reader.open(path)
+    let total  = count * pieceCount
+    let isLong = not reader.frameCount()
+    Swag.require(Math.abs(reader.durationInSeconds() * 25 - cast(f64, total)) < cast(f64, total) * 0.05)
+
+    var picture:   PlanarFrame
+    var positions: [Checks] FramePosition
+    for index in Checks
+    {
+        // Between two pictures, the one before is on screen. The last time is that of the last picture.
+        let rank     = index == Checks - 1 ? total - 1 : total * (index + Checks) / (2 * Checks) + index
+        let position = expect reader.decodeFramePlanesNear(ref picture, (cast(f64, rank) + 0.5) / 25)
+        videoRequirePicture(ref picture, name, rank % pieceCount)
+        Swag.require(Math.abs(position.seconds * 25 - cast(f64, rank)) < 0.03)
+        Swag.require(isPlaced or not position.isProvisional)
+        positions[index] = position
+    }
+
+    // The first one was asked for before anything else could be read.
+    Swag.require(not isLong or not isPlaced or positions[0].isProvisional)
+    while not reader.frameCount()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(reader.frameCount() == total)
+    for position, index in positions
+    {
+        let rank  = index == Checks - 1 ? total - 1 : total * (index + Checks) / (2 * Checks) + index
+        let final = expect reader.resolvePosition(position)
+        Swag.require(not final.isProvisional and final.index == rank)
+    }
+}
+
 // Reads the next packet of a fixture that stores each after its big-endian size.
 func readStoredPacket(source: *ByteSource)->Array!{u8} fail
 {

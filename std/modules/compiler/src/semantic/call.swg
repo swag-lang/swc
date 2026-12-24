@@ -754,7 +754,9 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     }
 
     // A leading dot writes no value: it can name a function of the type that takes no receiver.
-    if site.hasReceiver and fitting.count == 0 and body.tree().kindOf(site.calleeNode) == .AutoMemberAccessExpr
+    if site.hasReceiver and
+       fitting.count == 0 and
+       body.tree().kindOf(site.calleeNode) == .AutoMemberAccessExpr
     {
         let receiver = site.arguments[0]
         var takes    = false
@@ -826,7 +828,9 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     }
 
     // A value written before the dot is never dropped.
-    if site.hasReceiver and fitting.count == 0 and not hasReceiverParam(body, candidates.toSlice(), site)
+    if site.hasReceiver and
+       fitting.count == 0 and
+       not hasReceiverParam(body, candidates.toSlice(), site)
     {
         return body.reject(.SemaErrNoReceiver, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
     }
@@ -1510,6 +1514,7 @@ private func hasReceiverParam(body: *Body, candidates: [..] const u32, site: *co
         }
 
         let param = deref ref program.params[known.firstParam]
+
         // With room for the value, a written one is reported on the type of that parameter.
         let hasRoom = not isAuto and known.paramCount >= site.arguments.count
         if hasRoom or param.isMe or known.generic != 0
@@ -2245,6 +2250,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
+        if body.builder.isStrict and argument.node != 0
+        {
+            requireStarted(body, value, ref param, index, argument.node)
+        }
+
         if holds and
            not param.isVariadic and
            argument.node != 0 and

@@ -59,6 +59,7 @@ private struct FoundEffect
     writeCount:   u32          // Number of these
     executor:     SymbolId     // The executor that it runs on, or zero
     submitted:    u32          // The lowest level of the executors that it gives tasks to, or `NoLevel`
+    callbacks:    u64          // Parameters whose closure it runs during its call, one bit for each
     isTurn:       bool         // It is the body of a parallel loop
     isCircle:     bool         // It leads to itself, so that its callers cannot be told what its body does
     isOpen:       bool         // It starts one that nothing names, so that they can do anything
@@ -85,6 +86,7 @@ struct ThreadEffects
         closed:   Array!{u32}              // Strict functions whose effect was found, each one after those that it calls
         lent:     Array!{TaskLend}         // What the functions leave to tasks, together for each function
         writes:   Array!{TaskWrite}        // What the closures write, together for each one
+        closures: ClosureUses              // The closures that only run during a call
         waited:   Array!{WaitedLock}       // The locks of the functions that only `waitUntil` calls
         owner:    NameId                   // `Up`
         owners:   HashTable!{u32, u32}     // For the end of an `Own`, the first of its `ends` plus one
@@ -118,7 +120,7 @@ private struct EffectStep
 impl ThreadEffects
 {
     // Reads what the calls of some functions do.
-    mtd read(program: *Program, functions: *const Array!{u32})
+    mtd read(program: *Program, signatures: *const StrictSignatures, functions: *const Array!{u32})
     {
         .readOwners(program)
         var allocators: Array!{u32}
@@ -164,6 +166,8 @@ impl ThreadEffects
 
         .globals.sort(func(a, b) => a.offset <=> b.offset)
 
+        .closures.readParams(program, signatures, me)
+
         // An allocator that the program brings runs in each request, and can take a lock of the program.
         .request = .levels.bottomOf(RuntimeModule)
         for function in allocators
@@ -176,6 +180,11 @@ impl ThreadEffects
         for function in functions
         {
             .search(program, function)
+        }
+
+        for function in .closed where program.units[program.functions[function].unit].isStrict
+        {
+            .closures.readUses(program, signatures, me, function)
         }
 
         // Each one comes after those that it calls. In a circle of functions, one of them has to say it.
@@ -267,7 +276,49 @@ impl ThreadEffects
     }
 
     // Returns the executor that a function runs on, or zero when it runs anywhere.
-    mtd const executorOf(function: u32)->SymbolId => .items[function].executor
+    //
+    // A closure that only runs during a call runs where its function does.
+    mtd const executorOf(function: u32)->SymbolId
+    {
+        var index = function
+        while .items[index].executor == 0
+        {
+            let use = .closures.useOf(index)
+            if use == null
+            {
+                return 0
+            }
+
+            index = use.function
+        }
+
+        return .items[index].executor
+    }
+
+    // Returns whether a closure given to a parameter can only run during the call, on the thread of the caller.
+    //
+    // It then has the executor of the caller, and the locks that the caller holds there. What the signature of the callee says does
+    // not count what the closure does: the caller adds it.
+    mtd const runsDuringCall(function, param: u32)->bool => .closures.runsDuringCall(function, param)
+
+    // Returns where a closure is given, when it only runs during calls of the function that makes it, or null.
+    mtd const closureUseOf(body: u32)->maybe *const ClosureUse => .closures.useOf(body)
+
+    // Returns the instruction that lets a parameter run after the call while the signature does not say it, or null.
+    mtd const closureEscapeOf(function: u32)->maybe *const ClosureEscape => .closures.escapeOf(function)
+
+    // Returns the parameter that a call through an address runs, when this one only runs during the call, or `NoValue`.
+    mtd const callbackCalled(program: *const Program, function: u32, places: *const ThreadPlaces, inst: *const IrInst)->u32
+    {
+        return .callbackAt(program, function, places.loadedFrom(inst.a))
+    }
+
+    // Returns the parameter that has its closure at a place, when it only runs during the call, or `NoValue`.
+    mtd const callbackAt(program: *const Program, function: u32, place: ThreadPlace)->u32
+    {
+        let param = place.root == .Value and place.offset == 0 ? paramAt(program, ref program.functions[function], place.index) : NoValue
+        return param < 64 and .closures.runsDuringCall(function, param) ? param : NoValue
+    }
 
     // Returns the executor that the signature of a function names, or zero.
     mtd const statedExecutor(program: *const Program, info: *const FunctionInfo)->SymbolId
@@ -642,7 +693,7 @@ private impl ThreadEffects
             // Its last call is known.
             let done = step.function
             steps.removeBack()
-            .close(done, ref opened)
+            .close(program, done, ref opened)
             if not steps.isEmpty()
             {
                 .join(program, steps.back().function, done)
@@ -778,23 +829,52 @@ private impl ThreadEffects
             return
         }
 
-        for ref mark in program.marks[info.target].fields where item.executor == 0
+        item.executor = .executorIn(program, function)
+    }
+
+    // Returns the executor of what the code of a function uses, with the closures that only run during its calls, or zero.
+    mtd const executorIn(program: *const Program, function: u32)->SymbolId
+    {
+        let target = program.functions[function].target
+        for ref mark in program.marks[target].fields
         {
-            item.executor = .executors.boundOf(program, mark.uses)
+            let bound = .executors.boundOf(program, mark.uses)
+            if bound != 0
+            {
+                return bound
+            }
         }
 
-        for ref inst in program.module.functions[info.target].code where item.executor == 0
+        let code = ref program.module.functions[target]
+        for ref inst in code.code
         {
+            var result: SymbolId
             if inst.op == .Call
             {
-                item.executor = .items[program.owners[inst.a]].executor
+                result = .items[program.owners[inst.a]].executor
             }
             else if inst.op == .GlobalAddress and inst.detail != 1
             {
                 let known = .globalAt(inst.imm)
-                item.executor = known == null ? 0_u32 : .executors.boundOf(program, program.symbols[known.symbol].attributes.uses)
+                result = known == null ? 0_u32 : .executors.boundOf(program, program.symbols[known.symbol].attributes.uses)
+            }
+
+            if result != 0
+            {
+                return result
             }
         }
+
+        for ref use in .closures.madeIn(function)
+        {
+            let result = .items[use.body].executor != 0 ? 0_u32 : .executorIn(program, use.body)
+            if result != 0
+            {
+                return result
+            }
+        }
+
+        return 0
     }
 
     // Notes the lock that the condition of a wait runs under, when nothing else can call this condition.
@@ -817,22 +897,7 @@ private impl ThreadEffects
             return
         }
 
-        for i in info.firstCapture until info.firstCapture + info.captureCount where closure.root == .Slot and lock.root != .Unknown
-        {
-            // What it captured comes after the address of its code.
-            let capture   = ref program.closureCaptures[i]
-            let isAddress = capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))
-            let captured  = isAddress ? places.valueIn(closure.at(#sizeof(u64) + capture.offset)) : NoValue
-            let start     = captured == NoValue ? ThreadPlace{} : places.placeOf(captured)
-            if start.root == lock.root and start.index == lock.index
-            {
-                .waited.add({body, {.Capture, cast(u32, capture.offset), lock.offset - #wrap start.offset}, level})
-                return
-            }
-        }
-
-        // It never reads what the lock guards.
-        .waited.add({body, {}, level})
+        .waited.add({body, placeInClosure(program, info, places, closure, lock), level})
     }
 
     // Goes on in the body of a function until a call whose effect is not known yet, which it returns, or `NoValue`.
@@ -853,6 +918,7 @@ private impl ThreadEffects
                 }
 
                 .join(program, step.function, callee)
+
                 step.at += 1
             }
 
@@ -866,6 +932,13 @@ private impl ThreadEffects
             step.at += 1
             if inst.op == .CallIndirect
             {
+                let param = .hasCallback(program, step.function) ? .callbackCalled(program, step.function, .placesOf(program, step.function, code), inst) : NoValue
+                if param != NoValue
+                {
+                    item.callbacks |= 1_u64 << param
+                    continue
+                }
+
                 item.level = .levels.lowest(item.level, .ofIndirect(program, step.function, step.at - 1).level)
             }
 
@@ -927,11 +1000,71 @@ private impl ThreadEffects
                 var effect: ThreadEffect
                 if .items[callee].state == .Unknown and not .isStated(program, callee, ref effect)
                 {
+                    // Its effect comes first, then this call again.
+                    step.at -= 1
                     return callee
                 }
 
                 .join(program, step.function, callee)
+                let body = .joinCallbacks(program, step.function, callee, code, inst)
+                if body != NoValue
+                {
+                    step.at -= 1
+                    return body
+                }
             }
+        }
+
+        return NoValue
+    }
+
+    // Returns whether a function has a parameter that only runs during the call.
+    mtd const hasCallback(program: *const Program, function: u32)->bool
+    {
+        for i in program.functions[function].paramCount where .closures.runsDuringCall(function, i)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Adds to a function what the closures that it gives do. Returns the first one whose effect is not known yet, or `NoValue`.
+    mtd joinCallbacks(program: *const Program, function, callee: u32, code: *const IrFunction, inst: *const IrInst)->u32
+    {
+        let item = .items.opIndexPtr(function)
+        let info = ref program.functions[callee]
+        if .items[callee].state == .Open and callee != function
+        {
+            // It is not known yet which ones it runs.
+            item.level = .hasCallback(program, callee) ? AnyLevel : item.level
+            return NoValue
+        }
+
+        for i in Math.min(info.paramCount, 64) where .closures.runsDuringCall(callee, i)
+        {
+            let places = .placesOf(program, function, code)
+            let place  = places.placeOf(places.argumentOf(inst, argumentOf(program, info, i)))
+            let param  = .callbackAt(program, function, place)
+            if param != NoValue
+            {
+                item.callbacks |= callee == function and param == i ? 0_u64 : 1_u64 << param
+                continue
+            }
+
+            let body = places.closureAt(program, place)
+            if body == NoValue
+            {
+                item.level = AnyLevel
+                continue
+            }
+
+            if .items[body].state == .Unknown
+            {
+                return body
+            }
+
+            .join(program, function, body)
         }
 
         return NoValue
@@ -961,7 +1094,7 @@ private impl ThreadEffects
     }
 
     // Ends the search of a function, and of those that wait for it.
-    mtd close(function: u32, opened: *Array!{u32})
+    mtd close(program: *const Program, function: u32, opened: *Array!{u32})
     {
         let item = deref ref .items[function]
         if item.low != item.order
@@ -970,7 +1103,8 @@ private impl ThreadEffects
             return
         }
 
-        .items[function].isAlone = opened.back() == function and not item.isCircle
+        let isOne = opened.back() == function
+        .items[function].isAlone = isOne and not item.isCircle
         while true
         {
             let last  = opened.popBack()
@@ -979,6 +1113,14 @@ private impl ThreadEffects
             known.waits = known.waits or item.waits
             known.floor = .levels.lowest(known.floor, item.floor)
             known.state = .Done
+
+            // Nothing tells where the others of a circle have a parameter, nor whether a source that is not strict runs it under its lock.
+            let isLocked = not .levels.isWithin(known.level, .levels.bottomOf(RuntimeModule))
+            if known.callbacks != 0 and (not isOne or isLocked and not program.units[program.functions[last].unit].isStrict)
+            {
+                known.level = AnyLevel
+            }
+
             .closed.add(last)
             if last == function
             {
@@ -1247,4 +1389,28 @@ private func callNamed(program: *const Program, info: *const FunctionInfo)->Thre
 
     // A program can bring its own allocator, which then belongs to the runtime.
     return Utf8.endsWith(type, "Allocator") ? .Request : .None
+}
+
+// Returns the place that a lock has in a closure which captured its address, or an unknown one: the closure cannot name it then.
+func placeInClosure(program: *const Program, info: *const FunctionInfo, places: *const ThreadPlaces, closure, lock: ThreadPlace)->ThreadPlace
+{
+    if lock.root == .Global
+    {
+        return lock
+    }
+
+    for i in info.firstCapture until info.firstCapture + info.captureCount where closure.root == .Slot and lock.root != .Unknown
+    {
+        // What it captured comes after the address of its code.
+        let capture   = ref program.closureCaptures[i]
+        let isAddress = capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))
+        let captured  = isAddress ? places.valueIn(closure.at(#sizeof(u64) + capture.offset)) : NoValue
+        let start     = captured == NoValue ? ThreadPlace{} : places.placeOf(captured)
+        if start.root == lock.root and start.index == lock.index
+        {
+            return {.Capture, cast(u32, capture.offset), lock.offset - #wrap start.offset}
+        }
+    }
+
+    return {}
 }

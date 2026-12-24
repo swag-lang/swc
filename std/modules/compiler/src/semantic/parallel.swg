@@ -63,3 +63,25 @@ func isPartition(body: *Body)->bool
     let tree = body.program.treeOf(info.unit)
     return tree.kindOf(info.node) == .ClosureExpr and tree.node(info.node).flags & NodeFlag.FuncParallelBody != 0
 }
+
+// Checks that the executor that a strict source gives to `submit` runs: the task would run here, beside what is bound to it.
+func requireStarted(body: *Body, value: Operand, param: *const Parameter, index: u32, node: NodeId)
+{
+    let program = body.program
+    let symbol  = program.function(index).symbol
+    if symbol == 0 or
+       body.builder.isDead or
+       body.kindOf(param.type) != .Pointer or
+       not isExecutor(program, program.types.get(program.types.plainOf(param.type)).element) or
+       program.names.get(program.symbols[symbol].name) != "submit" or
+       moduleOf(program, program.function(index).unit) != RuntimeModule
+    {
+        return
+    }
+
+    var name = textOnLine(program, body.unit, node)
+    name = Utf8.startsWith(name, "ref ") ? name[4 until name.count] : name
+    let message = program.stringOperand(Format.toString("executor '%' is not started", name).toString())
+    let place   = tokenLocation(program, body.unit, body.tree().node(node).token, "")
+    discard callLibrary(body, "__requireStarted", [value, message, place], node)
+}

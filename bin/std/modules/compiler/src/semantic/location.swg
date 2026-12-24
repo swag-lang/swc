@@ -124,16 +124,39 @@ func tokenLocation(program: *Program, unit: u32, token: TokenId, function: strin
     return makeLocation(program, unit, {first, first + tokens.lengthOf(token)}, function)
 }
 
+// Returns the source that holds a position, or `unit` when there is none.
+private func unitAt(program: *const Program, position, unit: u32)->u32
+{
+    if holds(ref program.units[0], position)
+    {
+        return 0
+    }
+
+    // The other ones have their positions in order.
+    var low  = 0_u64
+    var high = program.units.count
+    while low + 1 < high
+    {
+        let middle = (low + high) / 2
+        if program.units[middle].base <= position
+        {
+            low = middle
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    return low != 0 and holds(ref program.units[low], position) ? cast(u32, low) : unit
+}
+
+private func holds(unit: *const SourceUnit, position: u32)->bool => position >= unit.base and position - unit.base <= unit.source.count()
+
 // Returns the place of an instruction, which is in the source `unit` unless a macro brought it.
 func locationAt(program: *Program, unit, position: u32)->Operand
 {
-    var place = unit
-    for ref item, i in program.units where position >= item.base and position - item.base <= item.source.count()
-    {
-        place = cast(u32, i)
-        break
-    }
-
+    let place = unitAt(program, position, unit)
     let items = ref program.units[place].syntax.tokens.items
     let start = position - program.units[place].base
     var low   = 0_u64

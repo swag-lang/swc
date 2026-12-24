@@ -164,6 +164,7 @@ struct Program
     otherChecks:     SafetyChecks                       // The same for the imported modules
     marks:           Array!{KeptMarks}                  // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
+    endedViews:      Array!{EndedView}                  // Views of what a call released, until the analysis of the releases ends
     spare:           SpareNames                         // Names declared for nothing, whose report a wrong view takes back
     module:          IrModule                           // Result
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
@@ -240,6 +241,7 @@ struct Program
     provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     constrained:     Array!{u32}                        // Functions that have a `where`
+    constrainedIn:   HashSet!{SymbolId}                 // Scopes that hold them
     optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
     judged:          Array!{JudgedTest}                 // Functions that run the tests, when one of the checks can fail
@@ -297,6 +299,7 @@ impl Program
         .firstShared.clear()
         .lastShared.clear()
         .constrained.clear()
+        .constrainedIn.clear()
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()

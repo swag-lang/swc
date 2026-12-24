@@ -3,7 +3,7 @@
 
 using Core
 
-// Tells what a foreign function does with the addresses it receives, as `Swag.BorrowSummary` states it.
+// Tells what a function does with the addresses it receives, as `Swag.BorrowSummary` states it.
 //
 // Each word has one bit for each parameter. Those of `into` and `intoIndirect` have eight for each destination.
 private struct ForeignSummary
@@ -12,33 +12,48 @@ private struct ForeignSummary
     stores, storesIndirect:   u64
     into, intoIndirect:       u64
     frees, freesIndirect:     u64
+    observes: bool = true     // It can look at the memory of others
 }
 
 // The parameters that a summary has bits for.
 private const MaxBits     = 64
 private const MaxIntoBits = 8
 
-// Evaluates the summaries of the foreign functions that the program calls, before anything counts its functions.
+// Evaluates the summaries of the foreign functions that the program calls, and of those that have code, before anything
+// counts its functions.
 func resolveSummaries(program: *Program)
 {
+    for i in cast(u32, program.functions.count) where hasCode(program, i)
+    {
+        let use = summaryUse(program, i)
+        if use != 0
+        {
+            resolveUse(program, use - 1)
+        }
+    }
+
     for i in program.foreignHosts.count where program.foreignHosts[i].function != NoValue
     {
         let use = summaryUse(program, program.foreignHosts[i].function)
-        if use != 0
+        if use != 0 and isNative(program, program.foreignHosts[i].function)
         {
             resolveUse(program, use - 1)
         }
     }
 }
 
-// Returns the place of the summary of a foreign function among the uses of the attributes plus one, or zero.
+// Returns whether the program holds the code of a function.
+private func hasCode(program: *const Program, function: u32)->bool
+{
+    let info = ref program.functions[function]
+    return info.bodyState == .Done and
+           info.target < program.module.functions.count and
+           not program.module.functions[info.target].code.isEmpty()
+}
+
+// Returns the place of the summary of a function among the uses of the attributes plus one, or zero.
 private func summaryUse(program: *Program, function: u32)->u32
 {
-    if not isNative(program, function)
-    {
-        return 0
-    }
-
     var use = program.function(function).attributes.uses
     while use != 0
     {
@@ -54,7 +69,7 @@ private func summaryUse(program: *Program, function: u32)->u32
     return 0
 }
 
-// Reads the summary that the declaration of a foreign function has. Returns false when it has none.
+// Reads the summary that the declaration of a function has. Returns false when it has none.
 private func readSummary(program: *Program, function: u32, summary: *ForeignSummary)->bool
 {
     let use = summaryUse(program, function)
@@ -75,15 +90,16 @@ private func readSummary(program: *Program, function: u32, summary: *ForeignSumm
         let bits  = value.value.bits
         switch program.names.get(value.name)
         {
-        case "returns":         summary.returns = bits
-        case "returnsIndirect": summary.returnsIndirect = bits
-        case "stores":          summary.stores = bits
-        case "storesIndirect":  summary.storesIndirect = bits
-        case "into":            summary.into = bits
-        case "intoIndirect":    summary.intoIndirect = bits
-        case "frees":           summary.frees = bits
-        case "freesIndirect":   summary.freesIndirect = bits
-        default: break
+        case "returns":          summary.returns = bits
+        case "returnsIndirect":  summary.returnsIndirect = bits
+        case "stores":           summary.stores = bits
+        case "storesIndirect":   summary.storesIndirect = bits
+        case "into":             summary.into = bits
+        case "intoIndirect":     summary.intoIndirect = bits
+        case "frees":            summary.frees = bits
+        case "freesIndirect":    summary.freesIndirect = bits
+        case "observesExternal": summary.observes = bits & 1 != 0
+        default:                 break
         }
     }
 
@@ -100,7 +116,9 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
     {
         let host = program.foreignHosts[i]
         var summary: ForeignSummary
-        if host.function == NoValue or not readSummary(program, host.function, ref summary)
+        if host.function == NoValue or
+           not isNative(program, host.function) or
+           not readSummary(program, host.function, ref summary)
         {
             continue
         }
@@ -109,6 +127,11 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
         let count  = cast(u32, program.module.hosts[host.host].params.count)
         let target = first + host.host
         summaries.openForeign(target)
+        if summary.observes
+        {
+            summaries.watchForeign(target)
+        }
+
         for param, j in places where param != NoValue
         {
             if hasBit(summary.returns, j)
@@ -161,6 +184,60 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
     }
 }
 
+// Gives the analysis of the views what the declarations of the functions that have code add to it.
+//
+// The code always counts: a declaration never takes back what it shows.
+func addStated(program: *Program, summaries: *BorrowSummaries)
+{
+    for index in cast(u32, program.functions.count) where hasCode(program, index)
+    {
+        var summary: ForeignSummary
+        if not readSummary(program, index, ref summary)
+        {
+            continue
+        }
+
+        let info  = ref program.functions[index]
+        let isNew = program.module.functions[info.target].hasNewResult
+        var place = isNew ? 1_u32 : 0
+        var places: Array!{u32}
+        for ref param in program.paramsOf(index)
+        {
+            places.add(place)
+            place += TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1
+        }
+
+        if summary.observes
+        {
+            summaries.state({info.target, NoValue, NoValue, false})
+        }
+
+        for param, j in places
+        {
+            for isIndirect in [false, true]
+            {
+                if not isNew and hasBit(isIndirect ? summary.returnsIndirect : summary.returns, j)
+                {
+                    summaries.state({info.target, StatedResult, param, isIndirect})
+                }
+
+                if hasBit(isIndirect ? summary.storesIndirect : summary.stores, j)
+                {
+                    summaries.state({info.target, NoValue, param, isIndirect})
+                }
+
+                for goal, i in places where i < MaxIntoBits and j < MaxIntoBits
+                {
+                    if hasBit(isIndirect ? summary.intoIndirect : summary.into, i * MaxIntoBits + j)
+                    {
+                        summaries.state({info.target, goal, param, isIndirect})
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Gives the analysis of the releases the foreign functions that release what they receive.
 func fixReleases(program: *Program, summaries: *Array!{ReleaseSummary})
 {
@@ -170,6 +247,7 @@ func fixReleases(program: *Program, summaries: *Array!{ReleaseSummary})
         let host = program.foreignHosts[i]
         var summary: ForeignSummary
         if host.function == NoValue or
+           not isNative(program, host.function) or
            not readSummary(program, host.function, ref summary) or
            summary.frees | summary.freesIndirect == 0
         {

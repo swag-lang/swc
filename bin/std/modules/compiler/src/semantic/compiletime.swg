@@ -578,7 +578,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     memory.canPrint = canPrint(body, code)
     defer memory.release()
     bindHosts(program, ref image, ref interpreter, ref memory)
-    let limit = Math.min(StepLimit, program.steps)
+    var limit = Math.min(StepLimit, program.steps)
     interpreter.budget = Math.min(limit, ShortSteps)
     var result = interpreter.call(0, [])
     var used   = Math.min(limit, ShortSteps) - interpreter.budget
@@ -596,10 +596,21 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         used   += Math.min(limit, ShortSteps) - interpreter.budget
     }
 
-    if result.status == .OutOfBudget and limit > ShortSteps
+    var isPartial: bool
+    while result.status == .OutOfBudget and (isPartial or limit > ShortSteps and image.module.functions.isEmpty())
     {
-        // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
-        optimizeImage(program, ref image, ref options)
+        if program.system != #os and (not program.runs.isEmpty() or callsForeign(program, ref image))
+        {
+            // No machine code can take over in a program for another system.
+            limit = program.steps
+        }
+
+        // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again. A
+        // program that never ends gets every function optimized before that is said.
+        var isWanted: Array!{bool}
+        isPartial = not isPartial and findWanted(program, ref image, ref interpreter, ref isWanted)
+        image.module.functions.clear()
+        optimizeImage(program, ref image, isWanted.toSlice(), ref options)
         discard interpreter.loadWith(ref image.module, image.size, fill, options)
         memory.release()
         interpreter.forbidMemory()
@@ -607,7 +618,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         interpreter.budget = limit
         let start = result.position
         result = interpreter.call(0, [])
-        used   += limit - interpreter.budget
+        used   += isPartial and result.status == .OutOfBudget ? 0 : limit - interpreter.budget
         if result.status == .OutOfBudget
         {
             // The optimizer can lose the place of what never ends.
@@ -658,7 +669,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     if not result.isFinished()
     {
-        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter))
+        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter), limit)
     }
 
     var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, not program.runs.isEmpty(), memory: ref memory}
@@ -925,9 +936,39 @@ private func isValidImage(program: *Program, image: *const Image, functions: [..
     return verifyModule(ref image.module).isValid()
 }
 
-// Writes the functions of an image in its module, then optimizes them, except those that another evaluation
-// optimized. It fills the options that depend on the functions.
-private func optimizeImage(program: *Program, image: *Image, options: *InterpreterOptions)
+// Finds the functions that the start of an evaluation called, and those that their code names. Returns whether
+// there are others: the data of a program with interfaces leads to most of its functions, and few of them run.
+private func findWanted(program: *Program, image: *const Image, interpreter: *const Interpreter, isWanted: *Array!{bool})->bool
+{
+    var waiting: Array!{u32}
+    isWanted.resize(image.sources.count)
+    for i in cast(u32, image.sources.count) where interpreter.hasRun(i)
+    {
+        isWanted[i] = true
+        waiting.add(i)
+    }
+
+    var count = 0_u64
+    while not waiting.isEmpty()
+    {
+        count += 1
+        for ref inst in image.functionAt(program, waiting.popBack()).code where inst.op == .Call or inst.op == .FuncAddress
+        {
+            let place = image.places.find(inst.a).value
+            if not isWanted[place]
+            {
+                isWanted[place] = true
+                waiting.add(place)
+            }
+        }
+    }
+
+    return count != image.sources.count
+}
+
+// Writes the functions of an image in its module, then optimizes those of `isWanted`, or all without it, except the ones
+// that another evaluation optimized. It fills the options that depend on the functions.
+private func optimizeImage(program: *Program, image: *Image, isWanted: [..] const bool, options: *InterpreterOptions)
 {
     // What was done to a function that cannot run yet is not the code of the program.
     let isShared = image.stopped.isEmpty()
@@ -955,6 +996,11 @@ private func optimizeImage(program: *Program, image: *Image, options: *Interpret
     {
         optimizeModule(ref image.module, .Full)
         return
+    }
+
+    for i in isDone.count
+    {
+        isDone[i] = isDone[i] or isWanted.count != 0 and not isWanted[i]
     }
 
     optimizeModule(ref image.module, .Full, isDone: isDone.toSlice())
@@ -1518,8 +1564,8 @@ private func nameOfMissing(image: *const Image, interpreter: *const Interpreter)
     return index < image.module.hosts.count ? image.module.hosts[index].name.toString() : ""
 }
 
-// Reports why an evaluation did not end by itself.
-private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, missing = "")->Operand
+// Reports why an evaluation did not end by itself, when it could run `limit` instructions.
+private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, missing = "", limit = StepLimit)->Operand
 {
     var reason: String
     switch result.status
@@ -1528,7 +1574,7 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, mi
         return reportTrap(body, result.trap, result.position, node)
 
     case .OutOfBudget:
-        reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
+        reason = Format.toString("it does not end after % million instructions", limit / 1_000_000)
 
     case .StackOverflow:
         reason = "its calls nest too deeply"

@@ -827,6 +827,7 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
     if added.hasConstraints
     {
         program.constrained.add(index)
+        program.constrainedIn.add(added.container)
     }
 
     program.functions.add(added)

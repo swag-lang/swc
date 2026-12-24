@@ -69,3 +69,44 @@ func writeCaller(callee: Callee)->IrModule
         Swag.require(runOnce(ref module, main, [7, 9]).value == runOnce(ref source, main, [7, 9]).value)
     }
 }
+
+// What a function reads in memory that it cleared is a zero, except where it wrote since. Nothing is written in a
+// variable that nothing reads.
+#test
+{
+    for isFar in [false, true]
+    {
+        var source: IrModule
+        var fill = IrWriter.start(ref source, "fill", .Void, [.I64])
+        fill.store(.I64, 0, fill.integer(.I64, 5))
+        fill.emit({op: .Return, type: .Void, dst: NoValue})
+        source.functions[0].isKept = true
+
+        // The second index, which only the caller knows, keeps the variables in memory.
+        var b = IrWriter.start(ref source, "main", .I64, [.I64, .I64])
+        let own    = b.op(.SlotAddress, .I64, b.slot(64))
+        let unread = b.op(.SlotAddress, .I64, b.slot(64))
+        b.emit({op: .MemZero, dst: NoValue, a: own, imm: 64})
+        b.emit({op: .MemCopy, dst: NoValue, a: unread, b: own, imm: 64})
+        b.store(.I64, b.op(.Add, .I64, unread, 1), 0)
+        discard b.call(.Call, .Void, 0, [unread])
+        b.store(.I32, b.op(.Add, .I64, own, b.integer(.I64, isFar ? 32 : 20)), b.integer(.I32, 9))
+        var sum = b.op(.Load, .I64, b.op(.Add, .I64, own, 1))
+        for offset in [8, 16, 24]
+        {
+            let part = b.op(.Load, .I64, b.op(.Add, .I64, own, b.integer(.I64, offset)))
+            sum = b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 7)), part)
+        }
+
+        b.ret(sum)
+        Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+        var module = source
+        optimizeModule(ref module)
+        Swag.require(countOf(ref module, 1, .Load) == (isFar ? 1 : 2))
+        Swag.require(countOf(ref module, 1, .Store) == 1 and countOf(ref module, 1, .MemCopy) == 0 and countOf(ref module, 1, .MemZero) == 1)
+        for index in [0_u64, 16, 20, 32, 56]
+        {
+            Swag.require(runOnce(ref module, 1, [3, index]).value == runOnce(ref source, 1, [3, index]).value)
+        }
+    }
+}

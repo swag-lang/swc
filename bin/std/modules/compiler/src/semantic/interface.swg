@@ -137,7 +137,7 @@ func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
     let program = body.program
     let place   = program.interfaces.items[implementationFor(program, type, goal) - 1].symbol
     let shape   = program.types.interfaceOf(goal).symbol
-    let count   = program.constrained.count
+    let count   = program.constrainedIn.contains(place) ? program.constrained.count : 0_u64
     for i in count
     {
         let index = program.constrained[i]

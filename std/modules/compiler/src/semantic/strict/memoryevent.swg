@@ -58,7 +58,14 @@ impl MemoryChecker
         .readOutside()
         for i in .events.count where not .graph.isOver()
         {
-            .spread(.events.opIndexPtr(i))
+            let event = .events.opIndexPtr(i)
+            if .isOfCaller(event)
+            {
+                event.isGiven = true
+                continue
+            }
+
+            .spread(event)
         }
     }
 
@@ -1024,6 +1031,17 @@ impl MemoryChecker
         for ref root in .climbed where root.flags & .Param
         {
             let isSame = goal.flags & .Param and goal.index == root.index
+            if info.isClosure and (goal.flags & .Param and goal.index == info.paramCount or root.index == info.paramCount)
+            {
+                // Two captures are two things, as two parameters are.
+                if signature.isInferred and (not isSame or goal.first != root.first or goal.first == AnyOffset)
+                {
+                    .addFound(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
+                }
+
+                continue
+            }
+
             if isSame
             {
                 if root.shown == NoValue
@@ -1083,6 +1101,23 @@ impl MemoryChecker
         }
     }
 
+    // Returns a place as the callers of a closure see it: what a capture shows, and not where the closure has it.
+    private mtd behindOf(root: *const MemoryRoot)->StrictPlace
+    {
+        let info   = unwrap .info
+        var result = .factOf(root, false)
+        if not info.isClosure or not (root.flags & .Param) or root.index != info.paramCount or root.shown == NoValue or result.count == 0
+        {
+            return result
+        }
+
+        let isKnown = root.hops == 0 and root.from != AnyOffset and root.length != WholeSize
+        result.count    = 2
+        result.steps[1] = {isKnown ? root.from : 0_u64, isKnown ? root.length : WholeSize}
+        result.type     = isKnown ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
+        return result
+    }
+
     // Refuses the address of a function whose clauses a call through this address would not follow.
     mtd judgeGiven(at, function: u32)
     {
@@ -1119,16 +1154,23 @@ impl MemoryChecker
         {
             let event = .events[e]
             if event.callee == NoValue or
-               event.param == NoValue or
+               event.param == NoValue and event.given == NoValue or
                .isTrusted[event.at] or
                .isEnd[event.at]
             {
                 continue
             }
 
-            let info = ref .program!.functions[event.callee]
-            let inst = ref code.code[event.at]
-            let args = rangeOf(ref code.arguments, inst.b, inst.imm)
+            let info  = ref .program!.functions[event.given != NoValue ? .callees[event.at] : event.callee]
+            let param = event.given != NoValue ? event.given : event.param
+            let inst  = ref code.code[event.at]
+            let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
+            if event.closure != NoValue and .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
+            {
+                .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
+                continue
+            }
+
             var at   = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
             for i in info.paramCount
             {
@@ -1136,7 +1178,7 @@ impl MemoryChecker
                 let kind   = .program.types.storageKind(type)
                 let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
                 let isOne  = TypeTable.isAggregate(kind) or kind == .Pointer
-                if i != event.param and
+                if (i != param or event.given != NoValue) and
                    at < args.count and
                    .isAddress(args[at]) and
                    not .isTreeOwner(info, i)
@@ -1169,17 +1211,28 @@ impl MemoryChecker
     // Returns the regions that an event ends.
     mtd const endedBy(event: *const MemoryEvent)->[..] const u32 => rangeOf(ref .ended, event.firstRegion, event.regionCount)
 
+    // Returns whether a part of a region leads to what an event ends.
+    //
+    // A closure reads its captures again at each call: what a captured owner has can end between two calls, and what a captured view
+    // shows cannot. The capture that the event itself ends does not count.
     private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
     {
         let ended = .endedBy(event)
-        var seen: Array!{u32}
-        seen.add(start)
+        var seen: Array!{u32}     // Regions, twice their number, with one more when a closure leads there
+        seen.add(2 * start)
         var at = 0_u64
         while at < seen.count
         {
-            let region  = seen[at]
-            let isPlace = region == .graph.find(event.place.region) and (at != 0 or meets(first, size, event.place.first, event.place.size))
-            if isPlace or Slice.contains(ended, region)
+            let region   = seen[at] / 2
+            let isInside = seen[at] % 2 != 0
+            let isOwn    = event.closure != NoValue and
+                           event.capture != AnyOffset and
+                           region == .graph.find(event.closure) and
+                           .isCapture(event.place.first, event.closureAt)
+            let isPlace  = not isOwn and
+                           region == .graph.find(event.place.region) and
+                           (at != 0 or meets(first, size, event.place.first, event.place.size))
+            if not isInside and (isPlace or Slice.contains(ended, region))
             {
                 return true
             }
@@ -1189,11 +1242,27 @@ impl MemoryChecker
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                if item.use != .None and
-                   (at != 0 or meets(item.offset, item.size, first, size)) and
-                   not Slice.contains(seen.toSlice(), next)
+                let holder = .closureOf(region, item.offset)
+                let isIts  = event.closure != NoValue and
+                             event.capture != AnyOffset and
+                             region == .graph.find(event.closure) and
+                             item.offset != AnyOffset and
+                             event.closureAt != AnyOffset and
+                             item.offset >= event.closureAt + event.capture + 8 and
+                             item.offset < event.closureAt + event.capture + 8 + event.captureSize
+                if item.use != .None and not isIts and (at != 0 or meets(item.offset, item.size, first, size))
                 {
-                    seen.add(next)
+                    let isCaptured = isInside or holder != NoValue
+                    if isCaptured and item.use != .Owned and Slice.contains(ended, next)
+                    {
+                        return true
+                    }
+
+                    let way = 2 * next + (isCaptured ? 1_u32 : 0)
+                    if not Slice.contains(seen.toSlice(), way)
+                    {
+                        seen.add(way)
+                    }
                 }
 
                 word = item.next

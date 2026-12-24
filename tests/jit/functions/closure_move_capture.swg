@@ -135,3 +135,24 @@ func make(item: #move Item)->Swag.MovedFunc!{func||()->s32}
     let work = func|#move values|()->s32 => values[0] + values[2]
     Swag.require(work() == 7)
 }
+
+// The body can move what the closure owns: the next call finds an empty value, and nobody releases it twice.
+#test
+{
+    var drops = 0
+    var item  = Item{ref drops, 7}
+    scope
+    {
+        let take = func|#move item|()->s32
+        {
+            let taken = #move item
+            return taken.value
+        }
+
+        Swag.require(take() == 7)
+        Swag.require(drops == 1)
+        Swag.require(take() == 0)
+    }
+
+    Swag.require(drops == 1)
+}

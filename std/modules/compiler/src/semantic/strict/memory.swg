@@ -44,6 +44,12 @@ struct MemoryEvent
     isGiven:     bool              // The caller of the function does not see it: a value that goes away at its end
     callee:      u32 = NoValue     // Function of the program that does it
     param:       u32 = NoValue     // Its parameter that the place is a part of
+    given:       u32 = NoValue     // Parameter of the called function that receives the closure that does it
+    closure:     u32 = NoValue     // Region that has the closure that does it
+    closureAt:   u64               // Where in this region
+    capture:     u64 = AnyOffset   // The capture that it ends a part of, as an offset in what the closure captured
+    captureSize: u64
+    isUnknown:   bool              // The code that runs is not known, only what it captured
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
@@ -65,8 +71,15 @@ struct MemoryStore
 // Holds a closure that a place has.
 struct MemoryClosure
 {
-    region:   u32
-    function: u32     // In the program
+    region: u32
+    first:  u64     // Where its code is in this region
+}
+
+// Holds a closure that a call put behind an address.
+struct KeptClosure
+{
+    shown:   u32     // Region of this address
+    closure: MemoryClosure
 }
 
 // Holds a value that goes in an object, which it can have inside.
@@ -147,7 +160,10 @@ struct MemoryChecker
     classes:      Array!{StrictPlace}
     isJudging:    bool     // A place that the clauses name is no way out
     facts:        Array!{StrictFact}     // What a function without clause does
-    closures:     Array!{MemoryClosure}
+    kept:         Array!{KeptClosure}     // Closures that calls put somewhere
+    captured:     Array!{u32}             // Regions that the captures of this closure show, as its parameters do
+    captures:     u32 = NoValue           // Region of what this closure captured
+    called:       HashTable!{u32, u32}     // By instruction: a closure that it calls
     circles:      Array!{MemoryCircle}
     callees:      Array!{u32}     // By instruction: function of the program that it calls, or `NoValue`
     loads:        Array!{u32}     // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
@@ -211,7 +227,7 @@ impl MemoryChecker
         .readParams()
         .readMarks()
         .copyMarks()
-        .readCode()
+        .readAll()
         .readScopes()
         .finish()
         if not .graph.isOver()
@@ -273,7 +289,10 @@ impl MemoryChecker
         .moveAts.clear()
         .facts.clear()
         .uses.clear()
-        .closures.clear()
+        .kept.clear()
+        .captured.clear()
+        .captures = NoValue
+        .called.clear()
         .circles.clear()
         .drops.clear()
         reset(ref .given, count, NoValue)
@@ -393,6 +412,7 @@ impl MemoryChecker
             .graph.regions[place.region].isShowing = true
             .bind(at, place.region, 0)
             .paramPlace.add(place)
+            .captures = place.region
             .readCaptures(place.region)
         }
 
@@ -603,7 +623,8 @@ impl MemoryChecker
             let capture = ref program.closureCaptures[i]
             if capture.isAddress
             {
-                discard .graph.addWord(region, capture.offset, {offset: capture.offset, size: 8, target: capture.type, use: .View})
+                let word = .graph.addWord(region, capture.offset, {offset: capture.offset, size: 8, target: capture.type, use: .View})
+                .captured.add(.graph.words[word].target)
                 continue
             }
 
@@ -613,7 +634,11 @@ impl MemoryChecker
             {
                 var fact = deref word
                 fact.use = capture.isOwned ? word.use : AddressUse.View
-                discard .graph.addWord(region, word.offset, fact)
+                let index = .graph.addWord(region, word.offset, fact)
+                if .program.types.plainOf(word.type) == .program.types.plainOf(capture.type)
+                {
+                    .captured.add(.graph.words[index].target)
+                }
             }
         }
     }

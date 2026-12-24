@@ -67,6 +67,7 @@ struct Region
     isMixed:    bool     // It is perhaps not the variable that it stands for, but something without a name
     isLost:     bool     // It is perhaps something that no link tells the place of
     firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
+    firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
 }
 
 // Holds a variable or a parameter that a region stands for beside its first one.
@@ -83,6 +84,13 @@ private struct KnownLink
     link:  u32
 }
 
+// Holds a function that a closure can run.
+struct RegionCode
+{
+    function: u32     // In the program
+    next:     u32
+}
+
 private struct RegionPair
 {
     first, second: u32
@@ -95,6 +103,7 @@ struct RegionGraph
     words:   Array!{RegionWord}
     links:   Array!{RegionLink}
     aliases: Array!{RegionAlias}
+    codes:   Array!{RegionCode}
     steps:   u64     // Work done for the function, which has a limit
     limit:   u64
 
@@ -188,6 +197,7 @@ impl RegionGraph
         .words.clear()
         .links.clear()
         .aliases.clear()
+        .codes.clear()
         .known.clear()
         .steps = 0
     }
@@ -201,7 +211,7 @@ impl RegionGraph
     {
         let index = cast(u32, .regions.count)
         .steps += 1
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, false, NoValue})
+        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, false, NoValue, NoValue})
         return index
     }
 
@@ -230,6 +240,22 @@ impl RegionGraph
     {
         let item = ref .regions[region]
         return item.flags != .Zero and item.firstAlias == NoValue and not item.isLoose and not item.isMixed
+    }
+
+    // Adds the code of a function.
+    mtd addCode(function: u32)->u32
+    {
+        let region = .add(.Fixed, 0, Native.Invalid)
+        .codes.add({function, NoValue})
+        .regions[region].firstCode = cast(u32, .codes.count) - 1
+        return region
+    }
+
+    // Returns whether a region has the code of functions that are all known.
+    mtd const isKnownCode(region: u32)->bool
+    {
+        let item = ref .regions[region]
+        return item.firstCode != NoValue and item.flags == .Fixed and not item.isMixed and not item.isLost and not .hasPlace(region)
     }
 
     // Returns whether a link tells where a region is.
@@ -485,6 +511,15 @@ impl RegionGraph
                     .aliases.add(RegionAlias{item.flags, item.root, kept.firstAlias})
                     kept.firstAlias = cast(u32, .aliases.count) - 1
                 }
+            }
+
+            var code = item.firstCode
+            while code != NoValue
+            {
+                let next = .codes[code].next
+                .codes[code].next = kept.firstCode
+                kept.firstCode = code
+                code = next
             }
 
             var other = item.firstAlias

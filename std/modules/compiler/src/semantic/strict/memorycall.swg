@@ -36,9 +36,8 @@ impl MemoryChecker
 {
     mtd readCall(at: u32, inst: *const IrInst)
     {
-        let program = unwrap .program
-        let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
-        let callee  = .callees[at]
+        let args   = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let callee = .callees[at]
         if .isEnd[at]
         {
             .readDrop(at, args, callee)
@@ -47,11 +46,22 @@ impl MemoryChecker
 
         if callee == NoValue
         {
-            .readUnknownCall(inst, args)
-            .readClosures(at, args)
+            if inst.op != .CallIndirect or not .callClosure(at, inst, args)
+            {
+                .readUnknownCall(inst, args)
+                .readClosures(at, args, NoValue)
+            }
+
             return
         }
 
+        .callFunction(at, inst, args, callee, {})
+    }
+
+    // Reads what a call to a function does. For a closure, `captured` is the place of what it captured.
+    private mtd callFunction(at: u32, inst: *const IrInst, args: [..] const IrValue, callee: u32, captured: MemoryPlace)
+    {
+        let program   = unwrap .program
         let info      = ref program.functions[callee]
         let signature = .signatures!.of(callee)
         if info.kind == .View
@@ -68,6 +78,10 @@ impl MemoryChecker
         let isStored = returnsInMemory(program, info.returnType)
         var params: Array!{MemoryPlace}
         .readArguments(args[isStored and args.count != 0 ? 1_u64 : 0 to], info, ref params)
+        if captured.region != NoValue
+        {
+            params.add(captured)
+        }
 
         // What the result shows.
         var shown: Array!{MemoryPlace}
@@ -133,8 +147,8 @@ impl MemoryChecker
             }
         }
 
-        .readClosures(at, args)
-        .readGiven(at, callee, info, params.toSlice(), ref shown)
+        .readClosures(at, args, callee)
+        .readGiven(at, callee, info, rangeOf(ref params, 0, info.paramCount), ref shown)
         if shown.isEmpty()
         {
             return
@@ -280,33 +294,6 @@ impl MemoryChecker
         }
     }
 
-    // A closure that a call receives can run, and does what its body does to what it captured.
-    private mtd readClosures(at: u32, args: [..] const IrValue)
-    {
-        for value, i in args where .isAddress(value)
-        {
-            let region = .graph.find(.regionOf[value])
-            for k in .closures.count where .graph.find(.closures[k].region) == region
-            {
-                let function = .closures[k].function
-                let info     = ref .program!.functions[function]
-                if not info.isClosure or Slice.contains(args[0 until i], value)
-                {
-                    continue
-                }
-
-                var params: Array!{MemoryPlace}
-                params.resize(info.paramCount)
-                params.add({region: region, first: 8})
-                for ref fact in .signatures!.of(function).found where fact.kind == .Ends
-                {
-                    .addEnd(at, function, ref fact.place, params.toSlice(), false)
-                    .events.backPtr().param = NoValue
-                }
-            }
-        }
-    }
-
     // Adds what a call ends.
     private mtd addEnd(at, callee: u32, place: *const StrictPlace, params: [..] const MemoryPlace, isDropping: bool)
     {
@@ -344,6 +331,9 @@ impl MemoryChecker
                       place.count == 0 and
                       not program.params[info.firstParam + place.index].isMe
         let isOwner = kind == .Struct or kind == .Record
+        let capture = place.root == .Param and place.index == info.paramCount and place.count != 0
+                      ? .captureRange(callee, place.steps[0].first)
+                      : CaptureRange{AnyOffset, 0}
         .events.add(MemoryEvent{
             at: at,
             kind: .Ends,
@@ -351,7 +341,9 @@ impl MemoryChecker
             isStorage: isWhole and not isOwner and not found.isHeld,
             callee: callee,
             param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
-            effect: .effect})
+            effect: .effect,
+            capture: capture.first,
+            captureSize: capture.size})
         if isDropping
         {
             .endValue(at, found)
@@ -470,13 +462,29 @@ impl MemoryChecker
         return place.count != 0 and .types.wordAt(type, place.steps[0].first).use == .View
     }
 
+    // Returns whether a call through an address has no result in memory, by the type of the closure that it calls.
+    private mtd isWithoutResult(args: [..] const IrValue)->bool
+    {
+        let last = args.count != 0 ? args[args.count - 1] : NoValue
+        if last == NoValue or not .isAddress(last) or .shiftOf[last] == AnyOffset or .shiftOf[last] < 8
+        {
+            return false
+        }
+
+        let types = ref .program!.types
+        let type  = .typeAt(.graph.regions[.graph.find(.regionOf[last])].type, .shiftOf[last] - 8, ClosureCaptureSize + 8)
+        return types.kindOf(type) == .Closure and types.get(types.plainOf(type)).element == Native.Void
+    }
+
     // A call through an address does what nothing says. Its result shows all that it received.
     private mtd readUnknownCall(inst: *const IrInst, args: [..] const IrValue)
     {
+        let hasNoResult = .isWithoutResult(args)
         var shown: Array!{MemoryPlace}
         for value, i in args where .isAddress(value)
         {
             let isFirst = i == 0 and
+                          not hasNoResult and
                           inst.type == .Void and
                           .graph.regions[.graph.find(.regionOf[value])].flags == .Local
             if not isFirst
@@ -500,7 +508,7 @@ impl MemoryChecker
             .graph.regions[.graph.find(region)].isEmpty = false
             .bind(inst.dst, region, AnyOffset)
         }
-        else if inst.type == .Void and shown.count < args.count and .isAddress(args[0])
+        else if not hasNoResult and inst.type == .Void and shown.count < args.count and .isAddress(args[0])
         {
             let region = .graph.find(.regionOf[args[0]])
             let type   = .graph.regions[region].type
@@ -537,8 +545,23 @@ impl MemoryChecker
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)
     {
         const MaxDepth = 4_u32
-        for word in words where not .graph.isOver()
+        const ClosureWords = ClosureCaptureSize / 8 + 1
+        let areClosures = .areClosures(sources)
+        var ready = 0_u64
+        for word, i in words where i >= ready and not .graph.isOver()
         {
+            if areClosures and word.use == .View and word.type == Native.Invalid
+            {
+                for ref source in sources
+                {
+                    let closure = MemoryPlace{region: source.region, first: source.first, size: ClosureWords * 8}
+                    discard .copyClosure(at, {region: region, first: shifted(first, word.offset), size: ClosureWords * 8}, closure, callee)
+                }
+
+                ready = i + ClosureWords
+                continue
+            }
+
             let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
             if word.use == .Owned
             {
@@ -616,6 +639,8 @@ impl MemoryChecker
 
             .shownTypes.add(ShownType{type, NoValue, #move found})
         }
+
+        .keepClosures(region, type, sources)
 
         let parts = ref .shownTypes[known].parts
         if parts.isEmpty()
@@ -782,6 +807,14 @@ impl MemoryChecker
         if from != Native.Invalid
         {
             .types.addWords(from, 0, ref words)
+            for ref word in words where .program!.types.kindOf(.program.types.plainOf(word.type)) == .Closure
+            {
+                if .codeAt(step.region, shifted(step.first, word.offset)) != NoValue
+                {
+                    .addCaptured(step.region, shifted(step.first, word.offset), type, parts, step.depth)
+                    word.use = .None
+                }
+            }
         }
         else
         {
@@ -791,7 +824,8 @@ impl MemoryChecker
                 let word = .graph.words[at]
                 if meets(word.offset, 8, step.first, step.size)
                 {
-                    words.add({word.offset, 8, Native.Invalid, .graph.regions[.graph.find(word.target)].type, word.use})
+                    let isCode = .graph.regions[.graph.find(word.target)].firstCode != NoValue
+                    words.add({word.offset, 8, Native.Invalid, .graph.regions[.graph.find(word.target)].type, isCode ? AddressUse.None : word.use})
                 }
 
                 at = word.next

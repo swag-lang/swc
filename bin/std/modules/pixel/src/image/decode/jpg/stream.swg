@@ -280,7 +280,11 @@ impl Decoder
                 try .readDriMarker()
 
             default:
-                if cast(u32, c) & cast(u32, M_APP0) == cast(u32, M_APP0)
+                if c == .M_COM and .decOptions.decodeMetadata
+                {
+                    try .readComment()
+                }
+                else if cast(u32, c) >= cast(u32, M_APP0) and cast(u32, c) <= cast(u32, M_APP15)
                 {
                     try .readAppMarker(c)
                 }
@@ -292,6 +296,28 @@ impl Decoder
         }
 
         return Marker.M_ERROR
+    }
+
+    // Keeps a comment under the name that PNG gives it.
+    mtd readComment() fail
+    {
+        var left = .getBits1(16)
+        if left < 2
+        {
+            fail InvalidFormatError{"bad marker"}
+        }
+
+        left -= 2
+        var record: ImageMetadata
+        record.tag = "Comment"
+        record.value.reserve(left)
+        while left
+        {
+            record.value.add(cast(u8, .getBits1(8)))
+            left -= 1
+        }
+
+        .metadata.add(#move record)
     }
 
     mtd readVariableMarker(_: Marker) fail

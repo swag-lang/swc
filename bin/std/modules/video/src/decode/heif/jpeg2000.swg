@@ -59,7 +59,8 @@ impl Container
             }
         }
 
-        if (try .colorSignal(ref resolved)).isHighRange()
+        let signal = try .colorSignal(ref resolved)
+        if signal.isHighRange()
         {
             fail UnsupportedFormatError{"HEIF reduced previews do not convert HDR transfer functions"}
         }
@@ -85,7 +86,7 @@ impl Container
 
         if options.decodeMetadata
         {
-            .writeMetadata(.primary, layout, ref image)
+            .writeMetadata(.primary, layout, signal, ref image)
         }
 
         return #move image

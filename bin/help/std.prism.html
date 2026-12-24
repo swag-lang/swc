@@ -12236,7 +12236,7 @@ overlay.<span class="SFct">publish</span>()</span></div>
 </td></tr>
 <tr><td id="Prism_Streaming_Pack_ResourceInput_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Unique name within the pack.</p>
 </td></tr>
-<tr><td id="Prism_Streaming_Pack_ResourceInput_parts" class="code-type">parts</td><td class="code-type">[..] [..] const u8</td><td><p>Ordered payload slices.</p>
+<tr><td id="Prism_Streaming_Pack_ResourceInput_parts" class="code-type">parts</td><td class="code-type">[..] const ([..] const u8)</td><td><p>Ordered payload slices.</p>
 </td></tr>
 </tbody>
 </table>
@@ -17227,7 +17227,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Prism_SubmitDesc_lists" class="code-type">lists</td><td class="code-type">[..] *const <a href="#Prism_CommandList">Prism.CommandList</a></td><td><p>Lists to run, in order.</p>
+<tr><td id="Prism_SubmitDesc_lists" class="code-type">lists</td><td class="code-type">[..] const (*const <a href="#Prism_CommandList">Prism.CommandList</a>)</td><td><p>Lists to run, in order.</p>
 </td></tr>
 <tr><td id="Prism_SubmitDesc_queue" class="code-type">queue</td><td class="code-type"><a href="#Prism_QueueKind">Prism.QueueKind</a></td><td><p>Queue that runs the lists.</p>
 </td></tr>
@@ -35823,7 +35823,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="api-item api-item-func"><span id="Prism_Animator_evaluate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Animator.evaluate</span> <a class="api-item-permalink" href="#Prism_Animator_evaluate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/animation/animator.swg#L30">src</a></div>
 <p>Advances every player of <span class="code-inline">instances</span> by <span class="code-inline">seconds</span>, then evaluates them all into <span class="code-inline">world</span>.</p>
 <p>Returns once every instance is written. Fails only when a job raises, which evaluation does not do today.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">evaluate</span>(instances: [..] *<span class="SCst"><a href="#Prism_AnimationInstance">AnimationInstance</a></span>, world: *<span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>, seconds: <span class="STpe">f32</span> = <span class="SNum">0</span>) <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">evaluate</span>(instances: [..] <span class="SKwd">const</span> (*<span class="SCst"><a href="#Prism_AnimationInstance">AnimationInstance</a></span>), world: *<span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>, seconds: <span class="STpe">f32</span> = <span class="SNum">0</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_Draco_Attribute_elementSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Attribute.elementSize</span> <a class="api-item-permalink" href="#Prism_Draco_Attribute_elementSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/import/gltf/draco/draco.swg#L61">src</a></div>
@@ -36291,7 +36291,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_Streaming_CompletionQueue_push" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompletionQueue.push</span> <a class="api-item-permalink" href="#Prism_Streaming_CompletionQueue_push" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/source.swg#L231">src</a></div>
 <p>Returns completed reads to their loader.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">push</span>(reads: [..] *<span class="SCst"><a href="#Prism_Streaming_Read">Read</a></span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">push</span>(reads: [..] <span class="SKwd">const</span> (*<span class="SCst"><a href="#Prism_Streaming_Read">Read</a></span>))</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_Streaming_CompletionQueue_take" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompletionQueue.take</span> <a class="api-item-permalink" href="#Prism_Streaming_CompletionQueue_take" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/source.swg#L258">src</a></div>
@@ -37851,7 +37851,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="api-item api-item-func"><span id="Prism_Streaming_ISource_submit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISource.submit</span> <a class="api-item-permalink" href="#Prism_Streaming_ISource_submit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/source.swg#L284">src</a></div>
 <p>Starts every read of <span class="code-inline">reads</span>.</p>
 <p>Each read is pushed to <span class="code-inline">completions</span> once it has completed or failed, from any thread, possibly before <span class="code-inline">submit</span> returns.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">submit</span>(reads: [..] *<span class="SCst"><a href="#Prism_Streaming_Read">Read</a></span>, completions: *<span class="SCst"><a href="#Prism_Streaming_CompletionQueue">CompletionQueue</a></span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">submit</span>(reads: [..] <span class="SKwd">const</span> (*<span class="SCst"><a href="#Prism_Streaming_Read">Read</a></span>), completions: *<span class="SCst"><a href="#Prism_Streaming_CompletionQueue">CompletionQueue</a></span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_ITargetTexelReadback_readTargetTexels" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ITargetTexelReadback.readTargetTexels</span> <a class="api-item-permalink" href="#Prism_ITargetTexelReadback_readTargetTexels" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L952">src</a></div>
@@ -38728,7 +38728,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="api-item api-item-func"><span id="Prism_PrimitiveFile_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">PrimitiveFile.decode</span> <a class="api-item-permalink" href="#Prism_PrimitiveFile_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/primitivefile.swg#L83">src</a></div>
 <p>Builds the primitive from the bytes of its ranges, given in the order of <span class="code-inline">ranges</span>, each decoded by <a href="#Prism_GeometryRange_decode">Prism.GeometryRange.decode</a> when it is encoded.</p>
 <p>The result holds the vertex arrays and the indices, and the tangents the importer would have generated; its material is left to the deferred primitive. Safe to call from any thread. Fails when the bytes do not hold the geometry the file describes.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decode</span>(ranges: [..] [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Prism_Primitive">Primitive</a></span> <span class="SKwd">fail</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decode</span>(ranges: [..] <span class="SKwd">const</span> ([..] <span class="SKwd">const</span> <span class="STpe">u8</span>))-&gt;<span class="SCst"><a href="#Prism_Primitive">Primitive</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_PrimitiveFile_isEmpty" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">PrimitiveFile.isEmpty</span> <a class="api-item-permalink" href="#Prism_PrimitiveFile_isEmpty" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/primitivefile.swg#L75">src</a></div>
@@ -40598,7 +40598,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="api-item api-item-func"><span id="Prism_Streaming_Pack_Writer_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.add</span> <a class="api-item-permalink" href="#Prism_Streaming_Pack_Writer_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/pack/writer.swg#L64">src</a></div>
 <p>Adds resource <span class="code-inline">name</span> of section <span class="code-inline">kind</span>, made of <span class="code-inline">parts</span> in order, described by <span class="code-inline">descriptor</span>.</p>
 <p>The descriptor is stored in the index, so that a reader plans its reads of the parts from the index alone, as the dimensions and format of a texture let it choose its levels. Names are unique in a pack; adding a name again replaces its resource.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(kind: <span class="STpe">u32</span>, name: <span class="STpe">string</span>, parts: [..] [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, descriptor: [..] <span class="SKwd">const</span> <span class="STpe">u8</span> = [])</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(kind: <span class="STpe">u32</span>, name: <span class="STpe">string</span>, parts: [..] <span class="SKwd">const</span> ([..] <span class="SKwd">const</span> <span class="STpe">u8</span>), descriptor: [..] <span class="SKwd">const</span> <span class="STpe">u8</span> = [])</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_Streaming_Pack_Writer_addBatch" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Writer.addBatch</span> <a class="api-item-permalink" href="#Prism_Streaming_Pack_Writer_addBatch" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/pack/writer.swg#L82">src</a></div>
@@ -40743,7 +40743,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>

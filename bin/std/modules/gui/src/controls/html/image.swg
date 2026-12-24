@@ -697,7 +697,7 @@ impl HtmlImageCache
 
         if Utf8.startsWith(source, "data:")
         {
-            let embedded = catch Image.fromDataUri(source) { return null }
+            let embedded = catch Image.fromDataUri(source, {useDisplayColors: true}) { return null }
             .entries[slot].image       = embedded
             .entries[slot].naturalSize = Math.Vector2{cast(f32, embedded.width), cast(f32, embedded.height)}
             .entries[slot].loaded      = true
@@ -739,7 +739,7 @@ impl HtmlImageCache
             return ref .entries[slot]
         }
 
-        let image = catch Image.load(fileName.toString()) { return null }
+        let image = catch Image.load(fileName.toString(), {useDisplayColors: true}) { return null }
 
         .entries[slot].image       = image
         .entries[slot].naturalSize = Math.Vector2{cast(f32, image.width), cast(f32, image.height)}
@@ -765,7 +765,7 @@ impl HtmlImageCache
         default: fail Swag.SystemError{"Unsupported publication cover image format"}
         }
 
-        var limits: DecodeOptions
+        var limits = DecodeOptions{useDisplayColors: true}
         limits.maxInputBytes   = 2 * 1024 * 1024
         limits.maxPixels       = 16 * 1024 * 1024
         limits.maxDecodedBytes = 64 * 1024 * 1024

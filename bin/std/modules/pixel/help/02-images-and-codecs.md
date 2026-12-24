@@ -413,6 +413,13 @@ zero removes a particular limit. KTX2 supercompression also applies the byte lim
 to the whole inflated level. `decodePixels: false` indexes and probes geometry
 without allocating image pixels. Metadata remains optional and owned by the image.
 
+[[Pixel.Metadata]] reads the records of any codec under the same names: the density in pixels per
+inch, the title, description, author, copyright, software and comment, the XMP packet, and the EXIF
+preview. [[Pixel.Metadata.setDensity]] changes the density. JPEG, PNG, WebP, TIFF and JPEG XL exchange
+their density, EXIF fields and XMP packets when a picture is saved in another format, and BMP keeps
+the density. TIFF and JPEG XL decoders turn the pixels upright and report no orientation; the other
+decoders keep the stored pixels, and [[Pixel.Exif.orientationOf]] tells how to turn them.
+
 User-registered decoder types can implement [[Pixel.IImageSetDecoder]] alongside
 [[Pixel.IImageDecoder]]. The reader owns the bytes borrowed by `open`, keeps the
 decoder at a stable address, and performs common animation compositing. `readFrame`
@@ -450,7 +457,7 @@ write straight-alpha file samples.
 | `pixels` | Owned bytes, bottom row first |
 | `pixelFormat` | Encoding of each pixel |
 | `alphaMode` | Straight or premultiplied alpha association |
-| `metadata` | Codec metadata preserved when supported |
+| `metadata` | Codec metadata preserved when supported; [[Pixel.Metadata.densityOf]] and [[Pixel.Metadata.textOf]] read it whatever the format |
 
 > WARNING: Low-level access through `pixels` must honor `pixelFormat`,
 > `bytesPerPixel`, `rowStride`, and the bottom-up row order.

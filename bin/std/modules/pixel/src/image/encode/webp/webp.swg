@@ -561,35 +561,13 @@ impl Encoder
         destination[2] = cast(u8, value >> 16)
     }
 
-    func findMetadata(image: *const Image, tag: string, signature: u32)->maybe *const ImageMetadata
+    func metadataChunkSize(payload: [..] const u8)->u64 => payload.count ? riffChunkSize(payload.count) : 0_u64
+
+    func writeMetadataChunk(destination: [*] u8, chunk: u32, payload: [..] const u8)->u64
     {
-        for index in image.metadata.count
-        {
-            let record = ref image.metadata[index]
-            if record.signature == signature and record.isTag(tag) and record.value.count
-            {
-                return cast(*const ImageMetadata, record)
-            }
-        }
-
-        return null
-    }
-
-    func metadataChunkSize(metadata: maybe *const ImageMetadata)->u64
-    {
-        if metadata
-        {
-            return riffChunkSize(metadata.value.count)
-        }
-
-        return 0
-    }
-
-    func writeMetadataChunk(destination: [*] u8, chunk: u32, metadata: *const ImageMetadata)->u64
-    {
-        let data = writeRiffChunkHeader(destination, chunk, metadata.value.count)
-        Memory.copy(data, metadata.value.storage(), metadata.value.count)
-        return riffChunkSize(metadata.value.count)
+        let data = writeRiffChunkHeader(destination, chunk, payload.count)
+        Memory.copy(data, payload.buffer, payload.count)
+        return riffChunkSize(payload.count)
     }
 
     func writeVp8xChunk(destination: [*] u8, image: *const Image, flags: u8)
@@ -605,7 +583,7 @@ impl Encoder
         writeU24(header + 7, heightMinusOne)
     }
 
-    func writeMetadataChunks(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image, icc, exif, xmp: maybe *const ImageMetadata) fail
+    func writeMetadataChunks(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image, icc, exif, xmp: [..] const u8) fail
     {
         let bytes = unwrap encoded.toSlice()
         Swag.assert(bytes.count >= 20 and
@@ -619,7 +597,7 @@ impl Encoder
             fail InvalidFormatError{"WebP encoder produced a truncated extended header"}
         }
 
-        if icc and icc.value.count > Swag.U32.Max - 4
+        if icc.count > Swag.U32.Max - 4
         {
             fail UnsupportedFormatError{"WebP ICC profile does not fit in RIFF"}
         }
@@ -636,17 +614,17 @@ impl Encoder
 
         let output = try reserveRiff(result, chunkBytes)
         var featureFlags: u8
-        if icc
+        if icc.count
         {
             featureFlags |= WEBP_FEATURE_ICC
         }
 
-        if exif
+        if exif.count
         {
             featureFlags |= WEBP_FEATURE_EXIF
         }
 
-        if xmp
+        if xmp.count
         {
             featureFlags |= WEBP_FEATURE_XMP
         }
@@ -672,7 +650,7 @@ impl Encoder
             cursor = output + riffChunkSize(10)
         }
 
-        if icc
+        if icc.count
         {
             cursor += writeMetadataChunk(cursor, WEBP_FOURCC_ICCP, icc)
         }
@@ -681,12 +659,12 @@ impl Encoder
         Memory.copy(cursor, imageChunks, imageChunkSize)
         cursor += imageChunkSize
 
-        if exif
+        if exif.count
         {
             cursor += writeMetadataChunk(cursor, WEBP_FOURCC_EXIF, exif)
         }
 
-        if xmp
+        if xmp.count
         {
             cursor += writeMetadataChunk(cursor, WEBP_FOURCC_XMP, xmp)
         }
@@ -3149,10 +3127,10 @@ internal impl IImageEncoder for Encoder
             settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
-        let icc         = Encoder.findMetadata(ref image, "ICC", 0)
-        let exif        = Encoder.findMetadata(ref image, "Exif", 1)
-        let xmp         = Encoder.findMetadata(ref image, "XMP", 0)
-        let hasMetadata = icc != null or exif != null or xmp != null
+        let icc         = Metadata.profileOf(image.metadata.toSlice())
+        let exif        = Exif.blockWithDensity(image.metadata.toSlice())
+        let xmp         = Metadata.xmpOf(image.metadata.toSlice())
+        let hasMetadata = icc.count or exif.count or xmp.count
         var encoded: ConcatBuffer
         let output:  *ConcatBuffer = hasMetadata ? ref encoded : result
         if settings.compression == .Lossy
@@ -3219,7 +3197,7 @@ internal impl IImageEncoder for Encoder
 
         if hasMetadata
         {
-            try Encoder.writeMetadataChunks(result, ref encoded, ref image, icc, exif, xmp)
+            try Encoder.writeMetadataChunks(result, ref encoded, ref image, icc.toSlice(), exif.toSlice(), xmp)
         }
     }
 }

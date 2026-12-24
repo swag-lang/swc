@@ -1,7 +1,7 @@
 //! Format: Tagged Image File Format (TIFF) encoder component.
 //! Supported: Little-endian grayscale and RGB with optional alpha, as 8- or 16-bit integers and 16- or 32-bit floating point.
 //! Supported compression: None, PackBits, LZW and Deflate, in one strip.
-//! Supported metadata: ICC profiles.
+//! Supported metadata: density, descriptive and EXIF fields, orientation, XMP and ICC profiles.
 //! Not supported: Big-endian, planar, tiled, BigTIFF, and JPEG output. `PageWriter` writes several pages.
 //! Role: This file owns IFD and strip emission, sample packing, and top-level encoding.
 //
@@ -14,7 +14,7 @@ internal struct Encoder {}
 
 const HeaderBytes = 8_u64
 
-// Directory entries and sample arrays of a page without its name and profile.
+// Directory entries and sample arrays of a page without its name and metadata.
 private const MaxDirectoryBytes = 256_u64
 
 // Selects the strip compression used by the TIFF encoder.
@@ -30,15 +30,6 @@ public enum Compression
 public struct EncodeOptions
 {
     public compression: Compression     // Compression applied to image strips; defaults to `.None`.
-}
-
-// Append one 12-byte IFD entry (little-endian).
-func addEntry(result: *ConcatBuffer, tag, type: u16, count, value: u32)
-{
-    result.addNative(tag)
-    result.addNative(type)
-    result.addNative(count)
-    result.addNative(value)
 }
 
 private func nextPackBitsRun(source: [*] const u8, first, limit, count: u64)->u64
@@ -137,17 +128,6 @@ private func encodeFileRows(image: Image, output: [*] u8, rowBytes: u64)
         default:     Memory.copy(destination, source, rowBytes)
         }
     }
-}
-
-// Returns the first embedded ICC profile that fits a TIFF field stored outside its entry.
-private func findIccProfile(image: Image)->maybe *const ImageMetadata
-{
-    for ref record in image.metadata where record.signature == 0 and record.isTag("ICC") and record.value.count > 4
-    {
-        return record
-    }
-
-    return null
 }
 
 private func encodePackBitsRows(output: *Array!{u8}, image: Image, rowBytes: u64)
@@ -279,37 +259,105 @@ impl EncodedPage
     // Offset of the directory in a page that starts at `start`.
     mtd const directoryOffset(start: u64)->u64 => start + .storedBytes + (.storedBytes & 1)
 
+    // Adds the metadata that the page keeps. The EXIF density gives way to the one that has priority.
+    mtd const addDescription(fields: *Exif.Fields, image: Image)
+    {
+        let metadata    = image.metadata.toSlice()
+        let orientation = Exif.orientationOf(metadata)
+        fields.removeImageField(Exif.TagOrientation)
+        if orientation != 1
+        {
+            fields.image.add(Exif.shortField(TAG_ORIENTATION, [cast(u16, orientation)]))
+        }
+
+        let density = Metadata.densityOf(metadata)
+        if density.isKnown()
+        {
+            fields.removeImageField(Exif.TagResolutionX)
+            fields.removeImageField(Exif.TagResolutionY)
+            fields.removeImageField(Exif.TagResolutionUnit)
+            fields.addDensity(density)
+        }
+
+        let xmp = Metadata.xmpOf(metadata)
+        if xmp.count
+        {
+            fields.image.add(Exif.byteField(TAG_XMP, TYPE_BYTE, xmp))
+        }
+
+        let profile = Metadata.profileOf(metadata)
+        if profile.count
+        {
+            fields.image.add(Exif.byteField(TAG_ICC_PROFILE, TYPE_UNDEFINED, profile.toSlice()))
+        }
+    }
+
+    // Adds the fields that locate and describe the strip, which starts at `start`.
+    mtd const addStorage(fields: *Array!{Exif.Field}, image: Image, start: u64)
+    {
+        let samples   = cast(u32, image.pixelFormat.channels())
+        let grayscale = samples <= 2
+        var bits, formats: Array!{u16}
+        const FormatFloat = 3_u16
+        for samples
+        {
+            bits.add(cast(u16, image.pixelFormat.bitDepth()))
+            formats.add(FormatFloat)
+        }
+
+        fields.add(Exif.longField(TAG_IMAGE_WIDTH, cast(u32, image.width)))
+        fields.add(Exif.longField(TAG_IMAGE_LENGTH, cast(u32, image.height)))
+        fields.add(Exif.shortField(TAG_BITS_PER_SAMPLE, bits.toSlice()))
+        fields.add(Exif.shortField(TAG_COMPRESSION, [cast(u16, .compressionTag)]))
+        fields.add(Exif.shortField(TAG_PHOTOMETRIC, [cast(u16, grayscale ? PHOTO_BLACK_IS_ZERO : PHOTO_RGB)]))
+        fields.add(Exif.longField(TAG_STRIP_OFFSETS, cast(u32, start)))
+        fields.add(Exif.shortField(TAG_SAMPLES_PER_PIXEL, [cast(u16, samples)]))
+        fields.add(Exif.longField(TAG_ROWS_PER_STRIP, cast(u32, image.height)))
+        fields.add(Exif.longField(TAG_STRIP_BYTE_COUNTS, cast(u32, .storedBytes)))
+        if .predictor != 1
+        {
+            fields.add(Exif.shortField(TAG_PREDICTOR, [cast(u16, .predictor)]))
+        }
+
+        if image.pixelFormat.hasAlpha()
+        {
+            const UnassociatedAlpha = 2_u16
+            fields.add(Exif.shortField(TAG_EXTRA_SAMPLES, [UnassociatedAlpha]))
+        }
+
+        if image.pixelFormat.isFloat()
+        {
+            fields.add(Exif.shortField(TAG_SAMPLE_FORMAT, formats.toSlice()))
+        }
+
+        if .paged
+        {
+            // The total of zero means unknown, because pages are written one at a time.
+            const OnePageOfSeveral = 2_u32
+            fields.add(Exif.longField(TAG_NEW_SUBFILE_TYPE, OnePageOfSeveral))
+            fields.add(Exif.shortField(TAG_PAGE_NUMBER, [cast(u16, Math.min(.number, 65535)), 0]))
+        }
+
+        if .name.count
+        {
+            var name: Array!{u8}
+            name.add(cast([..] const u8, .name))
+            name.add(0)
+            fields.add(Exif.byteField(TAG_PAGE_NAME, TYPE_ASCII, name.toSlice()))
+        }
+    }
+
     // Appends the strip, the directory and its values, and returns the offset of the field that
     // locates the next directory. `start` is the even file offset of the first appended byte.
     mtd const write(result: *ConcatBuffer, image: Image, start: u64)->u64 fail
     {
-        let hasAlpha  = image.pixelFormat.hasAlpha()
-        let samples   = cast(u32, image.pixelFormat.channels())
-        let grayscale = samples <= 2
-        let bits      = cast(u32, image.pixelFormat.bitDepth())
-        let floating  = image.pixelFormat.isFloat()
-        let icc       = findIccProfile(image)
-
-        // Layout: pixel data | IFD | BitsPerSample array | SampleFormat array | page name | ICC profile.
-        // One or two SHORT values fit in the entry itself, like names of up to three bytes.
-        let ifdOffset  = .directoryOffset(start)
-        let iccBytes   = icc ? icc.value.count : 0_u64
-        let arrayBytes = samples > 2 ? cast(u64, samples) * 2 : 0_u64
-        let nameBytes  = .name.count ? .name.count + 1 : 0_u64
-        var numEntries = 9_u32
-        for present in [hasAlpha, .predictor != 1, floating, iccBytes != 0, .paged, .paged, nameBytes != 0]
-        {
-            numEntries += cast(u32, present)
-        }
-
-        let ifdLen     = 2_u64 + cast(u64, numEntries) * 12 + 4
-        let bpsOffset  = ifdOffset + ifdLen
-        let formatsAt  = bpsOffset + arrayBytes
-        let nameOffset = formatsAt + (floating ? arrayBytes : 0)
-        let nameStored = nameBytes > 4 ? nameBytes + (nameBytes & 1) : 0_u64
-        let iccOffset  = nameOffset + nameStored
-        let end        = iccOffset + iccBytes
-        if end > Swag.U32.Max
+        var values: Array!{u8}
+        let ifdOffset = .directoryOffset(start)
+        var fields    = Exif.Fields.ofMetadata(image.metadata.toSlice())
+        .addDescription(ref fields, image)
+        .addStorage(ref fields.image, image, start)
+        let link = fields.write(ref values, ifdOffset)
+        if ifdOffset + values.count > Swag.U32.Max
         {
             fail UnsupportedFormatError{"image is too big"}
         }
@@ -328,93 +376,20 @@ impl EncodedPage
             result.addNative(0_u8)
         }
 
-        // IFD (entries must be in ascending tag order)
-        result.addNative(cast(u16, numEntries))
-        if .paged
-        {
-            const OnePageOfSeveral = 2_u32
-            addEntry(result, TAG_NEW_SUBFILE_TYPE, TYPE_LONG, 1, OnePageOfSeveral)
-        }
-
-        addEntry(result, TAG_IMAGE_WIDTH, TYPE_LONG, 1, cast(u32, image.width))
-        addEntry(result, TAG_IMAGE_LENGTH, TYPE_LONG, 1, cast(u32, image.height))
-        addEntry(result, TAG_BITS_PER_SAMPLE, TYPE_SHORT, samples, samples > 2 ? cast(u32, bpsOffset) : bits * (samples == 2 ? 0x10001 : 1))
-        addEntry(result, TAG_COMPRESSION, TYPE_SHORT, 1, .compressionTag)
-        addEntry(result, TAG_PHOTOMETRIC, TYPE_SHORT, 1, grayscale ? PHOTO_BLACK_IS_ZERO : PHOTO_RGB)
-        addEntry(result, TAG_STRIP_OFFSETS, TYPE_LONG, 1, cast(u32, start))
-        addEntry(result, TAG_SAMPLES_PER_PIXEL, TYPE_SHORT, 1, samples)
-        addEntry(result, TAG_ROWS_PER_STRIP, TYPE_LONG, 1, cast(u32, image.height))
-        addEntry(result, TAG_STRIP_BYTE_COUNTS, TYPE_LONG, 1, cast(u32, .storedBytes))
-        if nameBytes
-        {
-            var inside: u32
-            for index in .name.count where nameBytes <= 4
-            {
-                inside |= cast(u32, .name[index]) << cast(u32, index * 8)
-            }
-
-            addEntry(result, TAG_PAGE_NAME, TYPE_ASCII, cast(u32, nameBytes), nameStored ? cast(u32, nameOffset) : inside)
-        }
-
-        if .paged
-        {
-            // The total of zero means unknown, because pages are written one at a time.
-            addEntry(result, TAG_PAGE_NUMBER, TYPE_SHORT, 2, Math.min(.number, 65535))
-        }
-
-        if .predictor != 1
-        {
-            addEntry(result, TAG_PREDICTOR, TYPE_SHORT, 1, .predictor)
-        }
-
-        if hasAlpha
-        {
-            addEntry(result, TAG_EXTRA_SAMPLES, TYPE_SHORT, 1, 2)     // 2 = unassociated alpha
-        }
-
-        const FormatFloat = 3_u32
-        if floating
-        {
-            let formats = samples > 2 ? cast(u32, formatsAt) : FormatFloat * (samples == 2 ? 0x10001 : 1)
-            addEntry(result, TAG_SAMPLE_FORMAT, TYPE_SHORT, samples, formats)
-        }
-
-        if icc and iccBytes
-        {
-            addEntry(result, TAG_ICC_PROFILE, TYPE_UNDEFINED, cast(u32, iccBytes), cast(u32, iccOffset))
-        }
-
-        result.addNative(0_u32)     // next IFD offset
-
-        if samples > 2
-        {
-            for samples
-            {
-                result.addNative(cast(u16, bits))
-            }
-
-            for floating ? samples : 0_u32
-            {
-                result.addNative(cast(u16, FormatFloat))
-            }
-        }
-
-        if nameStored
-        {
-            result.addBytes(.name)
-            for nameStored - .name.count
-            {
-                result.addNative(0_u8)
-            }
-        }
-
-        if icc and iccBytes
-        {
-            result.addBytes(icc.value.toSlice())
-        }
-
-        return ifdOffset + ifdLen - 4
+        result.addBytes(values.toSlice())
+        return ifdOffset + link
     }
+}
+
+private func metadataBytes(image: Image)->u64
+{
+    var result: u64
+    for ref record in image.metadata
+    {
+        result += record.value.count
+    }
+
+    return result
 }
 
 func writeHeader(result: *ConcatBuffer, firstDirectory: u64)
@@ -445,8 +420,7 @@ internal impl IImageEncoder for Encoder
         let page = try compressPage(image, userOptions)
 
         // A single output bucket can be moved to the byte-array API without a copy.
-        let icc      = findIccProfile(image)
-        let expected = page.directoryOffset(HeaderBytes) + MaxDirectoryBytes + (icc ? icc.value.count : 0_u64)
+        let expected = page.directoryOffset(HeaderBytes) + MaxDirectoryBytes + metadataBytes(image)
         if page.compressionTag == COMPRESSION_NONE and
            expected > result.granularity and
            not result.count()

@@ -174,7 +174,7 @@ func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget
         return #move drawn
     }
 
-    let options = DecodeOptions{maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,
+    let options = DecodeOptions{useDisplayColors: true, maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,
                                 maxDecodedBytes: Math.min(deref budget, 16 * 1024 * 1024)}
     var image = catch Image.decode(path, bytes.toSlice(), options) orelse Image{}
     if not image.isValid() or image.byteCount > deref budget

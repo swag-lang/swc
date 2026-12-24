@@ -167,6 +167,7 @@ func isWholeWordMatch(source: string, match, length: u64)->bool => Text.isWholeW
 // A compiled expression in `options` is borrowed for the matcher's lifetime; the matcher owns a
 // compiled expression when the option is empty. Invalid regular expressions fail.
 func createNameMatcher(query: string, options: SearchOptions)->Text.NameMatcher fail
+    where result from options
 {
     return try Text.NameMatcher.create(query,
                                        {
@@ -192,6 +193,7 @@ func createNameFilter(query: string, options: SearchOptions, wildcards = false)-
 
 // Appends every non-overlapping match in one text container.
 func collectTextMatches(source, query: string, options: SearchOptions, major, minor, baseOffset: u64, result: *Array!{SearchMatch})
+    where ends result
 {
     if not query.count
     {
@@ -208,6 +210,10 @@ func collectTextMatches(source, query: string, options: SearchOptions, major, mi
 
 // Appends matches from a prepared query without recompiling it for each text field.
 func collectTextMatches(source: string, matcher: *Text.NameMatcher, major, minor, baseOffset: u64, result: *Array!{SearchMatch})
+    where matcher keeps source
+    where ends any Parser.RegExp
+    where ends matcher
+    where ends result
 {
     for span in matcher.findAll(source)
     {
@@ -217,6 +223,7 @@ func collectTextMatches(source: string, matcher: *Text.NameMatcher, major, minor
 
 // Finds stable matches in one text window, returning the first unsearched file offset.
 internal func collectFileTextMatches(bytes, query: string, encoding: Text.Encoding, options: SearchOptions, baseOffset, firstOffset, stableEnd: u64, result: *Array!{SearchMatch})->u64
+    where ends result
 {
     var decoded: String
     var text = bytes

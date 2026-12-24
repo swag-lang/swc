@@ -110,6 +110,7 @@ private struct DeepLayout
 impl Part
 {
     mtd const readDeepChunk(buffer: [..] const u8, level: Level, chunkIndex: u64, index: u32, multipart: bool, seen: *Array!{bool})->DeepChunk fail
+        where result from buffer
     {
         var offset     = .chunkOffset(buffer, level.firstChunk + chunkIndex)
         let position   = .tiled ? 16_u64 : 4_u64
@@ -192,6 +193,10 @@ impl Part
 
     // Restores the cumulative counts of a chunk and returns its number of samples.
     mtd const readDeepCounts(chunk: DeepChunk, scratch: *DeepScratch)->u64 fail
+        where scratch.planes.zlib keeps chunk
+        where ends scratch.ends
+        where ends scratch.planes.runs
+        where ends scratch.rowStarts
     {
         let pixels = chunk.width * chunk.rows
         var table  = chunk.counts
@@ -242,6 +247,11 @@ impl Part
 
     // Unpacks both the counts and the samples of a chunk.
     mtd const unpackDeepChunk(chunk: DeepChunk, options: DecodeOptions, scratch: *DeepScratch)->[..] const u8 fail
+        where result from chunk or scratch
+        where scratch.planes.zlib keeps chunk
+        where ends scratch.ends
+        where ends scratch.planes.runs
+        where ends scratch.rowStarts
     {
         let total = try .readDeepCounts(chunk, scratch)
         if chunk.expected / .pixelBytes != total or chunk.expected % .pixelBytes

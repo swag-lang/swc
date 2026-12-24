@@ -72,6 +72,7 @@ public impl AboutDlg
     // opens it from the second link; the first link opens the Swag website.
     #[Swag.Discardable]
     func createApplication(from: *Surface, params: ApplicationAboutDlgParams)->*AboutDlg
+        where result from nothing
     {
         let texts = strings()
 
@@ -292,6 +293,7 @@ public impl AboutDlg
     // The dialog uploads its own copy, so the caller may release `image` after this call. The
     // image keeps its supplied aspect ratio and contributes `width` by `height` to the fitted box.
     mtd addSectionImage(image: Image, width, height: f32)
+        where ends any StackLayoutCtrl.children
     {
         Swag.assert(image.isValid() and width > 0 and height > 0)
         let row  = Wnd.create!{Wnd}(.sectionStack(), "", {0, 0, width, height})

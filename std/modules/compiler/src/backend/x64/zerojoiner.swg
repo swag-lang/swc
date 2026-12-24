@@ -30,6 +30,9 @@ private const MaxZeros = 32_u64     // Stores looked at together
 impl ZeroJoiner
 {
     mtd run(body: *Body)
+        where ends .others
+        where ends .zeros
+        where ends body.addresses
     {
         for block in body.blocks
         {

@@ -162,6 +162,7 @@ impl LoadedTrack
     }
 
     mtd estimate(advances: *const WordAdvances)
+        where ends .estimates
     {
         let track = unwrap .track
         .estimates.clear()
@@ -310,8 +311,10 @@ impl CueSheet
     const BottomRoom   = 120_f32       // Room kept under the last row for the rhythm and the readings.
     const MeasuredCues = 1_000_u64     // The longest track whose every row is measured at once.
 
-    mtd wordsFont()->*Font => .theme().createDefaultFont(WordsSize)
-    mtd monoFont()->*Font  => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
+    mtd wordsFont()->*Font
+        where ends any FontCache => .theme().createDefaultFont(WordsSize)
+    mtd monoFont()->*Font
+        where ends any FontCache  => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
 
     mtd voiceText(index: u64)->String
     {
@@ -341,6 +344,9 @@ impl CueSheet
     // and at the line breaks the cue carries. A cue known to fit is not measured again: the whole
     // track is laid out at every width the window takes.
     mtd wrapCue(index: u64, width: f32, row: *CueRow)
+        where ends .wordEnds
+        where ends any FontCache
+        where ends row.lines
     {
         let words = .panel.track!.cueContent(index)
         let fits  = row.natural <= width
@@ -1085,6 +1091,7 @@ impl Panel
     }
 
     mtd retranslate()
+        where ends any CueSheet.toolTipHints
     {
         .timeButton.toolTip = texts().ui_GoToTime
         .rhythm.toolTip     = texts().ui_OverlapMarkerHint
@@ -1499,6 +1506,7 @@ impl Panel
     // Adds the matches of the cues from `progress` on, for as long as a frame allows. Returns whether
     // the last cue was reached.
     mtd collectMatches(text: string, options: Viewer.SearchOptions, progress: *u64, result: *Array!{Viewer.SearchMatch})->bool
+        where ends result
     {
         const CueBatch     = 512_u64
         const Microseconds = 8_000_u64
@@ -1753,6 +1761,8 @@ impl Panel
 
     // Gives the lens the ways through the cues and the time of the track.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         let strings = texts()
         let count   = .track!.cueCount()
@@ -1848,6 +1858,7 @@ impl Panel
     }
 
     mtd promptGoToCue()
+        where ends any Surface
     {
         let count = .track!.cueCount()
         if not count
@@ -1879,6 +1890,7 @@ impl Panel
     // offers where the reader stands as the clocks spell it: the start of the current cue, or zero
     // before any cue is current, since the track reads zero as the start of a cue it lacks.
     mtd promptGoToTime()
+        where ends any Surface
     {
         let count = .track!.cueCount()
         if not count
@@ -1902,6 +1914,7 @@ impl Panel
 
     // Filters the transcript to cues at least this long; zero restores the full list.
     mtd promptFilterDuration()
+        where ends any Surface
     {
         let current = Format.toString("%{f2}", .minimumCueDuration)
         let dialog  = EditDlg.createSingleLine(unwrap .surface,
@@ -1977,6 +1990,7 @@ impl Panel
 {
     // Describes the subtitles in the information sheet: how many cues, over how long.
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         let track = .track
         if not track

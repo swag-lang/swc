@@ -134,6 +134,7 @@ private func addTexts(type: *const Swag.TypeInfoStruct, start: u64, result: *Arr
 
 // Returns where the configuration of a program that ran its setup is in its data, or `NoSetup` when it asks for none.
 func setupPlace(program: *Program)->u64
+    where ends program.names
 {
     let space = program.library.hasBuild ? program.find(RootSymbol, program.names.intern("Swag")) : 0_u32
     let found = space != 0 ? program.find(space, program.names.intern("__currentCompiler")) : 0_u32
@@ -142,6 +143,7 @@ func setupPlace(program: *Program)->u64
 
 // Notes what the setup of a module imports.
 func addImport(program: *Program, unit: u32, node: NodeId)
+    where ends program.imports
 {
     func textOf(program: *const Program, unit, token: u32)->string
     {

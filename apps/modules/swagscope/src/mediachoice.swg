@@ -13,6 +13,7 @@ struct MusicChoice
 }
 
 func musicChoiceId(choices: [..] const MusicChoice, entry: *const ExplorerEntry)->string
+    where result from choices
 {
     for ref choice in choices where choice.path == entry.path and
                                     choice.size == entry.size and
@@ -26,6 +27,7 @@ func musicChoiceId(choices: [..] const MusicChoice, entry: *const ExplorerEntry)
 }
 
 func setMusicChoice(choices: *Array!{MusicChoice}, entry: *const ExplorerEntry, id: string)
+    where ends choices
 {
     for index in reversed(choices.count)
     {

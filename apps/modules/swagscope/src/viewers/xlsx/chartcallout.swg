@@ -27,6 +27,8 @@ struct ChartCallout
 impl WorksheetChart
 {
     mtd const paintCallouts(painter: *Painter, outer: Math.Rectangle, font: *Font)
+        where ends any FontCache
+        where ends painter
     {
         let z = .zoom
         painter.pushClippingRect(outer)

@@ -259,6 +259,7 @@ impl JitProgram
     // Tells the second part of the program where the first one is. `entries` holds the entry of each function in the
     // second module, from [[entryOf]].
     internal mtd const places(entries: [..] const u32)->JitPlaces
+        where result from me or entries
     {
         let start = cast(u64, unwrap .memory.pages)
         return {.second, cast(u32, .memory.size), cast(u32, cast(u64, unwrap .context) - start), entries, ref .sites}
@@ -273,6 +274,9 @@ impl JitProgram
     // `changes` lists the words of the first data that are not the same any more. The program can have written in the
     // others.
     internal mtd extend(image: *JitImage, hosts: [..] const maybe *const void, data: [..] const u8, changes: *const JitChanges) fail
+        where .later keeps image
+        where ends .faults
+        where ends .memory
     {
         let layout = image.layout
         let size   = layout.pool + image.pool.count * 8

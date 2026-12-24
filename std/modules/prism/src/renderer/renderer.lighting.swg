@@ -122,6 +122,8 @@ internal impl Renderer
     // its cascades for the transparent surfaces. The filter pools exist while the scene holds
     // casters that filter light.
     mtd prepareVirtualShadows(world: *const RenderWorld)->VirtualShadowFrame fail
+        where result from me or world
+        where ends .shadows
     {
         if not VirtualShadowMaps.supports(.settings.shadows, .settings.samples, .device.features())
         {
@@ -239,6 +241,7 @@ internal impl Renderer
     // [[ShadowView.RetainedPlans]] plans, which keeps that demand alive, and always while a
     // cluster waits for its read or the mesh memory is tight.
     mtd retainSettledShadows(world: *const RenderWorld)
+        where ends .shadows
     {
         if not .viewPreparation.retainShadows
         {

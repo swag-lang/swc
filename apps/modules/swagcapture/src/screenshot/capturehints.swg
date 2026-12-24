@@ -12,6 +12,9 @@ struct CaptureHints
 impl CaptureHints
 {
     func create(parent: *Wnd, main: *MainWnd)->*CaptureHints
+        where result from nothing
+        where ends main
+        where ends parent
     {
         with let result = Wnd.create!{CaptureHints}(parent)
         {

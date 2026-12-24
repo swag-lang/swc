@@ -93,6 +93,7 @@ internal interface IPictureDecoder
 {
     // Takes the next packet.
     mtd decode(packet: [..] const u8) fail
+        where ends me
 
     // Gives what the packets decoded so far show.
     mtd const picture()->Picture fail
@@ -240,6 +241,8 @@ impl PictureTrack
     // Returns whether the packet begins a set, whose time is then `seconds`. Sets before the first
     // one that stands alone cannot be decoded and are left out.
     internal mtd addPacket(payload: [..] const u8, offset, size: u64, seconds, duration: f64)->bool
+        where ends .packets
+        where ends .sets
     {
         if not size or size > MaxPacketBytes
         {
@@ -319,6 +322,7 @@ impl PictureTrack
 
     // Makes the cues once every set has its time: a set lasts until the next one at most.
     internal mtd closeCues()
+        where ends .cues
     {
         .cues.clear()
         .addCues(0, 0, Swag.F64.Inf, 0)
@@ -336,6 +340,7 @@ impl PictureTrack
     // Adds the cues of the sets from `firstSet` on that are shown between `from` and `last`, two times of the
     // media. The first one is at `start` on the timeline of the cues, where nothing comes later yet.
     internal mtd addCues(firstSet: u64, from, last: f64, start: f64)
+        where ends .cues
     {
         for index in firstSet until .sets.count where .sets[index].isShown
         {

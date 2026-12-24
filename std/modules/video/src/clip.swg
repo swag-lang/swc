@@ -79,6 +79,7 @@ impl Clip
     // accepted; alpha is retained in memory and discarded only when encoding a format that
     // does not carry it.
     mtd addFrame(frame: Image) fail
+        where ends .frames
     {
         if not frame.isValid()
         {

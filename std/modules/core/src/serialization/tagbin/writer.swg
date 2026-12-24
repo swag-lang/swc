@@ -49,6 +49,7 @@ impl TagBin
 {
     #[Swag.NoDoc]
     mtd planIfCached(type: *const Swag.TypeInfoStruct)->maybe *const Serialization.TagBinPlan
+        where .cachedPlanType keeps type
     {
         if .cachedPlanType == type and .cachedPlan
         {
@@ -67,6 +68,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd planFor(type: *const Swag.TypeInfoStruct)->*const Serialization.TagBinPlan fail
+        where .cachedPlanType keeps type
     {
         if .cachedPlanType == type and .cachedPlan
         {
@@ -242,6 +244,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd setRootType(type: typeinfo) fail
+        where .cachedPlanType keeps type
     {
         if not Reflection.isStruct(type)
         {
@@ -261,6 +264,8 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd startWrite(output: *ConcatBuffer)
+        where .output keeps output
+        where ends .records
     {
         .output = output
         .bytes.clear()
@@ -313,6 +318,7 @@ impl TagBin
     // carry their own type ID and version in a kind-11 value.
     #[Swag.NoDoc]
     mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*] const u8)->bool fail
+        where .cachedPlanType keeps type
     {
         let plan = try .planFor(type)
         return try .beginStructWithPlan(data, plan)
@@ -444,6 +450,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginElement(value: Swag.TypeValue) fail
+        where ends .frames
     {
         let idValue = Reflection.attributeValue(value, Serialization.TagBinFieldId, "value")
         if idValue == null
@@ -468,6 +475,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginElementId(id: u32) fail
+        where ends .frames
     {
         if not id
         {
@@ -597,6 +605,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginSequence(typeElem: maybe typeinfo, data: maybe *const void, count: u64)->bool fail
+        where ends .frames
     {
         if count > Serialization.TagBin.MaxItems
         {

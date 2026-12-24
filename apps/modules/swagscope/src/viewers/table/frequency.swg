@@ -81,6 +81,9 @@ impl Document
 impl Panel
 {
     mtd showFrequencySheet()
+        where ends any SurfaceWnd
+        where ends any Wnd
+        where ends me
     {
         if .load.isPending() or not .document.rowCount()
         {

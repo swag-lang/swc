@@ -718,6 +718,7 @@ impl FrameState
 {
     // Projects the motion of the references onto the current frame.
     mtd projectMotionFields()
+        where ends .motionField
     {
         let header = ref .header
         let count  = cast(u64, header.columns >> 1) * (header.rows >> 1)
@@ -815,6 +816,7 @@ impl FrameState
 
     // Keeps the motion of the frame for later ones.
     mtd saveMotion()
+        where ends any Picture.motion
     {
         const Limit = 4095_s32
         let picture = unwrap .picture

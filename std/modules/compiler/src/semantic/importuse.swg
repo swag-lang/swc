@@ -40,6 +40,9 @@ impl ImportUse
 
     // Checks all that is known, in a program that has no source of its own yet.
     mtd const ask(program: *Program)
+        where ends program.module.functions
+        where ends program.needed
+        where ends program.owners
     {
         let bases = basesOf(program)
         for i in program.symbols.count

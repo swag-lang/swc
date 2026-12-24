@@ -6,6 +6,8 @@ const DuplicateOffset = 16_s32
 impl MainWnd
 {
     mtd copyCaptureToClipboard(capture: *Capture)
+        where ends any Application
+        where .privateClipboardPolicy.root keeps capture
     {
         catch
         {
@@ -31,6 +33,7 @@ impl MainWnd
     // Copies the whole picture at once, or exports the recording in the background to a file the
     // clipboard then offers. The caller keeps `capture`.
     internal mtd copyMedia(capture: *Capture) fail
+        where ends any Application
     {
         if not capture.isTimed()
         {
@@ -220,6 +223,7 @@ impl Capture
     // Pastes the clipboard as one undoable step: Swag Capture forms when it holds some, otherwise
     // an image as a new image form. The pasted forms are centered on the mouse and selected.
     mtd paste()
+        where ends .selection
     {
         var result:  Array!{IForm}
         var payload: CaptureClipboardForms
@@ -294,6 +298,7 @@ impl Capture
     // Duplicates the selected forms as one undoable step. The copies stand a little below and to
     // the right of their originals and become the selection; the clipboard is left alone.
     mtd duplicate()
+        where ends .selection
     {
         var payload: CaptureClipboardForms
         for s in .selection

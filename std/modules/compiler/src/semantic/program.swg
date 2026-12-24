@@ -16,6 +16,7 @@ struct SourceUnit
     place:    SymbolId = RootSymbol     // Scope that holds its declarations
     usings:   u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
     messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
+    isStrict: bool                      // Has `Swag.StrictSafety`
     isLoaded: bool                      // The setup of the module loads it, so it can import too
 }
 
@@ -174,6 +175,7 @@ struct Program
     linked:          Array!{String}                      // Names that `#foreignlib` gives
     asksSystem:      bool                                // What ran at compile time asked the system for what can change, such as a file
     facts:           maybe *SourceFacts                  // Receives what the sources do not say, or null when nobody asks
+    proposal:        maybe *ClauseProposal               // Receives the clauses that the signatures lack, or null when nobody asks
     needs:           Array!{SymbolId}                    // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                        // Functions of the module that ran at compile time
     runs:            Array!{u32}                         // Functions that [[runAtBuild]] runs, while it does
@@ -461,6 +463,7 @@ impl Program
 
     // Gives back a list from [[takeList]].
     mtd giveList(list: #move Array!{u32})
+        where ends .lists
     {
         list.clear()
         .lists.add(#move list)
@@ -479,6 +482,7 @@ impl Program
 
     // Gives back a list from [[takeOperands]].
     mtd giveOperands(list: #move Array!{Operand})
+        where ends .operands
     {
         list.clear()
         .operands.add(#move list)
@@ -497,6 +501,7 @@ impl Program
 
     // Gives back a list from [[takeArguments]].
     mtd giveArguments(list: #move Array!{CallArgument})
+        where ends .arguments
     {
         list.clear()
         .arguments.add(#move list)
@@ -529,6 +534,7 @@ impl Program
 
     // Gives back what remembers the name of each token, which only a message still asks for once the bodies are written.
     mtd forgetTokenNames()
+        where ends .tokenNames
     {
         .tokenNames.free()
     }
@@ -751,6 +757,7 @@ impl Program
 
     // Adds a note to the error that was just reported, unless it was not shown.
     mtd note(unit: u32, id: DiagnosticId, first, last: TokenId, args: Argument...)
+        where ends .kept
     {
         let tokens = ref .units[unit].syntax.tokens
         let start  = tokens.items[first].start
@@ -789,6 +796,7 @@ impl Program
 
     // Adds a note that has no place of its own to the error that was just reported, unless it was not shown.
     mtd explain(id: DiagnosticId, args: Argument...)
+        where ends .kept
     {
         let place = .lastPlace
         if .keepsMessages()
@@ -1046,6 +1054,8 @@ impl Program
     // A value of at least one cache line starts on one, as the globals do. It can move,
     // so the byte after it belongs to no other: the address of an end stays apart from a start.
     mtd addData(size: u64, align: u64, isVariable = false)->u64
+        where ends .dataMap.starts
+        where ends .module.variables
     {
         const CacheLine = 64_u64
         let wanted = cast(u32, size < CacheLine ? Math.max(align, 1) : Math.max(align, CacheLine))
@@ -1080,6 +1090,10 @@ impl Program
 
     // Asks for the address of `target` to be written at `offset`, or only some of its bytes.
     mtd relocate(offset, target: u64, isFunction = false, parts = 0xFF_u8)
+        where ends .dataMap.addresses
+        where ends .dataMap.links
+        where ends .module.relocations
+        where ends .relocated
     {
         let known = .relocatedAt(offset)
         if known != 0
@@ -1201,6 +1215,10 @@ impl Program
 
     // Copies bytes of the module data with the addresses they hold.
     mtd copyData(target, source, size: u64)
+        where ends .dataMap.addresses
+        where ends .dataMap.links
+        where ends .module.relocations
+        where ends .relocated
     {
         if size
         {

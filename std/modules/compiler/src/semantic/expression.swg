@@ -1670,6 +1670,7 @@ func rejectAutoName(body: *Body, node: NodeId, id: NameId)->Operand
 
 // Reports a name after a dot that none of the places it can come from has, and names these.
 func rejectAutoScope(body: *Body, node: NodeId, name: NameId, expected: TypeId)->Operand
+    where ends any Program.kept
 {
     let program = body.program
     var types: Array!{TypeId}
@@ -1723,6 +1724,7 @@ private func rejectAutoMember(body: *Body, type: TypeId, node: NodeId, name: Nam
 //
 // The code of a macro also sees the subjects of its caller, which nothing there tells apart.
 func requireInnermost(body: *Body, depth: u64, type: TypeId, node: NodeId)->bool
+    where ends any Program.kept
 {
     if depth == body.subjects.count or body.expansion != 0 or body.subjects.back().kind == .Scope
     {
@@ -2812,6 +2814,7 @@ private func namedByFallback(types: *const TypeTable, type, other: TypeId)->Type
 
 // Makes a value of its own registers, to be written on several paths.
 func newRegister(body: *Body, type: TypeId)->Operand
+    where ends body.builder.target.values
 {
     if body.isPair(type)
     {
@@ -2823,6 +2826,11 @@ func newRegister(body: *Body, type: TypeId)->Operand
 
 // Returns the opposite of a `bool`.
 func invert(body: *Body, value: Operand)->Operand
+    where ends body.builder.guards
+    where ends body.builder.marks.counts
+    where ends body.builder.marks.ranges
+    where ends body.builder.target.code
+    where ends body.builder.target.values
 {
     if value.kind == .Constant
     {
@@ -3221,6 +3229,7 @@ private func typeForArm(body: *Body, node, other: NodeId)->TypeId
 
 // Returns a value that was proven not to be null with the type that says so.
 func proven(body: *Body, value: Operand)->Operand
+    where ends any Program.types
 {
     var result = value
     if value.flags & .Checked

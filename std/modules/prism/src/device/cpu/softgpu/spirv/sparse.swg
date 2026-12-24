@@ -31,6 +31,10 @@ impl Decoder
 {
     // Emits an `OpImageSparse*` instruction that reads texels.
     mtd emitSparse(at, len: u32, opcode: SpvOp) fail
+        where ends .sharedSlots
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let result = .typeOf(.ids[.word(at, 2)].type)
         let image  = .typeOf(.ids[.word(at, 3)].type).kind
@@ -53,6 +57,9 @@ impl Decoder
 
     // Emits `OpImageSparseTexelsResident`.
     mtd emitTexelsResident(at: u32)
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let absent = .alloc(1)
         .emitIns(.INe, [.operand(at, 2), .operand(at, 3), absent, 1])

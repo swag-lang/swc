@@ -31,6 +31,7 @@ impl DeadCodeEliminator
     // Removes the useless instructions of `function`, a function of `module`. The blocks and their number do not
     // change.
     mtd run(module: *const IrModule, function: *IrFunction)
+        where ends function.code
     {
         if .markLive(module, function)
         {

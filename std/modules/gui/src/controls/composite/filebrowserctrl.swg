@@ -18,6 +18,7 @@ impl NavigationHistory
 {
     // Removes every location and resets the current position.
     mtd clear()
+        where ends .entries
     {
         .entries.clear()
         .index = Swag.U64.Max
@@ -208,6 +209,7 @@ impl FilePlacesBar
 {
     // Opens the built-in folders, drives and any preferred places that do not fit in the row.
     internal mtd openOverflowMenu()
+        where ends any SurfaceWnd
     {
         let menu = MenuCtrl.createPopup(.browser)
         for idx in .visibleCount until .stops.count
@@ -317,6 +319,7 @@ impl FilePlacesBar
 
     // Adds a place leading to `path`, named `name`.
     mtd addPlace(name, path: string)
+        where ends .stops
     {
         var normalized = String.from(path)
         Path.normalize(ref normalized)

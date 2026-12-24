@@ -149,6 +149,7 @@ impl EnvironmentCache
     // It returns at once. Failures are ignored: the cache only saves time, and the next run
     // computes the result again.
     mtd write(kind: BakeKind, key: Cook.Key, payload: #move Array!{u8})
+        where ends .pending
     {
         let cook = .cook
         if not cook

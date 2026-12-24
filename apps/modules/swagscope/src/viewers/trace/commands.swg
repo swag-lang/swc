@@ -213,6 +213,7 @@ func sendMeasurement(wnd: *Wnd, startUs, endUs: f64)
 impl Panel
 {
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         for id in CommandIds where id != TraceCommands.Select and
                                    id != TraceCommands.Inspect and
@@ -258,6 +259,7 @@ impl Panel
     }
 
     mtd registerCommands(catalog: *Commands.Catalog, label: string) fail
+        where ends catalog
     {
         var bindings: [CommandIds.count] Commands.Binding
         for id, index in CommandIds

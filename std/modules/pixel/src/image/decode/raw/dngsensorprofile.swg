@@ -209,6 +209,8 @@ private func readDngToneCurve(field: DngSensorField, ramp: *Array!{f32}) fail
 }
 
 internal func prepareDngColorProfile(profile: *const DngSensorIfd, result: *DngColorProfile, cameraToXyz, xyzToSrgb: Math.Matrix3x3, neutral: Math.Vector3, fraction, gain: f32, dual: bool) fail
+    where ends result.hueSatMap
+    where ends result.toneRamp
 {
     try readDngHueSatMap(profile, result, fraction, dual)
     try readDngToneCurve(try profile.field(50940), ref result.toneRamp)

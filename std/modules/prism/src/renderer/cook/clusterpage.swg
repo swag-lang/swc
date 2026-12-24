@@ -757,6 +757,7 @@ namespace ClusterPage
     // Appends to `output` the floats of vertex `local` of the second stream of the page whose
     // words are `words` and whose head is `page`, as `clusterPageExtra` decodes them.
     func extrasOf(output: *Array!{f32}, words: [..] const u32, page: ClusterPageHead, local: u32)
+        where ends output
     {
         let head   = words[page.extraStart until page.extraStart + ExtraHeadWords]
         let sets   = (page.layout >> ExtraSetShift) & 3

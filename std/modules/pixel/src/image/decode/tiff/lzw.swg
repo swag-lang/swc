@@ -407,6 +407,7 @@ private func unpackLzwStrip!{MODE: LzwMode}(dst: [*] u8, expected: u64, src: [*]
 }
 
 func unpackLzw(dst: [*] u8, expected: u64, src: [*] const u8, srcCount: u32, dictionary: *Array!{u64}) fail
+    where ends dictionary
 {
     // Smaller strips need more short words to amortize the literal table.
     let cachedLimit = expected / 2 + (expected < 8 * 1024 ? expected / 8 : 0)

@@ -15,6 +15,7 @@ impl Renderer
     // it baked, recognized by the content of their image and `options`, so that switching back to
     // one bakes nothing. Fails, keeping the current environment, when the image cannot be baked.
     mtd setEnvironment(image: Pixel.Image, options: EnvironmentOptions = {}) fail
+        where ends .environments
     {
         .finishFrames()
         try .useEnvironment(image, options)
@@ -23,6 +24,7 @@ impl Renderer
     // Makes the environment of `image` and `options` current, baking it unless it is kept. A frame
     // calls it from its own jobs once the frame before has completed, so it waits for no frame.
     internal mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions) fail
+        where ends .environments
     {
         // Environments kept besides the one in use; each holds a few megabytes of cubes.
         const Kept = 4_u64
@@ -53,6 +55,8 @@ impl Renderer
 
     // Selects the filtered panorama and the directional light used throughout this frame.
     internal mtd prepareFrameEnvironment(world: *const RenderWorld) fail
+        where ends .environments
+        where ends any Environment
     {
         let solar   = .settings.solarSky.enabled
         var azimuth = .settings.environmentRotation.radians
@@ -124,6 +128,7 @@ impl Renderer
 internal impl Renderer
 {
     mtd discardEnvironment(environment: maybe *Environment)
+        where ends environment
     {
         if .rayScene.environmentShown == environment
         {

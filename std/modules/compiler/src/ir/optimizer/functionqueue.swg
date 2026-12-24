@@ -136,6 +136,7 @@ impl FunctionQueue
     //
     // Returns [[Compiler.NoValue]] when all of them are finished.
     mtd next(done: u32)->u32
+        where ends .ready
     {
         .mutex.lock()
         defer .mutex.unlock()

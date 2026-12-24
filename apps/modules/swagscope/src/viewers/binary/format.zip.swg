@@ -61,6 +61,7 @@ func zipMethodName(value: u16)->string
 // Nothing is decompressed: the central directory is the whole of what an archive says it holds, and
 // reading it is what tells a reader whether opening the archive is worth it at all.
 func reportZipArchive(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     image.bigEndian = false
 

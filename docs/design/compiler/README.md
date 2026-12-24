@@ -184,7 +184,7 @@ it, so discuss the contract before the code.
 
 ### Commands
 
-- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
+- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix --edits`, `ClauseWriter` for `fix --clauses`,
   `Information` for `info`, `SafetyAudit` for `audit`. A library reads the `edit` records of an output with the public `EditSet`.
 - `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
   knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
@@ -196,6 +196,10 @@ it, so discuss the contract before the code.
 - `build --show-checks` counts the tests that the written code makes while it runs, by kind, and those that are in a loop. It
   reads the code after the optimizer, so a test that a function copied in its callers makes counts for each copy. A
   library only holds what others can call: `--export-api-dir` keeps all of its functions.
+- `fix --clauses` runs `sema` on one module, then turns the summaries of the borrow analysis into the clauses that differ from
+  the defaults (`src/semantic/clauseproposal.swg`), and writes them under the signatures. It says nothing of locks, waits,
+  effects, `lends` and `drops`. What has no name where the function is declared becomes `ends any Type`, or is counted as
+  left out. A method of an `impl` of an interface gives its clauses to the interface.
 - `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
 
 ### IR
@@ -340,6 +344,13 @@ it, so discuss the contract before the code.
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
   without calls in another order, where each instruction still comes after what it reads and after the accesses that
   can touch the same bytes. The backend does it for the smaller groups of `packer.swg`, one group of stores at a time
+- `guardprover.swg` removes the tests that lead to a trap when what comes before shows that they pass: the index that is
+  the counter of its loop, the overflow of a sum whose operands have known ends, a conversion after a test of the value.
+  It looks for each answer from the value to what it is computed from, by induction on the loops, with a limit on the
+  work spent for each test. It reads its own function only. A test that it cannot prove stays, with its place.
+  A constant added to an unsigned number is read as a signed one, so `count - 1` takes one away. `irproofs.swg` compares
+  random functions before and after, with their numbers near the ends of the types.
+- `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
@@ -348,6 +359,9 @@ it, so discuss the contract before the code.
   of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
   what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next
   turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
+- `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
+  of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
+  by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -745,6 +759,8 @@ The commands:
 - The help that goes with an error is a `help:` record of its own.
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
   ASCII.
+- `fix --clauses` changes nothing when the module has an error, and a second run writes nothing. A module with code for
+  each system needs one run for each, with `--os`.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
 - `audit` reads the syntax only, one module at a time: it does not follow the imports of `--module`.
 

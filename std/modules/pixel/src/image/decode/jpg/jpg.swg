@@ -315,6 +315,8 @@ impl Decoder
     }
 
     mtd init(buffer: [..] const u8, options: DecodeOptions) fail
+        where .stream keeps buffer
+        where ends .metadata
     {
         .decOptions = options
         .stream     = buffer.buffer
@@ -326,6 +328,7 @@ impl Decoder
     }
 
     mtd start() fail
+        where ends .metadata
     {
         if .decOptions.keepJpegRgbSamples and .compsInFrame == 3
         {
@@ -368,6 +371,7 @@ impl Decoder
     }
 
     mtd decodeGrayPixels(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
+        where ends .metadata
     {
         let stride      = cast(u64, .imageSizeX)
         let lines       = lineCount ? lineCount : .imageSizeY
@@ -386,6 +390,7 @@ impl Decoder
     }
 
     mtd decodePixels!{Rgb: bool}(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
+        where ends .metadata
     {
         let stride      = cast(u64, .imageSizeX) * (.hasCmykColorKey ? 4_u64 : 3_u64)
         let lines       = lineCount ? lineCount : .imageSizeY
@@ -455,6 +460,7 @@ impl Decoder
 // [[Pixel.DecodeOptions]], and fails on invalid, truncated or unsupported input. If
 // decoding fails after pixels have been written, a reused destination may be incomplete.
 public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s32 = 0, expectedHeight: s32 = 0) fail
+    where ends target
 {
     let options = DecodeOptions{decodeMetadata: false}
     if expectedWidth < 0 or expectedHeight < 0
@@ -721,6 +727,7 @@ impl Decoder
 
     // Decodes the pixels. `inkProfile` converts the four inks of a file whose container holds their profile.
     mtd renderImage(buffer: [..] const u8, inkProfile: maybe *const Icc.Transform = null)->Image fail
+        where ends .metadata
     {
         let options = .decOptions
         var inks    = inkProfile

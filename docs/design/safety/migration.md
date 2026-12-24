@@ -54,10 +54,10 @@ does today, and each agent runs the focused tests of its own files in between.
 | Role | Owns | Never touches |
 | --- | --- | --- |
 | **Lead** | The design, the grammar, the table of the signatures, the order of the batches, the merges | |
-| **Memory** | `analysis/strict/places*.swg`: owners, views, events | The other checkers |
-| **Threads** | `analysis/strict/tasks*.swg`: what tasks reach, guarded storage, partitions, levels and waits | The other checkers |
-| **Values** | `analysis/strict/facts*.swg`: conditions, integers, tests that stay in `release`, effects | The other checkers |
-| **Attacker** | The [counterexamples](counterexamples.md) of the design, `tests/safety/strict`, the generator, the interpreter that watches | The checkers. Gets the rules, never the code that checks them |
+| **Memory** | `semantic/strict/memory*.swg`: owners, views, events | The other checkers |
+| **Threads** | `semantic/strict/threads*.swg`: what tasks reach, guarded storage, partitions, levels and waits | The other checkers |
+| **Values** | `semantic/strict/values*.swg`: conditions, integers, tests that stay in `release`, effects | The other checkers |
+| **Attacker** | The [counterexamples](counterexamples.md) of the design, `tests/strict`, the generator, the interpreter that watches | The checkers. Gets the rules, never the code that checks them |
 | **Module agents** | One module at a time, with its tests | The compiler, and the modules of the others |
 
 - Each agent works in its own clone and pushes small batches to `master`, after a merge and the checks of
@@ -110,13 +110,19 @@ The Lead alone, since everything else depends on it.
 - The clauses in the parser, the formatter, the documentation and the reference, without a meaning yet.
 - The table of the signatures: one word of effects and a short list of places for each function, in the interface of a
   module too, and what the end of each type does.
-- `Own`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.StrictSafety]`.
+- `Own`, `Children`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.StrictSafety]`.
 - `swc fix --clauses`, from the analyses of today, and `swc audit`.
 
 **Gate:** clauses written by the tool in `swagvault` and `core`, the same program after as before, and `sema` not
 slower.
 
+**Result:** done on 2026-12-24, and for all the modules of `std` and `apps`. `design.safety.003` has the numbers.
+
 ### Step 2: the checkers
+
+`src/semantic/strict/strict.swg` runs the three checkers on the functions of the sources with `Swag.StrictSafety`, and
+`signature.swg` holds what their callers know. A program without such a source has no cost. The cases, and the names of the
+errors, are in [tests/strict](../../../tests/strict/README.md).
 
 Three checkers that read the same table and do not know each other, and the Attacker from the first day. Each one goes
 through the same path: the corpus says what to refuse and to accept, the checker follows, then `swagvault` gives the

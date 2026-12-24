@@ -323,6 +323,8 @@ impl Panel
                                        caretColumn = Swag.U64.Max,
                                        estimatedLine = 0_u64,
                                        matchLength = Swag.U64.Max)->bool
+        where ends .lensHistory
+        where ends any Application
     {
         if offset > .fileSize
         {
@@ -491,6 +493,7 @@ impl Panel
     }
 
     internal mtd restoreBookmarks(saved: [..] const Bookmark, identity: string)
+        where ends .bookmarks
     {
         .bookmarks.clear()
         for bookmark in saved
@@ -588,6 +591,7 @@ impl Panel
     }
 
     internal mtd promptBookmarkCurrentPosition()
+        where ends any Surface
     {
         if not .canBookmarkCurrentPosition()
         {
@@ -614,6 +618,7 @@ impl Panel
     }
 
     internal mtd promptRenameBookmark(index: u64)
+        where ends any Surface
     {
         if index >= .bookmarks.count
         {
@@ -639,6 +644,7 @@ impl Panel
     }
 
     internal mtd clearBookmarks()
+        where ends .bookmarks
     {
         .bookmarks.clear()
         .bookmarkIdentity = .fileIdentity
@@ -646,6 +652,7 @@ impl Panel
     }
 
     internal mtd confirmClearBookmarks()
+        where ends .bookmarks
     {
         if .bookmarks.isEmpty()
         {
@@ -1000,6 +1007,8 @@ impl Panel
 
     // Invokes the named position command in the active text viewer.
     mtd goToPosition(argument: string)
+        where ends .lensHistory
+        where ends any Application
     {
         let position = .typedPosition(argument)
         if position.valid
@@ -1014,6 +1023,10 @@ impl Panel
 
     // False leaves non-position queries to the existing whole-file text search.
     mtd describeTypedPosition(results: *Lens.Results)->bool
+        where ends .itf
+        where ends .style
+        where ends me
+        where ends results.sections
     {
         if results.prefix != .Line
         {
@@ -1238,6 +1251,7 @@ impl Panel
     // lets a burst of scrolling settle on its last position; a read in flight continues the
     // stream itself, from its task event.
     mtd scheduleMore()
+        where ends any Application
     {
         if .retiring or .read.started or .loadTimer
         {
@@ -1254,6 +1268,8 @@ impl Panel
     mtd const isStreaming()->bool => .read.started or .pendingSeek or .loadTimer != null
 
     mtd stopLoading()
+        where ends any Application
+        where ends any Timer
     {
         .stopTimer(ref .loadTimer)
         .pendingSeek = false
@@ -1420,6 +1436,7 @@ impl Panel
     // highlight; without it, an empty `text` only loads the part of the file around `offset` and
     // leaves the view where it is.
     mtd revealOffset(offset: u64, text: string, caret = false, caretColumn = Swag.U64.Max, estimatedLine = 0_u64, matchLength = Swag.U64.Max, find = false)->bool
+        where ends any Application
     {
         let length = matchLength == Swag.U64.Max ? Viewer.sourceByteCount(text, .encoding) : matchLength
         if (text.count or caret) and
@@ -1458,6 +1475,7 @@ impl Panel
     }
 
     internal mtd seekFileEnd()
+        where ends any Application
     {
         .pauseStreaming = true
         discard .revealOffset(.fileSize, "")
@@ -1466,6 +1484,7 @@ impl Panel
 
     // Returns a log that opened at its end to its start, where a restored reading places itself.
     internal mtd leaveFileEnd()
+        where ends any Application
     {
         if .pauseStreaming
         {
@@ -1476,6 +1495,7 @@ impl Panel
 
     // Applies wrapping and line numbers to the editor and to the buttons that switch them.
     mtd updateWrap()
+        where ends any Application
     {
         var flags = RichEditFlags.ReadOnly
         if .wrapping
@@ -1507,6 +1527,7 @@ impl Panel
     // Counts the lines before the window in its displayed encoding. Without the gutter, the
     // line under the cursor is reported only when a nearby count is available.
     mtd numberWindow()
+        where ends any Application
     {
         let limit = .lineNumbers ? Viewer.LineCountScanLimit : QuietLineCountLimit
         .setWindowLine(.windowLineCount.count(me, .fileName, ref .lines, .residentStart, .displayedEncoding, .contentStart, limit))
@@ -1528,6 +1549,7 @@ impl Panel
     }
 
     mtd toggleLineNumbers()
+        where ends any Application
     {
         .lineNumbers  = not .lineNumbers
         g_LineNumbers = .lineNumbers
@@ -1535,6 +1557,7 @@ impl Panel
     }
 
     mtd toggleBlanks()
+        where ends any Application
     {
         .blanks  = not .blanks
         g_Blanks = .blanks
@@ -1543,6 +1566,7 @@ impl Panel
 
     // Sets the tab stops of the text every `width` spaces.
     mtd setTabWidth(width: s32)
+        where ends any Application
     {
         if width != 2 and width != 4 and width != 8
         {
@@ -1559,6 +1583,7 @@ impl Panel
     // A byte-order mark only belongs to the encoding that writes it, so a file read against
     // another one shows its mark as content rather than hiding bytes that mean nothing there.
     mtd applyEncoding(encoding: Text.Encoding)
+        where ends any Application
     {
         if encoding == .encoding
         {
@@ -1576,6 +1601,7 @@ impl Panel
     }
 
     mtd toggleWrap()
+        where ends any Application
     {
         .wrapping = not .wrapping
         .updateWrap()
@@ -1614,6 +1640,7 @@ impl Panel
 
     // Sets the text in the chosen reading face at the zoom in force.
     mtd applyMeasure()
+        where ends any FontCache
     {
         let scale = cast(f32, .zoomPercent) / 100
         let size  = cast(u32, Math.max(Math.round(cast(f32, Viewer.ProseFontSize) * scale), 1))
@@ -1625,6 +1652,8 @@ impl Panel
     }
 
     mtd showZoomMenu()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         Viewer.showZoomChoices(me, .zoomLabel, .zoomPercent, "scope.text.setZoom")
     }
@@ -1842,6 +1871,7 @@ impl Panel
     // Decides whether scrolling from `oldPosition` to `newPosition` leaves the resident window,
     // and asks for the part of the file it reaches when it does.
     mtd followScroll(oldPosition, newPosition: Math.Point)
+        where ends any Application
     {
         if .repositioning
         {
@@ -1899,6 +1929,8 @@ impl Panel
 
     // Gives the lens the layout of the text, its encodings and its zoom.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         Viewer.describeZoomPresets(entries, "scope.text.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         entries.addPositionCommand("scope.text.bookmark.goTo",
@@ -2020,6 +2052,9 @@ impl Panel
 
     // Opens the text presentation and encoding choices.
     mtd showOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.doModal(.optionsButton, autoDestroy: true)
@@ -2220,6 +2255,7 @@ impl Panel
     // counted for the encoding in force, then that encoding and how its lines end. Where the
     // cursor stands is a reading of the foot of the document, not of the file.
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         var data: MediaInfoData
         data.add(.Text, group: true)

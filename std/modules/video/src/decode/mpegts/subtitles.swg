@@ -59,6 +59,7 @@ impl SubtitleIndex
 
     // Takes bytes the payload reader delivered.
     mtd accept(span: PayloadSpan, clock: *ProgramClock)
+        where ends .layout.checkpoints
     {
         if span.startsUnit
         {

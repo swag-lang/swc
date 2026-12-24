@@ -109,6 +109,7 @@ impl Timeline
     }
 
     mtd focusTrack(track: u32)
+        where ends any Application.toolTip
     {
         .selectTrack(track, .None)
         .scrollToTrack(track)
@@ -217,6 +218,7 @@ impl Panel
     }
 
     mtd translateTrackFinder()
+        where ends any EditBox.name
     {
         if let field = .trackFilterBox
         {

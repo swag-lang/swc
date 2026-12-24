@@ -188,6 +188,7 @@ impl VaultOperation
     // The task, its timer, and the progress tracker belong to the window rather than to one
     // operation, and the access inputs were already wiped by the worker, so they stay as they are.
     mtd forgetRequest()
+        where ends .resultKeyFiles
     {
         .kind = .None
         .error.reset()
@@ -474,6 +475,7 @@ func isCanceledError(err: maybe any)->bool
 // A path, a capacity, a unit, and a drive letter are read by the system, not by a reader, so
 // they are set like the compiler sets a name it knows and never look like prose.
 func setMachineFont(wnd: *Wnd)
+    where ends any FontCache
 {
     let theme = wnd.theme()
     wnd.style.setFont(theme.createDefaultFontFs(theme.metrics.defaultFixedFontSize), .Regular)
@@ -551,6 +553,7 @@ impl MainWindow
 
     // Builds the window: the pages, the lens, and the texts of the active language.
     func create(parent: *Wnd)->*MainWindow
+        where ends parent
     {
         let result  = Wnd.create!{MainWindow}(parent, "vault.mainWindow")
         let surface = unwrap result.surface
@@ -745,6 +748,7 @@ impl MainWindow
 
     // Adds the container at `path` to the list, newest first.
     mtd addVault(path: string)
+        where ends .vaults
     {
         if .findVault(path)
         {
@@ -757,6 +761,7 @@ impl MainWindow
 
     // Keeps the mounted and selected vaults, and the most recent locked vaults.
     mtd pruneVaults()
+        where ends .vaults
     {
         var locked = 0_u64
         var index  = 0_u64
@@ -854,6 +859,8 @@ impl MainWindow
     // Wipes the access stated for the chosen vault: its password, its key files and the hidden
     // protection of its next mount.
     mtd forgetAccess()
+        where ends .unlockKeyFiles
+        where ends any Application
     {
         .manualMountPath.clear()
         .mountPassword.clear()
@@ -1035,6 +1042,7 @@ impl MainWindow
 
     // Shows the active privacy mode in the caption and in the system's window switcher.
     mtd refreshWindowTitle()
+        where ends any SurfaceWnd.name
     {
         let texts = appStrings()
         var title = String.from(texts.ui_WindowTitle)

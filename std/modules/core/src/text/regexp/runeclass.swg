@@ -22,6 +22,7 @@ impl RuneClass
 {
     // Adds one interval; the class stays unnormalized until 'normalize' runs.
     mtd add(lo, hi: rune)
+        where ends .ranges
     {
         if lo > hi
         {
@@ -33,18 +34,21 @@ impl RuneClass
 
     // Adds one scalar value.
     mtd addRune(value: rune)
+        where ends .ranges
     {
         .ranges.add(RuneRange{value, value})
     }
 
     // Adds every interval of another class.
     mtd addClass(other: RuneClass)
+        where ends .ranges
     {
         .ranges.add(other.ranges.toSlice())
     }
 
     // Adds a Unicode table, expanding the strided entries the tables use for scattered blocks.
     mtd addTable(table: [..] const Unicode.Range)
+        where ends .ranges
     {
         for ref range in table
         {
@@ -67,6 +71,7 @@ impl RuneClass
 
     // Sorts the intervals and merges the ones that touch, which every other operation assumes.
     mtd normalize()
+        where ends .ranges
     {
         if .ranges.count <= 1
         {
@@ -98,6 +103,7 @@ impl RuneClass
 
     // Replaces the class with its complement over the whole scalar range.
     mtd negate()
+        where ends .ranges
     {
         .normalize()
 
@@ -129,6 +135,7 @@ impl RuneClass
     // A wide interval already contains most of its case partners. Inspect the compact case
     // table to add partners outside its boundaries instead of scanning every scalar.
     mtd foldCase()
+        where ends .ranges
     {
         .normalize()
 
@@ -165,6 +172,7 @@ impl RuneClass
     // Adds the upper and lower case of every scalar value between two bounds, where they differ
     // from it.
     mtd addOtherCases(lo, hi: rune)
+        where ends .ranges
     {
         var scalar = lo
         while scalar <= hi

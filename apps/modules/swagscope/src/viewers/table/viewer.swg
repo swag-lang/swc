@@ -402,6 +402,8 @@ impl Document
 
     // Reuses the decoded first row as headings or as data without reparsing the source.
     mtd setFirstRecordAsHeader(enabled: bool)->bool
+        where ends .generatedColumns
+        where ends .rows
     {
         if .columns.isEmpty() or enabled == .firstRecordIsHeader
         {
@@ -577,8 +579,10 @@ impl Document
         }
     }
 
-    mtd finishCell(start, end: u64) => .cells.add({start, end - start})
-    mtd finishRow(first: u64)       => .rows.add({first, .cells.count - first})
+    mtd finishCell(start, end: u64)
+        where ends .cells => .cells.add({start, end - start})
+    mtd finishRow(first: u64)
+        where ends .rows       => .rows.add({first, .cells.count - first})
 }
 
 private struct TablePreviewReadyEvent
@@ -2414,6 +2418,7 @@ impl Panel
 {
     // Collects every match at once.
     mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
+        where ends result
     {
         var line: u64
         while not .collectNextMatches(text, options, ref line, result) {}
@@ -2422,6 +2427,7 @@ impl Panel
     // Collects the matches of the lines from `line`, for as many as one turn of the interface
     // thread may read, and moves `line` past them. Reports whether the last line was read.
     mtd collectNextMatches(text: string, options: Viewer.SearchOptions, line: *u64, result: *Array!{Viewer.SearchMatch})->bool
+        where ends result
     {
         const CellsPerPass = 32 * 1024_u64
         const BytesPerPass = 512 * 1024_u64
@@ -2573,6 +2579,8 @@ impl Panel
     // Answers `:` and an address in the lens with that place of the table, see [[Panel.describeAddresses]].
     // Any other query is answered with the commands.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         entries.addPositionCommand("scope.table.goToRow",
                                    appStrings().cmd_GoToLine,
@@ -2658,6 +2666,7 @@ impl Panel
     }
 
     func create(parent: *Wnd, fileName: string, services: Viewer.HostServices)->*Panel
+        where result from nothing
     {
         with let result = Panel.createBase(parent)
         {
@@ -2747,6 +2756,7 @@ impl Panel
     // Describes the table in the information sheet: its rows and columns, then how they are
     // separated and encoded.
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         var data: MediaInfoData
         data.addFigure(.Custom, countText(.document.rowCount(), texts().ui_Row, texts().ui_Rows))

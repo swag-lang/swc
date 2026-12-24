@@ -260,6 +260,7 @@ impl PropertiesCtrl
 
     // Shows the editor in the `kind` presentation, with the same structures and filters.
     mtd setKind(kind: PropertiesKind)
+        where ends any Theme
     {
         if .properties.kind == kind
         {
@@ -407,6 +408,8 @@ impl PropertiesCtrl
     // panel follow a language switch. The search text and the scroll position are not
     // preserved.
     mtd clear()
+        where ends .sectionIcons
+        where ends any Properties.added
     {
         .properties.clear()
         .sectionIcons.clear()

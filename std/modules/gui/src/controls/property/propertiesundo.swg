@@ -304,6 +304,7 @@ internal impl Properties
 
     // A slider drag started on 'item': coalesce the undo commands of the drag into one.
     mtd beginItemDrag(item: *PropertiesItem)
+        where .dragItem keeps item
     {
         .dragItem = item
         .dragCmd  = null
@@ -324,6 +325,7 @@ impl Properties
     // Property edits and the host's other commands then share a single undo timeline. The grid
     // must stay alive as long as the external manager holds commands recorded by it.
     mtd setExternalUndoMgr(mgr: maybe *UndoManager)
+        where .externUndoMgr keeps mgr
     {
         .externUndoMgr = mgr
     }

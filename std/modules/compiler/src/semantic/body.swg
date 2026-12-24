@@ -461,6 +461,8 @@ impl Body
 
     // Forgets the names declared since there were `count` of them, and reports the unused ones.
     mtd dropLocals(count: u64)
+        where ends .locals
+        where ends .unused
     {
         closeShown(me, count)
 
@@ -591,6 +593,11 @@ impl Body
 
     // Returns a register that holds a scalar.
     mtd scalar(value: Operand)->IrValue
+        where ends .builder.guards
+        where ends .builder.marks.counts
+        where ends .builder.marks.ranges
+        where ends .builder.target.code
+        where ends .builder.target.values
     {
         let type = .irType(value.type)
         switch value.kind
@@ -623,6 +630,11 @@ impl Body
 
     // Returns the registers that hold a string or a slice.
     mtd pair(value: Operand)->{ first: IrValue, second: IrValue }
+        where ends .builder.guards
+        where ends .builder.marks.counts
+        where ends .builder.marks.ranges
+        where ends .builder.target.code
+        where ends .builder.target.values
     {
         switch value.kind
         {
@@ -674,6 +686,10 @@ impl Body
 
     // Returns the address of a value in memory.
     mtd addressOf(value: Operand)->IrValue
+        where ends .builder.guards
+        where ends .builder.marks.ranges
+        where ends .builder.target.code
+        where ends .builder.target.values
     {
         let place = .placeOf(value)
         return .builder.addressAt(place.first, place.bits)
@@ -683,6 +699,11 @@ impl Body
     //
     // Later changes of the variable it comes from do not affect the result.
     mtd detach(value: Operand)->Operand
+        where ends .builder.guards
+        where ends .builder.marks.counts
+        where ends .builder.marks.ranges
+        where ends .builder.target.code
+        where ends .builder.target.values
     {
         if value.isKnown() or not value.isValue() or .isAggregate(value.type)
         {

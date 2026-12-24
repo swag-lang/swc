@@ -79,6 +79,7 @@ impl CaptureResampledFeeder
 
     // Adds one native PCM16 packet and its first raw frame position.
     mtd pushPcm16(samples: [..] const s16, firstTick: u64, sourceFrame: u64, discontinuity: bool = false) fail
+        where ends .scratchOutput
     {
         if .finished or not samples.count or samples.count % .sourceChannels
         {
@@ -129,6 +130,7 @@ impl CaptureResampledFeeder
     //
     // Non-finite samples are replaced with zero before resampling.
     mtd pushFloat32(samples: [..] const f32, firstTick: u64, sourceFrame: u64, discontinuity: bool = false) fail
+        where ends .scratchOutput
     {
         if .finished or not samples.count or samples.count % .sourceChannels
         {
@@ -185,6 +187,7 @@ impl CaptureResampledFeeder
 
     // Adds one all-zero source packet without allocating a packet-sized buffer.
     mtd pushSilence(frames: u64, firstTick: u64, sourceFrame: u64, discontinuity: bool = false) fail
+        where ends .scratchOutput
     {
         if .finished or not frames
         {
@@ -213,6 +216,7 @@ impl CaptureResampledFeeder
     // Repeated calls do nothing. Call before finalizing the queue's AAC track so the final
     // captured samples remain audible through the resampler's 48-frame right context.
     mtd finish() fail
+        where ends .scratchOutput
     {
         if .finished
         {
@@ -235,6 +239,7 @@ impl CaptureResampledFeeder
     // its last 48 delayed input frames before the caller commits silence on the queue. A new
     // source packet starts a fresh filter run at its own monotonic timestamp.
     mtd suspendForIdle() fail
+        where ends .scratchOutput
     {
         if not .hasRun or .finished
         {

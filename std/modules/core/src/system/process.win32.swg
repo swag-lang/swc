@@ -475,6 +475,7 @@ impl Process
 {
     // Records the process the system has just created.
     internal mtd adoptStarted(handle: ProcessHandle, processId: u64)
+        where .handle keeps handle
     {
         .handle    = handle
         .processId = processId

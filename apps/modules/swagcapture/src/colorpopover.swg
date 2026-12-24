@@ -80,6 +80,7 @@ impl ColorPopover
 {
     // Paints a swatch of `color` in `rect`, the checkerboard showing through a translucent one.
     func paintSwatch(painter: *Painter, rect: Math.Rectangle, color: Color, metrics: *const ThemeMetrics, colors: *const ThemeColors)
+        where ends painter
     {
         painter.setParams(.Antialiased)
         if not color.isOpaque()
@@ -103,6 +104,9 @@ impl ColorPopover
     // Opens the popover under `button`, titled `title`, set to `color`; `recent` is the list of the
     // colours used last, which the popover keeps.
     func open(button: *IconButton, title: string, color: Color, recent: *Array!{Color})->*ColorPopover
+        where result from nothing
+        where ends any Application
+        where ends any Wnd
     {
         let size        = size()
         let frame       = button.createAnchorPopup(size.x, size.y)
@@ -282,6 +286,8 @@ impl ColorPopover
 
     // Adds a swatch of `color` at `left`, `top`; choosing it keeps the opacity in force.
     mtd addSwatch(color: Color, left, top: f32)
+        where ends .children
+        where ends .swatches
     {
         with let swatch = IconButton.create(me, {}, Math.Rectangle{x: left, y: top, width: PopoverSwatch, height: PopoverSwatch}, flags: .Flat)
         {
@@ -335,6 +341,7 @@ impl ColorPopover
 
     // Sets the colour in force, shows it, and tells the swatch that opened the popover.
     mtd apply(color: Color)
+        where ends any EditBox.children
     {
         .color = color
         .refresh()
@@ -343,6 +350,7 @@ impl ColorPopover
 
     // Shows the colour in force: the ring of its swatch, its hex, its opacity.
     mtd refresh()
+        where ends any EditBox.children
     {
         if not .hexEdit.hasFocus()
         {

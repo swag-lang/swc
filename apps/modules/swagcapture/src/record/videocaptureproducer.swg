@@ -20,6 +20,8 @@ struct VideoCaptureProducer
 impl VideoCaptureProducer
 {
     mtd start(session: *VideoCaptureSession, rate: u32) fail
+        where .session keeps session
+        where ends .worker
     {
         .session = session
         .rate    = rate
@@ -89,6 +91,7 @@ impl VideoCaptureProducer
     mtd const missedFrameSlotCount()->u64 => Atomic.get(ref .missedSlots)
 
     mtd close()
+        where ends .worker
     {
         if .worker.isValid()
         {

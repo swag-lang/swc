@@ -74,6 +74,8 @@ impl ImageViewTileRender
     }
 
     mtd upload(renderer: IRenderer, bounds: Math.Rectangle, image: *const Image)->Texture
+        where .current.tiles keeps renderer
+        where ends .current.tiles
     {
         let texture  = image.isValid() ? renderer.addImage(deref image) : Texture{}
         var retained = ViewportImageTile{renderer, texture}

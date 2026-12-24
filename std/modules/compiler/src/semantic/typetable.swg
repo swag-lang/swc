@@ -268,6 +268,8 @@ impl TypeTable
 
     // Forgets every type but the native ones, and keeps the storage.
     mtd clear()
+        where ends .buckets
+        where ends .records
     {
         .records.clear()
         .lists.clear()
@@ -301,30 +303,42 @@ impl TypeTable
 
     // Returns the type that points at `element`.
     mtd pointerTo(element: TypeId, flags: TypeFlags = .Zero)->TypeId
+        where ends .buckets
+        where ends .records
     {
         return .intern({kind: .Pointer, flags: flags, element: element, size: 8, align: 8})
     }
 
     // Returns the block pointer type over `element`.
     mtd blockPointerTo(element: TypeId, flags: TypeFlags = .Zero)->TypeId
+        where ends .buckets
+        where ends .records
     {
         return .intern({kind: .BlockPointer, flags: flags, element: element, size: 8, align: 8})
     }
 
     // Returns the type `cstring`.
-    mtd byteText()->TypeId => .intern({kind: .CString, element: Native.U8, size: 8, align: 8})
+    mtd byteText()->TypeId
+        where ends .buckets
+        where ends .records => .intern({kind: .CString, element: Native.U8, size: 8, align: 8})
 
     // Returns the slice type over `element`.
     mtd sliceOf(element: TypeId, flags: TypeFlags = .Zero)->TypeId
+        where ends .buckets
+        where ends .records
     {
         return .intern({kind: .Slice, flags: flags, element: element, size: 16, align: 8})
     }
 
     // Returns the type of the code that gives a value of type `result`, or that gives nothing.
-    mtd codeOf(result: TypeId)->TypeId => .intern({kind: .Code, element: result})
+    mtd codeOf(result: TypeId)->TypeId
+        where ends .buckets
+        where ends .records => .intern({kind: .Code, element: result})
 
     // Returns the type of the remaining arguments of a function.
     mtd variadicOf(element: TypeId, flags: TypeFlags = .Zero)->TypeId
+        where ends .buckets
+        where ends .records
     {
         return .intern({kind: .Variadic, flags: flags, element: element, size: 16, align: 8})
     }
@@ -333,6 +347,8 @@ impl TypeTable
     //
     // `indexer` is the enum whose values index the array, or zero.
     mtd arrayOf(element: TypeId, count: u64, flags: TypeFlags = .Zero, indexer: TypeId = 0)->TypeId
+        where ends .buckets
+        where ends .records
     {
         let item = deref .get(element)
         return .intern({
@@ -361,6 +377,8 @@ impl TypeTable
 
     // Returns the type of an array with the same elements in one dimension.
     mtd flatten(type: TypeId)->TypeId
+        where ends .buckets
+        where ends .records
     {
         let leaf  = .leafOf(type)
         let flags = .get(type).flags & .Const
@@ -374,6 +392,9 @@ impl TypeTable
     //
     // `defaults` holds the default value of each parameter, or zero, then the source and the scope of these.
     mtd functionOf(params: [..] const TypeId, result: TypeId, flags: TypeFlags = .Zero, names: [..] const NameId = [], defaults: [..] const u32 = [], owner = 0_u32)->TypeId
+        where ends .buckets
+        where ends .lists
+        where ends .records
     {
         let first  = cast(u32, .lists.count)
         let record = TypeRecord{
@@ -394,6 +415,9 @@ impl TypeTable
 
     // Returns the type of the closures that a function type describes.
     mtd closureOf(type: TypeId)->TypeId
+        where ends .buckets
+        where ends .lists
+        where ends .records
     {
         var record = deref .get(type)
         var list: Array!{u32}
@@ -407,6 +431,9 @@ impl TypeTable
 
     // Returns the type of the values of a function type, without the names of the parameters.
     mtd unnamed(type: TypeId)->TypeId
+        where ends .buckets
+        where ends .lists
+        where ends .records
     {
         let record = deref .get(type)
         if not (record.flags & (TypeFlags.Named | .Default)) and record.owner == 0
@@ -465,6 +492,8 @@ impl TypeTable
 
     // Adds a declared struct, whose fields come later.
     mtd addStruct(name: NameId, symbol: u32)->TypeId
+        where ends .records
+        where ends .structs
     {
         let type  = cast(u32, .records.count)
         let index = cast(u32, .structs.count)
@@ -475,6 +504,8 @@ impl TypeTable
 
     // Adds a declared enum, whose values come later.
     mtd addEnum(name: NameId, symbol: u32)->TypeId
+        where ends .enums
+        where ends .records
     {
         let type  = cast(u32, .records.count)
         let index = cast(u32, .enums.count)
@@ -485,6 +516,8 @@ impl TypeTable
 
     // Adds a declared interface, whose methods come later.
     mtd addInterface(name: NameId, symbol: u32)->TypeId
+        where ends .interfaces
+        where ends .records
     {
         let type  = cast(u32, .records.count)
         let index = cast(u32, .interfaces.count)
@@ -607,6 +640,8 @@ impl TypeTable
 
     // Returns `type` with `flags` added.
     mtd withFlags(type: TypeId, flags: TypeFlags)->TypeId
+        where ends .buckets
+        where ends .records
     {
         // Most types have them already.
         if .get(type).flags & flags == flags
@@ -621,6 +656,8 @@ impl TypeTable
 
     // Returns `type` with `flags` removed.
     mtd withoutFlags(type: TypeId, flags: TypeFlags)->TypeId
+        where ends .buckets
+        where ends .records
     {
         if .get(type).flags & flags == .Zero
         {
@@ -634,6 +671,8 @@ impl TypeTable
 
     // Returns the distinct type that a strict alias makes from `type`, whose size must be known.
     mtd strictOf(type: TypeId, symbol: u32, name: NameId)->TypeId
+        where ends .buckets
+        where ends .records
     {
         var record = deref .get(type)
         record.strict     = symbol
@@ -643,6 +682,8 @@ impl TypeTable
 
     // Returns the type of the same pointers to another type.
     mtd pointingAt(type, element: TypeId)->TypeId
+        where ends .buckets
+        where ends .records
     {
         var record = deref .get(type)
         record.element = element

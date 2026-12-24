@@ -86,6 +86,10 @@ impl FunctionBuilder
 {
     // Starts a function, forgetting the previous one.
     mtd start(name: string, returnType: IrType)
+        where ends .marks.scopes
+        where ends .reached
+        where ends .target.blocks
+        where ends .target.shown
     {
         // The function of a constant that needed no code keeps its storage.
         if .target.name.isEmpty() and
@@ -127,6 +131,8 @@ impl FunctionBuilder
 
     // Reserves a block.
     mtd addBlock()->u32
+        where ends .reached
+        where ends .target.blocks
     {
         .reached.add(false)
         return .target.addBlock()
@@ -136,6 +142,9 @@ impl FunctionBuilder
     //
     // Falls into it when the current position can still be reached.
     mtd begin(block: u32)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         .jump(block)
         .block = block
@@ -149,6 +158,9 @@ impl FunctionBuilder
 
     // Starts a block that is checked like any other, even when nothing jumps to it.
     mtd beginFree(block: u32)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         .reached[block] = true
         .begin(block)
@@ -164,6 +176,9 @@ impl FunctionBuilder
 
     // Goes to `block`.
     mtd jump(block: u32)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         if .isDead
         {
@@ -177,6 +192,9 @@ impl FunctionBuilder
 
     // Goes to `yes` when `condition` is one and to `no` when it is zero.
     mtd branch(condition: IrValue, yes, no: u32)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         if .isDead
         {
@@ -191,6 +209,9 @@ impl FunctionBuilder
 
     // Leaves the function with `value`, or with nothing.
     mtd leave(value: IrValue = NoValue)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         let type = value == NoValue ? IrType.Void : .target.values[value]
         .emit({op: .Return, type: type, dst: NoValue, a: value, b: NoValue})
@@ -199,6 +220,9 @@ impl FunctionBuilder
 
     // Stops the program.
     mtd trap(code: IrTrap)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         .emit({op: .Trap, dst: NoValue, a: NoValue, b: NoValue, imm: trapNumber(code)})
         .isDead = true
@@ -221,6 +245,9 @@ impl FunctionBuilder
 
     // Ends the function: writes the pending traps, and numbers the blocks in the order of the code.
     mtd finish()
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         Swag.assert(.isDead)
         for ref pending in .traps
@@ -339,6 +366,7 @@ impl FunctionBuilder
 
     // Tells that `copy` is the address `address`, and never becomes another one.
     mtd keepOrigin(address, copy: IrValue)
+        where ends .origins
     {
         for i in .origins.count where .origins[i].address == address
         {
@@ -351,6 +379,7 @@ impl FunctionBuilder
 
     // Adds a value of type `type`.
     mtd newValue(type: IrType)->IrValue
+        where ends .target.values
     {
         if .target.values.count == 0
         {
@@ -362,6 +391,9 @@ impl FunctionBuilder
 
     // Adds an instruction as it is, unless it cannot run.
     mtd emit(inst: IrInst)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         if .isDead
         {
@@ -392,6 +424,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the values which operands the source gives to the operation that comes next.
     mtd markValue(kind: ValueMarkKind, type: IrType, a, b: IrValue, name = "")
+        where ends .marks.values
     {
         if not .isDead
         {
@@ -401,6 +434,7 @@ impl FunctionBuilder
 
     // Starts a block or a statement: what is declared then ends with it.
     mtd openScope(isBlock: bool)
+        where ends .marks.scopes
     {
         .marks.scopes.add(.extent)
         .extent = cast(u32, .marks.scopes.count - 1)
@@ -409,6 +443,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the views what an address, or a register, stands for in the source.
     mtd markPlace(kind: PlaceMarkKind, value: IrValue, position: u32, name = 0_u32, isDropped = false)
+        where ends .marks.places
     {
         let extent = kind == .Temporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
         .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
@@ -416,6 +451,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the views that a value ends what its field at this address points to.
     mtd markOwned(address: IrValue, offset: u64)
+        where ends .marks.owned
     {
         for i in Math.min(.marks.owned.count, 8)
         {
@@ -431,12 +467,14 @@ impl FunctionBuilder
 
     // Tells the reports of the analysis which macro the code comes from now on.
     mtd markExpansion(number: u32)
+        where ends .marks.expansions
     {
         .marks.expansions.add(ExpansionMark{cast(u32, .target.code.count), number})
     }
 
     // Tells the analysis of the views that some bytes leave the function. A register has no size.
     mtd markLeave(address: IrValue, offset, size: u64, isBoxed: bool)
+        where ends .marks.leaves
     {
         if not .isDead
         {
@@ -447,6 +485,7 @@ impl FunctionBuilder
     // Tells the analysis of the views that a value is the address of one of the `count` elements of an array, which
     // take `size` bytes each, and returns it.
     mtd markElement(value: IrValue, count, size: u64)->IrValue
+        where ends .marks.elements
     {
         if not .isDead and count != 0 and size != 0 and count <= Swag.U32.Max / size
         {
@@ -458,6 +497,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the views that a word is a number, and returns it.
     mtd markCount(value: IrValue)->IrValue
+        where ends .marks.counts
     {
         if not .isDead
         {
@@ -470,6 +510,7 @@ impl FunctionBuilder
     // Tells the analysis of the views that the store just written puts a number in its place, even when it comes from
     // an address.
     mtd markNumberStore()
+        where ends .marks.numbers
     {
         if not .isDead
         {
@@ -479,6 +520,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the views that the call just written puts right a value that was copied or moved.
     mtd markRenewal()
+        where ends .marks.renewals
     {
         if not .isDead
         {
@@ -488,6 +530,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the releases that the call just written is a request to an allocator.
     mtd markRequest(kind: RequestKind, offset: u64)
+        where ends .marks.requests
     {
         if not .isDead
         {
@@ -497,6 +540,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the views that the call just written runs what a value does at its end.
     mtd markEnd()
+        where ends .marks.ends
     {
         if not .isDead
         {
@@ -506,6 +550,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the views that a value in memory went from a place to another, or was copied.
     mtd markTake(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset, size: u64, isCopied: bool)
+        where ends .marks.takes
     {
         if not .isDead
         {
@@ -515,6 +560,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the views that the call just written installs a context.
     mtd markContext(value: IrValue)
+        where ends .marks.contexts
     {
         if not .isDead
         {
@@ -524,6 +570,7 @@ impl FunctionBuilder
 
     // Tells the analysis of the values that a variable no longer has the value just copied from `source`.
     mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position, name: u32)
+        where ends .marks.moves
     {
         if not .isDead
         {
@@ -533,6 +580,10 @@ impl FunctionBuilder
 
     // Adds an operation that writes a new value of type `type`.
     mtd compute(op: IrOp, type: IrType, a: IrValue = NoValue, b: IrValue = NoValue, imm = 0_u64)->IrValue
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         let result = .newValue(type)
         .emit({op: op, type: type, dst: result, a: a, b: b, imm: imm})
@@ -541,6 +592,10 @@ impl FunctionBuilder
 
     // Returns the address of byte `offset` of the module data, where nothing ever changes.
     mtd constantAddress(offset: u64)->IrValue
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         let result = .newValue(.I64)
         .emit({op: .GlobalAddress, type: .I64, dst: result, a: NoValue, b: NoValue, imm: offset, detail: 1})
@@ -549,6 +604,10 @@ impl FunctionBuilder
 
     // Compares two values of type `type`.
     mtd compare(op: IrOp, type: IrType, a, b: IrValue)->IrValue
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         let result = .newValue(.I8)
         .emit({op: op, type: type, dst: result, a: a, b: b})
@@ -557,24 +616,42 @@ impl FunctionBuilder
 
     // Writes `value` in the existing register `target`.
     mtd copyTo(target: IrValue, value: IrValue)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         .emit({op: .Copy, type: .target.values[target], dst: target, a: value, b: NoValue})
     }
 
     // Loads the bits of a constant.
-    mtd constant(type: IrType, bits: u64)->IrValue => .compute(.Const, type, imm: bits)
+    mtd constant(type: IrType, bits: u64)->IrValue
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values => .compute(.Const, type, imm: bits)
 
     // Reads memory at `address` plus `offset`.
-    mtd load(type: IrType, address: IrValue, offset = 0_u64)->IrValue => .compute(.Load, type, address, imm: offset)
+    mtd load(type: IrType, address: IrValue, offset = 0_u64)->IrValue
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values => .compute(.Load, type, address, imm: offset)
 
     // Writes memory at `address` plus `offset`.
     mtd store(type: IrType, address: IrValue, offset: u64, value: IrValue)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
     {
         .emit({op: .Store, type: type, dst: NoValue, a: address, b: value, imm: offset})
     }
 
     // Returns `address` moved by `offset` bytes.
     mtd addressAt(address: IrValue, offset: u64)->IrValue
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         return offset == 0 ? address : .compute(.Add, .I64, address, .constant(.I64, offset))
     }
@@ -610,6 +687,10 @@ impl FunctionBuilder
 
     // Computes again the address of the variable `slot`, the last one reserved for `address`, on another path.
     mtd repeatSlot(slot: u32, address: IrValue)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         for ref item in .wide where item.address == address
         {
@@ -623,6 +704,10 @@ impl FunctionBuilder
     // Computes again the address of a stack variable that only the instructions written since there
     // were `count` could have computed, for a path that does not run them.
     mtd repeatAddress(address: IrValue, count: u64)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         for ref item in .wide where item.address == address
         {
@@ -648,6 +733,10 @@ impl FunctionBuilder
 
     // Copies `size` bytes between two places that do not overlap.
     mtd copyMemory(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         if size != 0
         {
@@ -659,6 +748,10 @@ impl FunctionBuilder
 
     // Copies a vector of `size` bytes.
     mtd copyVector(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         let targetAddress = .addressAt(target, targetOffset)
         let sourceAddress = .addressAt(source, sourceOffset)
@@ -667,6 +760,10 @@ impl FunctionBuilder
 
     // Clears `size` bytes.
     mtd clearMemory(target: IrValue, offset, size: u64)
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.code
+        where ends .target.values
     {
         if size != 0
         {
@@ -676,6 +773,11 @@ impl FunctionBuilder
 
     // Calls a function: `op` states which kind, and `callee` which one.
     mtd call(op: IrOp, returnType: IrType, callee: u32, arguments: [..] const IrValue)->IrValue
+        where ends .guards
+        where ends .marks.ranges
+        where ends .target.arguments
+        where ends .target.code
+        where ends .target.values
     {
         let first = cast(u32, .target.arguments.count)
         if first == 0

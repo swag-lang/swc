@@ -87,6 +87,7 @@ private var g_ContextMutex: Swag.Mutex
 private var g_Stopping:     bool
 
 internal func symbol!{T}(library: *void, name: string)->T fail
+    where result from nothing
 {
     // All symbol names are zero-terminated literals at this private boundary.
     let address = Linux.dlsym(library, name.buffer)

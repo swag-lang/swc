@@ -197,6 +197,8 @@ func selectFormat(header: *const ImageHeader, stream: *Codestream) fail
 impl Codestream
 {
     internal mtd open(bytes, exif, xmp: [..] const u8, options: DecodeOptions) fail
+        where .input.source keeps bytes
+        where ends .metadata
     {
         .input  = {source: bytes}
         .header = try readImageHeader(ref .input)

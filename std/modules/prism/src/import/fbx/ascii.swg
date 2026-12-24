@@ -30,6 +30,8 @@ private struct AsciiReader
 }
 
 func parseAscii(bytes: [..] const u8, document: *Document) fail
+    where ends document.elements
+    where ends document.values
 {
     document.ascii = true
     discard try document.addElement(Missing, Missing, "")

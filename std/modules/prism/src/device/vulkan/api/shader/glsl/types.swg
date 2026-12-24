@@ -283,6 +283,7 @@ impl TypeTable
 {
     // Empties the table, then adds the types at fixed places.
     mtd reset()
+        where ends .types
     {
         .clear()
         .parent = null
@@ -311,6 +312,7 @@ impl TypeTable
 
     // Empties the table and makes it an overlay of `parent`, which must not change while it serves.
     mtd resetOverlay(parent: *const TypeTable)
+        where .parent keeps parent
     {
         .clear()
         .parent = parent
@@ -328,17 +330,20 @@ impl TypeTable
 
     // Returns the array of `length` elements. `lengthRef` is the specialization constant that sizes it.
     mtd array(element: TypeId, length: u32, lengthRef: Ref = NoRef)->TypeId
+        where ends .types
     {
         let nesting = .get(element).nesting + 1
         return .add(Type{kind: .Array, element: element, length: length, lengthRef: lengthRef, nesting: nesting})
     }
 
     mtd runtimeArray(element: TypeId)->TypeId
+        where ends .types
     {
         return .add(Type{kind: .RuntimeArray, element: element, nesting: .get(element).nesting + 1})
     }
 
     mtd pointer(storage: SpvStorage, type: TypeId)->TypeId
+        where ends .types
     {
         let recent = ref .pointers[(type ^ cast(u32, storage)) % 32]
         if recent.type != type or recent.storage != storage
@@ -363,12 +368,14 @@ impl TypeTable
     }
 
     mtd image(texel: Scalar, shape: ImageShape)->TypeId
+        where ends .types
     {
         return .add(Type{kind: .Image, scalar: texel, image: shape})
     }
 
     // Returns the combined sampler of the texture type `image`.
     mtd sampledImage(image: TypeId, shadow: bool = false)->TypeId
+        where ends .types
     {
         var texture = deref .get(image)
         var element = image
@@ -381,10 +388,12 @@ impl TypeTable
         return .add(Type{kind: .SampledImage, scalar: texture.scalar, image: texture.image, element: element})
     }
 
-    mtd sampler(shadow: bool = false)->TypeId => .add(Type{kind: .Sampler, image: {shadow: shadow}})
+    mtd sampler(shadow: bool = false)->TypeId
+        where ends .types => .add(Type{kind: .Sampler, image: {shadow: shadow}})
 
     // Returns the image type `image` with texels stored as `format`.
     mtd withFormat(image: TypeId, format: SpvImageFormat)->TypeId
+        where ends .types
     {
         var type = deref .get(image)
         type.image.format = format
@@ -393,6 +402,8 @@ impl TypeTable
 
     // Returns the type of the functions that take `parameters`.
     mtd function(returnType: TypeId, parameters: [..] const TypeId)->TypeId
+        where ends .parameters
+        where ends .types
     {
         func same(table: *const TypeTable, index: u32, type: *const Type, parameters: [..] const TypeId)->bool
         {
@@ -430,6 +441,8 @@ impl TypeTable
     // Returns the struct a built-in such as `modf` gives: it has no name, and equal members make
     // equal structs.
     mtd resultStruct(first, second: TypeId)->TypeId
+        where ends .members
+        where ends .types
     {
         func same(table: *const TypeTable, index: u32, first, second: TypeId)->bool
         {
@@ -466,6 +479,8 @@ impl TypeTable
 
     // Adds a struct of the shader, distinct from every other. `members` are copied.
     mtd structType(name: NameId, members: [..] const TypeMember, isBlock: bool = false)->TypeId
+        where ends .members
+        where ends .types
     {
         var type: Type
         type.kind     = .Struct
@@ -487,6 +502,7 @@ impl TypeTable
 
     // Returns the type a `T_` [[Word]] names, an image without a format. Zero for one Vulkan has not.
     mtd wordType(word: u32)->TypeId
+        where ends .types
     {
         if word < FirstOpaqueWord
         {
@@ -580,6 +596,8 @@ impl TypeTable
     //
     // Matrices whose members do not state an order take `rowMajor`.
     mtd laidOut(type: TypeId, rules: LayoutRules, rowMajor: bool)->TypeId
+        where ends .members
+        where ends .types
     {
         var result = deref .get(type)
         switch result.kind
@@ -666,6 +684,8 @@ impl TypeTable
 
     // Lays out again the members of the struct `type`, after a change of a member of its source.
     mtd layOutAgain(type: TypeId)
+        where ends .members
+        where ends .types
     {
         var result = deref .get(type)
         .layOutMembers(result.source, ref result)
@@ -717,6 +737,7 @@ impl TypeTable
     // Returns the type without explicit layout that `type` was laid out from. A `uint` that stands
     // for a `bool` stays a `uint`: only the plain struct remembers it.
     mtd plain(type: TypeId)->TypeId
+        where ends .types
     {
         let described = deref .get(type)
         switch described.kind
@@ -788,6 +809,7 @@ impl TypeTable
     // Returns the type equal to `type`, adding it when no table holds it. Functions and structs
     // have methods of their own.
     mtd add(type: Type)->TypeId
+        where ends .types
     {
         let hash = hashKey(ref type)
         if let parent = .parent

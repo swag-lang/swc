@@ -78,6 +78,8 @@ private func addField(program: *const Program, holder: TypeId, name: NameId, pla
 // Adds the fields that names read one after the other from a value of type `type`. Returns the type of the
 // last one, or `Invalid`.
 func addFields(program: *const Program, type: TypeId, names: [..] const NameId, place: *WrittenPlace)->TypeId
+    where ends place.holders
+    where ends place.names
 {
     var item = type
     for name in names

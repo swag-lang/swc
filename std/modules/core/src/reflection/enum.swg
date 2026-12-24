@@ -19,6 +19,7 @@ func enumUnderlyingType(type: typeinfo)->typeinfo
 // Borrows the named value from an enum descriptor. Returns null when the type or name has no match.
 #[ConstExpr]
 func enumValue(type: maybe typeinfo, name: maybe string)->maybe *const TypeEnumValue
+    where result from nothing
 {
     if not isEnum(type)
     {

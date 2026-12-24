@@ -44,6 +44,8 @@ impl ModelView
     // then the two that read and change its settings and the two of Prism that read and change
     // its renderer options, which the view has before its Prism view is ready.
     mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
+        where ends .commandPlayers
+        where ends catalog
     {
         if .view
         {
@@ -162,6 +164,7 @@ impl ModelView
     }
 
     mtd runViewCommand(name: string, arguments: [..] const string = [], receive: maybe Commands.Receive = null) fail
+        where ends .commandPlayers
     {
         var catalog: Commands.Catalog
         try .registerViewCommands(ref catalog, "")
@@ -176,6 +179,7 @@ impl ModelView
     }
 
     mtd showFrameTimings() fail
+        where ends .commandPlayers
     {
         try .runViewCommand(Prism.ViewCommands.Timings.name,
                             receive: func|owner = me|(value) fail
@@ -203,6 +207,8 @@ impl ModelView
     }
 
     mtd setAnimationCommand(arguments: [..] const string) fail
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         var input: AnimationRequest
         let parsed = try Commands.parse(ref input, arguments)

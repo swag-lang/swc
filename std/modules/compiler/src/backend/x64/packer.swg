@@ -11,7 +11,10 @@ enum PackShape: u8
     BroadcastLoad     // What is at address `addresses[0]` in every lane
     Gather            // Each lane from a value, or from an address when `sources` has none
     Load              // Reads consecutive lanes at address `addresses[0]`
+    LoadBytes         // The same, where each lane of 32 bits is a byte
     Unary             // `code` on `a`
+    Shift             // `a` by `imm` bits, as the operation `op`
+    Narrow            // The low byte of each lane of `a`, together
     Binary            // `code` on `a` and `b`
     MulAdd            // `code` on the product of `a` and `b`, and on `c`
     Store             // Writes `a` at address `addresses[0]`
@@ -25,6 +28,7 @@ struct PackOp
     shape:     PackShape
     type:      IrType     // Type of a lane
     count:     u32        // Number of lanes
+    op:        IrOp
     code:      VectorCode
     commutes:  bool     // `a` and `b` can be exchanged
     isFolded:  bool     // A load that its only reader does itself
@@ -89,7 +93,7 @@ private struct StoreGroup
 private const MaxPackOps      = 48_u64      // Operations of one pack
 private const MaxPackAccesses = 96_u64      // Lanes that it reads and writes
 private const MaxPackRegion   = 192_u32     // Instructions that it moves over
-private const MaxPackDepth    = 8_u32
+private const MaxPackDepth    = 14_u32
 private const MaxRecentStores = 24_u64
 
 // Turns the same work on neighboring places in memory into work on vectors.
@@ -105,6 +109,8 @@ private const MaxRecentStores = 24_u64
 // as each lane comes from the same operation. All of it becomes one instruction, a pack, in place of the last
 // store. The loads then happen later than they did, and the stores too: a pack is only made when no access
 // in between can touch the same bytes.
+//
+// Four bytes, such as the ones of a pixel, are computed on lanes of 32 bits, as the scalar code does.
 //
 // Two groups of stores that need the same vector make one pack. Each operation is done as the scalar code
 // would, so that no result changes.
@@ -134,6 +140,7 @@ impl Packer
 {
     // Tells what the accesses that [[areDisjoint]] compares belong to.
     mtd setTarget(body: *Body, hasNewResult: bool)
+        where .target keeps body
     {
         .target       = body
         .hasNewResult = hasNewResult
@@ -141,6 +148,8 @@ impl Packer
 
     // Converts the blocks of the target, whose instructions were folded.
     mtd run()
+        where ends .latest
+        where ends .taken
     {
         let body = .body()
         .latest.clear()
@@ -237,7 +246,7 @@ private impl Packer
     mtd visitStore(inst: *const Inst, index: u32)
     {
         let size = 1_u32 << sizeLog2(inst.type)
-        if size < 4 or size * .count > 16
+        if (size < 4 and (size > 1 or .count != MaxLanes)) or size * .count > 16
         {
             // It can still make a later load wait.
             .remember(index)
@@ -374,7 +383,7 @@ private impl Packer
             .accesses.add(PackAccess{inst.c, 1_u32 << sizeLog2(inst.type), index + 1, true})
         }
 
-        let stored = .pack(ref lanes, first.type, 0)
+        let stored = first.type == .I8 ? .packBytes(ref lanes) : .pack(ref lanes, first.type, 0)
         if stored == NoValue
         {
             return false
@@ -586,6 +595,196 @@ private impl Packer
         return .add(ref op)
     }
 
+    // Packs four bytes that are the low ones of integers of 32 bits.
+    mtd packBytes(lanes: *const LaneSet)->u32
+    {
+        var wide: LaneSet
+        for k in .count
+        {
+            let lane = ref lanes.items[k]
+            let def  = lane.kind == .Value ? .localDef(lane.value) : null
+            if not def or
+               def.op != .Truncate or
+               def.form != .None or
+               def.flags != .Zero or
+               .body().values[def.a].type != .I32
+            {
+                return NoValue
+            }
+
+            wide.items[k] = .laneOf(def.a, .body().values[lane.value].lastDef)
+        }
+
+        var op = PackOp{shape: .Narrow, type: .I8, count: .count}
+        setValues(ref op, lanes)
+        op.a = .pack(ref wide, .I32, 1)
+        return op.a == NoValue ? NoValue : .add(ref op)
+    }
+
+    // Packs lanes that are neighbor bytes in memory.
+    mtd packByteLoad(lanes: *const LaneSet, defs: [MaxLanes] maybe *const Inst)->u32
+    {
+        var loads: LaneSet
+        let source = unwrap defs[0]
+        let start  = .laneOf(source.a, .body().values[lanes.items[0].value].lastDef)
+        if start.kind != .Memory
+        {
+            return NoValue
+        }
+
+        let first = ref .body().addresses[start.address]
+        for k in .count
+        {
+            let def = unwrap defs[k]
+            if def.flags != .Zero or .body().values[def.a].type != .I8
+            {
+                return NoValue
+            }
+
+            let lane = .laneOf(def.a, .body().values[lanes.items[k].value].lastDef)
+            if lane.kind != .Memory
+            {
+                return NoValue
+            }
+
+            loads.items[k] = lane
+            let place = ref .body().addresses[lane.address]
+            if not hasSameBase(place, first) or place.disp - #wrap first.disp != cast(s64, k)
+            {
+                return NoValue
+            }
+        }
+
+        if .waitsForStore(ref loads, first, .count)
+        {
+            return NoValue
+        }
+
+        for k in .count
+        {
+            .accesses.add(PackAccess{loads.items[k].address, 1, loads.items[k].at, false})
+        }
+
+        var op = PackOp{shape: .LoadBytes, type: .I32, count: .count}
+        setValues(ref op, lanes)
+        op.addresses[0] = loads.items[0].address
+        return .add(ref op)
+    }
+
+    // Packs a division by `divisor` of lanes that have 16 bits at most: a product and a shift.
+    mtd packDivision(op: *PackOp, lanes: *const LaneSet, divisor: u64, depth: u32)->u32
+    {
+        var plan: DividePlan
+        if op.type != .I32 or
+           not .areAtMost(lanes, Swag.U16.Max) or
+           not planShort(divisor, 16, ref plan) or
+           plan.factor > Swag.U32.Max / Swag.U16.Max
+        {
+            return NoValue
+        }
+
+        let dividend = .pack(lanes, op.type, depth + 1)
+        if dividend == NoValue
+        {
+            return NoValue
+        }
+
+        let twice   = plan.factor | plan.factor << 32
+        var factor  = PackOp{shape: .Constant, type: .I32, count: .count, imm: twice, high: twice}
+        var product = PackOp{shape: .Binary, type: .I32, count: .count, code: vectorCodeOf(.Mul, .I32), a: dividend}
+        for k in MaxLanes
+        {
+            factor.values[k]  = NoValue
+            product.values[k] = NoValue
+        }
+
+        product.b = .add(ref factor)
+        op.a      = product.b == NoValue ? NoValue : .add(ref product)
+        if op.a == NoValue
+        {
+            return NoValue
+        }
+
+        // The dividend is the operand of the scalar instruction, which [[isFaster]] counts.
+        op.shape = .Shift
+        op.op    = .ShrU
+        op.b     = dividend
+        op.imm   = plan.shift
+        return .add(op)
+    }
+
+    // Tells whether each lane is known to be at most `limit`.
+    mtd areAtMost(lanes: *const LaneSet, limit: u64)->bool
+    {
+        for k in .count
+        {
+            let lane = ref lanes.items[k]
+            let most = lane.kind == .Constant ? lane.imm : lane.kind == .Value ? .mostOf(lane.value, 0) : Swag.U64.Max
+            if most > limit
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns a number that the integer `value` is never above.
+    mtd mostOf(value, depth: u32)->u64
+    {
+        const MaxDepth = 6
+
+        var bits: u64
+        let body = .body()
+        let type = body.values[value].type
+        let all  = zeroExtend(type, Swag.U64.Max)
+        if body.constantOf(value, ref bits)
+        {
+            return zeroExtend(type, bits)
+        }
+
+        let inst = body.onlyDef(value)
+        if not inst or
+           type > .I32 or
+           inst.form != .None or
+           (inst.flags & (.MemA | .MemB)) or
+           depth == MaxDepth
+        {
+            return all
+        }
+
+        let isImm = inst.flags & .ImmB != .Zero
+        let imm   = zeroExtend(type, inst.imm)
+        switch inst.op
+        {
+        case .ExtendU, .Truncate, .Copy:
+            return body.values[inst.a].type <= .I32 ? Math.min(.mostOf(inst.a, depth + 1), all) : all
+
+        case .And:
+            return isImm ? imm : all
+
+        case .ShrU where isImm:
+            return .mostOf(inst.a, depth + 1) >> cast(u32, imm)
+
+        case .Sub where not isImm and body.constantOf(inst.a, ref bits):
+            return .mostOf(inst.b, depth + 1) <= zeroExtend(type, bits) ? zeroExtend(type, bits) : all
+
+        // Neither overflows 64 bits.
+        case .Add, .Mul:
+            let a      = .mostOf(inst.a, depth + 1)
+            let b      = isImm ? imm : .mostOf(inst.b, depth + 1)
+            let result = inst.op == .Add ? a + b : a * b
+            return result <= all ? result : all
+
+        case .Shl where isImm:
+            let result = .mostOf(inst.a, depth + 1) << cast(u32, imm)
+            return result <= all ? result : all
+
+        default:
+            return all
+        }
+    }
+
     // Packs lanes that all come from memory: from the same place, or from consecutive ones.
     mtd packLoad(lanes: *const LaneSet, type: IrType)->u32
     {
@@ -730,6 +929,25 @@ private impl Packer
             op.shape = kind.form == .None ? .Binary : .MulAdd
             op.code  = kind.form == .None ? vectorCodeOf(kind.op, type) : VectorCode{.P66, .Op0F38, MulAddCode}
 
+        case .ExtendU:
+            return .packByteLoad(lanes, defs)
+
+        case .Shl, .ShrU, .ShrS, .DivU:
+
+            // By the same number everywhere.
+            for k in .count
+            {
+                let def = unwrap defs[k]
+                if type != .I32 or not (def.flags & .ImmB) or def.imm != kind.imm
+                {
+                    return NoValue
+                }
+            }
+
+            op.shape = .Shift
+            op.op    = kind.op
+            op.imm   = kind.imm
+
         case .SqrtF:
             op.shape = .Unary
             op.code  = VectorCode{type == .F64 ? .P66 : .None, .Op0F, 0x51}
@@ -743,7 +961,7 @@ private impl Packer
             return NoValue
         }
 
-        if op.code.opcode == 0
+        if op.code.opcode == 0 and op.shape != .Shift
         {
             return NoValue
         }
@@ -756,7 +974,7 @@ private impl Packer
             let def = unwrap defs[k]
             let at  = .body().values[lanes.items[k].value].lastDef
             a.items[k] = .laneOf(def.a, at)
-            if op.shape == .Unary
+            if op.shape == .Unary or op.shape == .Shift
             {
                 continue
             }
@@ -795,13 +1013,24 @@ private impl Packer
             }
         }
 
+        if kind.op == .DivU
+        {
+            return .packDivision(ref op, ref a, zeroExtend(type, kind.imm), depth)
+        }
+
+        // The product of two integers of 15 bits is the sum of the products of their halves.
+        if kind.op == .Mul and type == .I32 and .areAtMost(ref a, 0x7FFF) and .areAtMost(ref b, 0x7FFF)
+        {
+            op.code = VectorCode{.P66, .Op0F, 0xF5}
+        }
+
         op.a = .pack(ref a, type, depth + 1)
         if op.a == NoValue
         {
             return NoValue
         }
 
-        if op.shape != .Unary
+        if op.shape != .Unary and op.shape != .Shift
         {
             op.b = .pack(ref b, type, depth + 1)
             if op.b == NoValue
@@ -934,13 +1163,13 @@ private impl Packer
         for i in done.first until done.end
         {
             let op    = .packOp(i)
-            let isAll = op.shape == .Load or op.shape == .Store
+            let isAll = op.shape == .Load or op.shape == .LoadBytes or op.shape == .Store
             if not isAll and op.shape != .BroadcastLoad and op.shape != .Gather
             {
                 continue
             }
 
-            let size = 1_u32 << sizeLog2(op.type)
+            let size = op.shape == .LoadBytes ? 1_u32 : 1_u32 << sizeLog2(op.type)
             for k in op.shape == .Gather ? op.count : 1
             {
                 let address = op.addresses[k]
@@ -1107,7 +1336,7 @@ private impl Packer
                     .addAddress(op.addresses[k])
                 }
 
-            case .BroadcastLoad, .Load, .Store:
+            case .BroadcastLoad, .Load, .LoadBytes, .Store:
                 .addAddress(op.addresses[0])
 
             default:
@@ -1372,6 +1601,9 @@ impl Emitter
 {
     // Writes the pack `inst`: the operations, then the stores.
     mtd emitPack(inst: *const Inst)
+        where ends .asm.fixups
+        where ends .pool
+        where ends .requests
     {
         let pack = .body.vectorLoops[inst.a]
         .asm.need(cast(u64, pack.end - pack.first + 1) * 8 * MaxInstruction)
@@ -1385,7 +1617,11 @@ impl Emitter
             let op     = ref .body.packOps[i]
             let source = .body.packOps[op.a].reg
             let into   = memOperand(.addressOf(op.addresses[0]))
-            if op.count << sizeLog2(op.type) == 16
+            if op.type == .I8
+            {
+                .asm.vex(false, .P66, .Op0F, 0x7E, source, NoReg, into)
+            }
+            else if op.count << sizeLog2(op.type) == 16
             {
                 .asm.vex(false, .None, .Op0F, 0x11, source, NoReg, into)
             }
@@ -1441,6 +1677,18 @@ impl Emitter
             {
                 asm.vex(false, .PF3, .Op0F, 0x7E, dst, NoReg, from)
             }
+
+        case .LoadBytes:
+            asm.vex(false, .P66, .Op0F38, 0x31, dst, NoReg, memOperand(.addressOf(op.addresses[0])))
+
+        case .Shift:
+            let digit = op.op == .Shl ? 6_u8 : op.op == .ShrU ? 2_u8 : 4_u8
+            asm.vex(false, .P66, .Op0F, 0x72, digit, dst, regOperand(ops[op.a].reg), trail: 1)
+            asm.byte(cast(u8, op.imm))
+
+        case .Narrow:
+            const LowBytes = 0x8080_8080_0C08_0400_u64
+            asm.vex(false, .P66, .Op0F38, 0x00, dst, ops[op.a].reg, memOperand(.poolVector([LowBytes, LowBytes, LowBytes, LowBytes])))
 
         case .Gather:
             .emitPackGather(op)

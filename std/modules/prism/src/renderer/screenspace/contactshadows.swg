@@ -71,6 +71,8 @@ impl ScreenContactShadows
     // Declares a short depth ray toward `direction` and returns its visibility texture.
     // `direction` is a world-space unit vector from a surface toward the directional light.
     mtd declare(graph: *RenderGraph, gbuffer: GraphResource, settings: ContactShadowSettings, direction: Vector3, viewIndex: u32, width, height: u32, dispatches: *Array!{ScreenDispatch})->GraphResource
+        where ends dispatches
+        where ends graph
     {
         if not .prepared or not settings.enabled or settings.strength <= 0 or settings.maxDistance <= 0
         {

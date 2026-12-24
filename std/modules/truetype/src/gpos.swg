@@ -156,6 +156,7 @@ func hasKernLookup(bitmap: [..] const u64, lookupIndex: u16)->bool =>
 // positioning are left to a future shaper. A face declaring none keeps an empty
 // list and falls back to the legacy 'kern' table.
 func parseGpos(faceData: *FaceImpl) fail
+    where ends faceData
 {
     let table = try findTableBytes(faceData, TAG_GPOS)
     if not table or table.count < 10

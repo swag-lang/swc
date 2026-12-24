@@ -39,6 +39,8 @@ impl Decoder
 {
     // Reserves the words of a variable of the invocation and returns the first one.
     mtd allocVariable(words: u32)->u32
+        where ends .variableSlots
+        where ends any Module.template
     {
         let slot = .alloc(words)
         .variableSlots.add({slot, words})
@@ -47,12 +49,15 @@ impl Decoder
 
     // Records that the lanes of a group read `words` words from `slot` in the memory of each other.
     mtd shareValue(slot, words: u32)
+        where ends .sharedSlots
     {
         .sharedSlots.add({slot, words})
     }
 
     // Computes what [[Prism.SoftGpu.Spirv.Machine.start]] resets, once every slot is known.
     mtd resolveResets()
+        where ends any Module.resets
+        where ends any Module.variableEnds
     {
         let count = cast(u32, .mod.template.count)
         var marks: Array!{bool}
@@ -114,6 +119,7 @@ impl Machine
     // Gives a lane the memory of a new invocation.
     #[Swag.Safety(.All, false)]
     mtd resetMemory(mod: *const Module, lane: *Lane)
+        where ends lane.mem
     {
         // The machine belongs to its module, so a lane of the right size already ran it.
         let count = mod.template.count

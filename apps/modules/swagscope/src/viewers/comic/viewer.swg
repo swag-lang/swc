@@ -145,6 +145,7 @@ impl ComicInfo
 
     // Appends what the book says of itself to the information sheet, under its own names.
     mtd const describe(data: *MediaInfoData)
+        where ends data.rows
     {
         if not .title.isEmpty()
         {
@@ -670,6 +671,7 @@ private impl Panel
 
     // Describes the book in the information sheet: its pages, then what its `ComicInfo.xml` says.
     internal mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         if not .book.pages.count
         {

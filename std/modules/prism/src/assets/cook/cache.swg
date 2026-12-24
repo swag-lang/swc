@@ -266,6 +266,8 @@ impl Cache
     // It loads the source index of the first writable local tier and evicts what the budget does
     // not hold.
     mtd open(options: CacheOptions)
+        where ends .sources.entries
+        where ends .tiers
     {
         .options       = options
         .options.tiers = []
@@ -376,6 +378,7 @@ impl Cache
         => .lookup(cooker, key, null)
 
     internal mtd lookup(cooker: Cooker, key: Key, profile: maybe *StreamingPhases, coalesceTouch = false)->Lookup
+        where ends profile.entries
     {
         var result = Lookup{key: key}
         let name   = fileName(cooker, key)
@@ -408,6 +411,7 @@ impl Cache
     // Called by a decode worker outside the loader lock. The writer reserves capacity
     // before the final pack allocation. Rendering only polls the returned receipt.
     internal mtd enqueuePublication(cooker: Cooker, key: Key, writer: *Streaming.Pack.Writer, context: maybe *Streaming.DecodeContext = null)->Publication
+        where ends .writes.jobs
     {
         for tier in .tiers where tier.access != .Read
         {
@@ -560,9 +564,11 @@ impl Cache
     // looks it up, a shared tier within its timeout. The recipe must have no named dependencies.
     // `source` and the cache must outlive the request.
     mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
+        where ends loader
         => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
     internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null)->Streaming.Request
+        where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         let cache  = me
@@ -685,6 +691,7 @@ internal impl Cache
 
     // Computes the key a lookup request describes and looks it up.
     mtd decodeLookup(context: *Streaming.DecodeContext, coalesceTouch, includeDigests: bool) fail
+        where ends context.profile.entries
     {
         let start   = context.profile.now()
         var reader  = ByteReader{bytes: context.parameters}
@@ -741,6 +748,7 @@ internal impl Cache
     // and `key` (zero for another kind of file). Copies a file found in a shared tier to the first
     // writable local one when the options ask for it.
     mtd find(name: string, producer, key: u64, profile: maybe *StreamingPhases = null, coalesceTouch = false)->{tier: u32, path: String}
+        where ends profile.entries
     {
         var result: #returntype
         result.tier = Lookup.NoTier
@@ -872,6 +880,7 @@ internal impl Cache
     // Records every hit for this tier's eviction order. Persisting recency in coarse intervals
     // keeps warm cache hits from opening every pack a second time just to write its timestamp.
     mtd markLocalHit(tier: *CacheTier, name: string, modified: Time.DateTime, profile: maybe *StreamingPhases)->bool
+        where ends profile.entries
     {
         let now   = Time.DateTime.utcNow()
         let start = profile?.now() orelse 0
@@ -1156,6 +1165,7 @@ impl CacheTier
 
     // Runs the queued jobs until there is none.
     mtd drain()
+        where ends any TierJob
     {
         for
         {

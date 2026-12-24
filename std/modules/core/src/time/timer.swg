@@ -95,6 +95,7 @@ impl Timer
     // Do not call it from the callback of the same timer: the worker would have to join itself.
     // Calls that release the same timer must be serialized. Repeated calls do nothing.
     mtd release()
+        where ends .handle
     {
         if not .handle
         {

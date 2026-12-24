@@ -111,6 +111,7 @@ impl TimedStream
 // What is stored before a sync picture is shown before what is stored after it, so the others keep their
 // rank. Fails when nothing is left.
 func keepWholeGroups(frames: *Array!{SampleEntry}) fail
+    where ends frames
 {
     var count = frames.count
     while count

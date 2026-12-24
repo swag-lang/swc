@@ -159,6 +159,9 @@ impl KeptCode
 
     // Takes the text of the next source of the module.
     mtd addSource(path: string, text: [..] const u8)
+        where .texts keeps text
+        where ends .sources
+        where ends .texts
     {
         let last = .sources.count ? .sources.back() : KeptSource{}
         let base = .sources.count ? last.base + last.size + 1 : 0
@@ -215,6 +218,7 @@ impl KeptCode
     //
     // The other ones can have the same code too, once those that they depend on are finished.
     mtd reuseAll(functions: *Array!{IrFunction}, isDone: *Array!{bool})
+        where ends isDone
     {
         let count = .functions.count
         if not .isRead
@@ -311,6 +315,7 @@ impl KeptCode
     // Writes the file again when enough of it changed, while the program goes on. No pass can have changed the module since the
     // last function.
     mtd save()
+        where ends .bodies
     {
         let count = .functions.count
         let left  = count - .reused.load()

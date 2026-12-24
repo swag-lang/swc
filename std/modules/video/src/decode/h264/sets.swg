@@ -299,6 +299,7 @@ impl Sps
 {
     // Parses one sequence parameter set payload.
     mtd parse(payload: [..] const u8, readVuiTiming = false) fail
+        where ends .pocCycle
     {
         var bits: BitReader
         bits.init(payload)

@@ -181,6 +181,7 @@ impl Application
     }
 
     internal mtd captureMouse(wnd: *Wnd)
+        where .mouseCaptureWnd keeps wnd
     {
         .mouseCaptureWnd = wnd
         SetCapture(wnd.surface!.native.hWnd)

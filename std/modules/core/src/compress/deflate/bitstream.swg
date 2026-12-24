@@ -21,6 +21,7 @@ impl BitStream
 {
     // Resets the stream over `buffer`, which it borrows until the next reset.
     mtd reset(buffer: [..] const u8)
+        where .stream keeps buffer
     {
         Swag.init(me, 1)
         .stream = buffer

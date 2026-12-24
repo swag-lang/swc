@@ -429,6 +429,8 @@ private func invertHTile!{T}(codec: *HCompressDecoder, coefficients: [*] s64, ta
 }
 
 internal func decodeHCompress(codec: *HCompressDecoder, target: [*] u8, width, height: u64, packet: [..] const u8, wordBytes: u64, smooth: bool) fail
+    where ends codec.coefficients
+    where ends codec.intermediate
 {
     const HeaderSize = 25
     if packet.count <= HeaderSize or packet[0] != 0xDD or packet[1] != 0x99

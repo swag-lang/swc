@@ -158,6 +158,9 @@ impl Body
 
     // Returns a place whose address is computed once, for a read then a write.
     mtd resolved(place: Operand)->Operand
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
+        where ends any TypeTable.types
     {
         if not place.indexCount
         {
@@ -580,6 +583,9 @@ impl Body
 
     // Compares two values of one type as `==` does, or `!=`.
     mtd equality(type: TypeId, a, b: Ref, wantsEqual: bool)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
+        where ends any FunctionIr.code.words
     {
         if .constants.isKnown(a) and .constants.isKnown(b)
         {
@@ -1418,6 +1424,9 @@ impl Body
     // Parses a constant expression and converts it to `type`.
     #[Swag.Propagate]
     mtd parseConstant(type: TypeId)->Ref fail
+        where ends any FunctionIr.calls
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
     {
         let line  = .line()
         let value = .convert(.parseConditional(), type)
@@ -1641,6 +1650,7 @@ private func parseSwizzle(text: string, rows: u32, result: *[4] u8)->bool
 // Swaps the words of `[from, middle)` with those from `middle` to the end. Instructions hold no
 // position, so they can move.
 func rotateWords(code: *WordBuffer, from, middle: u64)
+    where ends code.words
 {
     let end   = code.words.count
     let moved = end - middle

@@ -58,6 +58,11 @@ impl WorkSinker
     // Changes the function, and tells whether something moved. `graph` must be built and know the loops. What goes to
     // less than `minTargets` branches stays.
     mtd run(function: *IrFunction, graph: *const FlowGraph, minTargets = 1_u32)->bool
+        where .out keeps function
+        where function.code keeps me
+        where ends .out
+        where ends .pending
+        where ends .targets
     {
         if function.blocks.count < 3
         {

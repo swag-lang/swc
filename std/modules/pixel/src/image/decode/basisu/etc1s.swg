@@ -121,6 +121,8 @@ impl Etc1sCodebook
     }
 
     mtd decodeEndpoints(count: u32, data: [..] const u8) fail
+        where ends .endpoints
+        where ends .palettes
     {
         var reader = BitReader{source: data}
         var colorModels: [3] HuffmanTable
@@ -175,6 +177,7 @@ impl Etc1sCodebook
     }
 
     mtd decodeSelectors(count: u32, data: [..] const u8) fail
+        where ends .selectors
     {
         var reader = BitReader{source: data}
         if reader.read(1) or reader.read(1)

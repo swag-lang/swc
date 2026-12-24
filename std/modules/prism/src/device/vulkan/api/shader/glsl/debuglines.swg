@@ -16,6 +16,8 @@ impl DebugLines
 {
     // Finds the files that `#line` names, before the bodies compile.
     func open(unit: *Unit)
+        where ends any ShaderModule.files
+        where ends any ShaderModule.globals
     {
         let module = unit.module
         module.hasLines = unit.source.compileOptions.debugInfo and unit.source.compileOptions.optimization == .None
@@ -50,6 +52,7 @@ impl DebugLines
     }
 
     mtd run(module: *ShaderModule)
+        where ends .code.words
     {
         for index in module.functionCount where module.functions[index].reachable
         {
@@ -105,6 +108,7 @@ impl Body
     // Marks that the instructions to come are of the current token, for the debug information.
     #[Swag.Inline]
     mtd markLine()
+        where ends any FunctionIr.code.words
     {
         if .unit.module.hasLines
         {

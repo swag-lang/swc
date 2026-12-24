@@ -41,6 +41,7 @@ private const SubstituteMono:  [4] string = ["Courier New", "Consolas", "DejaVu 
 
 // Returns the face standing in for a font whose program cannot be drawn.
 internal func substituteTypeface(fallbackFontFile: string, resource: maybe *const FontResource)->*TypeFace fail
+    where result from nothing
 {
     if fallbackFontFile.count
     {
@@ -192,6 +193,8 @@ internal impl RenderFontCache
     // The typefaces themselves live in the process-wide table and are not owned here, so
     // dropping the views is enough when the displayed page changes.
     mtd reset(count: u64)
+        where ends .glyphOutlines
+        where ends .simpleGlyphs
     {
         .glyphOutlines.clear()
         .substituteAdvances.clear()
@@ -227,6 +230,7 @@ internal impl RenderFontCache
     // The mapping depends on the PDF font resource and the face, so it survives a change of
     // zoom or rasterization mode. Composite fonts keep their existing direct CID mapping.
     mtd embeddedGlyph(index: u32, resource: *const FontResource, font: *Font, code: u32)->{index: u32, found: bool}
+        where ends any TrueType.Face
     {
         const ByteCodeCount = 256
         if resource.codeBytes != 1 or code >= ByteCodeCount

@@ -29,6 +29,7 @@ struct BitReader
 impl BitReader
 {
     mtd init(payload: [..] const u8)
+        where .data keeps payload
     {
         .data    = payload.buffer
         .size    = payload.count
@@ -346,6 +347,7 @@ func escapedOffsetOf(data: [..] const u8, unescapedCount: u64)->u64
 // the position each of them takes in the unescaped output. Unescaping the substreams of a slice
 // in one pass is what keeps a zero run that crosses a boundary from being read twice.
 func unescapeRbspWithBounds(destination: *Array!{u8}, data: [..] const u8, escapedBounds: [..] const u64, unescapedBounds: *Array!{u64})
+    where ends unescapedBounds
 {
     let count = data.count
     destination.clear()

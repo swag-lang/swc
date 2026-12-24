@@ -88,6 +88,7 @@ private func evaluateStarted(program: *Program, runs: *Array!{u32})
 //
 // The variables that it would give a value have none, so what reads them cannot run here either.
 func leaveStart(program: *Program, marker: *const void)->bool
+    where ends program.unstarted
 {
     if program.system == #os or program.runs.isEmpty()
     {
@@ -239,6 +240,7 @@ func placeOfRun(body: *Body, marker: *const void, node: NodeId)->NodeId
 //
 // Those of a module without a `#run` that ran keep the values that this module gives them.
 func keepVariables(body: *Body, reader: *ResultReader)
+    where ends reader.doubts
 {
     let program = body.program
     if let places = program.observed

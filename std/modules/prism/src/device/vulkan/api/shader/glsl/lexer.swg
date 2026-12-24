@@ -39,6 +39,9 @@ impl Lexer
     // Returns the next token of the text: `Newline` at the end of a line, `EndOfFile` for good at
     // the end.
     mtd next()->Token fail
+        where ends any TokenStream.names.entries
+        where ends any TokenStream.names.slots
+        where ends any TokenStream.wide
     {
         var flags: TokenFlags
         while true
@@ -155,6 +158,9 @@ impl Lexer
 
     // Skips the rest of the line, then its end.
     mtd skipLine() fail
+        where ends any TokenStream.names.entries
+        where ends any TokenStream.names.slots
+        where ends any TokenStream.wide
     {
         while true
         {
@@ -242,6 +248,7 @@ impl Lexer
 
     // Moves after the comment whose text starts at `from`.
     mtd skipBlockComment(from: [*] const u8) fail
+        where .at keeps from
     {
         let line = .line
         let end  = blockCommentEnd(from, .limit, ref .line)
@@ -449,6 +456,7 @@ impl Lexer
 
     // Returns the token of a number, whose wide bits go to the stream.
     mtd literalToken(literal: Literal)->Token fail
+        where ends any TokenStream.wide
     {
         switch literal.kind
         {

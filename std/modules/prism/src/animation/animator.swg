@@ -28,6 +28,7 @@ impl Animator
     // Returns once every instance is written. Fails only when a job raises, which evaluation does
     // not do today.
     mtd evaluate(instances: [..] const (*AnimationInstance), world: *RenderWorld, seconds: f32 = 0) fail
+        where ends .graph
     {
         .instances = instances
         .world     = world

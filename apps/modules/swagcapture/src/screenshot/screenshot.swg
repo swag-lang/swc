@@ -223,6 +223,8 @@ func createCaptureOverlay()->*Surface fail
 // Grabs the desktop and covers it with the overlay where the reader picks the area to capture.
 // Returns the grabbed image, the selected target and the overlay; a null overlay means cancel.
 func performScreenCapture(main: *MainWnd)->{ img: Image, sf: maybe *Surface, target: CaptureTarget } fail
+    where ends any LinePathList
+    where ends main
 {
     g_App.setGlobalHotKeysEnabled(false)
     defer g_App.setGlobalHotKeysEnabled()
@@ -379,6 +381,9 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
 // capture, or null when nothing was kept. Picture annotations do not enter the recording.
 // `zone` is freed.
 func recordZone(main: *MainWnd, zone: *Capture, chosen: CaptureTarget)->maybe *Capture fail
+    where result from nothing
+    where ends any Theme
+    where ends zone
 {
     defer Memory.delete(zone)
 
@@ -416,6 +421,8 @@ func recordZone(main: *MainWnd, zone: *Capture, chosen: CaptureTarget)->maybe *C
 }
 
 func captureRect(main: *MainWnd, destination: PictureDestination)->CaptureResult fail
+    where ends any LinePathList
+    where ends main
 {
     defer clearCursorPatch()
     let {img, sf, target} = try performScreenCapture(main)
@@ -447,6 +454,8 @@ func captureRect(main: *MainWnd, destination: PictureDestination)->CaptureResult
 }
 
 func captureFixedPicture(main: *MainWnd, target: CaptureTarget, destination: PictureDestination)->CaptureResult fail
+    where ends any LinePathList
+    where ends main
 {
     let desktopBounds = Math.Rectangle{g_DesktopX, g_DesktopY, g_ScreenWidth, g_ScreenHeight}
     let area = Math.Rectangle.intersect(target.resolve().area, desktopBounds)
@@ -654,6 +663,9 @@ func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0,
 }
 
 func restoreCaptureWorkspace(main: *MainWnd, restoreEditor: bool)
+    where ends any Application
+    where ends any Gui.Timer
+    where ends any TrayNotice.sigDismissed
 {
     if main.workspace == .Hub
     {

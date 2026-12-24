@@ -19,6 +19,7 @@ struct ChunkPlane
 
 // Computes the planes of a chunk and returns the size of their samples.
 func layoutPlanes(channels: [..] const Channel, width, firstRow, rows: u64, unitSampling: bool, planes: *Array!{ChunkPlane})->u64
+    where ends planes
 {
     planes.clear()
     var bytes, rowBytes: u64

@@ -1764,6 +1764,8 @@ impl WorksheetChart
     }
 
     mtd const paint(painter: *Painter, outer: Math.Rectangle, labelFont, titleFont: *Font)
+        where ends any FontCache
+        where ends painter
     {
         .paintBody(painter, outer, labelFont, titleFont)
         if .legendIsManual() and outer.width >= 120 and outer.height >= 90

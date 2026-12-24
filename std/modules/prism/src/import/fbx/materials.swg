@@ -167,6 +167,7 @@ impl MaterialLibrary
 
     // Returns the coordinate set whose tangents `object` needs on a mesh of `source`, or `Missing`.
     mtd tangentSet(object: u32, source: *const GeometrySource)->u32
+        where ends .entries
     {
         let entry = ref .entries[.entryOf(object)]
         if source.texCoords.isEmpty() or not entry.textured.readsTangentFrame()

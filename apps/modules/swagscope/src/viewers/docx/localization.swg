@@ -72,6 +72,7 @@ private var g_Texts: Texts
 func texts()->*const Texts => ref g_Texts
 
 func registerTexts(app: *Application)
+    where ends app
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
     Gui.registerStrings!{Texts}(ref g_Texts, "scope.docx")

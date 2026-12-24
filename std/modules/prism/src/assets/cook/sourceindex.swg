@@ -116,6 +116,7 @@ impl SourceIndex
     // memory. `racyWindow` is the precision of the write times, in milliseconds, that a source
     // must be older than for its digest to be recorded.
     mtd open(path: string, racyWindow: u32)
+        where ends .entries
     {
         .path      = path
         .racyTicks = cast(u64, racyWindow) * 10_000

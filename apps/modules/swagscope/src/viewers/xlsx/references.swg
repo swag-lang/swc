@@ -151,6 +151,7 @@ func readDefinedNames(source: string)->Array!{DefinedName}
 }
 
 func definedName(names: [..] const DefinedName, name: string, worksheet: u64)->maybe *const DefinedName
+    where result from names
 {
     var entry: maybe *const DefinedName
     for ref candidate in names where Utf8.compare(candidate.name, name, .UnicodeNoCase) == 0

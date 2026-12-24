@@ -21,6 +21,7 @@ public struct CharMap
 impl CharMap
 {
     mtd initialize(face: *Face)
+        where .face keeps face
     {
         .face = face
     }

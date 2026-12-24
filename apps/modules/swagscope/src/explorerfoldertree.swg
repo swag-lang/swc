@@ -273,6 +273,7 @@ impl ExplorerFolderTree
     // Opens these branches again as their rows appear. Each one opens once it has been read, so a
     // folder that is gone or a drive that does not answer stays closed.
     mtd restoreFolders(paths: [..] const String)
+        where ends .restores
     {
         for path in paths where .restores.count < MaxOpenFolders
         {
@@ -439,6 +440,8 @@ impl ExplorerFolderTree
     // Asks every worker to stop. The watches close on their own threads: the owner destroys the
     // tree once nothing is pending.
     mtd cancelForRetirement()
+        where ends any Application
+        where ends any Timer
     {
         if .retiring
         {

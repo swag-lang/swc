@@ -32,6 +32,8 @@ impl PageHead
 {
     // Creates the head at the top of `column`. A null `help` leaves the title alone.
     func create(column: *StackLayoutCtrl, title: string, help: maybe string)->PageHead
+        where result from nothing
+        where ends column
     {
         let back = createQuietLink(column, appStrings().ui_BackToVaults)
 
@@ -61,6 +63,7 @@ impl PageHead
 
 // Creates the vertical column of a page, empty, for the caller to fill and [[placePageColumn]] to place.
 func createPageColumn(page: *Wnd)->*StackLayoutCtrl
+    where ends page.children
 {
     with let result = StackLayoutCtrl.create(page, .Top)
     {
@@ -85,6 +88,8 @@ func createPageTitle(parent: *Wnd, title: string)->*Label
 }
 
 func createPageHelp(parent: *Wnd, text: string)->*Label
+    where result from nothing
+    where ends parent.children
 {
     with let result = Label.create(parent, text, {}, null, .WordWrap | .SecondaryText | .AutoHeight)
     {
@@ -100,6 +105,8 @@ func createPageHelp(parent: *Wnd, text: string)->*Label
 // Its words line up with the column it stands in, so the ground it shows under the pointer reaches
 // into the margin rather than pushing the words inwards.
 func createQuietLink(parent: *Wnd, text: string)->*IconButton
+    where result from nothing
+    where ends parent
 {
     with let result = IconButton.create(parent, {}, Math.Rectangle{0, 0, 0, parent.themeMetrics().btnPush_Height}, flags: .CenterContent)
     {

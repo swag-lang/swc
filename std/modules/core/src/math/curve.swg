@@ -422,6 +422,7 @@ impl Curve
     // jump is authored: the segment between the two is empty, so the later key takes over from
     // that abscissa on.
     mtd addKey(key: CurveKey)->u64
+        where ends .keys
     {
         var index = .keys.count
         while index and .keys[index - 1].x > key.x
@@ -434,7 +435,8 @@ impl Curve
     }
 
     // Inserts a key with no tangent at `x`, `y` and returns the index it landed on.
-    mtd addKey(x, y: f32, interpolation = CurveInterpolation.Hermite)->u64 => .addKey(makeKey(x, y, 0, 0, interpolation))
+    mtd addKey(x, y: f32, interpolation = CurveInterpolation.Hermite)->u64
+        where ends .keys => .addKey(makeKey(x, y, 0, 0, interpolation))
 
     // Removes the key at `index`, keeping the remaining ones in order.
     mtd removeKeyAt(index: u64)

@@ -150,12 +150,14 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 
 // Adds the arguments that a call writes, without looking at them.
 func addArguments(body: *Body, site: *CallSite, node: NodeId)
+    where ends site.arguments
 {
     addValues(body, site, body.tree().childList(node, Slot.CallExpr.Arguments))
 }
 
 // Adds the arguments of a list, without looking at them.
 func addValues(body: *Body, site: *CallSite, list: [..] const u32)
+    where ends site.arguments
 {
     let tree = body.tree()
     site.arguments.reserve(site.arguments.count + list.count + 1)
@@ -507,6 +509,7 @@ func lender(body: *Body, subject: Operand, name: NameId)->Operand
 
 // Returns the parameter each argument is for in `order`, or tells why the function cannot take them.
 func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *Array!{u32}, problem: maybe *bool = null)->bool
+    where ends order
 {
     let params = body.program.paramsOf(function)
     order.clear()
@@ -2739,6 +2742,7 @@ private func notePrevious(body: *Body, site: *const CallSite, order: *const Arra
 }
 
 func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *const Array!{u32})->Operand
+    where ends any Program.kept
 {
     let program = body.program
     let info    = deref program.function(index)

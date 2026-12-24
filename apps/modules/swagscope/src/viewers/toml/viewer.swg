@@ -153,6 +153,7 @@ impl Panel
     mtd retire()->bool => .load.retire()
 
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         if not .requested
         {

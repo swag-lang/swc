@@ -87,6 +87,9 @@ impl IndexSimplifier
 private impl IndexSimplifier
 {
     internal mtd prepare(function: *IrFunction, graph: *FlowGraph)
+        where .definitions keeps graph
+        where ends .firstWriter
+        where ends .writers
     {
         .definitions = graph.describeValues(function)
         reset(ref .firstWriter, function.values.count, NoValue)
@@ -107,6 +110,7 @@ private impl IndexSimplifier
 
     // Returns the only instruction that computes `value`, or null.
     internal mtd definitionOf(function: *IrFunction, value: u32)->maybe *IrInst
+        where result from function
     {
         let at = .definitions!.at[value]
         return .definitions.isVariable[value] or at == NoValue ? null : ref function.code[at]
@@ -943,6 +947,7 @@ private impl IndexSimplifier
 
     // Finds in `terms`, and in `offset` for its constant part, what the address of access `at` adds up.
     internal mtd splitAddress(function: *IrFunction, at: u32, offset: *u64)->bool
+        where ends .terms
     {
         deref offset = 0
         .terms.clear()

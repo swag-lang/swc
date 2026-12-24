@@ -74,6 +74,10 @@ impl Frame
 
     // Copies the visible picture with every bit of its samples.
     mtd const copyDeep(target: *DeepFrame)
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         target.resize(cast(s32, .width), cast(s32, .height), cast(s32, .shiftX), .shiftX and not .shiftY, .depth, .depth)
         target.studioRange = .isStudio

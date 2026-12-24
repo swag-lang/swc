@@ -265,6 +265,7 @@ impl Track
     //
     // A table can count sample frames or packets. It counts sample frames when it states a size too small for a packet.
     mtd cutChunks(count: u32, sourceSize: u64) fail
+        where ends .sizes
     {
         let countsFrames  = .fixedSize < .packetBytes
         let groupPackets  = .isGrouped() ? Math.max(1_u32, PieceFrames / .packetFrames) : 1_u32
@@ -409,6 +410,7 @@ impl Track
 
     // Opens uncompressed samples. They are cut at any frame, so the trimmed ones leave the index.
     mtd openChunkedPcm(path: string, packets: *SoundPackets, options: *PacketStreamOptions)->SoundFile fail
+        where result from options
     {
         var leading = options.leadingTrimFrames
         var first   = 0_u64

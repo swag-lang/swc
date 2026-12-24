@@ -199,6 +199,8 @@ impl Index
 
     // Reads every tag of the file. The last one of a prefix is normally cut.
     mtd build(source: *ByteSource, isPrefix: bool) fail
+        where ends .pictures.packets.frames
+        where ends .pictures.packets.undisplayed
     {
         let header = (try source.peek(FileHeaderSize))[until FileHeaderSize]
         if not Utf8.startsWith(header, "FLV")

@@ -67,6 +67,7 @@ impl FileSearchReading
     }
 
     mtd matches(path: string, directory: bool)->bool
+        where .terms keeps path
     {
         let needsName = .needsName()
         var named     = not needsName
@@ -246,6 +247,7 @@ impl FileSearchQuery
 
     // Finds the matching entries, those whose own name carries every term first.
     mtd search(index: *const FileIndex.Index, ids: *Array!{u32}, limit: u64)->u64
+        where ends ids
     {
         ids.clear()
         let count = index.count()
@@ -299,6 +301,9 @@ impl FileSearchTerm
 
     // Reports whether the entry itself answers the term.
     mtd matches(path: string, directory: bool)->bool
+        where .leaf keeps path
+        where ends .leaf
+        where ends any Parser.RegExp
     {
         if .hasLeaf() and not .leaf.isMatch(Path.fileName(path) orelse path)
         {
@@ -316,6 +321,9 @@ impl FileSearchTerm
 
     // Reports whether a folder above `path` answers the term.
     mtd matchesAbove(path: string)->bool
+        where .leaf keeps path
+        where ends .leaf
+        where ends any Parser.RegExp
     {
         var current = path
         for
@@ -337,6 +345,9 @@ impl FileSearchTerm
 
     // Finds the entries that answer the term themselves.
     mtd search(index: *const FileIndex.Index, ids: *Array!{u32}, limit: u64)->u64
+        where ends .leaf
+        where ends any Parser.RegExp
+        where ends ids
     {
         if not .leaf.wildcard
         {

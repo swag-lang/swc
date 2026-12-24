@@ -5,6 +5,7 @@ using Core, Audio
 
 // The front cover a recording embeds, under the name music folders give it.
 func collectAudio(path: string, collector: *ContentsCollector)
+    where ends collector.entries
 {
     let tags = SoundTags.read(path, withPicture: true)
     collector.offer(Format.toString("cover%", tags.pictureExtension), tags.picture.toSlice())
@@ -53,6 +54,7 @@ private func findMp4Box(bytes: [..] const u8, box: Mp4Box, name: string)->Mp4Box
 
 // iTunes metadata keeps the covers of a recording or film in `moov/udta/meta/ilst/covr`.
 func collectMp4(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     let source      = #move try ContentsSource.open(path)
     let bytes       = source.bytes()
@@ -202,6 +204,7 @@ private func collectMatroskaAttachments(bytes: [..] const u8, attachments: EbmlE
 // The attachments of a film are found before its first cluster, or through its seek table, so the
 // recording itself is never read.
 func collectMatroska(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()

@@ -39,6 +39,7 @@ private const MacStandardGlyphNames: [258] string = [
     "ccaron", "dcroat"]
 
 func packedPostGlyphName(names: *const GlyphNames, indices: [..] const u8, glyphIndex: u32)->maybe string
+    where result from names
 {
     let entry     = indices.buffer + cast(u64, glyphIndex) * 2
     let nameIndex = Math.make16(entry[0], entry[1])
@@ -58,6 +59,10 @@ func packedPostGlyphName(names: *const GlyphNames, indices: [..] const u8, glyph
 }
 
 func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] const u8, format: u32) fail
+    where names.postIndices keeps postTable
+    where names.postStrings keeps postTable
+    where ends names.entries
+    where ends names.postOffsets
 {
     if format == 0x00010000
     {

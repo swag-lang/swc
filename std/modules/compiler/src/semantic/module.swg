@@ -17,6 +17,8 @@ struct ModuleInfo
 //
 // Their namespaces come before every declaration, so that nothing else takes their names.
 func addModules(program: *Program, modules: [..] const LoweringModule)
+    where ends program.modules
+    where ends program.names
 {
     for ref module in modules
     {

@@ -24,6 +24,10 @@ impl CallLiveness
     // Returns how many values the call to `index` that keeps the most of them does, and more than any
     // processor can keep when `function` has too many values. `graph` must be built.
     mtd countKept(function: *IrFunction, index: u32, graph: *const FlowGraph)->u32
+        where ends .bit
+        where ends .isCheap
+        where ends .starts
+        where ends .values
     {
         reset(ref .isCheap, function.values.count, true)
         for i in function.paramCount
@@ -53,6 +57,10 @@ impl CallLiveness
     // The registers are given for the whole range of instructions that a value covers, so a call between
     // two of its uses counts, even one on a path that does not need the value any more.
     mtd findKeptFloats(function: *IrFunction, graph: *const FlowGraph)->u64
+        where ends .bit
+        where ends .isCheap
+        where ends .starts
+        where ends .values
     {
         reset(ref .isCheap, function.values.count, true)
         for type, i in function.values

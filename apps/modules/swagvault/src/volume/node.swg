@@ -52,6 +52,7 @@ impl Node
 
     // Adds one mapping while preserving the canonical coalesced representation.
     mtd appendMapping(mapping: BlockMapping)
+        where ends .blocks
     {
         if not mapping.count
         {

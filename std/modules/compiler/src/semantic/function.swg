@@ -50,6 +50,7 @@ func lowerProgram(program: *Program, first = 0_u32)
 
 // Checks what the sources of the imported modules need whatever the program does with them.
 func lowerImports(program: *Program)
+    where ends program.names
 {
     for i in program.units.count
     {
@@ -741,6 +742,7 @@ private func closeFunction(body: *Body, info: FunctionInfo)
 //
 // The nodes of a function are all between the one that precedes it and its body.
 func findAddressed(body: *Body, before, last: NodeId)
+    where ends body.addressed
 {
     var seen: Array!{u32}
     addAddressed(body, before, last, ref seen)

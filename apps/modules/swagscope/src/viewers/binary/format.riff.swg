@@ -11,6 +11,7 @@ func isRiffContainer(image: *BinaryImage)->bool => image.matches(0, "RIFF") or i
 
 // Adds the chunk chain of a RIFF container, including the chunks nested inside its lists.
 func reportRiffContainer(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     // `RIFX` is the same container written the other way round; everything else about it is equal.
     image.bigEndian = image.matches(0, "RIFX")

@@ -87,6 +87,7 @@ impl RichEditLine
     }
 
     mtd insertRune(insIndex: u64, c: rune, txtStyle: u8)
+        where ends .chars
     {
         .dirtyStyle = true
         .chars.insertAt(insIndex, c)
@@ -94,6 +95,7 @@ impl RichEditLine
     }
 
     mtd insertRunes(insIndex: u64, src: RichEditLine, srcIndex, srcCount: u64)
+        where ends .chars
     {
         .dirtyStyle = true
         .chars.insertAt(insIndex, src.chars.toSlice()[srcIndex until srcIndex + srcCount])
@@ -101,6 +103,7 @@ impl RichEditLine
     }
 
     mtd insertRunes(insIndex: u64, runes: [..] const rune, styles: [..] const u8)
+        where ends .chars
     {
         .dirtyStyle = true
         .chars.insertAt(insIndex, runes)
@@ -120,6 +123,7 @@ impl RichEditLine
     }
 
     mtd setLength(l: u64)
+        where ends .chars
     {
         .chars.resize(l)
         .styles.resize(l)

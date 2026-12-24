@@ -32,6 +32,7 @@ struct ViewerSearchOverview
 impl ViewerSearchOverview
 {
     func create(parent: *Wnd)->*ViewerSearchOverview
+        where ends parent.children
     {
         let height        = parent.themeMetrics().label_Height
         with let overview = Wnd.create!{ViewerSearchOverview}(parent, {0, 0, 0, height}, Id)

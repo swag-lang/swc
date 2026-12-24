@@ -29,6 +29,7 @@ impl Recipe
 
     // Adds the byte range of `path` from `offset`, of `size` bytes or to the end of the file.
     mtd addInput(path: string, offset: u64 = 0, size: u64 = Swag.U64.Max)
+        where ends .inputs
     {
         .inputs.add(Input{path, offset, size})
     }
@@ -51,6 +52,7 @@ impl Recipe
 
     // Adds the asset `name` of a graph as a dependency.
     mtd addDependency(name: string)
+        where ends .dependencies
     {
         .dependencies.add(name)
     }

@@ -243,6 +243,8 @@ impl Decoder
 
     // Completes the picture header published by [[prepareNalUnit]].
     mtd decodePreparedPicture()->maybe *Frame fail
+        where ends .saoLines
+        where ends .saoRuns
     {
         if not .preparedPicture
         {
@@ -380,6 +382,8 @@ impl Decoder
     //
     // Returns the picture that finished, or nothing when none was open.
     mtd finishPicture()->maybe *Frame fail
+        where ends .saoLines
+        where ends .saoRuns
     {
         let frame = .current
         if not frame
@@ -476,6 +480,8 @@ impl Decoder
 
     // Finishes a still that neither publishes reference padding nor exports collocated motion.
     mtd finishStillPicture()->maybe *Frame fail
+        where ends .saoLines
+        where ends .saoRuns
     {
         let frame = .current
         if not frame
@@ -878,6 +884,8 @@ impl Decoder
     }
 
     mtd releaseWavefrontWorkers()
+        where ends .wavefrontEvents
+        where ends .wavefrontWorkers
     {
         let rows = .wavefrontRowCount
         if not rows

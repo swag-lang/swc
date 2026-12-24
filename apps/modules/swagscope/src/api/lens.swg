@@ -48,6 +48,7 @@ impl LensEntries
     // A viewer adds dozens of rows for each keystroke, and the label is the same for all of them,
     // so it is matched once here; every row is matched against the query `results` folded once.
     func create(results: *Lens.Results, label: string, theme: *Theme)->LensEntries
+        where result from results or theme
     {
         return LensEntries{results: results,
                            label: label,
@@ -61,6 +62,7 @@ impl LensEntries
 
     // Evaluates a named action without a lens or a search query.
     internal func resolve(id: WndId, theme: *Theme)->LensEntries
+        where result from id or theme
     {
         return LensEntries{requestedId: id, theme: theme, prefix: .Action, collectingShortcuts: true, collectingCommands: true}
     }
@@ -231,6 +233,8 @@ impl LensEntries
     // Registers a command that accepts a value from a caller or a contextual result.
     // The handler interprets an empty argument as an invocation from the command catalog.
     internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true, argumentHelp: string = "", argumentType: maybe typeinfo = null)
+        where .argumentType keeps argumentType
+        where .invoke keeps run
     {
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
@@ -242,6 +246,7 @@ impl LensEntries
     }
 
     internal mtd addPositionCommand(id: WndId, title: string, icon: ThemeIcons, run: func||(string), disabled = false, defaultKey: KeyShortcut = {}, list = true)
+        where .positionInvoke keeps run
     {
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
@@ -316,6 +321,11 @@ impl LensEntries
 
     // Presents a viewer command with the same state and routing as a command on a menu or button.
     internal mtd addCommand(id: WndId, target: *Wnd)
+        where .resolved.target keeps target
+        where me keeps id
+        where me keeps target
+        where ends any Lens.Results.sections
+        where ends any Lens.Section.entries
     {
         if .requestedId.count
         {

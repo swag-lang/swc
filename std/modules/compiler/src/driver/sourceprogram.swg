@@ -32,6 +32,7 @@ struct SourceProgram
     record: maybe *BuildRecord = null       // Remembers the files that `build` writes
     passed: u32                             // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
+    proposal: maybe *Semantic.ClauseProposal     // Receives the clauses that the signatures lack
 
     private
     {
@@ -484,6 +485,7 @@ impl SourceProgram
             isLoaded: isBuild and .artifact == .SharedLibrary and .options.exportDirectory.length == 0,
             isRuntime: .isRuntime,
             facts: .facts,
+            proposal: .proposal,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
@@ -618,6 +620,7 @@ impl SourceProgram
 
     // Runs what starts, makes and ends a program, until something stops it.
     mtd runEntries(runner: *ProgramRunner, entries: *const Array!{LoweredEntry})
+        where ends .sources
     {
         for kind in entryOrder(false)
         {
@@ -1919,6 +1922,7 @@ func placeOf(sources: [..] const LoweringSource, position: u32)->ProgramPlace
 
 // Returns the place of what stopped a program: the one that a panic names, or the instruction that ran.
 func placeOfStop(sources: [..] const LoweringSource, stop: *const ProgramStop)->ProgramPlace
+    where result from sources
 {
     var first = 0_u32
     for ref source in sources where not stop.file.isEmpty()

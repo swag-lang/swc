@@ -117,6 +117,7 @@ private func hasBit(bits: u64, index: u64)->bool => index < MaxBits and bits >> 
 
 // Gives the analysis of the views what the foreign functions with a summary do.
 func fixForeign(program: *Program, summaries: *BorrowSummaries)
+    where ends summaries
 {
     let first = cast(u32, program.module.functions.count)
     for i in program.foreignHosts.count
@@ -197,6 +198,7 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
 //
 // The code always counts: a declaration never takes back what it shows.
 func addStated(program: *Program, summaries: *BorrowSummaries)
+    where ends summaries.stated
 {
     for index in cast(u32, program.functions.count) where hasCode(program, index)
     {

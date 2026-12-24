@@ -156,6 +156,7 @@ impl Panel
 
     // Copies the original spelling, including quotes, escape sequences and decimal notation.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         if not .requested
         {

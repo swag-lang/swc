@@ -19,6 +19,8 @@ struct ParseOptions
 //
 // A thread with 512 KiB of stack is enough for any source, with the default options.
 func parseTokens(source: *const SourceFile, tokens: *const TokenList, tree: *SyntaxTree, diagnostics: *DiagnosticList, options: ParseOptions = {})
+    where ends tree.nodes
+    where ends tree.pool
 {
     var parser = SyntaxParser{source, tokens, tree, diagnostics, options, tokens.items.storage()}
     parser.last = cast(u32, tokens.items.count - 1)

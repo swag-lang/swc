@@ -185,6 +185,7 @@ impl OccurrencePane
     }
 
     mtd updateScope()
+        where ends any Application
     {
         .selectedTracks.setState(.panel.occurrenceFilters.selectedTracks ? .Checked : .Unchecked)
         .measuredRange.setState(.panel.occurrenceFilters.measuredRange ? .Checked : .Unchecked)

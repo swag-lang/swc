@@ -571,6 +571,7 @@ impl Canvas
 
     // The region that an outline encloses.
     mtd regionOf(outline: *const Outline, evenOdd: bool)->Clip
+        where ends .layers
     {
         var result       = .wholeClip()
         let {box, isBox} = outline.asBox()
@@ -596,6 +597,7 @@ impl Canvas
 
     // Combines two regions. A combination that is too complex leaves the first one as it is.
     mtd combine(first, second: Clip, mode: ClipMode)->Clip
+        where ends .layers
     {
         switch mode
         {
@@ -653,6 +655,7 @@ impl Canvas
 
     // The same region at another place.
     mtd movedClip(clip: *const Clip, x, y: f64)->Clip
+        where ends .layers
     {
         var result = deref clip
         let whole  = .wholeClip().box
@@ -779,6 +782,9 @@ impl Canvas
 {
     // Fills an outline and draws its contours, in this order. Either paint can be missing.
     mtd draw(outline: *const Outline, evenOdd: bool, fill, line: maybe *const Paint, style: maybe *const StrokeStyle, clip: *const Clip)
+        where ends .boxes
+        where ends .layers
+        where ends .patterns
     {
         if outline.points.count < 2 or not .begin(clip)
         {
@@ -826,6 +832,9 @@ impl Canvas
     }
 
     mtd fill(outline: *const Outline, evenOdd: bool, paint: Paint, clip: *const Clip)
+        where ends .boxes
+        where ends .layers
+        where ends .patterns
     {
         .draw(outline, evenOdd, ref paint, null, null, clip)
     }
@@ -1266,6 +1275,8 @@ impl Canvas
 
     // Shows a picture through an outline.
     mtd drawThrough(outline: *const Outline, evenOdd: bool, image: *PixelGrid, place: Matrix, clip: *const Clip)
+        where ends .boxes
+        where ends .layers
     {
         let shown = .combine(deref clip, .regionOf(outline, evenOdd), .And)
         if .begin(ref shown)
@@ -1403,6 +1414,7 @@ impl Canvas
     }
 
     mtd drawImage(image: *const PixelGrid, place: Matrix, opacity: u32, clip: *const Clip)
+        where ends .boxes
     {
         if opacity and .begin(clip)
         {
@@ -1411,6 +1423,7 @@ impl Canvas
     }
 
     mtd drawEncoded(bytes: [..] const u8, mediaType: string, width, height: s32, place: Matrix, clip: *const Clip)
+        where ends .boxes
     {
         if .begin(clip)
         {
@@ -1420,6 +1433,7 @@ impl Canvas
 
     // Draws an area of a bitmap with its opacity, or without the pixels of one color.
     mtd drawBlended(bitmap: *const Dib, area: [4] s32, mode: *const Transfer, place: Matrix, clip: *const Clip)
+        where ends .boxes
     {
         let width  = area[2] - area[0]
         let height = area[3] - area[1]
@@ -1451,6 +1465,8 @@ impl Canvas
     // Combines an area of a bitmap with the picture. `area` holds its left, top, right and bottom pixels, and `place`
     // takes the pixels of the area to the drawing.
     mtd transferBitmap(bitmap: *const Dib, area: [4] s32, mode: *const Transfer, pattern: u32, place: Matrix, clip: *const Clip)
+        where ends .boxes
+        where ends .transfer.changes
     {
         let width  = area[2] - area[0]
         let height = area[3] - area[1]
@@ -1497,6 +1513,7 @@ impl Canvas
 
     // Draws the bitmap that waits for others.
     mtd flush()
+        where ends .boxes
     {
         if not .transfer.waits
         {
@@ -1530,6 +1547,7 @@ impl Canvas
 
     // The whole document.
     mtd finish(naturalWidth, naturalHeight: f64)->String
+        where ends .boxes
     {
         .flush()
         .closeGroups()

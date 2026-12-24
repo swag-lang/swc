@@ -170,6 +170,7 @@ internal impl RenderWorld
     // A reused slot keeps its range when it is large enough; otherwise a new range is appended,
     // and the old one stays unused until the world is cleared.
     mtd reserveDeformation(slot: u32, jointCount, weightCount: u32)
+        where ends .deformation
     {
         .jointCounts[slot]  = jointCount
         .jointSkins[slot]   = NoSkin

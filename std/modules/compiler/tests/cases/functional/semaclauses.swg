@@ -61,7 +61,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
                     impl Pool
                     {
                         mtd const first(other: *Node)->*const Node where result from me or other { discard other; return unwrap .node }
-                        mtd clear() where ends .items where ends any Bag.items where ends any Node where ends tls { .count = 0 }
+                        mtd clear() where ends .items where ends any Bag.items where ends any Pool.bag.items where ends any Node where ends tls { .count = 0 }
                         mtd keep(value: *Node) where .node keeps value where locks Cache where holds me.count { .node = value }
                     }
                     interface Shape { mtd const name()->string where result from me }
@@ -80,7 +80,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
     Swag.require(program.errors == 0)
     const Cases: [..] const {name, clauses: string} = [
         {"first", "Result me other"},
-        {"clear", "Ends me.bag.items, Ends Bag.items, Ends Node, Ends tls"},
+        {"clear", "Ends me.bag.items, Ends Bag.items, Ends Pool.bag.items, Ends Node, Ends tls"},
         {"keep",  "Keeps me.bag.node value, Locks Cache, Holds me.count"},
         {"name",  "Result me"},
         {"reset", "Ends Kept.bag.items, Ends pool.bag.node"},

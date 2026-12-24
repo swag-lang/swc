@@ -65,6 +65,7 @@ func htmlGridAreaIdentifier(value: string)->bool
 
 // Parses quoted rows. Period runs are empty cells, and a name must fill its entire rectangle.
 func htmlGridTemplateAreas(value: string, pool: *HtmlValuePool)->HtmlGridTemplate
+    where ends pool.strings
 {
     const TrackLimit = 64_u64
     var grid:  HtmlGridTemplate

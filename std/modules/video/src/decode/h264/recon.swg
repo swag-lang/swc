@@ -152,6 +152,8 @@ impl Slice
 {
     // Reconstructs one parsed macroblock into the current picture.
     mtd reconstructMb(mb: *Mb) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         if mb.class == MbClassIPcm
         {
@@ -802,6 +804,7 @@ impl Slice
 
     // Runs every motion-compensation job of an inter macroblock.
     func compensate!{T}(me, mb: *Mb, frame: *Frame) fail
+        where mb.extraJobs keeps me
     {
         let dec = unwrap .dec
         .prefetchMotion!{T}(mb, 0)

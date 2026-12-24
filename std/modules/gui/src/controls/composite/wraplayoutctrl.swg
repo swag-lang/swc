@@ -33,7 +33,8 @@ impl IWnd for WrapLayoutCtrl
 impl WrapLayoutCtrl
 {
     // Creates an empty wrapping layout.
-    func create(parent: *Wnd, position: Math.Rectangle = {})->*WrapLayoutCtrl => Wnd.create!{WrapLayoutCtrl}(parent, position)
+    func create(parent: *Wnd, position: Math.Rectangle = {})->*WrapLayoutCtrl
+        where ends parent.children => Wnd.create!{WrapLayoutCtrl}(parent, position)
 
     // Recomputes the flow of all visible children.
     mtd computeLayout()

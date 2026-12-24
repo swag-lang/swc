@@ -808,6 +808,7 @@ interface IDevice
     // at a time. The first barrier of a resource whose range another resource used before it sets
     // [[Prism.Barrier.aliased]]. Fails when the device has no memory for the heap.
     mtd createHeap(kind: HeapKind, size: u64)->HeapHandle fail
+        where ends me
 
     // Releases a heap once the work submitted so far is complete.
     //
@@ -1019,6 +1020,7 @@ interface IPipelineStatistics
     // Fails when the device has no pipeline statistics, the count is zero or the queue is
     // [[Prism.QueueKind.Transfer]]. Release the pool with [[Prism.IDevice.destroyQueryPool]].
     mtd createPipelineStatisticsPool(queue: QueueKind, count: u32)->QueryPoolHandle fail
+        where ends me
 
     // Resets the first `count` queries so they can be written again.
     //

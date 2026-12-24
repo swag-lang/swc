@@ -167,6 +167,7 @@ impl ReadLimits
 }
 
 func findField(fields: [..] const Field, name: string)->maybe *const Value
+    where result from fields
 {
     for ref field in fields where field.name == name
     {
@@ -190,6 +191,7 @@ impl Layer
 
     // Appends a prim under `parent` and returns its index.
     mtd addPrim(parent: u32, name, typeName: string, specifier: Specifier = .Def)->u32
+        where ends .prims
     {
         let index = cast(u32, .prims.count)
         var prim: Prim
@@ -288,6 +290,7 @@ impl Prim
 
     // Appends an attribute holding `value`.
     mtd addAttribute(name, typeName: string, value: Value, uniform = false)
+        where ends .properties
     {
         var property: Property
         property.name     = name
@@ -299,16 +302,19 @@ impl Prim
 }
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
+    where result from nothing
 {
     return Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
 }
 
 func unsupportedError(format: string, values: ...)->Errors.UnsupportedFormatError
+    where result from nothing
 {
     return Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
 }
 
 func limitError(format: string, values: ...)->Errors.OverflowError
+    where result from nothing
 {
     return Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
 }

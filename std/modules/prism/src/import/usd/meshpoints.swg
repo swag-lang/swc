@@ -153,6 +153,7 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, s
 
 // Reads the frames of `prim`, of which each target takes `vertexCount` vertices.
 func readFramesOf(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, vertexCount: u64, shaping: Array!{*const Property} = {})->PointFrames fail
+    where ends builder.scene.ignoredExtensions
 {
     let result = try readFrames(builder, prim, points, shaping)
     if result.codes.count > MaxTargetVertices / Math.max(vertexCount, 1_u64)

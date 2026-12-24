@@ -127,6 +127,7 @@ private impl GlyphRecord
     }
 
     internal mtd readOutline(glyph: [..] const u8) fail
+        where ends .components
     {
         let contourCount = try readS16(glyph, 0)
         if contourCount < 0

@@ -275,6 +275,7 @@ impl SubtitleOverlay
     }
 
     func create(parent: *Wnd)->*SubtitleOverlay
+        where ends parent
     {
         with let result = Wnd.create!{SubtitleOverlay}(parent, "scope.video.subtitle")
         {
@@ -288,6 +289,7 @@ impl SubtitleOverlay
     }
 
     mtd applySettings()
+        where ends any FontCache
     {
         // Only a distance-field font carries the outline and the shadow; the other effects keep
         // the crisper bitmap glyphs an automatic font draws at small sizes.
@@ -378,6 +380,7 @@ private impl IWnd for SeekOverlay
 impl SeekOverlay
 {
     func create(parent: *Wnd)->*SeekOverlay
+        where ends parent.children
     {
         with let result = Wnd.create!{SeekOverlay}(parent, "scope.video.seek", {0, 0, SeekOverlaySize.x, SeekOverlaySize.y})
         {

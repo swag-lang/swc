@@ -193,6 +193,7 @@ impl FileDlg
     // Builds the question [[Gui.FileDlg.askReplace]] asks about the file `name`, with `detail` as
     // its mono line, without running it.
     internal func createReplaceBox(from: *Surface, name, detail: string)->*MessageDlg
+        where result from nothing
     {
         var options: MessageDlgOptions
         let title = Format.toString(strings().fileDlg_ReplaceTitle, RichString.escape(name))
@@ -272,6 +273,7 @@ impl FileDlg
     // Builds the form [[Gui.FileDlg.askNewFolderName]] asks with, the folder going to `place`,
     // its proposed name chosen, without running it.
     internal func createNewFolderBox(from: *Surface, place: string)->{ dlg: *FormDlg, edit: *EditBox }
+        where result from nothing
     {
         var options: FormDlgOptions
         options.title = strings().fileDlg_NewFolderTitle

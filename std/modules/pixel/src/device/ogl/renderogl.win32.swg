@@ -11,6 +11,7 @@ internal impl NativeRenderOgl
     //
     // When `mainRC` is provided, it is borrowed instead of creating a new context.
     mtd createWindowContext(hWnd: maybe *const void, width, height: s32, mainRC: maybe *const void = null)->OglContext fail
+        where result from hWnd or mainRC
     {
         var nativeWindow = cast(HWND, hWnd)
         let ownsWindow   = not nativeWindow or
@@ -44,12 +45,14 @@ internal impl NativeRenderOgl
     }
 
     // Creates a rendering context for an environment window.
-    mtd createContext(window: *Env.Window, width, height: s32, mainRC: HGLRC = null)->OglContext fail => try .createWindowContext(window.nativeRenderHandle(), width, height, cast(maybe *const void, mainRC))
+    mtd createContext(window: *Env.Window, width, height: s32, mainRC: HGLRC = null)->OglContext fail
+        where result from window or mainRC => try .createWindowContext(window.nativeRenderHandle(), width, height, cast(maybe *const void, mainRC))
 
     // Creates a rendering context for an existing device context.
     //
     // The device context remains caller-owned. A supplied `mainRC` is borrowed.
-    mtd createDeviceContext(hdc: HDC, width, height: s32, mainRC: HGLRC = null)->OglContext fail => try .createContextForDeviceContext(cast(maybe *const void, hdc), width, height, cast(maybe *const void, mainRC))
+    mtd createDeviceContext(hdc: HDC, width, height: s32, mainRC: HGLRC = null)->OglContext fail
+        where result from hdc or mainRC => try .createContextForDeviceContext(cast(maybe *const void, hdc), width, height, cast(maybe *const void, mainRC))
 
     // Establishes the pixel format and the rendering context of a device context.
     //

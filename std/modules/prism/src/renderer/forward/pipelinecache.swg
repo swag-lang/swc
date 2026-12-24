@@ -357,6 +357,7 @@ impl PipelineCache
     }
 
     mtd const bind(commands: *CommandList, index: u32)
+        where ends commands.commands
     {
         commands.setMaterialPipeline(.handle(index), .key(index).has(ShaderKey.MirroredBit))
     }

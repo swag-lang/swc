@@ -291,6 +291,7 @@ private func loadCpu(program: *Program)->bool
 
 // Returns the namespace of the runtime, or zero.
 func runtimeScope(program: *Program)->SymbolId
+    where ends program.names
 {
     // It is asked for all the time, and stays the same once a source declares it.
     let library = ref program.library

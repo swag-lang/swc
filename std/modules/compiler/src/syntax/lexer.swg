@@ -61,6 +61,7 @@ impl TokenList
 // Errors go to `diagnostics` and never stop the lexer: it always ends with one
 // [[Compiler.TokenKind.EndOfFile]] token.
 func tokenize(source: *const SourceFile, tokens: *TokenList, diagnostics: *DiagnosticList, options: LexOptions = {})
+    where ends tokens.items
 {
     tokens.clear()
     var lexer = Lexer{source, tokens, diagnostics, options, first: source.start(), end: source.start() + source.count()}

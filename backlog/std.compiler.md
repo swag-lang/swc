@@ -291,21 +291,20 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.050 — Prove a guard once in place of at each turn
 
-- Evidence: read in the code of `release-safe`. The simplest loop, `for i in a.count` that reads `a[i]` on a slice, compares
-  `i` with the count twice at each turn: once for the loop, once for the guard. After `if a.count != b.count { return 0 }`, a
-  loop that reads `a[i]` and `b[i]` keeps two guards. A loop `for i in n` keeps its guard at each turn. A loop on an `Array`
-  compares its buffer with null at each turn.
+- Evidence: read in the code of `release-safe`. A loop `for i in n` that reads `a[i]` keeps its guard at each turn. A loop on
+  an `Array` compares its buffer with null at each turn. The loops over `a.count` keep none, and neither does one that
+  reads `a[i]` and `b[i]` after `if a.count != b.count { return 0 }`: `guardprover.swg` removes them.
 - Evidence: `swc build --module std/modules/core -bc release-safe --show-checks --export-api-dir <dir>` counts what stays in
-  `core`: 17800 tests, 9300 of them in loops. 10300 look for an overflow, 2700 for an index, 1900 for null and 500 are checks
-  that `core` writes itself, such as the index of an `Array`. In `swc`, these last ones are 13400 of 58800.
+  `core`: 13000 tests, 6000 of them in loops. 7200 look for an overflow, 1200 for an index, 1900 for null and 430 are checks
+  that `core` writes itself, such as the index of an `Array`. There were 17800, 10300, 2700, 1900 and 520 before these proofs.
+  Most of the others read a count, an index or an address from memory.
 - Evidence: the time that the guard of borrowed values (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this
   compiler.
 - Evidence: with only the guards of indices and integers, `release` takes 17% more time on the median of the codecs, the
   video and `sema`, and up to 75% on `mpeg2`; the loop of `saxpy` takes 32 times its time, since it is no longer computed
   with vectors ([measures](../docs/design/safety/measures.md#3-tests-that-stay-in-release)). Strict safety waits for this entry.
-- Next: remove the guard that repeats the test of its loop. Then move out of the loop a test that does not depend on the
-  turn. Then keep, with an index, the collection that it was proven for, until a call that can shrink it, and let two equal
-  counts share a proof.
+- Next: move out of the loop a test that does not depend on the turn, or that one test before the loop can answer for all
+  the turns.
 - Done when: these four loops have no guard inside, the errors keep their place, and a report counts what stays in
   `core` for each kind of guard.
 - Related: std.compiler.074, language.design.067

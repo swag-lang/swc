@@ -980,6 +980,7 @@ impl Zip
                       sourceRange: maybe *MemberRange = null,
                       pool: maybe *PreviewPool = null,
                       expectedVersion: File.Version = {}) fail
+        where ends pool
     {
         var plain: Array!{u8}
         let cached          = try reserveEntry(archiveFileName, entry, destination, pool, expectedVersion, ref plain)

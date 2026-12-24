@@ -46,6 +46,8 @@ impl OutlineBuilder
     }
 
     mtd moveTo(x, y: f64)
+        where ends any FaceImpl.outlineContours
+        where ends any FaceImpl.outlinePoints
     {
         .closeContour()
         .contourStart = cast(u32, .face.outlinePoints.count)
@@ -54,6 +56,7 @@ impl OutlineBuilder
     }
 
     mtd lineTo(x, y: f64)
+        where ends any FaceImpl.outlinePoints
     {
         if .open
         {
@@ -62,6 +65,7 @@ impl OutlineBuilder
     }
 
     mtd curveTo(c1x, c1y, c2x, c2y, x, y: f64)
+        where ends any FaceImpl.outlinePoints
     {
         if not .open
         {
@@ -84,6 +88,8 @@ impl OutlineBuilder
     // the point it started from. That duplicate is dropped so the decomposer sees the final
     // curve wrap onto the contour start instead of an extra zero-length segment.
     mtd closeContour()
+        where ends any FaceImpl.outlineContours
+        where ends any FaceImpl.outlinePoints
     {
         if not .open
         {

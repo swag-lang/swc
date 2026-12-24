@@ -64,6 +64,8 @@ internal func isSingleTrueTypeProgram(bytes: [..] const u8)->bool
 
 // Keep source codes only when the written font can reproduce their intended glyph addresses.
 internal func cidFontSlot(page: *const Page, item: *const Item, fonts: *Array!{CidFontUse})->u64
+    where fonts keeps page
+    where ends fonts
 {
     if item.fontIndex >= page.fonts.count or
        item.textCodes.isEmpty() or

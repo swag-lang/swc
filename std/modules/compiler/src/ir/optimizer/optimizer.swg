@@ -44,6 +44,7 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
 //
 // `places` tells where the values of the data are once [[Compiler.placeData]] has emptied [[Compiler.IrModule.variables]].
 internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [], code: maybe *KeptCode = null, places: [..] const KeptPlace = [])
+    where ends code
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -164,6 +165,8 @@ internal struct Optimizer
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
     places:    PlaceKeeper
+    guards:    GuardProver
+    products:  ProductNarrower
     copies:    CopyCoalescer
     storer:    StoreCarrier
     sinker:    AddressSinker
@@ -191,6 +194,11 @@ internal impl Optimizer
 
     // Improves the functions that `plan` gives to this thread.
     mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
+        where .evaluator keeps plan
+        where .plan keeps plan
+        where ends .evaluator
+        where ends .uses
+        where ends plan.queue
     {
         .plan = plan
         .evaluator.start(ref plan.kept, ref plan.links, ref .reads)
@@ -311,6 +319,7 @@ internal impl Optimizer
 
         if level == .Full
         {
+            .removeGuards(module, function)
             .unrollLoops(module, function)
             .moveInvariants(module, function)
             if .divisions.run(function)
@@ -478,6 +487,7 @@ internal impl Optimizer
 
     // Converting a branch can make a short side of the one around it.
     mtd convertBranches(function: *IrFunction, isLate = false)->bool
+        where ends .cfg
     {
         const MaxRounds = 3
         var changed = false
@@ -539,6 +549,24 @@ internal impl Optimizer
 
         discard .cfg.run(function)
         return true
+    }
+
+    // Removes the tests that always pass, with what only they need.
+    mtd removeGuards(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        if .guards.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .deadCode.run(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            if .products.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+            }
+        }
     }
 
     // Copying the turns of a loop tells how many the loops inside make.
@@ -658,6 +686,9 @@ internal impl Optimizer
     }
 
     mtd numberValues(module: *IrModule, function: *IrFunction)
+        where ends .webs
+        where ends function.code
+        where ends function.values
     {
         .graph.forgetValues()
         .graph.build(function)
@@ -669,6 +700,9 @@ internal impl Optimizer
 
     // Gives each call arguments of its own, that a pass can rewrite.
     mtd separateArguments(function: *IrFunction)
+        where .arguments keeps function
+        where function.arguments keeps me
+        where ends .arguments
     {
         .arguments.clear()
         for ref inst in function.code where traitsOf(inst.op) & .ReadsList

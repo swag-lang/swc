@@ -934,6 +934,7 @@ impl Encoder
     }
 
     func packPixels!{Pixel, Predict: bool = false}(image: Image, pixels: *Array!{Pixel}, solidRows: s32 = 0, solidColor: u32 = 0)
+        where ends pixels
     {
         let count = cast(u64, image.width) * cast(u64, image.height)
         pixels.grow(count)
@@ -2194,6 +2195,7 @@ impl Encoder
     }
 
     func tryPackPredicted!{Bgr: bool, Alpha: bool, Gray: bool = false}(image: Image, pixels: *Array!{u32})->bool
+        where ends pixels
     {
         let source  = cast([*] const u8, image.pixels.storage())
         let width   = cast(u64, image.width)

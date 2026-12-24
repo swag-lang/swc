@@ -18,6 +18,7 @@ impl StringPainter
 {
     // Sets the regular font used for drawing.
     mtd font(font: *Font)
+        where .fmt.font.regular keeps font
     {
         .fmt.font.regular = font
     }

@@ -241,6 +241,7 @@ impl MaterialAssembly
 
     // Turns `source` into the factors and the textures of the material.
     mtd placeSurface(source: Surface)
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         var surface = source
         let plain   = Surface{}
@@ -283,6 +284,8 @@ impl MaterialAssembly
     // can draw. The output of a render context such as MaterialX is preferred when it describes a
     // layer that `UsdPreviewSurface` has no input for, and every node it uses is understood.
     mtd readSurface(prim: u32)->Surface
+        where ends .graph.sampled
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         var outputs: Array!{String}
         for ref property in .reader.builder.stage.prims[prim].properties
@@ -361,6 +364,7 @@ impl MaterialAssembly
     // An animated network is read again, once all its animated inputs are known: a layer that one
     // of them hides at the first time is there from the start.
     mtd settle(surface: Surface)->Surface
+        where ends .graph.sampled
     {
         var result: #returntype = surface
         if .preview != NoPrim
@@ -397,6 +401,7 @@ impl MaterialAssembly
 
     // Takes from the preview surface `shader` what the shader of a render context has no input for.
     mtd completeFromPreview(surface: *Surface, shader: u32)
+        where ends .graph.sampled
     {
         if .shaderName(shader) == PreviewSurfaceId and not surface.occlusion.isTextured()
         {
@@ -420,6 +425,7 @@ impl MaterialAssembly
 
     // Names the first surface shader of material `prim`, none of which can be read.
     mtd reportUnknownShader(prim: u32, outputs: [..] const String)
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         var names: Array!{String}
         names.add(UniversalOutput)
@@ -523,6 +529,7 @@ impl MaterialAssembly
 
     // Returns the texture coordinate set of the primvar `name`, a new one the first time.
     mtd setOf(name: string)->u32
+        where ends .texCoordNames
     {
         for known, index in .texCoordNames where deref known == name
         {
@@ -583,6 +590,7 @@ impl MaterialAssembly
     //
     // A second texture of the opacity goes to the slot that multiplies that alpha.
     mtd placeBaseColor(source: Surface)
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         let images  = ref .reader.images
         var surface = source
@@ -677,6 +685,7 @@ impl MaterialAssembly
     }
 
     mtd placeMetallicRoughness(surface: Surface)
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         var terms: [4] TexelTerm
         terms[1]            = .term(surface.roughness, 0, false)

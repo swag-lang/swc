@@ -28,6 +28,7 @@ impl DecodeOptions
 
     // Gives a decoded image the colors and the metadata that these options ask for.
     internal mtd const finishColors(image: *Image)
+        where ends image
     {
         if not .useDisplayColors
         {
@@ -69,6 +70,7 @@ public impl Image
     // the profile of the pixels. Use [[Pixel.DecodeOptions.useDisplayColors]] to convert while decoding,
     // and [[Pixel.Image.convertIccToSrgb]] to learn why a profile cannot be used.
     mtd convertToDisplayColors()
+        where ends .metadata
     {
         if not .isValid() or .pixelFormat.isFloat() or .metadata.isEmpty()
         {

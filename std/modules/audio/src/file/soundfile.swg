@@ -1014,6 +1014,7 @@ impl SoundFile
                           packets: [..] const SoundPacket,
                           decoderConfig: [..] const u8,
                           options: PacketStreamOptions = {})->SoundFile fail
+        where result from nothing
     {
         return try openPacketStreamWith(path, encoding, sampleRateHz, channels, frameCount, packets, decoderConfig, options, ref findPacketCodec)
     }
@@ -1029,6 +1030,7 @@ impl SoundFile
                           packets: [..] const SoundPacket,
                           decoderConfig: [..] const u8,
                           options: PacketStreamOptions = {})->SoundFile fail
+        where result from nothing
     {
         if not decoder.resolve
         {
@@ -1351,6 +1353,7 @@ impl SoundFile
                              channels: u32,
                              packets: [..] const SoundPacket,
                              options: PacketStreamOptions = {})->SoundFile fail
+        where result from options
     {
         let bitsPerSample = pcmSampleBits(encoding)
         if not bitsPerSample

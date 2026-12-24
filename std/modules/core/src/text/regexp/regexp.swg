@@ -171,6 +171,7 @@ public impl RegExp
 
     // Releases everything the expression holds and leaves it uncompiled.
     mtd clear()
+        where ends .captureNames
     {
         .program    = {}
         .reverse    = {}
@@ -202,10 +203,14 @@ public impl RegExp
     // The subject must match from its first byte to its last one: `abc` matches the pattern
     // `abc` but `abcd` does not. Use [[Core.Parser.RegExp.grep]] to look for an occurrence
     // inside a subject.
-    mtd match(str: maybe string)->bool => .search(str orelse "", 0, true, true)
+    mtd match(str: maybe string)->bool
+        where .subject keeps str
+        where ends .backtracker.slots => .search(str orelse "", 0, true, true)
 
     // Compiles the pattern, then returns whether the whole subject matches it.
     mtd match(expr: string, str: string, ignoreCase = false)->bool fail
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         try .compile(expr, ignoreCase)
         return .match(str)
@@ -215,6 +220,9 @@ public impl RegExp
     //
     // The returned string points into `str`.
     mtd partialMatch(str: maybe string)->maybe string
+        where result from str
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         if str == null
         {
@@ -235,6 +243,9 @@ public impl RegExp
     //
     // The returned string points into `str`.
     mtd grep(str: maybe string)->maybe string
+        where result from str
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         if str == null
         {
@@ -253,6 +264,7 @@ public impl RegExp
 
     // Compiles the pattern, then returns its first occurrence in the subject.
     func grep(expr: string, str: maybe string)->maybe string fail
+        where result from str
     {
         var expression = try create(expr)
         return expression.grep(str)
@@ -265,6 +277,9 @@ public impl RegExp
     // so a pattern that matches the empty string yields one occurrence per position rather
     // than looping. The returned strings point into `str`.
     mtd grepAll(str: maybe string)->Array!{string}
+        where result from str
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         var result: #returntype
 
@@ -279,6 +294,7 @@ public impl RegExp
 
     // Compiles the pattern, then returns every occurrence of it in the subject.
     func grepAll(expr: string, str: maybe string)->Array!{string} fail
+        where result from nothing
     {
         var expression = try create(expr)
         return expression.grepAll(str)
@@ -289,6 +305,8 @@ public impl RegExp
     // The offsets are byte offsets into `str`. The capture groups of that occurrence are
     // readable afterwards, like after any other successful match.
     mtd find(str: maybe string, start: u64 = 0)->{ found: bool, span: Span }
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         var result: #returntype
 
@@ -315,6 +333,8 @@ public impl RegExp
     // the current task and returns a distinct status when a limit prevents an answer. Cancelled
     // and exhausted searches clear the last match and its captures.
     mtd find(str: maybe string, start: u64, budget: *RegExpSearchBudget)->{ status: RegExpFindStatus, span: Span }
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         var result: #returntype
         let subject = str orelse ""
@@ -366,6 +386,8 @@ public impl RegExp
     //
     // The rule for empty occurrences is the one [[Core.Parser.RegExp.grepAll]] describes.
     mtd findAll(str: maybe string)->Array!{Span}
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         var result: #returntype
 
@@ -477,6 +499,8 @@ public impl RegExp
     // for what the group of that name matched, and `$$` for one dollar sign. A group that
     // did not take part in the occurrence contributes nothing.
     mtd replaceAll(str: maybe string, replacement: string)->String
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         var result: #returntype
 
@@ -510,6 +534,9 @@ public impl RegExp
     // three parts, empty ones included. An occurrence that matches nothing separates nothing:
     // `a*` splits `baaac` into `b` and `c`. The returned strings point into `str`.
     mtd split(str: maybe string)->Array!{string}
+        where result from str
+        where .subject keeps str
+        where ends .backtracker.slots
     {
         var result: #returntype
 

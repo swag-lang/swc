@@ -126,6 +126,8 @@ impl VisibilityTiles
     // Starts building the pipelines on the shared task pool of `device`, when it can draw through
     // the visibility buffer, so that the first frame that does takes them built.
     func queuePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let features = device.caps
         if not features.primitiveIds or not features.storageBuffers or not features.compute
@@ -321,6 +323,10 @@ impl Renderer
                                culled: GraphResource,
                                width,
                                height: u32)->VisibilityTileFrame fail
+        where pass.renderer keeps me
+        where recorders keeps pass
+        where ends graph
+        where ends recorders
     {
         let groups = cast(u32, .visibilityGroups.count)
         if not groups

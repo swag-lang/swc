@@ -6,6 +6,8 @@ using Core, Core.Errors, Gui
 impl ModelView
 {
     mtd toggleProfile(arguments: [..] const string)
+        where ends .children
+        where ends .commandPlayers
     {
         .pollProfile(force: true)
         catch .runViewCommand(ModelCommands.ToggleProfile, arguments) as error
@@ -20,6 +22,7 @@ impl ModelView
     }
 
     mtd pollProfile(force = false)
+        where ends .children
     {
         let now = Time.monotonicMilliseconds()
         if not .view or (not force and now < .nextProfilePoll)

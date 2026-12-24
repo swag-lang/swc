@@ -220,6 +220,7 @@ private func musicTag(image: *Image, tag, value: string)
 }
 
 func stampMusicCache(image: *Image)
+    where ends image
 {
     musicTag(image, MusicCachedAtTag, Format.toString("%", Time.Timestamp.utcNow().ticks))
 }
@@ -229,6 +230,7 @@ func localMusicSummary(tags: *const SoundTags)->MusicSummary =>
  source: tags.album.isEmpty() ? "" : "tags"}
 
 func labelLocalMusic(image: *Image, tags: *const SoundTags)
+    where ends image
 {
     let summary = localMusicSummary(tags)
     musicTag(image, MusicTrackTag, summary.track)
@@ -514,6 +516,7 @@ impl OnlineMusic
     }
 
     mtd label(image: *Image, tags: *const SoundTags)
+        where ends image
     {
         musicTag(image, MusicTrackTag, tags.title)
         musicTag(image, MusicTitleTag, .title)

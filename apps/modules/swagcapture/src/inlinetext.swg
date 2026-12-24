@@ -309,6 +309,7 @@ impl EditView
     // Turns `form` from the angle `from` to the angle `target`, over the time of a quick change of
     // state. The form is found again at each step, so a form gone meanwhile is left alone.
     mtd turnForm(form: IForm, from, target: f32)
+        where ends any Application.animator
     {
         var options: AnimationOptions
         options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
@@ -339,6 +340,8 @@ impl EditView
 
     // Adds a field holding `text` as the line at `index`.
     mtd addTextLine(index: u64, text: string)->*EditBox
+        where ends .children
+        where ends .textLines
     {
         let line = EditBox.create(me, text)
         with line
@@ -370,6 +373,7 @@ impl EditView
     // Lays the fields over the words, each as wide as its line and standing where the alignment
     // of the form puts it, so the words do not move when they become editable.
     mtd placeTextLines()
+        where ends any FontCache
     {
         if not .isEditingText()
         {

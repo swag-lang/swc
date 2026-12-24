@@ -17,6 +17,7 @@ func isArchive(image: *BinaryImage)->bool => image.matches(0, ArMagic)
 // A library is a directory before it is a container: what a linker actually reads first is the
 // symbol index, because that is what says which member has to be pulled in at all.
 func reportArchive(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     image.bigEndian = false
 

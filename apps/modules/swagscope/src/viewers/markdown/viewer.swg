@@ -472,12 +472,14 @@ impl ZoomButton
 
     // Remembers the place the reader is about to leave for a heading.
     mtd rememberPlace()
+        where ends .history.backVisits
     {
         .history.visit(.readingPlace())
     }
 
     // Returns to the place the last chosen heading left.
     mtd goBack()
+        where ends .history.forwardVisits
     {
         if .history.canGoBack()
         {
@@ -487,6 +489,7 @@ impl ZoomButton
 
     // Undoes the last return.
     mtd goForward()
+        where ends .history.backVisits
     {
         if .history.canGoForward()
         {
@@ -508,6 +511,7 @@ impl ZoomButton
     }
 
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         .describeReadingCommands(entries)
         entries.addZoom(.In, .zoomPercent, func|zoom = me, percent = Viewer.zoomTarget(.In, .zoomPercent)|() { zoom.applyZoom(percent) })
@@ -521,12 +525,16 @@ impl ZoomButton
 
     // The zoom menu opens from the same readout whether reached by pointer or lens.
     mtd showZoomMenu()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         Viewer.showZoomChoices(me, me, .zoomPercent, ConfigureReading, option: "zoom")
     }
 
     // Creates the zoom menu of `view` at the persisted zoom, in the persisted measure and appearance.
     func create(parent: *Wnd, view: *Markdown.View, optionsButton: *IconButton)->*ZoomButton
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{ZoomButton}(parent, null, {0, 0, Viewer.ZoomButtonWidth, 32}, "scope.markdown.zoom")
         {
@@ -571,6 +579,10 @@ const ThemeCount = cast(u32, ReadingThemes.count)
 //
 // Pointer and lens commands open the same anchored options sheet.
 func showOptions(anchor: *IconButton, view: *Markdown.View, zoom: *ZoomButton)
+    where ends anchor
+    where ends any SurfaceWnd
+    where ends any Wnd
+    where ends view
 {
     let returnFocus = view.hasFocus()
     let sheet       = OptionSheet.View.create(anchor, func|view, zoom|(page) { describeOptions(page, view, zoom) }, owner: view)

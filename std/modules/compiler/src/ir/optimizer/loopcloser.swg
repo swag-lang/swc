@@ -57,6 +57,13 @@ impl LoopCloser
     // Changes the loops of `function`, and tells whether there was one. `graph` must know the loops. The
     // block of the step stays, with only its jump.
     mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+        where .code keeps function
+        where function.code keeps me
+        where ends .additions
+        where ends .closingOf
+        where ends .closings
+        where ends .code
+        where ends function.values
     {
         .closings.clear()
         for i in graph.loops.count

@@ -112,6 +112,8 @@ impl Document
     // The outline accepts a single physical UTF-8 line per record and unique
     // decoded keys. Offsets always keep the author's escaped spelling.
     mtd readProperties() fail
+        where ends .entries
+        where ends .properties
     {
         if Utf8.startsWith(.bytes.toSlice(), "\uFEFF")
         {

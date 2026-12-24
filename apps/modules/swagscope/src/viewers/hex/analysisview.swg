@@ -105,6 +105,7 @@ impl HistogramView
     const Gap   = 2.0
 
     func create(parent: *Wnd)->*HistogramView
+        where ends parent.children
     {
         with let result = Wnd.create!{HistogramView}(parent, {0, 0, 0, Size})
         {
@@ -211,6 +212,9 @@ private impl AnalysisView
     }
 
     internal mtd showAlgorithmOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.algorithmsButton, func|view = me|(page) { view.describeAlgorithms(page) }, owner: me)
         sheet.doModal(.algorithmsButton, autoDestroy: true)

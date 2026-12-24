@@ -59,6 +59,7 @@ impl ThemeStyle
 
     // Takes ownership of a theme, as the sole holder for now.
     mtd own(theme: *Theme)
+        where ends any Theme
     {
         .free()
         .refr       = Memory.new!{ThemeStyleRef}()
@@ -71,6 +72,8 @@ impl ThemeStyle
     // Use this rather than copying `refr` by hand: the reference count then follows the number of
     // holders instead of having to be set to match it.
     mtd share(other: *ThemeStyle)
+        where .refr keeps other
+        where ends any Theme
     {
         let refr = unwrap other.refr
         if .refr == refr
@@ -84,12 +87,14 @@ impl ThemeStyle
     }
 
     internal mtd set(theme: *Theme)
+        where ends any Theme
     {
         .own(theme)
     }
 
     // Creates a private theme copy from a parent style.
     mtd create(parent: *ThemeStyle)
+        where ends any Theme
     {
         .free()
         let theme = Memory.new!{Theme}()
@@ -98,6 +103,8 @@ impl ThemeStyle
     }
 
     internal mtd compute(owner: *Wnd, parent: *ThemeStyle)
+        where .refr keeps parent
+        where ends any Theme
     {
         // First time, initialize to parent
         if not .refr
@@ -210,6 +217,7 @@ impl ThemeStyle
 
     // Replaces every local font face with those of `fnt`.
     mtd setFont(fnt: FontFamily)
+        where .font.regular keeps fnt
     {
         .font  = fnt
         .dirty = true
@@ -217,6 +225,12 @@ impl ThemeStyle
 
     // Replaces the local `style` face with `fnt`.
     mtd setFont(fnt: *Font, style: FontFamilyStyle)
+        where .font.bold keeps fnt
+        where .font.boldItalic keeps fnt
+        where .font.italic keeps fnt
+        where .font.light keeps fnt
+        where .font.regular keeps fnt
+        where .font.semiBold keeps fnt
     {
         .font.setFont(fnt, style)
         .dirty = true

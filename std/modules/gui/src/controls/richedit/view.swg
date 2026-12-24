@@ -651,6 +651,7 @@ impl RichEditView
     }
 
     mtd paintLine(bc: *PaintContext, lineIndex: u64, py: f32, visible: bool)->f32
+        where ends any Painter
     {
         let edn  = unwrap .ed
         let line = unwrap edn.lines[lineIndex]

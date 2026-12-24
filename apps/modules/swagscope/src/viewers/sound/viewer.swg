@@ -1270,6 +1270,7 @@ impl Panel
     // The wave keeps to the foot of the page and the name never runs into it: a short window
     // gives up the air above the cover first.
     mtd pageLayout()->{cover: Math.Rectangle, titleTop: f32, titleSize: u32, showCredits: bool, wave: Math.Rectangle}
+        where ends any FontCache
     {
         var room = .clientRect()
         room.height = Math.max(0, room.height - .transportInset)
@@ -1427,6 +1428,8 @@ impl Panel
 
     // Requests teardown without waiting on the GUI thread, and reports whether deferred GUI destruction may release this view.
     mtd retire()->bool
+        where ends any Application
+        where ends any Timer
     {
         if .retired
         {
@@ -1467,6 +1470,8 @@ impl Panel
 
     // Tears the view down for window destruction, which can wait for the workers.
     mtd retireBlocking()
+        where ends any Application
+        where ends any Timer
     {
         discard .retire()
         .finishRetire()
@@ -1540,6 +1545,7 @@ impl Panel
     // Starts the background task that reduces the sound to its waveform. The playback timer shows
     // the points as they are published.
     mtd startWaveform()
+        where ends any WaveformView.samples
     {
         let pointCount = Math.min(.sound.sampleFrameCount(), WaveformPointCount)
         if not pointCount
@@ -1843,6 +1849,7 @@ impl Panel
     }
 
     mtd seekSeconds(seconds: f32, remember = true)
+        where ends .backHistory
     {
         let origin = .playbackPosition()
         let target = Math.clamp(seconds, 0, .duration)
@@ -1901,6 +1908,7 @@ impl Panel
 
     // Retains only recent positions, in this panel's memory. Opening another file starts a new session.
     mtd rememberNavigation(seconds: f32)
+        where ends .backHistory
     {
         if not .backHistory.isEmpty() and Math.abs(.backHistory.back() - seconds) < 0.25
         {
@@ -1917,6 +1925,8 @@ impl Panel
     }
 
     mtd navigateBack()
+        where ends .backHistory
+        where ends .forwardHistory
     {
         if .backHistory.isEmpty()
         {
@@ -1933,6 +1943,7 @@ impl Panel
     }
 
     mtd navigateForward()
+        where ends .backHistory
     {
         if .forwardHistory.isEmpty()
         {
@@ -1969,6 +1980,7 @@ impl Panel
     }
 
     mtd addSessionMarker()
+        where ends .landmarks
     {
         let seconds = .secondsAt(Math.min(.playbackFrame(), .sound.sampleFrameCount()))
         for ref mark in .landmarks where mark.source == .Session and Math.abs(mark.seconds - seconds) < 0.25
@@ -1984,6 +1996,7 @@ impl Panel
     // Validates a direct-time prompt against the captured playback position and recording length.
     // Capturing the origin keeps relative jumps stable while a modal is open over active playback.
     mtd createTimeDialog()->*EditDlg
+        where ends any Surface
     {
         let strings = texts()
         return Viewer.createTimeDialog(me, .playbackPosition(), .duration, strings.cmd_GoToTime, strings.ui_TimeHelp, strings.ui_TimeError, strings.ui_Go, func(view, target) { view.jumpTo(cast(f32, target)) })
@@ -1991,6 +2004,7 @@ impl Panel
 
     // Opens the prompt only for a playable recording; seeking leaves its paused/playing state in force.
     mtd promptGoToTime()
+        where ends any Surface
     {
         if not .surface or not .engineReady or .duration <= 0
         {
@@ -2009,6 +2023,7 @@ impl Panel
                                       .sound.sampleFrameCount() != 0
 
     mtd goToSampleFrame(frame: u64, remember = true)->bool
+        where ends .backHistory
     {
         if not .canGoToSampleFrame() or frame >= .sound.sampleFrameCount()
         {
@@ -2032,6 +2047,7 @@ impl Panel
     }
 
     mtd createSampleFrameDialog()->*EditDlg
+        where ends any Surface
     {
         let strings = texts()
         let count   = .sound.sampleFrameCount()
@@ -2053,6 +2069,7 @@ impl Panel
     }
 
     mtd promptGoToSampleFrame()
+        where ends any Surface
     {
         if .surface and .canGoToSampleFrame()
         {
@@ -2128,6 +2145,8 @@ impl Panel
 
     // Gives the lens the transport and the sound of the recording.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         entries.addPositionCommand(SoundCommands.GoToLandmark,
                                    Sound.texts().cmd_GoToLandmark,
@@ -2344,6 +2363,7 @@ impl Panel
     // The voice repeats the passage by itself. This brings back a playback that a seek put past the
     // end, and one that only follows the clock of a scene.
     mtd followLoop()->bool
+        where ends .backHistory
     {
         let frames = .loopFrames()
         let ended  = .sceneSilent and .elapsed >= .duration
@@ -2374,6 +2394,7 @@ impl Panel
 
     // User navigation follows a linked clock. Internal seeks and loop restarts stay local.
     mtd jumpTo(seconds: f32, remember = true)
+        where ends .backHistory
     {
         .seekSeconds(seconds, remember)
         if .sceneSeek
@@ -2382,13 +2403,15 @@ impl Panel
         }
     }
 
-    mtd seekRelative(seconds: f32) => .jumpTo(.playbackPosition() + seconds)
+    mtd seekRelative(seconds: f32)
+        where ends .backHistory => .jumpTo(.playbackPosition() + seconds)
 
     mtd canGoToBeginning()->bool => .duration > 0 and
                                     (.engineReady or .sceneSilent) and
                                     (.sceneSeek != null or .playbackPosition() > 0)
 
     mtd goToBeginning()
+        where ends .backHistory
     {
         if .canGoToBeginning()
         {
@@ -2397,6 +2420,7 @@ impl Panel
     }
 
     mtd setSceneSilent(silent: bool)
+        where ends .backHistory
     {
         if .sceneSilent == silent
         {
@@ -2467,6 +2491,7 @@ impl Panel
     }
 
     mtd requestPlaybackStop()
+        where ends any Voice
     {
         if not .sceneStop or not .sceneStop()
         {
@@ -2518,6 +2543,7 @@ impl Panel
     }
 
     mtd stopPlayback()
+        where ends any Voice
     {
         if .voice
         {
@@ -2902,6 +2928,9 @@ impl Panel
     }
 
     mtd showCompactOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.doModal(.optionsButton, autoDestroy: true)

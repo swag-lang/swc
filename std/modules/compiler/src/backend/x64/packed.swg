@@ -122,6 +122,9 @@ impl Emitter
     // Writes an operation on vectors in memory. Each address is only needed while its vector is read or
     // written, so that one register is enough for the three.
     mtd emitPacked(inst: *const Inst)
+        where ends .asm.fixups
+        where ends .pool
+        where ends .requests
     {
         let detail  = cast(u32, inst.imm)
         let op      = vectorOpOf(detail)

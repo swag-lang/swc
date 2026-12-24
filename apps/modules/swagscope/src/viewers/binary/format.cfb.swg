@@ -98,6 +98,8 @@ impl CfbDirectory
     }
 
     mtd load(fatCount, directoryCount, firstDirectory: u32) fail
+        where ends .directory
+        where ends .fat
     {
         if not fatCount or not .physicalSectors
         {
@@ -254,6 +256,7 @@ impl CfbDirectory
 
     // Loads the mini allocation table and the sector chain of the mini stream, once.
     mtd prepareMini() fail
+        where ends .miniFat
     {
         if .miniReady
         {
@@ -300,6 +303,7 @@ impl CfbDirectory
     // Reads a whole regular or mini stream. A stream longer than `limit` is an overflow, so that an
     // inspection never holds more than the amount it asked for.
     mtd readStream(id: u32, limit: u64)->Array!{u8} fail
+        where ends .miniFat
     {
         if try .streamSize(id) > limit
         {
@@ -311,6 +315,7 @@ impl CfbDirectory
 
     // Reads at most the first `limit` bytes of a regular or mini stream.
     mtd readStreamHead(id: u32, limit: u64)->Array!{u8} fail
+        where ends .miniFat
     {
         let length = try .streamSize(id)
         let size   = Math.min(length, limit)
@@ -376,6 +381,7 @@ impl CfbDirectory
 
     // Collects the entries under a storage in the order of their sibling tree.
     mtd collect(id: u32, depth: u64, result: *Array!{u32}, seen: *HashSet!{u32}) fail
+        where ends result
     {
         if id == CfbNoStream
         {
@@ -413,6 +419,7 @@ impl CfbDirectory
     // Sibling links form a tree within each storage. A directory ID can occur only once
     // across all storages, independently of the ordering or balance of their sibling trees.
     mtd visit(report: *Report, id: u32, depth: u64, msiNames: bool) fail
+        where ends report.rows
     {
         if id == CfbNoStream
         {
@@ -455,6 +462,7 @@ impl CfbDirectory
     }
 
     mtd const reportStream(report: *Report, offset: u64, name: string, msiNames: bool)
+        where ends report.rows
     {
         let size    = .version == 3 ? cast(u64, .image.u32At(offset + 120)) : .image.u64At(offset + 120)
         let storage = size and size < CfbMiniCutoff ? texts().cfb_MiniStream : texts().cfb_Stream
@@ -524,6 +532,8 @@ func openCompoundFile(image: *BinaryImage)->CfbDirectory fail
 
 // The directory is a catalog of authored sizes and record locations; it does not open streams.
 func reportCompoundFile(image: *BinaryImage, report: *Report)
+    where ends report.attachments
+    where ends report.rows
 {
     let strings = texts()
     image.bigEndian   = false

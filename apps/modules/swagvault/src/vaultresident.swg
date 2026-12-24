@@ -30,6 +30,8 @@ struct VaultResident
 impl VaultResident
 {
     mtd start()
+        where ends any Application
+        where ends any Timer
     {
         .running = true
         .icon    = expect Png.decode(AppIcon)
@@ -50,6 +52,8 @@ impl VaultResident
     mtd isHidden()->bool => .running and .window.surface!.isHidden
 
     mtd activate()
+        where ends any Application
+        where ends any Timer
     {
         .activationRequested = true
         if .running
@@ -59,6 +63,8 @@ impl VaultResident
     }
 
     mtd showWindow()
+        where ends any Application
+        where ends any Timer
     {
         .notice?.close()
         let surface = unwrap .window.surface
@@ -128,6 +134,8 @@ impl VaultResident
     }
 
     mtd remind()
+        where ends any Application
+        where ends any Timer
     {
         if not .settings.showReminder
         {
@@ -138,6 +146,8 @@ impl VaultResident
     }
 
     mtd notify(message: string, reminder = false)
+        where ends any Application
+        where ends any Timer
     {
         if not .running
         {
@@ -202,6 +212,8 @@ impl VaultResident
     }
 
     mtd setSessionStartup(enabled: bool)
+        where ends any Surface
+        where ends any Timer
     {
         if enabled and not .settings.enabled
         {
@@ -222,6 +234,9 @@ impl VaultResident
 
     // Never exit while a mount, an operation or an unreviewed synchronization failure remains.
     mtd unmountAll(quit: bool)
+        where ends any Application
+        where ends any Surface
+        where ends any Timer
     {
         if .batch
         {
@@ -342,6 +357,8 @@ impl VaultResident
     }
 
     mtd stop()
+        where ends any Application
+        where ends any Timer
     {
         .running = false
         .menu?.close()

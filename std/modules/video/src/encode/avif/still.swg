@@ -342,6 +342,9 @@ func encodeAv1!{Color: bool = false, Adaptive: bool = false, Sample = u8, Depth:
 }
 
 func finishAv1!{Color: bool, Adaptive: bool, Compact: bool, Sample = u8, Depth: u32 = 8}(tile: *TileWriterFor!{Sample, Depth})->Array!{u8}
+    where ends tile.chroma
+    where ends tile.palettes
+    where ends tile.writer.pending
 {
     let width  = tile.width
     let height = tile.height

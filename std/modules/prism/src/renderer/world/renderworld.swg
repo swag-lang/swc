@@ -536,6 +536,7 @@ impl RenderWorld
 
     // Removes the instance `instance`; its handle no longer names anything.
     mtd remove(instance: InstanceHandle)
+        where ends .freeSlots
     {
         Swag.assert(.contains(instance), "the instance was removed")
         let slot = instance.slot
@@ -640,6 +641,8 @@ impl RenderWorld
 
     // Forgets every instance, mesh, light and fog volume.
     mtd clear()
+        where ends .casters
+        where ends .materials
     {
         .depthRevision += 1
         .transforms.clear()
@@ -730,6 +733,7 @@ internal impl RenderWorld
     //
     // Call it while nothing changes the world; readers may call it together.
     mtd const changedSlots(cursor: ChangeCursor, slots: *Array!{u32})->bool
+        where ends slots
     {
         if cursor.origin != .changeOrigin or
            cursor.serial < .changeStart or
@@ -791,6 +795,7 @@ internal impl RenderWorld
 
     // Grows the ring to at least four entries per slot. A grown ring starts a new log.
     mtd reserveChanges()
+        where ends .changeRing
     {
         let needed = Math.max(.meshes.count * 4, 1024)
         if .changeRing.count >= needed
@@ -811,6 +816,7 @@ internal impl RenderWorld
     // Adds `slot` to the free slots, a binary heap whose first entry is the lowest, so that new
     // instances fill the lowest free slots and the free ones gather at the end of the arrays.
     mtd pushFreeSlot(slot: u32)
+        where ends .freeSlots
     {
         var index = .freeSlots.count
         .freeSlots.add(slot)
@@ -974,6 +980,8 @@ internal impl RenderWorld
     // it stands in `materials` when one rig animates them all; another place is searched. Returns
     // whether the material changed.
     mtd placeMaterial(index: u32, value: *const Material, entry: u64)->bool
+        where .materials keeps value
+        where ends .materials
     {
         var place = entry
         if place >= .materials.count or .materials[place].index != index
@@ -1120,6 +1128,8 @@ internal impl RenderWorld
 
     // Removes the live item `item`, and does nothing when it names nothing live.
     mtd removeItem(item: NodeItem)
+        where ends .freeSlots
+        where ends .lights.freeSlots
     {
         if not .containsItem(item)
         {
@@ -1145,6 +1155,7 @@ internal impl RenderWorld
     // An instance crossing a plane tests each of its primitives, so a large mesh of many parts,
     // such as a building, draws only the parts in view.
     mtd const cull(planes: CullPlanes, first, end: u64, items: *Array!{DrawItem})
+        where ends items
     {
         for slot in first until end
         {
@@ -1157,6 +1168,7 @@ internal impl RenderWorld
     // draws those ([[GpuCulling]]). With `moving`, a moving instance keeps every primitive too:
     // the GPU leaves it to the CPU in the shadow views.
     mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem}, moving = false)
+        where ends items
     {
         for slot in slots
         {
@@ -1175,6 +1187,7 @@ internal impl RenderWorld
     // `skipped` does not mark.
     #[Swag.Inline]
     mtd const cullSlot(planes: CullPlanes, slot: u64, items: *Array!{DrawItem}, skipped: [..] const bool = [])
+        where ends items
     {
         let mesh = .meshes[slot]
         if mesh == NoMesh

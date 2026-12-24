@@ -144,6 +144,7 @@ internal impl Properties
     // The message is a line in the tone of its state under the value cell: no ground, no icon,
     // no band — the dot and the ink are the whole vocabulary of a notice in a row.
     mtd paintValidationBar(painter: *Painter, item: *PropertiesItem)
+        where ends painter
     {
         // A Condensed row marks its notice with a stroke in the tone, in the margin before its name.
         if .marksInMargin(item)
@@ -192,6 +193,7 @@ internal impl Properties
 
     // Returns the first window of `parent` that takes the keyboard — the editor of a row — or `null`.
     mtd valueEditor(parent: *Wnd)->maybe *Wnd
+        where result from parent
     {
         for child in parent.children
         {
@@ -229,6 +231,7 @@ internal impl Properties
     // glyph and the information ink on the Arc tint. Split out so it can be re-run on a theme
     // switch (see onThemeEvent): a label's icon and text colour are plain fields, not styles.
     mtd applyNoteVisual(item: *PropertiesItem)
+        where item.label.icon.imageList keeps me
     {
         if item.label == null
         {

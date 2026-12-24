@@ -63,6 +63,9 @@ impl RansSymbolDecoder
 {
     // Reads the probability table of an alphabet of `symbolBits`-bit symbols.
     mtd create(reader: *Reader, symbolBits: u32) fail
+        where ends .cumulative
+        where ends .lookup
+        where ends .probabilities
     {
         .precisionBits = Math.clamp((3 * symbolBits) / 2, 12, 20)
         .base          = (1_u32 << .precisionBits) * 4
@@ -153,6 +156,7 @@ impl RansSymbolDecoder
 
     // Reads the size of the coded bytes, skips them in `reader` and reads their initial state.
     mtd start(reader: *Reader) fail
+        where .data keeps reader
     {
         let size = try reader.readVarint64()
         if size > reader.remaining()
@@ -224,6 +228,7 @@ struct RansBitDecoder
 impl RansBitDecoder
 {
     mtd start(reader: *Reader) fail
+        where .data keeps reader
     {
         .probZero = try reader.readU8()
         let size = cast(u64, try reader.readVarint32())

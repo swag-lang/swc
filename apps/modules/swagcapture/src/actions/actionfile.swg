@@ -34,6 +34,7 @@ impl ActionFile
 // Saves a rendered image using the same options for editor and background library exports. The
 // picture of a private `origin` is published only while its mount is there.
 internal func saveCaptureImageFile(img: *Image, source: String, target: String, origin: CapturePrivateOrigin = {}) fail
+    where ends img
 {
     let ext = Path.lowercaseExtension(target)
     var optImg: maybe any = null
@@ -657,6 +658,7 @@ impl MainWnd
     // change when it holds one. A capture the library shows is only its preview, so otherwise the
     // link leaves the model of its file and the stored pictures stay as they are.
     mtd unlinkImage(capture: *Capture)
+        where ends any Application
     {
         capture.linkedImage.clear()
         let editCapture = .editWnd.getCapture()
@@ -686,6 +688,7 @@ impl MainWnd
 
     // Says that `nameFile` was saved, with a way to show it in the file explorer.
     mtd confirmSaved(nameFile: String)
+        where ends .savedPaths
     {
         let main = g_Main orelse me
         main.savedPaths.add(nameFile)
@@ -697,6 +700,7 @@ impl MainWnd
     }
 
     mtd saveAsImage(linked = false)
+        where ends any Application
     {
         let fileName = .getSaveAsImageName()
         if fileName.isEmpty()
@@ -800,6 +804,7 @@ impl MainWnd
     }
 
     mtd doSaveAsImage(fileName: String, linked = false)
+        where ends any Application
     {
         let capture = unwrap .getCapture()
         if capture.isPrivate() and (linked or not capture.privateSourceAvailable())
@@ -820,6 +825,10 @@ impl MainWnd
     // encoding and writing run on workers. Library documents reach this point after their
     // background decode.
     mtd saveLoadedAsImage(capture: *Capture, fileName: String, linked: bool)
+        where ends .imageWritesWaiting
+        where ends any Application
+        where ends any LibraryWnd.exportFiles
+        where ends any Timer
     {
         if capture.media == .Video and
            not capture.isPrivate() and
@@ -852,6 +861,7 @@ impl MainWnd
     // Replaces the linked media with the kept part of the recording and its annotations. A private
     // recording is replaced itself, then opened again from the result.
     mtd updateLinkedTimedMedia(capture: *Capture, target: String)
+        where ends any Application
     {
         if capture.isPrivate() and (not Path.equals(target, capture.linkedImage) or not capture.privateSourceAvailable())
         {

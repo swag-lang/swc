@@ -39,6 +39,9 @@ impl Builder
     // Adds one facet with finite corners, and returns whether it was kept: a facet without area is
     // dropped. The caller checks the limits first.
     mtd addFacet(stated, a, b, c: Vector3)->bool
+        where ends .primitive.indices
+        where ends .primitive.normals
+        where ends .primitive.positions
     {
         let normal = facetNormal(stated, a, b, c)
         if normal.isZero()
@@ -66,6 +69,9 @@ impl Builder
 
     // Moves the current solid to a mesh and a node of the scene. A solid without facets gives none.
     mtd endSolid() fail
+        where ends .scene.meshes
+        where ends .scene.nodes
+        where ends .scene.roots
     {
         if not .primitive.positions.isEmpty()
         {
@@ -92,6 +98,9 @@ impl Builder
 
     // Ends the last solid and returns the scene.
     mtd finish()->Scene fail
+        where ends .scene.meshes
+        where ends .scene.nodes
+        where ends .scene.roots
     {
         try .endSolid()
         if .scene.meshes.isEmpty()

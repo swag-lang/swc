@@ -405,6 +405,9 @@ impl HistogramPanel
     const Width = 376.0     // Room for the longest channel name and three 16-bit levels.
 
     mtd showOptions()
+        where ends any IconButton
+        where ends any Panel
+        where ends any SurfaceWnd
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|panel = me|(page) { panel.describeOptions(page) }, owner: .view)
         sheet.doModal(.optionsButton, autoDestroy: true)
@@ -412,6 +415,7 @@ impl HistogramPanel
 
     // Shows the published reading and the choices of the view.
     mtd refresh()
+        where ends any Application
     {
         if not .isLocallyVisible()
         {
@@ -460,6 +464,7 @@ impl HistogramPanel
     }
 
     func create(view: *Panel)->*HistogramPanel
+        where ends view
     {
         let air         = view.themeMetrics().floating_Inset
         with let result = Wnd.create!{HistogramPanel}(view, null, {0, 0, Width, 0}, "scope.image.histogramPanel")

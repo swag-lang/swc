@@ -20,6 +20,7 @@ internal func loadNativeLibrary(path: string)->*const void fail
 }
 
 internal func nativeLibrarySymbol(handle: *const void, name: string)->maybe *const void
+    where result from nothing
 {
     let symbolName = String.from(name)
     if not symbolName.buffer

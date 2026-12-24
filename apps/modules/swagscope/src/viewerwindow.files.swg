@@ -125,6 +125,8 @@ impl ViewerWindow
 
     // Resolves the appearance from the current reader's canvas, or from the desktop.
     mtd refreshReadingAppearance()
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         if .updatingReadingAppearance or not .canRefreshCaption()
         {
@@ -466,6 +468,7 @@ impl ViewerWindow
 
     // `fileName` decides whether the file has contents to explore.
     internal mtd addFileActions(menu: *MenuCtrl, fileName: string, archiveMember = false)
+        where ends menu.items
     {
         bindPathMenu(menu)
         let texts = appStrings()
@@ -506,6 +509,8 @@ impl ViewerWindow
     }
 
     internal mtd createArchiveEntryActionsMenu(readable, extract, canOpen: bool, openName, fileName: string)->*MenuCtrl
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let menu  = MenuCtrl.createPopup(me, owner: me)
         let texts = appStrings()
@@ -538,6 +543,7 @@ impl ViewerWindow
     }
 
     internal mtd addLocationActions(menu: *MenuCtrl, directory, archive: bool)
+        where ends menu.items
     {
         bindPathMenu(menu)
         let texts = appStrings()
@@ -580,6 +586,8 @@ impl ViewerWindow
     }
 
     mtd addFolderPinAction(menu: *MenuCtrl, path: string)
+        where ends any Theme.res.icons
+        where ends menu.items
     {
         bindPathMenu(menu)
         let pinned = .isFolderPinned(path)
@@ -592,6 +600,7 @@ impl ViewerWindow
     }
 
     mtd addPinOrderActions(menu: *MenuCtrl, path: string)
+        where ends menu.items
     {
         let index = .pinnedFolderIndex(path)
         let texts = appStrings()
@@ -624,6 +633,7 @@ impl ViewerWindow
     }
 
     internal mtd showLensPathActions(path: string, position: Math.Point)
+        where ends any Application
     {
         let menu = Directory.exists(path) ? .createLocationMenu(path, directory: true) : .createFileActionsMenu(path)
         if menu.doModal(position, autoDestroy: true)

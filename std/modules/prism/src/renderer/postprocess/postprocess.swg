@@ -128,6 +128,8 @@ impl PostProcess
 
     // Starts building the pipelines of the passes on the shared task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         device.preparePipeline(sourceDesc())
         const names: [4] string = ["bloom.comp", "exposure.histogram.comp", "exposure.local.comp", "exposure.resolve.comp"]
@@ -198,6 +200,7 @@ impl PostProcess
     // zero at half resolution, each next one halved, none smaller than one texel. The first
     // texel of each level from one counts from the start of the chain buffer.
     func bloomLevels(width, height, wanted: u32, levels: *Array!{BloomLevel})
+        where ends levels
     {
         levels.clear()
         var level = BloomLevel{Math.max(width / 2, 1), Math.max(height / 2, 1), SourceTexture}
@@ -213,6 +216,7 @@ impl PostProcess
 
     // Sizes the bloom chain for a scene color of `width` by `height`.
     mtd prepare(width, height: u32, bloom: BloomSettings)
+        where ends .levels
     {
         bloomLevels(width, height, bloom.intensity > 0 ? bloom.levels : 1, ref .levels)
         .bloomOffset = 0
@@ -230,6 +234,9 @@ impl PostProcess
     //
     // `manualScale` is the exposure the forward pass applied.
     mtd declare(graph: *RenderGraph, sceneColor: GraphResource, settings: RenderSettings, output: *ToneMapPass, recorders: *Array!{IRenderPass})
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         let auto     = settings.autoExposure
         let bloom    = settings.bloom.intensity > 0 and .levels.count > 1

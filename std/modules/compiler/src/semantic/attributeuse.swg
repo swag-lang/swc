@@ -32,6 +32,7 @@ struct AttributeValue
 
 // Remembers an attribute, and reports one that is written twice.
 func recordUse(program: *Program, use: AttributeUse, isMulti: bool, result: *Attributes)
+    where ends program.attributeUses
 {
     if use.known != 0 and not isMulti and findRepeated(program, use, result.uses)
     {
@@ -150,6 +151,7 @@ func tagOfTest(program: *const Program, uses: u32)->string
 
 // Checks the attributes that the program declares where they are written. Returns whether this asks for functions.
 func checkAttributes(program: *Program)->bool
+    where ends program.names
 {
     let count = program.functions.count + program.needed.count
     while program.checkedUses < program.attributeUses.count

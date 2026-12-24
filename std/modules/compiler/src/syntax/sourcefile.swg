@@ -90,6 +90,7 @@ impl SourceFile
     // The first call indexes the lines of the text; a compilation that reports nothing never pays
     // for it.
     mtd locationOf(offset: u32)->SourceLocation
+        where ends .lineStarts
     {
         if .lineStarts.isEmpty()
         {
@@ -117,6 +118,7 @@ impl SourceFile
 
     // Returns the byte offset of a line and a column, or the size of the text when there is no such line.
     mtd offsetOf(line, column: u32)->u32
+        where ends .lineStarts
     {
         discard .locationOf(0)
         return line - #wrap 1 < .lineStarts.count ? .lineStarts[line - 1] + column - #wrap 1 : cast(u32, .count())

@@ -185,6 +185,9 @@ impl FlowGraph
 
     // Finds the natural loops of a graph that is built.
     mtd findLoops()
+        where ends .loopOf
+        where ends .loops
+        where ends .stack
     {
         if .hasLoops
         {
@@ -241,6 +244,8 @@ impl FlowGraph
 
     // Finds the dominance frontiers, which `placeMerges` needs.
     mtd findFrontiers()
+        where ends .frontier
+        where ends .frontierHead
     {
         if .hasFrontiers
         {
@@ -550,6 +555,7 @@ private impl FlowGraph
 // Gives `array` `count` elements that the caller must write before it reads them.
 #[Swag.Inline]
 func emplace!{T}(array: *Array!{T}, count: u64)->[*] T
+    where ends array
 {
     array.clear()
     return array.emplaceAddress(cast(u32, count))
@@ -558,6 +564,7 @@ func emplace!{T}(array: *Array!{T}, count: u64)->[*] T
 // Adds one element to `array`, that the caller must write before it reads it.
 #[Swag.Inline]
 func append!{T}(array: *Array!{T})->*T
+    where ends array
 {
     if array.count == array.capacity
     {
@@ -591,6 +598,7 @@ func fit!{T}(array: *Array!{T})
 // Gives `array` `count` elements equal to `value`.
 #[Swag.Inline]
 func reset!{T}(array: *Array!{T}, count: u64, value: T)
+    where ends array
 {
     let first = emplace(array, count)
     #static if T == bool
@@ -633,6 +641,7 @@ impl TreeWalk
 
     // Goes to the next block to enter or to leave. Returns false when the walk is over.
     mtd next(graph: *const FlowGraph)->bool
+        where ends .stack
     {
         if .entered == graph.order.count
         {

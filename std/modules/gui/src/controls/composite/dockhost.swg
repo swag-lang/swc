@@ -199,6 +199,8 @@ impl DockHost
     // Creates an empty host whose panes are owned until closed or the host is destroyed.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*DockHost
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         return Wnd.create!{DockHost}(parent, null, position, id)
@@ -210,6 +212,14 @@ impl DockHost
     // called or when the host is destroyed. `id` must be non-empty and unique for this host.
     // `minimumSize` is the page's minimum width and height in logical units.
     mtd addPane(id: WndId, title: string, view: *Wnd, minimumSize: Math.Point = {})
+        where .itf keeps view
+        where ends .children
+        where ends .nodes
+        where ends .panes
+        where ends any Theme
+        where ends any ThemeStyleRef
+        where ends me
+        where ends view
     {
         .validatePane(id, view, minimumSize)
 
@@ -234,6 +244,12 @@ impl DockHost
     // The host takes ownership of `view`. Its stable identifier is unique across every stack.
     // `minimumSize` is the page's minimum width and height in logical units.
     mtd addTab(stackPaneId: WndId, id: WndId, title: string, view: *Wnd, minimumSize: Math.Point = {})
+        where me keeps view
+        where view.parent keeps me
+        where ends .panes
+        where ends any Theme
+        where ends any ThemeStyleRef
+        where ends view
     {
         .validatePane(id, view, minimumSize)
         let target = .findPane(stackPaneId)
@@ -250,6 +266,13 @@ impl DockHost
     // The host takes ownership of `view` and destroys it when the pane closes or the host is
     // destroyed.
     mtd splitPane(targetPaneId: WndId, id: WndId, title: string, view: *Wnd, orientation: DockSplitOrientation, after = true, splitSize: f32 = 0, minimumSize: Math.Point = {})
+        where .itf keeps view
+        where me keeps view
+        where view.parent keeps me
+        where ends .nodes
+        where ends .panes
+        where ends me
+        where ends view
     {
         .validatePane(id, view, minimumSize)
         Swag.assert(splitSize >= 0, "dock split size must not be negative")

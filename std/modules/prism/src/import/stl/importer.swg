@@ -6,9 +6,11 @@ using Core, Core.Math
 private const TextHeadBytes = 4096_u64
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
+    where result from nothing
     => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
 
 func limitError(format: string, values: ...)->Errors.OverflowError
+    where result from nothing
     => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
 
 // Reports whether `head` holds only text: no control byte but white space. Bytes above ASCII are

@@ -144,6 +144,7 @@ public impl BitArray
 
     // Replaces the content with one bit per element of `values`.
     mtd opSet(values: [..] const bool)
+        where ends .buffer
     {
         .resize(values.count)
         for value, index in values
@@ -248,6 +249,7 @@ public impl BitArray
     // The previous bits are not preserved. A zero `bitCount` releases the storage. If growth
     // allocation fails, the original count and bits remain unchanged.
     mtd resize(bitCount: u64, initialValue = false)
+        where ends .buffer
     {
         if not bitCount
         {

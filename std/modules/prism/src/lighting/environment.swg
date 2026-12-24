@@ -293,6 +293,8 @@ impl EnvironmentBaker
 
     // Starts building the pipelines of the passes of a baker on the shared task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         const names: [5] string = ["equirect.frag", "specular.frag", "irradiance.frag", "charlie.frag", "brdf.frag"]
         let passes: [5] string = [EquirectShader, SpecularShader, IrradianceShader, SheenShader, BrdfShader]
@@ -306,6 +308,7 @@ impl EnvironmentBaker
 
     // Returns the description of a filter pass of fragment stage `source`.
     func passDesc(source: string, name: string = "environment")->PipelineDesc
+        where result from source or name
     {
         return {shaders: {VertexShader, source, name: name},
                 cullMode: .None,
@@ -316,6 +319,7 @@ impl EnvironmentBaker
     // Creates a baker on `device`: compiles its passes, then integrates the BRDF table, or reads
     // it from the cache directory of `options`.
     func create(device: IDevice, options: EnvironmentBakerOptions = {})->EnvironmentBaker fail
+        where result from device or options
     {
         if not options.brdfTableSize or not options.brdfTableSamples
         {
@@ -507,6 +511,8 @@ impl EnvironmentBaker
     // state their barriers: they take `cube` from `ShaderRead`, discarding its content, and leave it
     // there.
     mtd recordEquirect(commands: *CommandList, equirect: Descriptor, cube: CubeMap, maxValue: f32 = HalfMax)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         drawInto(commands, cube.texture)
         for face in 6
@@ -539,6 +545,8 @@ impl EnvironmentBaker
     // The commands state their barriers: they read `source` in `ShaderRead`, and take
     // `destination` from `ShaderRead`, discarding its content, and leave it there.
     mtd recordSpecular(commands: *CommandList, source, destination: CubeMap, samples: u32)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         drawInto(commands, destination.texture)
         for level in destination.levels
@@ -568,6 +576,8 @@ impl EnvironmentBaker
     // Level `i` of `n` of `destination` gets the sheen roughness `i / (n - 1)`. Each texel takes
     // `samples` samples. The barriers are those of [[Prism.EnvironmentBaker.recordSpecular]].
     mtd recordSheen(commands: *CommandList, source, destination: CubeMap, samples: u32)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         drawInto(commands, destination.texture)
         for level in destination.levels
@@ -596,6 +606,8 @@ impl EnvironmentBaker
     // texel of it, weighted by its solid angle. The barriers are those of
     // [[Prism.EnvironmentBaker.recordSpecular]].
     mtd recordIrradiance(commands: *CommandList, source: CubeMap, destination: TextureHandle, sampleSize: u32)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         .projectIrradiance(commands, source, destination, sampleSize, {})
     }
@@ -844,6 +856,7 @@ internal impl EnvironmentBaker
     // Reads `environment`, whose cubes are in `format`, back from the device and writes it to the
     // cache under `key`; does nothing when the device cannot read it back.
     mtd writeEnvironment(key: Cook.Key, environment: *const Environment, format: TextureFormat)
+        where ends .cache
     {
         let cubes:   [3] CubeMap = [environment.radiance, environment.specular, environment.sheen]
         var payload: Array!{u8}

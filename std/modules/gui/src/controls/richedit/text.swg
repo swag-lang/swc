@@ -106,6 +106,7 @@ impl RichEditCtrl
     }
 
     mtd joinWrappedLines(lineIndex: u64)
+        where ends .freeLines
     {
         // Make one single line with current wrapped lines
         var i       = lineIndex + 1
@@ -259,6 +260,7 @@ impl RichEditCtrl
     }
 
     mtd insertRunePrivate(cp: *RichEditCursor, c: rune, txtStyle: RichEditStyleRef)
+        where ends .lines
     {
         if c == '\r'
         {
@@ -301,6 +303,7 @@ impl RichEditCtrl
     }
 
     mtd insertTextPrivate(cp: *RichEditCursor, runes: Array!{rune}, nstyles: Array!{u8}, selRect: bool)
+        where ends .lines
     {
         if runes.isEmpty()
         {
@@ -378,6 +381,7 @@ impl RichEditCtrl
     }
 
     mtd insertTextPrivate(cp: *RichEditCursor, text: string, txtStyle: RichEditStyleRef)
+        where ends .lines
     {
         if .lines.isEmpty()
         {
@@ -552,6 +556,7 @@ public impl RichEditCtrl
 
     // Replaces the complete document text and clears incompatible cursor state.
     mtd setText(text: string)
+        where ends .lines
     {
         .clear()
 
@@ -564,6 +569,7 @@ public impl RichEditCtrl
 
     // Appends `text` at the end of the document with the style index `txtStyle`, without recording an undo step.
     mtd addText(text: string, txtStyle: RichEditStyleRef = 0)
+        where ends .lines
     {
         var cp: RichEditCursor
         if .lines.count

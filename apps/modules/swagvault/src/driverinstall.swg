@@ -48,6 +48,8 @@ impl MainWindow
     }
 
     mtd finishDriverInstall(operationError: maybe any)
+        where ends any Application
+        where ends any Timer
     {
         if operationError == null
         {

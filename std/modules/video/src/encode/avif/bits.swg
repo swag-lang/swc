@@ -50,6 +50,7 @@ impl SymbolWriter
 {
     #[Swag.Inline]
     mtd normalize(low: u64, width: u32)
+        where ends .pending
     {
         let shift = cast(s32, Math.leadingZeros(width)) - 16
         var bits  = .pendingBits + shift
@@ -80,6 +81,7 @@ impl SymbolWriter
 
     #[Swag.Inline]
     mtd writeSymbol(value: u32, cdf: [..] const u16)
+        where ends .pending
     {
         let last  = cast(u32, cdf.count - 1)
         let unit  = .width >> 8
@@ -89,6 +91,7 @@ impl SymbolWriter
     }
 
     mtd writeLiteral(value, count: u32)
+        where ends .pending
     {
         for index in count
         {
@@ -101,6 +104,7 @@ impl SymbolWriter
     }
 
     mtd finish()->Array!{u8}
+        where ends .pending
     {
         // The odd multiple of 2^14 at or above the lower bound is inside
         // the normalized interval and terminates with the required one bit.

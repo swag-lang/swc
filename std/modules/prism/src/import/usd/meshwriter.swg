@@ -65,6 +65,7 @@ impl SceneWriter
 
     // Appends an empty prim named after `name` to the class that holds the shared geometry.
     mtd addPrototype(name: string)->u32
+        where ends .layer.prims
     {
         if .prototypes == NoPrim
         {
@@ -202,6 +203,7 @@ private func addPrimvar(prim: *Prim, name, typeName: string, value: Value)
 
 // Writes one linear color per vertex, and its opacity unless every one is opaque.
 func writeColors(prim: *Prim, values: Array!{Vector4})
+    where ends prim.properties
 {
     if values.isEmpty()
     {

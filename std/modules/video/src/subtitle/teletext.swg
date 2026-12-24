@@ -510,6 +510,7 @@ impl TeletextDecoder
 {
     // Reads the descriptor of the stream, and returns whether it names a page of subtitles.
     mtd open(descriptor: [..] const u8)->bool
+        where ends .pages
     {
         const Subtitles        = 2_u8
         const SubtitlesForDeaf = 5_u8

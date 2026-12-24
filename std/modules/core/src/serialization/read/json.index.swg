@@ -35,6 +35,11 @@ public impl Json
     // property value contributes one node. The call fails with a syntax error for malformed
     // input or with [[Core.Errors.UnsupportedFormatError]] if the index would exceed `nodeLimit`.
     mtd indexValues(input: [..] const u8, nodeLimit: u64)->Array!{JsonNode} fail
+        where .input keeps input
+        where .stream.readBuffer keeps input
+        where ends .containerRanges
+        where ends .objects
+        where ends .stringRanges
     {
         try .startRead(input)
         var result: #returntype

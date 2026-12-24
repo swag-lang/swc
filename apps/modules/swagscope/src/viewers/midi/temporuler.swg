@@ -84,6 +84,8 @@ impl TempoRuler
     }
 
     mtd paint(roll: *RollView, painter: *Painter)
+        where ends any FontCache
+        where ends painter
     {
         if not .visible
         {

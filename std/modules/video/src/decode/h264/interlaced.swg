@@ -68,6 +68,8 @@ impl Decoder
     // Leaves the first field once a slice of the other parity follows it. Its reference marking
     // applies here, because the lists of the second field already see it.
     mtd enterField(header: SliceHeader) fail
+        where ends .longRefs
+        where ends .shortRefs
     {
         let current = unwrap .current
         if header.structure == current.structure
@@ -342,6 +344,8 @@ impl Decoder
 
     // Adds both fields of a frame the stream skipped to the short-term references.
     mtd slideInterlacedWindow(frame: *Frame)
+        where .shortRefs keeps frame
+        where ends .shortRefs
     {
         frame.prepareFields()
         frame.fieldPoc = .fieldPoc
@@ -611,6 +615,7 @@ impl Decoder
     // section 8.4.2.1: each frame of its lists stands for its two fields, the one of the parity of
     // the macroblock first. The two fields share the explicit weights of their frame.
     mtd addFieldContexts(slice: *Slice)
+        where ends .fieldContexts
     {
         let frame = unwrap .current
         for parity in 2_u64
@@ -686,6 +691,7 @@ impl Slice
 
     // Builds the initial reference list of an interlaced picture, sections 8.2.4.2.1 to 8.2.4.2.5.
     mtd initInterlacedList(list: *Array!{*Frame}, listIndex: u32)
+        where ends list
     {
         let dec       = unwrap .dec
         let structure = .header.structure

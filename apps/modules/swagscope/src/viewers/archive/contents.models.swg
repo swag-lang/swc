@@ -28,6 +28,7 @@ private struct GltfPictures
 // Lists the pictures of a model: ranges of the binary chunk, or addresses that carry their bytes.
 // A picture kept in a file of its own is already next to the model.
 func collectGltf(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()
@@ -131,6 +132,7 @@ private func fbxPayload(bytes: [..] const u8, node: FbxNode)->[..] const u8
 
 // Lists the pictures a binary FBX file embeds in its `Video` objects.
 func collectFbx(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     const Signature  = "Kaydara FBX Binary  \0"
     const HeaderSize = 27_u64

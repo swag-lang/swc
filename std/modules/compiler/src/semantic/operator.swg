@@ -928,6 +928,7 @@ func helpMissing(program: *Program, type: TypeId, name: string)
 
 // Reports an operator that does not accept its operands, at the operator itself.
 func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode: NodeId, id: DiagnosticId = .SemaErrBinaryOperandType)->Operand
+    where ends any Program.kept
 {
     let program   = body.program
     let token     = body.tree().node(node).token

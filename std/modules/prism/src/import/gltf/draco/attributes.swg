@@ -132,6 +132,7 @@ impl Decoder
 
     // Reads the type and coding of each attribute of a decoder.
     mtd decodeDescriptors(decoderIndex: u32) fail
+        where ends .attributes
     {
         let count = try .reader.readVarint32()
         if not count or cast(u64, count) > .reader.remaining() / 5
@@ -426,6 +427,13 @@ impl Decoder
     // Returns false when it builds none, which the reference decoder does without failing when the
     // transform does not belong to the attribute's coding.
     mtd selectPrediction(prediction: *Prediction, id: u32, method, transform: s32, components: u32)->bool fail
+        where prediction.dataToCorner keeps me
+        where prediction.parent.pointToValue keeps me
+        where prediction.parent.values keeps me
+        where prediction.vertexToData keeps me
+        where prediction.view.leftMost keeps me
+        where prediction.view.opposites keeps me
+        where prediction.view.vertices keeps me
     {
         let attribute = ref .attributes[id]
         if attribute.kind == KindNormal

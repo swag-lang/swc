@@ -11,6 +11,8 @@ impl Parser
     // Reads the joint influence sets and the morph targets of `primitive` into `result`, whose
     // positions are already read.
     mtd importDeformation(primitive: PrimitiveEntry, user: string, result: *Primitive) fail
+        where ends result.influences
+        where ends result.targets
     {
         let vertexCount = result.positions.count
 
@@ -271,6 +273,7 @@ impl Parser
     // Reads every animation. Channels that target no imported node are dropped, and so are those
     // whose pointer names nothing the scene holds.
     mtd importAnimations(scene: *Scene)->Array!{Animation} fail
+        where ends scene.ignoredExtensions
     {
         var result: #returntype
         var unread = false

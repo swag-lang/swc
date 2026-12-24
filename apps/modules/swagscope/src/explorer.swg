@@ -847,11 +847,17 @@ impl Explorer
 
     // Shows the listing presentation and its thumbnail options in one compact sheet.
     mtd showModeMenu()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         .createViewOptionsSheet().doModal(.modeMenu, autoDestroy: true)
     }
 
-    mtd createViewOptionsSheet()->*OptionSheet.View =>
+    mtd createViewOptionsSheet()->*OptionSheet.View
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me =>
         OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
 
     // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
@@ -878,6 +884,9 @@ impl Explorer
 
     // Shows the order choices of the listing under the sort anchor.
     mtd showSortMenu()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.sortButton, func|view = me|(page) { view.describeSortOptions(page) }, owner: me)
         sheet.doModal(.sortButton, autoDestroy: true)
@@ -1412,6 +1421,7 @@ impl Explorer
     }
 
     mtd createMusicChoiceDialog(previous: string)->*EditDlg
+        where ends any Surface
     {
         return EditDlg.createSingleLine(unwrap .window.surface, {title: appStrings().explore_ChooseMusic,
                                                                  message: appStrings().explore_ChooseMusicHelp,
@@ -2120,6 +2130,7 @@ impl Explorer
     mtd nativeArchivePath()->string => .listing.isArchive ? .sourceArchivePath(.listing.path) : ""
 
     mtd sourceArchivePath(path: string)->string
+        where result from me or path
     {
         for file in .temporaryFiles where file.file == path
         {
@@ -3323,6 +3334,7 @@ impl Explorer
     // hidden comes back as wide as it was; without `keepWidths` the widths are those of `columnWidths`.
     // The columns the page has no room for are left out, unless `everyColumn` asks for them.
     mtd buildColumns(keepWidths = true, everyColumn = false)
+        where ends any Header.items
     {
         let header = .list.header
 
@@ -3363,6 +3375,7 @@ impl Explorer
 
     // Shows the columns of `columns` in the Details listing, ordered as they always are.
     mtd setColumns(columns: ExplorerColumns, remember = true)
+        where ends any Header.items
     {
         if columns.mask == .columns.mask
         {
@@ -3380,6 +3393,7 @@ impl Explorer
 
     // Shows or hides one column of the Details listing. The name stays.
     mtd showColumn(column: ExplorerColumn, shown: bool)
+        where ends any Header.items
     {
         var columns = .columns
         columns.set(column, shown)
@@ -3388,6 +3402,7 @@ impl Explorer
 
     // Gives the Details listing the columns, and their widths, it starts with.
     mtd resetColumns()
+        where ends any Header.items
     {
         if .grid.rows
         {
@@ -3486,7 +3501,8 @@ impl Explorer
     }
 
     // Names the folder of a search result.
-    mtd locationOf(entry: *const ExplorerEntry)->string =>
+    mtd locationOf(entry: *const ExplorerEntry)->string
+        where result from entry =>
         entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
     private mtd fitNameColumn()
@@ -3829,6 +3845,7 @@ impl Explorer
     }
 
     mtd displayPath(path: string)->string
+        where result from me or path
     {
         for file in .temporaryFiles where file.file == path
         {
@@ -3841,6 +3858,7 @@ impl Explorer
     // Retains archive ancestry without the presentation spaces used by displayPath.
     // Path operations consume this name; filesystem operations still consume the temporary file.
     mtd const logicalPath(path: string)->string
+        where result from me or path
     {
         for file in .temporaryFiles where file.file == path
         {
@@ -3884,6 +3902,7 @@ impl Explorer
 
     // Releases abandoned branches once no current reader, operation or history references them.
     mtd releasePreviews()
+        where ends any ViewerWindow.archivePreviews
     {
         for index in reversed(.temporaryFiles.count)
         {
@@ -5070,6 +5089,9 @@ impl ExplorerGrid
 
     // Reuses standard animated marks for every visible tile waiting for a final preview.
     mtd ensureSpinners(count: u64)
+        where ends .busy
+        where ends .children
+        where ends .spinners
     {
         while .spinners.count < count
         {
@@ -5227,6 +5249,7 @@ impl ExplorerGrid
 
     // Gives each archive column the width the reader chose, or its share of the page.
     mtd fitArchiveColumns()
+        where ends any Header.items
     {
         let header = .explorer.archiveHeader
         let room   = .archiveColumnRoom()
@@ -5644,6 +5667,7 @@ impl ExplorerGrid
 
     // A missing album image stays a neutral sleeve, never a byte-map page masquerading as art.
     mtd paintBlankCover(painter: *Painter, tile: Math.Rectangle)
+        where ends painter
     {
         let colors = .themeColors()
         let radius = Math.max(12.0, Math.min(tile.width, tile.height) * 0.32)
@@ -5816,6 +5840,8 @@ impl ExplorerGrid
     }
 
     mtd paintArchiveReading(painter: *Painter, rect: Math.Rectangle, column: u32, text: string, font: *Font, ink: Color, right = false)
+        where ends any FontCache
+        where ends painter
     {
         let header = .explorer.archiveHeader
         let width  = header.itemWidthAt(column)

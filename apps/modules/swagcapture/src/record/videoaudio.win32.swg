@@ -267,6 +267,8 @@ impl VideoRecordingAudio
     }
 
     mtd close()
+        where ends .microphonePump.samples
+        where ends .systemPump.samples
     {
         if .worker.isValid()
         {
@@ -295,6 +297,8 @@ impl VideoRecordingAudio
     }
 
     mtd finish() fail
+        where ends .microphonePump.samples
+        where ends .systemPump.samples
     {
         .close()
         try .workerError.raise()

@@ -208,6 +208,7 @@ impl TileWriterFor
 impl SymbolWriter
 {
     mtd writeRedPalette(values: [*] const u8, count: u32)
+        where ends .pending
     {
         var deltas: [8] s32
         var largest, nonzero: u32

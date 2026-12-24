@@ -2066,6 +2066,7 @@ internal impl AacCodec
     }
 
     mtd parseRaw(packet: [..] const u8) fail
+        where ends .couplings
     {
         var reader = BitReader.create(packet.buffer, packet.count)
         .pnsState       = noiseSeed(packet)
@@ -2239,6 +2240,7 @@ internal impl AacCodec
 
     // Reads a coupling channel, table 4.8, up to the lines or samples that are added to the other ones.
     mtd readCoupling(reader: *BitReader) fail
+        where ends .couplings
     {
         if .isBatched
         {
@@ -2326,6 +2328,7 @@ internal impl AacCodec
 
     // Decodes one access unit into `destination`, in the output format of this codec.
     mtd decodeRaw(packet: [..] const u8, destination: [*] void) fail
+        where ends .couplings
     {
         try .parseRaw(packet)
         if .base.writesFloat32()
@@ -2380,6 +2383,7 @@ internal impl AacCodec
 
     // Prepares this codec to look at packets rather than decode them.
     mtd configureProbe(config: AudioConfig)
+        where ends .replications
     {
         .configure(ref config)
         .isProbe = true
@@ -2387,6 +2391,7 @@ internal impl AacCodec
     }
 
     mtd enableReplication()
+        where ends .replications
     {
         .replications.resize(cast(u64, .channels))
         for ref replication in .replications
@@ -2397,6 +2402,7 @@ internal impl AacCodec
 
     // Reads a packet for the tools it uses, and returns whether it can start their decoding.
     mtd inspect(source: *ByteSource, packet: SoundPacket, isLatm: bool)->bool fail
+        where ends .couplings
     {
         const MaxPacketSize = 64 * 1024
         if packet.byteSize > MaxPacketSize

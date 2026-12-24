@@ -47,6 +47,7 @@ impl RecordWriter
 {
     // Writes every diagnostic of a source.
     mtd diagnostics(file: *SourceFile, list: *const DiagnosticList)
+        where ends file
     {
         var text: String
         var first = 0_u64
@@ -159,6 +160,7 @@ private func appendLabel(text: *String, file: *SourceFile, start, length: u32, v
 //
 // The notes come before the helps, so that what explains an error stays next to it.
 func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..] const Diagnostic)
+    where ends file
 {
     let path = displayPath(root, file.path)
     var helps: String
@@ -257,6 +259,7 @@ private func appendEdit(text: *String, path: string, file: *SourceFile, edit: *c
 
 // Appends an error of the driver about a place of a source.
 func appendError(text: *String, root: string, file: *SourceFile, start, length: u32, id, message: string)
+    where ends file
 {
     appendRange(text, file, start, length, displayPath(root, file.path))
     text.appendFormat(": error[%]: ", id)
@@ -270,6 +273,7 @@ func appendError(text: *String, root: string, file: *SourceFile, start, length: 
 // A column counts characters from one, and a tab reaches the next multiple of four. `end` is the column that
 // follows the range, or its first line when it holds several.
 func appendRange(text: *String, file: *SourceFile, start, length: u32, path: string = "")
+    where ends file
 {
     let place = file.locationOf(start)
     let line  = start - (place.column - 1)
@@ -299,6 +303,7 @@ func appendAscii(text: *String, value: string)
 
 // Returns a path as the records show it: relative to `root` when it is inside, else unchanged.
 func displayPath(root, path: string)->string
+    where result from path
 {
     let prefix = root.count and root[root.count - 1] == '/' ? root.count - 1 : root.count
     let inside = prefix != 0 and path.count > prefix + 1 and Path.equals(path[until prefix], root[until prefix])

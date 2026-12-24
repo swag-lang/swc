@@ -206,6 +206,7 @@ impl Xml
 
     // Starts writing a document to `buf`.
     mtd startWrite(buf: *ConcatBuffer)
+        where .output keeps buf
     {
         .output = buf
         .sequenceCounts.clear()
@@ -344,6 +345,8 @@ impl Xml
 
     // Begins a sequence and returns whether it wrote all native values.
     mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
+        where ends .sequenceCounts
+        where ends .sequenceStructDepths
     {
         let dynamicElementType = Reflection.dynamicArrayElementType(type)
         let elementType        = dynamicElementType orelse type

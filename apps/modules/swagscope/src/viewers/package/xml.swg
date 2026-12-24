@@ -320,6 +320,9 @@ impl Scanner
 
     // Reads the next token; false means EOF or malformed input, distinguished by `damaged`.
     mtd next(token: *Token)->bool
+        where token.localName keeps me
+        where token.name keeps me
+        where ends token.attributes
     {
         if .damaged
         {

@@ -34,6 +34,10 @@ impl AliasTable
     // Rebuilds the table from `weights`, which must not be negative. A table of zero total weight
     // chooses uniformly.
     mtd build(weights: [..] const f32)
+        where ends .entries
+        where ends .large
+        where ends .scaled
+        where ends .small
     {
         let count = weights.count
         .entries.resize(count)

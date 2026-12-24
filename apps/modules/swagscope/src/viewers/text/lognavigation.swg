@@ -202,6 +202,7 @@ impl Panel
     }
 
     internal mtd describeLogLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         if not .isLog()
         {
@@ -365,6 +366,7 @@ impl Panel
 
     // Selects one event of the list in its source.
     internal mtd goToLogEvent(offset: u64)
+        where ends .children
     {
         let index = ref .logNavigation.index
         let found = index.lastStartingAt(offset)

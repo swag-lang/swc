@@ -14,6 +14,8 @@ struct ExplorerCacheClear
 impl ExplorerCacheClear
 {
     mtd start(owner: *Wnd, root: string = "")
+        where .owner keeps owner
+        where .task keeps owner
     {
         .removed = 0
         .error.clear()

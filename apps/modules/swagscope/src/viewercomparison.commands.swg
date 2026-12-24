@@ -25,6 +25,8 @@ namespace ComparisonCommands
 impl ViewerWindow
 {
     mtd addComparisonCommands()
+        where ends .keyShortcuts
+        where ends any Lens.View
     {
         let group = func()->string => appStrings().scene_Compare
 

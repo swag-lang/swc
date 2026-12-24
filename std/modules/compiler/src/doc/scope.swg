@@ -119,6 +119,9 @@ impl ScopeTable
     private const MaxDepth = 32_u32
 
     mtd clear()
+        where ends .decls
+        where ends .lent
+        where ends .names
     {
         .files.clear()
         .decls.clear()

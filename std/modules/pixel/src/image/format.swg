@@ -33,6 +33,7 @@ struct ImageFormat
 }
 
 internal func normalizedImageExtension(fileName: string, storage: *String)->string
+    where result from fileName or storage
 {
     // An empty name, as the signature-only decode passes, has no extension.
     let extension = fileName.count ? Path.extension(fileName) : null

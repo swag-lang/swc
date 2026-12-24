@@ -83,6 +83,8 @@ impl ToggleButton
     // Creates a toggle button with an optional command identifier.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ToggleButton
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position
@@ -127,6 +129,10 @@ impl ToggleButton
     //
     // The knob slides to its new end; a state set by [[Gui.ToggleButton.setChecked]] is shown at once.
     mtd toggle()
+        where ends .id
+        where ends any Application.animator.animations
+        where ends any Application.postedEvents
+        where ends me
     {
         .checked = not .checked
         .slideKnob()

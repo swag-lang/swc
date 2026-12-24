@@ -36,6 +36,7 @@ struct PdfResidentPage
 impl PdfResidentPage
 {
     mtd prepareTextures()
+        where ends .textures
     {
         if .hasTextures
         {
@@ -135,6 +136,7 @@ impl PdfPageCache
 {
     // Copies the immutable source before submitting work that can outlive the displayed reader.
     mtd open(reader: *const Pdf.Reader, app: *Application)
+        where ends app
     {
         .close(app)
         let allocator = Swag.getContext().allocator
@@ -146,6 +148,7 @@ impl PdfPageCache
 
     // Releases resident pages and transfers a pending worker to the application's reaper.
     mtd close(app: *Application)
+        where ends app
     {
         .cancelLoad()
         if .loader
@@ -249,6 +252,7 @@ impl PdfPageCache
     // Publishes a finished decode and returns the entry it added, or nothing while none finished.
     // A failed decode is also published so the view does not request it every frame.
     mtd adopt()->maybe *PdfResidentPage
+        where ends .pages
     {
         let loader = .loader
         if not loader or not loader.loading or not loader.task.isDone()
@@ -282,6 +286,7 @@ impl PdfPageCache
     // This is how the first page a host decoded away from the GUI thread reaches the view without
     // being decoded a second time here.
     mtd insert(index: u64, page: *Pdf.Page)->*PdfResidentPage
+        where ends .pages
     {
         let entry = .pages.addNew()
         entry.index = index

@@ -175,6 +175,7 @@ internal func alignStorage(bytes: u64)->u64 => (bytes + 255) & ~255_u64
 // anchors and the largest scale of its shapes; the high corner and how far its records reach on
 // screen, in pixels.
 internal func packFrame(frame: *const Frame, layout: *PackedLayout, records, styles, bounds: [*] u8)->u64
+    where ends layout.blocks
 {
     let blocks = frame.blockCount()
     var next: [GroupCount] u32

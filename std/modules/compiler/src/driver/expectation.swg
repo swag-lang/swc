@@ -42,6 +42,8 @@ impl ExpectationList
 {
     // Reads the line comments of a source that was lexed, replacing the previous content.
     mtd read(file: *SourceFile, tokens: *const TokenList)
+        where ends .items
+        where ends file
     {
         .items.clear()
         let text = file.text()
@@ -64,6 +66,7 @@ impl ExpectationList
 
     // Marks the expectations that a message and its notes meet, and returns whether the message itself does.
     mtd meet(file: *SourceFile, items: [..] const Diagnostic)->bool
+        where ends file
     {
         var isExpected: bool
         for ref item, i in items where item.origin.path.isEmpty()
@@ -95,6 +98,7 @@ impl ExpectationList
 
     // Returns whether a line expects a message, even one that came already.
     mtd const awaits(file: *SourceFile, item: *const Diagnostic)->bool
+        where ends file
     {
         let line = file.locationOf(item.start).line
         for ref expected in .items where expected.accepts(item, line)

@@ -191,6 +191,7 @@ impl PdfParser
 {
     // Initializes the standard handler from the user credential or the key for the same snapshot.
     mtd initializeEncryption(password: [..] const u8, authenticated: maybe *const ReaderAuthentication) fail
+        where ends .nodes
     {
         if not .isEncrypted
         {
@@ -278,6 +279,7 @@ impl PdfParser
     }
 
     mtd encryptionPermissionMask(dictionary: u32)->u32 fail
+        where ends .nodes
     {
         // Some writers serialize the same 32-bit mask as an unsigned decimal integer.
         let value = .integer(.dict(dictionary, "P"))
@@ -587,6 +589,7 @@ impl PdfParser
     }
 
     mtd addNode(node: #move Node)->u32
+        where ends .nodes
     {
         let result = cast(u32, .nodes.count)
         .nodes.add(#move node)
@@ -619,6 +622,7 @@ impl PdfParser
     }
 
     mtd parseNumber()->u32 fail
+        where ends .nodes
     {
         .skip()
         let start = .pos
@@ -720,6 +724,7 @@ impl PdfParser
     }
 
     mtd parseName()->u32 fail
+        where ends .nodes
     {
         var node: Node
         node.kind = .Name
@@ -728,6 +733,7 @@ impl PdfParser
     }
 
     mtd parseLiteralString()->u32 fail
+        where ends .nodes
     {
         Swag.assert(.bytes[.pos] == '(')
         .pos += 1
@@ -826,6 +832,7 @@ impl PdfParser
     }
 
     mtd parseHexString()->u32 fail
+        where ends .nodes
     {
         Swag.assert(.bytes[.pos] == '<' and not .startsWith("<<"))
         .pos += 1
@@ -873,6 +880,7 @@ impl PdfParser
     }
 
     mtd parseArray()->u32 fail
+        where ends .nodes
     {
         Swag.assert(.bytes[.pos] == '[')
         .pos += 1
@@ -899,6 +907,7 @@ impl PdfParser
     }
 
     mtd parseDictionary()->u32 fail
+        where ends .nodes
     {
         Swag.assert(.startsWith("<<"))
         .pos += 2
@@ -926,6 +935,7 @@ impl PdfParser
     }
 
     mtd parseValue()->u32 fail
+        where ends .nodes
     {
         .skip()
         if .pos >= .bytes.count
@@ -1014,6 +1024,7 @@ impl PdfParser
     }
 
     mtd declaredStreamLength(nodeId: u32)->s64
+        where ends .nodes
     {
         let raw = .dictRaw(nodeId, "Length")
         let id  = .resolve(raw)
@@ -1031,6 +1042,7 @@ impl PdfParser
     }
 
     mtd attachStream(nodeId: u32) fail
+        where ends .nodes
     {
         let saved = .pos
         if not .consumeWord("stream")
@@ -1198,6 +1210,7 @@ impl PdfParser
     // two definitions is the newer. Returns whether anything usable was found; a file whose
     // index is damaged falls back to the scan.
     mtd readXrefChain()->bool
+        where ends .nodes
     {
         var next = .findStartXref()
         if next == Swag.U64.Max
@@ -1264,6 +1277,7 @@ impl PdfParser
 
     // Reads one section of the chain, in whichever of the two forms it is written.
     mtd readXrefSection(offset: u64)->{ ok, hasPrev: bool, prev: u64 }
+        where ends .nodes
     {
         var result: #returntype
         if offset >= .bytes.count
@@ -1326,6 +1340,7 @@ impl PdfParser
 
     // Reads a classic cross-reference table and the trailer that follows it.
     mtd readClassicXref()->{ ok, hasPrev: bool, prev: u64 }
+        where ends .nodes
     {
         var result: #returntype
         for
@@ -1412,6 +1427,7 @@ impl PdfParser
 
     // Reads a cross-reference stream, the form every file with compressed objects uses.
     mtd readXrefStreamSection(offset: u64)->{ ok, hasPrev: bool, prev: u64 }
+        where ends .nodes
     {
         var result: #returntype
         .pos = offset
@@ -1567,6 +1583,7 @@ impl PdfParser
 
     // Fills in where the previous section of the chain starts, when the trailer names one.
     mtd withPrevious(section: { ok, hasPrev: bool, prev: u64 }, dictId: u32)->{ ok, hasPrev: bool, prev: u64 }
+        where ends .nodes
     {
         var result: #returntype = section
         let previous = .dictRaw(dictId, "Prev")
@@ -1590,6 +1607,7 @@ impl PdfParser
     // Imports a value from an object stream or an inline image dictionary.
     // Those contexts contain values without an attached stream body.
     mtd importNode(source: *const PdfParser, sourceId: u32, imported: *HashTable!{u32, u32})->u32
+        where ends .nodes
     {
         let existing = imported.tryFind(sourceId)
         if existing
@@ -1701,6 +1719,7 @@ impl PdfParser
     // metadata, and whether the file declares encryption. A file whose trailer is damaged
     // still decodes through the catalog search in `decodeDocument`.
     mtd scanTrailers()
+        where ends .nodes
     {
         var scanned: Array!{u32}
         for _, nodeId in .objects
@@ -1754,6 +1773,7 @@ impl PdfParser
     // index exists to avoid. The scan meets its trailers in file order instead, so there the
     // last one wins.
     mtd recordTrailer(dictId: u32, preferExisting = true)
+        where ends .nodes
     {
         let root = .dictRaw(dictId, "Root")
         if root != InvalidNode and (not preferExisting or .trailerRoot == InvalidNode)
@@ -1785,6 +1805,7 @@ impl PdfParser
 
     // Returns the node an indirect reference names, following a chain of them.
     mtd resolve(nodeId: u32)->u32
+        where ends .nodes
     {
         var result = nodeId
         for 32
@@ -1811,6 +1832,7 @@ impl PdfParser
     // This is what makes opening a document cost its trailer chain rather than its length: an
     // object nothing reaches is never read, and a page that is never displayed is never parsed.
     mtd objectNode(number: u32, _: u16)->u32
+        where ends .nodes
     {
         let known = .objects.tryFind(number)
         if known
@@ -1839,6 +1861,7 @@ impl PdfParser
     }
 
     mtd parseIndexedObject(number: u32, entry: XrefEntry)->u32
+        where ends .nodes
     {
         if entry.kind == .Offset
         {
@@ -1858,6 +1881,7 @@ impl PdfParser
     // A stream length stated as a forward reference makes this reenter, so the position is
     // saved and the nesting is bounded rather than trusted.
     mtd parseObjectAt(number: u32, offset: u64)->u32
+        where ends .nodes
     {
         if offset >= .bytes.count or .objectDepth >= 32
         {
@@ -1996,6 +2020,7 @@ impl PdfParser
     }
 
     mtd dictRaw(nodeId: u32, key: string)->u32
+        where ends .nodes
     {
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Dictionary
@@ -2007,15 +2032,18 @@ impl PdfParser
         return entry ? entry.value : InvalidNode
     }
 
-    mtd dict(nodeId: u32, key: string)->u32 => .resolve(.dictRaw(nodeId, key))
+    mtd dict(nodeId: u32, key: string)->u32
+        where ends .nodes => .resolve(.dictRaw(nodeId, key))
 
     mtd name(nodeId: u32)->string
+        where ends .nodes
     {
         let id = .resolve(nodeId)
         return id != InvalidNode and .nodes[id].kind == .Name ? .nodes[id].text.toString() : ""
     }
 
     mtd integer(nodeId: u32, fallback = 0_s64)->s64
+        where ends .nodes
     {
         let id = .resolve(nodeId)
         if id == InvalidNode
@@ -2032,6 +2060,7 @@ impl PdfParser
     }
 
     mtd number(nodeId: u32, fallback = 0.0)->f64
+        where ends .nodes
     {
         let id = .resolve(nodeId)
         if id == InvalidNode
@@ -2053,6 +2082,7 @@ impl PdfParser
     }
 
     mtd boolean(nodeId: u32, fallback = false)->bool
+        where ends .nodes
     {
         let id = .resolve(nodeId)
         if id == InvalidNode or .nodes[id].kind != .Boolean
@@ -2064,12 +2094,14 @@ impl PdfParser
     }
 
     mtd stringValue(nodeId: u32)->string
+        where ends .nodes
     {
         let id = .resolve(nodeId)
         return id != InvalidNode and .nodes[id].kind == .String ? .nodes[id].text.toString() : ""
     }
 
-    mtd hasStreamFilters(nodeId: u32)->bool => .readStreamFilters(nodeId).count != 0
+    mtd hasStreamFilters(nodeId: u32)->bool
+        where ends .nodes => .readStreamFilters(nodeId).count != 0
 
     // Keep the first filter in a local value. A wrapper chain only needs compact
     // codes for the remaining filters instead of copies of their names.
@@ -2121,6 +2153,7 @@ impl PdfParser
 
     // Returns the parameter dictionary that applies to the filter at `index`.
     mtd filterParameters(nodeId: u32, index: u64)->u32
+        where ends .nodes
     {
         let parametersId = .dict(nodeId, "DecodeParms")
         if parametersId == InvalidNode
@@ -2143,6 +2176,7 @@ impl PdfParser
 
     // Finds the trailing image codec without building a copy of the filter chain.
     mtd imageCodec(nodeId: u32)->string
+        where ends .nodes
     {
         let filter = .dict(nodeId, "Filter")
         if filter == InvalidNode
@@ -2237,6 +2271,7 @@ impl PdfParser
     // With `stopAtImageCodec`, a trailing image codec is left untouched and its input
     // bytes are returned, which is what imageCodec names.
     mtd decodeStream(nodeId: u32, stopAtImageCodec = false, outputHint = 0_u64, maxOutputSize = Swag.U64.Max, cancellable = true)->Array!{u8} fail
+        where ends .nodes
     {
         var result: #returntype
         let input = try .decodeStreamView(nodeId, ref result, stopAtImageCodec, outputHint, maxOutputSize: maxOutputSize, cancellable: cancellable)
@@ -2251,6 +2286,7 @@ impl PdfParser
     // Inflates independent, plain Flate streams before interpreting their joined program.
     // Small or unusually large chunks use the serial path to bound transient output storage.
     mtd tryDecodePageFlateStreams(contents: u32, owned: *Array!{u8})->bool
+        where ends .nodes
     {
         const MaxStreams = 8
         if .isEncrypted
@@ -2336,6 +2372,8 @@ impl PdfParser
     // empty when the payload can be borrowed from the document or active inline image.
     // A finite byte limit uses only raw or single-filter Flate streams.
     mtd decodeStreamView(nodeId: u32, owned: *Array!{u8}, stopAtImageCodec = false, outputHint = 0_u64, outputRows = 0_u64, maxOutputSize = Swag.U64.Max, cancellable = true)->[..] const u8 fail
+        where ends .nodes
+        where ends owned
     {
         try checkDecodeCancellation(cancellable)
         let id = .resolve(nodeId)
@@ -2466,6 +2504,8 @@ impl PdfParser
     }
 
     mtd applyPredictor(data: *Array!{u8}, parametersId: u32) fail
+        where ends .nodes
+        where ends data
     {
         let predictor = .integer(.dict(parametersId, "Predictor"), 1)
         if predictor <= 1

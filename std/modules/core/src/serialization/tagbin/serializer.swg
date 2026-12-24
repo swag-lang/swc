@@ -5,6 +5,7 @@ impl Serializer
 {
     #[Swag.NoDoc]
     mtd serializeNamed(name: string, type: typeinfo, data: *void) fail
+        where ends any Value.payload
     {
         let fields = unwrap .named
         defer #fail .namedFailed = true

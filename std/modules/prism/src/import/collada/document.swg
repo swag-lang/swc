@@ -58,6 +58,9 @@ impl Document
 {
     // Reads `text`, which must outlive the document.
     mtd read(text: [..] const u8) fail
+        where .text keeps text
+        where ends .attributes
+        where ends .elements
     {
         var reader = try XmlReader.open(text, "COLLADA")
         reader.keepsText = true
@@ -421,6 +424,7 @@ impl Document
 
     // Adds the integers in the text of `element` to `result`.
     mtd const readIntegers(element: u32, result: *Array!{s32}) fail
+        where ends result
     {
         let text   = .content(element)
         var offset = 0_u64

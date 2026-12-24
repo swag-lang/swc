@@ -53,6 +53,7 @@ impl TextureImages
 {
     // Returns the source of the file `path`, or `NoImage` when it cannot be read.
     mtd open(path: string)->u32
+        where ends .sources
     {
         if not path.count
         {

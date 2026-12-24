@@ -1169,6 +1169,7 @@ impl RenderOgl
 
     // Makes `rc` current and starts a frame.
     internal mtd beginImpl(rc: RenderContext)
+        where .curRC.renderHandle keeps rc
     {
         .setCurrentContextImpl(rc)
     }
@@ -1287,6 +1288,7 @@ impl RenderOgl
 
     // Makes `rc` the current rendering context.
     internal mtd setCurrentContextImpl(rc: RenderContext)
+        where .curRC.renderHandle keeps rc
     {
         // Selecting a drawable makes it the target everything reports and draws against
         // until something binds another one, and starts it from the identity transform.
@@ -1651,6 +1653,8 @@ impl RenderOgl
 
     // Binds an off-screen target for following direct operations or painter submission.
     internal mtd bindRenderTargetImpl(rt: *RenderTarget, vp: maybe *Math.Rectangle = null)
+        where .curRT keeps rt
+        where ends .stackRT
     {
         Swag.assert(rt != null)
         if not rt.colorBuffer.isValid()
@@ -2528,6 +2532,7 @@ impl RenderOgl
 
     // Waits on Vulkan's ready semaphore and schedules the reuse signal at end of the GL frame.
     internal mtd acquireExternalImageImpl(texture: Texture, hold: bool) fail
+        where ends .pendingExternalSignals
     {
         let imported = .externalImages.tryFind(texture.handle)
         if not texture.isValid() or not imported
@@ -3890,6 +3895,9 @@ impl RenderOgl
 
     // Executes a completed painter command stream.
     internal mtd drawImpl(dc: *Painter) fail
+        where .stackReleasedRT keeps dc
+        where ends .stackRT
+        where ends .stackReleasedRT
     {
         // The GL context is public to callers between submissions. Forget this mirror at
         // the boundary, then elide redundant binds only while this command stream executes.
@@ -4117,6 +4125,7 @@ impl RenderOgl
     // and the glyphs would be drawn by it: text right after a video frame came out as raw,
     // blurred distance fields.
     mtd selectProgram(shader: maybe *ShaderBase)
+        where .curShader keeps shader
     {
         .planarPrevShader = null
         .setShader(shader)
@@ -4126,6 +4135,7 @@ impl RenderOgl
     //
     // The matrices, blending, and clipping uniforms of the program are refreshed.
     mtd setShader(shader: maybe *ShaderBase = null)
+        where .curShader keeps shader
     {
         let targetShader    = shader orelse ref .shaderAA
         let program         = cast(GLuint, targetShader.handle)
@@ -4387,6 +4397,9 @@ impl RenderOgl
 
     // Returns a pooled target to this renderer; `null` is ignored.
     internal mtd releaseRenderTargetImpl(tgt: maybe *RenderTarget)
+        where .stackReleasedRT keeps tgt
+        where ends .stackReleasedRT
+        where ends tgt
     {
         if not tgt
         {

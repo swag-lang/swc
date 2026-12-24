@@ -434,6 +434,8 @@ internal struct AxialShadingMark
 }
 
 internal func readGradientShading(parser: *PdfParser, resources: u32, name: string, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
+    where result from nothing
+    where ends parser
 {
     if not name.count
     {
@@ -445,6 +447,7 @@ internal func readGradientShading(parser: *PdfParser, resources: u32, name: stri
 
 // Reads the shading dictionary `shading`, from a resource or from a shading pattern.
 internal func readGradientShadingNode(parser: *PdfParser, resources: u32, shading: u32, ctm: Transform2, pageSize: Point, clip: Rectangle)->AxialShadingMark
+    where ends parser
 {
     if clip.isEmpty()
     {

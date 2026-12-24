@@ -236,14 +236,16 @@ impl FrameProfiler
     // A job belongs to the frame open when it begins. When frames overlap, as the frames of a
     // [[Prism.View]] do, the jobs that prepare the next frame before the current one ends count
     // in the current one, and the jobs that end after it are measured up to its end.
-    mtd beginJob(name: string, parent: ProfileJob = {})->ProfileJob => .begin(name, parent, false)
+    mtd beginJob(name: string, parent: ProfileJob = {})->ProfileJob
+        where .records keeps name => .begin(name, parent, false)
 
     // Starts measuring a job that waits, for the GPU or another thread, rather than works.
     //
     // Same as [[Prism.FrameProfiler.beginJob]], except that the wait is not part of the work of
     // the frame: it is counted in [[Prism.FrameStats.waitMs]], not in the critical path, which
     // already holds the GPU time the CPU waits for.
-    mtd beginWait(name: string, parent: ProfileJob = {})->ProfileJob => .begin(name, parent, true)
+    mtd beginWait(name: string, parent: ProfileJob = {})->ProfileJob
+        where .records keeps name => .begin(name, parent, true)
 
     // Ends the job `job` began, from any thread; a mark that names nothing is ignored.
     //
@@ -307,6 +309,10 @@ internal impl FrameProfiler
     // The frame ring waited for the frame that last used the slot, so its results are read
     // without waiting. Nothing is timed when profiling is off or the device has no timestamps.
     mtd beginFrame(device: IDevice, slot: u32)
+        where ends .latest.jobs
+        where ends .latest.passes
+        where ends .names
+        where ends .series
     {
         .slot = Swag.U32.Max
         .passNames.clear()
@@ -390,6 +396,9 @@ internal impl FrameProfiler
     //
     // Passes are noted in the order of their queries. `name` is borrowed until the frame ends.
     mtd notePass(name: string, queue: QueueKind, statisticsParts: u32)
+        where .passNames keeps name
+        where ends .passNames
+        where ends .passQueues
     {
         .passNames.add(name)
         .passQueues.add(queue)
@@ -510,6 +519,7 @@ internal impl FrameProfiler
     }
 
     mtd readStatistics(device: IDevice, slot: *ProfileSlot)
+        where ends .statistics
     {
         if device is IPipelineStatistics as statistics
         {
@@ -548,6 +558,7 @@ internal impl FrameProfiler
     //
     // A frame whose timestamps cannot be read, or wrapped around, keeps its CPU part only.
     mtd readPasses(device: IDevice, slot: *ProfileSlot)
+        where ends .timestamps
     {
         let stats = ref slot.stats
         .timestamps.resize(slot.queries)
@@ -606,6 +617,8 @@ internal impl FrameProfiler
     // Copies the jobs of the open frame, the jobs begun before serial `begun`, ended at `end`,
     // into `stats`, with the CPU totals and the critical path.
     mtd fillJobs(stats: *FrameStats, begun, end: u64)
+        where ends .names
+        where ends stats.jobs
     {
         let base  = .frameFirst
         let count = cast(u32, Math.min(begun - base, cast(u64, MaxJobs)))
@@ -701,6 +714,10 @@ internal impl FrameProfiler
     //
     // A frame older than the latest one, whose GPU results came back late, is dropped.
     mtd publish(stats: *FrameStats)
+        where ends .latest.jobs
+        where ends .latest.passes
+        where ends .names
+        where ends .series
     {
         if .published and stats.frameIndex <= .latest.frameIndex
         {
@@ -772,6 +789,8 @@ internal impl FrameProfiler
 
     // Returns the series of `measure` for `name`, adding it the first time.
     mtd seriesOf(measure: ProfileMeasure, name: string)->*ProfileSeries
+        where ends .names
+        where ends .series
     {
         for ref series in .series where series.measure == measure and series.name == name
         {
@@ -784,6 +803,7 @@ internal impl FrameProfiler
 
     // Returns a copy of `name` that lives as long as the profiler, made once per distinct name.
     mtd intern(name: string)->string
+        where ends .names
     {
         for known in .names where deref known == name
         {

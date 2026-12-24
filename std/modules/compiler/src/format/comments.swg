@@ -5,6 +5,7 @@ using Core
 
 // Normalizes the `//` comments and flows their text again when asked.
 func arrangeComments(model: *Model)
+    where ends model.lineStarts
 {
     let options       = ref model.options
     let fixPrefix     = options.spaceAfterLineCommentPrefix == .Yes or options.commentReflow != .Preserve

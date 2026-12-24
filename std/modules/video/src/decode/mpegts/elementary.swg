@@ -45,7 +45,8 @@ struct ElementaryLayout
 impl ElementaryLayout
 {
     // Goes on with the packets of `pid` from offset `packet` of the stored bytes.
-    mtd moveTo(pid: u32, packet: u64) { .moves.add({packet, pid}); }
+    mtd moveTo(pid: u32, packet: u64)
+        where ends .moves { .moves.add({packet, pid}); }
 
     // Returns the identifier of the packets the stream ends in.
     mtd const lastPid()->u32 => .moves.isEmpty() ? .pid : .moves.back().pid
@@ -76,6 +77,7 @@ impl ElementaryLayout
 
     // Records bytes delivered by the first walk.
     mtd append(span: PayloadSpan)
+        where ends .checkpoints
     {
         if .checkpoints.isEmpty() or .count - .checkpoints.backPtr().offset >= CheckpointBytes
         {

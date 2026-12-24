@@ -59,6 +59,7 @@ private func keyOfProof(body: *const Body, node: NodeId, path: u32)->u64
 
 // Looks for the proofs a loop started with that do not hold where its next turn begins.
 func confirmProofs(body: *Body, jump: u64)
+    where ends body.failed
 {
     if body.builder.isDead
     {

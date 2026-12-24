@@ -79,6 +79,7 @@ impl CaptureMicrophone
     // Returns the number of packets, including those skipped for an invalid hardware timestamp.
     // `timeoutMs` can be zero for polling. Each packet is released before the next is borrowed.
     mtd pump(timeoutMs: u32 = 0)->u32 fail
+        where ends .feeder
     {
         if not try .native.wait(timeoutMs)
         {
@@ -143,6 +144,7 @@ impl CaptureMicrophone
 
     // Stops capture and releases native endpoint, event, and COM apartment resources.
     mtd close()
+        where ends .feeder
     {
         discard catch .feeder.finish()
         .native.close()

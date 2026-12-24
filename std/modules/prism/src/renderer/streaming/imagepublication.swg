@@ -18,6 +18,8 @@ impl ImageStreaming
     }
 
     mtd cancelPreparation(image: *StreamedImage)
+        where me keeps image
+        where ends any ImagePlanner.cancelled
     {
         if let job = image.preparation
         {

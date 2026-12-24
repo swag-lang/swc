@@ -379,6 +379,8 @@ impl Painter
     // [[Pixel.Painter.textTransformScale]] when drawing through a painter) so an
     // automatic font resolves against the real on-screen glyph size.
     func computeTextDrawInfo(font: *Font, zoom = 1.0_f32, transformScale = 1.0_f32)->TextDrawInfo
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         var result: #returntype
         result.drawFont    = Font.resolveDrawFont(font, cast(f32, font.size) * zoom * transformScale)
@@ -434,6 +436,8 @@ impl Painter
     // With `searchSystemFallback: false`, shaping uses configured and cached faces.
     // Glyphs that would require a system search use the primary font's missing-glyph advance.
     func shapeRunInto(result: *ShapedRun, text: string, font: *Font, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, wordSpacing = 0.0_f32, searchSystemFallback = true)
+        where result.font keeps font
+        where ends result.glyphs
     {
         Swag.assert(font != null, "invalid font")
 
@@ -487,6 +491,7 @@ impl Painter
     //
     // See [[Pixel.Painter.shapeRunInto]] for the fallback policy and reusable glyph storage.
     func shapeRun(text: string, font: *Font, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, wordSpacing = 0.0_f32, searchSystemFallback = true)->ShapedRun
+        where result from font
     {
         var result: #returntype
         shapeRunInto(ref result, text, font, tabSize, letterSpacing, wordSpacing, searchSystemFallback)
@@ -540,6 +545,7 @@ impl Painter
 
     // Resolves the glyph descriptors for a UTF-8 string and font, as [[Pixel.Font.getGlyphMetrics]] does.
     func glyphs(text: string, font: *Font)->Array!{*const GlyphDesc}
+        where result from nothing
     {
         var result: #returntype
         result.reserve(text.count)
@@ -607,6 +613,8 @@ impl Painter
     // another scale resolves another draw font and the measured position drifts from the
     // drawn one.
     func measureStringSnapped(run: *const ShapedRun, atByte: u64 = Swag.U64.Max, deviceScale = 1.0_f32)->f32
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let info = computeTextDrawInfo(run.font, 1.0, deviceScale)
 
@@ -636,6 +644,8 @@ impl Painter
 
     // Shapes `text` with `font`, then measures it like the run overload.
     func measureStringSnapped(text: string, font: *Font, atByte: u64 = Swag.U64.Max, tabSize: u32 = DefaultTextTabSize, letterSpacing = 0.0_f32, deviceScale = 1.0_f32)->f32
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let shaped = shapeRun(text, font, tabSize, letterSpacing)
         return measureStringSnapped(ref shaped, atByte, deviceScale)
@@ -648,6 +658,8 @@ impl Painter
     // plain line drawn at a known width, such as a name or a path. The prefix is measured as
     // [[Pixel.Painter.drawString]] draws it at `deviceScale`.
     func elideString(text: string, font: *Font, maxWidth: f32, deviceScale = 1.0_f32)->String
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let shaped = shapeRun(text, font)
         if fitShapedPrefix(ref shaped, maxWidth, deviceScale) == Swag.U64.Max
@@ -678,6 +690,8 @@ impl Painter
     // what remains, and both are measured as [[Pixel.Painter.drawString]] draws them at
     // `deviceScale`.
     func elideStringMiddle(text: string, font: *Font, maxWidth: f32, deviceScale = 1.0_f32, tailShare = 0.45_f32)->String
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         if measureStringSnapped(text, font, deviceScale: deviceScale) <= maxWidth
         {
@@ -997,6 +1011,12 @@ impl Painter
     // `underlineOpacity` attenuates decoration ink independently of the glyphs and is clamped to
     // 0–1.
     mtd drawShapedRun(left, top: f32, shaped: *ShapedRun, font: *Font, brush: Brush, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .updatedFontCaches
+        where ends .vertexBuffer
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         .drawShapedRun(left, top, shaped, font, brush, {}, under, zoom, underlineOpacity)
     }
@@ -1005,6 +1025,12 @@ impl Painter
     //
     // Effects are ignored when the resolved draw font is not MSDF.
     mtd drawShapedRun(left, top: f32, shaped: *ShapedRun, font: *Font, brush: Brush, effect: TextEffect, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .updatedFontCaches
+        where ends .vertexBuffer
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         if shaped.glyphs.isEmpty()
         {
@@ -1670,6 +1696,12 @@ impl Painter
     // and when `forceCompute` is true. With [[Pixel.StringFormatFlags.Clip]], drawing is
     // clipped to `pos`.
     mtd drawRichString(pos: Math.Rectangle, text: *RichString, format: RichStringFormat, forceCompute = false)
+        where .commandBuffer keeps format
+        where ends .commandBuffer
+        where ends .curState.stackClipRect
+        where ends .gradientStops
+        where ends .updatedFontCaches
+        where ends .vertexBuffer
     {
         text.compute()
         if text.chunks.isEmpty()

@@ -109,6 +109,7 @@ internal struct WriteTagTree
 internal impl WriteTagTree
 {
     mtd init(values: [..] const u32, columns, rows: u32)
+        where ends .nodes
     {
         var width  = columns
         var height = rows

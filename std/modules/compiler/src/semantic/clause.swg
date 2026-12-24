@@ -232,28 +232,54 @@ private func readClass(body: *Body, node: NodeId, place: *ClausePlace)->bool
 {
     let program = body.program
     let tree    = body.tree()
-    let written = tree.kindOf(node) == .NamedType ? tree.slot(node, 0) : node
-    if tree.kindOf(written) == .MemberAccessExpr
+    var parts: Array!{NodeId}
+    var at      = tree.kindOf(node) == .NamedType ? tree.slot(node, 0) : node
+    while tree.kindOf(at) == .MemberAccessExpr
     {
-        let owner = evaluateItemQuietly(body, tree.slot(written, 0))
+        parts.add(at)
+        at = tree.slot(at, 0)
+    }
+
+    // The names start with a type, that others can hold, and end with its fields.
+    var owner = parts.isEmpty() ? Operand{} : evaluateItemQuietly(body, at)
+    var isIn:  bool
+    var names: Array!{NameId}
+    for i in reversed(parts.count)
+    {
+        let part  = parts[i]
+        let field = tree.slot(part, 1)
         if owner.kind == .Type
         {
-            completeType(program, owner.type)
-            var names: Array!{NameId}
-            if findFields(body, owner.type, body.nameOf(tree.slot(written, 1)), ref names) != Native.Invalid
+            let held = isIn ? place.type : owner.type
+            completeType(program, held)
+            let found = findFields(body, held, body.nameOf(field), ref names)
+            if found != Native.Invalid
             {
-                keepFields(program, place, ref names)
-                place.root = .Class
-                place.type = owner.type
-                return true
+                isIn       = true
+                place.type = found
+                continue
             }
 
-            body.report(.SemaErrMissingStructMember, tree.slot(written, 1), {"requested-type", program.typeName(owner.type)}, {"value", program.names.get(body.nameOf(tree.slot(written, 1)))})
-            return false
+            if isIn or
+               program.types.kindOf(owner.type) != .Struct or
+               program.find(program.types.structOf(owner.type).symbol, body.nameOf(field)) == 0
+            {
+                body.report(.SemaErrMissingStructMember, field, {"requested-type", program.typeName(held)}, {"value", program.names.get(body.nameOf(field))})
+                return false
+            }
         }
+
+        owner = evaluateItemQuietly(body, part)
     }
 
     place.root = .Class
+    if isIn
+    {
+        keepFields(program, place, ref names)
+        place.type = owner.type
+        return true
+    }
+
     place.type = resolveType(body, node)
     return place.type != Native.Invalid
 }

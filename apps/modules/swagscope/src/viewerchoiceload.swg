@@ -34,6 +34,9 @@ impl ViewerChoiceLoad
     // the classification ends. A nonzero `iconSize` also draws the viewer glyphs of that size ahead
     // of the window that shows them.
     mtd start(index: *ViewerPluginRegistry, fileName: string, owner: maybe *Wnd = null, includeNeighbors = true, reuseFolder = false, request = 0_u64, iconSize = 0.0_f32, iconScale = 1.0_f32)
+        where .index keeps index
+        where .owner keeps owner
+        where .task keeps owner
     {
         Swag.assert(not .started)
 

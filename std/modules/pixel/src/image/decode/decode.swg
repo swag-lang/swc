@@ -553,6 +553,7 @@ impl Image
     }
 
     func selectDecoder(fileName: string, bytes: [..] const u8)->*const ImageDecoder fail
+        where result from nothing
     {
         let extensionMatch = getDecoder(fileName)
         let signature      = matchDecoderSignature(bytes, extensionMatch)

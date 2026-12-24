@@ -93,6 +93,7 @@ struct VulkanImage
 impl VulkanImage
 {
     mtd describe(info: VkImageCreateInfo, aspect: VkImageAspectFlags)
+        where ends .states
     {
         .format     = info.format
         .aspect     = aspect
@@ -484,6 +485,7 @@ impl VulkanDevice
 {
     // Returns a free slot of `table`, growing it, and the handle id naming that slot.
     func allocate!{T}(table: *Array!{T}, isFree: func(*const T)->bool)->u32
+        where ends table
     {
         for index in table.count where isFree(ref (unwrap table.buffer)[index])
         {
@@ -968,6 +970,7 @@ impl VulkanDevice
     // Creates the command pools of the lanes of `queue` below `count` that do not exist yet. Lane
     // zero is the queue's own pool.
     mtd createLanes(queue: *VulkanQueue, count: u32) fail
+        where ends queue.lanes
     {
         while count > queue.lanes.count + 1
         {
@@ -1005,6 +1008,7 @@ impl VulkanDevice
 
     // Returns a command buffer of `queue` to the buffers of `lane` ready for recording.
     mtd recycle(queue: *VulkanQueue, commands: VkCommandBuffer, lane: u32)
+        where ends queue.idle
     {
         if lane
         {
@@ -1242,6 +1246,7 @@ impl VulkanDevice
 
     // Clear the whole color atlas in the upload stream before its first sampled read.
     mtd createClearedColorTexture(desc: TextureDesc)->TextureHandle fail
+        where ends .textures
     {
         let texture = try .textureInfo(desc)
         var image   = try .createImage(texture.info, texture.viewType, texture.aspect)

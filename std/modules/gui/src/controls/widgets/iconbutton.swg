@@ -849,6 +849,7 @@ impl IconButton
 
     // Repaints the glyph, wording and disclosure at their original sizes and spacing.
     internal mtd paintMenuAnchorContent(painter: *Painter, rect: Math.Rectangle, color: Color)
+        where ends painter
     {
         let metrics   = .themeMetrics()
         let theme     = .theme()
@@ -933,7 +934,8 @@ impl IconButton
     }
 
     // Replaces the displayed icon.
-    mtd setIcon(icon: Icon) => .button.setIcon(icon)
+    mtd setIcon(icon: Icon)
+        where .icon.imageList keeps icon => .button.setIcon(icon)
 
     // Removes the displayed icon.
     mtd clearIcon() => .button.clearIcon()
@@ -967,6 +969,7 @@ impl IconButton
 
     // Installs a custom icon painter, or restores descriptor painting when null.
     mtd setIconPainter(painter: maybe func||(*IconButton, *PaintContext, Math.Rectangle, PaintItemFlags))
+        where .iconPainter keeps painter
     {
         .iconPainter = painter
         .invalidate()
@@ -991,6 +994,8 @@ impl IconButton
     // Creates an icon button with optional command identifier and interaction flags.
     #[Swag.Discardable]
     func create(parent: *Wnd, icon: Icon, position: Math.Rectangle = {}, id: maybe WndId = null, flags = IconButtonFlags.None)->*IconButton
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position
@@ -1025,6 +1030,9 @@ impl IconButton
     // its words with [[Gui.IconButton.setQuietText]], which fits the control to them.
     #[Swag.Discardable]
     func createQuiet(parent: *Wnd, id: maybe WndId = null, menu = true, heading = false)->*IconButton
+        where result from nothing
+        where ends any FontCache
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let metrics     = parent.themeMetrics()
@@ -1145,6 +1153,8 @@ impl IconButton
     // room above, and stays inside the top view. A popup already open is closed first; [[Gui.IconButton.hidePopup]]
     // destroys the new one.
     mtd createAnchorPopup(width, height: f32)->*FrameWnd
+        where ends any Application.hookOnEvent
+        where ends any Wnd
     {
         Swag.assert(width >= 0 and height >= 0)
         if .popup

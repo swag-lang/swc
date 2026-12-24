@@ -64,6 +64,7 @@ public impl DateTimeFormatInfo
 
     // Writes dates as day, month, year and times on the 24-hour clock.
     internal mtd useDayFirst24Hour(longDatePattern: string, dateSeparator = '/'_u8)
+        where .longDatePattern keeps longDatePattern
     {
         .shortDatePattern = "dd/MM/yyyy"
         .longDatePattern  = longDatePattern

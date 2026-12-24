@@ -259,6 +259,9 @@ impl RayTracingScene
 
     // Creates the bottom levels of the primitives of `scene`, which the next frame builds.
     mtd build(device: IDevice, scene: *const RayScene, preferFastBuild = false) fail
+        where ends .bottoms
+        where ends .building
+        where ends .proxyInputs
     {
         .release(device)
         defer #fail .release(device)
@@ -473,6 +476,8 @@ impl RayTracingScene
     // Exposes completed streamed bottom levels to the frame's next instance table. The
     // previous table or the software scene remains available while the GPU builds the batch.
     mtd publishBuiltProxies(device: IDevice) fail
+        where ends any ProfileSnapshot.pipelineSpans
+        where ends any ProfileSnapshot.streaming
     {
         let recording = .proxyRecording
         if not recording
@@ -532,6 +537,7 @@ impl RayTracingScene
 
     // Starts builds whose inputs are resident and whose estimated time fits the GPU budget.
     mtd submitProxyBuilds(device: IDevice, budget: StreamingFrameBudget, profile: maybe *ProfileSnapshot) fail
+        where ends .proxyBuilding
     {
         if .proxyRecording or .proxyBuilds.isEmpty()
         {
@@ -582,6 +588,7 @@ impl RayTracingScene
     // frame, and writes them to the device, growing the top level when it is too small. The frame
     // then builds the top level.
     mtd prepareFrame(device: IDevice, scene: *const RayScene) fail
+        where ends .placements
     {
         Swag.assert(.isBuilt(), "build the ray tracing scene before preparing a frame")
         if .placements.count and .instanceRevision == scene.instanceRevision
@@ -695,6 +702,9 @@ impl RayTracingScene
     // Streamed bottom levels are recorded off the frame on graphics. Build the top there too
     // so its implicit reads of those bottom levels stay in their owning queue family.
     mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         var bottoms: Array!{GraphResource}
         if not .building.isEmpty()

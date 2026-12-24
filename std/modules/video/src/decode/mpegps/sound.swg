@@ -62,6 +62,7 @@ impl SoundIndex
     //
     // `shifts` turns the times of each clock into those of the pictures.
     mtd build(source: *ByteSource, layout: *const StreamLayout, shifts: [..] const s64)->bool fail
+        where ends .packets
     {
         if (layout.streamId & 0xF8) == SubstreamPcm
         {

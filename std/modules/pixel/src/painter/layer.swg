@@ -86,6 +86,10 @@ impl Layer
     //
     // The painter and its selected renderer are borrowed until release. Dimensions must be positive.
     mtd begin(painter: *Painter, info: LayerBeginInfo)
+        where .painter keeps painter
+        where .renderer keeps painter
+        where ends any Painter
+        where ends painter
     {
         Swag.assert(not .active)
         Swag.assert(info.width > 0 and info.height > 0)
@@ -120,6 +124,7 @@ impl Layer
 
     // Ends the active off-screen recording scope.
     mtd end()
+        where ends any Painter.commandBuffer
     {
         Swag.assert(.active)
         .painter!.unbindRenderTarget()
@@ -419,6 +424,7 @@ impl Layer
     // borrowed painter and renderer are cleared.
     // Calling `release` on an empty layer is harmless.
     mtd release()
+        where ends any Painter
     {
         let painter       = .painter
         let renderer      = .renderer
@@ -462,6 +468,7 @@ impl Layer
     // This is an alias for [[Pixel.Layer.release]], which preserves command order for an active
     // recording or ended submission and releases targets directly between submitted streams.
     mtd releaseImmediate()
+        where ends any Painter
     {
         .release()
     }

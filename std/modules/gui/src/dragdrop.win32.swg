@@ -1367,6 +1367,8 @@ internal impl DragSession
 {
     // Wires both interfaces onto `data`, which has to outlive the gesture.
     mtd setup(data: *DragData, app: maybe *Application = null)
+        where .dataObj keeps data
+        where .dropSrc.app keeps app
     {
         .dataObj.lpVtbl   = ref g_DataObjectVtbl
         .dataObj.refCount = 1

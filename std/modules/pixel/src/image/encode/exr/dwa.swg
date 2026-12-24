@@ -363,6 +363,8 @@ private func addU64(output: *Array!{u8}, value: u64)
 
 // Compresses one chunk into `scratch.bytes`.
 func encodeDwa(source: [..] const u8, locations: [..] const ChunkPlane, rows: u64, plan: *const DwaPlan, scratch: *CompressScratch, level: Compress.Deflate.CompressionLevel) fail
+    where ends scratch.dwa.coefficients
+    where ends scratch.huffman.counts
 {
     let work = ref scratch.dwa
     work.plain.clear()

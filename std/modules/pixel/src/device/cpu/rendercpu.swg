@@ -8380,6 +8380,7 @@ impl RenderCpu
     //
     // CPU rendering is synchronous, so this operation does not present or wait for work.
     internal mtd endImpl()
+        where ends .textures
     {
         for ref cache in .backdropCache
         {
@@ -8629,6 +8630,8 @@ impl RenderCpu
     //
     // The target is borrowed until [[Pixel.RenderCpu.unbindRenderTarget]] restores its parent.
     internal mtd bindRenderTargetImpl(rt: *RenderTarget)
+        where .curRT keeps rt
+        where ends .stackRT
     {
         Swag.assert(rt != null, "bindRenderTarget needs a target")
         if not rt.colorBuffer.isValid()
@@ -8721,6 +8724,7 @@ impl RenderCpu
 
     // Creates a transparent off-screen BGRA target with positive dimensions.
     internal mtd createRenderTargetImpl(width, height: s32)->RenderTarget
+        where ends .textures
     {
         Swag.assert(width > 0 and height > 0, "createRenderTarget needs positive width and height")
         if not .ensureGeneration()
@@ -8746,6 +8750,7 @@ impl RenderCpu
 
     // Releases an off-screen target and invalidates its descriptor.
     internal mtd deleteRenderTargetImpl(rt: *RenderTarget)
+        where ends .textures
     {
         if rt.handle == InvalidRenderTargetHandle
         {
@@ -8768,6 +8773,7 @@ impl RenderCpu
     // an ordinary packed surface. The descriptor still says the picture is planar, which is what
     // the caller handed over.
     internal mtd addImageImpl(view: *const YuvPlanarView)->Texture
+        where ends .textures
     {
         if not view.isValidLayout() or not .ensureGeneration()
         {
@@ -8853,6 +8859,11 @@ impl RenderCpu
 
     // Converts a high dynamic range picture into a renderer-owned sRGB texture.
     internal mtd addImageImpl(view: *const HdrPlanarView)->Texture
+        where ends .hdrDisplay.tables.bytes
+        where ends .hdrDisplay.tables.curve
+        where ends .hdrDisplay.tables.gain
+        where ends .hdrDisplay.tables.slope
+        where ends .textures
     {
         var image: Image
         if not view.isValidLayout() or not .convertHdr(view, ref image)
@@ -8865,6 +8876,10 @@ impl RenderCpu
 
     // Replaces the picture of a texture created from a high dynamic range view.
     internal mtd updateHdrImpl(texture: Texture, view: *const HdrPlanarView)->bool
+        where ends .hdrDisplay.tables.bytes
+        where ends .hdrDisplay.tables.curve
+        where ends .hdrDisplay.tables.gain
+        where ends .hdrDisplay.tables.slope
     {
         if not view.isValidLayout() or
            not texture.isValid() or
@@ -8889,6 +8904,7 @@ impl RenderCpu
 
     // Copies an image into a renderer-owned CPU texture.
     internal mtd addImageImpl(image: *const Image)->Texture
+        where ends .textures
     {
         if not image.isValid() or not .ensureGeneration()
         {
@@ -8986,6 +9002,7 @@ impl RenderCpu
 
     // Releases a renderer-owned texture and invalidates its descriptor.
     internal mtd removeTextureImpl(texture: *Texture)
+        where ends .textures
     {
         if not texture.isValid()
         {
@@ -9038,6 +9055,7 @@ impl RenderCpu
     // The renderer owns the returned descriptor. Return it with
     // [[Pixel.RenderCpu.releaseRenderTarget]] after unbinding it.
     internal mtd acquireRenderTargetImpl(width, height: s32)->*RenderTarget
+        where ends .textures
     {
         Swag.assert(width > 0 and height > 0, "acquireRenderTarget needs positive width and height")
         let bucketWidth  = RenderTarget.pooledExtent(width)
@@ -9070,6 +9088,9 @@ impl RenderCpu
     // `target` must be a currently unbound pointer returned by
     // [[Pixel.RenderCpu.acquireRenderTarget]]. Ownership transfers back to the renderer.
     internal mtd releaseRenderTargetImpl(target: maybe *RenderTarget)
+        where .stackReleasedRT keeps target
+        where ends .stackReleasedRT
+        where ends target
     {
         if not target
         {

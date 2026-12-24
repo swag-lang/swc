@@ -35,6 +35,7 @@ impl Stream
 {
     // Configures the decoder from a container's setup headers and installs the samples.
     mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
+        where ends .sampleAtRank
     {
         if not config.count
         {
@@ -56,6 +57,7 @@ impl Stream
     // sample it adds is later than the ones already there, so the order of those does not move.
     // Rebuilding it must therefore not disturb a decode already in flight.
     mtd rebuildOrder()
+        where ends .sampleAtRank
     {
         .sampleAtRank.clear()
         rankByTime(ref .sampleAtRank, .frames.toSlice())
@@ -63,6 +65,7 @@ impl Stream
 
     // Installs a window and starts over from its first picture.
     mtd installFrames(frames: #move Array!{SampleEntry})
+        where ends .sampleAtRank
     {
         .frames = #move frames
         .rebuildOrder()
@@ -77,6 +80,7 @@ impl Stream
 
     // Replaces the container window while keeping the configured decoder.
     mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
+        where ends .sampleAtRank
     {
         .installFrames(#move frames)
     }
@@ -86,6 +90,8 @@ impl Stream
     // Nothing about the decode in flight changes: the added samples are later than every one the
     // decoder has read, so the anchors it holds stay the anchors they were.
     mtd appendFrames(frames: [..] const SampleEntry) fail
+        where ends .frames
+        where ends .sampleAtRank
     {
         if not frames.count
         {

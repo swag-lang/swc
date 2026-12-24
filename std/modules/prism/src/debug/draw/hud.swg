@@ -326,6 +326,7 @@ impl Hud
     //
     // Opening a group removes the summary its last closing left.
     mtd openGroup(key, title: string)
+        where ends .groups
     {
         Sync.scopedLock(ref .mutex)
         .log(.BottomRight).remove(key)
@@ -382,6 +383,7 @@ impl Hud
     // Closes the group `key` and leaves `summary` on the log line of the same key for `lifetime`
     // milliseconds. A zero lifetime leaves no summary.
     mtd closeGroup(key: string, summary: HudMessage, lifetime = Lifetime)
+        where ends .groups
     {
         Sync.scopedLock(ref .mutex)
         .dropGroup(key)
@@ -390,6 +392,7 @@ impl Hud
 
     // Closes the group `key` without a summary.
     mtd removeGroup(key: string)
+        where ends .groups
     {
         Sync.scopedLock(ref .mutex)
         .dropGroup(key)
@@ -408,6 +411,7 @@ impl Hud
     // From two badges on, `resetLabel` follows the title as a link that [[Prism.DebugDraw.Hud.hit]]
     // reports; an empty label draws no link. No badge clears the list.
     mtd setBadges(title, resetLabel: string, badges: [..] const HudBadge)
+        where ends .badges.items
     {
         Sync.scopedLock(ref .mutex)
         .badges.title = title
@@ -429,6 +433,7 @@ impl Hud
     //
     // A key already shown changes in place; a new key goes above the others.
     mtd setWarning(key, text: string, severity = HudSeverity.Error)
+        where ends .warnings
     {
         Sync.scopedLock(ref .mutex)
         for ref warning in .warnings where warning.key == key
@@ -443,6 +448,7 @@ impl Hud
 
     // Removes the warning `key`, if any.
     mtd removeWarning(key: string)
+        where ends .warnings
     {
         Sync.scopedLock(ref .mutex)
         for index in reversed(.warnings.count) where .warnings[index].key == key
@@ -613,6 +619,7 @@ struct HudGroup
 impl HudGroup
 {
     mtd setRow(key, label: string, progress: HudProgress)
+        where ends .rows
     {
         for ref row in .rows where row.key == key
         {
@@ -630,6 +637,7 @@ impl HudGroup
     }
 
     internal mtd advance(now: u64)
+        where ends .rows
     {
         let elapsed = now - Math.min(now, .updatedAt)
         .updatedAt = now
@@ -719,6 +727,7 @@ struct HudLog
 impl HudLog
 {
     mtd post(text: string, now: u64, lifetime: u64 = Hud.Lifetime)
+        where ends .lines
     {
         if not lifetime
         {
@@ -733,6 +742,7 @@ impl HudLog
     }
 
     mtd post(message: HudMessage, now, lifetime: u64)
+        where ends .lines
     {
         if not lifetime or not message.runs.count
         {
@@ -778,6 +788,7 @@ impl HudLog
 
     // Keeping work alive is not news: the line neither counts a repeat nor takes the full ink.
     mtd refresh(text: string, now: u64)
+        where ends .lines
     {
         .expire(now)
         let runs: [1] HudRun = [{String.from(text)}]
@@ -799,6 +810,7 @@ impl HudLog
     }
 
     mtd collect(lines: *Array!{HudLine}, now: u64)
+        where ends lines
     {
         .expire(now)
         for line in .lines

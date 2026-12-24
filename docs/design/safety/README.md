@@ -61,7 +61,8 @@ What it does not say:
 | Written | Meaning |
 | --- | --- |
 | `T`, `String`, `Array!{T}` | Owns its content, as today |
-| `Own!{T}` | Owns one object on the heap, and releases it at its end. Never null, moved with `#move` |
+| `Own!{T}` | Owns one object on the heap, and releases it at its end. Moved with `#move`, and not read once it is moved out |
+| `Children!{T}` | Owns the objects of a tree under another one, and keeps their `Up` fields. The only place for an object that has one |
 | `*T`, `[..] T`, `string`, `any` as a parameter or a local | A view, which ends with the call or the block |
 | A view in a field, with `#[Swag.View]` | Makes the whole struct a view: it cannot outlive what the field shows |
 | `#[Swag.Up] parent: maybe *T` | Shows the owner of this object. Written by the compiler only |
@@ -73,9 +74,12 @@ open, since a plain `*T` can own, look or point back. The workspaces have about 
 pointers in their sources are parameters, results and locals, which need no mark.
 
 `Up` is for trees, such as the windows of `gui`. The compiler writes the field when an owner receives the object, and
-clears it when the object leaves. It needs no test at run time, with these conditions:
+clears it when the object leaves. Reading it needs no test at run time, with these conditions:
 
-- The owner has a fixed address: it is itself in an `Own`, and is not moved out of it.
+- Only a field of type `Children!{T}` receives an object that has an `Up` field. `Array` and the other collections
+  refuse it, so they know nothing of owners.
+- When the owner moves, the `Up` fields of what it owns follow, in `opPostMove` of `Children`. An owner in an `Own` does
+  not move, which costs nothing.
 - When an owner ends, the `Up` fields of what it owns are cleared before its first field is released.
 - An object with an `Up` field is not lent to a task. The whole tree moves, or nothing does.
 
@@ -389,7 +393,7 @@ choices, all visible:
 | Choice | Cost |
 | --- | --- |
 | Test the condition, and handle the other case | A test |
-| Leave it: the function stops when it is false | A test that stays in the program, counted by the audit |
+| Leave it: the function stops when it is false | A test that stays in the program, counted by `build --show-checks` |
 | Write the steps with `Swag.prove`, each one following from the last | None in the program |
 
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
@@ -430,7 +434,7 @@ The text says why the block is right, for the next reader.
 
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
-  the pointer fields without a mark. It reads the syntax only. Two runs can be compared, so that a change that adds one is seen.
+  the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.
 
@@ -488,7 +492,8 @@ this budget becomes a statement that the program writes.
 - An error names the clause that is missing, where it goes and its exact text, as an edit that `swc fix` can apply.
   When two answers are right, such as `Up` or `Handle`, the message gives both and what each one means.
 - `swc fix --clauses` writes the clauses of existing code. The analyses of today already find them: they become the
-  tool that proposes, and the new checker the one that decides. A wrong proposal can only be refused.
+  tool that proposes, and the new checker the one that decides. A wrong proposal can only be refused. It leaves out what
+  these analyses do not know: locks, waits, effects, `lends` and `drops`.
 - A clause that says too much is accepted, and its callers pay for it: `ends any Wnd` on a function that ends nothing
   makes them take their views again. `swc audit` lists the clauses that the body does not need.
 - A changed clause of an exported function is a change of its interface, and is reported as one.
@@ -560,11 +565,9 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
    clause. It had a hole: a callback of an application can take a lock of `gui` that `gui` holds while it calls it, and
    its signature would not have said so.
 6. **One function in four can need a clause**, where the first limit was one in five. A tool writes them.
+7. **`Children!{T}` holds the objects that have an `Up` field**, and the collections of `core` stay as they are. The other
+   choice was that each collection calls the compiler to tell its elements who owns them.
 
 ### To take
 
-1. **`Up` in a collection.** `Array!{Own!{Wnd}}` has to tell its elements who owns them. Either the collections of
-   `core` call the compiler for this, or only a field of the runtime type `Children!{T}` can hold them. The memory
-   checker needs the answer first, since most of the correct functions that the prototype refused have a link to a
-   parent.
-2. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.
+1. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.

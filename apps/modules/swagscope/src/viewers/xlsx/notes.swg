@@ -166,6 +166,7 @@ impl Grid
     }
 
     mtd paintNotes(painter: *Painter, data: Math.Rectangle)
+        where ends painter
     {
         let sheet  = unwrap .sheet
         let splitX = data.x + .frozenWidth()

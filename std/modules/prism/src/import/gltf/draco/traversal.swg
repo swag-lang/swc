@@ -51,6 +51,7 @@ impl Traversal
     }
 
     mtd finish()
+        where ends any EncodingData.dataToCorner
     {
         let encoding = unwrap .encoding
         .pointIds!.resize(cast(u64, .valueCount))
@@ -172,6 +173,7 @@ impl Traversal
 
     // Visits first the faces whose tip vertex the most visited neighbours can predict.
     mtd maxPredictionDegree() fail
+        where ends .degrees
     {
         let faceFlags = .visitedFaces.storage()
         var stacks: [3] Array!{u32}

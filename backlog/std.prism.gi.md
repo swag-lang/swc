@@ -3163,6 +3163,29 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Local check only: on the Bistro exterior, Scooter camera at noon, same turn and resolution,
   red spots move across the leftmost 120 columns in both versions. Check the masonry at frames
   22 and 23 and the dark door at frames 30 and 31. The source remains unknown.
+- Evidence: `duo-split.glb` and `dye-honey.glb`, camera 0, High, GI on, 960x540 at half
+  scale, environment intensity 0, exposure 1. After 64 warmup and 12 still frames turn by
+  +1 degree per frame. At frame 30 a bright rectangle enters on the left pillar. In x 1..11,
+  y 190..217 the mean luminance exceeds the same pose after 64 still frames by 16.3 and
+  11.6 codes of 255 respectively on `6545c5d1a5`, versus 17.0 and 12.0 on `5f7e38db83`.
+  Immediately below it (y 222..249) the errors are +0.1 and -4.2 on `6545c5d1a5`.
+- Evidence: same turn at exposure 6 on `uplink-gold.glb`. Vertical stripes cross the left
+  wall at frames 22 and 23 in both versions. Average each column over y 180..319, then
+  compare it to the mean of its neighbors 16 pixels to either side. Over x 24..91 the
+  mean absolute difference at frame 22 is 1.38 codes in motion and 0.37 at rest on
+  `6545c5d1a5`. The pattern is fainter on `relay-silver.glb` (0.75 and 0.51).
+- At the entering edge, half the taps can fall outside the view and the other half across
+  the pillar. Disabling screen diffuse alone brings the Duo Split rectangle to +0.25 codes,
+  but raises the Uplink Gold frame error. Reorienting the existing four taps along the edge
+  keeps two on the pillar. With the BT.709 weights of `finalgather.motion.swg`, the signed
+  pillar errors change from +16.42 to -2.07 and +11.28 to -0.10. The wall contrast changes
+  from 1.41 to 0.53 and 0.90 to 0.34 respectively. Some shading remains on the moving walls.
+- Local check only: Bistro exterior at noon, Scooter, same turn and a lateral move of
+  0.006 camera distances per frame. With deferred meshes the foliage on the right at travel
+  frame 31 differs in shape from the settled pose. Mean error across both paths rose from
+  7.30 to 8.58. With geometry loaded up front and textures streamed, it fell from 7.05 to
+  6.71. Check mesh residency and detail changes on entry before attributing the difference
+  to the gather. Both runs reported eight quiet frames before warmup.
 - Next: compare the first four frames of each receiver with the settled pose on both sides of
   the column. Separate missing plane support from error already present in the borrowed light.
   Check the first eight frames after stopping on `forge-mirror.glb` as well.

@@ -71,6 +71,8 @@ impl NearbyIndex
     // Finds the picture shown at `wanted` clock ticks. `index` covers the beginning of `source`, and
     // `duration` is what the reader states for the whole stream.
     mtd find(source: *ByteSource, index: *const StreamIndex, wanted, duration: s64, cancel: maybe *u32)->NearbyPicture fail
+        where ends .nodes
+        where ends any StreamIndex
     {
         try .placeEnds(source, index, duration)
         if not .covers(wanted, source.size())

@@ -90,6 +90,7 @@ func split(src: string, separator: u8, maxSplit: u32 = 0, removeEmpty = true)->A
 //
 // An empty `separator` leaves `src` whole.
 func split(src: string, separator: string, maxSplit: u32 = 0, removeEmpty = true)->Array!{string}
+    where result from src
 {
     let byteCount      = src.count
     let separatorBytes = separator.count
@@ -129,6 +130,7 @@ func split(src: string, separator: rune, maxSplit: u32 = 0, removeEmpty = true)-
 
 // Splits `src` at each rune that is one of `separators`, like [[Core.Tokenize.split]].
 func splitAny(src: string, separators: [..] const rune, maxSplit: u32 = 0, removeEmpty = true)->Array!{string}
+    where result from src
 {
     let byteCount = src.count
 

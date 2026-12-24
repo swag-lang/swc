@@ -523,6 +523,7 @@ private impl Panel
     }
 
     internal mtd jumpToCharacter(character: rune)
+        where ends .history.backVisits
     {
         let target  = .targetPageStart(cast(u32, character))
         let current = .currentMapPosition()
@@ -536,6 +537,8 @@ private impl Panel
     }
 
     internal mtd jumpToBlock(start: u32)
+        where ends .history.backVisits
+        where ends any DocumentView.cells
     {
         let target  = .targetPageStart(start)
         let current = .currentMapPosition()
@@ -805,6 +808,8 @@ private impl Panel
 
     // Gives the lens the sample, the pages of the glyph grid and the blocks it can jump to.
     internal mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         entries.addPositionCommand("scope.font.showCharacter",
                                    texts().ui_CharacterRange,
@@ -961,6 +966,8 @@ private impl Panel
     // Offers the Unicode blocks the glyph grid can jump to, and shows the first page of the one
     // chosen.
     internal mtd showRangeMenu()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let icon      = .theme().icon(.GoTo, themeRowIconSize(.themeMetrics()))
         with let menu = MenuCtrl.createPopup(me, owner: me)
@@ -1061,6 +1068,8 @@ impl Panel
     // Creates the specimen view of `fileName`, with its sample field and character-page controls
     // in `commands`, and starts loading the font in the background.
     func create(contentParent, commands: *Wnd, fileName: string, services: Viewer.HostServices)->*Panel
+        where result from nothing
+        where ends contentParent.children
     {
         with let result = Wnd.create!{Panel}(contentParent, "scope.font")
         {
@@ -1144,6 +1153,7 @@ impl Panel
     // Describes the face in the information sheet, titled by its family with the file name
     // leading its identity: how many glyphs it draws, then its style and its design grid.
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         if .document == null
         {
@@ -1278,6 +1288,7 @@ func embeddingText(fsType: u16)->String
 
 // Creates the integrated TrueType specimen and character-map view.
 func createFontDocument(parent: *Wnd, content: *ViewerContent, sampleEdit: maybe *EditBox = null)->*DocumentView
+    where result from nothing
 {
     let document = DocumentView.create(parent, unwrap content.face, unwrap content.typeFace, #move content.source, sampleEdit)
     content.face             = null

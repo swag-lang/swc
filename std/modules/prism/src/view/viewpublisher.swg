@@ -474,6 +474,7 @@ internal func pickRenderedFrame(renderer: *Renderer,
                                 animated: bool,
                                 rendered: *const RenderedViewFrame,
                                 pick: PickRequest)->ViewPick
+    where ends worlds.pose.players
 {
     let request = ref rendered.request
     var result  = ViewPick{
@@ -529,6 +530,7 @@ internal func renderViewRequest(renderer: *Renderer,
                                 work: *ViewSceneWork,
                                 vulkan: *VulkanDevice,
                                 output: *ViewOutput) fail
+    where picking.generations keeps worlds
 {
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world

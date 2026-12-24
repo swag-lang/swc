@@ -34,6 +34,7 @@ func isDrawing(token: *const Package.Token)->bool
 
 // Advances past the element `first` opened and returns its content.
 func drawingSource(scan: *Package.Scanner, first: *const Package.Token)->string
+    where result from scan
 {
     if first.empty
     {
@@ -607,6 +608,7 @@ impl DrawingReader
 {
     // Adds the drawing `first` opens, or every member of its group.
     mtd read(first: *const Package.Token, body: string, place: DrawingPlace, parts: *const Package.PartReader, pictures: *Array!{Xlsx.WorksheetPicture}, depth = 0_u32)
+        where ends pictures
     {
         if .count >= DrawingLimit or depth > 8
         {

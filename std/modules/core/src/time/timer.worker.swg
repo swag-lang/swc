@@ -82,6 +82,7 @@ internal func createTimerWorker(timer: *Timer, delayMilliseconds: u32, periodic:
 }
 
 internal func releaseTimerWorker(handle: TimerHandle)
+    where ends handle
 {
     let state = cast #unconst (*TimerWorker, unwrap handle)
     state.mutex.lock()

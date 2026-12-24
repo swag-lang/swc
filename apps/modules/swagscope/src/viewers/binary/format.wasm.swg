@@ -54,6 +54,7 @@ func wasmKindName(value: u8)->string
 // structure. The two sections worth decoding further are the ones that name things: what the module
 // asks its host for, and what it offers back.
 func reportWasmModule(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     image.bigEndian = false
 

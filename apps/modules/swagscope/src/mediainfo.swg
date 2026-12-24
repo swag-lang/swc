@@ -253,6 +253,7 @@ const VideoInfoBitrateTag          = "ScopeVideoBitrate"
 // The application registers it with its own strings: every sheet speaks this vocabulary, the
 // explorer's pages included, before any viewer has been opened.
 func registerMediaInfoStrings(bundle: *Core.Resources.Bundle)
+    where ends bundle.embedded
 {
     bundle.addEmbedded(FrenchMediaStringsName, FrenchMediaStrings)
     Gui.registerStrings!{MediaInfoStrings}(ref g_MediaInfoStrings, "scope.media")
@@ -1129,6 +1130,7 @@ impl MediaInfoData
 
     // Appends a row named by the shared vocabulary.
     mtd add(field: MediaInfoField, value: string = "", group = false)
+        where ends .rows
     {
         var row = MediaInfoRow{field: field, group: group}
         row.value = value
@@ -1137,6 +1139,7 @@ impl MediaInfoData
 
     // Appends one of the figures heading the sheet: what the file is about, set large.
     mtd addFigure(field: MediaInfoField, value: string)
+        where ends .rows
     {
         var row = MediaInfoRow{field: field, figure: true}
         row.value = value
@@ -1145,6 +1148,7 @@ impl MediaInfoData
 
     // Appends a track of the current section: its number, its name and its measures.
     mtd addTrack(number: u64, name, measures: string)
+        where ends .rows
     {
         var row = MediaInfoRow{field: .Track}
         row.number = Format.toString("%", number)
@@ -1156,6 +1160,7 @@ impl MediaInfoData
     // Appends the figures of a counted text, its lines first, then its words and characters when
     // `withWords`, and how its lines end as a reading of the current section.
     mtd addTextStatistics(statistics: *const TextStatistics, withWords = true)
+        where ends .rows
     {
         let s = ref g_MediaInfoStrings
         .addFigure(.Lines, statistics.lines == 1 ? String.from(s.oneLine) : Format.toString(s.lineCount, statistics.lines))
@@ -1211,6 +1216,7 @@ impl MediaInfoData
 
     // Appends a row whose name the format owns, shown as written.
     mtd addText(name, value: string, copyValue: string = "")
+        where ends .rows
     {
         var row: MediaInfoRow
         row.name      = name
@@ -1222,6 +1228,7 @@ impl MediaInfoData
     // Adds source-qualified descriptive readings from an XMP packet.
     // Copyable readings retain the source value and wrap timestamps for display.
     mtd addXmpPacket(bytes: [..] const u8, copyValues = false)
+        where ends .rows
     {
         var fields:  Array!{XmpField}
         var problem: String
@@ -1251,6 +1258,7 @@ impl MediaInfoData
 
     // Appends decoded Exif properties, PNG text, or a size description for opaque records.
     mtd addImageMetadata(records: [..] const ImageMetadata, pngText = false)
+        where ends .rows
     {
         .add(.Metadata, group: true)
         if not records.count
@@ -1398,6 +1406,7 @@ impl MediaInfoData
     // reading follows it, so a group whose only answer is that there is nothing to read leaves
     // no trace; what could not be read is a note.
     mtd describe(sheet: *InfoSheet)
+        where ends sheet
     {
         var section: String
         for row in .rows
@@ -1439,6 +1448,7 @@ impl MediaInfoData
 // Adds `value` to the figures of `sheet`, its trailing unit apart: "1920 × 1080 px" stands as
 // "1920 × 1080" with the faint unit "px".
 func addFigure(sheet: *InfoSheet, value: string, copyValue: string = "")
+    where ends sheet
 {
     let space = Utf8.lastIndexOf(value, " ")
     if space != Swag.U64.Max and space + 1 < value.count and Latin1.isLetter(value[space + 1])

@@ -26,6 +26,7 @@ private struct MidiTrackResult
 
 // Adds an SMF header and every track event stream.
 func reportMidiFile(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     image.bigEndian = true
 

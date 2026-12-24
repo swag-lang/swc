@@ -98,6 +98,9 @@ impl Thread
     // [[Core.Threading.Thread.start]] to run the thread. On failure, the body never runs and
     // the value owns no thread; it can be initialized again.
     mtd init(lambda: func||(*const Thread), userParam: maybe *void = null, priority = ThreadPriority.Normal, tempAllocSize: s32 = -1) fail
+        where .userLambda keeps lambda
+        where .userParam keeps userParam
+        where ends .handle
     {
         Swag.assert(not .isValid(), "thread already created")
         .started = false
@@ -171,6 +174,7 @@ impl Thread
 
     // Waits for this started thread to finish and releases its handle.
     mtd wait()
+        where ends .handle
     {
         Swag.assert(.isValid())
         waitOneNative(.handle)
@@ -184,6 +188,7 @@ impl Thread
     // timeout leaves the thread running or joinable and retains its handle; success releases the
     // handle just like [[Core.Threading.Thread.wait]]. The wait uses a monotonic clock.
     mtd waitFor(timeout: Time.Duration)->bool fail
+        where ends .handle
     {
         Swag.assert(.isValid())
         if not timeout.isValidTimeout()

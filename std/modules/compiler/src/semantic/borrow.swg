@@ -147,6 +147,7 @@ private func borrowFunction(program: *Program, name: string)->u32
 
 // Returns the functions that ask whether a write is free, or `NoValue` for one that the program does not use.
 func writeGuards(program: *Program)->[2] u32
+    where ends program.names
 {
     var result = [NoValue, NoValue]
     if program.library.contextUnit != 0
@@ -260,6 +261,7 @@ impl AddressRoots
 {
     // Finds them, for a value that an instruction moves as for one that it takes as it is.
     mtd find(code: *const IrFunction)
+        where ends .roots
     {
         .roots.resize(code.values.count)
         for ref root, i in .roots

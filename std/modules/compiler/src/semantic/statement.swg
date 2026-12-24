@@ -342,6 +342,7 @@ struct ScopeMark
 
 // Starts a block.
 func openScope(body: *Body)->ScopeMark
+    where ends body.builder.marks.scopes
 {
     let mark = ScopeMark{
         locals: body.locals.count,
@@ -778,6 +779,9 @@ private func lowerIfVariable(body: *Body, node: NodeId)
 
 // Begins the block after a statement, which is dead when nothing reaches it.
 func beginAfter(builder: *FunctionBuilder, after: u32)
+    where ends builder.guards
+    where ends builder.marks.ranges
+    where ends builder.target.code
 {
     let isReached = not builder.isDead or builder.isReached(after)
     builder.begin(after)

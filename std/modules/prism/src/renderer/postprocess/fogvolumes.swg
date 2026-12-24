@@ -98,6 +98,8 @@ impl RenderWorld
     // Adds the fog volume `volume`, placed by the transform `transform` from its space to world
     // space, and returns its handle.
     mtd addFogVolume(volume: FogVolume, transform: Matrix4x4)->FogVolumeHandle
+        where ends .fogVolumes.generations
+        where ends .fogVolumes.records
     {
         var slot: u32
         if .fogVolumes.freeSlots.isEmpty()
@@ -143,6 +145,7 @@ impl RenderWorld
 
     // Removes the fog volume `volume`; its handle no longer names anything.
     mtd removeFogVolume(volume: FogVolumeHandle)
+        where ends .fogVolumes.freeSlots
     {
         Swag.assert(.fogVolumes.contains(volume), "the fog volume was removed")
         .fogVolumes.records[volume.slot].live = false

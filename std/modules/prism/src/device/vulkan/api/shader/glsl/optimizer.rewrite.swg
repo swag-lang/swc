@@ -665,6 +665,8 @@ impl Optimizer
 
     // Returns the value of a leaf. One that was never written holds anything.
     mtd leafValue(leaf: u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         let value = .leaves[leaf].value
         return value == NoRef ? .constants.undefined(.leaves[leaf].type) : value
@@ -675,6 +677,7 @@ impl Optimizer
     // Returns room for an instruction of `count` words, or for the longer one it can become.
     #[Swag.Inline]
     mtd workWords(count: u32)->[*] u32
+        where ends .work
     {
         const Longest = 16_u32
         if .work.count < Math.max(count, Longest)
@@ -688,6 +691,7 @@ impl Optimizer
     // Appends words to the output and returns their place.
     #[Swag.Inline]
     mtd append(words: [*] const u32, count: u32)->u32
+        where ends .output
     {
         let place = cast(u32, .output.count)
         let copy  = .output.emplaceAddress(count)
@@ -699,12 +703,14 @@ impl Optimizer
         return place
     }
 
-    mtd append(words: [..] const u32)->u32 => .append(words.buffer, cast(u32, words.count))
+    mtd append(words: [..] const u32)->u32
+        where ends .output => .append(words.buffer, cast(u32, words.count))
 
     // Makes `value` stand for `id`.
     //
     // An access to a resource must keep its `NonUniform` decoration, so the id stays as a copy when only it has one.
     mtd setReplacement(id, value: Ref)
+        where ends .output
     {
         if .flags[id] & .NonUniform and not (isLocal(value) and .flags[value] & .NonUniform)
         {
@@ -895,6 +901,9 @@ impl Optimizer
     // Writes the instruction whose words start at `work`, unless something simpler gives its result.
     // Returns the value of the result.
     mtd commit(work: [*] u32)->Ref
+        where ends .output
+        where ends .values
+        where ends any FunctionIr.decorations
     {
         let result = resultWord(work[0] & 0xFFFF)
         let traits = traitsOf(work)
@@ -1311,6 +1320,7 @@ impl Optimizer
 
     // Finds which memory each global variable is, and those that nothing writes.
     mtd describeGlobals()
+        where ends .globalTraits
     {
         .globalTraits.clear()
         .globalTraits.resize(.module.globals.count)

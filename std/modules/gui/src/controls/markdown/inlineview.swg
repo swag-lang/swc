@@ -225,12 +225,14 @@ impl InlineView
 {
     // Releases the retained rendering outside a paint recording scope.
     mtd releaseRenderCache()
+        where ends any Painter
     {
         .renderLayer.releaseImmediate()
     }
 
     // Repaints this view after retiring the raster that represented its previous visual state.
     mtd invalidateRenderCache()
+        where ends any Painter
     {
         .releaseRenderCache()
         .invalidate()
@@ -238,6 +240,7 @@ impl InlineView
 
     // Composites a retained block without changing the surface alpha built by its owner.
     mtd drawRenderCache(painter: *Painter, rect: Math.Rectangle)
+        where ends painter
     {
         with var info: LayerDrawInfo
         {
@@ -258,6 +261,7 @@ impl InlineView
     }
 
     mtd clearSearchHighlight()
+        where ends any Painter
     {
         var changed = .searchStart != Swag.U64.Max
         .searchStart = Swag.U64.Max
@@ -345,6 +349,7 @@ impl InlineView
 
     // Highlights the exact rendered range of one case-insensitive match.
     mtd highlightText(text: string, occurrence: u64 = 0)->bool
+        where ends any Painter
     {
         .clearSearchHighlight()
         if not text.count
@@ -390,6 +395,7 @@ impl InlineView
     }
 
     mtd appendTextAtom(text: string, state: InlineState, isSpace = false, isBreak = false)
+        where ends .atoms
     {
         var atom: InlineAtom
         atom.text       = text
@@ -401,6 +407,7 @@ impl InlineView
     }
 
     mtd appendWord(text: string, state: InlineState)
+        where ends .atoms
     {
         var start = 0_u64
         var index = 0_u64
@@ -439,6 +446,7 @@ impl InlineView
     }
 
     mtd appendText(text: string, state: InlineState)
+        where ends .atoms
     {
         var start = 0_u64
         var index = 0_u64
@@ -476,6 +484,7 @@ impl InlineView
     }
 
     mtd appendMath(source: string, state: InlineState)
+        where ends .atoms
     {
         let expression = catch MathExpression.parse(source)
         {
@@ -505,6 +514,7 @@ impl InlineView
     }
 
     mtd appendImage(alt, source: string, state: InlineState)
+        where ends .atoms
     {
         with var atom: InlineAtom
         {
@@ -832,6 +842,7 @@ impl InlineView
     }
 
     mtd font(atom: *const InlineAtom)->*Font
+        where ends any Theme
     {
         let style = .fontStyle(atom.flags)
         let size  = atom.flags.has(.Subscript) or atom.flags.has(.Superscript) ? Math.max(.fontSize() * 3 / 4, 8) : .fontSize()
@@ -906,6 +917,7 @@ impl InlineView
 
     // Resolves explicit document line boxes before falling back to font-relative leading.
     mtd lineHeight()->f32
+        where ends any Theme
     {
         let style  = ref .owner.documentStyle
         var height = style.bodyLineHeight
@@ -948,6 +960,8 @@ impl InlineView
     // justified paragraph stretches: a line the author ended and the last line of a block keep
     // their natural width.
     mtd finishLine(first, last: u64, top, left, right: f32, wrapped: bool)->f32
+        where ends .lines
+        where ends any Theme
     {
         if first >= last
         {
@@ -1069,6 +1083,8 @@ impl InlineView
     }
 
     mtd layout(width: f32)->f32
+        where ends .lines
+        where ends any Theme
     {
         if width <= 0
         {
@@ -1195,6 +1211,7 @@ impl InlineView
 
     // Collects source-relative syntax colors without changing the layout or selectable text.
     internal mtd highlightFence(info: string, highlighter: FenceHighlighter)
+        where ends .syntax
     {
         // Large streamed fences remain readable without doing additional tokenization work
         // on the UI thread. The limit is measured in the displayed code's UTF-8 bytes.
@@ -1578,6 +1595,7 @@ impl InlineView
     }
 
     mtd searchMatchRect(result: *Math.Rectangle)->bool
+        where ends any Theme
     {
         var local: Math.Rectangle
         if not .searchMatchRectLocal(ref local)
@@ -1604,6 +1622,7 @@ impl InlineView
     // answers with that line's nearest atom, so a drag leaving the text keeps selecting the line
     // it travels along rather than jumping to another block.
     mtd textPositionAt(point: Math.Point)->{ offset: u64, distance: f32 }
+        where ends any Theme
     {
         var result: #returntype
         result.distance = Swag.F32.Max
@@ -1709,7 +1728,9 @@ impl InlineView
         return result
     }
 
-    mtd preferredHeight(width: f32)->f32 => .layout(width)
+    mtd preferredHeight(width: f32)->f32
+        where ends .lines
+        where ends any Theme => .layout(width)
 
     // Width of the longest line when nothing wraps, used by tables to size columns from content.
     mtd naturalWidth()->f32
@@ -1733,6 +1754,9 @@ impl InlineView
     }
 
     func create(owner: *View, parent: *Wnd, source: string, kind: BlockKind)->*InlineView
+        where result from nothing
+        where ends owner.inlineOrder
+        where ends parent.children
     {
         let result = Wnd.create!{InlineView}(parent, "gui.markdown.inline")
         result.owner               = owner

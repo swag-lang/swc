@@ -85,6 +85,7 @@ impl ChangeMarks
 
     // Adds a mark in the order of the instructions, after the others of its own.
     mtd insert(mark: ChangeMark)
+        where ends .changes
     {
         var index = .changes.count
         while index != 0 and .changes[index - 1].at > mark.at
@@ -207,6 +208,7 @@ func canWriteReceiver(program: *const Program, info: *const FunctionInfo)->bool
 
 // Tells the same of the call just written, when it is of a method that can change the structure of a visited value.
 func markStructure(body: *Body, info: *const FunctionInfo, first: u64)
+    where ends body.builder.marks.changes.changes
 {
     let program = body.program
     let builder = ref body.builder
@@ -280,6 +282,7 @@ private func lastCall(body: *Body, info: *const FunctionInfo, first: u64)->u32
 
 // Tells that the instructions from `first` on visit the elements of `value`.
 func markVisit(body: *Body, value: Operand, first: u64, node, turn: NodeId)
+    where ends body.builder.marks.changes.visits
 {
     let builder = ref body.builder
     let last    = builder.target.code.count
@@ -292,6 +295,7 @@ func markVisit(body: *Body, value: Operand, first: u64, node, turn: NodeId)
 
 // Tells that the instructions from `first` on are what a loop runs on an element.
 func markTurn(body: *Body, code: *const CodeValue, first: u64)
+    where ends body.builder.marks.changes.turns
 {
     let builder = ref body.builder
     let last    = builder.target.code.count

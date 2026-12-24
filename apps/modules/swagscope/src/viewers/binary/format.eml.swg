@@ -493,6 +493,7 @@ private func mailAttachmentName(disposition, media: string)->String
 
 // Lists the first lines of a decoded text body, one row per line, and says when the rest is left out.
 func reportMailText(report: *Report, text: string)
+    where ends report.rows
 {
     var at        = 0_u64
     var truncated = false
@@ -771,6 +772,8 @@ private func emlxPrefix(source: string)->{length: u64, start: u64, valid: bool}
 // An Apple Mail `.emlx` file is the same message behind one line giving its length; the property
 // list that follows the message is not part of it.
 func reportEml(fileName: string, image: *const BinaryImage, report: *Report)->bool
+    where ends report.attachments
+    where ends report.rows
 {
     let extension = Path.lowercaseExtension(fileName)
     let apple     = extension == ".emlx"

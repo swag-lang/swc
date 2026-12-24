@@ -146,6 +146,7 @@ impl Json
 
     // Starts writing a document to `buf`.
     mtd startWrite(buf: *ConcatBuffer)
+        where .output keeps buf
     {
         .output         = buf
         .indent         = 0

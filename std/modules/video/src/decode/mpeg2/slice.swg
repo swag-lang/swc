@@ -50,6 +50,7 @@ impl SliceDecoder
     // `row` is the macroblock row its start code names. An MPEG-2 slice stays in it; an MPEG-1
     // slice can run on to the end of the picture.
     mtd decode(reader: BitReader, row: u32, sequenceHeight: u32)->u32 fail
+        where .reader.data keeps reader
     {
         .reader = reader
         if not .isMpeg1 and sequenceHeight > MaxPlainSliceHeight

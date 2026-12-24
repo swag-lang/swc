@@ -71,6 +71,7 @@ impl ByteSource
     // With a `layout`, the source reads the stream it presents instead of the file itself. The
     // layout is borrowed and must outlive the source.
     func openFile(fileName: string, share: File.FileShare = .Read, layout: maybe const IByteLayout = null)->ByteSource fail
+        where result from layout
     {
         var result: #returntype
         result.stream   = try File.open(fileName, .Open, .Read, share)
@@ -98,6 +99,7 @@ impl ByteSource
     // the new file handle. The layout is borrowed and must outlive the result. A closed source
     // fails with [[Core.Errors.BadParameterError]].
     mtd const openLayout(layout: const IByteLayout, share: File.FileShare = .Read)->ByteSource fail
+        where result from me or layout
     {
         var result: #returntype
         if .isFile
@@ -146,6 +148,9 @@ impl ByteSource
     // A source that leaves scope closes itself; calling this earlier is how a reader releases a
     // file before its own value goes away.
     mtd close()
+        where ends .fileName
+        where ends .stream
+        where ends .window
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)

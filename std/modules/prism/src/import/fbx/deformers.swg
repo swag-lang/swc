@@ -125,6 +125,7 @@ impl PointWeights
     // Gives the vertices of `part` their joints. A vertex no bone moves follows the joint after the
     // clusters, which stands for the model placing the mesh. Reports whether one does.
     mtd const apply(part: *MeshPart)->bool
+        where ends part.primitive.influences
         => .points.apply(ref part.primitive, part.origins.toSlice(), cast(u32, .clusters.count))
 }
 

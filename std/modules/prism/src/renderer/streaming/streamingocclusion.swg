@@ -136,6 +136,7 @@ impl StreamingOcclusion
 
     // Polls the GPU timeline. A camera cut, resize, or change of world discards the old hint.
     mtd poll(device: IDevice, world: *const RenderWorld, frame: *const CameraFrame, camera: OrbitCamera)
+        where ends .depths
     {
         .serial += 1
         .candidates.clear()

@@ -83,6 +83,8 @@ impl PictureIndex
 {
     // Walks every start code of the stream.
     mtd read(source: *ByteSource) fail
+        where ends .captions.pairs
+        where ends .units
     {
         try source.seek(0)
         while source.remaining() >= StartCodeSize
@@ -116,6 +118,7 @@ impl PictureIndex
     // The pictures stored before an intra picture are shown before the ones stored after it, so
     // what is left keeps its rank. Returns false when nothing is left.
     mtd keepWholeGroups()->bool
+        where ends .units
     {
         var count = .units.count
         while count
@@ -338,6 +341,7 @@ impl PictureIndex
     // 6.1.1.11. Each picture stays for the fields it states; a mark moves the clock where the
     // multiplex disagrees by more than its rounding.
     mtd schedule(marks: [..] const TimeMark)
+        where ends .frames
     {
         // The last mark at or before a unit belongs to it unless an earlier unit took it.
         var markAt = 0_u64

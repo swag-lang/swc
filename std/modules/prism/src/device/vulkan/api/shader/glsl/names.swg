@@ -234,6 +234,8 @@ impl NameTable
 {
     // Leaves only the predefined names.
     mtd reset()
+        where ends .entries
+        where ends .slots
     {
         if .entries.count < FirstShaderName
         {
@@ -256,6 +258,8 @@ impl NameTable
 
     // Returns the id of `text`, new if no name has this spelling yet. Copies what it keeps.
     mtd intern(text: string)->NameId
+        where ends .entries
+        where ends .slots
     {
         let known = .entries.count
         let id    = .findText(text)
@@ -272,10 +276,14 @@ impl NameTable
         mtd const text(id: NameId)->string => Swag.makeString(.entries[id].text, .entries[id].length)
 
         // Returns the id of `text`. A new name borrows `text`.
-        mtd findText(text: string)->NameId => .find(nameKey(text), text)
+        mtd findText(text: string)->NameId
+            where ends .entries
+            where ends .slots => .find(nameKey(text), text)
 
         // Returns the id of `text`, whose first 16 bytes are `key`. A new name borrows `text`.
         mtd find(key: Simd.U8x16, text: string)->NameId
+            where ends .entries
+            where ends .slots
         {
             let hash    = hashName(key, text)
             let mask    = cast(u32, .slots.count) - 1

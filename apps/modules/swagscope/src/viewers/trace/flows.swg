@@ -50,6 +50,8 @@ private enum FlowDirection
 impl Document
 {
     mtd indexFlows(connections: [..] const FlowConnection) fail
+        where ends .flows.links
+        where ends .flows.nodes
     {
         if not connections.count
         {

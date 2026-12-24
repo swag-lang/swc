@@ -10,6 +10,7 @@ internal struct ScanIntersection
 internal impl ScanIntersection
 {
     mtd startBand(count: u64)
+        where ends .rows
     {
         if .rows.count < count
         {
@@ -18,6 +19,11 @@ internal impl ScanIntersection
     }
 
     mtd intersect(scratch: *ScanScratch, crossings: [..] ScanSample, evenOdd, first: bool)->bool
+        where ends .merged
+        where ends scratch.keys
+        where ends scratch.order
+        where ends scratch.reordered
+        where ends scratch.sorted
     {
         func appendInterval(row: *Array!{Crossing}, left, right: f32)
         {

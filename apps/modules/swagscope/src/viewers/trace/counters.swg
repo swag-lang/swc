@@ -74,6 +74,7 @@ private const SamplesPerBlock = 64_u64
 impl Track
 {
     mtd indexCounter() fail
+        where ends .counter.envelopes
     {
         let blocks = (.events.count + SamplesPerBlock - 1) / SamplesPerBlock
         if not blocks

@@ -14,6 +14,8 @@ internal struct ReconstructedPlane
 internal impl ReconstructedPlane
 {
     mtd allocate(stream: *const StreamHeader, plane: *const PlaneHeader, component: u64)
+        where ends .lowpass
+        where ends .samples
     {
         .columns = blockColumns(plane.model, component)
         .rows    = blockRows(plane.model, component)
@@ -79,6 +81,7 @@ internal impl ReconstructedPlane
     }
 
     mtd finish(stream: *const StreamHeader)
+        where ends .lowpass
     {
         let width  = .width
         let height = .height

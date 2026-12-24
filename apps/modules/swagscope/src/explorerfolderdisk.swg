@@ -89,6 +89,8 @@ impl ExplorerFolderDisk
     const ProbeBudget = 40_u64
 
     mtd start(owner: *Wnd)
+        where .owner keeps owner
+        where .task keeps owner
     {
         if not .executor.isStarted()
         {

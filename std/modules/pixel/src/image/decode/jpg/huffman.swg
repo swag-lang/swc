@@ -66,6 +66,7 @@ internal impl Decoder
     }
 
     func standardHuffMap(index: s32, counts, symbols: [*] const u8)->{ lookup: maybe [..] const s32, tree: maybe [..] const s32 }
+        where result from nothing
     {
         switch index
         {

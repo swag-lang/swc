@@ -126,6 +126,7 @@ impl AccessorData
     // Appends every element to `target` as a vector of floats, `T` being a vector of as many
     // `f32` as the accessor has components, normalizing integer components when it says so.
     mtd const appendVectors!{T}(target: *Array!{T})
+        where ends target
     {
         const Components = cast(u32, #sizeof(T) / #sizeof(f32))
         Swag.assert(.components == Components)
@@ -236,6 +237,7 @@ impl AccessorData
 
     // Appends the components of every element to `target`. They are unsigned integers of 8 or 16 bits.
     mtd const appendJoints(target: *Array!{u16})
+        where ends target
     {
         Swag.assert(.componentType == ComponentUnsignedByte or .componentType == ComponentUnsignedShort)
         let first      = target.count
@@ -274,6 +276,7 @@ impl AccessorData
     // Appends every element of an unsigned integer scalar accessor to `target` and returns the
     // largest one, or zero without elements.
     mtd const appendIndices(target: *Array!{u32})->u32
+        where ends target
     {
         let first = target.count
         target.reserve(first + .count)

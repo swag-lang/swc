@@ -90,6 +90,7 @@ impl ScriptCache
 
     // Adds the setup of the modules and the places of their sources, which nothing has read yet.
     mtd watchModules(set: *const ModuleSet)
+        where ends .watched
     {
         for ref setup in set.modules
         {
@@ -142,6 +143,7 @@ impl ScriptCache
     // Adds the files that the sources include. One that is newer than the compilation closes the cache: what the
     // program holds can be older.
     mtd watchIncluded(paths: [..] const String)
+        where ends .watched
     {
         for ref path in paths
         {
@@ -525,6 +527,7 @@ impl CacheReader
     }
 
     mtd items!{T}(list: *Array!{T})
+        where ends list
     {
         let count  = .count()
         let source = .take(count * #sizeof(T))
@@ -537,6 +540,7 @@ impl CacheReader
 
     // Reads `count` items that [[CacheWriter.raw]] wrote.
     mtd raw!{T}(list: *Array!{T}, count: u64)
+        where ends list
     {
         let source = .take(count * #sizeof(T))
         if source.count != 0

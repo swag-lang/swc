@@ -113,6 +113,7 @@ impl FilterValuePicker
     }
 
     mtd rebuild(query: string)
+        where ends .matches
     {
         .matches.clear()
         .first = 0
@@ -213,6 +214,7 @@ impl Grid
     }
 
     mtd editFilterValues(header: Address, filter: *WorksheetFilter)
+        where ends any Surface
     {
         let sheet  = unwrap .sheet
         let dialog = Dialog.create(unwrap .surface, height: 0, title: Format.toString(texts().ui_FilterColumn, columnName(header.column)))

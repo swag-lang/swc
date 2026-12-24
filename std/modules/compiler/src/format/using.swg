@@ -5,6 +5,7 @@ using Core
 
 // Sorts and merges the runs of `using` statements that hold no comment.
 func arrangeUsings(model: *Model)
+    where ends model
 {
     let order = model.options.sortUsingStatements
     let merge = model.options.mergeUsingStatements == .Yes

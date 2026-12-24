@@ -131,6 +131,8 @@ impl ViewerWindow
     // Builds the current search choices. Kept module-visible so the menu's checked state can be
     // verified without entering a modal loop in the headless test host.
     internal mtd createSearchOptionsMenu()->*MenuCtrl
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let texts     = appStrings()
         let menu      = MenuCtrl.createPopup(me, owner: me)

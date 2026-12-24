@@ -656,6 +656,7 @@ struct LogIndex
 impl LogIndex
 {
     mtd append(slice: *const LogSlice)
+        where ends .events
     {
         if slice.continuedEnd and not .events.isEmpty()
         {

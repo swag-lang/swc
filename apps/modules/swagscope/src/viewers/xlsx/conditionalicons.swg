@@ -6,6 +6,7 @@ using Core, Pixel
 impl ConditionalVisual
 {
     mtd const paintIcon(painter: *Painter, x, y, radius: f32)
+        where ends painter
     {
         let signalColors = [0xFFF86A62_u32, 0xFFFFCE55_u32, 0xFF63BE7B_u32]
         switch .iconSet

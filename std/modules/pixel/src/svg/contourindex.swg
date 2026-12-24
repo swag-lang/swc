@@ -46,6 +46,9 @@ struct ContourIndex
 impl ContourIndex
 {
     mtd build(paths: *const LinePathList)
+        where ends .bounds
+        where ends .nodes
+        where ends .order
     {
         let count = paths.paths.count
         .order.reserve(count)
@@ -172,6 +175,7 @@ impl ContourIndex
 
     #[Swag.Inline]
     mtd candidateContainers(point: Vector2)->[..] const u64
+        where ends .matches
     {
         if .nodes.isEmpty()
         {
@@ -185,6 +189,7 @@ impl ContourIndex
 
     #[Swag.Inline]
     mtd candidateHoles(pathIndex: u64)->[..] const u64
+        where ends .matches
     {
         if .nodes.isEmpty()
         {

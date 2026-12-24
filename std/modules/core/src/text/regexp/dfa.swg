@@ -114,6 +114,8 @@ impl Dfa
     // actually needs them.
     #[Swag.Inline]
     mtd ensure(program: *const Program)
+        where ends .hashSlots
+        where ends .seen
     {
         if .stride == 0
         {
@@ -127,6 +129,8 @@ impl Dfa
     // branch alive after a match: the leftmost start is found by the branch that reaches
     // furthest back, not by the one the pattern prefers.
     mtd configure(program: *const Program)
+        where ends .hashSlots
+        where ends .seen
     {
         // A state identifier is stored already multiplied by the stride, and the stride is a
         // power of two: the transition for the byte being read is then one addition away from
@@ -155,6 +159,7 @@ impl Dfa
 
     // Empties the cache, keeping only the dead state.
     mtd reset()
+        where ends .hashSlots
     {
         .stateOffset.clear()
         .stateFlags.clear()
@@ -175,6 +180,7 @@ impl Dfa
 
     // Empties the index of the interned states and gives it a new size, a power of two.
     mtd resetIndex(size: u64)
+        where ends .hashSlots
     {
         .hashSlots.resize(size)
         .hashSlots.fill(0)
@@ -260,6 +266,7 @@ impl Dfa
     }
 
     mtd growIndex()
+        where ends .hashSlots
     {
         .resetIndex(.hashSlots.count * 2)
         for offset, stateId in .stateOffset
@@ -287,6 +294,9 @@ impl Dfa
     // the byte behind the position and the byte in front of it are known — and only then does
     // each of them read the byte.
     mtd computeTransition(program: *const Program, stateId: u32, symbol: u64)->u32
+        where ends .closure
+        where ends .stack
+        where ends .stepped
     {
         let index  = .indexOf(stateId)
         let offset = .stateOffset[index]
@@ -409,6 +419,7 @@ impl Dfa
     // Every search begins here, so the answer is a table read and the state is built only the
     // first time each look-behind context is seen.
     mtd startState(program: *const Program, hay: [..] const u8, at: u64, anchored: bool)->u32
+        where ends .roots
     {
         var flags = FlagIsStart
         if at == (.reverse ? hay.count : 0_u64)
@@ -437,6 +448,7 @@ impl Dfa
 
     // Builds one start state, the first time its look-behind context is met.
     mtd createStartState(program: *const Program, flags: u32, index: u64, anchored: bool)->u32
+        where ends .roots
     {
         .roots.clear()
         .roots.add(anchored ? program.start : program.startUnanchored)
@@ -570,6 +582,7 @@ impl Dfa
 
     // Skips to the next offset a match could begin at, and re-enters the automaton there.
     mtd resync(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, pos, limit: u64)->{ found: bool, quit: bool, at: u64, state: u32 }
+        where ends .roots
     {
         var result: #returntype
 
@@ -772,6 +785,9 @@ impl Dfa
     // first time it is asked. The search loops inline this; it is here for the steps that are
     // not on the hot path.
     mtd transition(program: *const Program, stateId: u32, symbol: u64)->u32
+        where ends .closure
+        where ends .stack
+        where ends .stepped
     {
         let slot   = cast(u64, (stateId & StateIndexMask)) + symbol
         let cached = .trans[slot]

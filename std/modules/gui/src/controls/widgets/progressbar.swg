@@ -108,6 +108,8 @@ impl ProgressBar
     // Creates a progress bar with optional initial presentation options.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, flags = ProgressBarFlags.None)->*ProgressBar
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position

@@ -11,6 +11,8 @@ impl Renderer
     // Material permutations, the probe trace variant and scene-dependent transmission or
     // emissive passes wait for the scene that needs them.
     internal func preparePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         func compute(device: *VulkanDevice, name, text: string)
         {

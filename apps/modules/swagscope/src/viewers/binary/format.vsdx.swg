@@ -239,6 +239,7 @@ private func reportVisioPage(reader: *VisioReader, report: *Report, path: string
 
 // Adds a read-only report of the conventional VSDX package layout in declared page order.
 func reportVsdxPackage(fileName: string, size: u64, report: *Report)
+    where ends report.rows
 {
     if Path.lowercaseExtension(fileName) != ".vsdx" or Swag.isCancelled()
     {

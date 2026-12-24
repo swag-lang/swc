@@ -78,6 +78,8 @@ impl Body
 
     // Declares a local name in the innermost scope.
     mtd declareLocal(declaration: Declaration) fail
+        where ends .heads
+        where ends .locals
     {
         let name = declaration.name
         try .checkName(name, .line())

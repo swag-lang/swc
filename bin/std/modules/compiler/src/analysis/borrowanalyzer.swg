@@ -67,10 +67,12 @@ struct BorrowAnalyzer
     level:    MergeLevel               // How far it had to put together the places it reaches
     lost:     Array!{bool}             // Whether something unknown received each region that a parameter leads to
     changes:  Semantic.ViewChanges     // Changes of the storage that the views show
+    missed:   u32                      // Function whose summary was needed and is still to come, or `NoValue`
 
     module:    maybe *const IrModule
     marks:     maybe *const FunctionMarks
     summaries: maybe *const BorrowSummaries
+    reader:    u32     // Number of the function
     function:  maybe *IrFunction
     graph:     FlowGraph
     now:       BorrowState     // Memory at the current instruction
@@ -124,12 +126,14 @@ struct BorrowAnalyzer
 impl BorrowAnalyzer
 {
     // Judges `function`, whose blocks are complete, and writes the result in `findings`.
-    mtd analyze(module: *const IrModule, function: *IrFunction, marks: *const FunctionMarks, summaries: *const BorrowSummaries, level: MergeLevel)
+    mtd analyze(module: *const IrModule, function: *IrFunction, marks: *const FunctionMarks, summaries: *const BorrowSummaries, level: MergeLevel, reader: u32)
     {
         .module          = module
         .function        = function
         .marks           = marks
         .summaries       = summaries
+        .reader          = reader
+        .missed          = NoValue
         .table.constants = summaries
         .level           = level
         .isLeaky         = false
@@ -2216,9 +2220,9 @@ private impl BorrowAnalyzer
         var isKnown = false
         if inst.op == .Call
         {
-            isKnown = (unwrap .summaries).isKnown(inst.a)
+            isKnown = .knows(inst.a)
             result  = isKnown ? .apply(inst, inst.a, false) : NoPlace
-            if not isKnown and .summaries.viewers[inst.a]
+            if not isKnown and (unwrap .summaries).viewers[inst.a]
             {
                 result  = .viewedBy(inst.a)
                 isKnown = result != NoPlace
@@ -2296,7 +2300,7 @@ private impl BorrowAnalyzer
     }
 
     // Returns the function whose code is at an address, when its summary is known, or `NoValue`.
-    mtd const targetAt(place: BorrowPlace)->u32
+    mtd targetAt(place: BorrowPlace)->u32
     {
         let summaries = unwrap .summaries
         let region    = ref .table.regions[place.region]
@@ -2311,7 +2315,24 @@ private impl BorrowAnalyzer
             result = summaries.functionAt(region.offset)
         }
 
-        return result != NoValue and summaries.isKnown(result) ? result : NoValue
+        return result != NoValue and .knows(result) ? result : NoValue
+    }
+
+    // Returns whether the summary of a function is known, and remembers the one that is still to come.
+    mtd knows(function: u32)->bool
+    {
+        switch (unwrap .summaries).stateFor(function, .reader)
+        {
+        case .Known:
+            return true
+
+        case .Unknown:
+            return false
+
+        case .ToCome:
+            .missed = function
+            return false
+        }
     }
 
     // Does what function `target` does to the memory, and returns what it returns.

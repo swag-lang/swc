@@ -1294,7 +1294,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
 
         if body.isConstant and
            subject.kind == .Data and
-           not requireWholeAddresses(body, subject.type, subject.bits + field.offset, body.sizeOf(field.type), node)
+           not requireWholeAddresses(body, field.type, subject.bits + field.offset, body.sizeOf(field.type), node)
         {
             return Operand.error()
         }

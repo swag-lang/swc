@@ -1234,11 +1234,18 @@ func lowerView(program: *Program, index: u32)
     let address = builder.newValue(.I64)
     let kind    = builder.newValue(.I64)
     let isShape = isPlainInterface(types, goal)
+    var candidates: Array!{u32}
     let view    = isShape ? builder.newValue(.I64) : NoValue
     builder.target.paramCount = isShape ? 3 : 2
     lookInsideInterfaces(program, ref body, index, address, kind, view)
-    for i in program.infos.order.count
+    if not isShape
     {
+        candidates = viewCandidates(program, index, goal)
+    }
+
+    for place in isShape ? program.infos.order.count : candidates.count
+    {
+        let i          = isShape ? place : candidates[place]
         let key        = program.infos.order[i]
         let type       = cast #wrap (u32, key)
         let record     = deref types.get(type)

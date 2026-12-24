@@ -123,7 +123,8 @@ struct Interpreter
         windowSize:  u64
         fill:        maybe InterpreterFill     // Gives the missing pages
         filled:      Array!{u64}     // One bit for each page of the data that is there
-        dataUses:    u32             // Number of accesses outside of the window while pages are missing
+        dataUses:    u64             // Number of accesses outside of the window while pages are missing
+        maxDataUses: u64             // Number after which every page is loaded
 
         registers:   maybe [*] u64
         frames:      maybe [*] Frame     // Callers of the running function
@@ -168,8 +169,10 @@ private const MemoryTail = 16_u64
 // Size of the parts of the data that a program loads when it first uses them.
 private const DataPageSize = 256_u64
 
-// Uses of the data after which loading every page costs less than looking for the missing ones.
-private const MaxDataUses = 16 * 1024_u32
+// Uses of the data after which loading every page costs less than looking for the missing ones: at least this
+// number, and one for each part of this size of the data. A large program has far more data than one evaluation reads.
+private const MinDataUses = 16 * 1024_u64
+private const DataPerUse  = 32_u64
 
 // Addresses below are never valid, as in a process.
 private const NullPageSize = 4096_u64
@@ -478,8 +481,9 @@ private impl Interpreter
         .registers = cast([*] u64, Memory.alloc(.options.registerCount * 8, alignment: 16))
         .frames    = cast([*] Frame, Memory.alloc(.options.maxDepth * #sizeof(Frame), alignment: 16))
         Memory.clear(memory, .dataStart)
-        .fill     = fill
-        .dataUses = 0
+        .fill        = fill
+        .dataUses    = 0
+        .maxDataUses = Math.max(MinDataUses, dataSize / DataPerUse)
         if fill != null
         {
             .filled.resize(dataSize / DataPageSize / 64 + 1)
@@ -561,7 +565,7 @@ private impl Interpreter
         }
 
         .dataUses += 1
-        if .dataUses > MaxDataUses
+        if .dataUses > .maxDataUses
         {
             .touch(0, .dataSize)
             .openWindow()

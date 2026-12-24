@@ -48,7 +48,8 @@ The interpreter and the JIT consume the same IR. The interpreter is the referenc
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
 
 An evaluation at compile time gives the interpreter only what it uses. The data of the module is copied by
-pages when the program first reads them. A short evaluation runs the code as it was lowered. One that
+pages when the program first reads them, and a large program has far more of it than one evaluation reads, so the
+rest is only copied after many accesses for its size. A short evaluation runs the code as it was lowered. One that
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
 instruction of several ones. Both forms of the decoded code must give the same result.
 
@@ -61,6 +62,10 @@ Under the same condition, an evaluation can print. The text waits until the eval
 that starts again would print twice, and comes out before the program runs. The code of a script that prints
 while it is compiled is not kept, so that each run says the same.
 
+The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
+that needs it writes it again when types came since. `viewCandidates` remembers which ones can hold the type, and
+only judges the new ones.
+
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A
 thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
 these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the
@@ -71,7 +76,10 @@ of consecutive functions, which are then joined in order.
 Threads also share the modules of a workspace. Each module has its own program, so several of them are analyzed
 and compiled at once, while one thread takes them in order to report their messages, write their files and run
 them. A program must then not change what the others read: the sources of an imported module are shared, but not
-the messages about them. The analysis of one program stays on one thread, because most bodies add to its tables.
+the messages about them. The analysis of the bodies of one program stays on one thread, because most of them add to
+its tables. The judgments that follow only read the finished code. Threads share those of the values and of the
+views: `ViewSchedule` gives a function to a thread once those that it calls are judged, and the order of the
+groups, not the one of the threads, decides what is known of another function and which message comes first.
 
 ## Contracts
 
@@ -349,7 +357,7 @@ it, so discuss the contract before the code.
   A place without a mark never gives a message.
 - Functions are judged after those that they call. `CallSummary` holds what each one writes in the memory
   of its caller and what it returns, in terms of its parameters. A finished group is only read, so independent
-  groups can be judged at the same time.
+  groups are judged at the same time in a large program, each thread with its own `BorrowAnalyzer`.
 - A summary is exact or absent. Functions that call each other have four turns to settle. After that, or when a
   function writes more than 64 places, or puts together the places it reaches, nothing is known of it. Its
   callers then report nothing about the call.
@@ -563,6 +571,9 @@ The semantic layer differs on purpose in these cases:
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
   variables. `swc-cpp` has the same rule.
+- An evaluation whose result holds the address of something as a number is refused, since the number would be the address
+  that the compiler had. `cast(u64, text.buffer)` alone stays an address, which the program corrects when it is loaded:
+  it is accepted, and `swc-cpp` refuses it. A comparison with null and a remainder are plain numbers.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.

@@ -308,22 +308,29 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.050 — Prove a guard once in place of at each turn
 
-- Evidence: read in the code of `release-safe`. A loop `for i in n` that reads `a[i]` keeps its guard at each turn. A loop on
-  an `Array` compares its buffer with null at each turn. The loops over `a.count` keep none, and neither does one that
-  reads `a[i]` and `b[i]` after `if a.count != b.count { return 0 }`: `guardprover.swg` removes them.
+- Evidence: read in the code of `release-safe`. The four loops have no guard in the form that normally runs: `for i in n` that
+  reads `a[i]`, the loop on an `Array`, the one over `a.count`, and the one that reads `a[i]` and `b[i]` after
+  `if a.count != b.count { return 0 }`. The first two are copied without their guards by `loopguardmover.swg`, and the loop that
+  was written runs, with its guards, when one of them would fail.
 - Evidence: `swc build --module std/modules/core -bc release-safe --show-checks --export-api-dir <dir>` counts what stays in
-  `core`: 13000 tests, 6000 of them in loops. 7200 look for an overflow, 1200 for an index, 1900 for null and 430 are checks
-  that `core` writes itself, such as the index of an `Array`. There were 17800, 10300, 2700, 1900 and 520 before these proofs.
-  Most of the others read a count, an index or an address from memory.
-- Evidence: the time that the guard of borrowed values (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this
-  compiler.
-- Evidence: with only the guards of indices and integers, `release` takes 17% more time on the median of the codecs, the
-  video and `sema`, and up to 75% on `mpeg2`; the loop of `saxpy` takes 32 times its time, since it is no longer computed
-  with vectors ([measures](../docs/design/safety/measures.md#3-tests-that-stay-in-release)). Strict safety waits for this entry.
-- Next: move out of the loop a test that does not depend on the turn, or that one test before the loop can answer for all
-  the turns.
-- Done when: these four loops have no guard inside, the errors keep their place, and a report counts what stays in
-  `core` for each kind of guard.
+  `core`: 12910 tests, 5959 of them in loops, for 17787 and 9270 before. 7172 look for an overflow (10275 before), 1191 for an
+  index (2681), 1913 for null (1894), and 428 are checks that `core` writes itself (523). The loops that were copied still count.
+- Evidence: time added to `release` by the guards of indices and integers only, before and after, on a shared machine with about
+  10% of noise. On the 18 measures of the codecs, the video and `sema`, the median goes from 16 to 14% and the worst from
+  48 to 35%: `h264` 25 and 35%, `h265` 25 and 28%, `mpeg2` 45 and 19%, `vp9` 48 and 11%, `sema` on `core` 10 and 15%. This is still
+  far over the limit of 3%.
+- Evidence: the kernels `matmul`, `saxpy`, `cmul` and `particles`, which took 5 to 33 times their time, are within the noise of
+  `release`. `spectral` (+142%), `collatz` (+141%), `fib` (+121%), `trialdiv` (+103%) and `imix` (+583%) keep theirs, mostly
+  sums and products that can overflow.
+- Evidence: 12 of the 13 kernels that end in `release-safe` take 2 to 74 times their time. Without the guard of borrowed values
+  (`Swag.SafetyWhat.ValueBorrow`) alone, they take about the times above, so most of the rest is this guard.
+- Evidence: what stays compares mostly values read from memory, or sums without a known bound. `i < n / 4` then `a[i * 4 + 3]`
+  is not proven either.
+- Next: measure again after the changes of `indexsimplifier.swg` that fold the tests decided by the bounds of a counter, and take out
+  of `guardprover.swg` what they do too. Then read which guards stay in the loops of `h264`, `h265` and `zstd`, and try the overflow
+  flag of the processor for the sums.
+- Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
+  `core` for each kind of guard, and the last measures are here.
 - Related: std.compiler.074, language.design.067
 
 ### std.compiler.053 — Offer an edit for a mistyped name

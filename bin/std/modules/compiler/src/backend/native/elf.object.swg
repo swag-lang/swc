@@ -7,8 +7,10 @@ using Core
 //
 // Its sections are `.text`, `.rodata` for the constants of the code, and one section for the module
 // data. The data is never split, since the code can go from any byte of it to any other.
-func writeObject(program: *const Native.Program)->Array!{u8}
+func writeObject(program: *const Native.Program)->Array!{u8} fail
 {
+    // The linker only knows how to write a whole address.
+    try Native.requireMoving(program.module, 0)
     // The symbols of the first sections have the same numbers as the sections.
     const Text      = 1_u32
     const Constants = 2_u32

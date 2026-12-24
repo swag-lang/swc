@@ -186,3 +186,50 @@ func buildSample()->IrModule
     // The hash of "GLIBC_2.3.2".
     Swag.require(elf.read!{u32}(elf.section(".gnu.version_r").offset + 16) == 0x0969_1972)
 }
+
+// A constant can replace a part of an address when the file stays in place, and its low byte anywhere.
+#test
+{
+    var module = buildSample()
+    module.data[48] = 0x55
+    module.relocations[1].parts = 0xF0
+    let bytes = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: Libc})
+    let elf   = ElfReader.open(bytes.toSlice(), 2)
+    let data  = elf.section(".data").address
+    Swag.require(elf.read!{u64}(elf.offsetOf(data + 48, 6)) == ((data + 5000) & ~0xFFFF_FFFF_u64 | 0x55))
+
+    module.relocations[1].parts = 0xFE
+    let movable = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: Libc, isPositionIndependent: true})
+    let other   = ElfReader.open(movable.toSlice(), 3)
+    let place   = other.section(".data").address
+    var isFound = false
+    for ref it in other.relocations(".rela.dyn") where it.offset == place + 48
+    {
+        Swag.require(it.type == 8 and it.addend == cast(s64, (place + 5000) & ~0xFF_u64 | 0x55))
+        isFound = true
+    }
+
+    Swag.require(isFound)
+}
+
+// A file that moves by whole pages does not know the second byte, nor an object any of them.
+#test
+{
+    var module = buildSample()
+    module.relocations[1].parts = 0xFD
+    let choices: [3] NativeOptions = [
+        {output: .Executable, format: .Elf, entry: 0, imports: Libc, isPositionIndependent: true},
+        {format: .Elf},
+        {format: .Pe}]
+    var refusals = 0
+    for options in choices
+    {
+        discard catch buildNative(ref module, options)
+        {
+            refusals += 1
+            continue
+        }
+    }
+
+    Swag.require(refusals == 3)
+}

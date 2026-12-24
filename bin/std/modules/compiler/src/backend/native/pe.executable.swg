@@ -70,6 +70,7 @@ private struct ImageWriter
     dataOffset:  u64     // Place of the module data in the file
     textOffset:  u64
     identity:    u64     // Place in the file of the number of the debug information
+    isFixed:     bool    // The system must load the file at `base`
 }
 
 // Writes an executable or a shared library for Windows.
@@ -87,9 +88,15 @@ private struct ImageWriter
 // The third and the fourth ones follow each other, for the module data to stay one block.
 func writeImage(program: *const Native.Program)->Array!{u8} fail
 {
-    // The system moves a file by 64 KB at least, which keeps the two low bytes of an address.
-    try Native.requireMoving(program.module, 0x03)
-    let module = program.module
+    // The system moves a file by 64 KB at least, which keeps the two low bytes of an address. An executable can
+    // also ask to stay in place, when a constant replaces other bytes.
+    let module  = program.module
+    let isFixed = program.output == .Executable and not Native.canMove(module, 0x03)
+    if not isFixed
+    {
+        try Native.requireMoving(module, 0x03)
+    }
+
     let size   = module.data.count + program.code.text.count + program.code.constants.count * 8 + (program.imports.count + program.exports.count) * 128 +
                  program.code.functions.count * 256 + 16 * PageSize + (program.output == .Executable ? (unwrap program.resources).icon.count : 0)
     if size > cast(u64, Swag.S32.Max)
@@ -97,7 +104,7 @@ func writeImage(program: *const Native.Program)->Array!{u8} fail
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
     }
 
-    var image = ImageWriter{program: program, base: program.output == .SharedLibrary ? LibraryBase : ExecutableBase}
+    var image = ImageWriter{program: program, isFixed: isFixed, base: program.output == .SharedLibrary ? LibraryBase : ExecutableBase}
     image.bytes.reserve(size - module.data.count + Elf.filledSize(module))
     image.write()
     return #move image.bytes
@@ -446,7 +453,7 @@ private impl ImageWriter
         const Address64 = 0xA000_u16
 
         let module = .program.module
-        if module.relocations.isEmpty()
+        if module.relocations.isEmpty() or .isFixed
         {
             return
         }
@@ -554,6 +561,7 @@ private impl ImageWriter
     {
         const MachineX64       = 0x8664_u16
         const OptionalSize     = 240_u16
+        const HasNoRelocation  = 0x0001_u16
         const IsExecutable     = 0x0002_u16
         const CanUseAllMemory  = 0x0020_u16
         const IsLibrary        = 0x2000_u16
@@ -564,7 +572,8 @@ private impl ImageWriter
         const HeapSize         = 0x10_0000_u64
 
         // Any address, also above four gigabytes, no code in the data, and no change for a remote session.
-        const Security = 0x8160_u16
+        const Security   = 0x8160_u16
+        const CanBeMoved = 0x0060_u16
 
         let program   = .program
         let code      = ref program.code
@@ -589,7 +598,7 @@ private impl ImageWriter
         header.addLittleEndian(0_u32)     // No date: the same program is always the same file
         header.addLittleEndian(0_u64)     // No symbols
         header.addLittleEndian(OptionalSize)
-        header.addLittleEndian(cast(u16, IsExecutable | CanUseAllMemory | (isLibrary ? IsLibrary : 0)))
+        header.addLittleEndian(cast(u16, IsExecutable | CanUseAllMemory | (isLibrary ? IsLibrary : 0) | (.isFixed ? HasNoRelocation : 0)))
 
         header.addLittleEndian(HasWideAddresses)
         header.addLittleEndian(0_u16)
@@ -609,7 +618,7 @@ private impl ImageWriter
         header.addLittleEndian(cast(u32, .sections[0].offset))
         header.addLittleEndian(0_u32)
         header.addLittleEndian(program.hasWindow ? WindowSystem : ConsoleSystem)
-        header.addLittleEndian(Security)
+        header.addLittleEndian(cast(u16, .isFixed ? Security & ~CanBeMoved : Security))
         header.addLittleEndian(StackSize)
         header.addLittleEndian(PageSize)
         header.addLittleEndian(HeapSize)

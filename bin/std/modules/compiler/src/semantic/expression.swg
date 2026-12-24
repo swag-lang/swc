@@ -1937,7 +1937,6 @@ func viewCString(body: *Body, value: Operand, node: NodeId)->Operand
     return Operand.value(type, address, body.scalar(callLibrary(body, "lengthOf", [view], node)))
 }
 
-// Returns one element of an array, a slice, a string or a block pointer.
 // Returns whether a type is the one of an array literal whose elements have different types.
 private func isListed(body: *Body, type: TypeId)->bool
 {
@@ -1968,6 +1967,7 @@ private func listedElement(body: *Body, value, index: Operand, node: NodeId)->Op
     return fieldOf(body, value, body.program.names.intern(Format.toString("item%", place.bits)), node)
 }
 
+// Returns one element of an array, a slice, a string or a block pointer.
 private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Operand
 {
     let program = body.program

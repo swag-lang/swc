@@ -414,19 +414,14 @@ in the `compiler.*` files.
 
 ### std.compiler.036 — Accept the programs that only `swc` compiles
 
-- Evidence: these sources of `bin/unittests` pass with `swc` and fail here. `union_constant_relocations`: a constant
-  union that replaces a part of an address. `run_pointer_constant`: a `#run` that returns memory it allocated.
-  `index_list_aggregate`: `values[1, 0]` on lists of different lengths. `execution_lane`: a `#run` that changes a global
-  variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
+- Evidence: these sources of `bin/unittests` pass with `swc` and fail here. `execution_lane`: a `#run` that changes a
+  global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
   64 bits. `literal_child_context`: the type of the second list comes from the first one.
 - Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `value_borrow_defaults`, `lifecycle_return_storage_local`,
   `error_storage`, `bound_check` and, in `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a
   move that `docs/design/compiler/README.md` decides to spare.
-- Evidence: a first correction of `union_constant_relocations`, `run_pointer_constant` and `index_list_aggregate` is in
-  the sources, and the three pass on Linux in release and devmode. It is not finished: it has no test of its own, the
-  executables for Windows were not run, `elf.object.swg` must refuse the partial addresses with
-  `requireMoving(module, 0)`, and a `#run` that returns a `[*] T` is still refused. The tests of the module and the
-  three generations of `swcs` were not run with it.
+- Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
+  its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
 - Evidence: `Swag.assert(value: ...)` by name is refused, and a wrong name there is reported for `require`.
 - Next: correct them in this order, without removing or weakening a test. Several sources also cast the address of a
   field of a `const` receiver to a pointer that can write, which is refused here: decide whether the reference states

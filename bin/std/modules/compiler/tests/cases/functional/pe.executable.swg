@@ -115,3 +115,38 @@ const Options = NativeOptions{output: .Executable, format: .Pe, entry: 0, import
 
     Swag.panic("a system call was accepted", #curlocation)
 }
+
+// A constant can replace a part of an address. The two low bytes stay the same wherever the system loads the file; with
+// other ones, the file asks to stay in place, and a library is refused.
+#test
+{
+    var module = buildSample()
+    module.data[48] = 0x55
+    module.data[49] = 0x66
+    module.relocations[1].parts = 0xFC
+    let bytes = expect buildNative(ref module, Options)
+    let file  = PeReader.openImage(bytes.toSlice())
+    let data  = file.section(".data").address
+    let base  = file.read!{u64}(file.optional() + 24)
+    let whole = base + data + 5000
+    Swag.require(base % 0x1_0000 == 0)
+    Swag.require(file.read!{u64}(file.offsetOf(data + 48)) == ((whole & ~0xFFFF_u64) | 0x6655))
+    Swag.require(file.moved().toSlice() == [data + 8, data + 48])
+
+    module.relocations[1].parts = 0xF0
+    let fixedBytes = expect buildNative(ref module, Options)
+    let fixedFile  = PeReader.openImage(fixedBytes.toSlice())
+    Swag.require(fixedFile.read!{u64}(fixedFile.offsetOf(data + 48)) == ((whole & ~0xFFFF_FFFF_u64) | 0x6655))
+    Swag.require(fixedFile.find(".reloc") == null and fixedFile.directory(5).size == 0)
+    Swag.require(fixedFile.read!{u16}(fixedFile.optional() + 70) == 0x8100)
+    Swag.require(fixedFile.read!{u16}(fixedFile.optional() - 2) & 1 == 1)
+
+    var isRefused = false
+    discard catch buildNative(ref module, {output: .SharedLibrary, format: .Pe, imports: Imports, libraryName: "a.dll"})
+    {
+        isRefused = true
+        return
+    }
+
+    Swag.require(isRefused)
+}

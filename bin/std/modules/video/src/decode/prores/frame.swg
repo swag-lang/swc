@@ -1,6 +1,6 @@
 //! Format: Apple ProRes (SMPTE RDD 36) decoder component.
-//! Supported: 4:2:2 and 4:4:4 frames at the depth they are decoded with, planar export with alpha at that depth or in eight bits without, and RGB with alpha.
-//! Role: This file owns picture storage and its conversion to what a reader returns.
+//! Supported: 4:2:2 and 4:4:4 frames at the depth they are decoded with, and planar export with alpha at that depth or in eight bits.
+//! Role: This file owns picture storage and its export to what a reader returns.
 //
 #global namespace ProRes
 #global internal
@@ -10,7 +10,6 @@ using Core, Core.Math, Pixel
 // How the alpha of a frame is decoded.
 enum AlphaForm
 {
-    None
     Bytes     // Reduced to eight bits.
     Coded     // As the frame codes it.
 }
@@ -77,6 +76,17 @@ impl Frame
         .writePlane(2, target.chromaR.storage(), target.strideChroma)
     }
 
+    // Gives `target`, which holds the colour of this frame, the alpha it was decoded with.
+    mtd const writeAlpha(target: *PlanarFrame)
+    {
+        let width = cast(u64, .width)
+        target.alpha.resize(.alpha.isEmpty() ? 0 : width * cast(u64, .height))
+        for row in target.alpha.count / width
+        {
+            Memory.copy(target.alpha.storage() + row * width, .alpha.storage() + row * .strides[0], width)
+        }
+    }
+
     private mtd const writePlane(index: u64, target: [*] u8, width: u64)
     {
         let source = .planes[index].storage()
@@ -103,46 +113,6 @@ impl Frame
         if hasAlpha
         {
             copyDeepPlane!{u16}(target.alpha.storage(), target.strideLuma, .deepAlpha.storage(), .strides[0], target.strideLuma, .height)
-        }
-    }
-
-    // Converts `planes`, which hold the colour of this frame, to packed colour, with the alpha it was
-    // decoded with. `colour` keeps storage between frames.
-    mtd const writeImage(target: *Image, planes: *const PlanarFrame, colour: *Image)
-    {
-        if .alpha.isEmpty()
-        {
-            planes.view().convertToRgb(target)
-            return
-        }
-
-        planes.view().convertToRgb(colour)
-        let width  = cast(s32, .width)
-        let height = cast(s32, .height)
-        if target.width != width or
-           target.height != height or
-           target.pixelFormat != .RGBA8 or
-           target.alphaMode != .Straight
-        {
-            deref target = Image.create(width, height, .RGBA8)
-        }
-
-        let alpha  = .alpha.storage()
-        let stride = .strides[0]
-        parallel for |target, colour, alpha, stride| row in cast(u64, height)
-        {
-            // An image stores its rows from the bottom.
-            let stored = cast(u64, target.height) - 1 - row
-            let source = colour.pixels.storage() + stored * cast(u64, colour.rowStride)
-            let output = target.pixels.storage() + stored * cast(u64, target.rowStride)
-            let line   = alpha + row * stride
-            for column in cast(u64, target.width)
-            {
-                output[column * 4]     = source[column * 3]
-                output[column * 4 + 1] = source[column * 3 + 1]
-                output[column * 4 + 2] = source[column * 3 + 2]
-                output[column * 4 + 3] = line[column]
-            }
         }
     }
 }

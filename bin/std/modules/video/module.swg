@@ -213,7 +213,7 @@ The built-in formats cover these streams.
 - Apple ProRes video decodes every 422 and 4444 profile, progressive or interlaced. Both fields of
   an interlaced picture share one frame, on alternate lines. Every picture is a seek point. Planes
   of 8 bits are in 4:2:2 or 4:4:4, and deep ones keep 10 or 12. A 4444 picture that carries alpha gives an RGBA image
-  with straight alpha, and deep planes with an alpha of 8 or 16 bits; planes of 8 bits leave alpha out. ProRes RAW is refused, and so are a damaged or
+  with straight alpha, and planes with their alpha, which deep ones keep in 8 or 16 bits. ProRes RAW is refused, and so are a damaged or
   incomplete picture and a change of the picture dimensions.
 - Avid DNxHD and DNxHR (VC-3) video decodes every compression identifier of SMPTE ST 2019-1, progressive or
   interlaced, in 4:2:0, 4:2:2, 4:4:4, and RGB of 8, 10, or 12 bits. Every picture is a seek point. Alpha is left out.

@@ -565,6 +565,17 @@ private func edgeSpread(image: *Image, row: s32)->s32
     view.updateVideoFrame(ref picture)
     Swag.require(view.uploadedTexture.handle == textureHandle)
 
+    // So does one with an opacity, which shows the ground of the view.
+    let covered = host.render().pixelColor(150, 100)
+    var alpha: Array!{u8}
+    alpha.resize(100 * 50)
+    var clear = picture
+    clear.alpha       = alpha.storage()
+    clear.alphaStride = 100
+    view.updateVideoFrame(ref clear)
+    Swag.require(view.uploadedTexture.handle == textureHandle)
+    Swag.require(host.render().pixelColor(150, 100) != covered)
+
     // A stream changing its chroma height needs a fresh texture at the same luma size.
     var fullHeight = picture
     fullHeight.chromaR = planes.storage() + 100 * 50 + 50 * 50

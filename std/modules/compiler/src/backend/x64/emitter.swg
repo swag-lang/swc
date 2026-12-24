@@ -46,6 +46,7 @@ enum Routine: u8
     Equal      // Tells by the zero flag whether `rcx` bytes at `rsi` and `rdi` are the same
     Copy       // Copies `rcx` bytes, [[MaxInlineBytes]] or more, from `rsi` to `rdi`
     Clear      // Clears them at `rdi`
+    Forget     // Forgets the calls from the host that a jump to an earlier place abandons
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -155,7 +156,7 @@ struct Emitter
     sizes:        Array!{u32}                       // Bytes of the body of each function
     split:        maybe *const JitSplit  = null     // How the program finds the functions that come later
     outer:        maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
-    routines:     [8] u32                           // Offset of each [[Routine]]
+    routines:     [9] u32                           // Offset of each [[Routine]]
     byteRoutines: u32                               // Offset of the ones that work on bytes, which end where the functions start
     checkStack:   bool
     isNative:     bool
@@ -468,7 +469,7 @@ private impl Emitter
         let savedInts   = .abi.calleeSaved & 0xFFFF
         let savedFloats = .abi.calleeSaved >> 16
         let vectorBytes = cast(s32, Math.countOnes(savedFloats)) * 16
-        asm.need(2048)
+        asm.need(3072)
 
         // Save what the host expects to find unchanged, and link this call to the enclosing one.
         .routines[cast(u8, Routine.Enter)] = asm.size()
@@ -554,6 +555,7 @@ private impl Emitter
         asm.clearFloat(Xmm0)
         asm.byte(0xE9)
         asm.dword(leave - #wrap (asm.size() + 4))
+        .emitForget(vectorBytes)
         if .split != null
         {
             .emitAwait()
@@ -4906,6 +4908,11 @@ private impl Emitter
             // The address of a function that only the program knows waits before that of the result.
             let isIndirect = .module.hosts[inst.a].isIndirect
             let target     = isIndirect ? .lastWord(inst, count) : Mem{}
+            if not .isNative and jumpsBack(.module.hosts[inst.a].name.toString())
+            {
+                asm.callTo(.Label, cast(u8, Routine.Forget))
+            }
+
             asm.callOperand(memOperand(isIndirect ? Mem{base: Rsp, disp: target.disp - 8} : .hostMem(inst.a)))
             .storeWords(inst, count)
             .checkPending()

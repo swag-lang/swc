@@ -413,6 +413,10 @@ it, so discuss the contract before the code.
 - Native functions share the routines that compare a number of bytes that is not known, and that copy or clear between 192
   and 2048 bytes. A routine uses the registers of the instruction and no stack, but its call writes below the stack
   pointer: `layFrame` counts it. They come before the first function, which tells the fault handler to report their caller.
+- `Context.entry` of the JIT is the innermost call from the host, and each call keeps the one before it. A jump to an
+  earlier place, as `catchPanic` makes, abandons the calls in between: `emitForget` runs before the functions that
+  `jumpsBack` names, and finds the call that holds the frame of this place. Add to it any other function of the system
+  that jumps.
 - An executable has a symbol table only when it has debug information.
 - A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
   rows out of the unwind tables.

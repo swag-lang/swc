@@ -85,7 +85,7 @@ func lowerVariables(body: *Body, node: NodeId)
     {
         for token in tokens
         {
-            declareDefault(body, token, type, flags)
+            declareDefault(body, token, type, typeNode, flags)
         }
 
         return
@@ -225,7 +225,8 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
             writeDefault(body, type, offset, token)
         }
 
-        discard requireWholeAddresses(body, type, offset, record.size, init != 0 ? init : typeNode)
+        let origin = init != 0 ? init : typeNode
+        discard requireWholeAddresses(body, type, offset, record.size, origin) and requireKnownDefaults(body, type, offset, record.size, origin)
 
         // The functions declared after it can use it too.
         let name   = program.nameOf(body.unit, token)
@@ -249,13 +250,13 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
     }
 }
 
-private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8)
+private func declareDefault(body: *Body, token: TokenId, type: TypeId, typeNode: NodeId, flags: u8)
 {
     let name       = body.program.nameOf(body.unit, token)
     let hasDefault = flags & NodeFlag.VarConst == 0 and body.kindOf(type) == .Struct
     if flags & NodeFlag.VarConst != 0 and (body.kindOf(type) == .Struct or body.kindOf(type) == .Record)
     {
-        declareConstant(body, token, defaultOf(body, type, token))
+        declareConstant(body, token, wholeConstant(body, defaultOf(body, type, token), typeNode))
         return
     }
 

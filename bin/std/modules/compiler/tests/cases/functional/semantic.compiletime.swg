@@ -74,7 +74,21 @@
            const A = f(1)
            #main { Swag.print(A) }"""
     let expected =
-        """1:28 sema_err_assert_failed: assertion does not hold"""
+        """1:28 sema_err_assert_failed: assertion does not hold: x > 3"""
+    expectMessages(source, expected)
+}
+
+// A check that does not hold is an error, and the evaluation goes on.
+#test
+{
+    let source =
+        """func f()->s32 { var a = 0; Swag.check(a == 1); a += 1; Swag.check(a == 2, "again"); return a + 1 }
+           const A = #run f()
+           #assert(A == 2)
+           #main { Swag.print(A) }"""
+    let expected =
+        """1:33 sema_err_check_failed: check does not hold: a == 1
+           1:61 sema_err_check_failed: check does not hold: again"""
     expectMessages(source, expected)
 }
 
@@ -122,7 +136,9 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """3:11 sema_err_constant_storage_not_static: cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'"""
+        """3:11 sema_err_constant_storage_not_static: cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'
+           2:2 sanity_err_borrow_escape: borrowed data from local variable 'b' escapes through a return value; [help] copy the data or keep 'b' alive longer
+           1:24 sema_note_borrow_source_declared_here: borrow source 'b' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -133,7 +149,7 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """2:11 sema_err_compiler_error: compile-time error: it calls a function that only the running program has
+        """2:11 sema_err_expr_not_const: expression needs a compile-time value
            1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
     expectMessages(source, expected)
 }
@@ -143,11 +159,11 @@
     let source =
         """func f()->s32 { Swag.print("ct\\n"); return 1 }
            const A = #run f()
-           #main { Swag.print(A) }"""
-    let expected =
-        """2:16 sema_err_compiler_error: compile-time error: it calls a function that only the running program has
-           1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
-    expectMessages(source, expected)
+           #[Swag.ConstExpr]
+           func g()->s32 { Swag.print("ct\\n"); return 2 }
+           const B = g()
+           #main { Swag.print(A, B) }"""
+    expectOutput(source, "12")
 }
 
 #test
@@ -183,7 +199,7 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """4:11 sema_err_compiler_error: compile-time error: it does not end after 500 million instructions
+        """4:11 sema_err_compiler_error: compile-time error: it does not end after 700 million instructions
            1:17 sema_note_not_constant: this subexpression is not a compile-time constant"""
     expectMessages(source, expected)
 }
@@ -229,7 +245,7 @@
            const B = expect f(9)
            #main { Swag.print(B) }"""
     let expected =
-        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error"""
+        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error [[string]]"""
     expectMessages(source, expected)
 }
 
@@ -279,7 +295,7 @@
              x += 1 }
             }"""
     let expected =
-        """1:17 sema_err_not_value_expr: expected a value expression here"""
+        """1:17 sema_err_run_expr_void: a '#run' expression cannot have type 'void'; [help] use '#run' as a statement, or make it return a value"""
     expectMessages(source, expected)
 }
 
@@ -476,4 +492,108 @@
            const Known = #run last(7)
            #main { Swag.print(Known, "\\n") }"""
     expectOutput(source, "7\n")
+}
+
+// Long evaluations share the functions that the first one optimized, whatever they give to them.
+#test
+{
+    expectOutput("""
+        func mix(value, by: u64)->u64 => (value ^ by) * 31 % 1000003
+        func fold(seed, count: u64)->u64
+        {
+            var result = seed
+            for i in count
+            {
+                result = mix(result, i)
+            }
+            return result
+        }
+        func depth(level: u64)->u64 => level == 0 ? fold(1, 3) : depth(level - 1) + level
+        func isSame(value: u64, seed, count: u64)->bool => value == fold(seed, count)
+        const First  = #run fold(7, 200000)
+        const Second = #run fold(9, 200001)
+        const Third  = #run fold(7, 200000) + depth(300)
+        #main { Swag.print(isSame(First, 7, 200000), isSame(Second, 9, 200001), Third - First == depth(300)) }
+        """, "truetruetrue")
+}
+
+// The fields of a packed struct hold addresses that are not aligned.
+#test
+{
+    expectOutput("""
+        #[Swag.Pack(1)]
+        struct Tight { kind: u8; name: string; link: maybe *const s32 }
+        var g_Value = 42
+        const Rows: [2] Tight = [{1, "first", null}, {2, "second", null}]
+        var g_Tight = Tight{3, "third", null}
+        #main
+        {
+            g_Tight.link = ref g_Value
+            let row   = Rows[1]
+            let tight = g_Tight
+            Swag.print(row.name, " ", tight.name)
+        }
+        """, "second third")
+}
+
+// A block that runs at compile time gives the address of its constants and of its values, and shows its own memory as a result.
+#test
+{
+    let source =
+        #raw """struct Pair { name: string, count: u64 }
+           struct Found { all: [2] Pair, more: [..] u8 }
+           func swap(n: u32)->u32 => n
+           func seen(p: *const u32)->u32 => deref p
+           func fill(text: string, pairs: [..] Pair, bytes: [..] u8)
+           {
+               for i in pairs.count
+               {
+                   pairs[i] = {name: text[i until i + 2], count: i}
+                   bytes[i] = 7
+               }
+           }
+           const Called = #run { let b = swap(7); return seen(ref b) }
+           const Known  = #run { let b = 7_u32; return seen(ref b) }
+           const All = #run
+           {
+               var pairs: [2] Pair
+               var bytes: [8] u8
+               fill("abcd", pairs, bytes)
+               return Found{pairs, bytes[until 3]}
+           }
+           #main { Swag.print(Called, Known, All.all[0].name, All.all[1].name, All.more.count, All.more[1], All.more[2], "\n") }"""
+    expectOutput(source, "77abbc370\n")
+}
+
+// Constant vectors are read at compile time too.
+#test
+{
+    let source =
+        #raw """alias Four = #simd [4] s32
+           const Known: Four = [5, 6, 7, 8]
+           const Table: [2] Four = [[1, 2, 3, 4], [9, 8, 7, 6]]
+           func sum(n: s32)->s32
+           {
+               var total = Known
+               for i in n { total += Table[i & 1] * Known; }
+               return total[0] + total[3]
+           }
+           const Sum = #run sum(100)
+           #main { Swag.print(Sum, " ", sum(100), "\n") }"""
+    expectOutput(source, "6513 6513\n")
+}
+
+#test
+{
+    // The type of a variable gives the number of elements of its array.
+    let source =
+        """struct Holder { list: [5] s32 }
+           var A: [6] u8
+           var B: Holder
+           var C: [A.count + 1] u8
+           #assert(A.count == 6)
+           #assert(B.list.count == 5)
+           #main { const Count = C.count
+            Swag.print(Count, B.list.count) }"""
+    expectOutput(source, "75")
 }

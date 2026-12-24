@@ -39,7 +39,11 @@ func rejectMember(body: *Body, what: string, type: TypeId, name: NameId, node: N
         return body.reject(.SemaErrMethodPrivate, node, {"sym", text}, {"type", program.typeName(type)})
     }
 
-    return body.reject(unknownMemberOf(body, type), node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
+    let id   = unknownMemberOf(body, type)
+    let near = id == .SemaErrUnknownSymbol ? nearestMember(body, owner, type, name) : ""
+    return near.count == 0
+           ? body.reject(id, node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
+           : body.reject(id, node, {"what", what}, {"type", program.typeName(type)}, {"sym", text}, {"value", near})
 }
 
 // Returns whether a source can use a private declaration of another one, which is a member of a type that both of

@@ -1599,7 +1599,7 @@ internal func readPreparedMantissas!{Guarded: bool, WideDither: bool}(reader: *B
                         {
                             let index = source + offset
                             var value = couplingMantissas[index]
-                            if not value and dither
+                            if dither and not block.couplingBap[index]
                             {
                                 value = noise.get(PreparedMantissaGain[block.couplingExponents[index]])
                             }

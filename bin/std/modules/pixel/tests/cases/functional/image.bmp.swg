@@ -1599,7 +1599,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     srcBuf[2]  = 99_u8     //             R
     srcBuf[72] = 42_u8     // row4 pixel(0) B
 
-    let cb = expect src.encode("memory.bmp")
+    var cb = expect src.encode("memory.bmp")
 
     // File must contain alignment padding: 5 rows x 16 bytes = 80 bytes pixel data
     Swag.require(cb.count() == 134)     // 14+40+80

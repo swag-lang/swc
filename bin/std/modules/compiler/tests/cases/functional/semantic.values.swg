@@ -128,7 +128,7 @@
                var s = 33_u32
                Swag.print(a << s)
            }"""
-    expectTrap(source, .Overflow, 5, 18)
+    expectTrap(source, .BadShift, 5, 18)
 }
 
 #test
@@ -769,6 +769,43 @@
 
 #test
 {
+    // A field of the current value is looked at in the same way.
+    let source =
+        """struct Box { late item: *s32 }
+           impl Box
+           {
+             mtd isSet()->bool => .item != null
+             mtd isBig()->bool { if .item != null and deref .item > 3 { return true }; return false }
+           }
+           #main
+           {
+             var it = 4
+             var b: Box
+             Swag.print(b.isSet(), b.isBig())
+             b.item = ref it
+             Swag.print(b.isSet(), b.isBig())
+           }"""
+    expectOutput(source, "falsefalsetruetrue")
+}
+
+#test
+{
+    // A type names its fields for what does not read them.
+    let source =
+        """struct Q { deep: s16 }
+           struct P { plain: s32; q: Q; free = 2.5 }
+           alias A = P
+           #main
+           {
+             Swag.print(#nameof(P.plain), #nameof(P.q.deep), #nameof(A.q), #nameof(P.free), " ")
+             Swag.print(#nameof(#typeof(P.free)), #sizeof(P.q), #defined(P.plain), #defined(P.none))
+           }"""
+    expectOutput(source, "plaindeepqfree f322truefalse")
+    expectMessages("struct P { x: s32 }\n#main { let a = P.x; Swag.print(a) }", "2:19 sema_err_unknown_symbol: struct 'P' has no member 'x'")
+}
+
+#test
+{
     let source =
         """struct Box { late item: *s32 }
            func read(ok: bool)->s32
@@ -1008,4 +1045,46 @@
              #assert(#typeof(q) == s32)
              Swag.print(q) } }"""
     expectOutput(source, "048")
+}
+
+// A negative number that has a type gives its bits to a cast without a sign.
+#test
+{
+    let source =
+        """#main
+           {
+               const N = -3_s32
+               Swag.print(cast(u16, -120_s16), " ", cast(u64, -1_s32), " ", cast(u32, N + 1), "\\n")
+           }"""
+    expectOutput(source, "65416 18446744073709551615 4294967294\n")
+}
+
+// A bound of a range without a type takes that of the other one.
+#test
+{
+    let source =
+        """#main
+           {
+               const Last = 7
+               for x in 1_u8 to 7 { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1 to 7_u8 { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1_u8 to Last { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1_u8 to 7_u16 { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1_u8 to 7_s32 { Swag.print(#nameof(#typeof(x)), "\\n"); break }
+           }"""
+    expectOutput(source, "u8 u8 u8 u16 s32\n")
+}
+
+// The numbers of a literal array take the type of those before them.
+#test
+{
+    let source =
+        """#main
+           {
+               let first  = [[1_u32, 0xF000_0000], [0xF000_0000, 2]]
+               let second = [[1_u8, 2], [3, 4]]
+               let third  = [[1_u8, 2], [3, 400]]
+               Swag.print(#nameof(#typeof(first[0][0])), " ", #nameof(#typeof(second[0][0])), " ", #nameof(#typeof(third[0][0])), "\\n")
+           }"""
+    expectOutput(source, "u32 u8 s32\n")
 }

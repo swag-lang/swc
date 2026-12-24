@@ -243,3 +243,55 @@
     expectMessages("func f(x: mtd||(s32)) { discard x }\n#main { }",
                    "1:11 sema_err_not_supported: this function type is not supported yet by this compiler")
 }
+
+// An inline function that calls the closure it receives calls the one of its caller, not a copy of it,
+// and a small struct that it hands on keeps its value.
+#test
+{
+    expectOutput("""
+        struct Small { a: s32 }
+        struct Large { a, b, c: s32 }
+        var small: Small
+        var large: Large
+        #[Swag.NoInline]
+        func change(x: s32) { small.a += x; large.a += x }
+        #[Swag.NoInline]
+        func readSmall(x: Small)->s32 { change(1); return x.a }
+        #[Swag.NoInline]
+        func readLarge(x: Large)->s32 => x.a + x.b + x.c
+        #[Swag.Inline]
+        func small1(x: Small)->s32 => readSmall(x)
+        #[Swag.Inline]
+        func small2(x: Small)->s32 { change(1); return x.a }
+        #[Swag.Inline]
+        func large1(x: Large)->s32 => readLarge(x) + readLarge(x)
+        #[Swag.Inline]
+        func once(f: func||()->s32)->s32 => f()
+        #[Swag.Inline]
+        func twice(f: func||()->s32)->s32 { discard f(); return f() }
+
+        #main
+        {
+            var k = 1
+            k += 1
+            let f = func|var k|()->s32 { k += 1; return k }
+            Swag.print(once(f), " ", once(f), " ", twice(f), " ", twice(f), " ")
+            small.a = 10
+            large = {1, 2, 3}
+            Swag.print(small1(small), " ", small2(small), " ", large1(large), "\\n")
+        }
+        """, "3 4 6 8 10 11 16\n")
+}
+
+// A closure receives a variable whose value is known.
+#test
+{
+    let source =
+        """#main
+           {
+               let big = Swag.S32.Max
+               let f: func||()->s32 = func|big|()->s32 { return big }
+               Swag.print(f(), "\\n")
+           }"""
+    expectOutput(source, "2147483647\n")
+}

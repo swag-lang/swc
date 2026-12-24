@@ -832,3 +832,70 @@
            #main { var s: S; s.run(); s.p = .B; s.run() }"""
     expectOutput(source, "1120")
 }
+
+#test
+{
+    // An alias of a function can hold its first generic arguments. The call gives or lets deduce the other ones.
+    let source =
+        """func fill!{T, Count: s32}(value: T)->[Count] T { var r: [Count] T
+            for i in Count { r[i] = value }
+            return r }
+           func convert!{T, U}(value: U)->T => cast(T, value)
+           func sizes!{T, U, V}()->u64 => #sizeof(T) * 100 + #sizeof(U) * 10 + #sizeof(V)
+           func three!{V}(value: V)->[3] V { alias Inner = fill!{V, 3}
+            return Inner(value) }
+           alias Four  = fill!{u8, 4}
+           alias Again = Four
+           alias ToF32 = convert!{f32}
+           alias One   = sizes!{u8}
+           alias Two   = One!{u16}
+           #main { #assert(#typeof(Four(5)) == #type [4] u8)
+            #assert(#typeof(Again(5)) == #type [4] u8)
+            #assert(#typeof(ToF32(5_u8)) == #type f32)
+            #assert(#typeof(three(5_u8)) == #type [3] u8)
+            Swag.print(Again(5)[3], " ", ToF32(3_u8) == 3 and ToF32(4_s32) == 4, " ", Two!{u32}(), " ", One!{u8, u8}(), " ", three(7_u8)[2]) }"""
+    expectOutput(source, "5 true 124 111 7")
+    expectMessages("""func same!{T}(value: T)->T => value
+alias Bad = same!{f32, s32}
+#main { discard Bad(3) }""",
+                   "2:13 sema_err_generic_function_instantiation_failed: cannot instantiate generic function 'same': it accepts 1 generic argument, found 2")
+}
+
+#test
+{
+    // The alias can be declared before its function is used, in a function or in a namespace.
+    let source =
+        """func rep!{T, N: s32}(v: T)->[N] T { var r: [N] T; for i in N { r[i] = v }; return r }
+           alias R4 = rep!{u8, 4}
+           alias R5 = rep!{s32}
+           #main { let b = R4(5); Swag.print(b[3], b.count, #typeof(b)) }"""
+    expectOutput(source, "54[4] u8")
+}
+
+#test
+{
+    let source =
+        """func two!{T, U}(v: T, u: U)->T { discard u; return v }
+           alias R5 = two!{u8}
+           #main { let b = R5(5, "a"); Swag.print(b, #typeof(b)) }"""
+    expectOutput(source, "5u8")
+}
+
+#test
+{
+    let source =
+        """func rep!{T}(v: T)->T => v
+           #main { alias R4 = rep!{u8}
+            Swag.print(#typeof(R4(3))) }"""
+    expectOutput(source, "u8")
+}
+
+#test
+{
+    let source =
+        """namespace A { func rep!{T}(v: T)->T => v
+            alias My = u8
+            alias R4 = rep!{My} }
+           #main { Swag.print(#typeof(A.R4(3))) }"""
+    expectOutput(source, "u8")
+}

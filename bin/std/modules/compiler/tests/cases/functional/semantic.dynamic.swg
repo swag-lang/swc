@@ -90,7 +90,7 @@
             Swag.print(r == null)
             let e = expect cast(*C, p)
             Swag.print(e.e) }"""
-    expectTrap(source, .Uncaught, 11, 10)
+    expectUncaught(source, "[[Swag.BaseError]] $ source value cannot be converted to the requested type", 11, 10)
 }
 
 #test
@@ -340,7 +340,7 @@
            #main { var r = R{null}
             let t = expect cast(maybe *B, ref r)
             Swag.print(t == null) }"""
-    expectTrap(source, .Uncaught, 4, 10)
+    expectUncaught(source, "[[Swag.BaseError]] $ source value cannot be converted to the requested type", 4, 10)
 }
 
 #test

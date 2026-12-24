@@ -1,4 +1,4 @@
-#global namespace ThreeMf
+#global internal
 
 using Core, Core.Math
 
@@ -23,8 +23,19 @@ private const MaxDeflateRatio = 1032_u64
 // Parts in one package. Each costs an index entry far larger than its directory record.
 private const MaxParts = 65536_u64
 
+// Failures the reader reports for every format built on it.
+
+private func zipInvalidError(format: string, values: ...)->Errors.InvalidFormatError
+    => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
+
+private func zipUnsupportedError(format: string, values: ...)->Errors.UnsupportedFormatError
+    => Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
+
+private func zipLimitError(format: string, values: ...)->Errors.OverflowError
+    => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
+
 // One file stored in a package, as the central directory describes it.
-private struct Part
+private struct ZipPart
 {
     name:        string     // Name as written, borrowed from the package bytes.
     packedSize:  u64
@@ -38,7 +49,7 @@ private struct Part
 // Reads the parts of a ZIP package held in memory, such as an Open Packaging Conventions document.
 //
 // Opening reads the central directory only. A part is unpacked on demand by
-// [[Prism.ThreeMf.ZipPackage.read]], and nothing is ever written to disk, so a part name cannot
+// [[Prism.ZipPackage.read]], and nothing is ever written to disk, so a part name cannot
 // reach a file outside the package. Part names are compared without ASCII case, as the packaging
 // conventions require, and two parts of the same name are refused.
 //
@@ -48,12 +59,12 @@ struct ZipPackage
     private
     {
         bytes: [..] const u8 = ""
-        parts: Array!{Part}
+        parts: Array!{ZipPart}
         names: HashTable!{String, u32}
     }
 }
 
-func nameKey(name: string)->String
+func partKey(name: string)->String
 {
     var result = String.from(name)
     result.makeLower(.Latin1)
@@ -61,7 +72,7 @@ func nameKey(name: string)->String
 }
 
 // Location of the central directory and its number of records.
-private struct Directory
+private struct ZipDirectory
 {
     offset: u64
     size:   u64
@@ -84,10 +95,10 @@ private func findEndRecord(bytes: [..] const u8)->u64 fail
         }
     }
 
-    fail invalidError("ZIP package has no end of central directory record")
+    fail zipInvalidError("ZIP package has no end of central directory record")
 }
 
-private func readDirectory(bytes: [..] const u8)->Directory fail
+private func readDirectory(bytes: [..] const u8)->ZipDirectory fail
 {
     let end = try findEndRecord(bytes)
     var result: #returntype
@@ -108,7 +119,7 @@ private func readDirectory(bytes: [..] const u8)->Directory fail
            record > limit - End64Bytes or
            readLittleEndian!{u32}(bytes, record) != End64Signature
         {
-            fail invalidError("ZIP64 locator does not lead to an end of central directory record")
+            fail zipInvalidError("ZIP64 locator does not lead to an end of central directory record")
         }
 
         disks         = readLittleEndian!{u32}(bytes, record + 16) | readLittleEndian!{u32}(bytes, record + 20)
@@ -120,24 +131,24 @@ private func readDirectory(bytes: [..] const u8)->Directory fail
 
     if disks != 0
     {
-        fail unsupportedError("ZIP package is split over several disks")
+        fail zipUnsupportedError("ZIP package is split over several disks")
     }
 
     if result.offset > limit or result.size > limit - result.offset
     {
-        fail invalidError("ZIP central directory lies outside the package")
+        fail zipInvalidError("ZIP central directory lies outside the package")
     }
 
     if result.count > MaxParts
     {
-        fail limitError("ZIP package exceeds the limit of % parts", MaxParts)
+        fail zipLimitError("ZIP package exceeds the limit of % parts", MaxParts)
     }
 
     return result
 }
 
 // Replaces the sizes and the offset that overflow 32 bits by those of the ZIP64 extra field.
-private func applyZip64(part: *Part, extra: [..] const u8) fail
+private func applyZip64(part: *ZipPart, extra: [..] const u8) fail
 {
     if part.size != Swag.U32.Max and
        part.packedSize != Swag.U32.Max and
@@ -169,7 +180,7 @@ private func applyZip64(part: *Part, extra: [..] const u8) fail
         {
             if end - at < 8
             {
-                fail invalidError("ZIP64 field of part \"%\" is truncated", part.name)
+                fail zipInvalidError("ZIP64 field of part \"%\" is truncated", part.name)
             }
 
             deref value = readLittleEndian!{u64}(extra, at)
@@ -199,7 +210,7 @@ impl ZipPackage
         {
             if end - at < DirectoryBytes or readLittleEndian!{u32}(bytes, at) != DirectorySignature
             {
-                fail invalidError("ZIP central directory has a malformed record")
+                fail zipInvalidError("ZIP central directory has a malformed record")
             }
 
             let nameEnd    = at + DirectoryBytes + readLittleEndian!{u16}(bytes, at + 28)
@@ -207,10 +218,10 @@ impl ZipPackage
             let commentEnd = extraEnd + readLittleEndian!{u16}(bytes, at + 32)
             if commentEnd > end
             {
-                fail invalidError("ZIP central directory has a truncated record")
+                fail zipInvalidError("ZIP central directory has a truncated record")
             }
 
-            with var part: Part
+            with var part: ZipPart
             {
                 .name        = cast(string, bytes[at + DirectoryBytes until nameEnd])
                 .flags       = readLittleEndian!{u16}(bytes, at + 8)
@@ -230,10 +241,10 @@ impl ZipPackage
                 continue
             }
 
-            let key = nameKey(part.name)
+            let key = partKey(part.name)
             if result.names.contains(key)
             {
-                fail invalidError("ZIP package names the part \"%\" twice", part.name)
+                fail zipInvalidError("ZIP package names the part \"%\" twice", part.name)
             }
 
             result.names.add(key, cast(u32, result.parts.count))
@@ -243,6 +254,25 @@ impl ZipPackage
         return result
     }
 
+    // Returns the name of the part `name` as the package writes it, or an empty string without such
+    // a part.
+    mtd const nameOf(name: string)->string
+    {
+        let found = .names.tryFind(partKey(name))
+        return found ? .parts[found.value].name : ""
+    }
+
+    // Returns the name of the first part whose extension is `extension`, or an empty string.
+    mtd const firstWithExtension(extension: string)->string
+    {
+        for ref part in .parts where Path.lowercaseExtension(part.name) == extension
+        {
+            return part.name
+        }
+
+        return ""
+    }
+
     // Unpacks the part `name`, and takes its size from `budget`.
     //
     // Fails when the part is absent, encrypted, compressed by another method than Deflate,
@@ -250,33 +280,33 @@ impl ZipPackage
     // The declared size bounds the memory used.
     mtd const read(name: string, budget: *u64)->Array!{u8} fail
     {
-        let found = .names.tryFind(nameKey(name))
+        let found = .names.tryFind(partKey(name))
         if not found
         {
-            fail invalidError("ZIP package has no part \"%\"", name)
+            fail zipInvalidError("ZIP package has no part \"%\"", name)
         }
 
         let part = .parts[found.value]
         if part.flags & FlagEncrypted
         {
-            fail unsupportedError("ZIP part \"%\" is encrypted", name)
+            fail zipUnsupportedError("ZIP part \"%\" is encrypted", name)
         }
 
         if part.method != MethodStored and part.method != MethodDeflate
         {
-            fail unsupportedError("ZIP part \"%\" uses the compression method %, neither stored nor Deflate", name, part.method)
+            fail zipUnsupportedError("ZIP part \"%\" uses the compression method %, neither stored nor Deflate", name, part.method)
         }
 
         if part.size > deref budget
         {
-            fail limitError("ZIP part \"%\" unpacks to % bytes and exceeds the % bytes left to read", name, part.size, deref budget)
+            fail zipLimitError("ZIP part \"%\" unpacks to % bytes and exceeds the % bytes left to read", name, part.size, deref budget)
         }
 
         let packed         = try .packedBytes(ref part)
         let isSizePossible = part.method == MethodStored ? part.size == packed.count : part.size / MaxDeflateRatio <= packed.count
         if not isSizePossible
         {
-            fail invalidError("ZIP part \"%\" declares % bytes, which its % packed bytes cannot give", name, part.size, packed.count)
+            fail zipInvalidError("ZIP part \"%\" declares % bytes, which its % packed bytes cannot give", name, part.size, packed.count)
         }
 
         var result: #returntype
@@ -290,18 +320,18 @@ impl ZipPackage
             var inflater: Compress.Inflate
             catch inflater.decompress(ref result, packed, maxOutputSize: part.size) as e
             {
-                fail invalidError("ZIP part \"%\" cannot be unpacked: %", name, Errors.message(e))
+                fail zipInvalidError("ZIP part \"%\" cannot be unpacked: %", name, Errors.message(e))
             }
         }
 
         if result.count != part.size
         {
-            fail invalidError("ZIP part \"%\" unpacks to % bytes instead of %", name, result.count, part.size)
+            fail zipInvalidError("ZIP part \"%\" unpacks to % bytes instead of %", name, result.count, part.size)
         }
 
         if Hash.Crc32.compute(result.toSlice()) != part.crc
         {
-            fail invalidError("ZIP part \"%\" does not match its checksum", name)
+            fail zipInvalidError("ZIP part \"%\" does not match its checksum", name)
         }
 
         deref budget -= part.size
@@ -309,27 +339,27 @@ impl ZipPackage
     }
 
     // Returns the packed bytes of `part`, which follow its local header.
-    private mtd const packedBytes(part: *const Part)->[..] const u8 fail
+    private mtd const packedBytes(part: *const ZipPart)->[..] const u8 fail
     {
         if part.localOffset > .bytes.count or
            .bytes.count - part.localOffset < LocalBytes or
            readLittleEndian!{u32}(.bytes, part.localOffset) != LocalSignature
         {
-            fail invalidError("ZIP part \"%\" has no local header", part.name)
+            fail zipInvalidError("ZIP part \"%\" has no local header", part.name)
         }
 
         let name  = part.localOffset + LocalBytes
         let start = name + readLittleEndian!{u16}(.bytes, part.localOffset + 26) + readLittleEndian!{u16}(.bytes, part.localOffset + 28)
         if start > .bytes.count or part.packedSize > .bytes.count - start
         {
-            fail invalidError("ZIP part \"%\" extends outside the package", part.name)
+            fail zipInvalidError("ZIP part \"%\" extends outside the package", part.name)
         }
 
         // A directory that renames a stored part would show another package to other readers.
         let nameSize = cast(u64, readLittleEndian!{u16}(.bytes, part.localOffset + 26))
         if cast(string, .bytes[name until name + nameSize]) != part.name
         {
-            fail invalidError("ZIP part \"%\" has another name in its local header", part.name)
+            fail zipInvalidError("ZIP part \"%\" has another name in its local header", part.name)
         }
 
         return .bytes[start until start + part.packedSize]

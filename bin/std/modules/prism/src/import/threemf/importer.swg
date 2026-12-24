@@ -169,7 +169,7 @@ private impl Builder
     // Returns the index in `models` of the part `path`, read at its first use.
     mtd modelIndex(path: string)->u32 fail
     {
-        let key = nameKey(path)
+        let key = partKey(path)
         if let found = .modelIndices.tryFind(key)
         {
             return found.value
@@ -1160,7 +1160,7 @@ private impl Builder
     // Returns the scene image of the part `path`, decoded at its first use.
     mtd imageIndex(path: string)->u32 fail
     {
-        let key = nameKey(path)
+        let key = partKey(path)
         if let found = .imageIndices.tryFind(key)
         {
             return found.value

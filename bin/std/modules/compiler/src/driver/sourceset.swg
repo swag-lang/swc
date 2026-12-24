@@ -27,16 +27,22 @@ impl SourceSet
     // tells why.
     mtd load(paths: [..] const String, workers: u32, options: LexOptions = {}, isLexed = false)
     {
-        .files.clear()
-        .units.clear()
-        .failures.clear()
-        .files.resize(paths.count)
-        .units.resize(paths.count)
-        .failures.resize(paths.count)
+        .prepare(paths.count)
         forEachIndex(paths.count, workers, func|var set = me, paths, options, isLexed|(index: u64)
         {
             set.loadOne(index, paths[index], options, isLexed)
         })
+    }
+
+    // Makes place for `count` empty sources, replacing the previous content.
+    internal mtd prepare(count: u64)
+    {
+        .files.clear()
+        .units.clear()
+        .failures.clear()
+        .files.resize(count)
+        .units.resize(count)
+        .failures.resize(count)
     }
 
     // Returns why the source at `index` could not be read, or nothing when it was.
@@ -63,7 +69,7 @@ impl SourceSet
             return
         }
 
-        .files[index] = #move file
+        deref ref .files[index] = #move file
         parseUnit(ref .units[index], ref .files[index], options, isLexed)
     }
 }

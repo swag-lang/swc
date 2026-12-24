@@ -42,25 +42,6 @@
 #test
 {
     let source =
-        """union U
-           {
-               a: string
-               b: u32
-           }
-
-           const Mixed: U = {a: "x", b: 1}
-           #main
-           {
-               Swag.print(Mixed.b)
-           }"""
-    let expected =
-        """7:30 sema_err_not_supported: a constant that replaces a part of an address is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
         """interface I!{T} { mtd f()->T }
            struct S { x: s32 }
            #main {}"""
@@ -75,17 +56,6 @@
         """func f(x: s32...)->u64 => x.count
            #main { Swag.print(f(1, 2)) }"""
     expectOutput(source, "2")
-}
-
-#test
-{
-    let source =
-        """#[Swag.PrintAst]
-           func f(x: s32) { discard x }
-           #main { f(1) }"""
-    let expected =
-        """1:3 sema_err_not_supported: the attribute 'Swag.PrintAst' is not supported yet by this compiler"""
-    expectMessages(source, expected)
 }
 
 #test
@@ -249,7 +219,7 @@
                discard f
            }"""
     let expected =
-        """6:13 sema_err_function_not_called: 'm' is a function, and only a call gives its value; [help] call it, as in 'm()'"""
+        """6:13 sema_err_not_value_expr: 'm' is not a value expression; it is a function, and only a call gives its value"""
     expectMessages(source, expected)
 }
 
@@ -264,7 +234,7 @@
                Swag.print(p.m)
            }"""
     let expected =
-        """6:16 sema_err_function_not_called: 'm' is a function, and only a call gives its value; [help] call it, as in 'm()'"""
+        """6:16 sema_err_not_value_expr: 'm' is not a value expression; it is a function, and only a call gives its value"""
     expectMessages(source, expected)
 }
 
@@ -279,8 +249,8 @@
                discard x
            }"""
     let expected =
-        """4:16 sema_err_function_not_called: 'f' is a function, and only a call gives its value; [help] call it, as in 'f()'
-           5:18 sema_err_function_not_called: 'f' is a function, and only a call gives its value; [help] call it, as in 'f()'"""
+        """4:16 sema_err_not_value_expr: 'f' is not a value expression; it is a function, and only a call gives its value
+           5:18 sema_err_not_value_expr: 'f' is not a value expression; it is a function, and only a call gives its value"""
     expectMessages(source, expected)
 }
 
@@ -289,9 +259,7 @@
     let source =
         """func f(p: *[?] s32) { discard p }
            #main {}"""
-    let expected =
-        """1:13 sema_err_not_supported: an array without a size here is not supported yet by this compiler"""
-    expectMessages(source, expected)
+    expectOutput(source, "")
 }
 
 #test
@@ -300,7 +268,8 @@
         """namespace Swag { namespace U8 { const Min = 1 } }
            #main {}"""
     let expected =
-        """1:39 sema_err_already_defined: 'Min' is already defined in this scope"""
+        """1:11 sema_err_reserved_swag_ns: namespace 'Swag' is reserved
+           1:39 sema_err_already_defined: 'Min' is already defined in this scope"""
     expectMessages(source, expected)
 }
 
@@ -712,7 +681,7 @@
            }"""
     let expected =
         """5:7 sema_err_unknown_symbol: struct 'P' has no member 'y'
-           6:13 sema_err_struct_cast_field_count: struct literal for 'P' provides 2 fields, but the destination needs 1
+           6:21 sema_err_missing_struct_member: struct 'P' has no field 'z'
            8:16 sema_err_unknown_symbol: unknown name 'foo'
            8:25 sema_err_unknown_symbol: type 's32' has no member 'y'"""
     expectMessages(source, expected)

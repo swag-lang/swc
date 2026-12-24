@@ -2231,12 +2231,12 @@ private impl Panel
         discard .app().animator.animateF32(label, AnimationChannel.from("Scope.Image.Probe.Opacity"), label.presentationOpacity, opacity, func(wnd, value)
         {
             wnd.setPresentationOpacity(value)
-        }, options, func|view = me|(result)
+        }, options, func|label, opacity|(result)
         {
-            // A reading that has faded out says nothing more.
-            if result == .Completed and not view.probeShown
+            // A reading that has faded out says nothing more. The slot can outlive this view.
+            if result == .Completed and opacity == 0 and not label.isPendingDestroy
             {
-                view.probeLabel.setText("")
+                label.setText("")
             }
         })
     }

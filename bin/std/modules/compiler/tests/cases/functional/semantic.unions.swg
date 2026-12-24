@@ -403,3 +403,22 @@
     expectMessages("struct Item { a: s32 }\nimpl Item { mtd opDrop() { } }\nunion Two { a, b: Item }\n#main { var t: Two; discard t }",
                    "3:16 sema_err_not_supported: a union with several fields that have a lifetime is not supported yet by this compiler")
 }
+
+// A member of an unnamed union has a default value too: the last one that is written stays.
+#test
+{
+    let source =
+        #raw """struct Range { using bounds: union { signed: { low: s32, high: s32 } = {low: 1, high: 2}; word: u32 = 7 } }
+           #main { var r: Range; let made = Range{}; Swag.print(r.word, " ", made.signed.low, " ", r.signed.high, "\n") }"""
+    expectOutput(source, "7 7 2\n")
+}
+
+// A constant union can replace a part of the address that another field writes.
+#test
+{
+    let source =
+        #raw """union U { a: string; b: u32 }
+           const Mixed: U = {a: "x", b: 1}
+           #main { Swag.print(Mixed.b, " ", Mixed.a.count, "\n") }"""
+    expectOutput(source, "1 1\n")
+}

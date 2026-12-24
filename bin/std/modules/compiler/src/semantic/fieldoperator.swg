@@ -79,7 +79,7 @@ private func addOperator(program: *Program, type: TypeId, id: SymbolId, text: st
         paramCount: 2,
         returnType: flag == .Equals ? Native.Bool : Native.S32,
         attributes: {checks: owner.attributes.checks}})
-    program.params.add(Parameter{name: program.names.intern("me"), token: NoToken, type: program.types.pointerTo(type, .Const), isMe: true})
+    program.params.add(Parameter{name: ReceiverName, token: NoToken, type: program.types.pointerTo(type, .Const), isMe: true})
     program.params.add(Parameter{name: program.names.intern("other"), token: NoToken, type: type})
     let symbol = program.declare({
         kind: .Function,

@@ -23,7 +23,25 @@ namespace Swag
         return known
     }
 
+    // The compiler writes the code: it reads the memory of the thread.
+    #[Swag.Inline]
+    func __threadWord(offset: u64)->u64 => offset
+
+    // Where the system tells the place of the slot, reading it needs no call.
     func __contextOf()->*Context
+    {
+        let offset = __contextOffset
+        if offset > 1
+        {
+            let known = __threadWord(offset)
+            if known != 0 { return cast(*Context, known) }
+        }
+
+        return __findContext()
+    }
+
+    #[Swag.NoInline]
+    func __findContext()->*Context
     {
         let known = Swag.atomicLoad(ref __contextSlot)
         let slot  = known != 0 ? known : __openContextSlot()
@@ -46,11 +64,47 @@ namespace Swag
         discard __tlsSetValue(slot - 1, used)
     }
 
-    // Gives a failed assertion to the innermost `catchPanic`, when there is one.
-    #[Swag.NoInline]
-    func __failAssertion(message: maybe string, loc: SourceCodeLocation)
+    // Where the messages made from now on go, for `__closeMessages`.
+    func __messagePlace()->u64
     {
-        if Swag.getContext().panicCatch { Swag.panic(message, loc) }
+        let arena = ref Swag.getContext().errorAllocator
+        return arena.block == null ? Swag.U64.Max : arena.used
+    }
+    func __messageBlock()->u64 => cast(u64, Swag.getContext().errorAllocator.firstLeak)
+
+    // Frees the messages made since then: they are copied with the error, unless one was too long.
+    #[Swag.NoInline]
+    func __closeMessages(target: *Error, place, block: u64)
+    {
+        if textsOf(target.kind) != target.texts { return; }
+        let arena = ref Swag.getContext().errorAllocator
+        if arena.capacity == 0 { return; }
+        let allocator = Swag.makeInterface(arena, ScratchAllocator, IAllocator)
+        while cast(u64, arena.firstLeak) != block and arena.firstLeak != null
+        {
+            let leak = cast([*] ScratchAllocator.LeakHeader, arena.firstLeak)
+            var request: AllocatorRequest
+            request.address = cast(*void, leak + 1)
+            request.size    = leak.userSize
+            allocator.free(ref request)
+        }
+        if place == Swag.U64.Max and arena.block != null and arena.releaseHook == null
+        {
+            // It had no memory before.
+            let capacity = arena.capacity
+            let source   = arena.allocator
+            arena.release()
+            arena.setCapacity(capacity, unwrap source)
+            return
+        }
+
+        if arena.used <= place { return; }
+
+        // What goes from there to the end is freed as one block.
+        var request: AllocatorRequest
+        request.address = cast(*void, cast(u64, arena.block) + place)
+        request.size    = arena.used - place
+        allocator.free(ref request)
     }
 
     func __errorOfRecord(record: *ErrorRecord)->any => unwrap record.value
@@ -62,7 +116,7 @@ namespace Swag
         let words = cast([*] const u64, ref error)
         let texts = textsOf(words[1])
         let size  = cast([*] const u32, words[1])[8]
-        if texts == 0 or size > 240 { return __copyErrRecord(error) }
+        if texts == 0 or size > 496 { return __copyErrRecord(error) }
 
         let context = Swag.getContext()
         if context.errorAllocator.capacity == 0
@@ -71,9 +125,9 @@ namespace Swag
         }
 
         let allocator = Swag.makeInterface(ref context.errorAllocator, ScratchAllocator, IAllocator)
-        var fields: [30] u64
+        var fields: [62] u64
         Swag.memcpy(ref fields[0], cast(*const void, words[0]), size)
-        for i in 30
+        for i in 62
         {
             let count = (texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
             if count == 0 { continue }
@@ -121,8 +175,22 @@ func glueText()->String
     result.replace(" Error\n", " __Failure\n")
     result.append(InfoText)
     result.append(LinkText)
+    result.append(BorrowText)
     result.append(SelfText)
     return result
+}
+
+// Writes the code of `Swag.__threadWord`, which no source can spell.
+func writeThreadWord(function: *IrFunction)
+{
+    var code = IrFunction{name: #copy function.name, returnType: .I64, paramCount: 1, isInlined: true}
+    discard code.addValue(.I64)
+    let word  = code.addValue(.I64)
+    let block = code.addBlock()
+    code.beginBlock(block)
+    code.emit(block, {op: .LoadThread, type: .I64, dst: word, a: 0, b: NoValue})
+    code.emit(block, {op: .Return, type: .I64, dst: NoValue, a: word, b: NoValue})
+    deref function = #move code
 }
 
 // Returns the first function of the runtime that does what an intrinsic asks for, or zero when the compiler

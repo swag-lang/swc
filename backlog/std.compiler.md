@@ -209,7 +209,16 @@ in the `compiler.*` files.
   without reading them. No source that both systems compile gives two results.
 - Evidence: under Wine 9, all of them pass since an evaluation at compile time can call a foreign function, and the
   two systems pass the same 405 sources.
-- Next: confirm it on Windows 11. Then let the suite count apart a source that its `#global if` leaves out.
+- Evidence: on 2026-12-24, on Windows 11, the 3230 tests of the module pass in release. `swcs suite` passes 430
+  sources of `bin/unittests/jit` with 4 rejected, 1287 of `native` with 4 rejected and 5 wrong, and 53 of `safety`
+  with 1 refused, 2 rejected and 2 wrong. The compiler that `swc` built and the one that `swcs` built give the same
+  counts, and the first, second and third generations are identical files.
+- Evidence: two of the wrong sources are in no entry of this file: `native/runtime/allocator.swg:672`, and
+  `safety/value_borrow_allocator.swg`, which panics on a write of 32 bytes over 24 borrowed bytes.
+- Evidence: on Linux, `allocator.swg` passes, since the check of line 672 is for a program of Windows only: the call
+  stack that the allocator records there is empty. `value_borrow_allocator.swg` fails on both systems.
+- Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
+  let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
   systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010
@@ -236,21 +245,34 @@ in the `compiler.*` files.
   and the wording of the errors can follow the switch. The three applications were driven on a
   Linux display, compiled by `swcs` in release: `swagvault` creates and mounts a vault that returns the files written
   in it, `swagcapture` captures the screen and draws on it, and `swagscope` shows images, code, Markdown, PDF, fonts,
-  sound, archives and a scene. They end with exit code 0. The programs for Windows were not run.
+  sound, archives and a scene. They end with exit code 0.
+- Evidence: on 2026-12-24, on Windows 11, the three applications build in release with the `swcs` that `swcs` built,
+  start, draw their window and end with exit code 0. `swagscope --review-viewers` opens the fixtures of its 29 viewers.
+  Seven documents (PDF, C++, DOCX, a refused glTF, XLSX, SVG and Markdown) give the same picture as the program of
+  `swc`, on one point in 25, and a glTF scene draws with OpenGL. No vault was mounted, nothing was captured, and the
+  tests of the applications were not run with `swcs`.
+- Evidence: a whole release build on Windows 11, with every module it imports, takes 10 s in place of 80 s for
+  `swagscope`, 3.9 s in place of 49 s for `swagcapture`, and 1.6 s in place of 33 s for `swagvault`. `swc` also
+  writes the shared library of each module during that time.
 - Evidence: these files exist only for the C++ sources: `src/`, `swc.sln`, `swc.vcxproj`, `swc.manifest`,
   `.clang-format`, `tools/linux-build.py`, `tools/linux-host.py` and the `compiler` command of
   `tools/windows_tools.py`. These name them and need an edit: `tools/tool.py`, `tools/linux-tests.py`,
   `tools/setup.sh`, `tools/linux.py`, `tools/README.md`, `AGENTS.md`, five skills with their `cpp-coding-rules.md`,
   `bin/PORTABILITY.md` and `how-to-build-swag.md`. No test reads `src/` any more.
 - Evidence: decisions of the owner: no compiler is published in a release of the repository, the compilers at the
-  root of `bin/` go away, and the golden images are recorded again with `swcs`. About 52 of them differ from those of
-  `swc` by one level of color.
+  root of `bin/` go away, and the golden images are recorded again with `swcs`.
+- Evidence: on 2026-12-24, on Linux in release with the JIT, only golden images fail in the applications: 9 of
+  `swagvault`, 55 of `swagcapture` and 98 of `swagscope`. The functional tests in devmode, the desktop integrations and
+  the applications as native test executables were not run on that commit. std.compiler.035 describes the images.
+- Evidence: on 2026-12-24, with `SWC_COMPILER` set to `swcs`, these commands of `tools/tool.py` pass: `unittests` lexer,
+  parser and jit, `reference test`, `examples test`, `tests smoke`, `docs` and `scripts`. The sema, native, safety and
+  workspace suites fail on sources that std.compiler.004, 022, 028 and 036 cover. `std test` stops at `net`, whose UDP
+  tests need IPv6. `coverage`, `goldens` and `integrations` were not run.
 - Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
   `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
   that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the
   result in an ignored output directory instead of the root of `bin/`, where the compiler looks for the modules today.
-  Record the golden images that differ by one level only, and explain any other one before it is accepted. Read the
-  entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
+  Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
@@ -388,3 +410,57 @@ in the `compiler.*` files.
 - Next: find which products of the wavelet of JPEG 2000 are not fused, and why. Decide then whether the tolerance
   of the test, which the exact computation nearly reaches, is too small.
 - Done when: the native tests of `pixel` pass in release with this compiler.
+
+### std.compiler.035 — Explain the golden images that differ from those of `swc`
+
+- Evidence: on be574a2a, 205 images differ on Linux: pixel 1, gui 42, `swagvault` 9, `swagcapture` 55 and `swagscope` 98.
+  The fusion of multiplications is the only cause that is in `swcs`. On e2f2644e, every module was built with `swc` in a configuration that has the
+  values of `release` but `fma`, and with a `swcs` that does not fuse: the images of pixel, gui and `swagcapture` are
+  the same to the bit, and those of `swagscope` too, but for four video images. The hatches (31 levels) and
+  `viewer.pptx.charts.areastacked.encre` (28) are among the equal ones. `swagvault` was only run with `swcs`, which
+  then passes all its images.
+- Evidence: the four video images are `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
+  and `viewer.video.shortcuts.ink`. `swc` misses them by up to 139 levels, with fusion or not, and `swcs` by one.
+- Evidence: `resident.hub.encre.linux` and `resident.hub.keyboard.papier.linux` are older than the key caps: `swc`
+  differs from them in the same way.
+- Evidence: the "-0%" of `viewer.ods.chartcombos.paper`, `viewer.xlsx.chartcombos.paper` and
+  `viewer.xlsx.chartgroups.encre` comes from `c - a * b` where `c` is the rounded product. Two roundings give zero, and
+  one leaves the rounding error. `swc` gives the same remainder when the operands are parameters, and zero when they
+  are fields, so no rule on the source can follow it. A `swcs` that never fuses a subtraction prints "0%", and 204
+  images still differ.
+- Evidence: without any fusion, 90 images differ instead of 205. In `bench/codegen-benchmark`, `nbody` then takes 8%
+  more time, `mandel` 14% less, and the seven other kernels of floats the same time within 4%.
+- Next: decide whether `release` fuses. Without it, `Math.mulAdd` still rounds once, and the "-0%" goes away. Then record the images that differ.
+- Done when: each image that differs has a known cause, and the set is recorded with `swcs`.
+- Related: std.compiler.020, std.compiler.034
+
+### std.compiler.036 — Accept the programs that only `swc` compiles
+
+- Evidence: these sources of `bin/unittests` pass with `swc` and fail here. `execution_lane`: a `#run` that changes a
+  global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
+  64 bits. `literal_child_context`: the type of the second list comes from the first one.
+- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `value_borrow_defaults`, `lifecycle_return_storage_local`,
+  `error_storage`, `bound_check` and, in `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a
+  move that `docs/design/compiler/README.md` decides to spare.
+- Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
+  its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
+- Evidence: `Swag.assert(value: ...)` by name is refused, and a wrong name there is reported for `require`.
+- Next: correct them in this order, without removing or weakening a test. Several sources also cast the address of a
+  field of a `const` receiver to a pointer that can write, which is refused here: decide whether the reference states
+  that rule, then change the sources or the compiler.
+- Done when: the suites of `bin/unittests` pass, or each source left has its reason in the design document.
+- Related: std.compiler.004, std.compiler.028
+
+### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
+
+- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB with `swcs` and 43.8 MB with `swc`. The code is
+  close, 31.9 MB and 26.1 MB. The constants are not: `.const` has 54.7 MB, and `.rdata` of `swc` 15.3 MB.
+  `swagcapture` has 33.4 MB and 25.0 MB for the same reason, and `swagvault` is smaller with `swcs`, 9.3 MB and 15.1 MB.
+- Evidence: about 36 MB of these constants, from the third to the 38th megabyte of `.const`, are zeros for 81 to 96 %.
+  Runs of zeros of the same length come back many times: at least eleven of 51567 bytes, one every 3.7 MB for most,
+  and at least eight of 49391 bytes. The section compresses to 6 MB. The likely cause is the initial value of large
+  structures, written whole for each structure that holds another one, but no type was identified.
+- Next: name the constants above 64 KB with their type. Then clear the memory and write only the fields that are not
+  zero, or share the image of a structure that another one contains.
+- Done when: `.const` of `swagscope` is not larger than `.rdata` of `swc`, and the start of the program is not slower.
+- Related: std.compiler.020, std.compiler.021

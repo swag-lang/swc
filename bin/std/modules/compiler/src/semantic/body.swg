@@ -598,6 +598,11 @@ impl Body
             return .builder.constant(type, .machineBits(value))
 
         case .Data:
+            if TypeTable.isInteger(.program.types.storageKind(value.type))
+            {
+                .builder.target.readsDigits = true
+            }
+
             return .builder.compute(.GlobalAddress, .I64, imm: value.bits)
 
         case .Value:

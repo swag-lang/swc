@@ -675,6 +675,26 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return rejectResult(body, ref reader, node)
     }
 
+    if used <= ShortSteps and readsDigits(program, ref image)
+    {
+        // An address is not a number that the program can keep: the result must be the same with the memory elsewhere.
+        var second: Interpreter
+        var other:  CompilerMemory
+        defer other.release()
+        other.canPrint = memory.canPrint
+        discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: false}, list, known)
+        bindHosts(program, ref image, ref second, ref other)
+        second.budget = ShortSteps
+        let again = second.call(0, [])
+        second.touch(moved, record.size)
+        var comparer = ResultComparer{program: program, first: ref interpreter, second: ref second, memory: ref memory, other: ref other}
+        if not again.isFinished() or not comparer.isSame(value.type, cast(u64, interpreter.dataAddress(moved)), cast(u64, second.dataAddress(moved)))
+        {
+            reader.refusal = .Address
+            return rejectResult(body, ref reader, node)
+        }
+    }
+
     keepWrites(body, ref reader)
     return body.loadData(value.type, offset)
 }
@@ -831,6 +851,17 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
 
     keepWrites(body, ref reader)
     return body.loadData(value.type, offset)
+}
+
+// Returns whether a function of an image can take an address for a number.
+private func readsDigits(program: *const Program, image: *const Image)->bool
+{
+    for i in cast(u32, image.sources.count) where image.functionAt(program, i).readsDigits
+    {
+        return true
+    }
+
+    return false
 }
 
 // Reports the result of an evaluation that cannot be a constant.

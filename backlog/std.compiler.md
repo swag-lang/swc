@@ -800,16 +800,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
 
-### std.compiler.087 — Refuse a constant computed from the digits of an address
-
-- Evidence: a constant that holds a whole address as a number is refused. One computed from it is not when it has other
-  bits: `const A = cast(u64, "abc".buffer) >> 4`, or the low half of an address that a `#run` returns, depend on where the
-  compiler put the text, without a message.
-- Next: when a short evaluation converts an address to a number, run it again with its data elsewhere, and refuse a result
-  that changes. A remainder by the alignment and a comparison with null then stay constants.
-- Done when: both constants are errors, and the semantic pass of `std` costs no more time.
-- Related: std.compiler.036
-
 ### std.compiler.088 — Keep a field apart from the elements of an array beside it
 
 - Evidence: add `keepsInks: bool` after `hasCmykColorKey` in `Decoder` of

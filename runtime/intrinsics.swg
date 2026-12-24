@@ -43,9 +43,6 @@ func processInfo()->*Swag.ProcessInfo
 // Returns every loaded module.
 func modules()->maybe [..] const Swag.Module
 
-// Returns the global variables the runtime drops when the process exits.
-func globalsToDrop()->maybe [..] const Swag.GlobalToDrop
-
 // Returns an [[ICompiler]] interface to communicate with the compiler.
 func compiler()->Swag.ICompiler
 

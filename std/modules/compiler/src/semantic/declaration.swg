@@ -1594,6 +1594,10 @@ private func resolveVariable(program: *Program, id: SymbolId)
     let key      = isShared ? 0_u64 : reserveThreadLocal(program, symbol, type)
     program.symbols[id].type  = type
     program.symbols[id].value = {kind: .Place, flags: .Mutable, type: type, bits: offset, count: key}
+    if isShared
+    {
+        noteGlobal(program, symbol.unit, symbol.token, type, offset)
+    }
 }
 
 // Lays out a declared type, whose size is needed.

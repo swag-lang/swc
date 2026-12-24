@@ -57,6 +57,31 @@ module has initialized but before '#main' begins.
 by '#init'. Multiple module drop hooks execute in reverse source-location order.
 Dependency modules unload after modules that import them.
 
+After its own '#drop' hooks, a module drops its global variables: each one whose type has an
+'opDrop' runs it, the last one declared first. The variables of the next module end only after
+that, so an 'opDrop' can still use everything that the imported modules hold, but not what the
+'#drop' hooks of its own module have released:
+
+- a 'global' declared in a function ends with those of its module, even when the function never ran,
+- a variable whose value was moved holds its default value, and 'opDrop' receives that one,
+- a constant never ends, and a 'tls' variable cannot have a type with an 'opDrop',
+- a variable of an imported module that nothing uses is not in the program, so nothing ends it,
+- a shared library drops its variables when its last reference is closed.
+
+```swag
+struct Journal { lines: s32 }
+impl Journal { mtd opDrop() { Swag.print("journal closed after ", .lines, " lines\n") } }
+
+var Log: Journal
+
+#main { Log.lines += 1 }
+#drop { Log.lines += 1 }     // Runs before 'Log.opDrop'
+```
+
+A thread that still runs when the program ends can find these variables dropped: end it first. A
+panic, a hardware fault, or a call such as 'Env.exit' ends the process without '#drop' and without
+'opDrop'.
+
 Loading a Swag shared library dynamically acquires its dependencies first. All dependency
 and library '#init' hooks finish before their '#premain' hooks begin. Closing the last
 dynamic reference runs the library's '#drop' hooks before its dependencies' hooks.

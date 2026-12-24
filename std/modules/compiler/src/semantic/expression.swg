@@ -586,6 +586,13 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
         return rejectOuter(body, index, node)
     }
 
+    if local.reduction != .Invalid and not body.isJoining and node != 0
+    {
+        // Its value depends on how the runtime shares the range.
+        let sign = local.reduction
+        return body.reject(.SemaErrReductionRead, node, {"sym", body.program.names.get(local.name)}, {"tok", sign.spelling()})
+    }
+
     var result = local.value
     result.local = index
     if result.kind == .Constant
@@ -1381,7 +1388,9 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
 
     let type = field.isLate ? body.program.types.withFlags(field.type, .Maybe) : field.type
     let mark = field.isLate ? OperandFlags.Late : .Zero
-    if body.typeOf(subject.type).flags & .Union and isNumber(body.program, type) and showsAddress(body.program, subject.type)
+    if body.typeOf(subject.type).flags & .Union and
+       isNumber(body.program, type) and
+       showsAddress(body.program, subject.type)
     {
         body.builder.target.readsDigits = true
     }

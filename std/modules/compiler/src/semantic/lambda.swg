@@ -26,6 +26,7 @@ struct ClosureCapture
     isAddress: bool             // Captured with `ref` or `const`
     isLent:    bool             // Captured with `const`: the closure only reads it
     isOwned:   bool             // Captured with `#move`: the closure releases it
+    reduction: TokenKind        // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     flags:     OperandFlags     // What the closure can do with it
     isFixed:   bool             // The name itself cannot be written, although its fields can
 }
@@ -60,7 +61,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     var captures: Array!{ClosureCapture}
     var values:   Array!{Operand}
     body.destination = {}
-    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), ref captures, ref values)
+    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values)
     {
         return Operand.error()
     }
@@ -158,7 +159,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
 }
 
 // Evaluates what a closure captures, and gives a place to each value.
-private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: *Array!{ClosureCapture}, values: *Array!{Operand})->bool
+private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand})->bool
 {
     let program = body.program
     let tree    = body.tree()
@@ -167,7 +168,8 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
     for child in children
     {
         let flags   = tree.node(child).flags
-        let renamed = tree.child(child, Slot.ClosureArgument.Alias)
+        let isPart  = flags & NodeFlag.CaptureReduce != 0
+        let renamed = isPart ? NoToken : tree.child(child, Slot.ClosureArgument.Alias)
         let node    = tree.child(child, Slot.ClosureArgument.Value)
         let last    = tree.kindOf(node) == .MemberAccessExpr ? tree.child(node, Slot.MemberAccessExpr.Name) : node
         let token   = renamed != NoToken ? renamed : tree.node(last).token
@@ -195,6 +197,18 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
         {
             isRight = false
             continue
+        }
+
+        if isPart
+        {
+            let sign = tree.child(child, Slot.ClosureArgument.Alias)
+            if not checkReduction(body, value.type, isPartition, tree.node(child).token, sign, text)
+            {
+                isRight = false
+                continue
+            }
+
+            item.reduction = program.tokenKind(body.unit, sign)
         }
 
         item.type    = value.type
@@ -226,6 +240,35 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
     }
 
     return isRight
+}
+
+// Checks a variable captured with `reduce`, whose parts are joined in any order: the result has to be the same in each one.
+private func checkReduction(body: *Body, type: TypeId, isPartition: bool, first, sign: TokenId, name: string)->bool
+{
+    let program = body.program
+    if not isPartition
+    {
+        program.reportToken(body.unit, .SemaErrReductionInvalid, first)
+        return false
+    }
+
+    let operator = program.tokenKind(body.unit, sign)
+    if operator != .SymPlus and
+       operator != .SymAmpersand and
+       operator != .SymPipe and
+       operator != .SymCircumflex
+    {
+        program.reportToken(body.unit, .SemaErrReductionInvalid, sign, {"tok", program.tokenText(body.unit, sign)})
+        return false
+    }
+
+    if not TypeTable.isInteger(body.kindOf(type)) or program.types.sizeOf(type) > #sizeof(u64)
+    {
+        program.reportToken(body.unit, .SemaErrReductionInvalid, first, {"sym", name}, {"type", program.typeName(type)})
+        return false
+    }
+
+    return true
 }
 
 // Returns the copy of a parameter of a macro, which the closure can change without reaching the argument.

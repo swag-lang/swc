@@ -2080,10 +2080,21 @@ private impl SyntaxParser
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Functions as values
 
-    // Reads one capture: `name`, `ref name`, `const name`, `var name`, `#move name` or `name = value`.
+    // Reads one capture: `name`, `ref name`, `const name`, `var name`, `#move name`, `name = value` or `reduce name with +`.
     mtd parseCapture()->NodeId
     {
         let token = .index
+        if .nextIs(.Identifier) and .textOf(token) == "reduce" and .kind == .Identifier
+        {
+            discard .consume()
+            let around = .context
+            .context |= .Capture
+            let reduced = .parseQualifiedName()
+            .context = around
+            discard .expectToken(.KwdWith, .ParserErrExpectedTokenBefore)
+            return .add(.ClosureArgument, token, .consume(), reduced, NodeFlag.CaptureReduce | NodeFlag.CaptureAddress)
+        }
+
         var flags = 0_u8
         if .accept(.KwdVar)
         {
@@ -3202,7 +3213,7 @@ private impl SyntaxParser
             return .add(.AttributeList, token, list, .parseFunctionParam())
 
         case .KwdConst:
-            let token = .consume()
+            let token    = .consume()
             let receiver = .index
             discard .expectToken(.KwdMe, .ParserErrExpectedTokenBefore)
             if .inMethodParams

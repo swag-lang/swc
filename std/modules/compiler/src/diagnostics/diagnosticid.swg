@@ -440,6 +440,8 @@ enum DiagnosticId: u16
     SemaErrClosureCaptureNocopy
     SemaErrClosureCaptureTooLarge
     SemaErrClosureCaptureVarByRef
+    SemaErrReductionInvalid
+    SemaErrReductionRead
     SemaErrAssignToCapture
     SemaErrUnusedCapture
     SemaErrInstanceFieldNeedsReceiver
@@ -1123,6 +1125,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrClosureCaptureTooLarge,               "sema_err_closure_capture_too_large",                .Error,   "closure capture of type '{type}' exceeds the fixed capture buffer size of {value} bytes"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "capture '{sym}' is already writable because 'ref' captures the source variable itself; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "a capture taken by reference is already writable; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{tok}' cannot join the parts of a reduction; [help] use '+', '&', '|' or '^'"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{sym}' of type '{type}' cannot be reduced, since its result could change with the order of the parts; [help] reduce an integer, or keep one part for each index and join them after the loop"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "only a 'parallel for' has parts to reduce; [help] capture the variable by reference with 'ref'"},
+    {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} {tok}= value' in the loop, since '{sym}' only has the part of some indices; [help] read '{sym}' after the loop"},
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it as 'var {sym}' to give the closure a writable copy, or as 'ref {sym}' to write the outer variable"},
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to a read-only capture; [help] capture it with 'var' to give the closure a writable copy, or with 'ref' to write the outer variable"},
     {.SemaErrUnusedCapture,                        "sema_err_unused_capture",                           .Error,   "unused closure capture '{sym}'; [help] remove it from the capture list"},

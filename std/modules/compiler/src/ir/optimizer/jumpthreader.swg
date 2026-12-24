@@ -281,7 +281,6 @@ private impl JumpThreader
         }
 
         const MaxSteps = 4
-        let end   = load.imm + sizeOf(load.type)
         var block = before
         for MaxSteps
         {
@@ -306,7 +305,9 @@ private impl JumpThreader
                     return .definitions.isVariable[inst.b] ? NoValue : inst.b
                 }
 
-                if inst.imm < end and load.imm < inst.imm + sizeOf(inst.type)
+                // An offset can be negative.
+                let ahead = inst.imm - #wrap load.imm
+                if ahead < sizeOf(load.type) or 0_u64 - #wrap ahead < sizeOf(inst.type)
                 {
                     return NoValue
                 }

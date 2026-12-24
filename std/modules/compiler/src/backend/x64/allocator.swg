@@ -293,8 +293,13 @@ private impl Allocator
         }
 
         // Two values that can be anything are rarely equal.
+        if not (last.flags & .Fused) or last.form != .None
+        {
+            return 0.5
+        }
+
         let test = ref body.insts[last.c]
-        if (last.flags & .Fused) and last.form == .None and (test.op == .Eq or test.op == .Ne) and test.form == .None and
+        if (test.op == .Eq or test.op == .Ne) and test.form == .None and
            not (test.type == .I8 and (test.flags & .ImmB) and test.imm < 2)
         {
             return (test.op == .Eq) == (last.flags & .Invert == .Zero) ? 0.35 : 0.65

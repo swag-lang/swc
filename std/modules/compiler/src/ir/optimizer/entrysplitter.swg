@@ -480,7 +480,7 @@ private impl EntrySplitter
             rest.code.add(inst)
         }
 
-        let which = count - 1
+        let which = cast(u32, .passed.count)     // The last parameter tells which exit
         if .exitCount == 1
         {
             rest.code.add({op: .Jump, dst: NoValue, a: .places[.exits[0]], position: position})

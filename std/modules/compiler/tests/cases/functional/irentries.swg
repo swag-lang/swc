@@ -61,6 +61,12 @@ impl EarlyWriter
             .b.enter(next)
         }
 
+        // Few of the values computed on the short way are used after it.
+        if .dice.chance(75)
+        {
+            .values.resize(count)
+        }
+
         for i in 3
         {
             // The rest: it calls, it has a variable in memory, and it goes to a common end.

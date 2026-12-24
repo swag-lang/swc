@@ -177,8 +177,9 @@ struct Shape
 
 private struct SvgGradientBrush
 {
-    brush: Brush
-    stops: u64
+    brush:   Brush
+    stops:   u64
+    pattern: u64     // Index plus one of the pattern that paints in place of the gradient.
 }
 
 // Holds a parsed vector document, ready to paint at any scale.
@@ -224,7 +225,8 @@ struct Drawing
     primitives:      Array!{DeferredGeometry}         // Geometry of primitives without contour lists.
     contours:        Array!{Array!{LinePathList}}     // Geometry constructed during parsing, in fixed-capacity chunks.
     contourCount:    u64
-    patterns:        HashTable!{u64, Pattern}       // Resolved repeating paint servers by their interned identifier.
+    patterns:        Array!{SvgPattern}             // Placed tiles of the patterns that shapes name.
+    tileUse:         Array!{PatternTileUse}         // One entry, mutable while painting, for a drawing with patterns.
     filters:         HashTable!{u64, SvgFilter}     // Resolved filters by their interned identifier.
     filterScopes:    Array!{SvgFilterScope}         // Authored element ranges in closing order.
     filterStarts:    Array!{u64}                    // First graph scope at each item, plus one.
@@ -284,17 +286,15 @@ internal struct DrawingItem
     bounds: Rectangle
 }
 
-private struct PatternTileKey
-{
-    id:    u64
-    origin, phase, size: Vector2
-    scale: f32
-}
+// Textures of the pattern tiles that one paint has used, by the index of the pattern.
+private alias PatternTextures = HashTable!{u64, { texture: Texture, scaleX, scaleY: f32 }}
 
-private struct PatternRaster
+private func releaseTextures(painter: *Painter, textures: *const PatternTextures)
 {
-    key:   PatternTileKey
-    image: Image
+    for _, entry in textures
+    {
+        painter.releaseTexture(entry.texture)
+    }
 }
 
 private struct PaintBlock
@@ -444,12 +444,20 @@ internal struct SvgImage
     opacity:     f32 = 1
 }
 
-#[Swag.Opaque]
-internal struct Pattern
+private struct PatternTileUse
 {
-    first, count:        u64
-    x, y, width, height: SvgLength
-    userSpace:           bool
+    kept:       u64     // Pixels that the kept rasters hold.
+    rasterized: u64     // Pixels rasterized during the current paint.
+}
+
+// The tile of a `pattern` element, placed for one or more shapes.
+#[Swag.Opaque]
+internal struct SvgPattern
+{
+    content:       u64       // Range of items plus one that the tile shows.
+    width, height: f32       // Size of the tile, in its own space.
+    transform:     Math.Transform2     // Tile space to drawing space. The areas of both have the same scale.
+    tile:          Image     // Last raster of the tile, when it is small enough to keep.
 }
 
 // Attribute state inherited through `svg` and `g` elements.
@@ -551,6 +559,28 @@ private impl GroupState
     #[Swag.Inline]
     mtd const hasMarkers()->bool =>
         not .inDefs and (.markerStartId.count or .markerMidId.count or .markerEndId.count)
+}
+
+// Reports whether an element of a definition has an effect that its hidden shapes cannot hold.
+private func needsSource(state: *const GroupState)->bool =>
+    state.clipPathId.count or
+    state.maskId.count or
+    state.ownsFilter or
+    state.markerStartId.count or
+    state.markerMidId.count or
+    state.markerEndId.count
+
+// Reports whether an element only defines what others name.
+private func isDefinitionElement(name: string)->bool
+{
+    switch name
+    {
+    case "defs", "symbol", "clipPath", "mask", "marker",
+         "linearGradient", "radialGradient", "pattern", "filter":
+        return true
+
+    default: return false
+    }
 }
 
 // Returns the state in which a definition's children are read. They inherit the paint of
@@ -770,8 +800,31 @@ private struct ElementScope
     groupIndex:   u64 = NoDrawingGroup
     pathLength:   f32
     definitionId: maybe string
+    omissions:    u64     // Value of the parser's counter before the element.
     isSvg:        bool
+    viewport:     ViewportClip
 }
+
+// The rectangle outside which an `svg` or a `symbol` element hides its content.
+private struct ViewportClip
+{
+    isClipped: bool
+    rect:      Rectangle
+    transform: Math.Transform2     // The space of the rectangle to drawing space.
+}
+
+// An element that is read for a reference, and the element that holds the reference.
+private struct ActiveTarget
+{
+    target: u64
+    source: u64 = NoElement
+}
+
+// Bytes of the source that references and masks can have read again.
+private const MaxReplayLength = 64_u64 * 1024 * 1024
+
+// Paint servers that one can take its attributes from.
+private const MaxInheritanceDepth = 16_u64
 
 private const MaxCachedRasterBytes = 1024 * 1024
 private const MaxCachedRasterFiles = 4
@@ -819,6 +872,43 @@ private struct MaskPlacement
     content:   u64
 }
 
+// Recent placements of patterns that a new one can share.
+private const MaxPatternLookback = 256_u64
+
+private struct PatternDefinition
+{
+    state:        GroupState       // Paint its content inherits.
+    openElements: u32              // Elements around the content.
+    pos:          u64              // Source position of the content.
+    hasContent:   bool             // Whether the element holds an element.
+    attributes:   AttributeMap     // Those it states, then those of the patterns it refers to.
+    base:         string = ""      // The pattern whose content it shows.
+    isResolved:   bool
+}
+
+// Content already read for one pattern under one transform.
+private struct PatternContent
+{
+    pattern:   string = ""
+    transform: Math.Transform2
+    content:   u64
+}
+
+private struct PatternPlacement
+{
+    pattern:       string = ""
+    transform:     Math.Transform2
+    width, height: f32
+}
+
+// Shapes that the content of a pattern added, in ascending order.
+private struct PatternScope
+{
+    firstShape, endShape: u64
+    pattern: string = ""
+    parent:  u64     // Index plus one of the scope that holds the shape painted with the pattern.
+}
+
 private struct ClipPlacement
 {
     definition: ClipRange
@@ -845,18 +935,27 @@ private struct Parser
     // withheld from painting. These lookup tables borrow identifiers from the source.
     defs:              HashTable!{string, ShapeDefinition}
     definitionStyles:  HashTable!{u64, DefinitionStyle}     // Authored paint of each hidden shape.
-    clipPaths:         HashTable!{string, { first: u64, count: u64 }}
+    clipPaths:         HashTable!{string, { first: u64, count: u64, isPartial: bool }}
     lastClip:          ClipPlacement
     masks:             HashTable!{u64, MaskDefinition}
     maskPlacements:    Array!{MaskPlacement}
-    maskWork:          u64
     inMask:            bool     // Whether the content of a mask is being read for painting.
+    replayLength:      u64      // Bytes read again so far, with a cost for each reading.
+    isReplay:          bool     // Whether the source is being read again, with its definitions already known.
+    omissions:         u64      // Contents of definitions that hidden shapes cannot hold, counted.
+    instancedShapes:   u64      // Shapes copied from definitions so far.
+    elementIds:        HashTable!{string, u64}     // First element of each identifier, once a reference needs the source.
+    hasElementIds:     bool
+    activeTargets:     Array!{ActiveTarget}     // Elements being read for a reference, from the outermost one.
     symbols:           HashTable!{string, SymbolViewport}
     markers:           HashTable!{string, MarkerDefinition}
     gradients:         HashTable!{string, Gradient}
     referenceIds:      HashTable!{string, u64}
     referenceNames:    Array!{string}
-    patterns:          HashTable!{u64, Pattern}
+    patterns:          HashTable!{string, PatternDefinition}
+    patternContents:   Array!{PatternContent}
+    patternPlacements: Array!{PatternPlacement}     // Origin of each pattern of the drawing.
+    patternScopes:     Array!{PatternScope}
     filters:           HashTable!{u64, SvgFilter}
     styles:            StyleSheet
     openElements:      u32     // Elements around the current one.
@@ -1013,70 +1112,70 @@ private func attributeKind(name: string)->AttributeKind
 {
     switch name
     {
-    case "d":                           return .D
-    case "x":                           return .X
-    case "y":                           return .Y
-    case "dx":                          return .Dx
-    case "dy":                          return .Dy
-    case "width":                       return .Width
-    case "height":                      return .Height
-    case "rx":                          return .Rx
-    case "ry":                          return .Ry
-    case "cx":                          return .Cx
-    case "cy":                          return .Cy
-    case "r":                           return .R
-    case "fx":                          return .Fx
-    case "fy":                          return .Fy
-    case "fr":                          return .Fr
-    case "points":                      return .Points
-    case "pathLength":                  return .PathLength
-    case "startOffset":                 return .StartOffset
-    case "x1":                          return .X1
-    case "y1":                          return .Y1
-    case "x2":                          return .X2
-    case "y2":                          return .Y2
-    case "viewBox":                     return .ViewBox
-    case "id":                          return .Id
-    case "class":                       return .Class
-    case "href":                        return .Href
-    case "xlink:href":                  return .XlinkHref
-    case "preserveAspectRatio":         return .PreserveAspectRatio
-    case "gradientUnits":               return .GradientUnits
-    case "gradientTransform":           return .GradientTransform
-    case "spreadMethod":                return .SpreadMethod
-    case "patternUnits", "maskUnits":   return .PatternUnits
+    case "d":                                       return .D
+    case "x":                                       return .X
+    case "y":                                       return .Y
+    case "dx":                                      return .Dx
+    case "dy":                                      return .Dy
+    case "width":                                   return .Width
+    case "height":                                  return .Height
+    case "rx":                                      return .Rx
+    case "ry":                                      return .Ry
+    case "cx":                                      return .Cx
+    case "cy":                                      return .Cy
+    case "r":                                       return .R
+    case "fx":                                      return .Fx
+    case "fy":                                      return .Fy
+    case "fr":                                      return .Fr
+    case "points":                                  return .Points
+    case "pathLength":                              return .PathLength
+    case "startOffset":                             return .StartOffset
+    case "x1":                                      return .X1
+    case "y1":                                      return .Y1
+    case "x2":                                      return .X2
+    case "y2":                                      return .Y2
+    case "viewBox":                                 return .ViewBox
+    case "id":                                      return .Id
+    case "class":                                   return .Class
+    case "href":                                    return .Href
+    case "xlink:href":                              return .XlinkHref
+    case "preserveAspectRatio":                     return .PreserveAspectRatio
+    case "gradientUnits":                           return .GradientUnits
+    case "gradientTransform", "patternTransform":   return .GradientTransform
+    case "spreadMethod":                            return .SpreadMethod
+    case "patternUnits", "maskUnits":               return .PatternUnits
     case "patternContentUnits", "maskContentUnits": return .PatternContentUnits
-    case "stdDeviation":                return .StdDeviation
-    case "offset":                      return .Offset
-    case "stop-color":                  return .StopColor
-    case "stop-opacity":                return .StopOpacity
-    case "flood-color":                 return .FloodColor
-    case "flood-opacity":               return .FloodOpacity
-    case "filterUnits":                 return .FilterUnits
-    case "primitiveUnits":              return .PrimitiveUnits
-    case "color-interpolation-filters": return .FilterColorSpace
-    case "in":                          return .FilterIn
-    case "in2":                         return .FilterIn2
-    case "result":                      return .FilterResult
-    case "mode":                        return .FilterMode
-    case "type":                        return .FilterType
-    case "values":                      return .FilterValues
-    case "operator":                    return .FilterOperator
-    case "k1":                          return .FilterK1
-    case "k2":                          return .FilterK2
-    case "k3":                          return .FilterK3
-    case "k4":                          return .FilterK4
-    case "markerWidth":                 return .MarkerWidth
-    case "markerHeight":                return .MarkerHeight
-    case "refX":                        return .RefX
-    case "refY":                        return .RefY
-    case "orient":                      return .Orient
-    case "markerUnits":                 return .MarkerUnits
-    case "transform":                   return .Transform
-    case "style":                       return .Style
-    case "textLength":                  return .TextLength
-    case "lengthAdjust":                return .LengthAdjust
-    default:                            return .Unknown
+    case "stdDeviation":                            return .StdDeviation
+    case "offset":                                  return .Offset
+    case "stop-color":                              return .StopColor
+    case "stop-opacity":                            return .StopOpacity
+    case "flood-color":                             return .FloodColor
+    case "flood-opacity":                           return .FloodOpacity
+    case "filterUnits":                             return .FilterUnits
+    case "primitiveUnits":                          return .PrimitiveUnits
+    case "color-interpolation-filters":             return .FilterColorSpace
+    case "in":                                      return .FilterIn
+    case "in2":                                     return .FilterIn2
+    case "result":                                  return .FilterResult
+    case "mode":                                    return .FilterMode
+    case "type":                                    return .FilterType
+    case "values":                                  return .FilterValues
+    case "operator":                                return .FilterOperator
+    case "k1":                                      return .FilterK1
+    case "k2":                                      return .FilterK2
+    case "k3":                                      return .FilterK3
+    case "k4":                                      return .FilterK4
+    case "markerWidth":                             return .MarkerWidth
+    case "markerHeight":                            return .MarkerHeight
+    case "refX":                                    return .RefX
+    case "refY":                                    return .RefY
+    case "orient":                                  return .Orient
+    case "markerUnits":                             return .MarkerUnits
+    case "transform":                               return .Transform
+    case "style":                                   return .Style
+    case "textLength":                              return .TextLength
+    case "lengthAdjust":                            return .LengthAdjust
+    default:                                        return .Unknown
     }
 }
 
@@ -1299,10 +1398,12 @@ private struct StyleSheet
     decoded:      Array!{Array!{u8}}     // Sources whose references were replaced, which the rules borrow.
     hasParts:     bool     // Whether a rule needs its conditions checked, or the cascade needs two passes.
     hasImportant: bool
+    hasRelations: bool     // Whether a rule looks at other elements than the one it styles.
 
     // Every element of the document in source order, when `hasParts` is set.
     elements:    Array!{StyledElement}
     lastElement: u64
+    scopeRoot:   u64 = NoElement      // The element that a `use` copies, which selectors see without its ancestors and siblings.
     stepsLeft:   u64 = 50_000_000     // Bounds the elements that selectors visit in a hostile document.
 
     fontFaces: Svg.FontFaces     // The faces that the document brings with it.
@@ -1634,6 +1735,20 @@ private func readPaintId(trimmed: string)->string
     }
 
     return trimmed[5 until end]
+}
+
+// Returns the identifier of a paint server, followed by its closing parenthesis and the fallback color
+// when the paint states one. An identifier cannot hold a parenthesis.
+private func readPaintReference(trimmed: string)->string
+{
+    let id = readPaintId(trimmed)
+    return not id.count or 5 + id.count + 1 >= trimmed.count ? id : trimmed[5 to]
+}
+
+private func splitPaintReference(reference: string)->{ id: string, fallback: string }
+{
+    let end = Utf8.indexOf(reference, ')')
+    return end == Swag.U64.Max ? {reference, ""} : {reference[until end], Latin1.trim(reference[end + 1 to])}
 }
 
 // Reduces a `font-family` list to the class a host can honour.
@@ -2071,7 +2186,7 @@ private func readStylePaint(value: string, previousColor: Color)->{ id: string, 
         return {id: "", color: readHexPaint(text), enabled: true, usesCurrentColor: false}
     }
 
-    let reference = readPaintId(text)
+    let reference = readPaintReference(text)
     if reference.count
     {
         return {id: reference, color: previousColor, enabled: true, usesCurrentColor: false}
@@ -2526,7 +2641,7 @@ private func appendRectContour(path: *LinePath, state: *GroupState, x, y, w, h, 
 // An arc states an axis-aligned ellipse, which a transform that turns or shears the axes cannot
 // carry; there the arc is written out as the curves it stands for, sampled the same way an
 // authored arc is.
-private func appendArcElement(path: *LinePath, state: *GroupState, center, angles, radii: Vector2)
+private func appendArcElement(path: *LinePath, state: *const GroupState, center, angles, radii: Vector2)
 {
     let cx = center.x
     let cy = center.y
@@ -2576,7 +2691,8 @@ private func appendArcElement(path: *LinePath, state: *GroupState, center, angle
 // cheaper and exact.
 private func appendEllipse(path: *LinePath, state: *GroupState, cx, cy, rx, ry: f32)
 {
-    if isAxisAligned(state.transform)
+    // Dashes start at the authored first point, which the primitive does not keep.
+    if isAxisAligned(state.transform) and not state.strokePattern.count
     {
         let center = mapPoint(state, cx, cy)
         let scale  = state.transform.axisScale()
@@ -3761,7 +3877,7 @@ private impl Parser
         }
 
         var list: LinePathList
-        if isAxisAligned(state.transform)
+        if isAxisAligned(state.transform) and not state.strokePattern.count
         {
             let center = mapPoint(state, cx, cy)
             let scale  = state.transform.axisScale()
@@ -3785,7 +3901,7 @@ private impl Parser
         .emitShapeOne(#move list, state)
     }
 
-    mtd emitPoly(state: *GroupState, points: string, closeIt: bool)
+    mtd emitPoly(state: *GroupState, points: string, closeIt: bool) fail
     {
         let drawsPath  = state.drawsShape()
         let hasMarkers = state.hasMarkers()
@@ -3879,7 +3995,7 @@ private impl Parser
 
         if hasMarkers
         {
-            .applyMarkers(state, vertices.toSlice())
+            try .applyMarkers(state, vertices.toSlice())
         }
     }
 }
@@ -4572,8 +4688,14 @@ private impl StyleSheet
     // Files a rule under the last element that its selector names.
     mtd fileRule(shared: StyleRule)
     {
-        var rule       = shared
-        let part       = .parts[rule.firstPart + rule.partCount - 1]
+        var rule = shared
+        let part = .parts[rule.firstPart + rule.partCount - 1]
+        .hasRelations = .hasRelations or rule.partCount > 1
+        for i in part.testCount where .partTests[part.firstTest + i].kind >= .Root
+        {
+            .hasRelations = true
+        }
+
         let conditions = (part.tag.count != 0 ? 1_u64 : 0) + (part.id.count != 0 ? 1_u64 : 0) + part.classCount + part.testCount
         if rule.partCount > 1 or conditions > 1
         {
@@ -4625,9 +4747,9 @@ private impl StyleSheet
         switch test.kind
         {
         case .Root:       return element.parent == NoElement
-        case .FirstChild: return element.previous == NoElement
+        case .FirstChild: return .previousSibling(element) == NoElement
         case .LastChild:  return .isLastChild(element)
-        case .OnlyChild:  return element.previous == NoElement and .isLastChild(element)
+        case .OnlyChild:  return .previousSibling(element) == NoElement and .isLastChild(element)
         default:          break
         }
 
@@ -4647,9 +4769,29 @@ private impl StyleSheet
         }
     }
 
+    mtd const isScopeRoot(element: *const StyledElement)->bool =>
+        .scopeRoot != NoElement and .elements[.scopeRoot].tag.buffer == element.tag.buffer
+
+    // Reports whether `element` is `ancestor` or stands inside it.
+    mtd isInside(element, ancestor: u64)->bool
+    {
+        var level = element
+        while level != NoElement and level != ancestor and .stepsLeft
+        {
+            level      = .elements[level].parent
+            .stepsLeft -= 1
+        }
+
+        return level != NoElement
+    }
+
+    mtd const previousSibling(element: *const StyledElement)->u64 => .isScopeRoot(element) ? NoElement : element.previous
+
+    mtd const parentOf(element: *const StyledElement)->u64 => .isScopeRoot(element) ? NoElement : element.parent
+
     mtd const isLastChild(element: *const StyledElement)->bool
     {
-        if element.parent == NoElement
+        if .parentOf(element) == NoElement
         {
             return true
         }
@@ -4722,7 +4864,7 @@ private impl StyleSheet
         var level = element
         while true
         {
-            var previous = level.previous
+            var previous = .previousSibling(level)
             while previous != NoElement and pending.adjacent | pending.siblings
             {
                 if not .stepsLeft
@@ -4743,7 +4885,8 @@ private impl StyleSheet
             }
 
             let expected = pending.parent | pending.ancestors
-            if level.parent == NoElement or not expected or not .stepsLeft
+            let parent   = .parentOf(level)
+            if parent == NoElement or not expected or not .stepsLeft
             {
                 return false
             }
@@ -4752,7 +4895,7 @@ private impl StyleSheet
             pending.parent   = 0
             pending.adjacent = 0
             pending.siblings = 0
-            level            = ref .elements[level.parent]
+            level            = ref .elements[parent]
             if .matchParts(parts, expected, level, ref pending)
             {
                 return true
@@ -5926,7 +6069,7 @@ private impl Parser
         return scanNumber(here.value, ref pos)
     }
 
-    mtd geoLength(geo: *AttributeMap, kind: AttributeKind, defaultValue: SvgLength)->SvgLength
+    mtd geoLength(geo: *const AttributeMap, kind: AttributeKind, defaultValue: SvgLength)->SvgLength
     {
         let here = geo.tryFind(kind)
         if not here
@@ -6506,6 +6649,12 @@ private impl Parser
             return
         }
 
+        if state.inDefs
+        {
+            .omissions += 1
+            return
+        }
+
         if not .rasterLoader
         {
             fail Swag.SystemError{"raster images are not allowed in a vector SVG"}
@@ -6525,10 +6674,7 @@ private impl Parser
         item.paintRect = placement.paintRect
         item.transform = state.transform
         item.opacity   = state.opacity
-        if not state.inDefs
-        {
-            .drawing.items.add(DrawingItem{kind: .Image, index: index})
-        }
+        .drawing.items.add(DrawingItem{kind: .Image, index: index})
     }
 
     // Loads, once per document, the typeface a family class resolves to.
@@ -6753,6 +6899,13 @@ private impl Parser
             return
         }
 
+        if state.inDefs
+        {
+            .omissions += 1
+            try .skipContent()
+            return
+        }
+
         .pendingTextSpace = false
         var block: SvgText
         try .parseTextNodes(ref state, geo, ref block)
@@ -6763,7 +6916,7 @@ private impl Parser
             .setTextLength(block.runs.backPtr(), ref state, geo)
         }
 
-        if block.runs.count and not state.inDefs
+        if block.runs.count
         {
             let index = .drawing.texts.count
             .drawing.texts.add(#move block)
@@ -6967,32 +7120,51 @@ private impl Parser
         }
     }
 
-    mtd parsePattern(state: GroupState, geo: *AttributeMap, selfClosed: bool) fail
+    mtd parsePattern(state: *const GroupState, geo: *AttributeMap, selfClosed: bool) fail
     {
-        let first        = .drawing.shapes.count
-        var contentState = state
-        contentState.inDefs = true
+        var pattern: PatternDefinition
+        pattern.state        = definitionState(state)
+        pattern.attributes   = deref geo
+        pattern.openElements = .openElements
+        pattern.pos          = .pos
         if not selfClosed
         {
-            try .parseContent(contentState)
+            pattern.hasContent = .holdsElement()
+
+            // Reading the content here registers the definitions inside it.
+            try .parseContent(pattern.state)
         }
 
+        // The content is read again once a shape shows it.
+        pattern.state.inDefs = false
         let id = geo.tryFind(.Id)
-        if not id
+        if id and not .patterns.tryFind(id.value)
         {
-            return
+            .patterns.add(.sourceView(id.value), #move pattern)
         }
+    }
 
-        var pattern: Pattern
-        pattern.first  = first
-        pattern.count  = .drawing.shapes.count - first
-        pattern.x      = .geoLength(geo, .X, {})
-        pattern.y      = .geoLength(geo, .Y, {})
-        pattern.width  = .geoLength(geo, .Width, {})
-        pattern.height = .geoLength(geo, .Height, {})
-        let units = geo.tryFind(.PatternUnits)
-        pattern.userSpace = units != null and units.value == "userSpaceOnUse"
-        .patterns.add(.internReference(id.value), #move pattern)
+    // Reports whether an element starts before the next end tag.
+    mtd const holdsElement()->bool
+    {
+        var scan = deref me
+        while true
+        {
+            scan.skipUntil('<')
+            scan.pos += 1
+            if scan.pos >= (.text).count
+            {
+                return false
+            }
+
+            let next = .text[scan.pos]
+            if next != '!' and next != '?'
+            {
+                return next != '/'
+            }
+
+            scan.skipMarkupDeclaration()
+        }
     }
 
     mtd parseFilter(geo: *AttributeMap, selfClosed: bool) fail
@@ -7257,8 +7429,9 @@ private impl Parser
         return opacity ? color.withAlphaF32(Math.saturate(parseLength(opacity.value).value)) : color
     }
 
-    // Parses the elements between the current position and the parent's close tag.
-    mtd parseContent(parent: GroupState) fail
+    // Parses the elements between the current position and the parent's close tag, or only the next element
+    // when a reference is given, whose attributes are those of the `use` that names the element.
+    mtd parseContent(parent: GroupState, reference: maybe *const AttributeMap = null) fail
     {
         let len       = (.text).count
         var geo:    AttributeMap
@@ -7287,7 +7460,12 @@ private impl Parser
                     return
                 }
 
-                .closeScope(ref scopes)
+                try .closeScope(ref scopes)
+                if reference and scopes.isEmpty()
+                {
+                    return
+                }
+
                 inherited = scopes.isEmpty() ? ref parent : ref scopes.backPtr().state
                 continue
             }
@@ -7326,6 +7504,19 @@ private impl Parser
             let {selfClosed} = .scanAttributes(ref state, ref geo)
             .applyStyles(name, ref geo, ref state)
             state.opacity *= inherited.opacity
+
+            // The element that a `use` names takes the size that the `use` gives.
+            let source = scopes.isEmpty() ? reference : null
+            if .isReplay and not source and isDefinitionElement(name)
+            {
+                if not selfClosed
+                {
+                    try .skipContent()
+                }
+
+                continue
+            }
+
             if not selfClosed
             {
                 .openElements += 1
@@ -7342,6 +7533,7 @@ private impl Parser
 
             let firstShape = .drawing.shapes.count
             let firstItem  = .drawing.items.count
+            let omissions  = .omissions
             var groupIndex = NoDrawingGroup
             if not .dimensionsOnly and
                not state.inDefs and
@@ -7352,6 +7544,7 @@ private impl Parser
             }
 
             var isSvg, consumedChildren: bool
+            var viewport: ViewportClip
 
             switch name
             {
@@ -7410,6 +7603,7 @@ private impl Parser
                 else
                 {
                     state.transform = prependTranslation(state.transform, .geoNumber(ref geo, .X), .geoNumber(ref geo, .Y))
+                    viewport        = .placeViewport(.readViewport(ref geo, state.hasOverflow), source, ref state)
                 }
 
             case "g", "a":
@@ -7449,7 +7643,7 @@ private impl Parser
                         .emitShape(#move list, ref state, segments)
                         if hasMarkers
                         {
-                            .applyMarkers(ref state, vertices.toSlice())
+                            try .applyMarkers(ref state, vertices.toSlice())
                         }
                     }
                 }
@@ -7533,7 +7727,7 @@ private impl Parser
                         let direction = Vector2{x2 - x1, y2 - y1}
                         let vertices  = [MarkerVertex{Vector2{x1, y1}, Vector2{}, direction},
                                          MarkerVertex{Vector2{x2, y2}, direction, Vector2{}}]
-                        .applyMarkers(ref state, vertices)
+                        try .applyMarkers(ref state, vertices)
                     }
                 }
 
@@ -7562,12 +7756,18 @@ private impl Parser
                 }
 
                 let clipId = geo.tryFind(.Id)
-                if clipId and .drawing.shapes.count > clipFirst
+                if clipId and not .clipPaths.tryFind(clipId.value)
                 {
-                    .clipPaths.add(.sourceView(clipId.value), {first: clipFirst, count: .drawing.shapes.count - clipFirst})
+                    .clipPaths.add(.sourceView(clipId.value), {clipFirst, .drawing.shapes.count - clipFirst, .omissions != omissions})
                 }
 
             case "symbol":
+                if source
+                {
+                    viewport = .placeViewport(.readViewport(ref geo, state.hasOverflow), source, ref state)
+                    break
+                }
+
                 consumedChildren = true
 
                 // A symbol is a definition with a viewport. Its children are parsed like any
@@ -7580,32 +7780,15 @@ private impl Parser
                 }
 
                 let symbolId = geo.tryFind(.Id)
-                if symbolId and .drawing.shapes.count > symbolFirst
+                if symbolId and
+                   .drawing.shapes.count > symbolFirst and
+                   .omissions == omissions and
+                   not needsSource(ref state) and
+                   not .defs.tryFind(symbolId.value)
                 {
                     let id = .sourceView(symbolId.value)
                     .defs.add(id, {symbolFirst, .drawing.shapes.count - symbolFirst, state.depth})
-
-                    var viewport: SymbolViewport
-                    viewport.isClipped = not state.hasOverflow
-                    viewport.width     = .geoLength(ref geo, .Width, {1, true})
-                    viewport.height    = .geoLength(ref geo, .Height, {1, true})
-                    if let aspect = geo.tryFind(.PreserveAspectRatio)
-                    {
-                        viewport.aspect = parseViewBoxAspect(aspect.value)
-                    }
-
-                    let box = geo.tryFind(.ViewBox)
-                    if box
-                    {
-                        var boxPos = 0_u64
-                        viewport.viewX      = scanNumber(box.value, ref boxPos)
-                        viewport.viewY      = scanNumber(box.value, ref boxPos)
-                        viewport.viewWidth  = scanNumber(box.value, ref boxPos)
-                        viewport.viewHeight = scanNumber(box.value, ref boxPos)
-                        viewport.hasViewBox = true
-                    }
-
-                    .symbols.add(id, viewport)
+                    .symbols.add(id, .readViewport(ref geo, state.hasOverflow))
                 }
 
             case "mask":
@@ -7619,7 +7802,7 @@ private impl Parser
                     try .parseContent(definitionState(ref state))
                 }
 
-                if let maskId = .inMask ? null : geo.tryFind(.Id)
+                if let maskId = geo.tryFind(.Id)
                 {
                     .addMask(maskId.value, ref state, ref geo, selfClosed ? (.text).count : maskPos)
                 }
@@ -7637,7 +7820,7 @@ private impl Parser
                 }
 
                 let markerId = geo.tryFind(.Id)
-                if markerId and .drawing.shapes.count > markerFirst
+                if markerId and not .markers.tryFind(markerId.value)
                 {
                     .markers.add(.sourceView(markerId.value), .readMarkerDefinition(ref geo, markerFirst, .drawing.shapes.count - markerFirst, not state.hasOverflow))
                 }
@@ -7652,7 +7835,7 @@ private impl Parser
 
             case "pattern":
                 consumedChildren = true
-                try .parsePattern(state, ref geo, selfClosed)
+                try .parsePattern(ref state, ref geo, selfClosed)
 
             case "filter":
                 consumedChildren = true
@@ -7673,66 +7856,13 @@ private impl Parser
                 try .emitImage(ref state, ref geo)
 
             case "use":
-                var href = geo.tryFind(.Href)
-                if not href
-                {
-                    href = geo.tryFind(.XlinkHref)
-                }
-
-                if href
-                {
-                    var target = href.value
-                    if target.count and target[0] == '#'
-                    {
-                        target = target[1 until target.count]
-                    }
-
-                    let here = .defs.tryFind(target)
-                    if here and state.isDisplayed
-                    {
-                        var useState = state
-                        useState.transform = prependTranslation(state.transform, .geoNumber(ref geo, .X), .geoNumber(ref geo, .Y))
-
-                        // A referenced `symbol` brings its own viewport: its view box is fitted
-                        // into the width and height the instance states, which is what makes one
-                        // symbol usable at several sizes.
-                        let symbol    = .symbols.tryFind(target)
-                        let placement = useState.transform
-                        var viewport: Rectangle
-                        if symbol
-                        {
-                            let width  = .geoLength(ref geo, .Width, symbol.value.width)
-                            let height = .geoLength(ref geo, .Height, symbol.value.height)
-                            viewport.width  = width.isPercent ? width.value * .drawing.width : width.value
-                            viewport.height = height.isPercent ? height.value * .drawing.height : height.value
-                            if symbol.value.hasViewBox and
-                               symbol.value.viewWidth > 0 and
-                               symbol.value.viewHeight > 0 and
-                               viewport.width > 0 and
-                               viewport.height > 0
-                            {
-                                let box = fitViewBox(viewport, symbol.value.viewWidth, symbol.value.viewHeight, symbol.value.aspect)
-                                var fit = Math.Transform2.createTranslation(-symbol.value.viewX, -symbol.value.viewY)
-                                fit.multiply(Math.Transform2{box.scaleX, 0, 0, box.scaleY, box.rect.x, box.rect.y})
-                                fit.multiply(useState.transform)
-                                useState.transform = fit
-                            }
-                        }
-
-                        let first = .drawing.items.count
-                        discard .instantiate(here.value.first, here.value.count, ref useState, deferGeometry: true, rootDepth: here.value.depth)
-                        if symbol and symbol.value.isClipped
-                        {
-                            .clipUnlessHeld(viewport, ref placement, first)
-                        }
-                    }
-                }
+                try .drawReference(ref state, ref geo, name)
 
             case "polygon", "polyline":
                 let pts = geo.tryFind(.Points)
                 if pts
                 {
-                    .emitPoly(ref state, pts.value, name == "polygon")
+                    try .emitPoly(ref state, pts.value, name == "polygon")
                 }
             }
 
@@ -7751,7 +7881,9 @@ private impl Parser
                     frame.groupIndex   = groupIndex
                     frame.pathLength   = .geoNumber(ref geo, .PathLength, -1)
                     frame.definitionId = .elementDefinitionId(ref frame.state, ref geo)
+                    frame.omissions    = omissions
                     frame.isSvg        = isSvg
+                    frame.viewport     = viewport
                     inherited          = ref frame.state
                     continue
                 }
@@ -7762,21 +7894,26 @@ private impl Parser
                 .svgDepth -= 1
             }
 
-            .finishElement(ref state, firstShape, firstItem, groupIndex, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
+            try .finishElement(ref state, firstShape, firstItem, groupIndex, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo), omissions)
             if not selfClosed
             {
                 .openElements -= 1
+            }
+
+            if source
+            {
+                return
             }
         }
 
         // As before, end of input completes any open scopes from the innermost out.
         while not scopes.isEmpty()
         {
-            .closeScope(ref scopes)
+            try .closeScope(ref scopes)
         }
     }
 
-    mtd closeScope(scopes: *Array!{ElementScope})
+    mtd closeScope(scopes: *Array!{ElementScope}) fail
     {
         let frame = scopes.backPtr()
         if frame.isSvg
@@ -7784,14 +7921,286 @@ private impl Parser
             .svgDepth -= 1
         }
 
-        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex, frame.pathLength, frame.definitionId)
+        if frame.viewport.isClipped
+        {
+            if frame.state.inDefs
+            {
+                .omissions += 1
+            }
+            else
+            {
+                .clipUnlessHeld(frame.viewport.rect, ref frame.viewport.transform, frame.firstItem)
+            }
+        }
+
+        try .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex, frame.pathLength, frame.definitionId, frame.omissions)
         scopes.removeBack()
         .openElements -= 1
     }
 
+    // Reads the viewport of an `svg` or `symbol` element.
+    mtd readViewport(geo: *AttributeMap, hasOverflow: bool)->SymbolViewport
+    {
+        var result: #returntype
+        result.isClipped = not hasOverflow
+        result.width     = .geoLength(geo, .Width, {1, true})
+        result.height    = .geoLength(geo, .Height, {1, true})
+        if let aspect = geo.tryFind(.PreserveAspectRatio)
+        {
+            result.aspect = parseViewBoxAspect(aspect.value)
+        }
+
+        if let box = geo.tryFind(.ViewBox)
+        {
+            var pos = 0_u64
+            result.viewX      = scanNumber(box.value, ref pos)
+            result.viewY      = scanNumber(box.value, ref pos)
+            result.viewWidth  = scanNumber(box.value, ref pos)
+            result.viewHeight = scanNumber(box.value, ref pos)
+            result.hasViewBox = true
+        }
+
+        return result
+    }
+
+    // Fits the view box of an element into its viewport, whose size a `use` can state, and moves `state` to
+    // the space of the view box. An empty viewport hides its content.
+    mtd placeViewport(symbol: SymbolViewport, reference: maybe *const AttributeMap, state: *GroupState)->ViewportClip
+    {
+        var result = ViewportClip{isClipped: symbol.isClipped, transform: state.transform}
+        let width  = reference ? .geoLength(reference, .Width, symbol.width) : symbol.width
+        let height = reference ? .geoLength(reference, .Height, symbol.height) : symbol.height
+        result.rect.width  = width.isPercent ? width.value * .drawing.width : width.value
+        result.rect.height = height.isPercent ? height.value * .drawing.height : height.value
+        if result.rect.width <= 0 or result.rect.height <= 0
+        {
+            state.isDisplayed = false
+            return result
+        }
+
+        if symbol.hasViewBox and symbol.viewWidth > 0 and symbol.viewHeight > 0
+        {
+            let box = fitViewBox(result.rect, symbol.viewWidth, symbol.viewHeight, symbol.aspect)
+            var fit = Math.Transform2.createTranslation(-symbol.viewX, -symbol.viewY)
+            fit.multiply(Math.Transform2{box.scaleX, 0, 0, box.scaleY, box.rect.x, box.rect.y})
+            fit.multiply(state.transform)
+            state.transform = fit
+        }
+
+        return result
+    }
+
+    // Passes the content of an element and its end tag.
+    mtd skipContent() fail
+    {
+        let len   = (.text).count
+        var depth = 1_u64
+        while depth
+        {
+            .skipUntil('<')
+            .pos += 1
+            if .pos >= len
+            {
+                .pos = len
+                return
+            }
+
+            if .text[.pos] == '/'
+            {
+                .skipUntil('>')
+                .pos  += 1
+                depth -= 1
+                continue
+            }
+
+            if .text[.pos] == '?' or .text[.pos] == '!'
+            {
+                .skipMarkupDeclaration()
+                continue
+            }
+
+            let isStyle  = Utf8.startsWith(.text[.pos to], "style>") or Utf8.startsWith(.text[.pos to], "style ")
+            var isClosed = false
+            while true
+            {
+                let attribute = nextAttribute(.text, ref .pos)
+                isClosed = isClosed or attribute.isClosed
+                if attribute.isLast
+                {
+                    break
+                }
+            }
+
+            if isClosed
+            {
+                continue
+            }
+
+            if isStyle
+            {
+                try .parseStyleSheet(collect: false)
+                continue
+            }
+
+            depth += 1
+        }
+    }
+
+    // Returns the first element of the document with an identifier, which can stand anywhere.
+    mtd findTarget(id: string)->u64 fail
+    {
+        if not .hasElementIds
+        {
+            .hasElementIds = true
+            if .styles.elements.isEmpty()
+            {
+                let resume = .pos
+                try .indexElements()
+                .pos = resume
+            }
+
+            for ref element, index in .styles.elements where element.id.count
+            {
+                if not .elementIds.tryFind(element.id)
+                {
+                    .elementIds.add(element.id, index)
+                }
+            }
+        }
+
+        let found = .elementIds.tryFind(id)
+        return found ? found.value : NoElement
+    }
+
+    // Reports whether an element is being read, or holds `source` or a reference that is being followed.
+    mtd isActiveTarget(target: u64, source = NoElement)->bool
+    {
+        if .styles.isInside(source, target)
+        {
+            return true
+        }
+
+        for ref active in .activeTargets
+        {
+            if active.target == target or .styles.isInside(active.source, target)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Reads one element of the source again under `state`. A reference to it from its own content has no effect.
+    mtd readElement(target: ActiveTarget, state: *const GroupState, reference: *const AttributeMap, isReplay: bool) fail
+    {
+        const MaxDepth = 32
+        .activeTargets.add(target)
+        defer .activeTargets.removeBack()
+        if .activeTargets.count > MaxDepth or .replayLength > MaxReplayLength
+        {
+            return
+        }
+
+        let resume     = .pos
+        let wasReplay  = .isReplay
+        let outerScope = .styles.scopeRoot
+        let tag        = .styles.elements[target.target].tag
+        let start      = cast(u64, tag.buffer - .text.buffer) - 1
+        .isReplay         = isReplay
+        .styles.scopeRoot = isReplay ? target.target : NoElement
+        .pos              = start
+        defer
+        {
+            .pos              = resume
+            .isReplay         = wasReplay
+            .styles.scopeRoot = outerScope
+        }
+
+        try .parseContent(deref state, reference)
+
+        // Small elements also cost the shapes that they add.
+        .replayLength += .pos - start + 256
+    }
+
+    // Reads a definition that stands after the element that needs it.
+    mtd readDefinition(id, tag: string) fail
+    {
+        let index = try .findTarget(id)
+        if index == NoElement or .styles.elements[index].tag != tag or .isActiveTarget(index)
+        {
+            return
+        }
+
+        let state = GroupState{currentColor: .options.inheritedColor}
+        let attributes: AttributeMap
+        try .readElement({index}, ref state, ref attributes, isReplay: false)
+    }
+
+    // Draws the element that a `use` names, under the state of the `use`. The shapes of a plain definition
+    // are copied, and any other element is read again.
+    mtd drawReference(state: *const GroupState, geo: *AttributeMap, tag: string) fail
+    {
+        let href = geo.tryFind(.Href) orelse geo.tryFind(.XlinkHref)
+        let id   = href ? fragmentName(href.value) : ""
+        if not id.count or not state.isDisplayed
+        {
+            return
+        }
+
+        var useState = deref state
+        useState.transform = prependTranslation(state.transform, .geoNumber(geo, .X), .geoNumber(geo, .Y))
+
+        // The rules of a definition can depend on the elements around it, which a reference leaves out.
+        if let definition = .styles.hasRelations ? null : .defs.tryFind(id)
+        {
+            // Definitions that hold references to each other can multiply without end.
+            let maxInstances = 256_u64 * 1024 + (.text).count * 4
+            .instancedShapes += definition.value.count
+            if .instancedShapes > maxInstances
+            {
+                return
+            }
+
+            // A referenced `symbol` brings its own viewport: its view box is fitted
+            // into the width and height the instance states, which is what makes one
+            // symbol usable at several sizes.
+            var viewport: ViewportClip
+            if let symbol = .symbols.tryFind(id)
+            {
+                viewport = .placeViewport(symbol.value, geo, ref useState)
+                if not useState.isDisplayed
+                {
+                    return
+                }
+            }
+
+            let first = .drawing.items.count
+            discard .instantiate(definition.value.first, definition.value.count, ref useState, deferGeometry: true, rootDepth: definition.value.depth)
+            if viewport.isClipped
+            {
+                .clipUnlessHeld(viewport.rect, ref viewport.transform, first)
+            }
+
+            return
+        }
+
+        let target = try .findTarget(id)
+        if target == NoElement or not .styles.findElement(.text, tag)
+        {
+            return
+        }
+
+        let sourceIndex = .styles.lastElement
+        if not .isActiveTarget(target, sourceIndex)
+        {
+            try .readElement({target, sourceIndex}, ref useState, geo, isReplay: true)
+        }
+    }
+
     mtd const elementDefinitionId(state: *const GroupState, geo: *const AttributeMap)->maybe string
     {
-        if state.inDefs
+        if state.inDefs and not .isReplay
         {
             if let id = geo.tryFind(.Id)
             {
@@ -7810,8 +8219,13 @@ private impl Parser
         return index
     }
 
-    mtd finishElement(state: *GroupState, firstShape, firstItem, groupIndex: u64, pathLength: f32, definitionId: maybe string)
+    mtd finishElement(state: *GroupState, firstShape, firstItem, groupIndex: u64, pathLength: f32, definitionId: maybe string, omissions: u64) fail
     {
+        if state.inDefs and needsSource(state)
+        {
+            .omissions += 1
+        }
+
         if .drawing.shapes.count > firstShape
         {
             let count = .drawing.shapes.count - firstShape
@@ -7820,14 +8234,15 @@ private impl Parser
                 .applyPathLength(firstShape, count, pathLength, transformScale(state.transform))
             }
 
-            // Register the shapes a defs child emitted under its id.
-            if definitionId != null
+            // Register the shapes a defs child emitted under its id. The first element of a name is the
+            // one that a reference finds.
+            if definitionId != null and .omissions == omissions and not .defs.tryFind(definitionId)
             {
                 .defs.add(.sourceView(definitionId), {firstShape, count, state.depth})
             }
         }
 
-        .applyClipPath(state, firstItem)
+        try .applyClipPath(state, firstItem)
         if state.ownsFilter and
            not state.inDefs and
            state.filterId.count and
@@ -7926,7 +8341,7 @@ private impl Parser
     // The first vertex takes `marker-start`, the last takes `marker-end`, and every other one
     // takes `marker-mid`; a contour of a single point is a start, which is what makes a lone
     // `moveto` still show its marker.
-    mtd applyMarkers(state: *GroupState, vertices: [..] const MarkerVertex)
+    mtd applyMarkers(state: *GroupState, vertices: [..] const MarkerVertex) fail
     {
         if not vertices.count or not state.hasMarkers()
         {
@@ -7951,7 +8366,13 @@ private impl Parser
                 continue
             }
 
-            let definition = .markers.tryFind(id)
+            var definition = .markers.tryFind(id)
+            if not definition
+            {
+                try .readDefinition(id, "marker")
+                definition = .markers.tryFind(id)
+            }
+
             if not definition or definition.value.count == 0
             {
                 continue
@@ -8143,27 +8564,37 @@ private impl Parser
     //
     // The clip's own shapes are instantiated once, under the transform of the element that
     // named the clip rather than of the element being drawn, and every item of the element
-    // points at that one copy. An element with no clip, an unresolved reference, or an empty
-    // clip definition is left alone.
-    mtd applyClipPath(state: *GroupState, firstItem: u64)
+    // points at that one copy. An element with no clip or an unresolved reference is left alone, and an
+    // empty clip hides its element.
+    mtd applyClipPath(state: *GroupState, firstItem: u64) fail
     {
         if state.inDefs or not state.clipPathId.count or .drawing.items.count == firstItem
         {
             return
         }
 
-        let definition = .clipPaths.tryFind(state.clipPathId)
-        if not definition or definition.value.count == 0
+        var definition = .clipPaths.tryFind(state.clipPathId)
+        if not definition
+        {
+            try .readDefinition(state.clipPathId, "clipPath")
+            definition = .clipPaths.tryFind(state.clipPathId)
+        }
+
+        if not definition or (not definition.value.count and definition.value.isPartial)
         {
             return
         }
 
         var clipState: GroupState
         clipState.transform = state.clipTransform
-        let clip = .instantiateClip(definition.value.first, definition.value.count, ref clipState)
+        var clip = .instantiateClip(definition.value.first, definition.value.count, ref clipState)
         if clip.count == 0
         {
-            return
+            var empty: Shape
+            .drawing.storeContours(empty, {})
+            empty.hidden = true
+            clip         = ClipRange{.drawing.shapes.count, 1}
+            .drawing.shapes.add(#move empty)
         }
 
         .clipItems(clip, firstItem)
@@ -8242,7 +8673,8 @@ private impl Parser
     mtd resolveEffects() fail
     {
         .drawing.visibleItems = .drawing.items.count
-        .inMask = true
+        .inMask   = true
+        .isReplay = true
         for index in .drawing.filterScopes.count
         {
             .resolveFilterRegion(index)
@@ -8294,8 +8726,7 @@ private impl Parser
 
     mtd resolveMask(index: u64, depth: u32) fail
     {
-        const MaxDepth      = 8_u32
-        const MaxReadLength = 64_u64 * 1024 * 1024
+        const MaxDepth = 8_u32
 
         let effectRange = .drawing.filterScopes[index]
         if not effectRange.maskId or depth >= MaxDepth
@@ -8351,7 +8782,7 @@ private impl Parser
             }
         }
 
-        if .maskWork > MaxReadLength
+        if .replayLength > MaxReplayLength
         {
             return
         }
@@ -8367,7 +8798,7 @@ private impl Parser
             .svgDepth       = 1
             let start = .pos
             try .parseContent(state)
-            .maskWork += .pos - start + 256
+            .replayLength += .pos - start + 256
             if isBounded and .drawing.items.count > firstItem
             {
                 .clipToViewport(region, ref effectRange.transform, firstItem)
@@ -8602,8 +9033,6 @@ private impl Parser
     // instead of hanging, and a reference to nothing leaves the gradient with its own values.
     mtd resolveGradientInheritance()
     {
-        const MaxInheritanceDepth = 16_u64
-
         // Values can be edited in slot order while the keys and table capacity stay fixed.
         let lookup: *const HashTable!{string, Gradient} = ref .gradients
         for ref id, resolved in .gradients where resolved.href.count and resolved.href != deref id
@@ -8807,10 +9236,22 @@ private impl Parser
         return index
     }
 
-    mtd resolvePaints()
+    // Finds the brush of each paint server that a shape names. The content of a pattern adds shapes, whose
+    // paints are resolved in turn.
+    mtd resolvePaints() fail
     {
-        for ref shape in .drawing.shapes
+        var scopeIndex = 0_u64
+        var index      = 0_u64
+        while index < .drawing.shapes.count
         {
+            while scopeIndex < .patternScopes.count and index >= .patternScopes[scopeIndex].endShape
+            {
+                scopeIndex += 1
+            }
+
+            let isInside       = scopeIndex < .patternScopes.count and index >= .patternScopes[scopeIndex].firstShape
+            let enclosing      = isInside ? scopeIndex + 1 : 0_u64
+            var shape          = ref .drawing.shapes[index]
             let paintTransform = shape.paintTransform
             if paintTransform
             {
@@ -8819,33 +9260,289 @@ private impl Parser
 
             if shape.hasFill and shape.fillPaintId
             {
-                if let gradient = .gradients.tryFind(.referenceNames[shape.fillPaintId - 1])
+                let opacity = shape.fillOpacity
+                let paint   = try .resolvePaint(shape.fillPaintId, index, opacity, paintTransform, enclosing)
+                shape              = ref .drawing.shapes[index]
+                shape.fillGradient = paint.brush
+                shape.hasFill      = paint.brush != 0 or paint.color.a != 0
+                shape.fillColor    = paint.color
+            }
+
+            if let stroke = .drawing.strokeFor(shape) where stroke.paintId
+            {
+                let paint    = try .resolvePaint(stroke.paintId, index, stroke.opacity, paintTransform, enclosing)
+                let resolved = unwrap .drawing.strokeFor(ref .drawing.shapes[index])
+                resolved.gradient = paint.brush
+                resolved.enabled  = resolved.enabled and (paint.brush != 0 or paint.color.a != 0)
+                resolved.color    = paint.color
+            }
+
+            index += 1
+        }
+    }
+
+    // Returns the brush of a paint server plus one, or the color that replaces it.
+    mtd resolvePaint(reference, shapeIndex: u64, opacity: f32, paintTransform, enclosing: u64)->{ brush: u64, color: Color } fail
+    {
+        let {id, fallback} = splitPaintReference(.referenceNames[reference - 1])
+        if let gradient = .gradients.tryFind(id)
+        {
+            return {.storeGradient(ref gradient.value, ref .drawing.shapes[shapeIndex], opacity, paintTransform), {}}
+        }
+
+        // Nothing draws the shapes of a definition.
+        if .drawing.shapes[shapeIndex].hidden
+        {
+            return {0, {}}
+        }
+
+        let {index, isValid} = try .placePattern(id, shapeIndex, .paintTransformAt(paintTransform), enclosing)
+        if index
+        {
+            var entry: SvgGradientBrush
+            entry.pattern = index
+            entry.brush.multiplyOpacity(opacity)
+            .drawing.gradientBrushes.add(#move entry)
+            return {.drawing.gradientBrushes.count, {}}
+        }
+
+        let {color, enabled} = readColor(fallback)
+        return {0, isValid or not fallback.count or not enabled ? Color.fromArgb(Argb.Zero) : applyPaintOpacity(color, opacity)}
+    }
+
+    // Gives a pattern the attributes and the content of the patterns it refers to.
+    mtd resolvePatternInheritance(pattern: *PatternDefinition, id: string)
+    {
+        pattern.isResolved = true
+        pattern.base       = pattern.hasContent ? id : ""
+
+        var current = ref pattern.attributes
+        for MaxInheritanceDepth
+        {
+            let href = current.tryFind(.Href) orelse current.tryFind(.XlinkHref)
+            let next = href ? .patterns.tryFind(fragmentName(href.value)) : null
+            if not next
+            {
+                break
+            }
+
+            current = ref next.value.attributes
+            for kind in [AttributeKind.X, .Y, .Width, .Height, .PatternUnits, .PatternContentUnits, .GradientTransform, .ViewBox, .PreserveAspectRatio]
+            {
+                let inherited = pattern.attributes.tryFind(kind) ? null : current.tryFind(kind)
+                if inherited
                 {
-                    shape.fillGradient = .storeGradient(ref gradient.value, shape, shape.fillOpacity, paintTransform)
-                }
-                else if .patterns.tryFind(shape.fillPaintId)
-                {
-                    shape.fillColor = applyPaintOpacity(Color.fromArgb(Argb.White), shape.fillOpacity)
-                }
-                else
-                {
-                    shape.hasFill = false
+                    pattern.attributes.add(kind, inherited.value)
                 }
             }
 
-            let stroke = .drawing.strokeFor(shape)
-            if stroke and stroke.paintId
+            if not pattern.base.count and next.value.hasContent
             {
-                if let gradient = .gradients.tryFind(.referenceNames[stroke.paintId - 1])
-                {
-                    stroke.gradient = .storeGradient(ref gradient.value, shape, stroke.opacity, paintTransform)
-                }
-                else
-                {
-                    stroke.enabled = false
-                }
+                pattern.base = next.key
             }
         }
+    }
+
+    // Places the tile of a pattern for one shape, and returns its index plus one. A valid pattern can paint
+    // nothing, while the fallback color replaces one that is not valid.
+    mtd placePattern(id: string, shapeIndex: u64, transform: Math.Transform2, enclosing: u64)->{ index: u64, isValid: bool } fail
+    {
+        const MaxDepth = 8
+
+        let entry = .patterns.tryFind(id)
+        if not entry
+        {
+            return {0, false}
+        }
+
+        if not entry.value.isResolved
+        {
+            .resolvePatternInheritance(ref entry.value, entry.key)
+        }
+
+        let attributes = ref entry.value.attributes
+        let baseId     = entry.value.base
+        let width      = .geoLength(attributes, .Width, {})
+        let height     = .geoLength(attributes, .Height, {})
+        if not baseId.count or width.value <= 0 or height.value <= 0
+        {
+            return {0, false}
+        }
+
+        // A pattern inside its own content paints nothing.
+        var depth  = 0
+        var parent = enclosing
+        while parent
+        {
+            depth += 1
+            if depth >= MaxDepth or .patternScopes[parent - 1].pattern == baseId
+            {
+                return {0, true}
+            }
+
+            parent = .patternScopes[parent - 1].parent
+        }
+
+        let units           = attributes.tryFind(.PatternUnits)
+        let contentUnits    = attributes.tryFind(.PatternContentUnits)
+        let viewBox         = attributes.tryFind(.ViewBox)
+        let userSpace       = units != null and units.value == "userSpaceOnUse"
+        let contentInBounds = not viewBox and contentUnits != null and contentUnits.value == "objectBoundingBox"
+        var bounds: Rectangle
+        if not userSpace or contentInBounds
+        {
+            bounds = .shapeBounds(ref .drawing.shapes[shapeIndex], ref transform)
+            if bounds.width <= 0 or bounds.height <= 0
+            {
+                return {0, true}
+            }
+        }
+
+        let tile = Rectangle{.gradientCoordinate(.geoLength(attributes, .X, {}), bounds.x, bounds.width, .drawing.width, userSpace),
+                             .gradientCoordinate(.geoLength(attributes, .Y, {}), bounds.y, bounds.height, .drawing.height, userSpace),
+                             .gradientCoordinate(width, 0, bounds.width, .drawing.width, userSpace),
+                             .gradientCoordinate(height, 0, bounds.height, .drawing.height, userSpace)}
+        var placed = Math.Transform2.createTranslation(tile.x, tile.y)
+        if let authored = attributes.tryFind(.GradientTransform)
+        {
+            placed.multiply(composeTransformList(authored.value, transform))
+        }
+        else
+        {
+            placed.multiply(transform)
+        }
+
+        // The tile keeps the scale of the drawing, which the curves of its content are made for.
+        let scale = transformScale(placed)
+        let size  = Vector2{tile.width, tile.height} * scale
+        if not (scale > 0) or
+           not size.isFinite() or
+           size.x <= 0 or
+           size.y <= 0 or
+           not Vector2{placed.tx, placed.ty}.isFinite()
+        {
+            return {0, true}
+        }
+
+        var toDrawing = Math.Transform2.createScale(1 / scale, 1 / scale, 0, 0)
+        toDrawing.multiply(placed)
+        let placementCount = .patternPlacements.count
+        for i in placementCount - Math.min(placementCount, MaxPatternLookback) until placementCount
+        {
+            let previous = ref .patternPlacements[i]
+            if previous.pattern == entry.key and
+               previous.width == size.x and
+               previous.height == size.y and
+               Memory.compare(ref previous.transform, ref toDrawing, #sizeof(Math.Transform2)) == 0
+            {
+                return {i + 1, true}
+            }
+        }
+
+        var toTile = Math.Transform2.Identity
+        if viewBox
+        {
+            var pos        = 0_u64
+            let viewX      = scanNumber(viewBox.value, ref pos)
+            let viewY      = scanNumber(viewBox.value, ref pos)
+            let viewWidth  = scanNumber(viewBox.value, ref pos)
+            let viewHeight = scanNumber(viewBox.value, ref pos)
+            if viewWidth <= 0 or viewHeight <= 0
+            {
+                return {0, true}
+            }
+
+            let aspect = attributes.tryFind(.PreserveAspectRatio)
+            let fit    = fitViewBox({0, 0, tile.width, tile.height}, viewWidth, viewHeight, aspect ? parseViewBoxAspect(aspect.value) : {})
+            toTile = Math.Transform2.createTranslation(-viewX, -viewY)
+            toTile.multiply(Math.Transform2{fit.scaleX, 0, 0, fit.scaleY, fit.rect.x, fit.rect.y})
+        }
+        else if contentInBounds
+        {
+            toTile = Math.Transform2.createScale(bounds.width, bounds.height, 0, 0)
+        }
+
+        toTile.multiply(Math.Transform2.createScale(scale, scale, 0, 0))
+        let content = try .readPatternContent(baseId, toTile, enclosing)
+        if not content
+        {
+            return {0, true}
+        }
+
+        .patternPlacements.add({entry.key, toDrawing, size.x, size.y})
+        if .drawing.tileUse.isEmpty()
+        {
+            .drawing.tileUse.add({})
+        }
+
+        .drawing.patterns.add({content: content, width: size.x, height: size.y, transform: toDrawing})
+        return {.drawing.patterns.count, true}
+    }
+
+    // Reads the content of a pattern into items that only its tile shows, and returns their range plus one.
+    mtd readPatternContent(id: string, transform: Math.Transform2, enclosing: u64)->u64 fail
+    {
+        let count = .patternContents.count
+        for i in count - Math.min(count, MaxPatternLookback) until count
+        {
+            let previous = ref .patternContents[i]
+            if previous.pattern == id and
+               Memory.compare(ref previous.transform, ref transform, #sizeof(Math.Transform2)) == 0
+            {
+                return previous.content
+            }
+        }
+
+        if .replayLength > MaxReplayLength
+        {
+            return 0
+        }
+
+        let entry      = unwrap .patterns.tryFind(id)
+        let pattern    = ref entry.value
+        let firstShape = .drawing.shapes.count
+        let firstItem  = .drawing.items.count
+        let firstRange = .drawing.filterScopes.count
+        var state      = pattern.state
+        state.transform = transform
+        .pos            = pattern.pos
+        .openElements   = pattern.openElements
+        .svgDepth       = 1
+        try .parseContent(state)
+        .replayLength += .pos - pattern.pos + 256
+
+        let endRange = .drawing.filterScopes.count
+        .drawing.filterScopes.add({first: firstItem, end: .drawing.items.count})
+        for nested in firstRange until endRange
+        {
+            .resolveFilterRegion(nested)
+            try .resolveMask(nested, 1)
+        }
+
+        .patternScopes.add({firstShape, .drawing.shapes.count, id, enclosing})
+        .patternContents.add({id, transform, endRange + 1})
+        return endRange + 1
+    }
+
+    // Returns the box of a shape without its stroke, in the space that `transform` leaves.
+    mtd shapeBounds(shape: *Shape, transform: *const Math.Transform2)->Rectangle
+    {
+        let toLocal = transform.inverse()
+        var min     = Vector2.Max
+        var max     = Vector2.Min
+        for path in .drawing.materializeShape(shape).paths
+        {
+            path.flattenPoints(.Normal, 1)
+            for point in path.polygon.points
+            {
+                let local = toLocal.transformPoint(point)
+                min = Vector2.min(min, local)
+                max = Vector2.max(max, local)
+            }
+        }
+
+        let size = max - min
+        return size.isFinite() and min.isFinite() ? Rectangle{min.x, min.y, size.x, size.y} : {}
     }
 
     // Appends transformed copies of a definition's shapes and reports the range they occupy.
@@ -9113,7 +9810,7 @@ private impl Parser
 }
 
 #[Swag.Inline]
-private func copyContours(destination: *LinePathList, source: *const LinePathList, state: *GroupState)
+private func copyContours(destination: *LinePathList, source: *const LinePathList, state: *const GroupState)
 {
     for srcPath in source.paths
     {
@@ -9405,14 +10102,14 @@ impl Drawing
     // when the element's text forms one run. A `textPath` places its text along a referenced `path`, one glyph at a
     // time. `@font-face` rules supply TrueType, OpenType and WOFF faces from `data:` addresses, before the configured
     // ones; a WOFF2 face, a remote one and a damaged one are passed over. Raster images honor `preserveAspectRatio`, with centered `meet`
-    // as the default. Patterns repeat vector shape tiles in user or object-bounding-box units. Filters support either a
+    // as the default. Patterns repeat tiles in the space of the element they paint. Filters support either a
     // simple blur and offset or shadow, plus graphs in sRGB or linear light with
     // named inputs, flood, matrix, blur, offset, normal blend and selected composite operators.
     // Unsupported graphs leave the source visible.
     //
     // A `clip-path` is instantiated in the space of the element that names it, a `use`
-    // fits a referenced `symbol`'s view box into the size it asks for, and markers are
-    // placed on authored vertices with the tangent orientation `orient="auto"` states.
+    // draws any element of the document, with a `symbol` or an `svg` fitted into the size it asks for, and
+    // markers are placed on authored vertices with the tangent orientation `orient="auto"` states.
     // A reference to an identifier the document does not define leaves its element alone.
     // Missing, nonpositive, or unrepresentable natural dimensions fail.
     //
@@ -9444,11 +10141,10 @@ impl Drawing
         try parser.parseStyleSheets()
         try parser.parseContent(root)
         try parser.resolveEffects()
-        parser.resolveTextPaths()
         parser.resolveGradientInheritance()
-        parser.resolvePaints()
-        result.patterns = #move parser.patterns
-        result.filters  = #move parser.filters
+        try parser.resolvePaints()
+        parser.resolveTextPaths()
+        result.filters = #move parser.filters
         result.indexFilterScopes()
 
         if result.width <= 0 or result.height <= 0
@@ -9468,7 +10164,7 @@ impl Drawing
             result.scanInk = result.monochromeScanInk()
         }
 
-        if result.items.count >= PaintBlockSize * 64
+        if result.visibleItems >= PaintBlockSize * 64
         {
             var index: PaintIndex
             result.measurePaintBins(ref index.bins)
@@ -9533,7 +10229,7 @@ impl Drawing
 
     private mtd const measurePaintBlock(first: u64)->PaintBlock
     {
-        let end = first + Math.min(PaintBlockSize, .items.count - first)
+        let end = first + Math.min(PaintBlockSize, .visibleItems - first)
         var result: #returntype = {minimum: Vector2.Max, maximum: Vector2.Min, bounded: true}
         for i in first until end
         {
@@ -9559,16 +10255,16 @@ impl Drawing
 
     private mtd measurePaintBlocks()
     {
-        if .items.count < PaintBlockSize * 8
+        if .visibleItems < PaintBlockSize * 8
         {
             return
         }
 
         var first = 0_u64
-        while first < .items.count
+        while first < .visibleItems
         {
             .paintBlocks.add(.measurePaintBlock(first))
-            first += Math.min(PaintBlockSize, .items.count - first)
+            first += Math.min(PaintBlockSize, .visibleItems - first)
         }
     }
 
@@ -9625,8 +10321,9 @@ impl Drawing
         bins.resize(PaintBinCount)
         let density  = cast(f64, PaintBinCount) / extent
         var occupied = 0
-        for ref item, index in .items
+        for index in .visibleItems
         {
+            let item  = ref .items[index]
             let first = Vector2{item.bounds.x, item.bounds.y}
             let last  = Vector2{item.bounds.right(), item.bounds.bottom()}
             var bucket: u64
@@ -9809,22 +10506,25 @@ impl Drawing
         return ref entry.brush
     }
 
-    private mtd paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true, cancellable = false)
+    private mtd paintShapeCore(painter: *Painter, shape: *Shape, textures: *PatternTextures, cancellable = false)
     {
-        let paths = .materializeShape(shape)
-        if paintFill and shape.hasFill
+        if shape.hasFill
         {
             if shape.scanFill
             {
-                .scanFills[shape.scanFill - 1].paint(painter, paths, shape.fillColor, shape.evenOdd)
+                .scanFills[shape.scanFill - 1].paint(painter, .materializeShape(shape), shape.fillColor, shape.evenOdd)
+            }
+            else if shape.fillGradient and .gradientBrushes[shape.fillGradient - 1].pattern
+            {
+                .paintPatternPaths(painter, .materializeShape(shape), ref .gradientBrushes[shape.fillGradient - 1], textures, shape.evenOdd, null)
             }
             else if shape.fillGradient
             {
-                painter.fillPath(paths, deref .gradientBrushAt(shape.fillGradient), shape.evenOdd ? .EvenOdd : .NonZero)
+                painter.fillPath(.materializeShape(shape), deref .gradientBrushAt(shape.fillGradient), shape.evenOdd ? .EvenOdd : .NonZero)
             }
             else
             {
-                painter.fillPath(paths, shape.fillColor, shape.evenOdd ? .EvenOdd : .NonZero)
+                painter.fillPath(.materializeShape(shape), shape.fillColor, shape.evenOdd ? .EvenOdd : .NonZero)
             }
         }
 
@@ -9832,7 +10532,8 @@ impl Drawing
         if stroke and stroke.enabled
         {
             var pen: Pen
-            if stroke.gradient
+            let isPattern = stroke.gradient and .gradientBrushes[stroke.gradient - 1].pattern
+            if stroke.gradient and not isPattern
             {
                 pen.brush = deref .gradientBrushAt(stroke.gradient)
             }
@@ -9841,12 +10542,15 @@ impl Drawing
                 pen.brush.color = stroke.color
             }
 
-            pen.size           = stroke.width
-            pen.begCapStyle    = stroke.capStyle
-            pen.endCapStyle    = stroke.capStyle
-            pen.joinStyle      = stroke.joinStyle
-            pen.joinMiterLimit = stroke.miter
-            pen.dashOffset     = stroke.offset
+            pen.size             = stroke.width
+            pen.begCapStyle      = stroke.capStyle
+            pen.endCapStyle      = stroke.capStyle
+            pen.joinStyle        = stroke.joinStyle
+            pen.joinMiterLimit   = stroke.miter
+            pen.dashOffset       = stroke.offset
+            pen.dashFitPerimeter = false
+            pen.dashBegCapStyle  = stroke.capStyle == .Round ? .Round : stroke.capStyle == .Square ? .Square : .None
+            pen.dashEndCapStyle  = pen.dashBegCapStyle
             if stroke.pattern.count
             {
                 let range = stroke.pattern
@@ -9862,6 +10566,13 @@ impl Drawing
                 pen.dashStyle = .Pattern
             }
 
+            if isPattern
+            {
+                .paintPatternStroke(painter, shape, ref .gradientBrushes[stroke.gradient - 1], textures, ref pen)
+                return
+            }
+
+            let paths = .materializeShape(shape)
             if not painter.tryRecordMergedStroke(paths, pen, cancellable)
             {
                 painter.drawPathList(paths, pen, .Separate, cancellable: cancellable)
@@ -9869,103 +10580,195 @@ impl Drawing
         }
     }
 
-    private mtd rasterizePatternTile(pattern: *const Pattern, key: *const PatternTileKey, pixelWidth, pixelHeight: s32)->Image
+    // Returns a texture of the tile at the size it has on the target, or null when it cannot be painted.
+    private mtd patternTexture(painter: *Painter, index: u64, textures: *PatternTextures)->maybe *const Texture
     {
-        var cpu:      RenderCpu
-        let renderer: IRenderer = ref cpu
-        cpu.begin(pixelWidth, pixelHeight)
+        const MaxTileSide   = 4096.0_f32
+        const MaxTileWork   = 64_u64 * 1024 * 1024
+        const MaxKeptTile   = 1024_u64 * 1024
+        const MaxKeptPixels = 32_u64 * 1024 * 1024
 
-        // A tile is painted over nothing, so its strokes and soft edges have to build its alpha.
-        cpu.setRenderTargetAlphaCompositing(true)
-        var target      = renderer.createRenderTarget(pixelWidth, pixelHeight)
-        var tilePainter = Painter.create(renderer)
-        tilePainter.begin()
-        tilePainter.bindRenderTarget(ref target, paintAlpha: false)
-        tilePainter.setColorMaskFull()
-        tilePainter.clear(Color.fromArgb(Argb.Zero))
-        for copyY in 3
+        let pattern   = ref .patterns[index]
+        var toSurface = pattern.transform
+        toSurface.multiply(painter.transform())
+        let scaleX = Vector2{toSurface.m11, toSurface.m12}.length() * painter.contentScale()
+        let scaleY = Vector2{toSurface.m21, toSurface.m22}.length() * painter.contentScale()
+        if not Math.isFinite(pattern.width * scaleX) or not Math.isFinite(pattern.height * scaleY)
         {
-            for copyX in 3
+            return null
+        }
+
+        // The shapes of one paint share the texture of a tile.
+        let previous = textures.tryFind(index)
+        if previous and previous.value.scaleX == scaleX and previous.value.scaleY == scaleY
+        {
+            return ref previous.value.texture
+        }
+
+        let use = ref .tileUse[0]
+        if use.rasterized > MaxTileWork * 2
+        {
+            return null
+        }
+
+        // Many large tiles lose their detail instead of stopping the paint.
+        let limit  = use.rasterized <= MaxTileWork ? MaxTileSide : use.rasterized * 2 <= MaxTileWork * 3 ? MaxTileSide / 4 : MaxTileSide / 32
+        let width  = Math.clamp(Math.ceil(pattern.width * scaleX - 0.001), 1.0_f32, limit)
+        let height = Math.clamp(Math.ceil(pattern.height * scaleY - 0.001), 1.0_f32, limit)
+        let pixels = cast(u64, width) * cast(u64, height)
+        var tile: Image
+        var kept   = ref tile
+        if pattern.tile.isValid() and
+           pattern.tile.width == cast(s32, width) and
+           pattern.tile.height == cast(s32, height)
+        {
+            kept = ref pattern.tile
+        }
+        else
+        {
+            let toRaster = Transform2.createScale(width / pattern.width, height / pattern.height, 0, 0)
+            use.rasterized += pixels
+            tile = .rasterizeSvgFilterSource(cast(s32, width), cast(s32, height), toRaster, pattern.content)
+            if not tile.isValid()
             {
-                let offsetX       = cast(f32, (cast(s32, copyX) - 1)) * key.size.x
-                let offsetY       = cast(f32, (cast(s32, copyY) - 1)) * key.size.y
-                var tileTransform = Math.Transform2.createTranslation(-key.origin.x - key.phase.x + offsetX, -key.origin.y - key.phase.y + offsetY)
-                tileTransform.multiply(Math.Transform2.createScale(key.scale, key.scale, 0, 0))
-                tilePainter.setTransform(tileTransform)
-                for i in pattern.count
-                {
-                    .paintShapeCore(ref tilePainter, ref .shapes[pattern.first + i])
-                }
+                return null
+            }
+
+            if pattern.tile.isValid()
+            {
+                use.kept     -= cast(u64, pattern.tile.width) * cast(u64, pattern.tile.height)
+                pattern.tile = {}
+            }
+
+            if pixels <= MaxKeptTile and use.kept + pixels <= MaxKeptPixels
+            {
+                use.kept     += pixels
+                pattern.tile = #move tile
+                kept         = ref pattern.tile
             }
         }
 
-        tilePainter.unbindRenderTarget()
-        tilePainter.end()
-        expect renderer.draw(ref tilePainter)
-
-        let result = renderer.readRenderTarget(ref target, 0, 0, pixelWidth, pixelHeight)
-        renderer.deleteRenderTarget(ref target)
-        renderer.end()
-        return result
-    }
-
-    private mtd paintPattern(painter: *Painter, shape: *Shape, pattern: *const Pattern, cache: maybe *PatternRaster = null)
-    {
-        let outline = .materializeShape(shape)
-        outline.flatten(.Normal)
-        var min = Vector2.Max
-        var max = Vector2.Min
-        for path in outline.paths
+        if previous
         {
-            min = Vector2.min(min, path.minBounds)
-            max = Vector2.max(max, path.maxBounds)
+            painter.releaseTexture(previous.value.texture)
         }
 
-        let size       = max - min
-        let tileX      = pattern.userSpace ? pattern.x.value : min.x + pattern.x.value * size.x
-        let tileY      = pattern.userSpace ? pattern.y.value : min.y + pattern.y.value * size.y
-        let tileWidth  = pattern.userSpace ? pattern.width.value : pattern.width.value * size.x
-        let tileHeight = pattern.userSpace ? pattern.height.value : pattern.height.value * size.y
-        if tileWidth <= 0 or tileHeight <= 0
+        let entry = textures.findOrAdd(index)
+        entry.value = {painter.renderer().addImage(deref kept), scaleX, scaleY}
+        return ref entry.value.texture
+    }
+
+    // Fills or strokes `paths`, given in the space of the drawing, with the repeated tile.
+    private mtd paintPatternPaths(painter: *Painter, paths: *const LinePathList, entry: *const SvgGradientBrush, textures: *PatternTextures, evenOdd: bool, pen: maybe *Pen)
+    {
+        let pattern = ref .patterns[entry.pattern - 1]
+        let texture = .patternTexture(painter, entry.pattern - 1, textures)
+        if not texture
         {
             return
         }
 
-        let rasterScale = Math.max(painter.contentScale(), 1.0_f32)
-        let pixelWidth  = cast(s32, Math.max(Math.ceil(tileWidth * rasterScale), 1.0_f32))
-        let pixelHeight = cast(s32, Math.max(Math.ceil(tileHeight * rasterScale), 1.0_f32))
-        let phaseX      = min.x - tileX - Math.floor((min.x - tileX) / tileWidth) * tileWidth
-        let phaseY      = min.y - tileY - Math.floor((min.y - tileY) / tileHeight) * tileHeight
-        let key         = PatternTileKey{shape.fillPaintId, Vector2{tileX, tileY}, Vector2{phaseX, phaseY}, Vector2{tileWidth, tileHeight}, rasterScale}
-        var localImage: Image
-        var tile:       *const Image = ref localImage
+        // The brush repeats its tile along the axes of the path, so the path moves to the space of the tile.
+        var local: LinePathList
+        let toLocal = GroupState{transform: pattern.transform.inverse()}
+        copyContours(ref local, paths, ref toLocal)
 
-        // Small user-space tiles can repeat across aligned shapes in the same paint.
-        if cache and
-           pattern.userSpace and
-           pixelWidth > 0 and
-           pixelHeight > 0 and
-           pixelWidth <= 256 and
-           pixelHeight <= 256
+        let original      = painter.transform()
+        let interpolation = painter.interpolationMode()
+        var toSurface     = pattern.transform
+        toSurface.multiply(original)
+        painter.setTransform(toSurface)
+        painter.setInterpolationMode(.Linear)
+        defer
         {
-            if not cache.image.isValid() or Memory.compare(ref cache.key, ref key, #sizeof(PatternTileKey)) != 0
-            {
-                cache.image = .rasterizePatternTile(pattern, ref key, pixelWidth, pixelHeight)
-                cache.key   = key
-            }
+            painter.setInterpolationMode(interpolation)
+            painter.setTransform(original)
+        }
 
-            tile = ref cache.image
+        var brush = Brush.createTiled(deref texture)
+        brush.setTint(entry.brush.color)
+        brush.tileSize = {pattern.width, pattern.height}
+        brush.mapOver({0, 0, pattern.width, pattern.height})
+        if pen
+        {
+            pen.brush = brush
+            painter.drawPathList(ref local, deref pen, .Separate)
         }
         else
         {
-            localImage = .rasterizePatternTile(pattern, ref key, pixelWidth, pixelHeight)
+            painter.fillPath(ref local, brush, evenOdd ? .EvenOdd : .NonZero)
+        }
+    }
+
+    private mtd paintPatternStroke(painter: *Painter, shape: *Shape, entry: *const SvgGradientBrush, textures: *PatternTextures, pen: *Pen)
+    {
+        // A pen keeps its shape in the space of the tile when that space is only moved, turned or mirrored.
+        let placed  = .patterns[entry.pattern - 1].transform
+        let axisX   = Vector2{placed.m11, placed.m12}
+        let axisY   = Vector2{placed.m21, placed.m22}
+        let isRigid = Math.abs(axisX.x * axisY.x + axisX.y * axisY.y) < 0.001 and
+                      Math.abs(axisX.lengthSquared() - axisY.lengthSquared()) < 0.001
+        if isRigid
+        {
+            .paintPatternPaths(painter, .materializeShape(shape), entry, textures, false, pen)
+            return
         }
 
-        let texture = painter.renderer().addImage(deref tile)
-        var brush   = Brush.createTiled(texture)
+        // Otherwise the stroke samples a picture of the tiles that covers it.
+        var area      = .shapeInkBounds(shape, materialized: true)
+        let toSurface = painter.transform()
+        if painter.hasClippingRect()
+        {
+            var visible = toSurface.inverse().transformBounds(painter.clippingRect())
+            visible.inflate(InkFringeMargin)
+            area.intersect(visible)
+        }
 
-        // Painting the tile can have materialized other shapes.
-        painter.fillPath(.materializeShape(shape), brush, shape.evenOdd ? .EvenOdd : .NonZero)
+        const MaxPictureSide = 4096.0_f32
+        let scaleX = Vector2{toSurface.m11, toSurface.m12}.length() * painter.contentScale()
+        let scaleY = Vector2{toSurface.m21, toSurface.m22}.length() * painter.contentScale()
+        if area.isEmpty() or
+           not Math.isFinite(area.width * scaleX) or
+           not Math.isFinite(area.height * scaleY)
+        {
+            return
+        }
+
+        let width  = Math.clamp(Math.ceil(area.width * scaleX), 1.0_f32, MaxPictureSide)
+        let height = Math.clamp(Math.ceil(area.height * scaleY), 1.0_f32, MaxPictureSide)
+        var cpu:      RenderCpu
+        let renderer: IRenderer = ref cpu
+        cpu.begin(cast(s32, width), cast(s32, height))
+
+        // The picture is painted over nothing, so its soft edges have to build its alpha.
+        cpu.setRenderTargetAlphaCompositing(true)
+        var target  = renderer.createRenderTarget(cast(s32, width), cast(s32, height))
+        var picture = Painter.create(renderer)
+        picture.begin()
+        picture.bindRenderTarget(ref target, paintAlpha: false)
+        picture.setColorMaskFull()
+        picture.clear(Color.fromArgb(Argb.Zero))
+        picture.setTransform(Transform2{width / area.width, 0, 0, height / area.height, -area.x * width / area.width, -area.y * height / area.height})
+
+        var margin = area
+        margin.inflate(1)
+        var rect: LinePathList
+        rect.newPath().setRectRaw(margin.x, margin.y, margin.width, margin.height)
+        var pictureTextures: PatternTextures
+        .paintPatternPaths(ref picture, ref rect, entry, ref pictureTextures, false, null)
+        releaseTextures(ref picture, ref pictureTextures)
+        picture.unbindRenderTarget()
+        picture.end()
+        expect renderer.draw(ref picture)
+
+        let image = renderer.readRenderTarget(ref target, 0, 0, cast(s32, width), cast(s32, height))
+        renderer.deleteRenderTarget(ref target)
+        renderer.end()
+
+        let texture = painter.renderer().addImage(image)
+        pen.brush = Brush.createTexture(texture)
+        pen.brush.mapOver(area)
+        painter.drawPathList(.materializeShape(shape), deref pen, .Separate)
         painter.releaseTexture(texture)
     }
 
@@ -10345,17 +11148,9 @@ impl Drawing
         painter.setTransform(Math.Transform2.createScale(scale, scale, 0, 0))
         layer.begin(painter, begin)
         painter.setColorMaskFull()
-        let pattern = .patterns.tryFind(shape.fillPaintId)
-        if pattern
-        {
-            .paintPattern(painter, shape, ref pattern.value)
-            .paintShapeCore(painter, shape, false)
-        }
-        else
-        {
-            .paintShapeCore(painter, shape)
-        }
-
+        var textures: PatternTextures
+        .paintShapeCore(painter, shape, ref textures)
+        releaseTextures(painter, ref textures)
         layer.end()
 
         var offsetX, offsetY: f32
@@ -10433,6 +11228,12 @@ impl Drawing
         defer painter.popState()
         defer painter.resetClippingRegion()
 
+        // The tiles of a pattern are painted by nested calls.
+        if not filterScope and not .tileUse.isEmpty()
+        {
+            .tileUse[0].rasterized = 0
+        }
+
         // Local drawing space: scale then translate, applied before the current transform.
         let outerTransform = painter.transform()
         var tr = Math.Transform2.createScale(scale, scale, 0, 0)
@@ -10449,17 +11250,21 @@ impl Drawing
         // all of its geometry.
         let visible = painter.clippingRect()
 
-        let axisAligned  = tr.m12 == 0 and tr.m21 == 0
-        let useBlocks    = .filterStarts.isEmpty() and .paintBlocks.count and painter.hasClippingRect()
+        let axisAligned = tr.m12 == 0 and tr.m21 == 0
+        let useBlocks   = not filterScope and
+                          .filterStarts.isEmpty() and
+                          .paintBlocks.count and
+                          painter.hasClippingRect()
         let sourceFirst  = filterScope ? .filterScopes[filterScope - 1].first : 0_u64
         let sourceEnd    = filterScope ? .filterScopes[filterScope - 1].end : .visibleItems
         var skipUntil    = sourceFirst
-        var candidates:    Array!{u32}
+        var candidates:  Array!{u32}
         let useBins      = useBlocks and .collectPaintCandidates(tr, visible, axisAligned, ref candidates)
         let useRuns      = useBlocks and not useBins
-        var textScratch:   SvgTextScratch
-        var patternRaster: PatternRaster
+        var textScratch: SvgTextScratch
         var measuredText = false
+        var textures:    PatternTextures
+        defer releaseTextures(painter, ref textures)
 
         // A cancelled paint can still complete text measurements before it stops.
         defer if measuredText
@@ -10487,7 +11292,7 @@ impl Drawing
                 }
 
                 first = blockIndex * PaintBlockSize
-                end   = first + Math.min(PaintBlockSize, .items.count - first)
+                end   = first + Math.min(PaintBlockSize, .visibleItems - first)
             }
 
             for i in first until end
@@ -10568,16 +11373,7 @@ impl Drawing
                         continue
                     }
 
-                    let pattern = .patterns.tryFind(shape.fillPaintId)
-                    if pattern
-                    {
-                        .paintPattern(painter, shape, ref pattern.value, ref patternRaster)
-                        .paintShapeCore(painter, shape, false, cancellable)
-                    }
-                    else
-                    {
-                        .paintShapeCore(painter, shape, cancellable: cancellable)
-                    }
+                    .paintShapeCore(painter, shape, ref textures, cancellable)
 
                 case .Text:
                     let inked = .paintText(painter, ref .texts[item.index], ref textScratch, visible, painter.hasClippingRect())
@@ -10764,6 +11560,7 @@ impl Drawing
     private mtd rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
     {
         if cpu and
+           not filterScope and
            .filterStarts.isEmpty() and
            .scanInk != Swag.U32.Max and
            (ss == 1 or

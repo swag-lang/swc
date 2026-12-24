@@ -151,7 +151,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .MulWide:
         return lowerMulWide(body, node, list, ref values)
 
-    case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic:
+    case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic, .SafetyPanic:
         return lowerContext(body, kind, node, list, ref values)
 
     case .Compiler, .Modules, .GlobalsToDrop where body.program.units[body.unit].isOwn:
@@ -243,9 +243,21 @@ func makesMessages(program: *Program)->bool
     return program.makesMessages
 }
 
-// Returns whether a source of the program states where the writes to the values that a call uses are looked for.
+// Returns whether a source of the program names `Swag.catchPanic`, which gives the message of a panic.
+func catchesPanics(program: *Program)->bool
+{
+    scanSources(program)
+    return program.readsPanics
+}
+
+// Returns whether the writes to the values that a call uses are looked for, everywhere or where a source states it.
 func asksBorrows(program: *Program)->bool
 {
+    if program.checks & .ValueBorrow
+    {
+        return true
+    }
+
     scanSources(program)
     return program.asksBorrows or program.checks & .ValueBorrow
 }
@@ -264,6 +276,7 @@ private func scanSources(program: *Program)
 
         let text = cast([..] const u8, unit.source.text())
         program.asksBorrows   = program.asksBorrows or not unit.isLazy and Utf8.contains(text, "ValueBorrow")
+        program.readsPanics   = program.readsPanics or not unit.isLazy and Utf8.contains(text, "catchPanic")
         program.makesMessages = program.makesMessages or Utf8.contains(text, "errorAllocator")
     }
 }

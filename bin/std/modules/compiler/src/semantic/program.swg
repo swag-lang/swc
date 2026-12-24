@@ -109,8 +109,10 @@ struct Program
     units:           Array!{SourceUnit}                 // Sources
     scanned:         u64                                // Number of them that were searched for those names
     makesMessages:   bool                               // One of the sources names `errorAllocator`
+    readsPanics:     bool                               // One of them names `Swag.catchPanic`
     asksBorrows:     bool                               // One of them names `Swag.SafetyWhat.ValueBorrow`
     keptParams:      Array!{u64}                        // Parameters copied at the start of a function, by function of the module and number
+    latest:          HashSet!{u32}                      // Functions of the module with a `defer`, which runs after they read their result
     holdsValues:     bool                               // A call tells the runtime that it holds a value
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
@@ -168,6 +170,8 @@ struct Program
     facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
+    changingRuns:    Array!{ChangingRun}                // Those with a value that changed variables
+    changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
@@ -182,6 +186,7 @@ struct Program
     views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
     interfaces:      InterfaceTable                     // Implementations of the interfaces
     infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
+    viewed:          HashTable!{u32, ViewCandidates}    // Types that each function of `views` looks at
     lifetimes:       HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
     hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
     openStructs:     u32                                // Number of structs being laid out, whose instances wait to declare what depends on a condition
@@ -307,6 +312,7 @@ impl Program
         .identities.clear()
         .views.clear()
         .infos.clear()
+        .viewed.clear()
         .interfaces.clear()
         .lifetimes.clear()
         .hooks.clear()
@@ -542,10 +548,7 @@ impl Program
             return text
 
         case .S8, .S16, .S32, .S64, .IntegerLiteral:
-            let wide = WideInteger.fromBits(value.bits, kind != .IntegerLiteral or .isNegative(value))
-            return wide.isNegative
-                   ? Format.toString("-%", wide.magnitude)
-                   : Format.toString("%", wide.magnitude)
+            return .wideOf(value).toText()
 
         default:
             return Format.toString("%", value.bits)
@@ -569,7 +572,14 @@ impl Program
     // Returns the sign and the magnitude of an integer constant.
     mtd const wideOf(value: Operand)->WideInteger
     {
-        return WideInteger.fromBits(value.bits, .isNegative(value))
+        if .types.storageKind(value.type) != .IntegerLiteral
+        {
+            return WideInteger.fromBits(value.bits, .isNegative(value))
+        }
+
+        let isNegative = value.count != 0
+        let high       = (cast(u64, value.second) << 32) | value.first
+        return {isNegative ? 0_u64 - #wrap value.bits : value.bits, isNegative, high}
     }
 
     // Reports a message on a name, or on the start of the node that holds it when it is `_`, which has no token.
@@ -1219,6 +1229,23 @@ func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
 {
     let source = ref program.units[unit]
     return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
+}
+
+// Names a `#run` that has a value, in a function, an instance or an expansion.
+struct RunPlace
+{
+    unit:      u32
+    node:      NodeId
+    function:  u32
+    parent:    SymbolId
+    expansion: u32
+}
+
+// Holds the value of a `#run` that changed variables of the program.
+struct ChangingRun
+{
+    place: RunPlace
+    value: Operand
 }
 
 // Returns whether writing a constant in the module data writes an address too.

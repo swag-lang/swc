@@ -203,7 +203,7 @@ private func expectEverywhere(source, expected: string)
             Swag.print(count, "\n")
         }
         """
-    const Expected = "true known text 17\ntrue assertion does not hold 18\ntrue index is outside the collection 3\ntrue division by zero 5\ntrue integer overflow 7\ntrue one 27\nfalse  0\n5\n"
+    const Expected = "true known text 17\ntrue assertion does not hold 18\ntrue index 7 is outside the collection of length 2 3\ntrue division by zero 5\ntrue integer overflow 7\ntrue one 27\nfalse  0\n5\n"
     expectEverywhere(Source, Expected)
 }
 
@@ -265,6 +265,52 @@ private func expectEverywhere(source, expected: string)
         }
         """
     expectEverywhere(Source, "the text of the worker 7\nthe text of the worker\n")
+}
+
+// The copies of a captured error share it: it is dropped once, by the last owner.
+#test
+{
+    const Source = #raw """
+        var g_Drops: u32
+
+        struct Failure
+        {
+            using base: Swag.BaseError
+            copies:     u32
+        }
+
+        impl Failure
+        {
+            mtd opPostCopy() { .copies += 1 }
+            mtd opDrop() { g_Drops += 1 }
+        }
+
+        func stop(text: string) fail { fail Failure{base: Swag.BaseError{text}} }
+
+        #main
+        {
+            var first, second: Swag.Error
+            catch stop("kept") as e { first.capture(e) }
+            let before = g_Drops
+            second = first
+            first.reset()
+            Swag.print(first.isEmpty(), " ", g_Drops == before, " ")
+            if second.value() is Failure as found
+            {
+                Swag.print(found.message, " ", found.copies, " ")
+            }
+
+            catch second.raise() as again
+            {
+                Swag.print((expect cast(Failure, again)).message, " ")
+            }
+
+            let last = g_Drops
+            second.reset()
+            Swag.print(g_Drops - last, "\n")
+        }
+        """
+    expectEverywhere(Source, "true true kept 2 kept 1\n")
 }
 
 // The runtime does not call the macros and the methods of a program that have the names of its own functions.

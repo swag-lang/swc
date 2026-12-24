@@ -286,6 +286,10 @@ of its own — an 'opDrop', say — is owned storage. A plain '*T' field is not:
 a child node from a back-reference to a parent or a callback target, and treating every
 pointer as an owner would report borrows that do not exist.
 
+What the code does can still show it. When the 'opDrop' of a type releases the block that a
+plain field leads to, a view of this block ends with the value, and with each method that
+releases the same block.
+
 '#[Swag.Owns]' on the field removes the doubt. The pointee then lives and dies with the
 struct exactly like a buffer does, and a pointer read out of the field is a view that a
 releasing or replacing method invalidates.

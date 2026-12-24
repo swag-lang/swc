@@ -2,11 +2,11 @@
 source: 41472 triangles
 hierarchy: 434 clusters, 56 groups
 views of the surface seen from above (pitch 75), an error of one pixel on a 64 pixel target
-distance 0.1200: cut draws 4 clusters, 741 triangles; 3 groups refined
+distance 0.1200: cut draws 5 clusters, 935 triangles; 3 groups refined
   streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released
-distance 0.3000: cut draws 5 clusters, 931 triangles; 3 groups refined
+distance 0.3000: cut draws 5 clusters, 935 triangles; 3 groups refined
   streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released
-distance 0.8000: cut draws 6 clusters, 1115 triangles; 3 groups refined
+distance 0.8000: cut draws 7 clusters, 1303 triangles; 3 groups refined
   streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released
 distance 2.0000: cut draws 10 clusters, 1842 triangles; 3 groups refined
   streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released

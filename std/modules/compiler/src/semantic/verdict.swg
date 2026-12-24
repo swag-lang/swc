@@ -91,13 +91,16 @@ func lowerCheck(body: *Body, node: NodeId, given: *const GivenAssertion)->Operan
 // Gives each test a function that tells the host whether one of its checks failed. Returns whether it added some.
 func judgeTests(program: *Program)->bool
 {
-    if not program.library.hasVerdict or program.isJudged
+    if not program.library.hasVerdict
     {
         return false
     }
 
-    program.isJudged = true
-    for i in program.functions.count where program.functions[i].kind == .Test
+    // The tests of the program come after the modules that it imports, which can need the checks before.
+    let known = program.judged.count
+    let first = program.searched
+    program.searched = program.functions.count
+    for i in first until program.searched where program.functions[i].kind == .Test
     {
         let test    = program.function(cast(u32, i)).target
         let unit    = program.function(cast(u32, i)).unit
@@ -115,7 +118,7 @@ func judgeTests(program: *Program)->bool
         program.judged.add({cast(u32, i), target})
     }
 
-    return true
+    return program.judged.count != known
 }
 
 // Returns what runs a test.

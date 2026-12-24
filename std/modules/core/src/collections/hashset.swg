@@ -156,6 +156,8 @@ impl HashSet
 
     // Drops every key and releases the slots.
     mtd opDrop()
+        where drops K
+        where never writes
     {
         .free()
     }

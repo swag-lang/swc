@@ -22,7 +22,9 @@ impl StaticArray
     mtd const opCount()->u64 => .count
 
     // Drops the initialized elements without traversing unused capacity.
-    mtd opDrop() { .clear() }
+    mtd opDrop()
+        where drops T
+        where never writes { .clear() }
 
     // Returns whether both arrays hold equal elements in the same order. Unused storage does not count.
     mtd const opEquals(other: StaticArray)->bool => Slice.equals(.toSlice(), other.toSlice())

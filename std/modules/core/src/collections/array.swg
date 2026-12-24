@@ -41,6 +41,8 @@ impl Array
     // Many arrays end without one, and only the others are worth a call.
     #[Inline]
     mtd opDrop()
+        where drops T
+        where never writes
     {
         if .buffer
         {

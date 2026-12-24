@@ -219,6 +219,9 @@ impl HashTable
 
     // Drops every entry and releases the slots.
     mtd opDrop()
+        where drops K
+        where drops V
+        where never writes
     {
         .free()
     }

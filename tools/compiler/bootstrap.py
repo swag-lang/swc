@@ -12,7 +12,7 @@ package-apps  Build, then write the applications for this system, with the versi
 published  Once the release is public, pin it as the base and give the sources the next build number.
 
 The base is the file of --base or SWC_BASE, else the release that `swc-base.json` pins. When this file has a `step`, the
-release builds the sources of that commit, and the result is the base.
+release builds the sources of that commit, and the result is the base. With a list, each result builds the next commit.
 """
 
 import argparse
@@ -113,12 +113,14 @@ def find_base(requested, output, pin=PIN):
     if not pin.is_file():
         raise ValueError(f'no base compiler: {pin.name} does not exist')
     base = pinned_base(pin, output)
-    commit = json.loads(pin.read_text(encoding='utf-8')).get('step')
-    return build_step(base, commit, output) if commit else base
+    steps = json.loads(pin.read_text(encoding='utf-8')).get('step') or []
+    for commit in [steps] if isinstance(steps, str) else steps:
+        base = build_step(base, commit, output)
+    return base
 
 
 def build_step(base, commit, output):
-    """Return the compiler that `base` makes from the sources of `commit`, the last ones that it can read."""
+    """Return the compiler that `base` makes from the sources of `commit`, which it can read."""
     target = program(output / f'step-{digest(base)[:8]}-{commit[:10]}')
     if target.is_file():
         return target

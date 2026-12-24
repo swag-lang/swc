@@ -65,8 +65,12 @@ The base is, in this order:
 
 1. The file of `--base`, or of the `SWC_BASE` environment variable.
 2. The release that `tools/compiler/swc-base.json` pins, with the SHA-256 of its compilers. The archive is downloaded once,
-   and only `swc` is kept. When the file has a `step`, the release first builds the sources of that commit, once, and the
-   result is the base. `swc published` removes it.
+   and only `swc` is kept. When the file has a `step`, the release first builds the sources of that commit, and the result
+   is the base. With a list of commits, each result builds the next one. `swc published` removes them.
+
+A commit goes at the end of `step` only when the compiler, or a module that it needs, starts to use syntax that the last
+step cannot read. It is a commit of `master` that reads this syntax and does not use it yet. The compiler of each step stays
+in `tools/compiler/swc/.output`, so that only the first build pays for it.
 
 Each release has its own version, such as `0.1.1200`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.

@@ -12,6 +12,7 @@ impl Renderer
     {
         let state = Memory.new!{RenderViewState}()
         deref state = RenderViewState.create()
+        state.setFixedFrame(.fixedFrameSeconds)
         state.levelFades.duration   = .levelFades.duration
         state.levelFades.unit       = .levelFades.unit
         state.levelFades.hysteresis = .levelFades.hysteresis

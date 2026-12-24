@@ -349,8 +349,13 @@ impl Renderer
 {
     mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)
     {
+        // A clock that never starts keeps every time limit below open.
         var clock: Time.Stopwatch
-        clock.start()
+        if not streaming.untimed
+        {
+            clock.start()
+        }
+
         if planner.running and not planner.work.isPending()
         {
             let end = Math.min(planner.entries.count, planner.output + 128)

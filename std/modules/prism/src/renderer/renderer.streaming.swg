@@ -21,6 +21,93 @@ impl Renderer
 
         return try .advanceStreaming(ref .frameProfiler, viewDemandOnly, onlyPending: true)
     }
+
+    // Reports whether nothing the streaming has started is still on its way: no load, decode,
+    // header, texture preparation, transfer, proxy build or level crossfade, and no residency plan
+    // that would change anything.
+    //
+    // The next frame can still ask for what the last one measured: a still view is settled once
+    // this stays true over a few rendered frames. Call on the renderer's thread, between frames;
+    // it joins the residency plans in flight.
+    mtd isStreamingSettled()->bool
+    {
+        if .hasFrameInFlight() or .hasTracedStreamingWork()
+        {
+            return false
+        }
+
+        if .device is VulkanDevice as vulkan
+        {
+            if not vulkan.streamBatches.isEmpty() or
+               not vulkan.imagePreparations.isEmpty()
+            {
+                return false
+            }
+
+            for recording in vulkan.retiredProxyRecordings where not recording.warmOnly
+            {
+                return false
+            }
+        }
+
+        if let images = .imageStreaming
+        {
+            if images.loader.needsService()
+            {
+                return false
+            }
+
+            if let plan = images.planner
+            {
+                plan.work.wait()
+
+                if plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count)
+                {
+                    return false
+                }
+            }
+
+            for index in images.active.items
+            {
+                let image = ref images.images[index]
+                if image.preparation or image.transfer.sequence
+                {
+                    return false
+                }
+            }
+        }
+
+        if let meshes = .meshStreaming
+        {
+            if meshes.loader.needsService() or
+               meshes.pendingPacks or
+               not meshes.ready.isEmpty() or
+               .levelFades.fading
+            {
+                return false
+            }
+
+            if let plan = meshes.planner
+            {
+                plan.work.wait()
+                plan.clusters.work.wait()
+                let clusters = ref plan.clusters
+                if plan.nextDelivery < meshes.delivered.count or
+                   plan.headers.work.isPending() or
+                   not plan.headers.waiting.isEmpty() or
+                   not plan.headers.deferred.isEmpty() or
+                   plan.headers.next < plan.headers.batch.count or
+                   (clusters.running and
+                    clusters.revision == meshes.clusterRevision and
+                    (clusters.drop != clusters.order.count or clusters.raise < clusters.kept))
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
 }
 
 internal impl Renderer
@@ -530,7 +617,7 @@ internal impl Renderer
                 return false
             }
 
-            if let scheduler = .streamScheduler where Time.monotonicMilliseconds() < scheduler.nextService
+            if let scheduler = .streamScheduler where .fixedFrameSeconds == 0 and Time.monotonicMilliseconds() < scheduler.nextService
             {
                 return true
             }
@@ -570,7 +657,7 @@ internal impl Renderer
             scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs
         }
 
-        let budget = StreamingFrameBudget.start(.streamScheduler != null, .settings.resolution.targetMs)
+        let budget = StreamingFrameBudget.start(.streamScheduler != null and .fixedFrameSeconds == 0, .settings.resolution.targetMs)
         let memory = profiler.beginJob("stream memory", streaming)
         if .device is VulkanDevice as device where .streamScheduler
         {

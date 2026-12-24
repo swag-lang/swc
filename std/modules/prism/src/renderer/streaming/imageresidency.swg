@@ -159,7 +159,11 @@ internal impl ImageStreaming
             }
 
             var timer: Time.Stopwatch
-            timer.start()
+            if not .untimed
+            {
+                timer.start()
+            }
+
             .readHeader(ref .images[key & 0xFFFF_FFFF])
             .headerMicros += timer.elapsedMicroseconds()
             .headersRead  += 1
@@ -1046,7 +1050,11 @@ internal impl Renderer
     mtd lowerResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage)->bool fail
     {
         var watch: Time.Stopwatch
-        watch.start()
+        if not streaming.untimed
+        {
+            watch.start()
+        }
+
         defer streaming.updateMicros += watch.elapsedMicroseconds()
         let first = image.dropTo
         let count = image.levels.levelCount - first

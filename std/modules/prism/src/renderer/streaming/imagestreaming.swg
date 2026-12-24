@@ -217,6 +217,7 @@ internal struct ImageStreaming
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
     uploads:           ImageUploadPool
+    untimed:           bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
     updateMicros:      u64
     headerMicros:      u64
     requestMicros:     u64
@@ -727,7 +728,10 @@ internal impl ImageStreaming
         if capped
         {
             .requestsMade += 1
-            timer.start()
+            if not .untimed
+            {
+                timer.start()
+            }
         }
 
         defer .requestMicros += timer.elapsedMicroseconds()
@@ -1176,6 +1180,7 @@ internal impl Renderer
 
                 .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
                 .imageStreaming.activity = .activity
+                .imageStreaming.untimed  = .fixedFrameSeconds > 0
             }
 
             .imageStreaming.add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing, ref stamps)
@@ -1338,7 +1343,11 @@ internal impl Renderer
         }
 
         var watch: Time.Stopwatch
-        watch.start()
+        if not streaming.untimed
+        {
+            watch.start()
+        }
+
         defer streaming.updateMicros += watch.elapsedMicroseconds()
         let skip   = first - raise.first
         let parts  = Swag.makeSlice(streaming.parts.buffer + raise.partFirst + skip, raise.partCount - skip)

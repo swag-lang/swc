@@ -188,6 +188,7 @@ struct Renderer
     internal uploadedTextureBytes:       u64
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
+    fixedFrameSeconds:                   f32     // Duration of every frame, or zero when the clock measures it (FramePacing).
     streamScheduler:                     maybe *StreamingScheduler
     profileCapture:                      maybe *ProfileSnapshot
     firstPresentation:                   maybe *const Swag.AtomicFlag
@@ -276,9 +277,11 @@ impl Renderer
                               cookCache: cookCache,
                               cooking: cooking,
                               streamOnUpload: options.streamOnUpload,
+                              fixedFrameSeconds: fixedFrameSecondsOf(options.pacing),
                               frames: FrameRing.create(2),
                               viewState: RenderViewState.create()}
         owned = true
+        result.viewState.setFixedFrame(result.fixedFrameSeconds)
         result.lighting = device.features().storageBuffers
         result.settings.setQuality(thumbnail ? RenderQuality.Reference : options.quality)
         if thumbnail
@@ -328,6 +331,13 @@ impl Renderer
         result.followDeviceMemory(settle: false)
         result.release()
         return result
+    }
+
+    // Returns the duration of a frame under `pacing`, or zero when the clock measures it.
+    internal func fixedFrameSecondsOf(pacing: FramePacing)->f32
+    {
+        let fixed = pacing == .Fixed or (pacing == .Automatic and Env.hasArgument("swag.test"))
+        return fixed ? FramePacing.FrameSeconds : 0
     }
 
     // Returns the options of the environment baker of a renderer created with `options`.

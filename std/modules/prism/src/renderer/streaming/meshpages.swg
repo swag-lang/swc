@@ -948,7 +948,7 @@ private impl Renderer
     {
         var dropped = 0_u32
         var clock: Time.Stopwatch
-        if streaming.planner
+        if streaming.planner and not streaming.untimed
         {
             clock.start()
         }

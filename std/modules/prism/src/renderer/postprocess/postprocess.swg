@@ -76,6 +76,7 @@ struct PostProcess
     exposureEntry:     Descriptor
     meteredFrames:     u32     // Metering updates since the scene last changed; the first one takes the meter at once.
     clock:             Time.Stopwatch     // Time since the previous metered frame.
+    fixedFrame:        f32                // Seconds every frame lasts in place of the clock's, or zero.
 
     // Recorders of the current frame's passes.
     sourcePass:   PostSourcePass
@@ -410,7 +411,12 @@ private impl PostProcess
     // Returns the constants of the exposure resolve of this frame, and restarts its clock.
     mtd exposureConstants(settings: RenderSettings)->ExposureConstants
     {
-        let seconds = cast(f32, .clock.elapsedMicroseconds()) / 1_000_000
+        var seconds = cast(f32, .clock.elapsedMicroseconds()) / 1_000_000
+        if .fixedFrame > 0 and .clock.isRunning()
+        {
+            seconds = .fixedFrame
+        }
+
         .clock.restart()
         let auto = settings.autoExposure
 

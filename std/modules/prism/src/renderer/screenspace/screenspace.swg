@@ -424,6 +424,7 @@ struct ScreenSpaceLighting
     fogFrame:               FogFrame     // The fog of the frame declared before its injection.
     fogCompose:             FogComposePass
     fogClock:               Time.Stopwatch      // Time since the previous fogged frame, which the wind moves the medium by.
+    fixedFrame:             f32                 // Seconds every frame lasts in place of the clock's, or zero.
     fogDrift:               Vector3             // Distance the wind has carried the medium's noise.
     fogIrradiance:          TextureHandle       // Environment irradiance the fog reads its sky light from.
     fogIrradianceEntry:     Descriptor          // Its descriptor in the texture table.

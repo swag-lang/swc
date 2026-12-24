@@ -748,8 +748,14 @@ private impl Renderer
                 {
                     // A driver with its copy kernels cached can restore before the first frame.
                     // A cold compiler must not hold that frame.
+                    // Fixed pacing joins the restore, so that every machine draws with the same structures.
                     let restore = unwrap cook.pending
-                    let ready   = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
+                    var ready   = .fixedFrameSeconds > 0
+                    if not ready
+                    {
+                        ready = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
+                    }
+
                     if ready
                     {
                         restore.work.wait()

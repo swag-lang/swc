@@ -6978,14 +6978,14 @@ private impl Parser
 
     mtd decodeRasterPreview(fileName: string, encoded: [..] const u8)->Image fail
     {
-        var reader  = try ImageReader.decode(fileName, encoded, {maxInputBytes: .options.maxImageBytes})
+        var reader  = try ImageReader.decode(fileName, encoded, {useDisplayColors: true, maxInputBytes: .options.maxImageBytes})
         var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
         return #move preview.image
     }
 
     mtd loadRasterPreview(fileName: string)->Image fail
     {
-        var reader  = try ImageReader.load(fileName, {maxInputBytes: .options.maxImageBytes})
+        var reader  = try ImageReader.load(fileName, {useDisplayColors: true, maxInputBytes: .options.maxImageBytes})
         var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
         return #move preview.image
     }
@@ -7056,7 +7056,7 @@ private impl Parser
                 }
                 else
                 {
-                    raster = #move try Image.fromDataUri(href)
+                    raster = #move try Image.fromDataUri(href, {useDisplayColors: true})
                 }
 
                 .storeRaster(#move raster)
@@ -7119,7 +7119,7 @@ private impl Parser
                     }
                     else
                     {
-                        raster = #move try Image.decode(fullPath.toString(), encoded)
+                        raster = #move try Image.decode(fullPath.toString(), encoded, {useDisplayColors: true})
                     }
 
                     .storeRaster(#move raster)
@@ -7139,7 +7139,7 @@ private impl Parser
         }
         else
         {
-            raster = #move try Image.load(fullPath.toString())
+            raster = #move try Image.load(fullPath.toString(), {useDisplayColors: true})
         }
 
         .storeRaster(#move raster)

@@ -233,11 +233,12 @@ public func decodePreview(bytes: [..] const u8, factor: u32, options: DecodeOpti
     }
 
     var result: Image
-    if not try decodeReduced(ref result, bytes, factor, options)
+    if not try decodeReduced(ref result, bytes, factor, options.withoutDisplayColors())
     {
         fail UnsupportedFormatError{"JPEG scan layout does not support reduced previews"}
     }
 
+    options.finishColors(ref result)
     return result
 }
 

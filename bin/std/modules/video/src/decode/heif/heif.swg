@@ -29,6 +29,8 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // pixels: its size and top edge round to the nearest pixel, and its left edge rounds down.
 // Grid tiles apply their own transformations before they are placed. Chroma is interpolated across
 // tiles, except when a tile is turned, uses another codec than HEVC and AV1, or cuts a chroma sample.
+// A picture without ICC profile whose code points name other colors than sRGB has them in a `cICP` metadata
+// record: one byte for its primaries, transfer and matrix, and one for its full range.
 // Call during startup, before using the shared image registry from worker threads. Registration
 // is idempotent. File extensions include `.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, and `.heifs`.
 public func registerImageDecoder()
@@ -80,8 +82,22 @@ private func loadMappedPreview(fileName: string, options: DecodeOptions, preferr
 
     let region    = try file.map(0, size)
     let container = try openContainer(region.bytes())
-    return reduced ? (try container.decodeReducedPreview(preferredSide, options)) :
-           (try container.decodeThumbnail(preferredSide, options))
+    var inner     = options
+    inner.decodeMetadata   = options.decodeMetadata or options.useDisplayColors
+    inner.useDisplayColors = false
+    var preview = reduced ? (try container.decodeReducedPreview(preferredSide, inner)) :
+                  (try container.decodeThumbnail(preferredSide, inner))
+    if options.useDisplayColors and options.decodePixels
+    {
+        preview.convertToDisplayColors()
+    }
+
+    if not options.decodeMetadata
+    {
+        preview.metadata.clear()
+    }
+
+    return #move preview
 }
 
 private struct Decoder {}
@@ -319,7 +335,7 @@ impl Container
                     result.metadata = #move jpeg2000.metadata
                 }
 
-                .writeMetadata(id, layout, ref result)
+                .writeMetadata(id, layout, signal, ref result)
             }
 
             return #move result
@@ -435,7 +451,7 @@ impl Container
 
         if options.decodeMetadata
         {
-            .writeMetadata(id, layout, ref result)
+            .writeMetadata(id, layout, signal, ref result)
         }
 
         return #move result
@@ -912,15 +928,40 @@ impl Layout
         .mirrored = not .mirrored
     }
 
-    mtd const writeIccProfile(image: *Image)
+    // Attaches what the item says of its colors: its profile, or its code points when they do not name sRGB. They replace
+    // the profile of an embedded file.
+    mtd const writeColors(signal: ColorSignal, image: *Image)
     {
+        if not .icc.count and not signal.needsConversion()
+        {
+            return
+        }
+
+        for index in reversed(image.metadata.count)
+        {
+            let record = ref image.metadata[index]
+            if record.isTag("ICC") or record.isTag("ICC_PROFILE")
+            {
+                image.metadata.removeAtOrdered(index)
+            }
+        }
+
+        var record: ImageMetadata
         if .icc.count
         {
-            var record = ImageMetadata{signature: ColorId}
-            record.tag.add(cast([..] const u8, "ICC"))
-            record.value.add(.icc)
-            image.metadata.add(#move record)
+            record.tag   = "ICC"
+            record.value = .icc
         }
+        else
+        {
+            record.tag = "cICP"
+            record.value.add(cast(u8, signal.primaries))
+            record.value.add(cast(u8, signal.transfer))
+            record.value.add(0)     // The samples are RGB, over their full range.
+            record.value.add(1)
+        }
+
+        image.metadata.add(#move record)
     }
 
     mtd readDimensions(stream: *ByteStream) fail
@@ -965,12 +1006,12 @@ impl Layout
 
 impl Container
 {
-    mtd const writeMetadata(id: u32, layout: *const Layout, image: *Image)
+    mtd const writeMetadata(id: u32, layout: *const Layout, signal: ColorSignal, image: *Image)
     {
         if not image.pixelFormat.isFloat()
         {
             // Linear light no longer follows the profile of the coded samples.
-            layout.writeIccProfile(image)
+            layout.writeColors(signal, image)
         }
 
         var storage: Array!{u8}

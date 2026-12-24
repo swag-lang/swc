@@ -105,6 +105,7 @@ struct HistogramReport
     x, y, width, height: s32
     pixelFormat:         PixelFormat
     bitDepth:            u32
+    convertedToSrgb:     bool     // The counts are of displayed values, which are not the samples of the file.
     pixels:              u64
     shadowPixels:        u64
     highlightPixels:     u64
@@ -553,6 +554,7 @@ impl Panel
         result.height          = cast(s32, area.height)
         result.pixelFormat     = histogram.pixelFormat
         result.bitDepth        = histogram.pixelFormat.bitDepth()
+        result.convertedToSrgb = .showsConvertedColors()
         result.pixels          = histogram.pixelCount
         result.shadowPixels    = histogram.shadowPixels
         result.highlightPixels = histogram.highlightPixels

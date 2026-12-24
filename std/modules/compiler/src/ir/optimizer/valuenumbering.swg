@@ -213,7 +213,7 @@ private impl ValueNumbering
                 break
             }
 
-            for at in block.first until block.first + block.count where .changesOwn(ref function.code[at])
+            for at in block.first until block.first + block.count where .own.hasAny and .changesOwn(ref function.code[at])
             {
                 .placer.addDefinition(ownVariable, cast(u32, i))
                 break

@@ -205,15 +205,22 @@ it, so discuss the contract before the code.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.
 - A static library is an archive that holds one object. An `export` module makes no file: programs read its sources.
 - No other linker is needed for the code of other languages. When `Swag.Foreign` gives an archive or an object as its
-  `link`, `elf.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
+  `link`, `elf.linker.swg` or `pe.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
   several objects give, weak and common symbols, constructors, destructors and the tables of the exceptions. The result
   is `Native.Linked`, a list of parts that the writer of the file places after the ones of the program.
 - The paths of the archives start at the directory of the compiler. What an archive misses comes from the shared
   libraries that `#foreignlib` names, then from those of C and C++, when this machine has them. A simple name given as
   a `link`, such as `c`, is ignored: the `module` of `Swag.Foreign` already names the library.
-- The constructors run before any code of the program, and `exit` of the C library runs the destructors. The JIT and the
+- For Windows, an archive can also be an import library, whose functions are then those of its `.dll`. What is missing
+  comes from the libraries that `#foreignlib` and the `/DEFAULTLIB` of the objects name, a `.lib` or else a `.dll`, in the
+  directory of the compiler, in those of the variable `LIB`, then in the directory of the system. An object of `swcs`
+  names the library of each import in a section `.swagimp`, so a program can hold it without any of these files.
+- The constructors run before any code of the program, and `exit` of the C library runs the destructors. Windows may
+  have no such library: `pe.linker.swg` then writes `atexit`, the function that touches the pages of a large frame, and
+  the function that runs the destructors before `ExitProcess`, or when the `.dll` is unloaded. The JIT and the
   interpreter cannot hold an archive, so `run` and `test` make a file for such a program.
-- Variables of threads and functions chosen at the start (`IFUNC`) in an archive are refused, with the name of the object.
+- Variables of threads and functions chosen at the start (`IFUNC`) in an archive for Linux are refused, with the name of
+  the object. So are, for Windows, objects of MinGW with constructors and objects made for link-time optimization.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it

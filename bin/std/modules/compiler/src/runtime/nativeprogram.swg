@@ -129,7 +129,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     // Windows has no other way to end a process whose other threads still run.
     if (end != NoValue or isWindows) and options.native.output == .Executable
     {
-        var host = end == NoValue
+        var host = isWindows and first != NoValue
+                   ? IrHostFunction{name: Native.LinkedExit, archive: inputs.archives[0].name}
+                   : end == NoValue
                    ? IrHostFunction{name: "ExitProcess", library: "kernel32.dll"}
                    : IrHostFunction{name: "exit", library: end == first ? Elf.LibraryC : module.hosts[end].library.toString()}
         host.params.add(.I32)
@@ -189,14 +191,27 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first)
 
     case .SharedLibrary:
-        if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init) or first != NoValue
+        if hasEntry(program, .Need) or
+           hasEntry(program, .Run) or
+           hasEntry(program, .Init) or
+           first != NoValue
         {
             native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources, first)
         }
 
-        if hasEntry(program, .Drop) or hasEntry(program, .Stop)
+        // The loader runs the destructors itself on Linux.
+        var last = NoValue
+        if isWindows and first != NoValue
         {
-            native.finalize = addEntry(program, "finalize", [.Drop, .Stop], ref runtime, sources)
+            last = cast(u32, module.hosts.count)
+            module.hosts.add(IrHostFunction{name: Native.LinkedStop, archive: inputs.archives[0].name})
+            runtime.imports.add(NativeImport{library: inputs.archives[0].name})
+            native.imports = runtime.imports.toSlice()
+        }
+
+        if hasEntry(program, .Drop) or hasEntry(program, .Stop) or last != NoValue
+        {
+            native.finalize = addEntry(program, "finalize", [.Drop, .Stop], ref runtime, sources, NoValue, last)
         }
 
     case .Object:
@@ -337,7 +352,7 @@ private func hasEntry(program: *const LoweredProgram, kind: EntryKind)->bool
 //
 // The tests run only when [[Compiler.LoweredProgram.testGuard]] tells so, and `#main` runs in their place otherwise.
 // Such a process first gives its faults back to the system: they are those of an ordinary program.
-private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource, linked = NoValue)->u32
+private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource, linked = NoValue, unlinked = NoValue)->u32
 {
     let release = runtime.release
     var function: IrFunction
@@ -388,6 +403,11 @@ private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const 
         }
 
         addCalls(program, ref function, block, kind, runtime, sources)
+    }
+
+    if unlinked != NoValue
+    {
+        function.emit(block, IrInst{op: .CallHost, type: .Void, dst: NoValue, a: unlinked, b: 0, position: NoValue})
     }
 
     function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})

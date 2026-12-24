@@ -65,6 +65,7 @@ struct Region
     isLoose:    bool       // It can be any part of what it is inside
     isEmpty:    bool       // What a variable of the function shows before anything is known of it
     isMixed:    bool       // It is perhaps not the variable that it stands for, but something without a name
+    isLost:     bool       // It is perhaps something that no link tells the place of
     firstAlias: u32        // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
 }
 
@@ -127,7 +128,7 @@ impl RegionGraph
     mtd add(flags: RegionFlags, root: u32, type: TypeId)->u32
     {
         let index = cast(u32, .regions.count)
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, NoValue})
+        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, false, NoValue})
         return index
     }
 
@@ -156,6 +157,33 @@ impl RegionGraph
     {
         let item = ref .regions[region]
         return item.flags != .Zero and item.firstAlias == NoValue and not item.isLoose and not item.isMixed
+    }
+
+    // Returns whether a link tells where a region is.
+    mtd const hasPlace(region: u32)->bool
+    {
+        var at = .regions[region].firstLink
+        while at != NoValue
+        {
+            if .links[at].kind == .Inside
+            {
+                return true
+            }
+
+            at = .links[at].next
+        }
+
+        return false
+    }
+
+    // Adds a place where a region can be, beside those that are known.
+    mtd putInside(region: u32, link: RegionLink)
+    {
+        let start = .find(region)
+        let item  = ref .regions[start]
+        item.isLost  = item.isLost or not item.isEmpty and item.flags == .Zero and not .hasPlace(start)
+        item.isEmpty = false
+        .link(start, link)
     }
 
     // Remembers that a region is perhaps something without a name, as what its addresses show then.
@@ -350,6 +378,8 @@ impl RegionGraph
             .regions[from].up = into
             let kept    = ref .regions[into]
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
+            kept.isLost  = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and
+                           (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
             kept.isEmpty = kept.isEmpty and item.isEmpty
             kept.isMixed = false
             kept.isLoose   = kept.isLoose or item.isLoose

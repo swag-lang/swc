@@ -527,18 +527,22 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 ### app.scope.viewers.024 — Let the tests of the model view pass on a loaded machine
 
-- Evidence: `modelreopen.swg:42` stops with `did not present a model frame` in both configurations with the software
-  Vulkan driver, on a machine of 4 cores with a load of 11 to 14. Its limit is 8 s. With a limit of 120 s it passes, and
-  its three frames come after 13.4, 11.7 and 11.2 s in devmode, 8.7, 6.4 and 8.0 s in release. Seen on 872b3a68d. The
-  memory access violation that followed this stop on 69d6b51c2 did not come back in 4 stopped runs.
-- Evidence: `navigation.swg:192` stops in the same runs. `awaitRequestedFrame` takes the second frame back as the one that it
-  asked for, but two frames can already be on their way: a run had asked for 11 and received 9. `navigation.swg:45`,
-  `viewer.swg:127` and `helpers.swg:512` stopped too, not each time. A compiler of 842d5e720 gives the same failures.
-- Evidence: `value is null` in `Application.postEvent`, came at the test `explorer.swg:767` on 69d6b51c2, and at
-  `routes.swg:5` the day before, each time just after a stopped test of the same process, whose threads could still run. Each stopped test now has its process, since
-  39b9056e2. On 872b3a68d all the tests of `swagscope` passed on Linux with the JIT: 2653 in release, and 2250 in devmode
-  without the goldens. Those that ask for Vulkan ran apart.
-- Next: wait in `awaitRequestedFrame` for the frame whose number was asked for, and count frames instead of milliseconds.
+- Owner: the session "Release officielle GitHub", which changes the tests whose result depends on the load.
+- Evidence: 11 tests tagged `integration.renderer.vulkan`, on Linux with the software driver, on one processor and a
+  load of 11 to 25, gave 0 good runs of 20 on b49ca94cdc. The causes found are in the tests:
+  - `modelreopen.swg:42`: its limit is 8 s, and the images need 6 to 13 s. Proven.
+  - `navigation.swg:192`: `awaitRequestedFrame` takes the second image back as the new one, but two requests can already
+    be on their way: a run had asked for 11 and received 9. Proven.
+  - `finishModelNavigation` of `helpers.swg` waits about 1 s, and `completeQueuedViewerFile` gives up after 4096 steps
+    while shaders are still prepared. Proven.
+  - `navigation.swg:45`, `viewer.swg:127` (the same early image) and `viewer.swg:325` (limit of 10 s). Supposed.
+- Evidence: a patch, `viewers024.patch`, is not on master; the user has the file. It waits until `collectedFrame` goes past
+  the `requestedFrame` noted before painting, and replaces the short limits by one of 180 s that only ends a test that
+  hangs. With it, 15 runs of 15 were good, and all the tests of `swagscope` passed on b49ca94cdc in release, and in devmode
+  without the goldens. The tests that ask for Vulkan did not run with it in devmode, where 3 failed before.
+- Evidence: the same kind of limits remains in `reopenmodelwithprismdefaults.swg` (30 s), `multiview/retirement.swg:9` (5 s)
+  and `closelongfolderplaylist.swg` (30 s a stage, where one took 49 s).
+- Next: apply the patch or write the same waits, then run these tests in devmode too.
 - Done when: the tests tagged `integration.renderer.vulkan` pass in both configurations beside four other heavy programs.
 
 ## Format coverage

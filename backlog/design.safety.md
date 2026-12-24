@@ -81,6 +81,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `src/semantic/strict/memory.swg` receives each strict function with its code, its marks and the signatures, and checks
   nothing yet. A prototype of the two walks [measured](../docs/design/safety/measures.md) 11 to 25% of today's analyses, and
   refused 306 of the 368 memory errors of `tests/sanity`, with summaries in place of the signatures.
+- Evidence: today's analyses also report in a strict source, such as `sanity_err_borrow_invalidated` on the line of a
+  `strict_err_ended_view`, or `sanity_err_borrow_escape`: the suite then rejects 6 of the 19 cases `memory.*` of
+  `tests/strict/open`. Proposal: a function of a strict source gets the errors of the strict checker only, once it judges views.
 - Next: the events and the origins of the [design](../docs/design/safety/README.md#storage-and-views), then the clauses of the body
   against those of the signature, then what a private function does, found in its file.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
@@ -105,8 +108,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.007 — Attack the checkers of strict safety
 
-- Evidence: the [counterexamples](../docs/design/safety/counterexamples.md) were found on paper, and nothing compiles them.
-- Next: write them in `tests/strict`, right programs as well as wrong ones. Then the generator, and the interpreter that watches
+- Evidence: the cases are in `tests/strict/open`, wrong functions and the nearest right ones, with the errors that they should have.
+  `tests/strict/support` stands for `core`, which a suite cannot import.
+- Question: the design refuses "a pointer field without a mark", and `swc audit` counts `*T` and `[*] T` only. The cases do the
+  same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
+- Next: the threads, then the variants of the cases that the checkers judge. Then the generator, and the interpreter that watches
   who owns each byte.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

@@ -200,6 +200,11 @@ impl Writer
             .symbol(names.add("_trap"), .LocalFunction, section, address + code.trap.start, code.trap.size)
         }
 
+        if code.routines.size and program.hasSymbols
+        {
+            .symbol(names.add("_bytes"), .LocalFunction, section, address + code.routines.start, code.routines.size)
+        }
+
         for ref it in code.systemCalls where program.hasSymbols
         {
             .symbol(names.add(program.module.hosts[it.host].name.toString()), .LocalFunction, section, address + it.range.start, it.range.size)

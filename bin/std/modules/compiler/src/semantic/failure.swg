@@ -537,7 +537,8 @@ func lowerTexts(program: *Program, index: u32)
         builder.begin(next)
     }
 
-    builder.leave(builder.constant(.I64, 0))
+    // The error can come from another program of the process.
+    builder.leave(program.describesLinks ? builder.call(.Call, .I64, runtimeEntry(program, LinkNames[2]), [kind]) : builder.constant(.I64, 0))
     builder.finish()
     deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
@@ -1064,6 +1065,10 @@ private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = fals
             container: RootSymbol,
             receiver: type})
         program.views.add(key, index)
+        if program.describesLinks
+        {
+            discard describe(program, type)
+        }
     }
 
     let parts  = body.pair(value)
@@ -1161,15 +1166,14 @@ private func findShape(program: *Program, type, goal: TypeId, target: *ViewTarge
     return table != 0
 }
 
-// Looks for a type in the object of an interface that a dynamic value holds.
-private func lookInside(program: *Program, body: *Body, index: u32, key: u64, address, kind, view: IrValue)
+// Looks for a type in the object of an interface that a dynamic value holds. `isInside` tells whether it holds one.
+private func lookInside(program: *Program, body: *Body, index: u32, isInside, address, view: IrValue)
 {
     let builder = ref body.builder
     let found   = builder.addBlock()
     let present = builder.addBlock()
     let next    = builder.addBlock()
-    let given   = unwrap program.infos.offsets.tryFind(key)
-    builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value)), found, next)
+    builder.branch(isInside, found, next)
     builder.begin(found)
     let table = builder.load(.I64, address, 8)
     builder.branch(builder.compare(.Ne, .I64, table, builder.constant(.I64, 0)), present, next)
@@ -1183,6 +1187,31 @@ private func lookInside(program: *Program, body: *Body, index: u32, key: u64, ad
     }
 
     builder.leave(builder.call(.Call, .I64, program.function(index).target, values.toSlice()))
+    builder.begin(next)
+}
+
+// Looks inside every interface at once: the description of the type tells that it is one.
+private func lookInsideInterfaces(program: *Program, body: *Body, index: u32, address, kind, view: IrValue)
+{
+    const Interface = cast(s64, cast(u8, Swag.TypeInfoKind.Interface))
+    const ReadOnly  = cast(s64, cast(u32, Swag.TypeInfoFlags.Const))
+
+    let info    = program.function(index)
+    let builder = ref body.builder
+    let known   = builder.addBlock()
+    let next    = builder.addBlock()
+    let zero    = builder.constant(.I64, 0)
+    builder.branch(builder.compare(.Ne, .I64, kind, zero), known, next)
+    builder.begin(known)
+    var isInside = builder.compare(.Eq, .I8, builder.load(.I8, kind, #offsetof(Swag.TypeInfo.kind)), builder.constant(.I8, Interface))
+    if info.isWritable
+    {
+        let flags = builder.compute(.And, .I32, builder.load(.I32, kind, #offsetof(Swag.TypeInfo.flags)), builder.constant(.I32, ReadOnly))
+        isInside  = builder.compute(.And, .I8, isInside, builder.compare(.Eq, .I32, flags, builder.constant(.I32, 0)))
+    }
+
+    lookInside(program, body, index, isInside, address, view)
+    builder.jump(next)
     builder.begin(next)
 }
 
@@ -1201,6 +1230,7 @@ func lowerView(program: *Program, index: u32)
     let isShape = isPlainInterface(types, goal)
     let view    = isShape ? builder.newValue(.I64) : NoValue
     builder.target.paramCount = isShape ? 3 : 2
+    lookInsideInterfaces(program, ref body, index, address, kind, view)
     for i in program.infos.order.count
     {
         let key        = program.infos.order[i]
@@ -1214,9 +1244,12 @@ func lowerView(program: *Program, index: u32)
         let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
         if record.kind == .Interface and not isOpaque
         {
-            if not info.isWritable or not (record.flags & .Const)
+            // The description of a strict alias tells that it is an alias.
+            if record.strict != 0 and (not info.isWritable or not (record.flags & .Const))
             {
-                lookInside(program, ref body, index, key, address, kind, view)
+                let given = unwrap program.infos.offsets.tryFind(key)
+                let same  = builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value))
+                lookInside(program, ref body, index, same, address, view)
             }
 
             continue
@@ -1270,7 +1303,26 @@ func lowerView(program: *Program, index: u32)
         builder.begin(next)
     }
 
-    builder.leave(builder.constant(.I64, 0))
+    if program.describesLinks
+    {
+        // The value can come from another program of the process.
+        let zero   = builder.constant(.I64, 0)
+        let target = builder.compute(.GlobalAddress, .I64, imm: describe(program, goal))
+        let writes = builder.constant(.I8, info.isWritable ? 0_u64 : 1_u64)
+        let found  = builder.call(.Call, .I64, runtimeEntry(program, LinkNames[1]), [kind, address, target, isShape ? view : zero, writes])
+        if isShape
+        {
+            // The runtime only returns the object.
+            builder.store(.I64, view, 0, found)
+        }
+
+        builder.leave(isShape ? builder.compute(.ExtendU, .I64, builder.compare(.Ne, .I64, builder.load(.I64, view, 8), zero)) : found)
+    }
+    else
+    {
+        builder.leave(builder.constant(.I64, 0))
+    }
+
     builder.finish()
     deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
@@ -1610,6 +1662,14 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
             // `null` itself is the value of any pointer that can be null.
             let info = builder.compute(.GlobalAddress, .I64, imm: describe(body.program, Native.Null, i != 0))
             isFound = builder.compute(.Or, .I8, isFound, builder.compare(.Eq, .I64, parts.second, info))
+        }
+
+        if body.program.describesLinks
+        {
+            // The description can be the one of another program.
+            let kind = Operand.value(body.program.types.withFlags(infoPointer(body.program), .Maybe), parts.second)
+            let same = compareInfos(body, kind, Operand{kind: .Data, type: infoPointer(body.program), bits: describe(body.program, Native.Null)})
+            isFound = builder.compute(.Or, .I8, isFound, body.scalar(same))
         }
     }
 

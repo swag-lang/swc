@@ -6,7 +6,7 @@ using Core
 // or every turn does when `isHot`.
 func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
 {
-    var b = IrWriter.start(module, "loops", .I64, [.I64, .I64])
+    var b    = IrWriter.start(module, "loops", .I64, [.I64, .I64])
     let head = b.addBlock()
     let rare = b.addBlock()
     let next = b.addBlock()
@@ -117,4 +117,53 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     allocator.run(ref body, ref abi, ref abi)
     Swag.require(allocator.saved.isEmpty() and allocator.moves.isEmpty())
     Swag.require(checkModule(ref module))
+}
+
+// A function that keeps many values over its calls restores their registers in one place, whatever its number of
+// returns.
+#test
+{
+    const Kept = 6_u32
+    var rows: Array!{u64}
+    for exits in [2_u32, 3, 6]
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "work", .I64, [.I64])
+        b.ret(b.op(.Mul, .I64, 0, 0))
+        module.functions[0].isKept = true
+
+        b = IrWriter.start(ref module, "exits", .I64, [.I64, .I64])
+        var values: [Kept] u32
+        for i in Kept
+        {
+            values[i] = b.call(.Call, .I64, 0, [b.op(.Add, .I64, 0, b.integer(.I64, i))])
+        }
+
+        for exit in exits
+        {
+            let leave = b.addBlock()
+            let next  = b.addBlock()
+            b.branch(b.op(.Eq, .I64, b.op(.And, .I64, 1, b.integer(.I64, 7)), b.integer(.I64, exit)), leave, next)
+            b.begin(leave)
+            var result = b.call(.Call, .I64, 0, [b.integer(.I64, exit)])
+            for value in values
+            {
+                result = b.op(.Add, .I64, b.op(.Mul, .I64, result, b.integer(.I64, 31)), value)
+            }
+
+            b.ret(result)
+            b.begin(next)
+        }
+
+        b.trap(.Unreachable)
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(checkModule(ref module), Format.toString("% returns", exits).toString())
+
+        var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
+        emitter.begin()
+        emitter.emit(1)
+        rows.add(emitter.map.frames.count)
+    }
+
+    Swag.require(rows[0] >= Kept and rows[1] == rows[0] and rows[2] == rows[0], Format.toString("% % %", rows[0], rows[1], rows[2]).toString())
 }

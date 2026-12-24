@@ -67,7 +67,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
   shapes of Whisper base and an OCR recognizer, the single-thread kernel reaches at least 70% of
   the machine's measured FMA peak on large squares, and results match the scalar path within
   a documented tolerance.
-- Related: platform.portability.103, compiler.codegen.020, language.parallelism.017
+- Related: platform.portability.103, std.compiler.082, language.parallelism.017
 
 ### std.neural.005 — Multiply quantized weights without expanding them
 

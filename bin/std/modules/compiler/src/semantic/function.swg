@@ -32,6 +32,12 @@ func lowerProgram(program: *Program)
         program.testGuard = addTestGuard(program)
     }
 
+    if program.describesLinks
+    {
+        // The programs of the process share its state.
+        discard loadContext(program)
+    }
+
     lowerNeeded(program)
     checkEntryPoints(program)
     runAtBuild(program)
@@ -202,6 +208,12 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Entry
     {
         lowerEntry(program, index)
+        return
+    }
+
+    if info.attributes.foreign != 0
+    {
+        lowerImported(program, index)
         return
     }
 

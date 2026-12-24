@@ -150,6 +150,7 @@ struct Program
     cpu:             String                             // Value of `#cpu`
     warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
+    describesLinks:  bool                               // Other programs can share its functions and its variables
     showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
@@ -163,6 +164,7 @@ struct Program
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     linked:          Array!{String}                     // Names that `#foreignlib` gives
+    evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
@@ -288,6 +290,7 @@ impl Program
         .nameScopes.clear()
         .provided.clear()
         .linked.clear()
+        .evaluated.clear()
         .included.clear()
         .printed.clear()
         .lookup.clear()

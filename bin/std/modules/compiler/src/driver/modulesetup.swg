@@ -33,6 +33,8 @@ struct ModuleSetup
 
     isIgnored:    bool            // The commands on the workspace leave the module out
     isExternal:   bool            // Only read because another module needs it
+    isInterface:  bool            // The directory holds the interface of the module, which its library goes with
+    kept:         Array!{String}  // Absolute paths of the only sources to take from it, or nothing for all of them
     isScript:     bool            // `directory` is the path of a script, which has its own imports
     dependencies: Array!{u32}     // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
 }
@@ -100,7 +102,7 @@ impl ModuleSetup
     mtd load(directory: string, options: *const Options, writer: *RecordWriter)->bool
     {
         .directory = directory
-        .name      = Path.fileName(directory)
+        .name      = .isInterface ? .name : String.from(Path.fileName(directory) orelse "")
         .space     = spaceNamed(.name.toString())
 
         let isNamed = not .isExternal and options.moduleFile.length != 0

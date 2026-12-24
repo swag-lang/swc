@@ -11,6 +11,7 @@ private enum WeaveShape
     Gap        // The last one is missing
     Twice      // The last one replaces the first
     Reread     // Reads the first element again after its store
+    Late       // Reads the second byte again after the first store
 }
 
 private const Constant = 0xA5_u64
@@ -31,7 +32,7 @@ private func buildWeave(module: *IrModule, shape: WeaveShape, type: IrType, stri
     let from = b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, b.integer(.I64, step)))
     let into = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, stride * size)))
     let x    = b.op(.Load, .I8, from)
-    let y    = b.op(.Load, .I8, b.op(.Add, .I64, from, b.integer(.I64, 1)))
+    var y    = b.op(.Load, .I8, b.op(.Add, .I64, from, b.integer(.I64, 1)))
     let left = b.op(.ExtendU, .I32, x)
     for i in stride
     {
@@ -50,9 +51,15 @@ private func buildWeave(module: *IrModule, shape: WeaveShape, type: IrType, stri
             let sum   = b.op(.Add, .I32, b.op(.Mul, .I32, left, b.integer(.I32, 300)), right)
             result = b.op(.Truncate, type, b.op(.ShrU, .I32, sum, b.integer(.I32, 1)))
 
-        case 1: result = type == .I8 ? y : b.op(.ExtendU, type, y)
-        case 2: result = b.integer(type, Constant)
-        case 3: result = value
+        case 1:
+            result = type == .I8 ? y : b.op(.ExtendU, type, y)
+
+        case 2:
+            result = b.integer(type, Constant)
+
+        case 3:
+            result = value
+
         case 4:
 
             // Lanes of one byte would need too many registers for four elements.
@@ -62,6 +69,11 @@ private func buildWeave(module: *IrModule, shape: WeaveShape, type: IrType, stri
 
         let place = b.op(.Add, .I64, into, b.integer(.I64, element * size))
         b.store(type, place, result)
+        if shape == .Late and not i
+        {
+            y = b.op(.Load, .I8, b.op(.Add, .I64, from, b.integer(.I64, 1)))
+        }
+
         if shape == .Reread and not i
         {
             let again = b.op(.ExtendU, .I32, b.op(.Load, .I8, from))
@@ -85,12 +97,12 @@ private func put(bytes: [*] u8, element: u64, size: u32, bits: u32)
 }
 
 // Does the same one element at a time.
-private func weave(from: [*] const u8, into: [*] u8, value: u32, count: u64, size, stride, step, first, seed: u32)
+private func weave(from: [*] const u8, into: [*] u8, value: u32, count: u64, size, stride, step, first, seed: u32, isLate: bool)
 {
     for i in count
     {
         let x = cast(u32, from[i * step])
-        let y = cast(u32, from[i * step + 1])
+        var y = cast(u32, from[i * step + 1])
         for k in stride
         {
             var bits: u32
@@ -104,6 +116,10 @@ private func weave(from: [*] const u8, into: [*] u8, value: u32, count: u64, siz
             }
 
             put(into, i * stride + (k + first) % stride, size, bits)
+            if isLate and not k
+            {
+                y = cast(u32, from[i * step + 1])
+            }
         }
     }
 }
@@ -129,11 +145,13 @@ private const Bytes = 1024
         {
             for first in stride
             {
-                for seed in 5_u32
+                for seed in 10_u32
                 {
-                    let name = Format.toString("size % stride % step % first % seed %", size, stride, step, first, seed)
+                    // The second half reads a byte after a store.
+                    let isLate = seed >= 5
+                    let name   = Format.toString("size % stride % step % first % seed %", size, stride, step, first, seed)
                     var module: IrModule
-                    buildWeave(ref module, .Whole, type, stride, step, first, seed)
+                    buildWeave(ref module, isLate ? WeaveShape.Late : .Whole, type, stride, step, first, seed)
                     Swag.require(countLoops(ref module) == 1, name.toString())
                     let program = expect JitProgram.compile(ref module)
                     for count in [1_u64, 2, 7, 8, 9, 16, 17, 31, 33, 50, 64, 100]
@@ -153,7 +171,7 @@ private const Bytes = 1024
                                 let from = isAfter ? distance : 0_u64
                                 let into = isAfter ? 0_u64 : distance
                                 discard cast(Loop, program.address(0))(ref bytes[from], ref bytes[into], 0x1C7, count)
-                                weave(ref wanted[from], ref wanted[into], 0x1C7, count, size, stride, step, first, seed)
+                                weave(ref wanted[from], ref wanted[into], 0x1C7, count, size, stride, step, first, seed, isLate)
                                 Swag.require(bytes == wanted, name.toString())
                             }
                         }

@@ -10,7 +10,7 @@ math operations use `Core.Math`. The module design lives in
 - Evidence: texture, raster and SPIR-V outputs have only been validated on Linux.
 - Next: run the SoftGpu tests of Prism (`tests/cases/functional/softgpu/`) in Release on Windows and compare its recorded outputs.
 - Done when: every result matches or a configuration-specific difference is explained and fixed.
-- Related: compiler.optimization.166
+- Related: std.compiler.085
 
 ### std.softgpu.002 — Support the remaining SPIR-V features
 

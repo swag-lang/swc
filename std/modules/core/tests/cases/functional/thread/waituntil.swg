@@ -1,6 +1,5 @@
 #global private
 
-
 #test
 {
     var polls = 0_u32
@@ -15,7 +14,7 @@
 
 #test
 {
-    var done: Swag.AtomicFlag
+    var done:   Swag.AtomicFlag
     var thread: Threading.Thread
     expect thread.init(func|ref done|(_) { discard done.raise() })
     expect thread.start()

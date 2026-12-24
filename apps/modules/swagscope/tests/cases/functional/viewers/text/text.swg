@@ -86,7 +86,6 @@ func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
                view.statisticsEncoding == view.encoding and
                view.statisticsStart == view.contentStart
     })
-
 }
 
 // Lines are counted in the units of their encoding: a byte 0x0A inside a wider character is not a

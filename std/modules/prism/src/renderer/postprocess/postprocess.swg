@@ -76,7 +76,7 @@ struct PostProcess
     exposureEntry:     Descriptor
     meteredFrames:     u32     // Metering updates since the scene last changed; the first one takes the meter at once.
     clock:             Time.Stopwatch     // Time since the previous metered frame.
-    fixedFrame:        f32                // Seconds every frame lasts in place of the clock's, or zero.
+    fixedFrame:        f32     // Seconds every frame lasts in place of the clock's, or zero.
 
     // Recorders of the current frame's passes.
     sourcePass:   PostSourcePass

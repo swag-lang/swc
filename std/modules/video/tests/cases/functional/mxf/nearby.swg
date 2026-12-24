@@ -258,6 +258,7 @@ func writePieces(path: string, from: Piece)
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("video-nearby-%.mxf", Guid128.random()))
     defer discard catch File.delete(path)
     writeCopies(path, FramePiece, .OffUnits)
+
     // Held, the index of the whole file cannot give the picture before the tables do.
     Atomic.exchange(ref g_HoldIndexing, 1)
     defer Atomic.exchange(ref g_HoldIndexing, 0)

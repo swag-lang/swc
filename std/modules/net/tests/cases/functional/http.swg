@@ -350,7 +350,7 @@ func requestSilentPeer(timeoutMs: u32, error: *Swag.Error)->bool
 // A peer that accepts a connection but never sends a response reaches the receive timeout.
 #test
 {
-    var error:     Swag.Error
+    var error: Swag.Error
     var timeoutMs = 100_u32
     Threading.waitUntil("a request that times out reaches its silent peer", func|ref error, ref timeoutMs|()->bool
     {

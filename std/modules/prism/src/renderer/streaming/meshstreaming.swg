@@ -1938,8 +1938,8 @@ internal impl Renderer
     {
         if not .meshStreaming
         {
-            .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand, .streamingScheduler())
-            .meshStreaming.untimed = .fixedFrameSeconds > 0
+            .meshStreaming          = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand, .streamingScheduler())
+            .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
         }
 

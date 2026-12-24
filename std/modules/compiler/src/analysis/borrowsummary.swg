@@ -43,7 +43,7 @@ struct SummaryEntry
     first:      u32
     last:       u32
     size:       u64
-    firstPlace: u32      // Index of what they can be, in the places of the summary
+    firstPlace: u32     // Index of what they can be, in the places of the summary
     placeCount: u32
     isRange:    bool     // As in [[Compiler.BorrowEntry]]
     fix:        u8       // The same
@@ -149,8 +149,8 @@ struct SummaryWriter
         lost:    Array!{u32}
         ended:   Array!{u32}
         trapped: Array!{TrappedWord}
-        known:   Array!{u32}               // Region of the summary being written for each one of the function, or `NoValue`
-        owner:   CallSummary               // This summary, without its lists
+        known:   Array!{u32}     // Region of the summary being written for each one of the function, or `NoValue`
+        owner:   CallSummary     // This summary, without its lists
         pages:   Array!{Array!{u64}}
     }
 }
@@ -499,7 +499,10 @@ private func isSamePath(first: [..] const SummaryRegion, region, receiver: u32, 
     var right = second[other]
     while left.parent != NoValue and right.parent != NoValue
     {
-        if left.offset != right.offset or left.stride != right.stride or left.first != right.first or left.last != right.last
+        if left.offset != right.offset or
+           left.stride != right.stride or
+           left.first != right.first or
+           left.last != right.last
         {
             return false
         }
@@ -548,7 +551,10 @@ impl SummaryWriter
 
             let isParam   = root == .Parameter or isFresh
             let isContext = root == .Context
-            if function == summaries.settled and isParam and not entry.isRange and .showsItself(table, entry)
+            if function == summaries.settled and
+               isParam and
+               not entry.isRange and
+               .showsItself(table, entry)
             {
                 continue
             }

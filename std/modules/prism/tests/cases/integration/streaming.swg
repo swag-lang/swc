@@ -103,6 +103,7 @@ struct ImagePlanGate
     }
 
     entered.wait()
+
     func collected(device: *Prism.VulkanDevice, sequence: u64)
     {
         Threading.waitUntil("the stream transfer completes", func|device, sequence|()->bool
@@ -255,7 +256,7 @@ struct ImagePlanGate
             blocker.wait()
         }
 
-        let image = ref renderer.imageStreaming!.images[0]
+        let image   = ref renderer.imageStreaming!.images[0]
         let records = func|gpu = ref gpu, renderer = ref renderer, scene = ref scene, target, image|()->bool
         {
             discard drawFrame(deref gpu, renderer, scene, target)

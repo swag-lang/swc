@@ -153,8 +153,8 @@ impl Allocator
                 let place = .places[values[k]]
                 if place != reg
                 {
-                    .heads[place]              = .intervals[values[k]].active
-                    .places[values[k]]          = reg
+                    .heads[place]      = .intervals[values[k]].active
+                    .places[values[k]] = reg
                     .intervals[values[k]].saved = NoValue
                 }
             }
@@ -278,13 +278,18 @@ impl Allocator
     {
         // A parameter had better stay where it is.
         let hint = interval.hintReg
-        if hint != NoReg and not (forbidden & (1_u32 << hint)) and .isUsable(hint, interval, abi) and .isUnused(hint, interval)
+        if hint != NoReg and
+           not (forbidden & (1_u32 << hint)) and
+           .isUsable(hint, interval, abi) and
+           .isUnused(hint, interval)
         {
             return hint
         }
 
         let order: [..] const Reg = isInXmm(type) ? abi.floatOrder : abi.intOrder
-        for reg in order where not (forbidden & (1_u32 << reg)) and .isUsable(reg, interval, abi) and .isUnused(reg, interval)
+        for reg in order where not (forbidden & (1_u32 << reg)) and
+                               .isUsable(reg, interval, abi) and
+                               .isUnused(reg, interval)
         {
             return reg
         }

@@ -64,11 +64,18 @@ impl Body
             return
         }
 
-        if op == .Insert and packedLane(detail) == .F64 and selectorOf(detail) == 1 and not isWideVector(detail)
+        if op == .Insert and
+           packedLane(detail) == .F64 and
+           selectorOf(detail) == 1 and
+           not isWideVector(detail)
         {
             // The high lane is written: the low one needs no copy there.
             let start = .onlyDef(inst.a)
-            if start and start.op == .Packed and vectorOpOf(cast(u32, start.imm)) == .Splat and start.a != NoValue and .onlyDef(start.a)
+            if start and
+               start.op == .Packed and
+               vectorOpOf(cast(u32, start.imm)) == .Splat and
+               start.a != NoValue and
+               .onlyDef(start.a)
             {
                 let source = start.a
                 .values[source].uses += 1

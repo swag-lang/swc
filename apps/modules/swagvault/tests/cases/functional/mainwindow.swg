@@ -87,6 +87,7 @@ func useReferenceVaultStrings()
     window.createPath.setText(vaultPath)
     window.createSize.setText(Format.toString("%", (MinimumSize + MiB - 1) / MiB))
     window.createKeyFiles.add(keyPath)
+
     // The worker stops after its first batch of key-file bytes until the test lets it go.
     var reached, resume: Swag.Semaphore
     var held: Swag.AtomicFlag

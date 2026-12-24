@@ -14,6 +14,7 @@
     for 2
     {
         surface.invalidate()
+
         // Idle is sixteen turns in a row that present nothing: a late native message can ask for
         // one more frame, which starts the count again.
         var frames: u64

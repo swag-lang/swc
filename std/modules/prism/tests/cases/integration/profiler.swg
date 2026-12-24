@@ -265,7 +265,7 @@ func profiledCube()->Prism.Scene
     let serial   = view.requestPick(32, 24, moved.frameRequest)
     let canceled = view.requestPick(0, 0, moved.frameRequest)
     view.cancelPick(canceled)
-    var demand:   Prism.ViewPick
+    var demand: Prism.ViewPick
     Threading.waitUntil("the view answers the pick", func|view, serial, demand = ref demand|()->bool => view.takePick(serial, demand))
     Swag.require(demand.hit and demand.frameRequest == moved.frameRequest)
     Swag.require(not view.takePick(serial, ref demand) and not view.takePick(canceled, ref demand))

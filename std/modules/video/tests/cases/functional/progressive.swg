@@ -289,7 +289,8 @@ func writeLongFile(bytes: [..] const u8, extension: string)->LongFile
 // A cancelled reader stops waiting, and closes without finishing its index.
 #test
 {
-    let file   = repeatFixture("ffmpeg-ts-avc-open-gop-wrap.ts")
+    let file = repeatFixture("ffmpeg-ts-avc-open-gop-wrap.ts")
+
     // Held, the background pass cannot complete before the cancellation.
     Atomic.exchange(ref g_HoldIndexing, 1)
     defer Atomic.exchange(ref g_HoldIndexing, 0)

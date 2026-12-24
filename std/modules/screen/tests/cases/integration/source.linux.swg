@@ -153,6 +153,7 @@ private func sharedSegmentCount()->u64 fail
     // The screen can change at any time. A grab is fresh exactly when the pixels it delivers differ from
     // the cached ones, and a desktop that stays still for one grab gives the unchanged case.
     var previous = Image.create(320, 240, .BGRA8)
+
     struct Probe
     {
         source:        *Source
@@ -166,6 +167,7 @@ private func sharedSegmentCount()->u64 fail
     }
 
     var probe = Probe{ref source, ref image, ref previous, false, 0x5A, 1, 0, firstCaptureTime}
+
     func grabUntilUnchanged(probe: *Probe)
     {
         Threading.waitUntil("a grab finds an unchanged screen", func|probe|()->bool
@@ -209,8 +211,8 @@ private func sharedSegmentCount()->u64 fail
                  "a replacement target should receive the cached X11 frame")
 
     probe.copyUnchanged = true
-    probe.fill          = 0xA5
-    probe.time          = source.lastFrameCaptureMicroseconds()
+    probe.fill = 0xA5
+    probe.time = source.lastFrameCaptureMicroseconds()
     grabUntilUnchanged(ref probe)
     Swag.require(Memory.compare(image.pixels.storage(), source.last.pixels.storage(), image.byteCount) == 0,
                  "default unchanged grabs should copy the cached frame")

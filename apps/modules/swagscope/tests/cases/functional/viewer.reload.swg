@@ -237,6 +237,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 
     Swag.require(not window.pendingFile.isEmpty())
     completeViewerWindowClassification(ref host, window)
+
     // The position is restored once the replacement took over from the view first read.
     Threading.waitUntil("the replacement to restore its position", func|host = ref host, window, view|()->bool
     {

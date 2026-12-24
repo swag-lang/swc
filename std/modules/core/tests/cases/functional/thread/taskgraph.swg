@@ -324,7 +324,7 @@ struct JobFailure
 
     var workers:  Array!{*Work}
     var occupied: AtomicValue!{u32}
-    var release: Core.Sync.Event
+    var release:  Core.Sync.Event
     release.init(manual: true)     // One signal releases every worker.
     var allBusy = Core.Sync.Event.create()
     let count   = Swag.workerCount()

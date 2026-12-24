@@ -219,7 +219,7 @@ impl Streaming.ISource for ObservedReadSource
     var destination: [4] u8 = [19, 19, 19, 19]
     var loader = Streaming.Loader.create({submitOnWorker: true, maxReadsInFlight: 3})
     defer resume.signal()
-    let first   = loader.request({source: ref slow, resource: "first", size: 1})
+    let first = loader.request({source: ref slow, resource: "first", size: 1})
     entered.wait()
 
     let counter  = ref releases
@@ -839,6 +839,7 @@ impl Streaming.ISource for ManualWaitSource
     var waiter: Core.Threading.Thread
     expect waiter.init(func|loads, first|(_: *const Core.Threading.Thread) { loads.waitFor(first) })
     expect waiter.start()
+
     // The wait returns while the callback queued behind it still holds.
     waiter.wait()
     let pending = loader.state(second)
@@ -1070,6 +1071,7 @@ impl Streaming.ISource for ManualWaitSource
     loader.release(cancelled)
 
     releaseShort.signal()
+
     // The long decode still holds its worker: the other one takes the queued request.
     next.wait()
     releaseLong.signal()

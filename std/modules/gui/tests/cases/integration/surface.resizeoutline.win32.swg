@@ -39,7 +39,7 @@ func requireOutlineColor(surface: *Surface, x, y: s32)
     Threading.waitUntil("the desktop to show the outline in the accent color", func|accent, x, y|()->bool
     {
         discard DwmFlush()
-        let dc           = GetDC(null)
+        let dc = GetDC(null)
         let previewColor = GetPixel(dc, x, y)
         discard ReleaseDC(null, dc)
         return previewColor == RGB(accent.r, accent.g, accent.b)

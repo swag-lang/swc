@@ -67,6 +67,7 @@ func desktopChooserPeer() fail
     var clock: Time.Stopwatch
     clock.start()
     let timedOut = Env.openFileWith(document)
+
     // The peer replies after the product timeout, so a late timeout would accept the reply.
     Swag.require(not timedOut and clock.elapsedMilliseconds() >= 1500)
     discard try chooserControl("Reset", "3", "accept")

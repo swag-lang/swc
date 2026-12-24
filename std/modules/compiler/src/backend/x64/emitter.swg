@@ -2574,8 +2574,9 @@ private impl Emitter
         let left  = .regOf(inst.a)
         let place = .allocator.places[inst.dst]
         .isSum = (what == .Add or what == .Sub) and inst.type >= .I32
-        let same = place == .allocator.places[inst.a] and not .body.values[inst.a].remat and
-            (dst != NoReg or wide or not .allocator.isWidened(inst.dst))
+        let same = place == .allocator.places[inst.a] and
+                   not .body.values[inst.a].remat and
+                   (dst != NoReg or wide or not .allocator.isWidened(inst.dst))
         if inst.flags & .ImmB
         {
             let imm = cast(s32, cast #bit(s64, inst.imm))
@@ -4083,7 +4084,11 @@ private impl Emitter
         let from   = .typeOf(inst.a)
         let target = .intTarget(inst.dst)
         let place  = .allocator.places[inst.dst]
-        if from == .I32 and place >= 32 and place == .allocator.places[inst.a] and not .body.values[inst.a].remat and .allocator.isWidened(inst.a)
+        if from == .I32 and
+           place >= 32 and
+           place == .allocator.places[inst.a] and
+           not .body.values[inst.a].remat and
+           .allocator.isWidened(inst.a)
         {
             return
         }

@@ -169,6 +169,7 @@ func __hostTlsGet(id: u64)->maybe *void
     __Win32RT.SetLastError(code)
     return value
 }
+
 func __hostTlsSet(id: u64, value: maybe *void)->bool => __Win32RT.TlsSetValue(cast(u32, id), value) != 0
 
 // Generated code reads a Windows slot from the thread environment block by its number, so no
@@ -838,7 +839,7 @@ func __unwindStack(skip: u32, wh: [..] maybe *void)->u32
         if depth >= skip
         {
             wh[count] = cast(*void, registers[31])
-            count += 1
+            count     += 1
         }
 
         depth += 1

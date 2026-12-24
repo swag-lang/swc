@@ -187,6 +187,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     expect voice.setLoopRange(LoopStart, LoopEnd)
     expect voice.seekSampleFrame(LoopStart)
     expect voice.play()
+
     // Wait for the sound to reach the disk rather than for a duration: the loop has gone round many times then.
     Threading.waitUntil("the loop to render twenty thousand frames", func()->bool
     {

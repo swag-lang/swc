@@ -261,7 +261,6 @@ func settleNotebook(host: *Testing.HeadlessHost, panel: *Notebook.Panel)
         discard host.render(ref host.surfaceWnd)
         return false
     })
-
 }
 
 func windowCount(wnd: *Wnd)->u64

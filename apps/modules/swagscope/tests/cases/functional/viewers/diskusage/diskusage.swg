@@ -223,7 +223,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let token  = Format.toString("paths: %", root)
     Swag.require(window.runWindowCommand("scope.location.openDiskusage", [token.toString()]))
     Swag.require(window.locationView.view is Panel)
-    let panel  = assume cast(*Panel, window.locationView.view)
+    let panel = assume cast(*Panel, window.locationView.view)
     panel.sendCommandEvent("scope.diskUsage.pauseDiskScan")
     panel.resultsMode.setSelectedIndex(2)
     Swag.require(panel.query.mode == .Duplicates and panel.state == .Paused and panel.filesList.lineCount() == 0)
@@ -470,7 +470,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let window    = workspace.primary
     Swag.require(window.openLocationViewer("diskusage", [root]))
-    let panel  = assume cast(*Panel, window.locationView.view)
+    let panel = assume cast(*Panel, window.locationView.view)
     settleUsageScan(ref host, panel)
 
     discard host.render(ref host.surfaceWnd)
@@ -1102,7 +1102,7 @@ struct UsageCapture
         host.notify(.LanguageChanged)
         let window = workspace.primary
         Swag.require(window.openLocationViewer("diskusage", [root]))
-        let panel  = assume cast(*Panel, window.locationView.view)
+        let panel = assume cast(*Panel, window.locationView.view)
         settleUsageScan(ref host, panel)
 
         for tile in panel.projected.map where tile.entry.name == "rushes.mov"

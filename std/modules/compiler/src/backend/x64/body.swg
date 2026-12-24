@@ -683,7 +683,10 @@ private impl Body
 
         let target = function.blocks[.resolveJump(function, last.a)]
         let end    = ref function.code[target.first]
-        if call.op != .Call or target.count != 1 or end.op != .Return or (end.type != .Void and end.a != name)
+        if call.op != .Call or
+           target.count != 1 or
+           end.op != .Return or
+           (end.type != .Void and end.a != name)
         {
             return 0
         }

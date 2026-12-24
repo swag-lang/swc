@@ -379,9 +379,9 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 
     g_TaskEventsSeen = 0
     let watcher = Wnd.create!{TaskWatcher}(ref host.root)
-    var gate:    Swag.AtomicFlag
-    var release: Swag.Task
-    var task:    Swag.Task!{u32}
+    var gate:           Swag.AtomicFlag
+    var release:        Swag.Task
+    var task:           Swag.Task!{u32}
     var runner, raiser: Swag.Executor
     runner.start()
     raiser.start()

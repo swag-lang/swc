@@ -157,12 +157,12 @@ struct Application
     // Work a dialog runs on a task opens a progress box only once it has lasted this long. A
     // test host sets it out of reach, so the box never depends on the speed of the machine.
     workProgressDelayMs: u64 = 160
-    workInFlight:        u32                                     // Tasks a dialog is waiting for.
+    workInFlight:        u32     // Tasks a dialog is waiting for.
 
     // What the desktop would answer, when a test host answers in its place so that no layout
     // depends on the machine: the drives a file browser lists and the area popups stay within.
-    fixedDriveRoots: Array!{String}           // Empty lists the drives of the machine.
-    fixedWorkArea:   Math.Rectangle           // Empty asks the monitor under the point.
+    fixedDriveRoots: Array!{String}     // Empty lists the drives of the machine.
+    fixedWorkArea:   Math.Rectangle     // Empty asks the monitor under the point.
 
     // Retired PDF jobs release their snapshots as soon as the worker exits. The callbacks
     // only join at application shutdown, when there is no frame left to keep responsive.

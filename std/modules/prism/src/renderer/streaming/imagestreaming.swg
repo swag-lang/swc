@@ -1178,7 +1178,7 @@ internal impl Renderer
                     device = vulkan
                 }
 
-                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
+                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
                 .imageStreaming.activity = .activity
                 .imageStreaming.untimed  = .fixedFrameSeconds > 0
             }

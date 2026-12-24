@@ -304,8 +304,7 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     // The first presented image can precede the material pipelines and the streamed texture.
     var testedFrame = Swag.U64.Max
     var counts: {green, brown: u32}
-    Threading.waitUntil("the avocado to show its textured materials",
-                        func|host = ref host, window, view, ref testedFrame, ref counts|()->bool
+    Threading.waitUntil("the avocado to show its textured materials", func|host = ref host, window, view, ref testedFrame, ref counts|()->bool
     {
         if view.framesShown != testedFrame
         {

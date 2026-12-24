@@ -175,6 +175,7 @@ impl IAllocator for AudioTeardownAllocator
 
     var file  = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
     let voice = expect Voice.create(ref file)
+
     // The update thread moves a destroyed voice to the recycle list on the pass that follows its destruction.
     func isRecycled(voice: *Voice)->bool
     {

@@ -14,7 +14,9 @@ func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view:
     {
         host.runFrames(1)
         let cooks = view.view!.cookStats()
-        if view.collectedCamera != view.cameraRevision or cooks.shaders.cooking or cooks.pipelines.cooking
+        if view.collectedCamera != view.cameraRevision or
+           cooks.shaders.cooking or
+           cooks.pipelines.cooking
         {
             mark = view.framesShown
             return false

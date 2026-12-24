@@ -66,6 +66,7 @@ func videoRequirePicture(picture: *const PlanarFrame, name: string, index: u64)
 func videoRequireNearbyPictures(path, name: string, count, pieceCount: u64, isPlaced: bool)
 {
     const Checks = 5_u64
+
     // Held, the index of the whole file cannot arrive before the first answer does. A file that does not say where
     // its pictures are waits for that index, so it stays free.
     Atomic.exchange(ref g_HoldIndexing, isPlaced ? 1 : 0)

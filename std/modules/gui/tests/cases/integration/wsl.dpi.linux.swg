@@ -62,6 +62,6 @@ using Core, Linux
 
     var pidText = expect File.readAllText(pidFile)
     pidText.trim()
-    let pid      = expect StrConv.toS32(pidText.toString())
+    let pid = expect StrConv.toS32(pidText.toString())
     Threading.waitUntil("the timed-out PowerShell child to be gone", func|pid|()->bool => Linux.kill(pid, 0) != 0)
 }

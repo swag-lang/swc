@@ -180,6 +180,7 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
         }
 
         let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-ts-avc-open-gop-wrap.sha256"))
+
         // Held, the index cannot reach the end of the file before the answers that do not have it.
         Atomic.exchange(ref g_HoldIndexing, 1)
         defer Atomic.exchange(ref g_HoldIndexing, 0)

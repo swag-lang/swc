@@ -319,7 +319,7 @@ impl TreeWriter
         .disturb(5)
         let power = .b.binary(.Shl, type, one, count)
         .reuse(type, power)
-        let mask  = .dice.chance(50) ? .b.binary(.Sub, type, power, .b.constant(type, 1)) : .b.binary(.Add, type, power, .b.constant(type, Swag.U64.Max))
+        let mask = .dice.chance(50) ? .b.binary(.Sub, type, power, .b.constant(type, 1)) : .b.binary(.Add, type, power, .b.constant(type, Swag.U64.Max))
         .disturb(5)
         let value = .operand(type)
         return .dice.chance(50) ? .b.binary(.And, type, mask, value) : .b.binary(.And, type, value, mask)

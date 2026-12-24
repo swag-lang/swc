@@ -102,6 +102,7 @@ impl DesktopInput
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
         let window     = .surface.windowId
+
         // Mapping managed windows is asynchronous. X11 only accepts focus once the window is viewable.
         Threading.waitUntil("the X11 test window to become viewable", func|input = me, context, window|()->bool
         {

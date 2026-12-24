@@ -100,7 +100,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let sideState  = unwrap renderer.views[views[1].view.slot - 1].state
     let images     = unwrap renderer.imageStreaming
     let meshes     = unwrap renderer.meshStreaming
-    let occludes = func|renderer = ref renderer, world = ref world, views = ref views, device, side, startDenials|()->bool
+    let occludes   = func|renderer = ref renderer, world = ref world, views = ref views, device, side, startDenials|()->bool
     {
         expect renderer.renderViews(world, deref views)
         let gpu: Prism.IDevice = device

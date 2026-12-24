@@ -75,7 +75,10 @@ impl Combiner
                     continue
                 }
 
-                if inst.op == .And and inst.form == .None and inst.flags == .ImmB and body.values[inst.dst].uses
+                if inst.op == .And and
+                   inst.form == .None and
+                   inst.flags == .ImmB and
+                   body.values[inst.dst].uses
                 {
                     .at = i
                     .takeField(inst)

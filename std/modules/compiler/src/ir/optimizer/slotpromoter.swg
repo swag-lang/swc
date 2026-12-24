@@ -599,8 +599,8 @@ private impl SlotPromoter
             while at < next
             {
                 let type: IrType = at % 8 == 0 and next - at >= 8 ? .I64 :
-                    at % 4 == 0 and next - at >= 4 ? .I32 :
-                    at % 2 == 0 and next - at >= 2 ? .I16 : .I8
+                                   at % 4 == 0 and next - at >= 4 ? .I32 :
+                                   at % 2 == 0 and next - at >= 2 ? .I16 : .I8
                 discard .addPiece(origin.slot, cast(u32, at), type)
                 at += sizeOf(type)
             }

@@ -66,8 +66,12 @@ impl ReloadWriter
         let offset = .dice.below(MemoryBytes / 8 - 1) * 8
         switch .dice.below(3)
         {
-        case 0:  return {.memory, offset}
-        case 1:  return {.b.emit(.SlotAddress, .I64, .I64, .slot, NoValue), offset}
+        case 0:
+            return {.memory, offset}
+
+        case 1:
+            return {.b.emit(.SlotAddress, .I64, .I64, .slot, NoValue), offset}
+
         default:
             let index = .b.binary(.And, .I64, .b.emit(.Copy, .I64, .I64, .dice.below(4)), .b.constant(.I64, 15))
             return {.b.binary(.Add, .I64, .memory, .b.binary(.Shl, .I64, index, .b.constant(.I64, 3))), offset / 2 & ~7_u64}

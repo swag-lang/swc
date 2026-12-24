@@ -61,6 +61,7 @@ using Core, Audio
     waitForMatroskaAudio(ref reader, 2)
     let decoder = cast(*Matroska.Decoder, (unwrap reader.decoder).buffer)
     let index   = unwrap decoder.fileIndex
+
     // The window that opening the file asked for must be over too: it publishes a window of its own when it ends
     // after the seek below holds the full index back.
     reader.waitForIndex()

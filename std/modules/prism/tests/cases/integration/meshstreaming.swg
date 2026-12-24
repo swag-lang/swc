@@ -57,6 +57,7 @@ func requireSameFrame(a, b: Pixel.Image)
     let expired = Prism.StreamingFrameBudget.start(true, 33)
     Threading.Thread.sleep(5_ms)
     Swag.require(not expired.hasRoom())
+
     // The budget is spent for good: what arrives must still be admitted.
     Threading.waitUntil("an expired budget admits the first primitive", func|renderer = ref renderer, meshes, expired = ref expired|()->bool
     {
@@ -445,8 +446,8 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     for index in visits
     {
         let camera = cameraAt(index)
-        var idle = 0_u32
-        let draw = func|renderer = ref renderer, world = ref world, camera = ref camera, target, budget, ref idle|()->bool
+        var idle   = 0_u32
+        let draw   = func|renderer = ref renderer, world = ref world, camera = ref camera, target, budget, ref idle|()->bool
         {
             expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
             let stats = renderer.meshStreamingStats()

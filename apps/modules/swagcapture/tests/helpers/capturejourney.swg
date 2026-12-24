@@ -336,8 +336,8 @@ impl CaptureJourney
     {
         var stage:       u32
         var pausedCount: u64
-        let main  = .main
-        let app   = .app
+        let main = .main
+        let app  = .app
         .watch.restart()
         defer app.sigFrame.clear()
 

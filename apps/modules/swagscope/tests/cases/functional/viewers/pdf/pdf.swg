@@ -50,7 +50,6 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
         return range.first >= view.thumbnailStart and
                range.end <= view.thumbnailStart + view.previewTextures.count
     })
-
 }
 
 // A long document can be browsed independently of the reading position. Only the visible

@@ -99,8 +99,7 @@ func waitChoice(app: *Application, choice: *Wnd, rest: Image, differs: bool, wha
     let delayRest     = captureChoice(journey.app, delay)
 
     input.moveTo(clipboard, clipboard.surfaceRect().center())
-    discard waitChoice(journey.app, clipboard, clipboardRest, true,
-                       "the Clipboard button to respond to the pointer coming from a menu row")
+    discard waitChoice(journey.app, clipboard, clipboardRest, true, "the Clipboard button to respond to the pointer coming from a menu row")
 
     input.moveTo(annotate, annotate.surfaceRect().center())
     discard waitChoice(journey.app, annotate, annotateRest, true, "a selected button to respond to the pointer")

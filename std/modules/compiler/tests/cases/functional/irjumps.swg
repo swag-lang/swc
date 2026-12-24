@@ -181,10 +181,10 @@ private func countOf(module: *const IrModule, op: IrOp, type: IrType)->u32
 private enum FailShape
 {
     Direct
-    After           // Another part of the error is written after its address
-    Number          // A number that can be zero is written, and not an address
-    Over            // Something overwrites a part of the address
-    Hidden          // Something writes where nobody knows
+    After      // Another part of the error is written after its address
+    Number     // A number that can be zero is written, and not an address
+    Over       // Something overwrites a part of the address
+    Hidden     // Something writes where nobody knows
 }
 
 // Writes a loop that stores the address of an error at parameter 0 for some values, and that stops when there is one.
@@ -288,8 +288,8 @@ private func testsFailure(module: *const IrModule)->bool
                 // The number is an address in the last shape.
                 var a, b: [3] u64
                 let other = shape == .Hidden
-                let x = cast(Run, expected.address(0))(ref a[0], at, other ? cast(u64, ref a[number]) : number)
-                let y = cast(Run, found.address(0))(ref b[0], at, other ? cast(u64, ref b[number]) : number)
+                let x     = cast(Run, expected.address(0))(ref a[0], at, other ? cast(u64, ref a[number]) : number)
+                let y     = cast(Run, found.address(0))(ref b[0], at, other ? cast(u64, ref b[number]) : number)
                 Swag.require(x == y and (a[0] == 0) == (b[0] == 0))
             }
         }

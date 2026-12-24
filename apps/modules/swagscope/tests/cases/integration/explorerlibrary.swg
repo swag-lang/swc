@@ -33,6 +33,7 @@ using Core, Gui, Pixel
         elapsed.start()
         var checked       = false
         let duration: u64 = stage == 7 ? 17_000 : 10_000
+
         // Each stage lasts its soak time, and longer until the machine has completed a frame.
         while elapsed.elapsedMilliseconds() < duration or (not checked and elapsed.elapsedMilliseconds() < 600_000)
         {

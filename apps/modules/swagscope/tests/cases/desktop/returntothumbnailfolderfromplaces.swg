@@ -30,6 +30,7 @@ using Core, Gui
         input.moveTo(crumb, point)
         journey.surface.surfaceToScreen(ref point)
         var accepted: bool
+
         // The menu runs its own modal loop: this only stops a journey that hangs.
         let deadline = Time.monotonicMilliseconds() + 600_000
         journey.app.sigFrame += func|input = ref input, crumb, ref accepted, deadline|(_)

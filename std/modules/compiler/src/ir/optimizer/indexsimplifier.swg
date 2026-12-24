@@ -210,8 +210,11 @@ private impl IndexSimplifier
             let less = .decreaseOf(function, inst)
             return not less ? a + b : .leastOf(function, graph, inst.a, steps - 1) >= less ? a - less : Unbounded
 
-        case .Mul: return a * b
-        default:   return b < 32 ? a << cast(u32, b) : Unbounded
+        case .Mul:
+            return a * b
+
+        default:
+            return b < 32 ? a << cast(u32, b) : Unbounded
         }
     }
 
@@ -232,7 +235,9 @@ private impl IndexSimplifier
         }
 
         // A counter only grows from its first value, which is written once before the loop.
-        if not steps or not .definitions!.isVariable[value] or .mostOfCounter(function, graph, value, steps - 1) == Unbounded
+        if not steps or
+           not .definitions!.isVariable[value] or
+           .mostOfCounter(function, graph, value, steps - 1) == Unbounded
         {
             return 0
         }
@@ -649,7 +654,10 @@ private impl IndexSimplifier
     // Compares a counter on 64 bits with what its loop does not change. Returns whether `inst` is such a test.
     mtd compareWide(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32)->bool
     {
-        if not (traitsOf(inst.op) & .Compares) or inst.type != .I32 or .wideOf(inst.a) == NoValue or .wideOf(inst.b) != NoValue
+        if not (traitsOf(inst.op) & .Compares) or
+           inst.type != .I32 or
+           .wideOf(inst.a) == NoValue or
+           .wideOf(inst.b) != NoValue
         {
             return false
         }

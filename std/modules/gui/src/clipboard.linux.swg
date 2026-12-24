@@ -87,7 +87,7 @@ namespace LinuxSelection
     var mutex:   Swag.Mutex
 
     // Reads abandoned because their owner did not answer in time.
-    var expiredReads: u64
+    var expiredReads:     u64
     private var stopping: bool
 
     private func symbol!{T}(library: *void, name: string)->T fail

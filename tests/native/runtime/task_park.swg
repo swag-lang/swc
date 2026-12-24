@@ -123,7 +123,7 @@ func observe(param: maybe *void)->u32
         })
         awaitFlag(ref started)
         var observers: [2] Observer
-        let allocator     = Swag.getContext().allocator
+        let allocator = Swag.getContext().allocator
         for ref observer in observers
         {
             observer.context.allocator        = allocator

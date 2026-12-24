@@ -34,7 +34,10 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
     Threading.waitUntil("the requested frame to be presented", func|host, view, first|()->bool
     {
         host.runFrames(1)
-        return view.framesShown >= first + 2 and view.texture.isValid() and not view.stale and not view.isLoading()
+        return view.framesShown >= first + 2 and
+               view.texture.isValid() and
+               not view.stale and
+               not view.isLoading()
     })
 
     Swag.require(view.framesShown >= first + 2 and

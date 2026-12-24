@@ -672,7 +672,7 @@ impl BorrowTable
             let bounds = cast(u64, place.first) << 32 | place.last
             var item   = (cast(u64, place.region) << 32 | place.stride) * #wrap First
             item = (item ^ item >> 32 ^ place.offset ^ bounds * #wrap Second) * #wrap Second
-            sum += #wrap (item ^ item >> 29)
+            sum  += #wrap (item ^ item >> 29)
         }
 
         let hash = cast #wrap (u32, sum ^ sum >> 32)

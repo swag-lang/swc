@@ -38,10 +38,10 @@ private struct PathValue
 }
 
 private const MaxPathBlocks  = 8_u64
-private const MaxPathSize    = 16_u32      // Instructions copied for one path
-private const MaxGrowth      = 2048_u32    // The same, for a function
-private const MaxPredecessor = 16_u64      // Edges tried for one join
-private const MaxDominators  = 12_u32      // Blocks visited to find a test that dominates the path
+private const MaxPathSize    = 16_u32       // Instructions copied for one path
+private const MaxGrowth      = 2048_u32     // The same, for a function
+private const MaxPredecessor = 16_u64       // Edges tried for one join
+private const MaxDominators  = 12_u32       // Blocks visited to find a test that dominates the path
 
 impl JumpThreader
 {

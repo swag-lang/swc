@@ -96,6 +96,7 @@
     process.close()
     process.close()
     Swag.require(Linux.kill(pid, 0) == 0)
+
     // A zombie keeps its entry, so this never completes unless the closed child is reaped.
     Threading.waitUntil("the closed child is reaped", func|ref directory|()->bool => not Directory.exists(directory.toString()))
 }

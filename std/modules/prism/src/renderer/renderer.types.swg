@@ -135,7 +135,7 @@ enum FramePacing
 
 impl FramePacing
 {
-    public const FrameSeconds = 1.0_f32 / 60  // Duration of a frame under `Fixed`.
+    public const FrameSeconds = 1.0_f32 / 60     // Duration of a frame under `Fixed`.
 }
 
 // Settings of a [[Prism.Renderer]], fixed when it is created.

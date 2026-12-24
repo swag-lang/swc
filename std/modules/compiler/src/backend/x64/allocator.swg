@@ -192,7 +192,11 @@ private impl Allocator
         for ref inst in body.insts where inst.op == .ExtendU and body.values[inst.a].type == .I32
         {
             let place = .places[inst.a]
-            if place == .places[inst.dst] and place >= SpillBase and place < LoadedBase and not body.values[inst.a].dirty and not body.values[inst.a].remat
+            if place == .places[inst.dst] and
+               place >= SpillBase and
+               place < LoadedBase and
+               not body.values[inst.a].dirty and
+               not body.values[inst.a].remat
             {
                 .intervals[.ownerOf(inst.a)].isWidened = true
             }
@@ -299,7 +303,8 @@ private impl Allocator
         }
 
         let test = ref body.insts[last.c]
-        if (test.op == .Eq or test.op == .Ne) and test.form == .None and
+        if (test.op == .Eq or test.op == .Ne) and
+           test.form == .None and
            not (test.type == .I8 and (test.flags & .ImmB) and test.imm < 2)
         {
             return (test.op == .Eq) == (last.flags & .Invert == .Zero) ? 0.35 : 0.65

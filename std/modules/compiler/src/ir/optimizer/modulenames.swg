@@ -93,6 +93,12 @@ impl ModuleNames
         })
     }
 
+    // Empties the list of a function whose code was written again, until [[Compiler.ModuleNames.readAgain]].
+    //
+    // The list keeps the addresses of the instructions, so a pass that moves names in between would write in the memory
+    // that the former code left.
+    mtd forget(function: u32) { .lists[function].names = [] }
+
     // Reads a function whose code was written again.
     mtd readAgain(module: *IrModule, function: u32)
     {

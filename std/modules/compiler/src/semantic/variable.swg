@@ -110,7 +110,7 @@ func lowerVariables(body: *Body, node: NodeId)
     if tokens.count == 1 and
        type != Native.Invalid and
        body.isAggregate(type) and
-       body.typeOf(type).count != OpenCount
+       not isOpenArray(body.program, type)
     {
         place = variableStorage(body, name, type)
         body.destination = place
@@ -197,7 +197,7 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
     {
         let name = tokens.count != 0 ? program.nameOf(body.unit, tokens[0]) : 0_u32
         value = settle(body, evaluateConstant(body, init, type, name), init)
-        type  = type == Native.Invalid and not value.isError() ? value.type : type
+        type  = type == Native.Invalid and not value.isError() or isOpenArray(program, type) ? value.type : type
     }
 
     if type == Native.Invalid or value.isError()

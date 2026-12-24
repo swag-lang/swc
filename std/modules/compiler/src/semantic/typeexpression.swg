@@ -65,6 +65,7 @@ func resolveType(body: *Body, node: NodeId)->TypeId
         return resolveType(body, tree.slot(node, 0))
 
     case .QualifiedType:
+        body.openNode = body.openNode == node ? tree.child(node, Slot.QualifiedType.Type) : body.openNode
         return resolveQualified(body, node)
 
     case .ValuePointerType:
@@ -644,12 +645,35 @@ func evaluateInitial(body: *Body, node: NodeId, type: TypeId, name: NameId)->Ope
     let previous = openEnum(body, type)
     let value    = isTaken ? evaluateGiven(body, node, type) : evaluate(body, node, type)
     body.bareEnum = previous
-    if body.typeOf(type).count == OpenCount
+    let target = isOpenArray(body.program, type) ? sizedLike(body, type, value.type) : type
+    return convert(body, value, target, node, {role: .Initial, name: name})
+}
+
+// Returns whether a type is an array whose initial value gives the size.
+func isOpenArray(program: *const Program, type: TypeId)->bool => type != Native.Invalid and program.types.get(type).count == OpenCount
+
+// Returns the type of a variable declared as the array `type`, whose size is the one of a value.
+private func sizedLike(body: *Body, type, given: TypeId)->TypeId
+{
+    let types  = ref body.program.types
+    let wanted = deref body.typeOf(type)
+    let source = deref body.typeOf(given)
+    if source.kind != .Array
     {
-        return value
+        return types.arrayOf(wanted.element, 1, wanted.flags & .Const)
     }
 
-    return convert(body, value, type, node, {role: .Initial, name: name})
+    // The elements can be arrays too, whose sizes the value also gives.
+    let isDeep  = not TypeTable.isAggregate(types.kindOf(wanted.element))
+    let element = isDeep ? shapedLike(body, source.element, wanted.element) : wanted.element
+    return types.arrayOf(element, source.count, wanted.flags & .Const | source.flags & .Joined, source.index)
+}
+
+// Returns an array of the shape of `given`, whose last elements are of the type `leaf`.
+private func shapedLike(body: *Body, given, leaf: TypeId)->TypeId
+{
+    let record = deref body.typeOf(given)
+    return record.kind == .Array ? body.program.types.arrayOf(shapedLike(body, record.element, leaf), record.count, record.flags & .Joined, record.index) : leaf
 }
 
 // Evaluates the condition of a `#static if`, false after an error.

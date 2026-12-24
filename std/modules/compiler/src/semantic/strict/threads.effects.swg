@@ -533,9 +533,7 @@ private impl ThreadEffects
         while not steps.isEmpty()
         {
             let step = steps.backPtr()
-            let info = ref program.functions[step.function]
-            let code = ref program.module.functions[info.target]
-            let next = .nextCall(program, step, code)
+            let next = step.at == Swag.U32.Max ? NoValue : .nextCall(program, step)
             if next != NoValue
             {
                 .open(program, next, ref steps, ref opened)
@@ -562,11 +560,18 @@ private impl ThreadEffects
         opened.add(function)
         steps.add({function: function})
 
-        // Nothing is known of a function without a body, but for those of the system.
+        // What the end of an `Own` does is known without its code.
+        if .owners.contains(function)
+        {
+            return
+        }
+
+        // Those of the system take no lock. The code of the other ones is not here because nothing calls them.
         let info = ref program.functions[function]
         if info.target >= program.module.functions.count or info.bodyState == .Failed
         {
             steps.backPtr().at = Swag.U32.Max
+            item.level         = info.kind == .Normal and info.attributes.foreign == 0 ? AnyLevel : item.level
             return
         }
 
@@ -619,7 +624,7 @@ private impl ThreadEffects
     }
 
     // Goes on in the body of a function until a call whose effect is not known yet, which it returns, or `NoValue`.
-    mtd nextCall(program: *const Program, step: *EffectStep, code: *const IrFunction)->u32
+    mtd nextCall(program: *const Program, step: *EffectStep)->u32
     {
         let item = .items.opIndexPtr(step.function)
         if let owner = .owners.tryFind(step.function)
@@ -642,6 +647,7 @@ private impl ThreadEffects
             return NoValue
         }
 
+        let code = ref program.module.functions[program.functions[step.function].target]
         while step.at < code.code.count
         {
             let inst = code.code.opIndexPtr(step.at)

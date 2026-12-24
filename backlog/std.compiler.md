@@ -267,11 +267,18 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.035 — Record the last golden images with `swc`
 
-- Evidence: decision of the owner: `release` fuses the multiplications, and every golden image comes from `swc`. 202
-  images were recorded again on Linux for that reason alone, and Windows passes them.
+- Evidence: decision of the owner: `release` fuses the multiplications, and every golden reference comes from `swc`.
+  210 references were recorded again on Linux: `pixel` 1, `gui` 42, `swagvault` 9,
+  `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion,
+  `swc` and `swc-cpp` gave the same pixels on every image compared that way, 5 of `prism` among them. The light image
+  `spot` and the text `graph/lod.clusters` of `prism` were not compared without it.
+- Evidence: three of the references of `prism` have a second version for Windows (`upscale-30`, `sky-noon` and
+  `graph/lod.clusters`), and `swc` on Linux now gives exactly that version.
+- Evidence: a chart axis of `swagscope` showed "-0%" with the fusion. The application now computes its ticks with
+  `chartTickValue`, and its images did not have to change.
 - Evidence: the four video images `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
-  and `viewer.video.shortcuts.ink` do not depend on the fusion. The images of `prism` were not all compared.
-- Next: compare the images of `prism` file by file, and explain the four video images.
+  and `viewer.video.shortcuts.ink` do not depend on the fusion.
+- Next: pass the goldens of `prism` on Windows, and explain the four video images.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
 - Related: std.compiler.020
 

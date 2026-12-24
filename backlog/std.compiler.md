@@ -159,7 +159,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   spends about 3 ns on each, and a third of that finds the next one, so fusing more brings little.
 - Evidence: `swagscope` makes 20500 evaluations, and most take less than 1 ms. Two of its `#run` take 1.8 s together,
   sky.builtin.swg and localization.swg, 0.75 s of it to write the functions that they call. The second one runs as
-  machine code, for which the 86 MB of data of the program are copied three times.
+  machine code, with a copy of the 27 MB of data of the program.
 - Next: compile an evaluation that passes the first limit with the JIT, where the optimizer already runs. The
   code must keep what the interpreter guarantees: a budget charged by each loop and each call, and accesses
   that stay in the memory of the evaluation. Both can be instructions added to the IR. The interpreter

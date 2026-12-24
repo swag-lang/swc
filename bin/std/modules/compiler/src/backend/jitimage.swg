@@ -26,6 +26,9 @@ struct JitImage
     second:    u32      // Place of the second part of a program that starts without it, or zero
 }
 
+// Unit of the data that an image leaves out when it is all zeros.
+internal const DataPage = 4096_u64
+
 // Asks for a program that starts before all of its functions are compiled.
 struct JitSplit
 {
@@ -75,7 +78,8 @@ impl JitImage
     // Compiles every function of `module`. The addresses of its host functions are not used.
     //
     // With `split`, some functions can come later. With `outer`, the result is what comes, for [[JitProgram.extend]].
-    func make(module: *const IrModule, options: JitOptions, abi: X64.Abi = X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV), split: maybe *const JitSplit = null, outer: maybe *const JitPlaces = null)->JitImage fail
+    // Without `holdsData`, [[JitProgram.load]] needs the data of the module.
+    func make(module: *const IrModule, options: JitOptions, abi: X64.Abi = X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV), split: maybe *const JitSplit = null, outer: maybe *const JitPlaces = null, holdsData = true)->JitImage fail
     {
         var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, hasPlaces: true, split: split, outer: outer}
         for ref host in module.hosts
@@ -134,7 +138,12 @@ impl JitImage
             result.links.add({cast(u32, relocation.offset), place, relocation.parts})
         }
 
-        result.addData(module.data.toSlice())
+        result.dataSize = module.data.count
+        if holdsData
+        {
+            result.addData(module.data.toSlice())
+        }
+
         result.code    = #move emitter.asm.code
         result.pool    = #move emitter.pool
         result.sites   = #move emitter.sites
@@ -149,12 +158,10 @@ impl JitImage
     // Keeps the pages that hold something. The memory of a program is zero at the start.
     private mtd addData(data: [..] const u8)
     {
-        const PageSize = 4096_u64
-        .dataSize = data.count
         var at = 0_u64
         while at < data.count
         {
-            let end = Math.min(at + PageSize, data.count)
+            let end = Math.min(at + DataPage, data.count)
             if not isZero(data[at until end])
             {
                 if not .blocks.isEmpty() and .blocks.back().at + .blocks.back().size == at

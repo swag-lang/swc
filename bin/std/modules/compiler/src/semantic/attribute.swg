@@ -556,7 +556,9 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
             if origin.convention == .Unknown
             {
                 program.report(unit, .SemaErrForeignInvalidCallconv, value)
-                origin.convention = .Swag
+
+                // Nothing is written for a function of the system before a call, so its library is not asked for.
+                origin.convention = .C
             }
 
             continue

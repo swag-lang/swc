@@ -73,7 +73,8 @@ func reachesHidden(body: *Body, type: TypeId)->bool
 
 // Reports a name that only another source of the module can use, and returns whether there is one.
 //
-// `space` is the only place to look in, or zero for the code of `body`.
+// `space` is the only place to look in, or zero for the code of `body`. What a source hides outside of any
+// namespace is as if it did not exist.
 func reportHidden(body: *Body, node: NodeId, name: NameId, space: SymbolId)->bool
 {
     let program = body.program
@@ -81,7 +82,7 @@ func reportHidden(body: *Body, node: NodeId, name: NameId, space: SymbolId)->boo
     var around  = space != 0 ? 0_u32 : body.parent
     while hidden == 0 and around != 0
     {
-        hidden = findHidden(body, around, name)
+        hidden = around != RootSymbol and not isModuleSpace(program, around) ? findHidden(body, around, name) : 0
         for i in program.usings.count where hidden == 0
         {
             let item = program.usings[i]

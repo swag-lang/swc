@@ -613,10 +613,10 @@ The semantic layer differs on purpose in these cases:
 - A function value that reads a variable around it without capturing it is refused. `swc-cpp` accepts it, and
   the program reads something else.
 - A function value without captures is a constant, also as the default value of a field.
-- A program has one `Swag.Context`, so one that starts a thread and uses it is refused. The fields that hold
-  the errors in flight, the panic stack and the identity of the thread storage are refused too: the errors of a
-  function are on its stack.
-- The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
+- The fields of `Swag.Context` that hold the errors in flight, the panic stack and the identity of the thread
+  storage are refused: the errors of a function are on its stack.
+- The message of a failed check has its numbers, such as the index and the length, only when a source of the program
+  names `Swag.catchPanic`.
 - `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
@@ -631,9 +631,17 @@ The semantic layer differs on purpose in these cases:
   its memory elsewhere, and a result that changes is refused. This misses what is the same at both places, such as the test
   of one bit or the highest digits, an address read as bytes through another pointer, and an evaluation too long to run
   twice or that calls a foreign library.
-- The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.
+- An `any` that holds a `*T` answers yes to `is maybe *T`, and one that holds a `maybe *T` that is not null answers yes
+  to `is *T`. `swc-cpp` compares the two types exactly.
+- `ref s[i]` on a `let` array and `ref .field` in a `const` method are constant pointers. `swc-cpp` lets the program
+  write through them.
+- A method that is not `const` is refused on a literal when it writes its receiver. `swc-cpp` refuses it on a literal of
+  constants, and accepts it on one that holds a run-time value.
+- An array given to overloads that take `[..] T` and `[..] const T` chooses the first. `swc-cpp` finds the call ambiguous.
+- The value of `fail #move e` is dropped after the handler. `swc-cpp` drops it before the handler reads it.
+- `#scopename` is an empty text in `#main`.
 
 ## Defects not to repeat
 

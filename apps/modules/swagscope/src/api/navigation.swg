@@ -160,7 +160,8 @@ impl PageSteps
     mtd create(parent: *Wnd, id: WndId, unit: PageUnit, turn: func||(s32), select: func||(u64))->*IconButton
         where .selectPage keeps select
         where .turnPage keeps turn
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends parent.children
     {
         .unit           = unit

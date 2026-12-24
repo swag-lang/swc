@@ -1640,7 +1640,8 @@ impl Panel
 
     // Sets the text in the chosen reading face at the zoom in force.
     mtd applyMeasure()
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let scale = cast(f32, .zoomPercent) / 100
         let size  = cast(u32, Math.max(Math.round(cast(f32, Viewer.ProseFontSize) * scale), 1))

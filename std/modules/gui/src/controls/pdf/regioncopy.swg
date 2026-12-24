@@ -25,8 +25,9 @@ internal impl PdfView
     }
 
     mtd cancelRegionCopy()->bool
-        where ends any Application
         where ends any Timer
+        where ends any Application.animator.animations
+        where ends any Application.timersToDelete
     {
         let pending = .regionCopy.task.isPending() or .regionCopy.task.isDone()
         if not .regionCopy.active and not pending
@@ -64,8 +65,9 @@ internal impl PdfView
     }
 
     mtd regionCopyMouse(evt: *MouseEvent, local: Math.Point)->bool
-        where ends any Application
         where ends any Timer
+        where ends any Application.animator.animations
+        where ends any Application.timersToDelete
     {
         if not .regionCopy.active
         {

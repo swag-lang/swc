@@ -23,7 +23,8 @@ const RatingGlyphSize = 12.0
 
 // File metadata uses atlas marks, so a fixed-pitch font never needs a star or heart glyph.
 func paintLibraryFacts(host: *Wnd, painter: *Painter, rect: Math.Rectangle, date: string, favorite: bool, rating: u8)
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
     where ends painter
 {
     let font = host.theme().createDefaultFontFs(host.themeMetrics().fileTile_FactsFontSize)

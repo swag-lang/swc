@@ -57,7 +57,8 @@ impl SceneTabs
     }
 
     mtd font()->*Font
-        where ends any FontCache => .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches => .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
 
     // The air after the cross equals the air above and under it.
     mtd closeTrailing()->f32 => (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5

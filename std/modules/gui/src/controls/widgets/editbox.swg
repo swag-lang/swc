@@ -983,7 +983,8 @@ private impl EditBox
 
     // Returns the room the reading takes at the trailing edge, its air before it included.
     internal mtd readingRoom()->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         if .reading.isEmpty()
         {
@@ -995,11 +996,13 @@ private impl EditBox
 
     // Returns the face of the reading: a measure, in the fixed-width face one step smaller.
     internal mtd readingFont()->*Font
-        where ends any FontCache => .theme().createDefaultFontFs(.themeMetrics().defaultFontSize - 2)
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches => .theme().createDefaultFontFs(.themeMetrics().defaultFontSize - 2)
 
     // Returns the left padding for text rendering (accounts for icon).
     internal mtd leftTextMargin()->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         var rect = .editRect()
         if .icon.isValid()
@@ -1427,7 +1430,8 @@ internal impl EditBox
     // widget space after the current horizontal scroll (i.e. exactly what paint draws
     // and clips). Exposed for tests asserting the caret is not clipped at either edge.
     mtd caretClip()->{ caret: Math.Rectangle, view: Math.Rectangle }
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         var caret = .caretRect()
         caret.x -= .scrollPosX
@@ -1751,7 +1755,8 @@ impl EditBox
 // A column of values — beside sliders, after a colour swatch — then reads as a column of figures,
 // as the property pictures write it, and still says it can be typed in the moment it is.
 internal func setReadingForm(ed: *EditBox)
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     let metrics = ed.themeMetrics()
     ed.setForm(.Transparent)

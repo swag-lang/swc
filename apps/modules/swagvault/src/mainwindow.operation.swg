@@ -322,8 +322,8 @@ impl MainWindow
     }
 
     mtd forceUnmountVault(path: string)
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
     {
         if .operation.kind != .None or not .isMounted(path)
         {
@@ -346,8 +346,11 @@ impl MainWindow
     // A mounted container is in use by Windows: changing its geometry or its key slots under the
     // driver would corrupt what the drive is reading.
     mtd canChangeVault()->bool
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends any Theme.res.icons.lists
     {
         if .operation.kind != .None or not .canModifyVault()
         {
@@ -890,8 +893,11 @@ impl MainWindow
 
     // Reports how a resize or a camouflage refresh ended, back on the list.
     mtd finishResize(operationError: maybe any)
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends any Theme.res.icons.lists
     {
         if isCanceledError(operationError)
         {
@@ -1010,8 +1016,8 @@ impl MainWindow
     // Mounting takes one and unmounting gives it back, so the list is said again after both:
     // a letter that is no longer free must not stay on offer.
     mtd fillDriveChoice()
-        where ends any Application
         where ends any ComboBox.items
+        where ends any Application.toolTip
     {
         let previous = .selectedMountPoint()
         .drive.clear()

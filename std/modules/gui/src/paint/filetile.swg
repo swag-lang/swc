@@ -143,7 +143,8 @@ private func captionLead(host: *Wnd, icon: Icon, width: f32)->f32
 // an active name overflows; the host may advance `nameTick` and repaint to reveal the whole name.
 #[Swag.Discardable]
 func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *const Content, options: Options = {})->bool
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
     where ends any Theme
     where ends painter
 {

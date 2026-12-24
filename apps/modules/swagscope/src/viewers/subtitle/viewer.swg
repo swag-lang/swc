@@ -312,9 +312,11 @@ impl CueSheet
     const MeasuredCues = 1_000_u64     // The longest track whose every row is measured at once.
 
     mtd wordsFont()->*Font
-        where ends any FontCache => .theme().createDefaultFont(WordsSize)
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches => .theme().createDefaultFont(WordsSize)
     mtd monoFont()->*Font
-        where ends any FontCache  => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches  => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
 
     mtd voiceText(index: u64)->String
     {
@@ -345,7 +347,8 @@ impl CueSheet
     // track is laid out at every width the window takes.
     mtd wrapCue(index: u64, width: f32, row: *CueRow)
         where ends .wordEnds
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends row.lines
     {
         let words = .panel.track!.cueContent(index)

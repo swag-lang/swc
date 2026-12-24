@@ -726,7 +726,13 @@ private impl View
     }
 
     internal mtd layoutDocument(preservePosition = false)
-        where ends any Application
+        where ends any Application.animator.animations
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends any InlineView.lines
+        where ends any TableView.columnWidths
+        where ends any TableView.rowHeights
+        where ends any Theme
     {
         let viewport = .scroll.paddedClientRect()
         if viewport.width <= 0
@@ -1729,7 +1735,8 @@ private impl View
 internal impl View
 {
     mtd documentFont(kind: BlockKind, size: u32, style = FontFamilyStyle.Regular)->*Font
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let slot = cast(u32, style)
         if kind == .Code or kind == .Metadata
@@ -2102,8 +2109,9 @@ impl View
 
     // Empties the selection.
     mtd clearSelection()
-        where ends any Application
         where ends any Timer
+        where ends any Application.animator.animations
+        where ends any Painter
     {
         let range = .selectionRange()
         .selAnchor       = {}
@@ -2899,8 +2907,9 @@ internal impl View
 
     // Starts a selection drag at one position of one text view.
     mtd beginSelection(view: *InlineView, offset: u64)
-        where ends any Application
         where ends any Timer
+        where ends any Application.animator.animations
+        where ends any Painter
     {
         // Retained windows still paint, but their reading-order indices belong to the old
         // document. Do not let a click address an unrelated, unpublished replacement inline.
@@ -2947,7 +2956,6 @@ internal impl View
 
     // Selects the word around one position, the double-click gesture.
     mtd selectWordAt(view: *InlineView, offset: u64)
-        where ends any Application
         where ends any Painter
         where ends any Timer
     {

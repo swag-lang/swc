@@ -2009,7 +2009,8 @@ impl MainWnd
 
     // Reports whether `title` fits the head of the inspector before its actions.
     mtd titleFits(title: string)->bool
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let metrics = .themeMetrics()
         let theme   = .theme()

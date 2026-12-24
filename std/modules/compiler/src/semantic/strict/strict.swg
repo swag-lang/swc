@@ -100,10 +100,11 @@ private func isTyped(program: *const Program, info: *const FunctionInfo)->bool
     return true
 }
 
-// Returns whether the compiler ran a function and took its code out, since nothing else calls it: its value is a constant.
-private func isTaken(program: *const Program, info: *const FunctionInfo)->bool
+// Tells whether a function is a `#run` block whose value is known: the compiler ran it, and the program has a trap in its place.
+private func isRunBefore(program: *const Program, info: *const FunctionInfo)->bool
 {
-    return info.kind == .Compute and program.module.functions[info.target].values.count == 0
+    let code = ref program.module.functions[info.target].code
+    return (info.kind == .Run or info.kind == .Compute) and code.count == 1 and code[0].op == .Trap
 }
 
 // Checks the strict functions of a program, which has a cost for these only.
@@ -115,10 +116,11 @@ func checkStrict(program: *Program, workers = 0_u32)
     var known: HashTable!{u32, u32}
     for ref info, i in program.functions where info.bodyState == .Done and
                                                info.attributes.foreign == 0 and
+                                               info.shared == 0 and
                                                isWritten(info.kind) and
                                                isTyped(program, info) and
                                                info.target < program.module.functions.count and
-                                               not isTaken(program, info) and
+                                               not isRunBefore(program, info) and
                                                program.units[info.unit].isStrict
     {
         let entry = known.findOrAdd(info.unit)

@@ -135,10 +135,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
-- Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
+- Evidence: the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
   applications and `swc` give no false error, in `release` and in `devmode`.
-- Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
-  an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
 - Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
   `verify_expectations` of `bin/unittests/workspace`, expects it.
 - Evidence: a function that stores the address of its own variable in the memory of its caller, then clears it, is
@@ -769,3 +767,13 @@ that `swc` has to reach, not work on `swc-cpp`.
   installs none for it.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
+
+### std.compiler.087 — Refuse a constant number made from an address
+
+- Evidence: `const P = cast(u64, "abc".buffer)` is accepted, and so is `const Q = B.whole`, where `B` is a constant union
+  whose other field is a pointer. The number is the address that the compiler had. With `run`, `Q` is not equal to the
+  number that the program reads in `B.whole`. `swc-cpp` refuses `P` with `sema_err_expr_not_const`, and accepts `Q`.
+- Next: refuse a number that comes from an address when it leaves an evaluation. `cast(u64, p) % 8` and a comparison
+  with null can stay.
+- Done when: both constants are errors, and `std` and the applications still build.
+- Related: std.compiler.036

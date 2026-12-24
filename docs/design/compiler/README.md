@@ -556,6 +556,9 @@ The semantic layer differs on purpose in these cases:
   function are on its stack.
 - The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
 - `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
+- A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
+  replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
+  variables. `swc-cpp` has the same rule.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.

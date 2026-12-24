@@ -134,8 +134,9 @@ func requireMatchesReference(fileName, referenceName: string, sampleRate: u32, f
         {at: 3, value: 0x60, message: "LATM multiplex uses a reserved version"},
         {at: 3, value: 0x00, message: "LATM reader supports one AAC access unit of one layer in each element"},
         {at: 4, value: 0x01, message: "LATM reader supports one AAC access unit of one layer in each element"},
-        {at: 5, value: 0x0A, message: "audio decoder reads AAC Low Complexity and HE-AAC only"},
-        {at: 5, value: 0x17, message: "AAC explicit and reserved sample rates are not supported"},
+        {at: 5, value: 0x32, message: "audio decoder reads AAC Low Complexity, Main, LTP, and HE-AAC only"},
+        {at: 5, value: 0xBA, message: "AAC Low Delay (AAC-LD) is not supported"},
+        {at: 5, value: 0x16, message: "AAC configuration states no sample rate"},
         {at: 6, value: 0xC0, message: "audio decoder supports AAC channel configurations 0 through 7, 11, and 12"},
         {at: 6, value: 0x92, message: "AAC core-coder dependencies and extension flags are not supported"}]
     for item in cases

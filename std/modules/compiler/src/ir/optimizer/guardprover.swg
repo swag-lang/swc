@@ -734,42 +734,82 @@ private impl GuardProver
                 continue
             }
 
-            let low = .definitionOf(sign.a)
-            if not low or low.op != .Mul
-            {
-                continue
-            }
-
-            // What is taken away is gone when the optimizer knows the sign of a factor.
-            var name = i == 0 ? def.a : def.b
-            var left: [2] bool = [not .isKnownPositive(low.a), not .isKnownPositive(low.b)]
+            // What is taken away is above the high half.
+            let whole = i == 0 ? def.a : def.b
+            var top   = whole
             for 2
             {
-                let whole = .definitionOf(name)
-                if not whole or whole.op != .Sub
+                let step = .definitionOf(top)
+                if not step or step.op != .Sub
                 {
                     break
                 }
 
-                for side in 2_u32 where left[side]
-                {
-                    if .isTakenWhen(whole.b, side == 0 ? low.a : low.b, side == 0 ? low.b : low.a)
-                    {
-                        left[side] = false
-                        name       = whole.a
-                        break
-                    }
-                }
+                top = step.a
             }
 
-            let high = .definitionOf(name)
-            if high and high.op == .MulHigh and isPair(high, low.a, low.b)
+            let high = .definitionOf(top)
+            let low  = .definitionOf(sign.a)
+            if not high or high.op != .MulHigh or not low or not .isLowHalf(low, high)
             {
-                return Result{sign.a, true, [left[0] ? low.a : NoValue, left[1] ? low.b : NoValue]}
+                continue
             }
+
+            // It is gone when the optimizer knows the sign of a factor.
+            let factors: [2] u32  = [high.a, high.b]
+            var left:    [2] bool = [not .isKnownPositive(high.a), not .isKnownPositive(high.b)]
+            var name = whole
+            while true
+            {
+                let step = .definitionOf(name)
+                if not step or step.op != .Sub
+                {
+                    break
+                }
+
+                var isFound = false
+                for side in 2_u32 where left[side] and not isFound
+                {
+                    if .isTakenWhen(step.b, factors[side], factors[1 - side])
+                    {
+                        left[side] = false
+                        isFound    = true
+                    }
+                }
+
+                if not isFound
+                {
+                    return {}
+                }
+
+                name = step.a
+            }
+
+            return Result{sign.a, true, [left[0] ? high.a : NoValue, left[1] ? high.b : NoValue]}
         }
 
         return {}
+    }
+
+    // Tells whether `low` is the other half of the product, which is a shift when a factor is a power of two.
+    mtd isLowHalf(low, high: *const IrInst)->bool
+    {
+        if low.op == .Mul
+        {
+            return isPair(low, high.a, high.b)
+        }
+
+        let count = .constantOf(low.b)
+        if low.op != .Shl or not count.isKnown or count.bits >= 63
+        {
+            return false
+        }
+
+        let isFirst = low.a == high.a
+        let factor  = .constantOf(isFirst ? high.b : high.a)
+        return (isFirst or low.a == high.b) and
+               factor.isKnown and
+               factor.bits == 1_u64 << cast(u32, count.bits)
     }
 
     mtd isKnownPositive(name: u32)->bool
@@ -876,19 +916,41 @@ private impl GuardProver
     mtd addShifted(name: u32, relation: Relation, limit: Folded, block, from: u32)
     {
         let def = .definitionOf(name)
-        if not limit.isKnown or not def or def.op != .Add or relation != .BelowU and relation != .AtMostU
+        if not limit.isKnown or not def or def.op != .Add
         {
             return
         }
 
         let added = .constantOf(def.b)
-        let most  = relation == .AtMostU ? limit.bits : limit.bits - #wrap 1
-        if not added.isKnown or limit.bits == 0
+        let mask  = maskOf(def.type)
+        if not added.isKnown
         {
             return
         }
 
-        let first = (0 - #wrap added.bits) & maskOf(def.type)
+        // The sum is between `least` and `least + most`.
+        var least, most: u64
+        switch relation
+        {
+        case .AtMostU:
+            most = limit.bits
+
+        case .BelowU where limit.bits != 0:
+            most = limit.bits - 1
+
+        case .AtLeastU:
+            least = limit.bits
+            most  = mask - least
+
+        case .AboveU where limit.bits != mask:
+            least = limit.bits + 1
+            most  = mask - least
+
+        default:
+            return
+        }
+
+        let first = (least - #wrap added.bits) & mask
         if first <= maskOf(def.type) - most
         {
             .addFact(def.a, .AtLeastU, NoValue, first, block, from)
@@ -1890,6 +1952,21 @@ private impl GuardProver
             return .fitsSum(def, true, isSigned, moment) or
                    not isSigned and
                    .proveFrom(Question{def.b, def.a, false, false, false, {}}, moment)
+
+        case .Shl:
+            let count = .constantOf(def.b)
+            let mask  = maskOf(def.type) >> (isSigned ? 1 : 0)
+            if not count.isKnown or
+               count.bits == 0 or
+               count.bits >= 63 or
+               mask >> cast(u32, count.bits) == 0
+            {
+                return false
+            }
+
+            let end = cast(s64, mask >> cast(u32, count.bits))
+            return .prove(Question{def.a, NoValue, isSigned, false, false, Wide.of(end)}, moment, depth) and
+                   (not isSigned or .prove(Question{def.a, NoValue, true, false, true, Wide.of(-end - 1)}, moment, depth))
 
         case .Mul:
             let limits = .rangeOfProduct(def, isSigned, moment, MaxRange)

@@ -180,6 +180,20 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     expectTrap(wide, .Overflow, 3, 21)
 }
 
+// A product of 64 bits is tested on its high half, or on the number that a constant multiplies.
+#test
+{
+    requireStops("func run(x, y: u64)->u64 { if x > 0xFFFF_FFFF or y > 0xFFFF_FFFF { return 0 }; return x * y }", 0)
+    requireStops("func run(x, y: u64)->u64 { if x > 0x1_0000_0000 or y > 0x1_0000_0000 { return 0 }; return x * y }", 1)
+    requireStops("func run(x: u64)->u64 { if x > 1844674407370955161 { return 0 }; return x * 10 }", 0)
+    requireStops("func run(x: u64)->u64 { if x > 1844674407370955162 { return 0 }; return 10 * x }", 1)
+    requireStops("func run(x, y: s64)->s64 { if x < -1000 or x > 1000 or y < -1000 or y > 1000 { return 0 }; return x * y }", 0)
+    requireStops("func run(x: s64)->s64 { if x < -1000 or x > 1000 { return 0 }; return x * -7 }", 0)
+    requireStops("func run(x: s64)->s64 { if x < -1000 or x > 1000 { return 0 }; return x * 8 }", 0)
+    requireStops("func run(x, y: s64)->s64 { if x < 0 or y < 0 { return 0 }; return x * y }", 1)
+    requireStops("func run(x, y: s64)->s64 { if x > 1000 or y > 1000 { return 0 }; return x * y }", 1)
+}
+
 // Conversions keep the numbers that fit, and their sign.
 #test
 {

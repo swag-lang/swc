@@ -14,10 +14,11 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
-- Evidence: run one by one in release on Linux, 37 of the 40 modules of `bin/unittests/workspace` pass their tests.
-  `runtime_context_dynamic_consumer` fails without `--dynamic-runtime-library=<path>`, which a plain `swc test` does not give.
-  In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
-  the shared context does not hold.
+- Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes 39 of the 40 modules of
+  `bin/unittests/workspace` on Linux. `verify_expectations` is the one that fails.
+- Evidence: a plain `swc test` of `runtime_context_dynamic_consumer` fails, and is not meant to pass. The test needs the
+  path of a library that must be built first, `--dynamic-runtime-library=<path>`. `linux-tests workspace` and
+  `linux-tests dynamic-library` build it and give the path.
 - Decision of the owner: a library that a program loads itself shares the context of the program. The reference states
   it, and `runtime_context_dynamic_consumer` checks it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
@@ -31,7 +32,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
-- Next: decide what a `#run` shares with a module linked as a shared library. Try the objects of `cl.exe` on Windows.
+- Next: correct what `verify_expectations` misses. Try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
 - Related: platform.portability.003
 
@@ -104,21 +105,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   let the suite count apart a source that its `#global if` leaves out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
 
-### std.compiler.020 — Delete the retired sources
-
-- Evidence: decision of the owner: `src/` goes away. `swc` builds itself from a published release, which
-  `tools/compiler/swc-base.json` pins, and no tool builds anything from `src/` any more.
-- Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
-  devmode asserts.
-- Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
-  `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
-  before the rename, which needs every session to pause.
-- Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
-  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.036, 038 and 040, then delete `src/` and the rules that only serve it.
-- Done when: `src/` is removed, and a clean checkout builds `swc` and every workspace.
-- Related: std.compiler.035
-
 ### std.compiler.024 — Run long compile-time evaluations as machine code
 
 - Evidence: most of the 1261 evaluations of the semantic pass of `core` run a few instructions, and four run
@@ -185,7 +171,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
   `opDrop` module by module, the importing module first, each one after its own `#drop`.
 - Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
-- Related: std.compiler.020
 
 ### std.compiler.033 — Decide what a loop on a negative count does
 
@@ -195,7 +180,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
   count runs no iteration.
 - Done when: `bin/reference/modules/language/src/005_002_for.swg` and a test agree.
-- Related: std.compiler.020
 
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
@@ -221,7 +205,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   and `viewer.video.shortcuts.ink` do not depend on the fusion.
 - Next: pass the goldens of `prism` on Windows, and explain the four video images.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
-- Related: std.compiler.020
 
 ### std.compiler.036 — Pass the language suites on Windows
 
@@ -230,6 +213,8 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
+- Evidence: the JIT registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
+  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: run the suites on Windows with `-e native` too.
 - Done when: the suites of `bin/unittests` pass on both systems, or each source left has its reason in the design document.
 - Related: std.compiler.009
@@ -245,7 +230,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: name the constants above 64 KB with their type. Then clear the memory and write only the fields that are not
   zero, or share the image of a structure that another one contains.
 - Done when: `.const` of `swagscope` is under 16 MB, and the start of the program is not slower.
-- Related: std.compiler.020
 
 ### std.compiler.038 — Release the storage of a caught error on Windows
 
@@ -717,18 +701,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
   `getting-started.md`.
 
-### std.compiler.090 — Recognize a type across a library that a program loads itself
-
-- Evidence: a program catches an error that a function of such a library raised, and `error is Swag.BaseError` is false, in
-  release and devmode on Linux. The same holds for a structure that both sources declare alike. Each file has its own
-  descriptions of types, and the test compares their addresses.
-- Evidence: a program that uses a library through its interface asks the runtime then, which compares what the
-  descriptions say (`__viewElsewhere` in `src/semantic/runtimeglue.swg`). A library loaded with `dlopen` has no such tables.
-- Next: let `Swag.__lendContext` lend what the comparison needs too, without a cost for a program that loads nothing.
-- Done when: a program recognizes the type of an error that a loaded library raised, or the owner keeps the rule that
-  the language reference states.
-- Related: std.compiler.009
-
 ### std.compiler.091 — Bring the checks of the CPU shaders to the speed they had
 
 - Evidence: `cpu.gi.emissive` and `cpu.gi.sky` of prism took 105 s and 117 s of processor time with `swc` in release on
@@ -749,3 +721,11 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   `[3] u32` to `[?] const u32`. `swc` accepts `[?] u32`, and the prefix form in a parser test.
 - Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
 - Done when: the declaration compiles in a local, a global and a field, and a test covers it.
+
+### std.compiler.093 — Give the sources of `bin/` their final place
+
+- Evidence: `bin/` only holds sources, and `src/` is free. `src/` would give paths such as `src/std/modules/core/src/`.
+  `findRoot` of `driver/moduleset.swg` finds `runtime/` and `std/modules/` in a parent directory or in its `bin`, so
+  moving them to the root of the repository asks for no new base. This was read in the code, not tried.
+- Next: the owner chooses the root of the repository or another name, then moves them while no other session works.
+- Done when: the sources are at their final place, or the owner keeps `bin/`.

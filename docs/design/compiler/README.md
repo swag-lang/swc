@@ -116,9 +116,7 @@ it, so discuss the contract before the code.
 
 - A diagnostic is an identifier, a severity, a byte range and a complete English text. Notes and
   helps follow the error they belong to. The caller chooses how to print them.
-- The identifiers and the texts are those of `src/Support/Report/Msg/`, except three helps that still
-  teach a retired syntax there: `lex_err_invalid_number_suffix`, `parser_err_empty_literal_suffix` and
-  `parser_err_type_pattern_binding_position`.
+- Each message has a stable identifier, which tests and tools match.
 - A message can have several templates. The first one that the given arguments fill is used, so list
   them from the most to the least specific.
 - A token reports its first error only.
@@ -145,8 +143,8 @@ it, so discuss the contract before the code.
   `isReachable` and `isForeign` in `src/semantic/module.swg` are the only places that decide.
 - What a module declares is checked and written in a program that needs it only when something uses it. The
   module itself is checked whole, once, before those that need it.
-- The `#init` functions of the needed modules run before any `#run`, and their `#drop` ones last. Their
-  `#test`, `#main` and `#run` belong to their own program and are left out.
+- The `#init` functions of the needed modules, then their `#premain` ones, run before any `#run`, and their `#drop`
+  ones last. Their `#test`, `#main` and `#run` belong to their own program and are left out.
 - `ImportedSources` parses the sources of a module once for all the programs of a command.
 - `module.swg` is a program of its own, compiled and run before its module like any other `#run`. The driver
   writes the preset of the configuration in the data of that program, and reads there what the setup left.
@@ -268,6 +266,11 @@ it, so discuss the contract before the code.
 - A dynamic cast compares addresses of descriptions, which are different in each library. When none is known, a program
   that uses libraries asks the runtime, which compares what the descriptions say. The same is done for the texts of an
   error that comes from another library.
+- `Program.meetsOthers` asks for this comparison. It is set in a program that has or uses an interface, in a library that
+  a program loads itself once it looks for a type, and in a program whose code calls what loads a library. The compiler
+  can meet this call late, so the functions that look for a type are written last. The descriptions are enough: the
+  program lends nothing for it, and nothing is left behind when a library closes. The code of another program is
+  unchanged.
 - A function whose body left the interface cannot run while its user is compiled, and the variable of a function is not
   shared.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the

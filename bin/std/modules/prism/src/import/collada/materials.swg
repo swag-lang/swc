@@ -31,6 +31,7 @@ struct MaterialLibrary
     document: *const Document
     scene:    *Scene
     files:    Obj.FileLocator
+    folder:   String     // Directory of the document, relative to that of the files.
     images:   Obj.MapImages
     hasFiles: bool     // Whether the document has a directory to find its images in.
 
@@ -179,7 +180,7 @@ impl MaterialLibrary
             return {}
         }
 
-        var map = Obj.MaterialMap{role: role, channel: channel, transform: try .placementOf(element)}
+        var map = Obj.MaterialMap{role: role, directory: .folder, channel: channel, transform: try .placementOf(element)}
         map.name = pathOfUrl(.locationOf(source.image))
         var result: TextureRef
         if map.name.isEmpty() or not .hasFiles

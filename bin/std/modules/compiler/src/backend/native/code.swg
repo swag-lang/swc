@@ -182,6 +182,7 @@ struct Program
     isRelocatable: bool                         // The file can be loaded at any address
     hasUnwind:     bool                         // Tell how to leave each function
     sources:       [..] const NativeSource      // Where the lines of the debug information are; none for no information
+    runPath:       string = ""                  // Where the loader looks first for the libraries
     debugName:     string = ""                  // Name of the file with this information, for Windows
     debugFile:     maybe *Array!{u8} = null     // Receives this file, or nothing
     hasSymbols:    bool                         // Name the functions that are not exported too

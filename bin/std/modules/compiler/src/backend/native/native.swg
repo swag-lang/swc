@@ -124,6 +124,9 @@ struct NativeOptions
     public imports: [..] const NativeImport = []     // Origin of each host function, in the order of [[Compiler.IrModule.hosts]]
     public exports: [..] const NativeExport = []     // Functions that other files can refer to; the others stay private
 
+    // Where the loader looks first for the libraries of a Linux file, or nothing; `$ORIGIN` is the directory of the file.
+    public runPath: string = ""
+
     // Archives and objects of other languages, for an executable or a shared library.
     //
     // An import finds its function there when its [[Compiler.NativeImport.library]] is the name of an archive. Only
@@ -219,6 +222,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
         hasUnwind: options.hasUnwind,
         sources: options.sources,
         debugName: options.debugName,
+        runPath: options.runPath,
         debugFile: options.debugName.count and options.sources.count ? debugFile : null}
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe

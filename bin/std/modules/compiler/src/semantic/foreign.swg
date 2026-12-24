@@ -647,7 +647,7 @@ func addressedHost(program: *Program, function: u32)->u32
     return addHost(program, function, #move params, type, [.Void, .Void])
 }
 
-private func addHost(program: *Program, function: u32, params: Array!{IrType}, type: IrType, words: [2] const IrType)->u32
+func addHost(program: *Program, function: u32, params: Array!{IrType}, type: IrType, words: [2] const IrType)->u32
 {
     if function == NoValue
     {

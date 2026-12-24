@@ -60,7 +60,9 @@ that `swcs` has to reach, not work on `swc`.
   not: a color conversion, an image resize and ChaCha20.
 - Evidence: short loops over a few elements and a `switch` over a short sequence that repeats, which jumps through a
   table, can be 1.5 times slower than a chain of comparisons.
-- Next: measure all of it again on a quiet machine, with the runs of the compilers interleaved: one
+- Evidence: the video decoders of `bench/video-benchmark` and the automaton of `Parser.RegExp` were not measured with
+  this compiler.
+- Next: measure all of it again, with these programs, on a quiet machine, with the runs of the compilers interleaved: one
   measure on a loaded machine is wrong by up to 40%. Then take the largest gap first, and add the transformation
   that closes it.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the best C compiler, or an entry
@@ -145,17 +147,12 @@ that `swcs` has to reach, not work on `swc`.
   `sanity_err_borrow_invalidated`, for a view read after its owner has changed, or the notes that say where a
   view was taken and where a loop reads its collection. `sanity_err_collection_mutated` is not reported yet.
 - Evidence: `docs/design/compiler/README.md` states where the analysis runs.
+- Evidence: `let found = find(ref list, 2)`, then `list.reserve(64)` and a read of `found`, is accepted and reads freed
+  memory. So is `let e = unwrap (ref list).buffer + 1`. In `let {parent, name} = v.resolve(path)`, where only `parent`
+  views `v`, a change of `v` must leave `name` valid: this is accepted today and must stay so.
 - Next: write the invalidation messages with these notes, then `sanity_err_collection_mutated`.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
-
-### std.compiler.023 — Settle the options of the published interfaces
-
-- Evidence: `--import-api-module`, `--import-api-dir`, `--import-api-file` and `--export-api-dir` do not exist. They
-  only have a meaning with the published interfaces of std.compiler.026.
-- Next: take the decision of std.compiler.026, then add these options or remove the last texts and tools that name them.
-- Done when: no document or tool names an option that `swcs` refuses.
-- Related: std.compiler.026
 
 ### std.compiler.024 — Run long compile-time evaluations as machine code
 
@@ -180,19 +177,20 @@ that `swcs` has to reach, not work on `swc`.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 - Related: std.compiler.022
 
-### std.compiler.026 — Export the public API of a module from its shared library
+### std.compiler.026 — Share the state of a library that a program loads itself
 
-- Evidence: `swcs build -mf bin/std/modules/core -ak shared-library -bc release` writes a library that
-  exports 2 symbols and has 550 KB of code. Only `#[Swag.Exported]` functions leave the library of swcs, so no program can link with it.
-  A program that swcs builds takes in the sources of the modules it imports, and does not need this.
 - Evidence: a library loaded at run time holds its own runtime, so `Swag.getContext()` is not the one of the program
   that loads it. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that both share
   it, and looks for the symbols by the names that `swc` made, such as `__swc_api_<module>__ctx_dynamic_read_context`.
   With the names of swcs and without the comparison of the contexts, it passes on Linux in release and devmode.
-- Next: decide whether a module still needs a library of its own, now that a program with all of core is
-  built in two to four seconds. If it does, export the public functions, and the descriptions that an
-  importer reads in place of the sources.
-- Done when: a program built against the shared library of core, without its sources, runs its tests.
+- Evidence: each image has its own default allocator, and a library that closes can leave the context pointing into it.
+- Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
+  one that `--export-api-dir` put in the output directory of the standard library.
+- Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
+  `const Valid = #run Path.isValidPathName("a")`. The message says so.
+- Next: give the loader of a library a way to call its `name#start` with the tables of the program, or state that such
+  a library has a runtime of its own and change the consumer.
+- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swcs`, or the reference states the other rule.
 - Related: std.compiler.009
 
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
@@ -242,7 +240,7 @@ that `swcs` has to reach, not work on `swc`.
   thread. The very first script of a set of modules still waits for all of them: 2 s for `chess.swgs`.
 - Next: make the lowering of the first part cheaper.
 - Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
-- Related: std.compiler.022, std.compiler.023, std.compiler.024
+- Related: std.compiler.022, std.compiler.024
 
 ### std.compiler.032 — Say what ends the global variables of a program
 
@@ -348,12 +346,449 @@ that `swcs` has to reach, not work on `swc`.
 - Next: use one compiler in a checkout until `src/` is removed.
 - Done when: `src/` is removed.
 
-### std.compiler.043 — Take over the entries of `swc` that hold for this compiler
+### std.compiler.044 — Use the borrow summary that a foreign declaration writes
 
-- Evidence: the entries of [src/backlog/](../src/backlog/README.md) are deleted with `src/`. Many describe the C++
-  sources, but others describe the language or a command, whichever compiler offers it: `compiler.command.*`,
-  `compiler.query.*`, compiler.build.005, 016, 027, 083, 119 and 120, compiler.safety.007, 033, 034, 038 to 040 and 044 to 049,
-  compiler.frontend.007 and 017, and compiler.optimization.106 to 124.
-- Next: test each one on `swcs`. Write the ones that hold in this file, and leave the others where they are.
-- Done when: no entry of `src/backlog/` describes a wish or a problem that this file lacks and `swcs` has.
-- Related: std.compiler.020
+- Evidence: `Swag.BorrowSummary` is accepted and never read. With `strrchr` declared as `Swag.Foreign(...)` and
+  `Swag.BorrowSummary(1)`, `return strrchr(ref a[0], 66)` on a local array gets no error, and `swc` reports
+  `sanity_err_borrow_escape`. The reference tells to write this attribute on a foreign declaration.
+- Evidence: a foreign function without a summary is taken as one that keeps nothing. No diagnostic tells that the
+  borrow rules stop there.
+- Next: read the attribute in the summaries of the calls. Then choose what a foreign function without a summary does:
+  either it may keep all that it receives, or its call needs the marker of std.compiler.046. Count the declarations of
+  `win32` and `linux` that each choice changes.
+- Done when: the program above is an error, and the reference states the default of a foreign declaration.
+- Related: std.compiler.022, std.compiler.046
+
+### std.compiler.045 — Follow the views that a second block or a container holds
+
+- Evidence: `var b: ConcatBuffer`, then `return unwrap b.toSlice()`, is accepted. So are `let v = unwrap b.toSlice()`
+  followed by `b.release()` or `b.addBytes("def")`, then a read of `v[0]`. The buffer is two pointers away from `b`. The
+  same return of `Array.toSlice` is refused.
+- Evidence: `let parts = Tokenize.split(make().toString(), ",")` is accepted when `make` returns a `String`, and
+  `parts[0]` then prints freed bytes. The array holds views of a text that has ended. A direct view, such as
+  `make().toString()[1 to]`, is refused.
+- Next: when a function returns an address that it read in a block owned by a parameter, name that parameter in its
+  summary. Then keep what an argument lends when the result stores it in a container. A block that the parameter only
+  refers to must stay independent.
+- Done when: these programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
+- Related: std.compiler.022, std.compiler.029
+
+### std.compiler.046 — Give the unchecked memory operations one visible marker
+
+- Evidence: a cast to a pointer, an index on `[*] T`, a pointer arithmetic, a read of the other member of a union, a
+  raw copy and a foreign call can all break memory, and nothing common marks them. The `GAP` comments of
+  `bin/unittests/safety/corpus` show programs of this kind that are accepted.
+- Next: list these operations in `bin/std`. Sort them in three groups: proven, checked by the code around, or trusted.
+  Then choose the marker, and the condition that each operation asks for. [Rust separates the two
+  roles](https://doc.rust-lang.org/reference/unsafe-keyword.html): stating a condition, and stating that it holds.
+- Done when: an operation that nothing proves needs the marker, and its diagnostic names the missing condition.
+- Related: std.compiler.044, std.compiler.047, language.design.055, language.design.067
+
+### std.compiler.047 — State what a program without unchecked operations cannot do
+
+- Evidence: the pages `013_002_safety.swg`, `013_003_sanity.swg` and `013_004_borrowing.swg` of the reference each
+  describe a mechanism. None says whether a use after free, a read out of bounds or a race is possible in a program
+  that uses no unchecked operation, nor in which configuration.
+- Next: list the classes of faults of `bin/unittests/safety/corpus/README.md`, with what excludes each one and where.
+  Publish the page once std.compiler.046 has settled the marker.
+- Done when: one page of the reference states it for each class, and a test of `bin/unittests` backs each statement.
+- Related: std.compiler.022, std.compiler.046, std.compiler.050
+
+### std.compiler.048 — Let a module declare the unchecked operations that it uses
+
+- Evidence: a program that imports a module does not learn whether it makes addresses, calls foreign code or touches
+  the disk. A `#run` that calls `File.writeAllText` writes its file during `swcs run`, before the program starts.
+- Next: after the list of std.compiler.046, count which modules of `bin/std` need each kind of operation. If most need
+  none, choose the field of `module.swg` and the diagnostic.
+- Done when: a module that uses an undeclared operation does not compile, an importer can refuse one, and the code that
+  runs at compile time follows the same rule.
+- Related: std.compiler.044, std.compiler.046, std.compiler.058
+
+### std.compiler.049 — Give the largest stack that a program can use
+
+- Evidence: a stack that is exhausted is only seen while the program runs. The compiler knows the frame of each function
+  and the direct calls. Only a recursion, an indirect call and a function that foreign code calls have no bound.
+- Next: add the frames along the direct calls of each entry point, and list the functions that remove the bound.
+- Done when: a program without them gets a size in bytes, and the others get the list of what prevents it.
+- Related: language.design.071
+
+### std.compiler.050 — Prove a guard once in place of at each turn
+
+- Evidence: read in the code of `release-safe`. The simplest loop, `for i in a.count` that reads `a[i]` on a slice, compares
+  `i` with the count twice at each turn: once for the loop, once for the guard. After `if a.count != b.count { return 0 }`, a
+  loop that reads `a[i]` and `b[i]` keeps two guards. A loop `for i in n` keeps its guard at each turn. A loop on an `Array`
+  compares its buffer with null at each turn.
+- Evidence: nothing counts the guards that stay in a program. The time that the guard of borrowed values
+  (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this compiler.
+- Next: remove the guard that repeats the test of its loop. Then move out of the loop a test that does not depend on the
+  turn. Then keep, with an index, the collection that it was proven for, until a call that can shrink it, and let two equal
+  counts share a proof.
+- Done when: these four loops have no guard inside, the errors keep their place, and a report counts what stays in
+  `core` for each kind of guard.
+- Related: std.compiler.074, language.design.067
+
+### std.compiler.051 — Keep a `let` value read-only through a slice or an interface
+
+- Evidence: a function that takes `[..] u8` accepts `a` from `let a: [4] u8 = [1, 2, 3, 4]`, and its writes change `a`.
+- Evidence: `let i: I = h`, where `h` is a `let` struct, is accepted, and so is `let i: I = h.s`. A method of `I` that
+  writes then changes the value. The same conversion of a field behind a `*const` pointer is refused.
+- Evidence: about 20 calls of `Crypto.secureClear` in `bin/std/modules/core/src/crypto` clear secrets that are declared
+  with `let`. A conversion that copied the array would leave them in memory without a message.
+- Next: declare these secrets with `var`, then refuse the three conversions, with a note at the declaration.
+- Done when: the three forms are errors, unless the slice or the interface is `const`, and `core` compiles.
+- Related: language.design.073
+
+### std.compiler.052 — Move a `String` that is assigned with `#move`
+
+- Evidence: `target = #move source` between two `String` values copies the bytes in another buffer and empties `source`,
+  for a variable and for a field alike. `let target = #move source` and `R{s: #move source}` keep the buffer. The likely
+  cause is that the assignment goes through `opSet` and the conversion to `string`.
+- Next: treat an assignment whose value is a `#move` of the exact type of the target as a move. Then search `bin/` for
+  `= #move` on strings.
+- Done when: the four forms keep the buffer and empty the source, in the JIT and in an executable.
+- Related: language.design.057, language.design.058
+
+### std.compiler.053 — Offer an edit for a mistyped name
+
+- Evidence: `unknown name 'compte'` and `struct 'Item' has no member 'valeu'` come with `help: use 'compute' instead`,
+  but without an `edit` record, so `swcs fix` cannot apply them. Only corrections of the parser write one, such as
+  `and` for `&&`.
+- Next: write the edit when only one name is near enough, in a source that the user wrote. Then look at the missing
+  closing token, when its place is certain.
+- Done when: `swcs fix` repairs both programs, and two names at the same distance give no edit.
+- Related: std.compiler.057
+
+### std.compiler.054 — Answer a question about the meaning of a source
+
+- Evidence: no command gives the type of an expression, the overload that a call selects, the declaration behind a name
+  or the uses of a symbol. `sema` computes them and prints none. No command shows the text of an expanded macro and
+  where each part comes from. The semantic pass of a script that imports `core` takes about 0.1 s, so a command that
+  answers one question can start from nothing.
+- Next: add `swcs query`, with a place in a source. Start with the type and the declaration, then the overload with
+  its conversions and defaults, then the uses in a workspace, then the expansion of a macro.
+- Done when: one command each gives them, with places in the sources that the user wrote, and says when a place has no
+  answer or several.
+- Related: std.compiler.055, std.compiler.056, std.compiler.059, std.compiler.069
+
+### std.compiler.055 — Check a change before it is written
+
+- Evidence: the module accepts sources from memory, but the commands only read files. A tool has to write a change
+  in the checkout to know whether it compiles.
+- Next: accept a list of files to add, replace or remove, with the digest of what each one replaces, for `sema` and for
+  the queries of std.compiler.054.
+- Done when: a change is checked with the real module and its imports without a write, with the messages that the same
+  files on disk give, and a digest that does not match is refused.
+- Related: std.compiler.054, std.compiler.056
+
+### std.compiler.056 — Report the calls whose meaning changed
+
+- Evidence: a new import, a new overload or another default value can change what a call does in a source that still
+  compiles. A difference of texts does not show these calls.
+- Next: compare two states of a module: the function that each call selects, its conversions and its defaults. Find
+  the same call again when only its line changed.
+- Done when: tests with a new import, another parameter type and another default list exactly the calls concerned, and
+  a new layout lists none.
+- Related: std.compiler.054, std.compiler.055, language.design.050
+
+### std.compiler.057 — Propose cleanups that keep the meaning of a program
+
+- Evidence: a search on the text finds functions that only return an expression, variables used once and long
+  qualifiers. It cannot tell which ones hold an owner, choose an overload or set the order of the effects.
+- Next: start with a missing import that only one module can satisfy, the qualifier of a name, and the names of
+  arguments. Check each proposal by compiling the result, and show it as `edit` records.
+- Done when: each proposal keeps the overloads, the order of evaluation and the end of the owners, a second run proposes
+  nothing, and tests refuse the changes that would alter them.
+- Related: std.compiler.053, std.compiler.054, std.compiler.055, language.design.058
+
+### std.compiler.058 — Say what a command runs and what it changes
+
+- Evidence: `--dry-run` shows the inputs and the stages, but not which `#run` would start, which directories would be
+  written, or that a cache would be. The help of a command does not say that it executes code of the project.
+- Next: list for each command what it reads, writes and starts. Put it in `swcs help <command>`, and let `--dry-run`
+  name the setups and the directories. State which commands never run code of the project.
+- Done when: a caller learns all of this without running code of the project.
+- Related: std.compiler.048, std.compiler.059, platform.portability.009, platform.portability.080
+
+### std.compiler.059 — Separate what a program prints from the records of the compiler
+
+- Evidence: a test that prints `hello` without an end of line before it fails gives
+  `hellot002.swg:3:53-59: error[sema_err_assert_failed]`. The text of the program and the records share the same output, so
+  a program can also print a line that reads as a record.
+- Next: give the text of the program its own channel, in the JIT and as a file, and at least start each record on a new
+  line. Show the text of a failed test with its test, and the version of the format in `swcs info`.
+- Done when: a tool reads the records alone, whatever the program prints, also when it stops early.
+- Related: std.compiler.054, std.compiler.058, std.compiler.061
+
+### std.compiler.060 — Explain why a module is in a program
+
+- Evidence: `info` lists directories, and `--dry-run` lists the modules of a workspace without their
+  imports. Nothing says which import brings a module in, nor from where it is taken.
+- Evidence: two modules that import each other give `workspace dependency cycle detected involving module 'alpha'`. The
+  message has no place in a source and does not name the other module.
+- Next: print the imports of each module, with the directory that was chosen, and answer why one module is there. Use
+  the same path for the message of a cycle.
+- Done when: a workspace with a shared dependency shows both importers, and a cycle names each of its imports with its
+  place.
+- Related: std.compiler.058
+
+### std.compiler.061 — List the tests, and run one of them again
+
+- Evidence: a test has no name but its place, such as `t002.swg:2`, which another line changes. `--test-file` and
+  `--test-tag` choose groups. No option lists the tests that they choose, nor runs a single one.
+- Evidence: in an executable, a test that stops ends the run. The report says `2 did not pass`, and not that a third
+  test never started.
+- Next: choose an identity that stays when lines move. Add an option that lists the selected tests, with their file and
+  tags, and one that runs one of them. Print the command that repeats a failure.
+- Done when: this command repeats the failure after a line was added above, the list and the run agree in the JIT and as
+  a file, and the report counts the tests that did not start.
+- Related: std.compiler.059, std.compiler.062, std.compiler.063
+
+### std.compiler.062 — Show the values of a comparison that fails
+
+- Evidence: `Swag.check(f(10) == 10)` reports `check does not hold: f(10) == 10`, and not that `f(10)` was 11.
+- Next: keep both operands of a comparison in a check, each evaluated once, and print them within a limit. Start with
+  numbers and strings, then the first element that differs in a sequence.
+- Done when: the message has both values in the JIT and as a file, and a test counts the evaluations of the operands.
+- Related: std.compiler.061
+
+### std.compiler.063 — Run the tests in another order, and several times
+
+- Evidence: the tests run in the order of the sources. Nothing changes this order or repeats them, so a test that only
+  passes after another one is not seen.
+- Next: add an option for a random order with its seed, and one for a number of runs. Print the seed.
+- Done when: a failure that depends on the order comes back with its seed, in the JIT and as a file.
+- Related: std.compiler.061
+
+### std.compiler.064 — Check the format without writing
+
+- Evidence: `swcs format --dry-run` counts the files that it would rewrite, exits with 0 and names none. A source that
+  does not parse is only counted, as `1 parse-error file`, also with the exit code 0.
+- Next: add a mode that names each file that differs, also when only its line endings do, and exits with an error. Name
+  the files that do not parse in every mode.
+- Done when: the check changes no byte, fails when a file differs, and can show the difference.
+- Related: std.compiler.065, std.compiler.066
+
+### std.compiler.065 — Format what an editor holds
+
+- Evidence: `swcs format` reads paths and writes the files back. An editor cannot format a text that is not saved, nor
+  a selection, and a source that does not parse is left as it is.
+- Next: read a text from the standard input and write the result, with a file name that finds its `.swc-format`. Then
+  accept a range of lines, and state how far it extends. Then format the parts of an incomplete source that parse.
+- Done when: an unsaved text, a selection and an incomplete source are formatted without a file, and the rest of the
+  text keeps its bytes.
+- Related: std.compiler.064
+
+### std.compiler.066 — Leave directories out of a format run
+
+- Evidence: a run on a directory or a module skips only the hidden directories. A generated or foreign source that is
+  visible is formatted with the others.
+- Next: choose where the excluded paths are written, `.swc-format` or a file of their own, and how nested rules combine.
+- Done when: the check and the rewrite leave out the same files, and a file named with `--file` is still formatted.
+- Related: std.compiler.064
+
+### std.compiler.067 — Write the public API of a module as data
+
+- Evidence: `makeModel` gives the public API of a module to a program that uses the library. The `doc` command only
+  writes pages, so another tool has to read HTML. Nothing lists the public declarations without documentation, and
+  nothing compares the API of two versions.
+- Next: write the model beside the pages, with an identity for each declaration that does not depend on its place. Then
+  use it for two reports: what has no documentation, and what was added, removed or changed since another model.
+- Done when: a test reads the file back, the identities are the same after an unrelated edit, and both reports have a
+  test for each case.
+- Related: std.compiler.069, std.compiler.071
+
+### std.compiler.068 — Search all the modules from any page
+
+- Evidence: a page holds the index of its own declarations, so a search in `std.core.html` never finds `Gui.Wnd`.
+  [design-swag-identity](../.agents/skills/design-swag-identity/SKILL.md) wants each page to be one file that needs no
+  other.
+- Next: choose between a page `search.html` with the index of the whole workspace, and links to the other modules when
+  a search finds nothing.
+- Done when: a search typed on any page leads to a declaration of another module, and the other pages stay single files.
+
+### std.compiler.069 — Give the documentation and the examples without a network
+
+- Evidence: `swcs help <command>` lists options, without an example or a default. `swcs new` makes a script or a module
+  and nothing else. The reference, the pages and `bin/examples` are only found in a checkout or on the site, whose
+  version can differ from the compiler.
+- Next: use the data of std.compiler.067 for `swcs docs show` and `swcs docs search`. Describe each example: what it
+  teaches, what it needs, what it writes or opens, and how to check it. Then list, show, copy and run them.
+- Done when: without a network, a newcomer finds a language rule, a function of `core` and an example of the same
+  version as the compiler, and gets from an empty directory to a program with a test.
+- Related: std.compiler.054, std.compiler.067, std.compiler.070, language.design.049
+
+### std.compiler.070 — Compile the examples of the documentation comments
+
+- Evidence: `swcs doc` colors a block of Swag code and compiles none. A comment with `let a = zork(1)` gives a page and no
+  message.
+- Next: make a test of each block, with a mark for the ones that are not complete and one for an expected error. [Rust
+  does so](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html).
+- Done when: every block of `bin/std` without a mark compiles, and a broken one is reported at its place in the comment.
+- Related: std.compiler.069
+
+### std.compiler.071 — Report a documentation reference that leads nowhere
+
+- Evidence: a comment with `[[nowhere]]` and `[text](#zork)` gives a page that shows the first one as plain text and
+  links to an anchor that does not exist. `swcs doc` says `doc ok`.
+- Next: report a reference that has no target, several, or one that is not public, at its place in the comment or the
+  page. Leave links to other sites alone.
+- Done when: `swcs doc --no-output-doc` fails on both, and accepts a reference to another module.
+- Related: std.compiler.067, std.compiler.068
+
+### std.compiler.072 — Reuse the work of what did not change between two builds
+
+- Evidence: `swcs build` starts from nothing. It parses the modules, the runtime included, checks them, and optimizes
+  and writes all the code, so an edit of one line of `swagscope` costs its whole release build, about 10 s on
+  Windows 11 on 2026-12-24. Only the scripts keep something: their code when nothing changed, and the syntax of the modules.
+- Next: measure the share of each stage with `bench/edit-build-benchmark`. Then keep the machine code of a function
+  under a key made of its IR, of the functions copied in it and of the options, and use the syntax cache of the scripts for
+  `build`. Look at the semantic pass last.
+- Done when: an edit in one body writes again only the functions that depend on it, the result is identical to a build
+  from nothing, and a new option, compiler or target reuses nothing wrong.
+- Related: std.compiler.013, std.compiler.030
+
+### std.compiler.073 — Set a memory budget for the compiler
+
+- Evidence: on Linux with two threads, `swcs sema` of `gui` and its imports takes 450 MB at its peak, and the build of a
+  script of one line that imports `core` 50 MB. Nothing sets a limit, and nothing reports a build that needs more than
+  before. The largest builds, such as `swagscope` in release, were not measured for this entry.
+- Next: measure the peak of `core`, `gui` and `swagscope` in release, and what holds the memory: trees, types, IR or code.
+  Then free what a stage no longer needs.
+- Done when: each of these builds has a limit that a command checks, and stays under it.
+- Related: std.compiler.072
+
+### std.compiler.074 — Read the buffer of a collection once before a loop
+
+- Evidence: a product of matrices in three local `Array!{f64}` loads the buffers of two of them again for each element,
+  and stays scalar. A sieve on a local `Array!{bool}` also loads its buffer again at each turn. The address of the
+  variable was given to `resize`, so any store could change it. A loop that sums a `*const Array` that is a parameter is vectorized.
+- Next: tell for each function which parameters it neither keeps nor gives to someone who does. A local variable whose
+  address no call kept cannot be changed by a store through another address. `CallSummary` already follows addresses for the
+  borrow rules, but a lifetime is not a proof that two addresses differ.
+- Done when: the inner loop of the product loads no buffer and is vectorized, and tests keep the loads when a call keeps
+  the address.
+- Related: std.compiler.012, std.compiler.050
+
+### std.compiler.075 — Call the method of a known interface directly
+
+- Evidence: `var w: W1`, then `drive(w, n)` with `func drive(w: IW, n: u64)`. Once `drive` is copied in its caller, the loop
+  still loads the address of the method from a constant table at each turn, and calls it there.
+- Next: read a function address in the constants of the module as the direct function, so that it can be copied too.
+  `IndirectResolver` does it for the closures. Then look at the allocator and the writer of a context that nothing
+  changes in a region.
+- Done when: this loop has no call, and an interface that the program can replace still calls its method.
+- Related: std.compiler.074, std.compiler.076
+
+### std.compiler.076 — Make a copy of a function for the constants of a call
+
+- Evidence: a hash called as `mur(p + i, 13)` runs its general code, with both loops, when it is not copied in the caller.
+  Only two cases are handled: a parameter that is the same constant in every call, and a call with constants only.
+- Next: when a constant decides a test, a number of turns or a table in the called function, optimize a private copy
+  for it, and keep the copy only when it is clearly shorter. Share the limit on the size with the inliner.
+- Done when: the call above runs a copy that never tests the length, the code of `core` grows by less than 1 %, and
+  a constant that is only data makes no copy.
+- Related: std.compiler.012, std.compiler.075
+
+### std.compiler.077 — Write once the cleanup that the failures of a function share
+
+- Evidence: a function with six `let x = try make()` of a `String` holds 21 drops: each failure writes the ones of all
+  the variables before it. The number grows as the square of the calls.
+- Next: let a failure drop its last variable, then go on with the code of the failure before it. A stop inside a drop must
+  still show the right place, and the variables keep their order.
+- Done when: the number of drops written in this function grows as the number of calls, with the counts and the order of
+  `bin/unittests/native` unchanged. Give the size of the applications before and after.
+- Related: std.compiler.078
+
+### std.compiler.078 — Share the rare path of a function that is copied
+
+- Evidence: a loop of `a.add(x)` on an `Array!{s32}` takes 186 instructions, as the whole path that allocates and moves the
+  elements is copied with the short one, and it reads the fields of the array in memory. A larger function, such as
+  `ConcatBuffer.addBytes`, is not copied at all, so its short path always costs a call.
+- Next: copy only the short path of a function, and call the rest, chosen by what leads to a trap, a failure or an
+  allocation. The source can also state it.
+- Done when: the loop above calls one shared function to grow, `core` and the applications are smaller, and the
+  programs of `bench/codegen-benchmark` are not slower.
+- Related: std.compiler.077, std.compiler.084
+
+### std.compiler.079 — Keep small structures out of memory
+
+- Evidence: `let p = up ? Pair{x, 1} : Pair{-x, 2}` builds each `Pair` on the stack, chooses between their addresses and
+  reads the fields there. Two conditionals on the fields would stay in registers.
+- Evidence: `acc = addv(acc, v)`, on a struct of three `f64` and a function that is not copied, writes the result in the
+  frame, then copies it with two moves of 16 bytes that overlap.
+- Evidence: a transposition that writes `r.r[j][i]` in four vectors of a local struct stores each lane alone, then reads
+  whole vectors. The wide load waits for the narrow stores.
+- Next: join the fields in place of the addresses for the conditional. Then let a lane of a slot be a part of its
+  value when loops of known counts are written out. Then return a struct of two or three numbers in registers between
+  functions of the program.
+- Done when: the first and the third function use no stack, and `bench/codegen-benchmark` shows the gain of the second one.
+- Related: std.compiler.012, std.compiler.074
+
+### std.compiler.080 — Vectorize the sums of wider products
+
+- Evidence: `s += d * d`, where `s` is a `u64` and `d` a `u32` extended to 64 bits, runs one element at a time. So does
+  the sum in a `u64` of products of `u16`. The sums of `u32` and of `value % 1000` in a `u64`, and the least of a list of
+  `s64`, use vectors of 32 bytes.
+- Next: multiply the even and the odd lanes to 64 bits, as the remainder already does.
+- Done when: the loops of `bin/unittests/native/optimizer/widened_sums.swg` use vectors, with the same sums for every
+  length, and short lists are not slower.
+- Related: std.compiler.012
+
+### std.compiler.081 — Divide the lanes of a vector together
+
+- Evidence: `a / 7` on `#simd [4] u32` takes out each lane, multiplies it and puts it back. `a / d` makes four divisions
+  and four tests of `d`. `a / 8` on `#simd [2] u64` shifts each lane alone. The vectorizer divides the lanes of a loop by a
+  constant with vectors.
+- Next: use the sequences of the vectorizer for a constant, for lanes of 16 and 32 bits, with and without sign. Then
+  prepare the inverse of a scalar divisor once, and test it once. Keep the scalar code where vectors are slower, such as
+  general 64-bit lanes.
+- Done when: these operations have no scalar division, and tests cover zero, the least number divided by -1 and every
+  width.
+- Related: std.core.050, std.pixel.040, std.pixel.042
+
+### std.compiler.082 — Use the optional instructions of the processor
+
+- Evidence: `Swag.vecDotAddPairs` always gives `vpmaddwd` and `vpaddd`, also where the processor has one instruction for
+  both. A `#simd` value has 32 bytes at most. AVX-512 is only reached by the operations that a program asks for after it has
+  tested the processor, and `--cpu` changes no generated code.
+- Next: choose one kernel of `pixel` or `video` that gains from these instructions on a whole file. Compile it twice
+  from one source, and test the processor once outside of its loops. Decide then whether values of 64 bytes are worth
+  their cost in calls and in frames.
+- Done when: one kernel is faster where the instructions exist, gives the same result elsewhere, and the size of the
+  copies is known.
+- Related: platform.portability.103, std.core.043, std.core.044
+
+### std.compiler.083 — Tell the callers which registers a function leaves alone
+
+- Evidence: a loop that calls a small function without calls of its own still keeps its address, its counter and its
+  total in the registers that every function must save, and saves four of them. The called function changes two.
+- Next: record the registers that a function without calls destroys, once its code is written, and use it in the
+  callers. The threads write the machine code in parts, so choose an order that does not depend on them. Leave out the
+  functions whose address is taken.
+- Done when: this loop saves no register, `bench/codegen-benchmark` is not slower, and the result does not depend on the
+  number of threads.
+- Related: std.compiler.012, std.compiler.013
+
+### std.compiler.084 — Guide the optimizer with a run of the program
+
+- Evidence: nothing records how often a call or a branch runs. The inliner, the choice between a branch and a selection,
+  and the order of the functions in a file only use the shape of the code. A selection wins when a branch goes either way at
+  random, and loses when it always goes the same way, which the code does not tell.
+- Next: measure first what a profile could give: write by hand the frequencies of two programs of `bench/`. If the gain is
+  worth it, count the calls and the branches in an option of `build`, and match them to the functions by their content.
+- Done when: programs that were not used for the profile are faster too, an old profile is ignored without an error, and a
+  build without one gives the same file as before.
+- Related: std.compiler.078
+
+### std.compiler.085 — Let a module keep its rounding of floats
+
+- Evidence: `release` fuses a product and a sum, and the setup of the program that is built decides it for the code of all
+  its modules. A library that needs exact results, such as `Prism.SoftGpu`, cannot ask for it in its own `module.swg`: it
+  needs `Swag.StrictFloat` in each file, and only 8 of its files have it.
+- Evidence: the preset of `release` also sets `noNaN`, `noInf` and `noSignedZero`, which nothing reads. `x != x` is
+  tested as written.
+- Next: choose whether the setting of a library wins for its
+  own functions. Remove the three settings or give them a meaning, and state the rule in the reference.
+- Done when: a module can keep its rounding in a program that fuses, or the reference says that `Swag.StrictFloat` is the
+  way, and `Prism.SoftGpu` uses it.
+- Related: std.compiler.034, std.softgpu.007

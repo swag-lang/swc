@@ -71,6 +71,8 @@ struct ThreadEffects
         lent:     Array!{TaskLend}         // What the functions leave to tasks, together for each function
         writes:   Array!{TaskWrite}        // What the closures write, together for each one
         owner:    NameId                   // `Up`
+        owners:   HashTable!{u32, u32}     // For the end of an `Own`, the first of its `ends` plus one
+        ends:     Array!{u32}              // What the end of the object of an `Own` runs, then `NoValue`, for each one
         tested:   Array!{u32}              // Functions of the module that only test the code
         request:  u32                      // Lowest level that an allocator takes
         ofMethod: HashTable!{u32, u32}     // For a method that implements one of an interface, the declaration of this one
@@ -101,6 +103,7 @@ impl ThreadEffects
     // Reads what the calls of some functions do.
     mtd read(program: *Program, functions: *const Array!{u32})
     {
+        .readOwners(program)
         var allocators: Array!{u32}
         .levels.read(program)
         .owner = program.names.intern("Up")
@@ -465,6 +468,30 @@ impl ThreadEffects
 
 private impl ThreadEffects
 {
+    // Finds what the end of each `Own` runs: its code only has the address of this.
+    mtd readOwners(program: *Program)
+    {
+        for i in cast(u32, program.functions.count)
+        {
+            let info = deref ref program.functions[i]
+            if not isEndOfOwn(program, ref info)
+            {
+                continue
+            }
+
+            // Its first field shows the object.
+            let layout = deref program.types.structOf(info.receiver)
+            let end    = endOf(program, program.types.get(program.types.fields[layout.firstField].type).element)
+            .owners.add(i, cast(u32, .ends.count) + 1)
+            for type in end.types
+            {
+                .ends.add(program.symbols[hookOf(program, type, .Drop)].index)
+            }
+
+            .ends.add(NoValue)
+        }
+    }
+
     // Reads what the signature of a function says that it leaves to tasks.
     mtd readLendClauses(program: *const Program, function: u32, info: *const FunctionInfo)
     {
@@ -595,6 +622,26 @@ private impl ThreadEffects
     mtd nextCall(program: *const Program, step: *EffectStep, code: *const IrFunction)->u32
     {
         let item = .items.opIndexPtr(step.function)
+        if let owner = .owners.tryFind(step.function)
+        {
+            // It releases its memory after what its object does.
+            item.level = .levels.lowest(item.level, .request)
+            var effect: ThreadEffect
+            while .ends[owner.value - 1 + step.at] != NoValue
+            {
+                let callee = .ends[owner.value - 1 + step.at]
+                if .items[callee].state == .Unknown and not .isStated(program, callee, ref effect)
+                {
+                    return callee
+                }
+
+                .join(program, step.function, callee)
+                step.at += 1
+            }
+
+            return NoValue
+        }
+
         while step.at < code.code.count
         {
             let inst = code.code.opIndexPtr(step.at)
@@ -826,6 +873,22 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"",          "__leaveHeld",         .Test},
     {"",          "helpUntil",           .Help},
     {"",          "__failWith",          .Stop}]
+
+// Returns whether a function is the `opDrop` of `Core.Own`.
+private func isEndOfOwn(program: *const Program, info: *const FunctionInfo)->bool
+{
+    if info.symbol == 0 or
+       program.types.kindOf(info.receiver) != .Struct or
+       program.names.get(program.symbols[info.symbol].name) != "opDrop"
+    {
+        return false
+    }
+
+    let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
+    return program.names.get(holder.name) == "Own" and
+           program.names.get(program.symbols[spaceOf(program, holder)].name) == "Core" and
+           program.types.structOf(info.receiver).fieldCount != 0
+}
 
 // Returns whether a method without a body is one of `Swag.IAllocator`.
 private func isOfAllocator(program: *const Program, function: u32)->bool

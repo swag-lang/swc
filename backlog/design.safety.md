@@ -111,12 +111,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type does not say what it writes.
 - Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
   atomic operation: the checker does not know then which field.
-- Hole found by the generator: once a task has a local with a guarded field, the function that declares it can still use the field
-  without the lock (`threads.guarded_local.swg`). The same file has the opposite: a field of this local that is assigned before the
-  tasks start, or after their `join`, makes the lock or the task an error.
-- Refusal of right programs, found by the generator: `Own!{Item}` is taken for a type whose end takes any lock, even
-  when `Item` only releases a text, so nothing owned can be added or removed under a lock (`threads.drop_under_lock.swg`). The design
-  computes what the end of each type does.
+- Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. The rest of an object that only starts with a `T`
+  is not seen.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),

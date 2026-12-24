@@ -40,6 +40,7 @@ enum AstKind: u8
     AttributeList             // `#[...]` and what it applies to
     ConstraintBlock           // `where { ... }`
     ConstraintExpr            // `where condition`
+    ClauseDecl                // `where ends .items`, and the other clauses of a signature
     GenericParamType          // A type parameter
     GenericParamValue         // A compile-time value parameter
     FunctionParamList         // `(params)`
@@ -199,6 +200,7 @@ namespace Slot
     enum AttributeList: u32 { Children, Body }
     enum ConstraintBlock: u32 { Children }
     enum ConstraintExpr: u32 { Condition }
+    enum ClauseDecl: u32 { Word, Subject, Places, Target }
     enum GenericParamType: u32 { Bound, Default }
     enum GenericParamValue: u32 { Type, Default }
     enum FunctionParamList: u32 { Children }
@@ -337,6 +339,7 @@ private func buildLayouts()->KindTable!{AstKind, AstLayout, AstKind.count}
     table.set(.AttributeList, layoutOf(.List, .Node))
     table.set(.ConstraintBlock, layoutOf(.List))
     table.set(.ConstraintExpr, layoutOf(.Node))
+    table.set(.ClauseDecl, layoutOf(.Token, .Node, .List, .Node))
     table.set(.GenericParamType, layoutOf(.Node, .Node))
     table.set(.GenericParamValue, layoutOf(.Node, .Node))
     table.set(.FunctionParamList, layoutOf(.List))

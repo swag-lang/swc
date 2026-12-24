@@ -37,6 +37,9 @@ impl DriverWorkspace
         }
 
         expect File.writeAllText(path, text)
+
+        // The driver keeps nothing that was written after it started: the next run has to start later.
+        passClock()
     }
 
     // Returns the text of a source.
@@ -76,6 +79,14 @@ impl DriverWorkspace
         let actual = .run(command)
         Swag.require(actual == expected, actual.toString(), loc)
     }
+}
+
+// Returns once the wall clock reads a later time, which the files written from now on carry too. A file
+// time holds milliseconds, and the driver compares it to the time it started.
+func passClock()
+{
+    let before = Time.DateTime.utcNow()
+    Threading.waitUntil("the wall clock advances", func|before|()->bool => Time.DateTime.utcNow() > before)
 }
 
 // Returns the directory that holds `std` and `runtime`.

@@ -68,5 +68,5 @@ private func buildForWindows(source, options: string)->String
         #main { Swag.print(Ticks) }
         """
     let built = buildForWindows(Source, "")
-    Swag.require(Utf8.contains(cast([..] const u8, built), "it calls a function that only the running program has"), built.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, built), "it calls 'GetTickCount', which only the running program has"), built.toString())
 }

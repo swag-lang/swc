@@ -860,3 +860,42 @@ alias Bad = same!{f32, s32}
 #main { discard Bad(3) }""",
                    "2:13 sema_err_generic_function_instantiation_failed: cannot instantiate generic function 'same': it accepts 1 generic argument, found 2")
 }
+
+#test
+{
+    // The alias can be declared before its function is used, in a function or in a namespace.
+    let source =
+        """func rep!{T, N: s32}(v: T)->[N] T { var r: [N] T; for i in N { r[i] = v }; return r }
+           alias R4 = rep!{u8, 4}
+           alias R5 = rep!{s32}
+           #main { let b = R4(5); Swag.print(b[3], b.count, #typeof(b)) }"""
+    expectOutput(source, "54[4] u8")
+}
+
+#test
+{
+    let source =
+        """func two!{T, U}(v: T, u: U)->T { discard u; return v }
+           alias R5 = two!{u8}
+           #main { let b = R5(5, "a"); Swag.print(b, #typeof(b)) }"""
+    expectOutput(source, "5u8")
+}
+
+#test
+{
+    let source =
+        """func rep!{T}(v: T)->T => v
+           #main { alias R4 = rep!{u8}
+            Swag.print(#typeof(R4(3))) }"""
+    expectOutput(source, "u8")
+}
+
+#test
+{
+    let source =
+        """namespace A { func rep!{T}(v: T)->T => v
+            alias My = u8
+            alias R4 = rep!{My} }
+           #main { Swag.print(#typeof(A.R4(3))) }"""
+    expectOutput(source, "u8")
+}

@@ -279,3 +279,28 @@
             Swag.print(list[1], " ", s.count, " ", s[1], " ", q[1 until 2][0].a) }"""
     expectOutput(source, "5 2 30 2")
 }
+
+#test
+{
+    // The slice keeps whether the value can change, and its range can start at the pointer.
+    let source =
+        """#main { var arr = [10, 20, 30, 40]
+            let p = ref arr[2]; Swag.print(#typeof(p), " ", #typeof(ref arr[1]), " ", #typeof(p[0 to 1])) }"""
+    expectOutput(source, "*s32 *s32 [..] s32")
+}
+
+#test
+{
+    let source =
+        """#main { let arr = [10, 20, 30, 40]
+            let p = ref arr[2]; let q = p[0 until 2]; Swag.print(q.count, #typeof(q)) }"""
+    expectOutput(source, "2[..] const s32")
+}
+
+#test
+{
+    let source =
+        """#main { let arr = [10, 20, 30, 40]
+            let p = ref arr[2]; let q = p[to 2]; Swag.print(q.count, #typeof(q)) }"""
+    expectOutput(source, "3[..] const s32")
+}

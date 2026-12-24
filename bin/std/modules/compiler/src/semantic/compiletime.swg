@@ -576,7 +576,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     if not result.isFinished()
     {
-        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at)
+        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter))
     }
 
     var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock}
@@ -1368,8 +1368,15 @@ private func runtimeCallOf(program: *const Program, host: u32)->u8
     return Swag.U8.Max
 }
 
+// Returns the name of the function without a body that an evaluation called, or nothing.
+private func nameOfMissing(image: *const Image, interpreter: *const Interpreter)->string
+{
+    let index = interpreter.missing
+    return index < image.module.hosts.count ? image.module.hosts[index].name.toString() : ""
+}
+
 // Reports why an evaluation did not end by itself.
-private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->Operand
+private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, missing = "")->Operand
 {
     var reason: String
     switch result.status
@@ -1378,7 +1385,7 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
     case .OutOfBudget:   reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
     case .StackOverflow: reason = "its calls nest too deeply"
     case .BadAddress:    reason = "it uses the address of memory it does not own"
-    case .HostMissing:   reason = "it calls a function that only the running program has"
+    case .HostMissing:   reason = missing.count ? Format.toString("it calls '%', which only the running program has", missing) : "it calls a function that only the running program has"
     case .BadCall:       reason = "it calls an address that is not a function"
     default:             reason = "it was stopped"
     }

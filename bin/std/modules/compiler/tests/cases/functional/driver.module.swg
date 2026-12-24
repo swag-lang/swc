@@ -302,6 +302,20 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     Swag.require(file.read!{u16}(file.optional() + 68) == 2 and file.directory(2).size > 0)
 }
 
+// The error of a `#run` names the function of the other system that it calls.
+#test
+{
+    var work: DriverWorkspace
+    if #os == Swag.TargetOs.Windows
+    {
+        return
+    }
+
+    work.add("m/src/a.swg", "#[Swag.Foreign(\"kernel32\", callconv: Swag.CallConv.C)]\nfunc GetTickCount()->u32;\nconst Ticks: u32 = #run GetTickCount()\n#main { Swag.print(Ticks) }\n")
+    let refused = work.run("build -d m/src -bc devmode --os windows -od o")
+    Swag.require(Utf8.contains(cast([..] const u8, refused), "'GetTickCount'"), refused.toString())
+}
+
 // A shared library for Windows comes with the archive that other linkers read.
 #test
 {

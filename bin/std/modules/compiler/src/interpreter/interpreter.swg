@@ -98,6 +98,9 @@ struct Interpreter
     // the program never runs more instructions than that and can be stopped before.
     public budget: s64 = Swag.S64.Max
 
+    // The host function without a body that ended the last call with [[Compiler.InterpreterStatus.HostMissing]].
+    public missing: u32 = NoValue
+
     private
     {
         options: InterpreterOptions
@@ -638,6 +641,7 @@ private impl Interpreter
         let address = host.isIndirect or host.isWindows ? cast(*const void, arguments[place]) : host.address
         if not address
         {
+            .missing = index
             return .HostMissing
         }
 

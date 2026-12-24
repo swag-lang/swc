@@ -89,6 +89,10 @@ impl ViewerWorkspace
             if on
             {
                 scene.linked = true
+                if not scene.hasLinks()
+                {
+                    scene.deriveFollows()
+                }
             }
 
         default:

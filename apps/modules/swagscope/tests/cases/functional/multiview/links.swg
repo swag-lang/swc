@@ -939,3 +939,48 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(not scene.linked and not scene.links.explorer and workspace.activeDocument() == viewer)
     Swag.require(Path.equals(viewer.currentFile, second) and button.isVisible() and not button.isChecked)
 }
+
+// A link names the pane it follows: swapping the panes keeps it, and closing a pane in the middle
+// of a chain hands its followers to what it was following.
+#test
+{
+    let folder = Testing.tempFilePath("scope-link-identity-", "")
+    let nested = Path.combine(folder, "Nested")
+    let inner  = Path.combine(nested, "Inner.txt")
+    expect Directory.create(nested, recurse: true)
+    defer catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(inner, "Inner")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.primary.openExplorer(folder)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
+    Swag.require(workspace.openExplorerSetup(explorers: 2))
+    let scene  = unwrap workspace.scene()
+    let left   = unwrap scene.views[scene.viewInCell(0)].document
+    let middle = unwrap scene.views[scene.viewInCell(1)].document
+    let reader = unwrap scene.views[scene.viewInCell(2)].document
+    completeExplorer(ref host, unwrap middle.explorer)
+
+    func followed(scene: *const ViewerScene, document: *ViewerWindow)->maybe *ViewerWindow
+    {
+        let source = scene.sourceOf(scene.viewIndex(document))
+        return source == Swag.U64.Max ? null : scene.views[source].document
+    }
+
+    Swag.require(followed(scene, left) == null and followed(scene, middle) == left and followed(scene, reader) == middle)
+
+    // Swapping the cells of the two Explorers changes no link.
+    workspace.selectView(scene.viewIndex(left))
+    Swag.require(workspace.moveView(.Right, swap: true))
+    Swag.require(scene.cellOf(scene.viewIndex(left)) == 1)
+    Swag.require(followed(scene, middle) == left and followed(scene, reader) == middle)
+
+    // The reader takes the place of the Explorer that leaves the chain.
+    workspace.closeView(scene.viewIndex(middle))
+    Swag.require(followed(scene, reader) == left)
+    Swag.require(workspace.openLinkedExplorerFile(left, inner))
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(Path.equals(reader.currentFile, inner))
+}

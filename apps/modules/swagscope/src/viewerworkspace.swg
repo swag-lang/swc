@@ -33,6 +33,8 @@ struct SceneView
     offset:          f64
     behind:          bool
     cellPlusOne:     u64     // Zero follows document order. A file placed in a hole keeps its chosen cell.
+    paneId:          u64     // Given when another pane first refers to this one; zero until then.
+    follows:         u64     // Identity of the pane whose choices this one shows, or zero.
 }
 
 impl SceneView
@@ -45,6 +47,17 @@ impl SceneView
         }
 
         return explorerHistoryShowsPlaces(ref .explorerHistory)
+    }
+
+    // Tells whether the pane browses places rather than reading a file, loaded or not.
+    mtd const isBrowsing()->bool
+    {
+        if .document
+        {
+            return .document.isExploring()
+        }
+
+        return .treeMode or not .explorerState.path.isEmpty() or not .explorerHistory.entries.isEmpty()
     }
 
     mtd const sessionExplorer()->maybe *Explorer
@@ -155,6 +168,7 @@ struct ViewerScene
     active:             u64
     recent:             u64
     tabId:              u64     // Survives index changes while the scene belongs to the strip.
+    lastPaneId:         u64     // The identity given to the latest pane another one referred to.
     split:              f32         = 0.5
     columnCuts:         SceneTrackCuts
     rowCuts:            SceneTrackCuts
@@ -838,6 +852,8 @@ impl ViewerWorkspace
             scene.links.solo = Swag.U64.Max
         }
 
+        // Opening something directly in a pane ends what it was following.
+        view.follows = 0
         document.queueFile(path)
         if not select
         {
@@ -1294,6 +1310,7 @@ impl ViewerWorkspace
 
         .clearDropHighlight()
         .retireDocument(unwrap scene.views[closing].document)
+        scene.releaseFollowers(closing)
         scene.removeView(closing)
         scene.links.leader = remapClosedView(scene.links.leader, closing)
         scene.links.solo   = remapClosedView(scene.links.solo, closing)

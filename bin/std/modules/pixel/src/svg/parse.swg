@@ -2691,7 +2691,8 @@ private func appendArcElement(path: *LinePath, state: *const GroupState, center,
 // cheaper and exact.
 private func appendEllipse(path: *LinePath, state: *GroupState, cx, cy, rx, ry: f32)
 {
-    if isAxisAligned(state.transform)
+    // Dashes start at the authored first point, which the primitive does not keep.
+    if isAxisAligned(state.transform) and not state.strokePattern.count
     {
         let center = mapPoint(state, cx, cy)
         let scale  = state.transform.axisScale()
@@ -3876,7 +3877,7 @@ private impl Parser
         }
 
         var list: LinePathList
-        if isAxisAligned(state.transform)
+        if isAxisAligned(state.transform) and not state.strokePattern.count
         {
             let center = mapPoint(state, cx, cy)
             let scale  = state.transform.axisScale()
@@ -10541,12 +10542,15 @@ impl Drawing
                 pen.brush.color = stroke.color
             }
 
-            pen.size           = stroke.width
-            pen.begCapStyle    = stroke.capStyle
-            pen.endCapStyle    = stroke.capStyle
-            pen.joinStyle      = stroke.joinStyle
-            pen.joinMiterLimit = stroke.miter
-            pen.dashOffset     = stroke.offset
+            pen.size             = stroke.width
+            pen.begCapStyle      = stroke.capStyle
+            pen.endCapStyle      = stroke.capStyle
+            pen.joinStyle        = stroke.joinStyle
+            pen.joinMiterLimit   = stroke.miter
+            pen.dashOffset       = stroke.offset
+            pen.dashFitPerimeter = false
+            pen.dashBegCapStyle  = stroke.capStyle == .Round ? .Round : stroke.capStyle == .Square ? .Square : .None
+            pen.dashEndCapStyle  = pen.dashBegCapStyle
             if stroke.pattern.count
             {
                 let range = stroke.pattern

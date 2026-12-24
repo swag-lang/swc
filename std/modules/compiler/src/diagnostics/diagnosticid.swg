@@ -1232,6 +1232,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrUnboundedWait,                      "strict_err_unbounded_wait",                         .Error,   "'{sym}' waits without a limit of time for what no task owes; [help] use the function with a time limit"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this takes {sym}, which is not {value} or above it as the signature says; [help] correct the clause 'locks' of the function"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
+    {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},

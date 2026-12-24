@@ -27,9 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: seven [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. Two are left: whether code
-  that is not strict stays in the language at the end, and an effect `never writes` that keeps what is known of memory.
-- Next: the owner chooses the first one before step 6, and the second one before the conditions on values are checked.
+- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+  that is not strict stays in the language at the end.
+- Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 
@@ -120,12 +120,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.006 — Check values and effects in strict sources
 
-- Evidence: `src/semantic/strict/values.swg` checks nothing yet. `never` is read with the signature, and `where <condition>` on a value
-  that is only known when the program runs is still refused.
+- Evidence: `valueseffect.swg` checks `never`, and `valuescircle.swg` finds the functions that call each other. A call does all that its
+  callee does not deny, and only the body of a function that its source alone can call is read.
+- Evidence: a call through a function value or an interface is always refused, even when the interface has the clause. A test that
+  `Swag.Safety` turns off inside a function that never panics is not seen: this should be an operation of trusted code.
+- Evidence: a test on a value in memory, such as `if i < list.count { list.items[i] }` with two reads of the count, is not
+  proven yet. `where <condition>` on a value that is only known when the program runs is still refused.
+- Evidence: a function that never writes can write its own variables, its result and its error, and nothing else.
+  `values.writes_new.swg`, which writes what it just allocated, is refused too: such a block is not told from the storage of
+  the caller yet.
 - Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
   Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
   or an integer that is not proven keeps its test, and is an error only where `never panics` is.
-- Next: std.compiler.050 first, since it proves the tests that stay. Then the effects, then the conditions.
+- Evidence: `values.writes.swg` and `values.condition.later.swg` hold the cases of `never writes`. A strict caller needs this
+  promise on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in `tests/strict/support`.
+- Question: a private function that writes only through its parameter, called with a variable of the caller, is refused in
+  `fillsLocal`: the promise is one bit, and does not say which parameter is written.
+- Evidence: `values.writes_closure.swg` is refused in the same way: a closure that writes what it captured by reference.
+- Next: the conditions at the calls and `Swag.prove`, with the reads of memory that nothing changed. Then the clauses of interfaces
+  and of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 
@@ -137,7 +150,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
 - Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
   only read with stand-ins for these names.
-- Next: the variants of the cases that the checkers judge. Then the generator, and the interpreter that watches
-  who owns each byte.
+- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random. Of 4000 functions, 368 can stop
+  in a deadlock or take two locks in two orders, and the checkers refuse all of them. The views and the lent storage are not judged
+  yet: 272 accepted functions use an ended view, and 869 have a race.
+- Next: the variants of the cases that the checkers judge, then more forms in the generator: closures, handles, interfaces.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

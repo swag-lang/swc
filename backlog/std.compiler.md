@@ -75,8 +75,23 @@ that `swc` has to reach, not work on `swc-cpp`.
   output for any number of workers. Its scaling was only measured on a loaded machine. In the semantic
   pass, threads share the judgments of the values and of the views. The bodies stay on one thread, and take the
   largest part: with four threads in devmode, 3.1 of 4.2 s for `swagcapture` and 6.4 of 10.0 s for `swagscope`.
-- Next: measure the scaling of the parsing on a quiet machine, then design the
-  semantic tables so that their content does not depend on the order of the jobs.
+- Evidence: `swagscope` in devmode lowers 78570 bodies, and most of them change little of what they share: 10 % add
+  a type, 1 % a description of a type, 10 % a name, 13 % a function, 31 % a symbol, and 54 % some data. Those that add
+  nothing but data are 63 % of the bodies, but take only 21 % of the time. So it is not enough to give the threads the
+  bodies that are alone: the ones that add something must run beside the others too. `swagcapture` gives the same shares.
+- Plan: lower the bodies by waves. A wave takes the functions that wait, in their order. Each thread reads the tables
+  as they were when the wave started, and writes what it adds in tables of its own: names, types, symbols, functions,
+  instances, descriptions, and data with its relocations. Their numbers start after those of the shared tables.
+- Plan: after a wave, one thread adds the results to the shared tables, in the order of the functions, and gives the
+  numbers their last value in the code and in the marks. An instance that two bodies asked for is made once. The
+  order never depends on the threads, so neither do the numbers, the data or the messages.
+- Plan: a body that needs more than the shared tables stops, and one thread lowers it after the wave. This is the case
+  of an evaluation that runs a body of the same wave, of a return type that another body tells, and of a value that
+  changes state for all, such as the steps left for the evaluations.
+- Plan: go there in steps that each keep the same files. First, keep the symbols of the inside of a body out of the
+  shared table. Then make `Body` reach the tables only through functions that can add, and record what a body added.
+  Then lower one wave on one thread with separate tables, and compare its files. Threads come last.
+- Next: measure the scaling of the parsing on a quiet machine, then take the first step of this plan.
 - Done when: the semantic pass of `bin/std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 

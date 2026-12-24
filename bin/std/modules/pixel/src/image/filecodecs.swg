@@ -229,6 +229,9 @@ public namespace ImageCodecs
     // Decodes Apple ICNS icons.
     func icnsDecoder()->ImageFileDecoder => fileDecoder!{Icns.Decoder}()
 
+    // Decodes WMF and EMF drawings, rasterized at the size that they state.
+    func metafileDecoder()->ImageFileDecoder => fileDecoder!{Metafile.Decoder}()
+
     // Encodes still images as ICO.
     func icoEncoder()->ImageFileEncoder => fileEncoder!{Ico.Encoder}()
 }

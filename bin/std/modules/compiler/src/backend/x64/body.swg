@@ -179,6 +179,7 @@ struct Block
     predecessors: u32
     from:         u32      // One of its predecessors
     isLoop:       bool     // A loop without another inside starts there
+    isAligned:    bool     // That loop calls nothing, and its place counts
 }
 
 // Holds what is known of one value. Positions count instructions from one; zero is the entry.
@@ -814,11 +815,27 @@ private impl Body
             {
                 if target <= i and target >= latest
                 {
-                    .blocks[target].isLoop = true
+                    .blocks[target].isLoop    = true
+                    .blocks[target].isAligned = not .hasCall(target, cast(u32, i))
                     latest = target
                 }
             }
         }
+    }
+
+    // Tells whether blocks `first` to `last` call a function.
+    mtd const hasCall(first, last: u32)->bool
+    {
+        for i in .blocks[first].first until .blocks[last].end
+        {
+            let op = .insts[i].op
+            if op == .Call or op == .CallHost or op == .CallIndirect
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     mtd addEdge(from, target: u32)

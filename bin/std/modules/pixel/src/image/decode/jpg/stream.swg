@@ -593,7 +593,10 @@ impl Decoder
         var prefix:      [12] u8
         var prefixCount: u32
         var inValue = false
-        var meta:        ImageMetadata
+
+        // The colors of inks need their profile, whether or not the caller wants the records.
+        let keepsRecord = .decOptions.decodeMetadata or (.decOptions.decodePixels and cast(u32, marker) == cast(u32, Marker.M_APP0) + 2)
+        var meta: ImageMetadata
         meta.signature = cast(u32, marker) - cast(u32, Marker.M_APP0)
 
         // Marker lookahead keeps two bytes plus the remainder of its current word.
@@ -604,7 +607,7 @@ impl Decoder
             prefixCount = cast(u32, Math.min(payload.count, prefix.count))
             Memory.copy(prefix, payload.buffer, prefixCount)
 
-            if .decOptions.decodeMetadata
+            if keepsRecord
             {
                 let separator = Slice.findLinear(payload, 0_u8)
                 if separator < left
@@ -637,7 +640,7 @@ impl Decoder
                     prefixCount         += 1
                 }
 
-                if .decOptions.decodeMetadata
+                if keepsRecord
                 {
                     if not inValue and c == 0
                     {
@@ -678,7 +681,7 @@ impl Decoder
             .adobeTransform = prefix[11]
         }
 
-        if .decOptions.decodeMetadata
+        if keepsRecord
         {
             .metadata.add(meta)
         }

@@ -3,7 +3,7 @@
 
 using Core
 
-// A single bounded raster picture decoded from an RTF destination.
+// A single bounded picture decoded from an RTF destination.
 struct Picture
 {
     html:         String
@@ -237,6 +237,15 @@ impl Picture
                         }
 
                         mediaType = "image/jpeg"
+
+                    // The number is the mapping mode, which the size of the goal replaces.
+                    case "wmetafile", "emfblip":
+                        if mediaType.count and mediaType != Package.MetafileType
+                        {
+                            supported = false
+                        }
+
+                        mediaType = Package.MetafileType
 
                     case "picwgoal":
                         width = number

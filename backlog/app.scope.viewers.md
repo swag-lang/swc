@@ -572,7 +572,8 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | --- | --- | --- | --- | --- |
 | Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
 | TIFF | `.tif` `.tiff` `.btf` `.tf8` | classic TIFF and BigTIFF strips, tiles and planes, old-style JPEG, with page selection | signed and 32-bit integer samples | [app.scope.viewers.009](app.scope.viewers.md) |
-| Vector | `.svg` | rendered paths, gradients and supported text | text on paths, masks and filters in a turned view | [std.pixel.image.072](std.pixel.image.md), [std.pixel.image.097](std.pixel.image.md) |
+| Vector | `.svg` | rendered paths, gradients and supported text | masks and filters in a turned view | [std.pixel.image.097](std.pixel.image.md) |
+| Windows metafiles | `.wmf` `.emf` | placeable and plain WMF, EMF and EMF+ as vector drawings, with pens, brushes, paths, clipping, text and bitmaps | records without an exact drawing | [std.pixel.image.098](std.pixel.image.md) |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Apple icons | `.icns` | Every icon from 1 to 32 bits with its mask, ARGB, PNG and JPEG 2000 entries as sizes of one image | Dark and selected variants, writing | — |
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |

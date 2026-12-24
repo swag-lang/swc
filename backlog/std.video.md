@@ -235,17 +235,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   libaom, and an image sequence plays.
 - Related: std.pixel.image.036, app.scope.viewers.009
 
-### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
-
-- Evidence: a recording whose program changes its picture codec is refused.
-  `Reader.decodeFrameNear` reaches a time past the indexed part from the clocks around it, but a
-  capture of more than 26.5 hours wraps its clock, and one part of it cannot tell which turn it is on.
-- Next: open a second picture decoder where the codec changes, and count the turns of the clock between the
-  indexed part and the sought one.
-- Done when: a capture joined from two codecs plays through, and a time past 26.5 hours is reached before the whole
-  capture is indexed.
-- Related: std.video.049, std.video.053
-
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
@@ -254,7 +243,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   been decoded.
 - Next: run the other conformance streams.
 - Done when: the conformance streams match their references.
-- Related: std.video.048
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
 

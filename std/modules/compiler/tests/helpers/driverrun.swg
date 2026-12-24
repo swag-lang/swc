@@ -77,3 +77,15 @@ impl DriverWorkspace
         Swag.require(actual == expected, actual.toString(), loc)
     }
 }
+
+// Returns the directory that holds `std` and `runtime`.
+func rootOfSources()->String
+{
+    var result = String.from(unwrap #curlocation.fileName)
+    for 6
+    {
+        result = Path.directoryName(result.toString()) orelse ""
+    }
+
+    return result
+}

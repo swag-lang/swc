@@ -28,6 +28,7 @@ struct SourceProgram
     isAlone: bool                               // No other program uses the sources of these modules
 
     cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
+    record: maybe *BuildRecord = null       // Remembers the files that `build` writes
     passed: u32     // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
 
@@ -54,6 +55,9 @@ struct SourceProgram
         madeCount:   u64                   // Number of functions of the program it holds
         madeTests:   u32                   // Number of tests of the program it holds
         making:      Time.Stopwatch        // Time that this file takes
+        linked:      Array!{String}        // Files that the linker looked for
+        written:     Array!{String}        // Files that `build` wrote
+        copied:      Array!{String}        // Libraries that it put beside them
     }
 }
 
@@ -191,9 +195,10 @@ impl SourceProgram
         let isTest  = options.command == .Test
         if options.command == .Build
         {
-            if .artifact != .Export
+            let isWritten = .artifact == .Export or .writeMade(.artifact).length != 0
+            if .record != null and isWritten
             {
-                discard .writeMade(.artifact)
+                .record.save(ref .lowered, .linked.toSlice(), .written.toSlice(), .copied.toSlice(), .writer)
             }
 
             return
@@ -221,6 +226,16 @@ impl SourceProgram
 
             .stage("test", [testText(passed, refused).toString()], .watch.elapsedMicroseconds())
         }
+    }
+
+    // Returns the path of the file that `build` writes, which has no extension when it only checks the sources.
+    mtd const outputPath()->String => Path.combine(.directoryOf(.artifact), .artifact == .Export ? .name : .fileNameOf(.artifact))
+
+    // Ends the command when the file is there already, and as the last build wrote it.
+    mtd reportKept(elapsed: u64)
+    {
+        let isChecked = .artifact == .Export
+        .stage(isChecked ? "sema" : "build", ["up to date", isChecked ? "" : .fileNameOf(.artifact).toString()], elapsed)
     }
 
     // Ends a stage, which is wrong when the writer has more errors than the `errors` it started with.
@@ -757,8 +772,9 @@ impl SourceProgram
 
         let directory = absolutePath(options.directory, options.exportDirectory)
         let first     = Path.combine(.home, "src")
-        var files     = 1_u64
-        var isWritten = writeProgram(Path.combine(directory, "module.swg"), cast([..] const u8, setup.toString()), false)
+        var files: Array!{String}
+        files.add(Path.combine(directory, "module.swg"))
+        var isWritten = writeProgram(files[0], cast([..] const u8, setup.toString()), false)
         for ref source, i in .sources where source.module == .imports.count
         {
             let path  = source.file.path.toString()
@@ -766,9 +782,10 @@ impl SourceProgram
             let place = Path.combine(directory, "src", isIn ? displayPath(first, path) : Path.fileName(path) orelse "")
             let text  = .artifact == .Export ? String.from(cast(string, source.file.slice(0, source.file.count()))) : writeInterface(source, cast(u32, i), ref .lowered, .name)
             isWritten = isWritten and writeProgram(place, cast([..] const u8, text.toString()), false)
-            files     += 1
+            files.add(place)
         }
 
+        .written.add(files.toSlice())
         if not isWritten
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write the interface in '%': the system refuses it", displayPath(options.directory, directory)))
@@ -792,6 +809,7 @@ impl SourceProgram
                 return false
             }
 
+            .copied.add(path)
             if not writeProgram(path, bytes.toSlice(), true)
             {
                 .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
@@ -1259,6 +1277,7 @@ impl SourceProgram
 
         .made      = #move program.bytes
         .madeDebug = #move program.debugFile
+        .linked    = #move program.linked
         if artifact == .StaticLibrary
         {
             var defined: Array!{string}
@@ -1377,6 +1396,12 @@ impl SourceProgram
         let bytes = #move .made
         let extra = #move .madeLibrary
         let debug = #move .madeDebug
+        .written.add(path)
+        for extension, i in [".lib", ".pdb"] where (i ? debug.count : extra.count) != 0
+        {
+            .written.add(Path.combine(.directoryOf(artifact), String.join(.name, extension)))
+        }
+
         if not writeProgram(path, bytes.toSlice(), artifact != .Object and artifact != .StaticLibrary) or
            not writeBeside(path, ".lib", extra.toSlice()) or
            not writeBeside(path, ".pdb", debug.toSlice())

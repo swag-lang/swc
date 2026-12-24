@@ -194,8 +194,10 @@ private impl Session
             name = nameOfSources(.options, paths[0])
         }
 
-        var program  = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
-        var set: ModuleSet
+        let artifact = .options.artifact == .Default ? Artifact.Executable : .options.artifact
+        var record: BuildRecord
+        var program  = SourceProgram{options: .options, writer: .writer, name: name, artifact: artifact, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
+        var set:    ModuleSet
         var imported = ImportedSources{.options, ref set}
         if not isReadOnly(.options.command) and (.options.importModules.count or .options.importFiles.count)
         {
@@ -203,11 +205,19 @@ private impl Session
             {
                 return ExitCode.CompileError
             }
+        }
 
+        if .reportKept(ref program, ref record, ref set)
+        {
+            return ExitCode.Success
+        }
+
+        if not set.modules.isEmpty()
+        {
             program.imports = imported.importsOf(0, .writer)
         }
 
-        .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
+        .runSources(ref program, paths.toSlice(), artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
 
@@ -256,14 +266,45 @@ private impl Session
             imported.script = ref cache
         }
 
-        let name    = .options.artifactName.length ? .options.artifactName : set.modules[0].name
-        var program = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0, .writer)}
-        program.cache = cache.isOpen() ? ref cache : null
+        let name     = .options.artifactName.length ? .options.artifactName : set.modules[0].name
+        let artifact = .options.artifact == .Default ? Artifact.Executable : .options.artifact
+        var record: BuildRecord
+        var program  = SourceProgram{options: .options, writer: .writer, name: name, artifact: artifact}
+        if .reportKept(ref program, ref record, ref set)
+        {
+            return ExitCode.Success
+        }
+
+        program.imports = imported.importsOf(0, .writer)
+        program.cache   = cache.isOpen() ? ref cache : null
         var paths = set.modules[0].loaded
         paths.insertAt(0, path)
         program.loaded = set.modules[0].loaded.toSlice()
-        .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
+        .runSources(ref program, paths.toSlice(), artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
+    }
+
+    // Returns whether the file of a program is there already, and nothing that it comes from changed. Otherwise `record`
+    // remembers the build of the program. No source must have been read yet, except to find the modules.
+    mtd reportKept(program: *SourceProgram, record: *BuildRecord, set: *const ModuleSet)->bool
+    {
+        if .options.command != .Build
+        {
+            return false
+        }
+
+        var watch: Time.Stopwatch
+        watch.start()
+        var inputs = BuildInputs{options: .options, set: set}
+        record.open(.options, inputs.keyOf(0), program.outputPath(), .writer)
+        program.record = record
+        if .options.isRebuild or not record.isCurrent()
+        {
+            return false
+        }
+
+        program.reportKept(watch.elapsedMicroseconds())
+        return true
     }
 
     // Runs the command on sources that make one program.
@@ -309,7 +350,7 @@ private impl Session
         {
             let isSingle = isReadOnly(.options.command)
             let threads  = .options.workers ? cast(u64, .options.workers) : Hardware.processorCount()
-            var queue    = ModuleQueue{.options, .writer, ref set, ImportedSources{.options, ref set}, isSingle ? 1 : threads}
+            var queue    = ModuleQueue{.options, .writer, ref set, ImportedSources{.options, ref set}, {options: .options, set: ref set}, isSingle ? 1 : threads}
             queue.run()
             passed = queue.passed
             done   = queue.done
@@ -348,6 +389,7 @@ private struct ModuleQueue
     writer:   *RecordWriter
     set:      *const ModuleSet
     imported: ImportedSources
+    inputs:   BuildInputs
     threads:  u64     // Number of modules prepared at once
     finished: u64     // Number of modules that are finished
     passed:   u32     // Number of tests that passed
@@ -369,7 +411,7 @@ private impl ModuleQueue
         for index in .set.order where not .isStopped()
         {
             var run = ModuleRun{options: deref .options, setup: ref .set.modules[index], writer: deref .writer, program: SourceProgram{options: .options, writer: .writer}}
-            run.open(ref .imported, index, .writer)
+            run.open(ref .imported, ref .inputs, index, .writer)
             run.program.isAlone = .set.order.count == 1
             run.prepare()
             .finish(ref run)
@@ -409,7 +451,7 @@ private impl ModuleQueue
         let index = .set.order[first]
         var run   = ModuleRun{options: deref .options, setup: ref .set.modules[index], writer: deref .writer, program: SourceProgram{options: .options, writer: .writer}}
         run.previous = last
-        run.open(ref .imported, index, null)
+        run.open(ref .imported, ref .inputs, index, null)
         run.start()
 
         // One that nothing asks for any more stops as soon as it can.
@@ -444,6 +486,8 @@ private struct ModuleRun
     setup:     *const ModuleSetup
     writer:    RecordWriter
     program:   SourceProgram
+    record:    BuildRecord
+    isKept:    bool     // Its files are there already, and nothing that they come from changed
     output:    maybe *RecordWriter     // Receives what it reports, or nothing to keep it in `held`
     held:      String
     errors:    u32     // Number of errors and warnings reported before it
@@ -458,7 +502,7 @@ private impl ModuleRun
 {
     // Finds what the module needs, which reads sources that other modules can need too. What it reports goes to
     // `output`, or waits for [[Compiler.Driver.ModuleRun.finish]] without it.
-    mtd open(imported: *ImportedSources, index: u32, output: maybe *RecordWriter)
+    mtd open(imported: *ImportedSources, inputs: *BuildInputs, index: u32, output: maybe *RecordWriter)
     {
         .watch.start()
         defer .watch.stop()
@@ -485,7 +529,16 @@ private impl ModuleRun
             }
         }
 
-        if not isReadOnly(command)
+        .program.name     = .options.artifactName.length ? .options.artifactName : (setup.config.name orelse "").count ? setup.config.name orelse "" : setup.name
+        .program.artifact = .options.artifact != .Default ? .options.artifact : setup.artifact
+        if command == .Build
+        {
+            .record.open(ref .options, inputs.keyOf(index), .program.outputPath(), ref .writer)
+            .program.record = ref .record
+            .isKept         = not .options.isRebuild and .record.isCurrent()
+        }
+
+        if not isReadOnly(command) and not .isKept
         {
             .program.imports = imported.importsOf(index, ref .writer)
         }
@@ -503,6 +556,11 @@ private impl ModuleRun
     {
         .watch.start()
         defer .watch.stop()
+        if .isKept
+        {
+            return
+        }
+
         let setup = .setup
         let paths = setup.sources(ref .options, ref .writer)
         .fileCount = paths.count
@@ -511,8 +569,6 @@ private impl ModuleRun
             return
         }
 
-        .program.name     = .options.artifactName.length ? .options.artifactName : (setup.config.name orelse "").count ? setup.config.name orelse "" : setup.name
-        .program.artifact = .options.artifact != .Default ? .options.artifact : setup.artifact
         switch .options.command
         {
         case .Suite:  discard runSuite(ref .options, paths.toSlice(), ref .writer)
@@ -528,9 +584,14 @@ private impl ModuleRun
         .output = writer
         writer.write(.held)
         .program.finish()
+        if .isKept
+        {
+            .program.reportKept(.watch.elapsedMicroseconds())
+        }
+
         if .options.workspace.length
         {
-            let files = countText(.fileCount + .program.importedCount(), "file")
+            let files = .isKept ? String.from("up to date") : countText(.fileCount + .program.importedCount(), "file")
             let tests = .program.passed ? Format.toString("% passed", .program.passed) : String{}
             .writer.stage("module", .writer.errorCount != .errors ? .Error : .writer.warningCount != .warnings ? .Warning : .Ok, [.setup.name.toString(), files.toString(), tests.toString()], .watch.elapsedMicroseconds())
         }

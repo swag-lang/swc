@@ -359,6 +359,8 @@ it, so discuss the contract before the code.
   hold its zeros again, so from 4096 bytes only the values of the fields are there. The code clears the memory, sets the
   fields that are not zero, and fills a large array with a loop. The whole value is only written for the code that
   needs it as data, such as a global variable.
+- An error holds a copy of its texts. A `catch` that catches one frees the messages made in the error
+  allocator since it started.
 - A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
   must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
   the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
@@ -426,6 +428,9 @@ it, so discuss the contract before the code.
   back to where the variable was given its value, and from the change to an instruction that reads it.
 - Only a variable that the source names is judged there. The ones that a collection declares to go from an element to
   the next are not, nor is a view of what a variable shows without owning it.
+- The end of a variable with its block is a change too, for what it owns. A view that is read later is an error at the
+  place that reads it, also when an array, a field or a list holds it. There, an element at an unknown index counts as
+  the one with the view, and a call that can write the holder of the view ends the search.
 - A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
   source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
   collection provides.
@@ -466,6 +471,28 @@ it, so discuss the contract before the code.
 - The nodes of a list or a tree have no end. When more than 16 regions are behind one variable, they are put
   together by the word of the variable that leads to them, then above 48 into one. The function is judged again
   from the start with this known.
+
+### Unchanged builds
+
+- `swc build` keeps the files of a program when nothing that they come from changed. It then reads neither the sources
+  nor the imports, and its stage says `build ok: up to date, <file>`. For `swagscope`, this takes 30 ms instead of 17 s.
+  In a workspace, each module is kept or compiled on its own.
+- `BuildInputs` describes what is known before the compilation: the compiler, the options, and for the module and those that
+  it imports, the text of `module.swg`, the configuration that it leaves, the sources, their dates and the library
+  of an interface. The setups run at each build, so that a change in what they read shows in the configuration.
+- `BuildRecord` keeps this with what only the build knows: the files that it included, those that the linker looked for
+  even without success, and those that it wrote. They are compared by size, identity and date. A shared library copied beside
+  a program is compared by its content, since another program can copy it to the same place. A file that is changed or
+  missing is made again.
+- The records are in `builds`, beside the code of the scripts: everything in the directory of a program can be given to its
+  users. `--rebuild` ignores them, and `clean --cache` removes them. `test`, `run` and `sema` have none.
+- A build that wrote a warning or that printed something at compile time leaves no record: the next one shows it again.
+- Neither does a build whose evaluations read what nothing can list, such as a file, a directory, the environment, the
+  number of processors or a library that is not of the system. `NativeRun` gives the address of a jump that notes the call
+  in place of each function of the system, but for those that `staysInside` names. Only a call counts, as most evaluations
+  hold functions that they never reach.
+- The clock and the identity of the process are no input: a build that nothing changed keeps the former date.
+  `#swcversion` and the other numbers of the compiler change with the compiler.
 
 ### Scripts
 

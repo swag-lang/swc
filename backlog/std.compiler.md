@@ -239,17 +239,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the start of the program is not slower.
 - Related: std.compiler.020
 
-### std.compiler.038 — Release the storage of a caught error on Windows
-
-- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swc` because blocks remain after a
-  `catch ... into`: `std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
-  `std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
-  Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
-  in the whole suite of `prism`, and passes alone.
-- Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
-- Done when: the three tests pass with `swc`.
-
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
 - Evidence: `std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
@@ -272,18 +261,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   needs the marker of std.compiler.046. Both change nearly all the declarations that receive an address.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.046
-
-### std.compiler.045 — Report a view that is read after the block of its variable
-
-- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
-  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
-  `s` is accepted too.
-- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
-  refused, also when an array holds it or when a plain pointer leads to the block.
-- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
-  before must stay without error.
-- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
-- Related: std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
 
@@ -526,8 +503,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` starts from nothing, even when no file changed. Only the scripts keep something: their code when
-  nothing changed, and the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
+- Evidence: `swc build` keeps the files of a module when none of its inputs changed, and otherwise starts from nothing. Only
+  the scripts keep the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
 
   | | `swagcapture` release | devmode | `swagscope` release | devmode |
   | --- | --- | --- | --- | --- |
@@ -548,9 +525,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
 - Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.
 - Next, in this order, each step being useful alone:
-  1. When no input changed, keep the file. The list of the inputs is the one of the scripts.
   2. Keep the results of the long evaluations, under a key made of their code and of the data that it reads. One that
-     asks the clock, a file or the environment is not kept.
+     asks the clock, a file or the environment is not kept: `NativeRun.askedSystem` knows all of them but the clock.
   3. Keep the memory of the semantic pass once the imported modules are checked, in a file mapped at a fixed address, private
      to the process. The key holds the compiler, the options and the imports. When the address is not free, build from nothing.
      The functions that the last build needed are written first, and the order in the final file must not depend on it.

@@ -55,7 +55,15 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
             changer: nameOfChange(program, function, view.at),
             owner: nameOfOwner(program, function, analyzer, view.region),
             name: program.names.get(mark.name)}
-        if view.isNamed
+        if view.isEnd
+        {
+            let id = DiagnosticId.SanityErrBorrowScopeEscape
+            if reportFirst(program, function, ended.readAt, id, {"value", ended.name}, {"sym", ended.owner})
+            {
+                noteChange(program, .SemaNoteBorrowTakenHere, ended.takenAt, ended.name)
+            }
+        }
+        else if view.isNamed
         {
             program.endedViews.add(ended)
         }

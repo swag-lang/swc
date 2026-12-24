@@ -114,7 +114,7 @@ struct Options
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
         root:            String                          // Absolute directory that holds `runtime` and `std`, or nothing
-        cacheDirectory:  String                          // Absolute directory that keeps the code of scripts for their next run, or nothing
+        cacheDirectory:  String                          // Absolute directory that keeps the code of scripts for their next run, and what the builds read and wrote, or nothing
         compiler:        String                          // Path of the running program, whose change makes this code useless, or nothing
         os:              Swag.TargetOs    = #os          // System that the sources are read for, which must be the running one to run a program
         pageDirectory:   String                          // Directory of the documentation, or nothing for `.output/doc`
@@ -293,10 +293,10 @@ private const Specs: [?] OptionSpec = [
     {"--css",                   "",     .StyleSheet,      "",                                         "doc",                                       "Set the path of the style sheet in the directory of the documentation"},
     {"--output-doc",            "",     .PageOutput,      "",                                         "doc",                                       "Write the documentation, which is the default; use --no-output-doc to only check that it can be made"},
     {"--dry-run",               "-dr",  .DryRun,          "",                                         "!suite, new, info",                         "Show the sources, the stages and the files of the command, or count what format, clean and fix would change, and change nothing"},
-    {"--cache",                 "",     .Cache,           "",                                         "clean",                                     "Remove the code that is kept for the next run of the scripts"},
+    {"--cache",                 "",     .Cache,           "",                                         "clean",                                     "Remove the code that is kept for the next run of the scripts, and what is kept of the builds"},
     {"--cache-days",            "",     .CacheDays,       "",                                         "clean",                                     "Restrict --cache to what no run has used for at least this many days"},
-    {"--rebuild",               "",     .Rebuild,         "",                                         "sema, doc, test, build, run",               "Compile everything again, and replace the code that is kept for the scripts"},
-    {"--rebuild-module",        "",     .RebuildModule,   "",                                         "sema, doc, test, build, run",               "Compile the module of --workspace-module again, which this compiler always does"},
+    {"--rebuild",               "",     .Rebuild,         "",                                         "sema, doc, test, build, run",               "Compile everything again, even when nothing changed, and replace what is kept for the scripts and the builds"},
+    {"--rebuild-module",        "",     .RebuildModule,   "",                                         "sema, doc, test, build, run",               "Compile the module of --workspace-module again, even when nothing changed, with those that it imports from the workspace"},
     {"--run-timeout",           "",     .RunTimeout,      "",                                         "test, smoke",                               "Stop a program that runs as a file after this many seconds, and report it as failed; 300 by default"},
     {"--frames",                "",     .Frames,          "",                                         "smoke",                                     "Stop the program after this many frames; 50 by default"},
     {"--test-jit",              "-tj",  .TestJit,         "",                                         "test",                                      "Run the tests in memory, which is the default; use --no-test-jit to leave it out"},

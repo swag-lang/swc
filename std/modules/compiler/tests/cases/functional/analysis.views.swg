@@ -771,3 +771,69 @@ func first(b: *const B, i: u64)->maybe *const s32 => b.items[i].p
         Swag.require(program.errorCount == 0, body)
     }
 }
+
+// What a variable owns ends with its block. A view of it is not read later, in whatever place it was put.
+#test
+{
+    const Types = """using Swag
+struct Text { data: maybe [*] u8, count: u64 }
+impl Text
+{
+    mtd opDrop()
+    {
+        if not .data { return; }
+        var request: AllocatorRequest
+        request.address = .data
+        request.size    = 8
+        (unwrap Swag.getContext().allocator).free(ref request)
+        .data = null
+    }
+    mtd const view()->string => .count == 0 ? "" : Swag.makeString(unwrap .data, .count)
+}
+#[Swag.NoInline]
+func make()->Text
+{
+    var request: AllocatorRequest
+    request.size = 8
+    (unwrap Swag.getContext().allocator).alloc(ref request)
+    let data = cast([*] u8, unwrap request.address)
+    data[0] = 'a'
+    return {data, 1}
+}
+struct Reader { text: string, rank: u64 }
+impl Reader
+{
+    mtd start(text: string) { .text = text; .rank = 1 }
+    mtd const peek()->u8 => .text[0]
+}
+func use(text: string)->u8 => text[0]
+#main { discard get(1) }
+"""
+
+    // The variable, a known element, any element, a field, what a method kept, and the next turn of a loop.
+    for body in ["var v = \"b\"; if i == 1 { let s = make(); v = s.view() }; return v[0]",
+                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; return use(v[1])",
+                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[i] = s.view() }; return v[i][0]",
+                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; for t in v where t[0] == 'a' { return 1 }; return 0",
+                 "var r = Reader{\"b\", 0}; if i == 1 { let s = make(); r.text = s.view() }; return r.text[0]",
+                 "var r = Reader{\"b\", 0}; if i == 1 { let s = make(); r.start(s.view()) }; return r.peek()",
+                 "var v = \"b\"; for _ in 3 { discard use(v); let s = make(); v = s.view() }; return 0"]
+    {
+        expectEscape(Format.toString("%func get(i: u64)->u8 { % } //!\n", Types, body).toString(), .SanityErrBorrowScopeEscape)
+    }
+
+    // The value moved out, the view was replaced or read in the block, or only what is beside it is read.
+    for body in ["var v = \"b\"; var o: Text; if i == 1 { var s = make(); v = s.view(); o = #move s }; return v[0] + cast(u8, o.count)",
+                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; v[1] = \"d\"; return v[1][0]",
+                 "var v = [\"b\", \"c\"]; if i == 1 { let s = make(); v[1] = s.view() }; return v[0][0]",
+                 "var v = [\"b\", \"c\"]; var n: u8; for j in 2 { let s = make(); v[j] = s.view(); n += v[j][0] }; return n",
+                 "var r = Reader{\"b\", 0}; var n: u8; for _ in 2 { let s = make(); r.start(s.view()); n += r.peek() }; return n"]
+    {
+        let source = Format.toString("%func get(i: u64)->u8 { discard i; % }\n", Types, body)
+        var file   = SourceFile.fromText("t.swg", source.toString())
+        var unit: SyntaxUnit
+        unit.parse(ref file)
+        let program = lowerSources([LoweringSource{ref file, ref unit}])
+        Swag.require(program.errorCount == 0, unit.diagnostics.items.isEmpty() ? body : unit.diagnostics.items[0].message.toString())
+    }
+}

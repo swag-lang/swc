@@ -2412,7 +2412,7 @@ private impl BorrowAnalyzer
             }
         }
 
-        if summary.endedCount != 0 and (not marks.isEnd(.at) or marks.changes.isDrop(.at))
+        if summary.endedCount != 0 and (not marks.isEnd(.at) or marks.changes.isDrop(.at) or marks.changes.isBlockEnd(.at))
         {
             let place    = (unwrap .module).functions[target].hasNewResult ? 1_u32 : 0
             let receiver = all.changers[target] and place < .given.count ? .given[place] : NoPlace

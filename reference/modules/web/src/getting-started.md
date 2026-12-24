@@ -102,6 +102,8 @@ dependencies. It is written in Swag like everything else. The starter selects an
 executable backend, and `src/main.swg` contains the same `#main` hook as the script.
 
 A build writes its files in the `.output` directory of the workspace, grouped by module and configuration.
+When nothing that a program comes from changed, the next build keeps its file and says that it is up to date.
+`--rebuild` compiles it again.
 The code that is kept for scripts is in a cache of your user, which `swc info` shows.
 
 Add another module to the same workspace with `swc new module tools --workspace hello`.

@@ -1522,6 +1522,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.017 — Remove the bright edge above the inclined reflector
 
+- Evidence: `periscope-silver.glb`, camera 0, High, 960x540 at half scale, turning by +1 degree
+  per frame. At frame 30 the volume reports sky visibility close to one at the left wall and
+  floor junction (x 140..219, y 480..539), falling to zero after 16 still frames. The screen
+  gather bounds this leak on rough receivers. Check the volume itself with the gather off.
 - Next: check the ceiling seam in the dark control first. Separate probe visibility
   at the wall junction from screen-space reflections on the ceiling and the mirror.
 - Evidence: `render-benchmark/reports/periscope/report.html` compares a 45-degree
@@ -3133,35 +3137,66 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   error against Cycles and no more noise in motion.
 - Related: std.prism.gi.149
 
-### std.prism.gi.152 — Keep the surfaces that enter the screen during a turn as smooth as settled ones
+### std.prism.gi.152 — Keep newly visible surfaces as bright as settled ones during a turn
 
 - Evidence: Sponza upper gallery, eye (-12, 6.3, 5), yaw 345 turning by -1.5 degrees a frame (also
-  285 by +1.5), pitch 0, field of view 55, 1344x1184, render scale 0.5, High, `solar-hour 12`. The
-  vaults and the floor carry vertical patches as wide as a gather tile (32 output pixels) that the
-  settled view lacks. Arc iGPU.
-- Evidence: the patches disappear without the adaptive final gather (`-screen-diffuse false`): the
-  difference between moving and settled frames falls by 30 % and the flicker by 37 %, for a settled
-  image up to 2 codes of 255 darker on average and 4 to 5 codes away per pixel. Native resolution and a turn of 0.3 degrees a frame also
-  reduce them.
-- Evidence: without effect on the patches: the history of the screen probes, the per-frame offset of
-  the probe grid, the screen traces of the gather, the surface-cache cell settings. The age of the
-  pixel history is a smooth ramp, not patches. Forcing a blend of 0.3 or a history of 4 frames left
-  them too, which contradicts their being born at the screen edge: check that first.
-- Evidence: over both turns, interpolating the probes of the 3x3 tiles around a pixel (tent weights
-  times plane support in `gatherfilter.comp`) lowers the error by 4 % at no measured cost, three
-  packets of rays by 8 % for 2 ms more, both with a history of 10 frames in motion by 12 %. None
-  removes the patches.
-- Next: dump for one moving frame the probes of a few tiles (position, sectors, matched previous
-  probe) and the gather signal before the temporal pass, and find which of them steps at the tile
-  edges. Vary the workgroup size of the gather history pass to see whether the period follows.
-- Done when: the moving frames of this turn differ from their settled ones without rectangular
-  patches, at no more GPU time and no higher error against Cycles.
+  285 by +1.5), pitch 0, field of view 55, 1344x1184, render scale 0.5, High, `solar-hour 12`, Arc iGPU.
+  Before spatial reconstruction the moving frames averaged 0.78 and 0.17 codes of 255 darker
+  than the same poses at rest.
+- Evidence: the first packet of a newly visible tile can dominate the upscaler history throughout
+  a turn. Reducing the initial reconstruction weight alone leaves rectangular patches. Relying on
+  the probe volume for longer than four frames darkens the vaults and the floor.
+- Evidence: `salon-cove.glb`, camera 0, High, GI on, 960x540 at half scale, 64 warmup frames,
+  32 frames turning by +1 degree each. On the left wall (x 30..179, y 160..409), frames 22, 23,
+  30 and 31 used to average 4.6 codes darker than the same poses after 64 still frames.
+  Interleaving the spatial taps and fading in the first sample bring the bias to +0.26 codes.
+  At frame 30 the maximum contrast between columns 16 pixels apart drops from 6.13 to 0.83.
+  The narrower strip under the cornice still shows patches in frames 6 and 7, where an
+  adjacent column interrupts the plane used to borrow light.
+- Evidence: over the two Sponza turns the mean absolute error drops from 3.21 to 3.05 codes.
+  The mean of the GPU medians rises from 25.12 to 27.45 ms, including 3.99 to 4.39 ms for
+  the screen probe passes. Repeat under stable load before attributing the full difference
+  to the gather. The ten fixture paths average 5.77 ms in both versions.
+- Evidence: on the same turn in `hall-pin.glb`, a rare hit on a small ceiling emitter lit
+  an entire tile. Sampling the emitters explicitly reduces the mean absolute error in the
+  leftmost 160 columns at frame 31 from 32.96 to 3.86 codes against the pose after 80 still frames.
+- Local check only: on the Bistro exterior, Scooter camera at noon, same turn and resolution,
+  red spots move across the leftmost 120 columns in both versions. Check the masonry at frames
+  22 and 23 and the dark door at frames 30 and 31. The source remains unknown.
+- Evidence: `duo-split.glb` and `dye-honey.glb`, camera 0, High, GI on, 960x540 at half
+  scale, environment intensity 0, exposure 1. After 64 warmup and 12 still frames turn by
+  +1 degree per frame. At frame 30 a bright rectangle enters on the left pillar. In x 1..11,
+  y 190..217 the mean luminance exceeds the same pose after 64 still frames by 16.3 and
+  11.6 codes of 255 respectively on `6545c5d1a5`, versus 17.0 and 12.0 on `5f7e38db83`.
+  Immediately below it (y 222..249) the errors are +0.1 and -4.2 on `6545c5d1a5`.
+- Evidence: same turn at exposure 6 on `uplink-gold.glb`. Vertical stripes cross the left
+  wall at frames 22 and 23 in both versions. Average each column over y 180..319, then
+  compare it to the mean of its neighbors 16 pixels to either side. Over x 24..91 the
+  mean absolute difference at frame 22 is 1.38 codes in motion and 0.37 at rest on
+  `6545c5d1a5`. The pattern is fainter on `relay-silver.glb` (0.75 and 0.51).
+- At the entering edge, half the taps can fall outside the view and the other half across
+  the pillar. Disabling screen diffuse alone brings the Duo Split rectangle to +0.25 codes,
+  but raises the Uplink Gold frame error. Reorienting the existing four taps along the edge
+  keeps two on the pillar. With the BT.709 weights of `finalgather.motion.swg`, the signed
+  pillar errors change from +16.42 to -2.07 and +11.28 to -0.10. The wall contrast changes
+  from 1.41 to 0.53 and 0.90 to 0.34 respectively. Some shading remains on the moving walls.
+- Local check only: Bistro exterior at noon, Scooter, same turn and a lateral move of
+  0.006 camera distances per frame. With deferred meshes the foliage on the right at travel
+  frame 31 differs in shape from the settled pose. Mean error across both paths rose from
+  7.30 to 8.58. With geometry loaded up front and textures streamed, it fell from 7.05 to
+  6.71. Check mesh residency and detail changes on entry before attributing the difference
+  to the gather. Both runs reported eight quiet frames before warmup.
+- Next: compare the first four frames of each receiver with the settled pose on both sides of
+  the column. Separate missing plane support from error already present in the borrowed light.
+  Check the first eight frames after stopping on `forge-mirror.glb` as well.
+- Done when: both turns retain the settled brightness without tile-shaped patches, at no more GPU
+  time and no higher error against Cycles.
 - Related: std.prism.gi.042, std.prism.gi.150, std.prism.gi.153
 
 ### std.prism.gi.153 — Decide what the adaptive final gather is worth against the probe volume
 
-- Evidence: at the view of std.prism.gi.152 the final gather costs about 3.3 ms of GPU, causes the
-  patches seen in turns, and changes the settled image by 4 to 5 codes of 255 per pixel on average.
+- Evidence: at the view of std.prism.gi.152 the final gather costs about 3.3 ms of GPU
+  and changes the settled image by 4 to 5 codes of 255 per pixel on average.
 - Next: render that view and two other Sponza views with Cycles, and compare the settled and moving
   frames with and without the gather against it.
 - Done when: High keeps the gather because it is measurably closer to Cycles, or a cheaper and

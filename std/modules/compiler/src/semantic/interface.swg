@@ -570,6 +570,11 @@ func checkImplMethod(program: *Program, index: u32)
         return
     }
 
+    if interfaceMethod(program, index) != NoValue
+    {
+        return
+    }
+
     let goal  = goalOf(program, info.container)
     let name  = program.symbols[info.symbol].name
     let first = program.find(program.types.interfaceOf(goal).symbol, name)
@@ -580,7 +585,16 @@ func checkImplMethod(program: *Program, index: u32)
         return
     }
 
-    var next = first
+    reportSignature(program, program.symbols[first].index, index)
+}
+
+// Returns the method of an interface that one of an implementation answers, or `NoValue`.
+func interfaceMethod(program: *Program, index: u32)->u32
+{
+    let info  = deref program.function(index)
+    let goal  = goalOf(program, info.container)
+    let first = program.find(program.types.interfaceOf(goal).symbol, program.symbols[info.symbol].name)
+    var next  = first != 0 and program.symbols[first].kind == .Function ? first : 0_u32
     while next != 0
     {
         let method = program.symbols[next].index
@@ -588,11 +602,11 @@ func checkImplMethod(program: *Program, index: u32)
         resolveSignature(program, method)
         if takesSame(program, method, index) and answersSame(program, method, index)
         {
-            return
+            return method
         }
     }
 
-    reportSignature(program, program.symbols[first].index, index)
+    return NoValue
 }
 
 // Returns the first struct lent at the start of another that implements an interface, or `Invalid`.

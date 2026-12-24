@@ -67,14 +67,20 @@ impl NoticeLine
 
     // Returns the natural width before wrapping.
     mtd measureWidth()->f32
+        where ends any Application
+        where ends any Theme
     {
         return TextLeft + Math.max(.heading.measure({}).preferred.x, .detail.measure({}).preferred.x)
     }
 
     mtd headingHeight(textWidth: f32)->f32
+        where ends any Application
+        where ends any Theme
         => Math.max(Height, Math.ceil(.heading.measure({textWidth, 0}).preferred.y))
 
     mtd measureHeight(width: f32)->f32
+        where ends any Application
+        where ends any Theme
     {
         let textWidth = Math.max(1, width - TextLeft)
         let detailH   = .detail.isLocallyVisible() ? Math.ceil(.detail.measure({textWidth, 0}).preferred.y) : 0
@@ -343,6 +349,7 @@ impl VaultList
 
     // Closes the old slot and opens the new one from their current on-screen heights.
     mtd unfold(chosen: string)
+        where ends any Application.animator
     {
         let extra   = chosen.count == 0 ? 0 : Math.max(0, .card.measureHeight(.rowWidth()) - VaultRow.Height)
         var changed = false
@@ -596,6 +603,8 @@ impl VaultList
 
     // Draws the hint below the hairline on the home page.
     mtd paintHomeFoot(painter: *Painter)
+        where ends any FontCache
+        where ends painter
     {
         let colors = .themeColors()
         painter.fillRect(.ruleRect, colors.line)
@@ -611,6 +620,8 @@ impl VaultList
     // Draws the section label of a group in `rect`, and its count after it in faint mono. An empty
     // `rect` is a group with no vault, which says nothing.
     mtd paintGroupHead(painter: *Painter, rect: Math.Rectangle, label: string, count: u64)
+        where ends any FontCache
+        where ends painter
     {
         if rect.width <= 0
         {

@@ -71,6 +71,7 @@ namespace Fuse
     }
 
     func releaseRuntime(runtime: *Runtime)
+        where ends runtime
     {
         g_RuntimeMutex.lock()
         defer g_RuntimeMutex.unlock()
@@ -112,6 +113,7 @@ namespace Fuse
     impl MountedVolume
     {
         mtd start(path: string, password: [..] const u8, target: string, readOnly: bool, protectionPassword: [..] const u8) fail
+            where ends .worker
         {
             if target.count == 0 or target[0] != '/' or not Utf8.isValid(target)
             {
@@ -196,6 +198,8 @@ namespace Fuse
         }
 
         mtd stop()
+            where ends .worker
+            where ends any Runtime
         {
             // Detaching wakes fuse_loop and prevents new kernel requests. Join before any
             // callback-visible memory, crypto keys or the dynamic library can disappear.
@@ -265,6 +269,9 @@ namespace Fuse
         }
 
         mtd close(force = false) fail
+            where ends .volume
+            where ends .worker
+            where ends any Runtime
         {
             try .prepareStop(force)
             .stop()
@@ -297,6 +304,7 @@ namespace Fuse
 }
 
 func mountVaultNative(path: string, password: [..] const u8, destination: string, readOnly: bool, protectionPassword: [..] const u8)->*void fail
+    where result from nothing
 {
     let owner = Memory.new!{Fuse.MountedVolume}()
     defer #fail Memory.delete(owner)

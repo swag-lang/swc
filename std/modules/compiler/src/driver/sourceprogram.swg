@@ -32,6 +32,7 @@ struct SourceProgram
     record: maybe *BuildRecord = null       // Remembers the files that `build` writes
     passed: u32                             // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
+    proposal: maybe *Semantic.ClauseProposal     // Receives the clauses that the signatures lack
 
     private
     {
@@ -51,6 +52,7 @@ struct SourceProgram
         watch:       Time.Stopwatch        // Time of the two parts of the command
         isReady:     bool                  // The second part has something to do
         made:        Array!{u8}            // Bytes of the file to write
+        checks:      String                // What `--show-checks` writes
         madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
         madeDebug:   Array!{u8}            // Bytes of the debug information that goes with it, or nothing
         madeCount:   u64                   // Number of functions of the program it holds
@@ -102,9 +104,9 @@ impl SourceProgram
         .warnings = WarningNames.of(options)
         let isTest = options.command == .Test
         var last   = isTest ? options.stage : .All
-        if options.command == .Syntax or options.command == .Sema
+        if options.command == .Syntax or options.command == .Audit or options.command == .Sema
         {
-            last = options.command == .Syntax ? .Syntax : .Sema
+            last = options.command == .Sema ? .Sema : .Syntax
         }
 
         .load(paths, isTest, last == .Lex)
@@ -115,6 +117,13 @@ impl SourceProgram
         {
             .stage("syntax", [files.toString()], .watch.elapsedMicroseconds())
             .reportMissing()
+            if options.command == .Audit and not .writer.errorCount
+            {
+                var audit: SafetyAudit
+                audit.read(ref .set, .writer)
+                audit.write(.writer, .watch.elapsedMicroseconds())
+            }
+
             return
         }
 
@@ -477,6 +486,7 @@ impl SourceProgram
             isLoaded: isBuild and .artifact == .SharedLibrary and .options.exportDirectory.length == 0,
             isRuntime: .isRuntime,
             facts: .facts,
+            proposal: .proposal,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
@@ -1464,7 +1474,7 @@ impl SourceProgram
             libraryModules.add(cast(u32, i))
         }
 
-        let choices = ProgramOptions{
+        var choices = ProgramOptions{
             interfaceName: hasInterface ? .name.toString() : "",
             libraries: libraries.toSlice(),
             libraryArchives: archives.toSlice(),
@@ -1476,8 +1486,21 @@ impl SourceProgram
             hasDebugInfo: .options.hasDebugInfo,
             isTest: artifact == .Test,
             workers: .options.workers,
+            countsChecks: .options.showsChecks,
             directory: .options.directory.toString(),
             native: native}
+
+        var codePath: String
+        if .held.isOpen()
+        {
+            codePath          = .held.codePath(artifact)
+            choices.keptPath  = codePath.toString()
+            choices.keptState = .held.choices()
+            if .options.isRebuild
+            {
+                discard catch File.delete(codePath.toString())
+            }
+        }
 
         if .options.command == .Build
         {
@@ -1532,6 +1555,7 @@ impl SourceProgram
         .made      = #move program.bytes
         .madeDebug = #move program.debugFile
         .linked    = #move program.linked
+        .checks    = .options.showsChecks ? program.checks.describe() : String{}
         if artifact == .StaticLibrary
         {
             var defined: Array!{string}
@@ -1672,6 +1696,7 @@ impl SourceProgram
         }
 
         .stage("build", [countText(.madeCount, "function").toString(), file.toString()], .making.elapsedMicroseconds(), .writer.errorCount)
+        .writer.write(.checks)
         return path
     }
 

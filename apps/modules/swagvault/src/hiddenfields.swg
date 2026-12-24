@@ -21,6 +21,7 @@ struct HiddenFields
 // The capacity comes first, then the room the outer volume keeps, then the hidden access. The
 // units are listed in the order `parseCapacity` reads them.
 func buildHiddenCreateForm(dialog: *FormDlg)->HiddenFields
+    where ends any FormLayoutCtrl
 {
     let form  = dialog.form
     let texts = appStrings()
@@ -48,6 +49,8 @@ func buildHiddenCreateForm(dialog: *FormDlg)->HiddenFields
 // Fills `dialog` with the hidden access that protects a hidden volume during an outer mount, and
 // returns its fields. Only `password` and `keyFiles` are set.
 func buildHiddenProtectionForm(dialog: *FormDlg)->HiddenFields
+    where ends any FormLayoutCtrl.children
+    where ends any FormLayoutCtrl.rows
 {
     let form  = dialog.form
     let texts = appStrings()

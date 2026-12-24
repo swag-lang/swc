@@ -13,11 +13,11 @@ struct FunctionQueue
     private
     {
         links:     maybe *const CallOrder
-        pending:   Array!{u32}        // Functions and cycles that each function waits for
-        waiting:   WaitList           // Functions that wait for each function
-        outside:   WaitList           // Functions that wait for each cycle
-        members:   Array!{u32}        // Functions of each cycle that are not finished
-        priority:  Array!{u64}        // Work that only starts after each function, with its own
+        pending:   Array!{u32}     // Functions and cycles that each function waits for
+        waiting:   WaitList        // Functions that wait for each function
+        outside:   WaitList        // Functions that wait for each cycle
+        members:   Array!{u32}     // Functions of each cycle that are not finished
+        priority:  Array!{u64}     // Work that only starts after each function, with its own
         ready:     PriorityQueue!{ReadyFunction}
         left:      u32     // Functions that are not finished
         idle:      u32     // Threads without a function
@@ -77,8 +77,9 @@ impl FunctionQueue
     // Prepares the functions of `module`.
     //
     // `calls` holds its direct calls, `links` the functions whose address is taken too, and `copies` the first code
-    // of functions that call each other. They must stay as they are until the last function is finished.
-    mtd start(module: *const IrModule, calls, links: *const CallOrder, copies: *CycleCopies)
+    // of functions that call each other. They must stay as they are until the last function is finished. `isDone` tells
+    // the functions that are finished already, or is empty.
+    mtd start(module: *const IrModule, calls, links: *const CallOrder, copies: *CycleCopies, isDone: [..] const bool = [])
     {
         let count = cast(u32, module.functions.count)
         .links = links
@@ -89,15 +90,24 @@ impl FunctionQueue
         reset(ref .members, links.cycles.count, 0)
         for function in count
         {
+            let isLeft = isDone.count == 0 or not isDone[function]
+            .left -= isLeft ? 0 : 1
+            .members[links.cycleOf[function]] += isLeft ? 1 : 0
+        }
+
+        for function in count where isDone.count == 0 or not isDone[function]
+        {
             let cycle = links.cycleOf[function]
-            .members[cycle] += 1
-            for callee in links.callsOf(function) where links.cycleOf[callee] != cycle
+            for callee in links.callsOf(function) where links.cycleOf[callee] != cycle and .members[links.cycleOf[callee]] != 0
             {
                 .outside.add(links.cycleOf[callee], function)
                 .pending[function] += 1
             }
 
-            for callee in calls.callsOf(function) where links.cycleOf[callee] == cycle and not calls.isRecursive[callee] and not module.functions[callee].isKept
+            for callee in calls.callsOf(function) where links.cycleOf[callee] == cycle and
+                                                        not calls.isRecursive[callee] and
+                                                        not module.functions[callee].isKept and
+                                                        (isDone.count == 0 or not isDone[callee])
             {
                 .waiting.add(callee, function)
                 .pending[function] += 1
@@ -106,7 +116,7 @@ impl FunctionQueue
             // The calls of a copy become its own.
             for copied in calls.callsOf(function) where links.cycleOf[copied] == cycle and copies.copyOf(copied) != null
             {
-                for callee in links.callsOf(copied) where links.cycleOf[callee] != cycle
+                for callee in links.callsOf(copied) where links.cycleOf[callee] != cycle and .members[links.cycleOf[callee]] != 0
                 {
                     .outside.add(links.cycleOf[callee], function)
                     .pending[function] += 1
@@ -116,7 +126,7 @@ impl FunctionQueue
 
         .findPriorities(module, calls, links)
         .ready = PriorityQueue!{ReadyFunction}.create(func(left, right) => left.priority > right.priority ? -1 : left.priority < right.priority ? 1 : 0)
-        for function in count where .pending[function] == 0
+        for function in count where .pending[function] == 0 and (isDone.count == 0 or not isDone[function])
         {
             .addReady(function)
         }
@@ -155,27 +165,30 @@ private impl FunctionQueue
         // Sort the functions by cycle, then callees first: each one comes after those it waits for.
         var place: Array!{u32} = links.cycles
         var order: Array!{u32}
-        reset(ref order, .left, 0)
+        let count = cast(u32, module.functions.count)
+        reset(ref order, count, 0)
         for function in calls.order
         {
             let cycle = links.cycleOf[function]
             order[place[cycle]] = function
-            place[cycle] += 1
+            place[cycle]        += 1
         }
 
-        reset(ref .priority, .left, 0)
-        for i in .left
+        reset(ref .priority, count, 0)
+        for i in count
         {
-            let function = order[.left - 1 - i]
+            let function = order[count - 1 - i]
             var after    = 0_u64
             .waiting.visit(function)
             {
                 after = Math.max(after, .priority[waiter])
             }
+
             .outside.visit(links.cycleOf[function])
             {
                 after = Math.max(after, .priority[waiter])
             }
+
             .priority[function] = after + module.functions[function].code.count
         }
     }

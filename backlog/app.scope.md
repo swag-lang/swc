@@ -247,11 +247,18 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   film of ten seconds that takes thirty is also what a person sees on such a machine.
 - Done when: the journey passes on a loaded machine without a GPU, or the owner keeps it for machines with one.
 
-### app.scope.043 — Make the reported multiview and video tests stable
+### app.scope.043 — Make the reported video test stable
 
-- Evidence: reported as unstable, not reproduced yet:
-  `tests/cases/functional/multiview/multiview.swg` near line 157 (restored viewer state) and
-  `tests/cases/functional/viewers/video/video.swg` near line 2225 (picture subtitles after a seek).
-  Both run headless, so the real-time global illumination of Prism is not expected to matter.
-- Next: run each test repeatedly under load and record the failing assertion.
-- Done when: both tests pass repeatedly under load.
+- Owner: the session "Release officielle GitHub", which changes the tests whose result depends on the load.
+- Evidence: `tests/cases/functional/viewers/video/video.swg:2225` panics at line 2252, `subtitle cue index exceeds the cue
+  count`, in 1 run of 24 under load. The track that it decodes holds fewer than its 4 cues. `matroska.swg` publishes the
+  picture subtitles several times, and `publishedPictureSubtitles` gives the seek window first.
+- Evidence: waiting for 4 cues before the assertions is not enough: 2 runs of 30 still failed. Reproduce it with two runs
+  at a time and no pinning to a processor; pinned, 40 runs of 40 passed with that wait.
+- Evidence: `golden/viewers/video/video.swg:209` and `:217` differed from their images, both in the same 3 of these 30 runs.
+  The cause is unknown.
+- Evidence: two tests of `explorer.swg`, near lines 238 and 485, look at the home page just after `window.closeFile()`.
+  `completeViewerClosing` after it is the likely correction; no failure was counted.
+- Next: check whether a window of cues can replace a fuller list, and whether `releaseReplacedTracks` can free the track that
+  the test keeps across `seekSeconds`. The player is then at fault, and a change of the test would hide it.
+- Done when: the tests pass repeatedly under load.

@@ -172,10 +172,16 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let scene = unwrap workspace.scene()
     scene.linked = false
     openViews(ref host, workspace)
-    for ref view in scene.views
+    for ref view, index in scene.views
     {
         let film = assume cast(*Viewers.Film.Panel, view.document!.currentView)
         pinVideoFrame(film, 0)
+
+        // Loading a view fires the timers of the others: a fast one would leave their floating commands there.
+        if index + 1 < scene.views.count
+        {
+            view.document.concealViewerBar()
+        }
     }
 
     scene.linked = true

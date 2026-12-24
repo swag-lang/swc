@@ -888,7 +888,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
-        hasConstraints: tree.child(item.node, Slot.FunctionDecl.Constraints) != 0,
+        hasConstraints: hasConditions(tree, item.node, cast(u32, Slot.FunctionDecl.Constraints)),
         container: item.parent,
         unit: item.unit,
         node: item.node,
@@ -2493,6 +2493,11 @@ func resolveSignature(program: *Program, index: u32)
     resolved.returnType     = isInferred ? Native.Invalid : result
     resolved.isInferred     = isInferred
     resolved.signatureState = info.bindings != 0 and program.errors != hadErrors ? .Failed : .Done
+
+    if isPlain and tree.child(info.node, Slot.FunctionDecl.Constraints) != 0 and not body.isPattern
+    {
+        readClauses(ref body, index)
+    }
 
     if info.kind == .Host
     {

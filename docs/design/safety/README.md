@@ -1,0 +1,573 @@
+# Strict safety
+
+Status: the foundation is being built, and no rule is checked yet. The [decisions](#decisions) that are taken are given
+as such, the others are still questions. The order of the work is in [migration.md](migration.md), its open entries in
+[design.safety.md](../../../backlog/design.safety.md), and what the design rests on was [measured](measures.md).
+
+Today Swag finds mistakes: what the compiler cannot prove, it says nothing about. Strict safety gives a guarantee:
+what the compiler cannot prove, it refuses. The program states what the compiler cannot see from one function alone,
+and the compiler only checks these statements. Most of the code is written by an AI agent, so that a longer signature
+costs little, and an answer in a second is worth a lot.
+
+## The guarantee
+
+In a program built in `release-safe`, whose modules are all strict, and whose [trusted](#trusted-code) blocks keep the
+promise that they state:
+
+| Fault | What excludes it |
+| --- | --- |
+| Use after release, double release, a view that outlives its storage | Proven |
+| Null, uninitialized storage, a wrong case of a tagged union, a forged type | Proven, or excluded by the language |
+| Index out of range, division by zero, integer overflow | Proven, or a test that stays in the program |
+| Data race | Proven |
+| Deadlock between locks, tasks, channels and executors of the program | Proven |
+| Lock that is never released, wakeup that is lost | Excluded by the types, or a time limit |
+| Decision on a value read under a lock that was released since | Proven inside a function |
+| A stop that the signature does not tell, where the program asks for none | Proven |
+
+`release` proves the same things and leaves the tests out, so it has the guarantee only where nothing had to be tested.
+The audit says which functions these are. `release` gets the tests too, and with them the guarantee, once they
+[cost](#limits-that-the-design-accepts) what the design accepts.
+
+What it does not say:
+
+- That the program does the right thing. A contract can be wrong, and a race between two correct operations, such as
+  two users who edit one file, is a question of design.
+- That the program ends. A task can loop for ever, and others then wait for it. A loop that reads an atomic until it
+  changes is such a loop, even when two tasks do it for each other.
+- That the program always has enough memory or stack. It then stops, and corrupts nothing.
+- That it gives back early what it no longer needs. A list that only grows is not an error.
+- Anything about foreign code, the system or the hardware, beyond what a trusted block states about them.
+- That the compiler and the runtime have no defect. [Validation](#validation) is how this is looked for.
+
+## Principles
+
+1. **One function at a time.** A body is checked with the signatures of what it calls, never with their bodies. No
+   summary to settle, no pass on the whole program. The only order is the one of the private functions of a file.
+2. **The program proves, the compiler checks.** The compiler never searches. When a rule needs a fact that it cannot
+   see at once, it asks for a statement and names it.
+3. **What is unknown is refused.** This is the difference with the analyses of today, whose silence means nothing.
+4. **A statement is never believed.** A false clause is an error in the function that has it, or a trusted block that
+   the audit counts.
+5. **The usual case has no clause.** The defaults are the ones that most functions follow.
+6. **One mechanism.** Release, growth, unlocking, and lending to a task are the same event for a view: the storage
+   stops being there for it.
+7. **No option changes what is accepted.** Neither an optimization level nor a configuration.
+
+## Storage and views
+
+### Who owns, who looks
+
+| Written | Meaning |
+| --- | --- |
+| `T`, `String`, `Array!{T}` | Owns its content, as today |
+| `Own!{T}` | Owns one object on the heap, and releases it at its end. Moved with `#move`, and not read once it is moved out |
+| `Children!{T}` | Owns the objects of a tree under another one, and keeps their `Up` fields. The only place for an object that has one |
+| `*T`, `[..] T`, `string`, `any` as a parameter or a local | A view, which ends with the call or the block |
+| A view in a field, with `#[Swag.View]` | Makes the whole struct a view: it cannot outlive what the field shows |
+| `#[Swag.Up] parent: maybe *T` | Shows the owner of this object. Written by the compiler only |
+| `#[Swag.Owns] root: *T`, as today | Owned, and released by the `opDrop` of the struct. For the inside of a collection: the rest uses `Own` |
+| `Handle!{T}` | A number that finds the object, or nothing once the object is gone |
+
+A pointer field without one of these marks is refused in strict code. It is the only question that today's rules leave
+open, since a plain `*T` can own, look or point back. The workspaces have about 2,500 such fields. The other 28,000
+pointers in their sources are parameters, results and locals, which need no mark.
+
+`Up` is for trees, such as the windows of `gui`. The compiler writes the field when an owner receives the object, and
+clears it when the object leaves. Reading it needs no test at run time, with these conditions:
+
+- Only a field of type `Children!{T}` receives an object that has an `Up` field. `Array` and the other collections
+  refuse it, so they know nothing of owners.
+- When the owner moves, the `Up` fields of what it owns follow, in `opPostMove` of `Children`. An owner in an `Own` does
+  not move, which costs nothing.
+- When an owner ends, the `Up` fields of what it owns are cleared before its first field is released.
+- An object with an `Up` field is not lent to a task. The whole tree moves, or nothing does.
+
+`Handle` is for everything else that points across a graph: a selection, a target of a callback, a cache. Its cost is
+one comparison at each use, and the program must say what it does when nothing is there. The table that a handle looks
+in is storage like any other: bound to an executor, or guarded. Moving an object to another task empties its entry.
+
+An object cannot be put inside itself, which would leave a circle that nobody releases. When the types allow it and
+the new owner is reached through a pointer, the insertion climbs the `Up` fields to check it. This test stays in
+`release`. Without `Up` fields to climb, the insertion is refused.
+
+An allocator is a place too. What is allocated in an arena shows it, and cannot outlive it (language.design.074). The
+allocator is in the context, where a signature does not show it. So in a block that installs an arena, each owner that
+a call returns or can write shows this arena, unless the call has `never allocates`. An owner that shows an arena is
+not moved to another task.
+
+### What ends a view
+
+A view has a set of origins: the places that it can show. An event ends a place, and every view of that place with it.
+Reading an ended view is an error, taking it again is the fix.
+
+A place is written in one of two ways, because an object on the heap can be reached by several paths:
+
+- **A path** from a local, or from a parameter: `list`, `me.buffer`. The compiler sees that nothing else is meant.
+- **A class**, for what is reached through a pointer: `any Wnd.items`, the field `items` of every `Wnd`. An event
+  there ends all the views that went through this field, whatever the object. It can end more than needed, never less.
+
+A variable has the same origins for its whole life: the ones of all that is assigned to it. Variables that are copied
+to each other share theirs, and so do a variable and a pointer to it. Reading an element of a collection of views
+gives the origins of the collection. Two unrelated uses need two variables.
+
+These are the events:
+
+| Event | Example |
+| --- | --- |
+| The owner ends or is moved | end of a block, `#move value` |
+| The content is released, moved out or replaced | `clear`, an `add` that grows, an assignment |
+| A tagged union gets another case | `shape = .Circle{...}` |
+| A lock is released | end of `scopedLock`, or a wait that gives it back, for what the lock guards |
+| Storage is lent to a task that writes it | `spawn`, until `join` |
+| Another task can run on this thread | `join`, `parallel for`, `helpUntil`, for the `tls` storage |
+| A call says that it ends the place | `where ends` in its signature |
+
+In one task, two pointers can write to the same object, unlike in Rust. Nothing breaks when a number changes under a
+view: only an event of the table does. This is what `gui` needs, and what makes Rust refuse correct programs. Writing
+alone becomes a condition only when another task can look, and [lending](#lending) is then in the signature.
+
+### Clauses
+
+The clauses follow `where`, one per line, after the result. The words after `where` have a meaning there only, so no
+new keyword is reserved. Each `where` has one clause: a function that ends two places has two.
+
+```swag
+public mtd toSlice()->[..] T
+    where result from me
+
+public mtd addView(value: *T)
+    where me keeps value           // The receiver now shows 'value', and cannot outlive it
+    where ends .buffer
+
+func longest(a, b: string)->string
+    where result from a or b
+
+mtd const at(index: u64)->*const T
+    where index < .count
+    where result from .buffer
+```
+
+| Clause | Without it |
+| --- | --- |
+| `result from <place> or <place>`, `result from nothing` | The result of a method shows its receiver, the one of a function its only view parameter. With several, the clause is required |
+| `<place> keeps <parameter>` | The call keeps nothing |
+| `ends <place>` | The call ends nothing. A `const` receiver cannot have it |
+| `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
+| `drops <type>` | The call releases no value of this generic type |
+| `lends <place> to <group>` | The call leaves nothing to a task, not even until its end |
+| `holds <lock>`, `ends tls` | The call needs no lock, and does not run another task here |
+| `<condition>` on values | No condition |
+| `locks <level>`, `never locks` | The call may take any lock, so nobody can make it with a lock held |
+| `waits <level>` | The call waits for nothing, except for a lock |
+| `on <executor>` | The function runs anywhere |
+| `never <effect>` | No promise, see [effects](#effects) |
+
+The places are parameters, their fields and globals. They replace the names of lifetimes: `result from source.text`
+says more than `'a`, and there is nothing to declare or to pass along.
+
+A private function needs no clause. The compiler reads what its body does, the functions that it calls before it, inside
+its file only. When private functions call each other in a circle, one of them has its clauses written. What was found
+is in the table of the signatures like the rest, for the code of the file that is copied elsewhere. A clause that is
+written is checked, and is then what the callers see.
+
+These rules make a call safe without its body:
+
+- What a call ends must not be reached by another of its arguments. Two locals are apart. Two pointers that can lead
+  to the same type, by what their types hold, are not. The body can then use its parameters without asking whether
+  they are the same.
+- An error that a call raises shows all of its view parameters, unless its type owns what it says.
+- A place whose content was moved out by a call has received another value, or its type is `maybe`.
+- `ends any Wnd` ends every view of a `Wnd`, or of what it holds, that the caller has: the code after the call goes back
+  to its `Handle`. `pin` keeps one object alive for a block, and its
+  release then waits for the end of the block. If its owner goes first, its `Up` is cleared.
+
+A type whose objects are reached from everywhere, such as `Wnd`, does not release them where they are closed. It gives
+them to the loop that owns them, which releases them between two events. Closing a window then ends nothing, a handler
+of a click needs no clause, and `ends any Wnd` stays on the functions that run this loop: the ones that open a modal
+dialog, mostly. `gui` works like this already. In it, 102 functions need the clause, and not
+[1,918](measures.md#4-classes-and-correct-functions-that-are-refused).
+
+A call through `func`, a closure or an interface follows the clauses of its type. A type without clauses accepts only
+functions that need none. An override cannot do more than what its interface states. A closure can change what it
+captured: the type of the parameter says it, and the call that receives the closure is then the event.
+
+### What a drop does
+
+The end of a value runs code that no line of the source shows. `Array!{Own!{Wnd}}.clear` releases windows, and the end
+of a `Task` waits for it. The compiler computes for each type, once, what its end does: the types that it releases,
+the locks that it takes, what it waits for, its other effects. This is the union of its fields and of its `opDrop`.
+
+Each end of a value counts as a call with this signature: the end of a block, an assignment over the old value, an
+element that is removed. Generic code says `drops T`, which each instance replaces by what its type does. An interface
+or an `any` that owns its value states the most that the end can do, and the conversion checks it.
+
+## Threads
+
+A task is what runs on its own: a child of a `TaskGroup`, a `Task`, a partition of `parallel for`, the work of an
+`Executor`, a callback of the system on its own thread.
+
+### What a task can reach
+
+| Storage | Who reads | Who writes |
+| --- | --- | --- |
+| Local | Its task | Its task |
+| Moved into the task | The new task | The new task |
+| [Lent](#lending) as `const` | Both | Nobody until `join` |
+| Lent with `ref` | The new task | The new task, until `join` |
+| Guarded by a lock | Who holds it, shared or not | Who holds it alone |
+| Atomic | Everyone | Everyone, by its operations |
+| Bound to an executor | Its executor | Its executor |
+| Global constant, or written by `#init` before it starts a task | Everyone | Nobody |
+
+There is no other case, so that a write that another task can see at the same time cannot be written. A mutable global
+is atomic, guarded, bound to an executor or `tls`. `tls` belongs to a thread and not to a task: no view of it stays
+across a `join`, which can run another task on the same thread.
+
+The compiler finds from its fields whether a type can be moved to another task, and whether it can be read by several.
+A view of local storage cannot be moved, a counter that is not atomic cannot be shared, a handle of the system that
+belongs to a thread is bound to it. A type that hides a raw pointer states it in a trusted block. `const` is deep for
+this question: reading through a `const` view reaches no storage that a writer has.
+
+```swag
+var total: Swag.AtomicValue!{u64}
+var names: Array!{String} = load()
+var group: Swag.TaskGroup
+
+group.spawn(func|ref total, const names|() { total.add(countOf(names)); })
+Swag.print(names.count)          // Reading is fine
+names.clear()                    // Error: 'names' is lent to 'group' until its 'join'
+try group.join()
+names.clear()                    // Fine
+```
+
+`const names` in a capture is new. It lends the variable for reading, where `names` alone copies it.
+
+### Lending
+
+Two pointers to the same object are accepted in one task, so a plain write is in no signature. Storage can thus be
+lent only when nobody else can reach it:
+
+- Only a local that owns its storage can be lent, or a parameter whose function says `lends`. What is reached through
+  a global, a `Handle`, an `Up`, a lock or an executor is moved out first, or guarded.
+- `where lends d to g` is written even when the function joins before its end. At the call, no other argument may
+  reach the lent place, and the place then stays lent until the caller joins `g`.
+- What a captured value shows is lent with it, not only the variable.
+- The type of a closure says that it captures by `ref`. Such a closure is moved, and starts one task.
+- The storage outlives the group, which joins its children before it ends, also after an error. A `Task` that outlives
+  the block takes what it needs with `#move`.
+
+### Parallel loops
+
+A partition writes only what no other one can reach:
+
+- the element of its own index: `values[index]`, or `values[index * 4 + k]` with `k < 4`. All the accesses to `values`
+  in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
+- the part that a splitter gives it: rows, tiles, chunks, a stride. A splitter is a type of the runtime, checked once;
+- its own part of a reduction, joined at the end: `reduce sum with +`;
+- atomic and guarded storage.
+
+The storages that a loop writes are apart from each other and from what it reads. An element that is a pointer leads
+to storage that others can reach, so only what the element owns belongs to the partition. A loop inside another one
+can share only this part.
+
+A partition that the form does not show, such as `values[order[index]]`, goes through `Swag.Partition`, which tests at
+run time that no index comes twice. The test stays in the program.
+
+### Guarded storage
+
+```swag
+struct Cache
+{
+    #[Swag.Level("Cache")]
+    lock: Swag.Mutex
+
+    #[Swag.GuardedBy("lock")]
+    items: HashTable!{String, Image}
+}
+```
+
+`items` can be reached only where the compiler sees that the `lock` of the same object is held, through variables that
+nothing assigns meanwhile: in the scope of `scopedLock`, or in a method with `where holds .lock`. A view of `items`
+ends with the scope. `lock` and `unlock` by hand stay for trusted code. The workspaces call `lock` 413 times, and 283
+of these calls have their `unlock` in a `defer` just after: they become a scope.
+
+### Atomic operations
+
+They never race. The orders weaker than the default one stay available, since a wrong order gives an old value and
+never a broken one: what is published through them has to be one of the cases of the table. A structure without locks
+that publishes plain storage is trusted code, in a type with a small surface.
+
+## Deadlocks
+
+### One rule for everything that waits
+
+Who holds a lock owes its release. A child owes its end to its group. Who has the sending end of a channel owes a
+value or its closing, and who has the receiving end of a bounded one owes a free place. Who takes part in a barrier
+owes its arrival. These are obligations. Every lock, group, channel, promise and barrier has a level, and:
+
+> A task waits only for what is above everything that it still owes.
+
+Around a circle of tasks that wait for each other, the levels would have to grow at each step and come back to the
+first one. No such circle can exist. One comparison at each call replaces a search in the whole program.
+
+The two ends of one channel share its level, and each can wait for the other. They cannot both be stuck: a channel
+with at least one place is not full and empty at once. This is the only exception, it holds for one channel and not
+for its level, and no task has both ends. A circle through a second channel still has to grow.
+
+The proof needs that a task that has started owes each thing that is waited for:
+
+- A value that carries an obligation, such as a sending end or a promise, lives in a local, a parameter, a capture, or
+  a struct that carries it too. It cannot be in a global, under a lock, in an executor or in a message, where nobody
+  would owe it.
+- An executor that runs one task after another has a level, and its running task owes it. Work that is submitted waits
+  behind this task with all that it captured. So `submit` needs that the level of the executor is above what the work
+  owes.
+
+### Levels
+
+- A module orders its own levels: `#[Swag.LevelOrder("Document", "Cache", "Pool")]`. A name stands for all the locks
+  that have it.
+- What a module imports is above it. The graph of the modules has no circle, so the orders of the modules fit together
+  without knowing each other.
+- Two modules of which none imports the other have no order. Who holds a level of one cannot wait for a level of the
+  other.
+- `where locks Cache` gives the lowest level that a function can take, itself or through its calls. The function is
+  refused if a call takes a lower one than it says. A caller that holds a level needs it to be lower than this one.
+- Without `locks` nor `never locks`, a function can take any lock. It is called freely, but never by who holds one. So
+  only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
+  lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
+- Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same
+  one once.
+- `tryLock` waits for nothing, and can be used at any level. What is taken still counts for the next waits. In a loop,
+  it follows the rule of a lock, since trying again is a wait.
+
+### Each way of waiting
+
+| Wait | Rule |
+| --- | --- |
+| Lock taken twice by the same task | The same level is not above itself |
+| `join` | The children wait only for levels above all that the parent owes at the `join`. The parent runs the children that nobody started |
+| Callback under a lock | The type of the callback says what it locks. Without a clause, it is refused there |
+| Channel, promise | The general rule. An end that is dropped closes, so that no wait is forgotten |
+| Barrier | Arriving and waiting are one operation. A task has one part, and a part that is dropped has arrived for all that follows |
+| Condition | `lock.waitUntil(condition)` gives back its lock and takes it again, so this lock is the highest one held. The condition only reads what the lock guards, and each change of it wakes who waits. Nobody owes the change, so it needs a time limit. A promise or a channel, whose end is owed, replaces it elsewhere |
+| Semaphore, device, process | Nobody owes the wake: needs a time limit, or a trusted block |
+| Another executor | `waits <executor>`: refused from this executor, and from what it waits for |
+
+A wait on a channel, a condition or a barrier occupies its thread. In the pool, the work that would end the wait may
+be in the queue behind it. Such a function has `where waits`, and the pool refuses it. It runs on an executor that has
+one thread for each task, until a task can leave its thread while it waits (language.parallelism.002). `helpUntil`
+runs any work of the pool, and this work can wait for the task that helps: it is refused inside a task, and needs a
+time limit elsewhere.
+
+### What remains
+
+A child that never ends, a device that never answers, two tasks that watch each other's atomics. A group can have a
+time limit, and `cancel` reaches all of its children. The guarantee is about circles, and the reference must say so.
+
+## Races on the meaning
+
+A program without data races can still be wrong: it tests, another task changes the answer, and it acts. The compiler
+cannot know what the program means, but the common forms can be seen in one function:
+
+- **Stale value.** What is copied out of guarded storage is marked when the lock is released. A write to the same
+  storage in a later scope of this lock, which depends on a marked value, is an error. The program tests again under
+  the second lock, or writes `Swag.stale(value)` to say that an old value is right here.
+- **Split update.** A `load` of an atomic whose value goes to a `store` of the same one is an error: `add` and
+  `compareExchange` exist for this.
+- **Result that changes from run to run.** `never varies` promises that the result does not depend on the order of the
+  tasks. It accepts partitions, reductions that give the same result in any order, and joins in a fixed order. It
+  refuses locks, atomic reads, clocks and the address of an object as a value. The golden images and the compiler
+  itself can ask for it.
+- **Order of closing.** A resource bound to an executor is released there, and the executor ends after it.
+
+## Values
+
+A condition on values is written once, on the function that needs it, and each call shows that it holds. The compiler
+knows what its tests, loops and clauses say, as differences between two numbers: `a <= b + 3`. It combines them in one
+step, without a solver. What it knows about a value in memory is forgotten at each call, and at each write that can
+reach it: a program that needs it longer copies the value in a `let` first. For the rest, the program has three
+choices, all visible:
+
+| Choice | Cost |
+| --- | --- |
+| Test the condition, and handle the other case | A test |
+| Leave it: the function stops when it is false | A test that stays in the program, counted by `build --show-checks` |
+| Write the steps with `Swag.prove`, each one following from the last | None in the program |
+
+A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
+a test.
+
+The integers follow the same way: an operation that can overflow keeps its test, or the program chooses
+`#wrap`, a wider type or a bound. std.compiler.050 removes the tests that a loop repeats. This has to come first: it
+decides what the guarantee costs.
+
+## Effects
+
+An effect is one bit of the signature. The compiler requires the ones that the rules need. The others are promises
+that a function makes when its callers want them:
+
+| `never` | Refuses | For |
+| --- | --- | --- |
+| `panics` | Each test that is not proven | `opDrop`, callbacks of the system, audio |
+| `allocates` | Each allocation | Audio, handlers of memory shortage |
+| `waits` | Locks and waits | The window thread, audio |
+| `recurses` | A circle of calls | The largest stack (std.compiler.049) |
+| `varies` | What depends on the order of the tasks | Goldens, the compiler |
+| `touches <disk, network, process>` | These calls | A module that only computes, `#run` (std.compiler.048) |
+
+A module can state a promise for everything it exports. Who imports it then knows without reading it.
+
+## Trusted code
+
+```swag
+#[Swag.Trusted("The buffer has 'count' elements: 'resize' is the only place that writes both")]
+{
+    return .buffer[index]
+}
+```
+
+Only such a block can index a `[*] T`, make a pointer from a number or from another type, call a foreign function,
+remove `const`, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+The text says why the block is right, for the next reader.
+
+- An application refuses these blocks unless its `module.swg` accepts them.
+- `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
+  the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
+- A module that is not strict counts as one trusted block.
+- An agent that meets an error must not answer it with this block. The message never proposes it.
+
+## Speed
+
+### Why it can be faster than today
+
+The analysis of the views adds 14 to 18% to the instructions of the semantic pass (std.compiler.029). Without the
+summaries of the calls it adds 8 to 9%, but then finds a third of the errors: strict code gets this information from
+the signatures. It judges a function after those that it calls, comes back up to four times to the ones that call each
+other, and visits some blocks five times. After an edit of `swagscope`, the views and the releases take 0.72 to 0.84 s
+(std.compiler.072). Keeping the summaries of the imports could save 0.6 s of it without any of this design, which has
+to do better.
+
+With complete signatures:
+
+| Today | Strict |
+| --- | --- |
+| Order of the calls, groups that settle | None: each function alone, on any thread |
+| Summaries computed for every function | Read from the signature: a word of bits, and a short list of places |
+| Blocks visited until nothing changes | Two walks, with one step between them |
+| Everything judged again after an edit | Only the bodies that changed, and the callers of the signatures that changed |
+| Three analyses, each with its facts | One table of places, with one state each |
+
+1. The first walk collects which variables are copied to each other, and what each block ends or assigns.
+2. The variables that are copied to each other are joined, in nearly linear time. Each group then has its origins, and
+   each event the groups that it ends.
+3. The second walk checks each read. An assignment makes a variable good, an event makes it wrong, and nothing else
+   does. What a loop does to a variable does not depend on how it was before, so one summary for each block is enough.
+
+Joining costs precision: `a = b` gives both the origins of the two. A function with more groups and events than a
+limit is refused, with the advice to cut it.
+
+A generic function is checked for each of its instances, as today. The code that an instance shares with another one
+can share its check.
+
+### Limits that the design accepts
+
+| Measure | Limit |
+| --- | --- |
+| All the safety analyses of a strict module | Half of the instructions of today's analyses on the same module |
+| `sema` on `core`, `gui`, `pixel`, `swagscope` | Not slower than today |
+| After an edit in one body | Nothing for the functions that did not change |
+| Tests of values, before `release` keeps them | 3% on the median of `bench`, and 10% on the worst one |
+| Functions with a clause to write | One in four over the workspaces. A module over two in five says why |
+| Any rule | A cost nearly proportional to the size of the function |
+
+These are goals. A [prototype](measures.md) of the memory checker takes 11 to 25% of the instructions of today's
+analyses, which leaves room for the others. The tests of indices and integers cost 17% on the median and 75% on the worst
+program, far over the limit, until the compiler proves most of them (std.compiler.050). A rule that cannot be checked in
+this budget becomes a statement that the program writes.
+
+## For the agent that writes the code
+
+- An error names the clause that is missing, where it goes and its exact text, as an edit that `swc fix` can apply.
+  When two answers are right, such as `Up` or `Handle`, the message gives both and what each one means.
+- `swc fix --clauses` writes the clauses of existing code. The analyses of today already find them: they become the
+  tool that proposes, and the new checker the one that decides. A wrong proposal can only be refused. It leaves out what
+  these analyses do not know: locks, waits, effects, `lends` and `drops`.
+- A clause that says too much is accepted, and its callers pay for it: `ends any Wnd` on a function that ends nothing
+  makes them take their views again. `swc audit` lists the clauses that the body does not need.
+- A changed clause of an exported function is a change of its interface, and is reported as one.
+
+## Compared with Rust
+
+This compares safe Rust, without `unsafe`, with what strict Swag aims at. Rust gives its side today, but for the known
+defects of its compiler. The other side is a design.
+
+| | Rust | Strict Swag |
+| --- | --- | --- |
+| Release, views, null, initialization | Proven | Proven |
+| Data race | Proven | Proven |
+| Two writers in one task | Refused, outside of `Cell` types | Accepted, when nothing ends |
+| Tree with links to the parent | `Rc` and `Weak`, indices or `unsafe` | `Up`, without a test |
+| What a signature says of its views | Lifetimes, often inferred | Places, often the default. More clauses, for locks and tasks |
+| Deadlock between locks, joins and channels | Not checked | Proven |
+| Lock held during a wait | Not an error of the language | Refused, unless the levels allow it |
+| Stale value, split update | Not checked | Refused inside a function |
+| Integer overflow in release | Wraps, unless the build asks for the test | Proven or tested |
+| Index | Tested | Proven or tested, and the audit counts the tests |
+| Function that never stops with a panic | No check in the language | `never panics` |
+| What unchecked code a program holds | `unsafe` can be searched, tools list it | Part of the compiler, with the imports |
+| Confidence in the rules | Years of use, formal models of a part, an interpreter that looks for faults | To be built: see below |
+
+The last line matters most. Rust earned its guarantee. A new set of rules has holes until many programs tried to find
+them: one review on paper found [twelve](counterexamples.md) in the first version of this design. They are closed above, and the next ones
+are not known.
+
+## Validation
+
+- **Attack.** The compiler has a generator of programs and an interpreter of its IR. A third part makes the
+  interpreter remember who owns each byte, which task touched it last and after which event. A program that the
+  checker accepts and that breaks one of the rules there is a hole. The schedules of the tasks are chosen by the test,
+  not by the machine.
+- **Corpus.** `tests/safety/corpus` gets the classes that it leaves out today: races, deadlocks, lost wakeups, stale
+  values. Each has programs that must be refused and programs that must be accepted.
+- **Both ways.** Each rule that is removed from the checker must make a test fail.
+- **A model on paper.** The places, their states and the levels are written as a small set of rules in the reference,
+  with why each fault of the first table cannot happen. An agent that did not write the checker looks for a
+  counterexample.
+- **Real code.** The defects of this repository that were races or uses after release are written again as tests: the
+  design must refuse them.
+
+## Not chosen
+
+| Idea | Why not |
+| --- | --- |
+| Exclusive mutable references everywhere, as in Rust | Refuses correct programs in one task. Interfaces with trees fight it all the time |
+| Inferring everything, as today | Needs the whole program, takes longer, and cannot give a guarantee |
+| A solver for the conditions | Its time cannot be foreseen, and a small edit can change its answer |
+| Counting references everywhere, or a garbage collector | Costs at run time, and does nothing against races and deadlocks |
+| Only messages between tasks, without shared storage | Copies images and geometry that several tasks can read in place |
+| Finding deadlocks at run time | Finds the ones that happen, on the machine where they happen |
+
+## Decisions
+
+### Taken
+
+On 2026-12-24, by the owner, with the [measures](measures.md):
+
+1. **Clauses after `where`**, and not attributes. The rest uses attributes that exist or follow their form.
+2. **The guarantee is in `release-safe`.** The tests cost 17% on the median, too much for `release`, until
+   std.compiler.050 proves most of them.
+3. **Windows end between two events.** The classes, such as `ends any Wnd.items`, stay in the design, but a handler does
+   not need one.
+4. **Private functions have no clause.** This costs an order inside a file, and the clause of one function in five.
+5. **`locks` is said only by what runs under a lock.** The first idea was that a lock of an imported module needs no
+   clause. It had a hole: a callback of an application can take a lock of `gui` that `gui` holds while it calls it, and
+   its signature would not have said so.
+6. **One function in four can need a clause**, where the first limit was one in five. A tool writes them.
+7. **`Children!{T}` holds the objects that have an `Up` field**, and the collections of `core` stay as they are. The other
+   choice was that each collection calls the compiler to tell its elements who owns them.
+
+### To take
+
+1. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.

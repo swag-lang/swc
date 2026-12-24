@@ -859,6 +859,7 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     Swag.require(content.sendComputeCommandStateEvent(ViewerCommands.PreviousFile).disabled)
     host.clickWnd(content.paneBar.close)
+    completeViewerClosing(ref host, content)
     Swag.require(scene.views[1].document == content and workspace.explorerPaneOpen(workspace.primary))
     Swag.require(content.currentFile.isEmpty() and content.home.isVisible() and content.home.isVacant())
     Swag.require(content.home.openButton.isVisible() and content.home.exploreButton.isVisible())

@@ -26,6 +26,7 @@ struct ProgramOptions
     public hasDebugInfo: bool                                  // Let a debugger show the lines of the sources
     public isTest:       bool                                  // Run the `#test` functions in place of `#main`
     public workers:      u32                                   // Largest number of threads, or zero for one per processor; the bytes do not depend on it
+    public countsChecks: bool                                  // Fill [[Compiler.CompiledProgram.checks]]
 
     // Directory of the archives that the sources name, when they do not give a whole path, or nothing for the current one.
     public directory: string = ""
@@ -41,6 +42,11 @@ struct ProgramOptions
     public libraryArchives: [..] const string = []     // Path of each one that is an archive, or nothing for a shared library
     public ownModule:       u32
 
+    // File that keeps the optimized code for the next time, or nothing. It is written again when much of it changed, and
+    // changes nothing to the bytes of the program. `keptState` must change with the compiler and with its options.
+    public keptPath:  string = ""
+    public keptState: u64
+
     // Kind of file, and the names in it.
     //
     // Its functions, its imports, its exports and its sources are chosen by [[Compiler.compileProgram]], which
@@ -55,6 +61,7 @@ struct CompiledProgram
     public debugFile:  Array!{u8}         // Content of [[Compiler.NativeOptions.debugName]], or nothing
     public errorCount: u32                // Number of errors added to the sources
     public linked:     Array!{String}     // Paths of the archives and of the libraries that it looked for, with those that are not there
+    public checks:     KeptChecks         // The tests that the program makes while it runs, when [[Compiler.ProgramOptions.countsChecks]] asks for them
 }
 
 // Compiles parsed sources to the bytes of a program that runs alone, or of a library.
@@ -105,7 +112,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
 
     // The code is read once here, and once more when the optimizer changed it.
     var names: ModuleNames
-    names.read(module, options.workers)
+    names.read(module, options.workers, program.lentCount)
     orderHosts(module, ref names)
     var runtime = addNativeRuntime(module, ref names, [], isWindows ? .Windows : .Linux, options.isTest)
     for i in runtime.imports.count
@@ -307,13 +314,25 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         markConstants(module, ref names)
     }
 
-    native.constantSize = placeData(module, ref names)
+    var kept = KeptCode{state: options.keptState}
+    native.constantSize = placeData(module, ref names, ref kept.places)
     if isOptimized and mergeFunctions(module, ref names, comparesPlaces)
     {
         dropUnused(module, ref names, ref native, ref exports)
     }
 
-    optimizeModule(module, ref names, options.level, options.workers)
+    // A debugger needs more than what the file has.
+    let keepsCode = options.keptPath.count != 0 and options.level == .Full and not options.hasDebugInfo
+    if keepsCode
+    {
+        kept.path = options.keptPath
+        for ref source in sources
+        {
+            kept.addSource(source.file.path.toString(), cast([..] const u8, source.file.text()))
+        }
+    }
+
+    optimizeModule(module, ref names, options.level, options.workers, code: keepsCode ? ref kept : null, places: kept.places.toSlice())
     if isOptimized
     {
         if not comparesPlaces
@@ -330,6 +349,11 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             splitEntries(module, isWindows, options.workers)
             shareSlots(module, options.workers)
         }
+    }
+
+    if options.countsChecks
+    {
+        result.checks = KeptChecks.of(module)
     }
 
     // So does what the optimizer used, before the code is written.

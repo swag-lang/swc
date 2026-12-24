@@ -75,6 +75,7 @@ impl MainWindow
     // knows as a source, and the appearance. At rest the lens keeps New Vault and Open File
     // first, followed by the actions of the chosen vault.
     mtd createLens()
+        where ends .keyShortcuts
     {
         with .lens = Lens.View.create(me)
         {
@@ -124,6 +125,7 @@ impl MainWindow
 
     // Answers the lens at rest with the actions of the chosen vault, under its name.
     mtd describeChosenVault(results: *Lens.Results)
+        where ends results.sections
     {
         if .chosenPath.isEmpty()
         {
@@ -137,6 +139,8 @@ impl MainWindow
 
     // Answers the lens with the vaults the list knows; choosing one unfolds it.
     mtd describeVaults(results: *Lens.Results)
+        where ends any Theme.res.icons
+        where ends results.sections
     {
         var section: maybe *Lens.Section
         for ref vault in .vaults
@@ -169,6 +173,8 @@ impl MainWindow
 
     // Shows the commands of the chosen vault at `surfacePos`, as a row's context menu.
     mtd showVaultMenu(surfacePos: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         for ids in VaultCommandGroups
@@ -196,6 +202,8 @@ impl MainWindow
 
     // Opens the modification commands from the unfolded vault's header.
     mtd showVaultEditMenu(button: *IconButton)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         if .chosenLockedPath().count == 0
         {
@@ -216,6 +224,7 @@ impl MainWindow
     // Describes one command of the window for the lens and every other presenter: its name, and
     // whether it applies, is available and is in force now.
     mtd computeCommandState(evt: *CommandStateEvent)->bool
+        where evt.icon.imageList keeps me
     {
         let texts    = appStrings()
         let ready    = .operation.kind == .None and not .resident.batch
@@ -798,6 +807,7 @@ impl MainWindow
 
     // Puts the container at `path` on the list and unfolds it, ready for its access.
     mtd openVault(path: string)
+        where ends .vaults
     {
         .addVault(path)
         .chooseVault(path)
@@ -908,6 +918,8 @@ impl MainWindow
     // Lets the reader state the key files of an access in a box of their own, starting from
     // `paths`, and writes the choice back there. Returns whether the box was confirmed.
     mtd chooseKeyFiles(paths: *Array!{String}, canGenerate: bool)->bool
+        where ends any Surface
+        where ends paths
     {
         with var options: FormDlgOptions
         {
@@ -928,6 +940,7 @@ impl MainWindow
 
     // Opens the key-file list on the unfolded vault's mount card.
     mtd chooseUnlockKeyFiles()
+        where ends any VaultList
     {
         .list.card.toggleKeyFiles()
     }

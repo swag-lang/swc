@@ -173,6 +173,7 @@ struct Program
     linked:          Array!{String}                      // Names that `#foreignlib` gives
     asksSystem:      bool                                // What ran at compile time asked the system for what can change, such as a file
     facts:           maybe *SourceFacts                  // Receives what the sources do not say, or null when nobody asks
+    proposal:        maybe *ClauseProposal               // Receives the clauses that the signatures lack, or null when nobody asks
     needs:           Array!{SymbolId}                    // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                        // Functions of the module that ran at compile time
     runs:            Array!{u32}                         // Functions that [[runAtBuild]] runs, while it does
@@ -220,6 +221,9 @@ struct Program
     origins:         Array!{ForeignOrigin}               // Where the functions without a body come from
     foreignHosts:    Array!{ForeignHost}                 // Places of these functions in the hosts, one for each way they are called
     announced:       Array!{AnnouncedFunction}           // Functions without a body met until now
+    clauses:         Array!{Clause}                      // Clauses of the signatures
+    clausePlaces:    Array!{ClausePlace}                 // Places that they name
+    clauseFields:    Array!{NameId}                      // Fields of these places, `using` ones included
     generics:        Array!{GenericDecl}                 // Generic declarations
     mixins:          Array!{MixinName}                   // Macros and mixins
     firstMixins:     HashTable!{NameId, u32}             // Place of the first one of each name
@@ -344,6 +348,9 @@ impl Program
         .checkedUses = 0
         .foreignHosts.clear()
         .announced.clear()
+        .clauses.clear()
+        .clausePlaces.clear()
+        .clauseFields.clear()
         .generics.clear()
         .mixins.clear()
         .firstMixins.clear()

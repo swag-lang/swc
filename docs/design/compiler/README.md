@@ -177,8 +177,8 @@ it, so discuss the contract before the code.
 
 ### Commands
 
-- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
-  `Information` for `info`. A library reads the `edit` records of an output with the public `EditSet`.
+- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix --edits`, `ClauseWriter` for `fix --clauses`,
+  `Information` for `info`, `SafetyAudit` for `audit`. A library reads the `edit` records of an output with the public `EditSet`.
 - `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
   knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
 - The level of the optimizer, the names and the directories that the command line gives win over the setup of a
@@ -186,6 +186,13 @@ it, so discuss the contract before the code.
   of the sources after the setup.
 - `--module-file` names the setup and chooses no source: `--file` and `--directory` do, from the directory of the setup.
 - `--work-dir` only gives `workDir` to the setup, as this compiler writes no intermediate file.
+- `build --show-checks` counts the tests that the written code makes while it runs, by kind, and those that are in a loop. It
+  reads the code after the optimizer, so a test that a function copied in its callers makes counts for each copy. A
+  library only holds what others can call: `--export-api-dir` keeps all of its functions.
+- `fix --clauses` runs `sema` on one module, then turns the summaries of the borrow analysis into the clauses that differ from
+  the defaults (`src/semantic/clauseproposal.swg`), and writes them under the signatures. It says nothing of locks, waits,
+  effects, `lends` and `drops`. What has no name where the function is declared becomes `ends any Type`, or is counted as
+  left out. A method of an `impl` of an interface gives its clauses to the interface.
 - `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
 
 ### IR
@@ -322,6 +329,25 @@ it, so discuss the contract before the code.
 - `columnpacker.swg` gives vectors to a loop that computes four neighbor floats from a matrix whose columns are apart. It
   loads them once, before the loop, so the program first checks that the loop does not write them, and that it makes
   enough turns. The loop as it was stays for the other case.
+- `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
+  `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
+  together without moving any access to the memory, and gives the totals back after the loop.
+- `twinpacker.swg` gives vectors of two `f64` to a block that does the same work on neighboring places, such as the
+  `x` and `y` of a body. It starts from the stores of neighbors, and judges together all the operations that use each
+  other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
+  without calls in another order, where each instruction still comes after what it reads and after the accesses that
+  can touch the same bytes. The backend does it for the smaller groups of `packer.swg`, one group of stores at a time
+- `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
+  position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
+  sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
+  What is added to the address of a variable is taken to stay in it.
+- `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields
+  of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
+  what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next
+  turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
+- `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
+  of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
+  by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -546,11 +572,39 @@ it, so discuss the contract before the code.
   and `HeldNames` lists them.
 - Nothing is kept when an evaluation of the imports read something outside, or when they gave a message: the next build has
   to show it again. The build of a whole workspace keeps nothing, as the memories of its modules would be there together.
-- The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all of them at most
+- `lentCount` tells `finishProgram` which functions have their code in the memory. `ModuleNames.read` copies this code, since
+  the first change of each page of the memory would stop all the threads.
+- The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all the files at most
   6 GB: the oldest ones leave. `clean --cache` removes them.
+- A compiler of another size, date or identity takes nothing of what an earlier one kept. The runtime is in the compiler, so
+  that a change in `runtime` counts from the next compiler. `--rebuild` also deletes what is kept of the module: the next
+  build cannot find a wrong memory again.
 - The file of a program does not depend on what was kept. `orderModule` puts the functions, the data and the shown types in
   the order that the entry leads to, `orderHosts` sorts the functions of the system, and the functions that compare types
   follow `rankOf`, which depends on the name of a type and not on when it was met.
+
+### Kept optimized code
+
+- `KeptCode` keeps the optimized code of a release program in a `.code` file, beside what is kept of its imports.
+  `ProgramOptions.keptPath` names it, so that a program which uses the module can have one too. A debugger needs more than what
+  this file has: a build with `--debug` does not use it.
+- The optimizer reads other functions than the one it improves. The file has the list for each function, with one of four
+  `KeptRead`: how the other one is called; that with its size and with what it does to its parameters; its code before the
+  optimizer; its optimized code. A function gets its code back when it is the same before the optimizer and when what the
+  list names is the same. One that was optimized again and that ends up the same stops the change there.
+- A pass that starts to read something else of another function must add it to the list, or to what `faceOf` and `outlineOf`
+  hash. The inliner, the evaluator and the resolver of the indirect calls note the functions whose code they read.
+- The numbers of the functions, the offsets of the data and the positions in the sources change with nearly every edit. A
+  function is compared without them, and they must then lead to the same things for the whole module: `match` pairs the
+  functions, the functions of the system and the values of the data, and `compareSources` finds the lines that
+  did not move. The optimizer only copies these numbers, so that they are replaced in its result. Where a loop
+  adds an offset in the data to another number, `WholeData` marks the function, which is then optimized each time.
+- `reuseAll` gives their code to the functions that depend on nothing that changed, in any order and from every thread. The
+  queue only has the others.
+- `PackedCode` writes an instruction in 7 bytes instead of 32. The file takes 40 to 70 MB, and is written while the machine
+  code is made, only when more than 3% of the functions changed.
+- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `shareSlots`, and
+  the machine code.
 
 ### Scripts
 
@@ -682,7 +736,9 @@ The commands:
 - The help that goes with an error is a `help:` record of its own.
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
   ASCII.
+- `fix --clauses` changes nothing when the module has an error, and a second run writes nothing.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
+- `audit` reads the syntax only, one module at a time: it does not follow the imports of `--module`.
 
 The semantic layer:
 

@@ -71,6 +71,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.xml.md](app.scope.xml.md) | Swag Scope XML viewer |
 | [app.vault.md](app.vault.md) | Swag Vault |
 | [design.multiview.md](design.multiview.md) | Swag Scope tabs, split views, comparison and synchronized grids |
+| [design.safety.md](design.safety.md) | Strict safety: the guarantee, its checkers and the migration of the workspaces |
 | [design.silence.md](design.silence.md) | Silence charter migration: themes, controls, dialogs and applications in the Swag workspaces |
 | [language.design.md](language.design.md) | Swag language and syntax |
 | [language.parallelism.md](language.parallelism.md) | Native concurrency and parallelism |

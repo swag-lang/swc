@@ -312,8 +312,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `i` with the count twice at each turn: once for the loop, once for the guard. After `if a.count != b.count { return 0 }`, a
   loop that reads `a[i]` and `b[i]` keeps two guards. A loop `for i in n` keeps its guard at each turn. A loop on an `Array`
   compares its buffer with null at each turn.
-- Evidence: nothing counts the guards that stay in a program. The time that the guard of borrowed values
-  (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this compiler.
+- Evidence: `swc build --module std/modules/core -bc release-safe --show-checks --export-api-dir <dir>` counts what stays in
+  `core`: 17800 tests, 9300 of them in loops. 10300 look for an overflow, 2700 for an index, 1900 for null and 500 are checks
+  that `core` writes itself, such as the index of an `Array`. In `swc`, these last ones are 13400 of 58800.
+- Evidence: the time that the guard of borrowed values (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this
+  compiler.
+- Evidence: with only the guards of indices and integers, `release` takes 17% more time on the median of the codecs, the
+  video and `sema`, and up to 75% on `mpeg2`; the loop of `saxpy` takes 32 times its time, since it is no longer computed
+  with vectors ([measures](../docs/design/safety/measures.md#3-tests-that-stay-in-release)). Strict safety waits for this entry.
 - Next: remove the guard that repeats the test of its loop. Then move out of the loop a test that does not depend on the
   turn. Then keep, with an index, the collection that it was proven for, until a call that can shrink it, and let two equal
   counts share a proof.
@@ -545,6 +551,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   8.1 s. An edit of `swagcapture` takes 2.9 to 3.4 s. The views and the releases take 0.72 to 0.84 s of this edit in
   `swagscope`, where the imports have 80% of the instructions, and 0.31 to 0.34 s in `swagcapture`, where they have 95%:
   step 3 can save about 0.6 and 0.3 s at most.
+- Evidence: `KeptCode` keeps the optimized code of a release program since 2026-12-24. With four threads and both compilers
+  measured in turn, an edit of `swagscope` takes 5.1 to 5.8 s in place of 7.1 to 8.1, and one of `swagcapture` 1.7 to 2.2 s
+  in place of 2.9 to 3.4. The optimizer takes 0.2 s in place of 2.4 in `swagscope`, and the machine code 0.8 s. A build
+  from nothing takes the same time but for the noise, which is about 1 s.
+- Evidence: changes made at random in the sources of the program, `core`, `gui`, `pixel` and the runtime, 1 to 12 at once,
+  were built with what is kept and from nothing. The 35 pairs of files are the same but for the date.
 - Evidence: two facts keep the summaries of the imports from being used as they are. A function reached only through a
   constant is unknown when its group comes later in the order, and `VariableUses` looks at which functions of the whole
   program write a variable. What depends on them has to be judged again.
@@ -552,8 +564,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   starts from nothing.
 - Next, in this order, each step being useful alone:
   3. Keep the summaries of the views with the imports.
-  4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
-     The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
+  4. Keep the machine code of each function too. `mergeTails`, `mergeFunctions`, `splitEntries` and `shareSlots` come between
+     it and the optimized code, and what a function saves depends on the registers of those that it calls.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
      them, copied them or inferred a type from them. Any other change goes back to the imports alone. Each source then needs
      room of its own for its positions.

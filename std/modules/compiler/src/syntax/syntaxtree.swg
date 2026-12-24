@@ -36,6 +36,8 @@ namespace NodeFlag
     const FuncImpl             = 0x10_u8     // FunctionDecl: `mtd impl`
     const FuncShort            = 0x20_u8     // FunctionDecl: the body is an expression after `=>`
     const FuncParallelBody     = 0x40_u8     // ClosureExpr: made by a `parallel for`
+    const ClauseAny            = 0x01_u8     // ClauseDecl: `ends any Type`
+    const ClauseTls            = 0x02_u8     // ClauseDecl: `ends tls`, which names no place
     const MeConst              = 0x01_u8     // FunctionParamMe: `const me`
     const LambdaParamNamed     = 0x01_u8     // LambdaParam: the node token is its name
     const LambdaParamGenerated = 0x02_u8     // LambdaParam: made by a `parallel for`

@@ -9,6 +9,7 @@ in the corresponding domain file in the backlog.
 | [multiview/](multiview/README.md) | Swag Scope with several files: scenes in tabs, split views, comparison and synchronized grids. Its entries are in [design.multiview.md](../../backlog/design.multiview.md). |
 | [compiler/](compiler/README.md) | The compiler written in Swag: layers, contracts and the choices behind them. Its entries are in [std.compiler.md](../../backlog/std.compiler.md). |
 | [softgpu/](softgpu/README.md) | A software GPU for headless rendering. Its entries are in [std.softgpu.md](../../backlog/std.softgpu.md). |
+| [safety/](safety/README.md) | Strict safety: memory, threads, deadlocks and values proven one function at a time, with its [measures](safety/measures.md) and its migration. Its entries are in [design.safety.md](../../backlog/design.safety.md). |
 
 [scope-containers.md](scope-containers.md) lists the container formats that Swag Scope navigates.
 

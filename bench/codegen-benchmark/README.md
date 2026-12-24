@@ -1,7 +1,7 @@
 # Code generation benchmark
 
-Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen kernels, and the
-compile times with the same compilers. Every kernel is the same
+Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen small kernels and
+nine programs, and the compile times with the same compilers. Every one is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
 Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
 result is visible.
@@ -26,6 +26,21 @@ result is visible.
 | `trialdiv` | 64-bit remainder by a runtime divisor |
 | `reduce` | Wrapping s32 sum with signed and unsigned min and max reductions over two 64 KB arrays |
 | `bytes` | u8 elementwise xor, add and subtract with an invariant key over three 16 KB arrays |
+
+A kernel is one loop that shows one part of the compiler. A program does a small job from end to end, as an
+application would, and mixes calls, branches, tables and structs:
+
+| Program | What it does |
+| --- | --- |
+| `lz` | Compresses 16 MB of text by searching for repeated bytes, expands it, and compares |
+| `json` | Reads a 24 MB document with a recursive parser: strings, escapes, numbers |
+| `hashmap` | Adds, finds and erases a million keys in an open table, with random accesses |
+| `rays` | Draws balls with shadows and reflections: small f64 structs passed by value |
+| `sha256` | Hashes 64 MB: rotations and additions of u32, with more live values than registers |
+| `vm` | Interprets a program of fifteen operations: one large `switch` in a loop |
+| `paths` | Finds the shortest paths over a grid of a million cells, with a binary heap |
+| `words` | Cuts 8 MB of text into words, and sorts them without regard to case |
+| `blur` | Blurs an RGBA picture of 1920 by 1080, and mixes it with the original |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
 [the performance page](../../reference/modules/web/src/performance.md) reports:

@@ -16,6 +16,8 @@ impl ResidentMenu
 {
     #[Swag.Discardable]
     func open(window: *MainWindow)->maybe *ResidentMenu
+        where ends any Application
+        where ends any Timer
     {
         window.resident.notice?.close()
         window.resident.menu?.close()
@@ -89,6 +91,8 @@ impl ResidentMenu
     }
 
     mtd close()
+        where ends any Application
+        where ends any Timer
     {
         .stopTimer(ref .watch)
         if .window.resident.menu == me

@@ -176,30 +176,65 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
     float dimmest = 1e30;
     float brightest = 0.0;
     uint anchors = 0u;
-    // Wide taps supply independent probes where the local gather has gaps.
-    // On a covered receiver, favor local radiance to keep lighting gradients.
-    float neighborWeight = mix(1.0, 0.15, smoothstep(0.25, 0.9, value.a));
-    // Alternate axes and diagonals between neighboring signal texels.
-    // The full-resolution reconstruction combines both stencils. Rotating
-    // the offset visits four taps per lane without divergent loop bounds.
+    // At rest alternate axes and diagonals. A well covered surface keeps
+    // its local detail while the history averages independent samples.
     bool axial = ((cell.x ^ cell.y) & 1) == 0;
     ivec2 offset = axial ? ivec2(0, -12) : ivec2(-12, -12);
+    float spatial = (axial ? 1.5 : 1.0) * mix(1.0, 0.15, smoothstep(0.25, 0.9, value.a));
+
+    // In motion the nine signal texels reconstructed together can all see
+    // the same probe. Distribute their four taps over a 6 by 6 grid instead.
+    // Rotating a quadrant preserves the radius, so each lane computes one
+    // Gaussian weight. The plane test below still rejects other surfaces.
+    vec3 motion = fetchTexel(pc.motion, ivec2(p), 0).xyz;
+    vec2 travel = motion.xy * view.viewport.xy;
+    float moving = smoothstep(0.35, 1.8, length(travel));
+    ivec2 tangent = ivec2(0);
+    ivec2 inward = ivec2(0);
+    if (moving > 0.0)
+    {
+        ivec2 phase = cell % 3;
+        ivec2 quadrant = phase * 12 + 6;
+        float radius2 = dot(vec2(quadrant), vec2(quadrant));
+        spatial = mix(spatial, 4.0 * exp2(-radius2 / 896.0), moving);
+        // Keep taps on the signal grid as the camera starts or stops.
+        vec2 tap = mix(abs(vec2(offset)), vec2(quadrant), moving);
+        offset = ivec2(round(tap / float(pc.scale))) * int(pc.scale);
+
+        // A narrow receiver entering the view can lose all four taps:
+        // two are off screen and the others land across a depth edge.
+        // Keep one pair on the receiver and move the other pair inward.
+        bool verticalEdge = abs(travel.x) > abs(travel.y);
+        float speed = verticalEdge ? travel.x : travel.y;
+        vec2 edge = speed > 0.0 ? p : view.viewport.xy - p;
+        if ((verticalEdge ? edge.x : edge.y) < 16.0)
+        {
+            // Interleave nine distances along the edge over the 3x3 kernel.
+            int along = 8 + 6 * (phase.x + 3 * phase.y);
+            int across = speed > 0.0 ? 12 : -12;
+            tangent = verticalEdge ? ivec2(0, along) : ivec2(along, 0);
+            inward = verticalEdge ? ivec2(across, 0) : ivec2(0, across);
+            spatial = 2.0;
+        }
+    }
     for (int i = 0; i < 4; ++i)
     {
         offset = ivec2(-offset.y, offset.x);
-        ivec2 q = cell + offset / int(pc.scale);
+        ivec2 stepPixel = offset;
+        if (any(notEqual(tangent, ivec2(0))))
+            stepPixel = (i < 2 ? tangent : -tangent) + ((i & 1) == 0 ? ivec2(0) : inward);
+        ivec2 q = cell + stepPixel / int(pc.scale);
         if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(pc.signalSize))))
             continue;
         SignalGuide other = readGuide(pc.guide, q);
         vec3 delta = vec3(xy, -1.0) * (other.depth - center.depth);
-        delta.xy += vec2(offset) * scale * viewSpread(view, other.depth);
+        delta.xy += vec2(stepPixel) * scale * viewSpread(view, other.depth);
         float plane = abs(dot(n, delta)) / footprint;
         float support = smoothstep(0.8, 0.99, dot(center.normal, other.normal)) *
                         (1.0 - smoothstep(0.25, 1.0, plane));
         vec4 sampleValue = fetchTexel(pc.current, q, 0);
-        float spatial = support * (axial ? 1.5 : 1.0) * neighborWeight;
-        supportSum += spatial;
-        float weight = spatial * sampleValue.a;
+        supportSum += spatial * support;
+        float weight = spatial * support * sampleValue.a;
         sum += sampleValue.rgb * weight;
         total += weight;
         if (support > 0.65 && sampleValue.a > 0.75)
@@ -219,8 +254,6 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
         brightest < 1.85 * dimmest && dot(light, vec3(0.2126, 0.7152, 0.0722)) < 0.85 * dimmest)
     {
         ivec2 pixel = ivec2(p);
-        vec3 motion = fetchTexel(pc.motion, pixel, 0).xyz;
-        vec2 speed = motion.xy * view.viewport.xy;
         float confidence = 0.0;
         if ((pc.flags & HistoryValid) != 0u)
         {
@@ -234,7 +267,7 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
                     confidence = smoothstep(3.0, 14.0, fetchTexel(pc.previousLength, previous, 0).x);
             }
         }
-        float unstable = max(1.0 - confidence, 0.70 * smoothstep(0.35, 1.8, length(speed)));
+        float unstable = max(1.0 - confidence, 0.70 * moving);
         // Use the dim end of the agreeing neighborhood to bound the correction.
         float mean = dot(consistentLight / float(anchors), vec3(0.2126, 0.7152, 0.0722));
         light = mix(light, consistentLight * (dimmest / max(mean * float(anchors), 1e-6)), 0.75 * unstable);
@@ -242,6 +275,36 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
 
     // Leave uncovered pixels to the lighting fallback if no same-plane probe supports them.
     return vec4(light, max(value.a, total / supportSum));
+}
+
+// A turn exposes a strip of receivers with no history. Their first packets
+// share the noise of a tile. Borrow light from farther inside the previous
+// frame only if two depths there continue the plane through the receiver.
+// This changes the initial estimate, never the number of samples it owns.
+vec4 enteringGather(ScreenView view, vec4 current, vec2 previous, vec3 motion, float speed, float age)
+{
+    if (age >= 4.0 || speed <= 1.0 || speed >= 48.0 || current.a <= 0.0)
+        return current;
+
+    vec2 q = previous + 1.5 * motion.xy;
+    vec2 r = previous + 2.5 * motion.xy;
+    if (any(lessThan(min(q, r), vec2(0.0))) || any(greaterThanEqual(max(q, r), vec2(1.0))))
+        return current;
+
+    // In perspective reciprocal depth is affine along a projected plane.
+    // Extrapolate from 1.5 and 2.5 steps inward back to step zero.
+    vec2 z = vec2(sampleTexture(pc.previousDepth, view.samplers.y, q, 0.0).x,
+                  sampleTexture(pc.previousDepth, view.samplers.y, r, 0.0).x);
+    if (min(z.x, z.y) <= 0.0)
+        return current;
+    float expected = exp2(motion.z);
+    vec2 relative = view.lens.w == 0.0 ? expected / z : z / expected;
+    float error = abs(dot(relative - 1.0, vec2(2.5, -1.5)));
+    float plane = 1.0 - smoothstep(0.002, 0.01, error);
+    float reach = smoothstep(1.0, 2.0, speed) * (1.0 - smoothstep(24.0, 48.0, speed));
+    vec4 prior = sampleTexture(pc.history, view.samplers.y, q, 0.0);
+    float weight = 0.84 * plane * reach * (1.0 - smoothstep(1.0, 4.0, age));
+    return mix(current, toSpace(prior), weight * min(current.a, prior.a));
 }
 #endif
 
@@ -331,11 +394,16 @@ void main()
     GBufferSample surface = readGBuffer(pc.normals, p);
     vec3  normal     = surface.normal;
     float depthSigma = filtered ? 0.05 : 0.02;
+    vec3  motion     = fetchTexel(pc.motion, p, 0).xyz;
+    float speed      = length(motion.xy * size);
     float clipWeight = 1.0;
 #ifdef SURFACE_GATHER
     // Nearby texels often share the same rays. Their spread underestimates
     // the true variance, particularly on a flat wall during a pan.
     clipWeight = 0.005;
+    // In motion each phase of the 3 by 3 kernel carries a different
+    // stratum. Equal phase weights avoid imprinting that pattern.
+    float uniformPhase = smoothstep(0.35, 1.8, speed);
 #endif
 #ifdef REFLECTIONS
     // Rays across a mirror pixel see nearly the same point. Once the GGX lobe
@@ -403,6 +471,9 @@ void main()
             vec2  delta   = vec2(cell) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
             float spatial = filtered ? exp(-0.5 * dot(delta, delta)) : tent.x * tent.y + 0.01;
+#ifdef SURFACE_GATHER
+            spatial = mix(spatial, 1.0, uniformPhase);
+#endif
 #ifdef REFLECTIONS
             // Reconstruct the lobe on a newly visible surface before it has history.
             // A rough reflection can legitimately include both nearby and distant hits.
@@ -456,8 +527,6 @@ void main()
 
     // Reproject and test the history.
     vec2  uv       = texelCenter(p, size);
-    vec3  motion   = fetchTexel(pc.motion, p, 0).xyz;
-    float speed = length(motion.xy * size);
 #ifdef REFLECTIONS
     // A turn in place moves the receiver across the raster without changing
     // its view direction. Only parallax moves the reflected lobe. Keep raster
@@ -476,9 +545,20 @@ void main()
     float outsideBefore = 0.0;
     float temporalNoise = 0.0;
     vec2 response = vec2(0.0);
-    vec4  result   = current;
-    bool  cut      = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
-    if ((pc.flags & HistoryValid) != 0u && !cut && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
+    bool cut = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
+    bool valid = (pc.flags & HistoryValid) != 0u && !cut;
+#ifdef SURFACE_GATHER
+    if (valid)
+    {
+        // Count only the visible fraction of the first frame. A full sample
+        // here leaves a stripe at every step of the camera.
+        float age = framesInsideView(uv, motion.xy);
+        historyLength *= smoothstep(0.0, 1.0, age);
+        current = enteringGather(view, current, previous, motion, speed, age);
+    }
+#endif
+    vec4 result = current;
+    if (valid && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))))
     {
         float expected = exp2(motion.z);
         float support;

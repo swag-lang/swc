@@ -343,7 +343,8 @@ struct TraceFrameData
 impl TraceFrameData
 {
     // Flags of `counts`, with the values of `raytrace.glsl`.
-    const EmittersLitFlag = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
+    const EmittersLitFlag    = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
+    const SparseEmittersFlag = 4_u32     // Cosine rays seldom find the emitting surfaces.
 
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0
 }
@@ -672,6 +673,7 @@ struct RayScene
     relit:              bool                // Whether an animated emission changed since `lightWeights` was filled.
     lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
     lightAreas:         Array!{f32}         // Reference area for each reservoir sample index.
+    sparseEmitters:     bool
     lightRevision:      u64
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
@@ -969,6 +971,10 @@ impl RayScene
 
         try .preparePunctualLights(device, world, headlight, sun)
         .frame.counts = [cast(u32, .lightWeights.count), .punctualCounts[0], .punctualCounts[1], frame.counts[3]]
+        if .sparseEmitters and not .lightWeights.isEmpty()
+        {
+            .frame.counts[3] |= TraceFrameData.SparseEmittersFlag
+        }
 
         try .prepareEnvironment(device, environment, cubeSampler)
         if .brdfTexture.id != brdfTable.id
@@ -1233,8 +1239,10 @@ internal impl RayScene
 
         // Keep the PDF with the geometry. A sampled triangle otherwise needs
         // a second lookup in the alias table after its index becomes known.
+        var emittingArea: f32
         for ref light, index in .lights
         {
+            emittingArea      += light.area
             light.probability = .lightTable.entries[index].probability
 
             // A reservoir is weighted per unit area. Rigid transforms can round
@@ -1248,6 +1256,10 @@ internal impl RayScene
             }
         }
 
+        // Estimate how often a diffuse ray can find an emitter. Use total area
+        // so units, triangle order and subdivision do not affect the choice.
+        let root = .tlasNodes[0]
+        .sparseEmitters = emittingArea > 0 and emittingArea * 4096 < boxArea({min: root.lo, max: root.hi})
         if reassigned
         {
             .lightRevision += 1

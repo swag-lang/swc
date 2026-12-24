@@ -41,7 +41,9 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
 }
 
 // Does it for a module whose names are known, which are not up to date afterwards.
-internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [])
+//
+// `places` tells where the values of the data are once [[Compiler.placeData]] has emptied [[Compiler.IrModule.variables]].
+internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [], code: maybe *KeptCode = null, places: [..] const KeptPlace = [])
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -51,20 +53,30 @@ internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level
     }
 
     var size = 0_u64
-    for ref function, i in module.functions where isDone.count == 0 or not isDone[i]
+    var plan: OptimizationPlan
+    if isDone.count
+    {
+        plan.isDone.add(isDone)
+    }
+
+    plan.places.add(places)
+    plan.start(module, names, level, code)
+    for ref function, i in module.functions where plan.isDone.count == 0 or not plan.isDone[i]
     {
         size += function.code.count
     }
 
-    var plan: OptimizationPlan
-    plan.start(module, names, level)
-    plan.isDone = isDone
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
     {
         var optimizer: Optimizer
         optimizer.run(module, level, ref plan)
     })
+
+    if code
+    {
+        code.save()
+    }
 }
 
 // Holds what the threads that optimize a module share.
@@ -77,12 +89,14 @@ internal struct OptimizationPlan
     signatures: Signatures
     parameters: ParameterUses
     queue:      FunctionQueue
-    isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
+    isDone:     Array!{bool}          // Functions that stay as they are, or nothing
+    code:       maybe *KeptCode       // Code that some of them had the last time
+    places:     Array!{KeptPlace}     // Where the values of the data are, by offset
 }
 
 internal impl OptimizationPlan
 {
-    mtd start(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel)
+    mtd start(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, code: maybe *KeptCode = null)
     {
         // The propagation adds no call.
         Driver.forEachIndex(2, names.workers, func|me, module, names|(i: u64)
@@ -100,7 +114,19 @@ internal impl OptimizationPlan
         .kept.start(module)
         .signatures.start(module)
         .parameters.start(module)
-        .queue.start(module, ref .calls, ref .links, ref .copies)
+        .code = code
+        for ref it in module.variables
+        {
+            .places.add(KeptPlace{it.offset, it.size})
+        }
+
+        if code
+        {
+            code.start(module, me, names.workers)
+            code.reuseAll(ref module.functions, ref .isDone)
+        }
+
+        .queue.start(module, ref .calls, ref .links, ref .copies, .isDone.toSlice())
     }
 }
 
@@ -131,9 +157,13 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     columns:   ColumnPacker
+    totals:    TotalPacker
+    twins:     TwinPacker
+    work:      WorkSinker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
+    places:    PlaceKeeper
     copies:    CopyCoalescer
     storer:    StoreCarrier
     sinker:    AddressSinker
@@ -144,7 +174,8 @@ internal struct Optimizer
 
     uses:      ParameterFinder
     arguments: Array!{IrValue}
-    callees:   CalleeUses     // What is known of the functions that this one calls
+    callees:   CalleeUses      // What is known of the functions that this one calls
+    reads:     Array!{u32}     // Functions whose code was read for this one, with a [[KeptRead]] in the two low bits
 }
 
 internal impl Optimizer
@@ -162,14 +193,19 @@ internal impl Optimizer
     mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
     {
         .plan = plan
-        .evaluator.start(ref plan.kept, ref plan.links)
+        .evaluator.start(ref plan.kept, ref plan.links, ref .reads)
         var function = plan.queue.next(NoValue)
         while function != NoValue
         {
-            if plan.isDone.count == 0 or not plan.isDone[function]
+            if plan.code == null or not plan.code.reuseLate(ref module.functions[function], function)
             {
+                .reads.clear()
                 .optimizeFunction(module, function, level)
                 plan.parameters.describe(ref module.functions[function], function, ref plan.links, ref .uses)
+                if plan.code
+                {
+                    plan.code.finish(function, ref .reads)
+                }
             }
 
             function = plan.queue.next(function)
@@ -188,7 +224,7 @@ internal impl Optimizer
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref plan.calls, ref plan.links, ref plan.copies)
+            discard .inliner.run(module, index, ref plan.calls, ref plan.links, ref plan.copies, ref .reads)
         }
 
         discard .lifter.run(module, function)
@@ -221,6 +257,20 @@ internal impl Optimizer
         if level == .Full and .mergeConditions(module, function)
         {
             changed = true
+        }
+
+        // What the cases of a choice share goes in each of them before a branch becomes a selection: it would
+        // otherwise always read what only one side needs, and the next turn would wait for it.
+        if level == .Full
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph, minTargets: 2)
+            {
+                changed = true
+                .graph.forgetValues()
+                discard .cfg.run(function)
+            }
         }
 
         if level == .Full and .convertBranches(function)
@@ -264,6 +314,19 @@ internal impl Optimizer
             .unrollLoops(module, function)
             .moveInvariants(module, function)
             if .divisions.run(function)
+            {
+                .graph.forgetValues()
+            }
+
+            if .twins.run(function)
+            {
+                .graph.forgetValues()
+                .numberValues(module, function)
+            }
+
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph)
             {
                 .graph.forgetValues()
             }
@@ -311,7 +374,7 @@ internal impl Optimizer
         const MaxRounds = 3
         for MaxRounds
         {
-            if not .indirects.run(module, function, index, ref .plan!.links)
+            if not .indirects.run(module, function, index, ref .plan!.links, ref .reads)
             {
                 return
             }
@@ -319,7 +382,7 @@ internal impl Optimizer
             // The numbering before can have left blocks that nothing reaches.
             discard .cfg.run(function)
             .numberValues(module, function)
-            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links, ref .plan.copies)
+            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links, ref .plan.copies, ref .reads)
             {
                 return
             }
@@ -524,6 +587,16 @@ internal impl Optimizer
         .jamLoops(module, function)
         .graph.build(function)
         .graph.findLoops()
+        if .places.run(function, .plan!.places.toSlice(), ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if .carrier.run(function, ref .graph, ref .indices)
         {
             .numberValues(module, function)
@@ -542,6 +615,14 @@ internal impl Optimizer
         }
 
         if .columns.run(function, ref .graph, ref .indices)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .totals.run(function, ref .graph)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

@@ -8,6 +8,9 @@ evaluated at compile time from generic parameters and other constant data.
 For functions, a failing `where` removes that specialization from overload
 resolution. For generic structs, a failing `where` prevents the instantiation
 entirely because structs do not participate in overload selection.
+
+After `where`, a function can also have a signature clause, which says what a call does and chooses
+nothing: see the chapter about functions.
 */
 
 /**

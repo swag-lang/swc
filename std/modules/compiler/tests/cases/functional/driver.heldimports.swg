@@ -125,6 +125,28 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
     }
 }
 
+// Another compiler, and `--rebuild`, take nothing of what is kept, and the next build does not either.
+#test
+{
+    const None  = Time.DateTime{}
+    const Other = "#main { Swag.print(Lib.sum(4)) }\n"
+    var work = workspaceOf()
+    discard requireSame(ref work, Program)
+    let first = requireSame(ref work, Other)
+    Swag.require(first != None and requireSame(ref work, Program) == first)
+
+    work.add("compiler", "2 ")
+    discard requireSame(ref work, Other)
+    let second = requireSame(ref work, Program)
+    Swag.require(second != first and requireSame(ref work, Other) == second)
+
+    // The use is the same as before, and so is the name of the memory.
+    let actual = work.run(String.join(Command, " --rebuild").toString())
+    Swag.require(actual.endsWith("exit 0\n") and dateOf(ref work) == None, actual.toString())
+    let third = requireSame(ref work, Program)
+    Swag.require(third != None and third != second)
+}
+
 // Nothing is kept of a module that prints at compile time: each build says it again.
 #test
 {

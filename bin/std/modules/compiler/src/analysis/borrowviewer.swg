@@ -27,21 +27,21 @@ impl BorrowAnalyzer
     mtd viewedBy(target: u32)->PlaceSet
     {
         const MaxBlocks = 32
-        let type = .given.count >= 2 ? .descriptionAt(.given[1]) : Swag.U64.Max
-        if type == Swag.U64.Max
-        {
-            return NoPlace
-        }
-
         let function = ref (unwrap .module).functions[target]
         var values: Array!{ViewerValue}
         values.resize(function.values.count)
-        if function.paramCount < 2 or function.code.isEmpty()
+        if function.paramCount < 2 or .given.count < 2 or function.code.isEmpty()
         {
             return NoPlace
         }
 
         values[0] = {.Subject, 0}
+        let type = .descriptionAt(.given[1])
+        if type == Swag.U64.Max
+        {
+            return .viewedByAny(function, ref values)
+        }
+
         values[1] = {.Data, type}
         var block: u32
         for MaxBlocks
@@ -90,6 +90,26 @@ impl BorrowAnalyzer
         }
 
         return NoPlace
+    }
+
+    // Returns the parts of the value that the function can give when the type is not known. What the object of an
+    // interface holds is not among them.
+    private mtd viewedByAny(function: *const IrFunction, values: *Array!{ViewerValue})->PlaceSet
+    {
+        var result = NoPlace
+        for ref inst in function.code
+        {
+            if inst.op == .Return and values[inst.a].kind == .Subject
+            {
+                result = .table.join(result, .table.moved(.given[0], values[inst.a].number))
+            }
+            else if writesValue(inst)
+            {
+                values[inst.dst] = valueOf(inst, values.toSlice())
+            }
+        }
+
+        return result
     }
 
     // Returns a number that a load reads in the description of a type.

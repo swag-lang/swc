@@ -100,7 +100,9 @@ parallel for |ref values| i in 4
 
 ## Links to the parent
 
-- Nodes held by value in an `Array` that grows: the `Up` fields of their children show the old place.
+- Nodes held by value in an `Array` that grows: the `Up` fields of their children show the old place, unless they follow.
+- A node with an `Up` field in an `Array`: nobody writes this field.
+- Two types that own each other, and a circle through both: climbing the `Up` fields of one type does not see it.
 - An `opDrop` that reads a field of its parent, when the parent releases this field first.
 - Two children lent to two tasks, which both write to their parent.
 - An object moved to another task that a `Handle` still finds.

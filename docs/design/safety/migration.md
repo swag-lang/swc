@@ -110,7 +110,7 @@ The Lead alone, since everything else depends on it.
 - The clauses in the parser, the formatter, the documentation and the reference, without a meaning yet.
 - The table of the signatures: one word of effects and a short list of places for each function, in the interface of a
   module too, and what the end of each type does.
-- `Own`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.StrictSafety]`.
+- `Own`, `Children`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.StrictSafety]`.
 - `swc fix --clauses`, from the analyses of today, and `swc audit`.
 
 **Gate:** clauses written by the tool in `swagvault` and `core`, the same program after as before, and `sema` not

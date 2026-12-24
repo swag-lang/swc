@@ -449,7 +449,7 @@ impl RegionGraph
     // Returns the word at an offset of a region, which leads to a region of its own when nothing was there.
     //
     // The elements that follow each other in a region are not told apart.
-    mtd wordAt(region: u32, place: u64, types: *const MemoryTypes)->u32
+    mtd wordAt(region: u32, place: u64, types: *MemoryTypes)->u32
         where ends .aliases
         where ends .links
         where ends .pending

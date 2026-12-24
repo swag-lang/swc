@@ -156,6 +156,10 @@ struct MemoryChecker
     shownTypes:   Array!{ShownType}     // For one call
     steps:        Array!{ShownStep}
     stepped:      RegionVisits
+    shownLists:   MarkTable              // By what a search asked: its place in `lists`
+    lists:        Array!{ShownList}
+    listed:       Array!{ShownPart}
+    isListed:     bool                   // The search only read types, so that its answer stays the same
     shared:       RegionVisits     // Outlines that another region took during the same search
     far:          MarkTable     // By type: region of the objects that no name leads to
     visits:       RegionVisits
@@ -268,6 +272,9 @@ impl MemoryChecker
         .loose.clear()
         .many.clear()
         .far.clear()
+        .shownLists.clear()
+        .lists.clear()
+        .listed.clear()
         .events.clear()
         .stores.clear()
         .moved.clear()

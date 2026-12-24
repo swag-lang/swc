@@ -709,15 +709,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
 - Done when: the declaration compiles in a local, a global and a field, and a test covers it.
 
-### std.compiler.094 — Explain the check of a borrowed value that did not come once
-
-- Evidence: `tests/safety/value_borrow_allocator.swg` was reported once with "expected 'safety_err_runtime' did
-  not come", in release, on a loaded machine. The folder then ran 60 times without it, and 60 times with the compiler from
-  before the change that was being tested. A safety check that can be missed is a defect even when it is rare.
-- Next: run this file alone in a loop on a loaded machine, and keep the whole output of a run that fails. The
-  allocation and the check run in a `#run`: look at what its result can owe to time or to another thread.
-- Done when: the cause is known and corrected, or 1000 runs under load give no miss.
-
 ### std.compiler.095 — Keep a failed test on the JIT from disturbing the next ones
 
 - Evidence: on the JIT, a test that stops on a runtime error does not run its `defer` actions, and the next test runs in

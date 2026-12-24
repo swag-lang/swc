@@ -320,7 +320,8 @@
                x += 300
            }"""
     let expected =
-        """4:10 sema_err_literal_overflow: literal '300' overflows type 'u8'"""
+        """4:10 sema_err_literal_overflow: literal '300' overflows type 'u8'
+           4:5 sema_note_assignment_target_here: while checking this assignment target"""
     expectMessages(source, expected)
 }
 
@@ -334,7 +335,8 @@
            }"""
     let expected =
         """4:10 sema_err_cannot_cast: cannot cast from 'float' to 's32'
-           4:10 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           4:10 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
+           4:5 sema_note_assignment_target_here: while checking this assignment target"""
     expectMessages(source, expected)
 }
 
@@ -1483,7 +1485,8 @@
            func f() {}
            #main { f() }"""
     let expected =
-        """1:3 sema_err_attribute_usage: 'Swag.EnumFlags' does not accept a function; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"""
+        """1:3 sema_err_attribute_usage: 'Swag.EnumFlags' does not accept a function; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'
+           attributes.swg sema_note_attribute_declared_usage: the attribute declares what it accepts here"""
     expectMessages(source, expected)
 }
 
@@ -1499,7 +1502,8 @@
             #[Swag.Align(64)] var x: u8
             Swag.print(cast(u64, ref x) % 64) }"""
     let expected =
-        """7:4 sema_err_attribute_usage: 'Swag.Align' does not accept a local variable; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"""
+        """7:4 sema_err_attribute_usage: 'Swag.Align' does not accept a local variable; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'
+           attributes.swg sema_note_attribute_declared_usage: the attribute declares what it accepts here"""
     expectMessages(source, expected)
 }
 
@@ -1510,7 +1514,8 @@
            struct U { a: u32 }
            #main {}"""
     let expected =
-        """1:3 sema_err_attribute_usage: 'Swag.Offset' does not accept a struct; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"""
+        """1:3 sema_err_attribute_usage: 'Swag.Offset' does not accept a struct; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'
+           attributes.swg sema_note_attribute_declared_usage: the attribute declares what it accepts here"""
     expectMessages(source, expected)
 }
 

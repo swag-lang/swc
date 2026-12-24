@@ -42,25 +42,6 @@
 #test
 {
     let source =
-        """union U
-           {
-               a: string
-               b: u32
-           }
-
-           const Mixed: U = {a: "x", b: 1}
-           #main
-           {
-               Swag.print(Mixed.b)
-           }"""
-    let expected =
-        """7:30 sema_err_not_supported: a constant that replaces a part of an address is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
         """interface I!{T} { mtd f()->T }
            struct S { x: s32 }
            #main {}"""

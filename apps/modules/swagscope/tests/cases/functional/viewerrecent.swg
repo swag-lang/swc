@@ -101,7 +101,11 @@ using Core, Gui
     let frame  = pane.panel.surfaceRect()
     let button = clock.surfaceRect()
     Swag.require(pane.panel.anchor == .None)
-    Swag.require(Math.abs(frame.horzCenter() - button.horzCenter()) < 1)
+    // Centred under the clock, unless the edge of the window holds it back.
+    let edge = window.surfaceRect().right()
+    Swag.require(Math.abs(frame.horzCenter() - button.horzCenter()) < 1 or
+                 frame.right() <= edge and frame.horzCenter() < button.horzCenter() and edge - frame.right() <= 16,
+                 Format.toString("panel %, clock %, window %", frame, button, edge))
     Swag.require(Math.abs(frame.y - button.bottom() - window.themeMetrics().menuPopup_AnchorGap) < 1)
 
     host.keyPress(.Escape)
@@ -109,7 +113,7 @@ using Core, Gui
 
     host.clickWnd(clock)
     Swag.require(window.recentPanel != null)
-    host.clickWnd(window.informationCaptionButton)
+    host.clickWnd(window.paneBar.form)
     Swag.require(window.recentPanel == null and not clock.isChecked)
 
     host.clickWnd(clock)

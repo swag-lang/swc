@@ -10,7 +10,7 @@ impl ViewerWindow
             return false
         }
 
-        // A window on its own names its file on the chip with its cross, not in the plain title.
+        // A window on its own names its file in its top bar, not in the plain title.
         if not .workspace and .hasViewCaption()
         {
             return false

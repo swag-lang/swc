@@ -497,8 +497,7 @@ impl ViewerWorkspace
         for view, index in scene.views where view.document
         {
             let document = view.document
-            let caption  = document.cellCaption
-            if child != caption and child != caption.title
+            if child != document.paneBar
             {
                 continue
             }

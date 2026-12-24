@@ -134,10 +134,9 @@ impl MethodConstShadowHolder
 
 #test
 {
-    let typeShadowHolder:  MethodTypeShadowHolder!{u16}
     let constShadowHolder: MethodConstShadowHolder!{u16, 9}
 
-    let value = typeShadowHolder.localUsesMethodType!{bool}(true)
+    let value = MethodTypeShadowHolder!{u16}.localUsesMethodType!{bool}(true)
     let count = constShadowHolder.localUsesMethodConst!{4}()
 
     #assert(#typeof(value) == bool)

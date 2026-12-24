@@ -8,11 +8,12 @@ func lowerStatement(body: *Body, node: NodeId)
 {
     let mark          = body.defers.count
     let extent        = body.builder.extent
+    let first         = body.builder.target.code.count
     let isDiscardable = body.isDiscardable
     body.builder.openScope(false)
     lowerAlone(body, node)
     finishTemporaries(body, mark)
-    body.builder.extent = extent
+    body.builder.closeScopes(extent, first, body.builder.isStrict and node != 0 ? positionOf(body.program, body.unit, node) : 0)
 
     // A call that fails runs the deferred statements, which say nothing about it.
     body.isDiscardable = isDiscardable
@@ -107,6 +108,10 @@ private func lowerAlone(body: *Body, node: NodeId)
             {
                 // A function that is only named was perhaps meant to be called.
                 discard rejectNonValue(body, value, child)
+            }
+            else if body.builder.isStrict and (value.kind == .Place or value.kind == .Value)
+            {
+                body.builder.markUse(value.first, value.kind == .Place, value.bits)
             }
         }
 
@@ -338,6 +343,7 @@ struct ScopeMark
     before:     NodeId       // Node that precedes the block
     extent:     u32          // Scope around, for the analysis of the views
     room:       u32          // Block around, for the same
+    first:      u64          // Its first instruction, for the same
 }
 
 // Starts a block.
@@ -352,7 +358,8 @@ func openScope(body: *Body)->ScopeMark
         parent: body.parent,
         before: body.before,
         extent: body.builder.extent,
-        room: body.builder.room}
+        room: body.builder.room,
+        first: body.builder.target.code.count}
 
     body.builder.openScope(true)
 
@@ -375,8 +382,8 @@ func closeScope(body: *Body, mark: ScopeMark)
     body.scopeStart     = mark.scopeStart
     body.parent         = mark.parent
     body.before         = mark.before
-    body.builder.extent = mark.extent
     body.builder.room   = mark.room
+    body.builder.closeScopes(mark.extent, mark.first)
 }
 
 // Checks what follows a list of attributes in a body.
@@ -414,7 +421,13 @@ private func lowerAttributed(body: *Body, node: NodeId)
         body.isStrictFloat = true
     }
 
+    let first = body.builder.target.code.count
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
+    if body.builder.isStrict and read.flags & .Trusted
+    {
+        body.builder.marks.strict.add(StrictMark{.Trusted, cast(u32, first), cast(u32, body.builder.target.code.count), 0, 0})
+    }
+
     body.checks        = checks
     body.warnings      = warnings
     body.isStrictFloat = isStrict
@@ -592,7 +605,7 @@ private func lowerHidden(body: *Body, node: NodeId)
 // Lowers both branches of an `if`, the first one being already open.
 //
 // `facts` is what was known before the condition, whose failure proves the opposite of its success.
-private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, facts: *const Array!{u32}, condition: NodeId)
+private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, facts: *const FactSet, condition: NodeId)
 {
     let builder = ref body.builder
     let after   = builder.addBlock()
@@ -765,12 +778,11 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     }
 
     // What the branches prove ends with the name.
-    for i in reversed(body.checked.count)
+    for var path = body.checked.after(0); path != 0; path = body.checked.after(path)
     {
-        let path = body.checked[i]
         if not isValueMark(body.paths[path - 1].name) and not before.contains(path)
         {
-            body.checked.removeAt(i)
+            body.checked.remove(path)
         }
     }
 
@@ -1237,11 +1249,10 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined
 
 // Removes from `facts` what a statement that runs at the end of a scope can change, from the place it is
 // written at.
-private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
+private func removeDeferred(body: *Body, facts: *FactSet, node: NodeId)
 {
-    for i in reversed(facts.count)
+    for var path = facts.after(0); path != 0; path = facts.after(path)
     {
-        let path = facts[i]
         if isValueMark(body.paths[path - 1].name)
         {
             continue
@@ -1250,7 +1261,7 @@ private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
         let place = placeOf(body, path)
         if changesPlace(body, node, ref place)
         {
-            facts.removeAt(i)
+            facts.remove(path)
         }
     }
 }

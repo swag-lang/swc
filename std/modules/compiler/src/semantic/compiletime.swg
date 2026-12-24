@@ -37,6 +37,7 @@ private struct Image
     isPart:   bool                     // It would hold more of them if it was whole
     isAbsent: bool                     // The code can have read the address of one that it does not hold
     stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
+    starts:   Array!{u32}              // Functions of the program that the code runs first, to start the modules
     unset:    u32 = NoValue            // First of the hosts that stand for the variables without a value, after those of the program
 }
 
@@ -499,6 +500,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 {
     let program = body.program
     let record  = deref body.typeOf(value.type)
+    var started: IrFunction
     var image   = Image{code: code}
     image.isWhole    = isWhole
     deref needsWhole = false
@@ -538,16 +540,35 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         }
     }
 
+    // The modules start first, when what the expression uses depends on it.
+    if program.runs.isEmpty()
+    {
+        var starts = startsOf(body, ref image)
+        if not starts.isEmpty()
+        {
+            started = #copy deref code
+            callStarts(program, ref started, starts.toSlice(), endOfResult(image.place, record.size))
+            image = Image{code: ref started, isWhole: isWhole, place: image.place, dataSize: image.dataSize, isPlain: image.isPlain, starts: #move starts}
+            image.sources.add(NoValue)
+            image.versions.add(0)
+            if not gather(body, ref image, node)
+            {
+                return Operand.error()
+            }
+        }
+    }
+
     // Lowering what the expression calls can have added constants.
     let moved = Memory.align(program.module.data.count, 16)
-    for ref inst in code.code where inst.op == .GlobalAddress and inst.imm >= image.place
+    moveResult(code, image.place, moved)
+    if not image.starts.isEmpty()
     {
-        inst.imm = moved + (inst.imm - image.place)
+        moveResult(image.code, image.place, moved)
     }
 
     deref place              = moved
     image.place              = moved
-    image.size               = moved + record.size
+    image.size               = image.starts.isEmpty() ? moved + record.size : endOfResult(moved, record.size) + 4
     image.dataSize           = program.module.data.count
     image.module.interpreted = program.module.interpreted
     image.module.dataAlign   = program.module.dataAlign
@@ -564,9 +585,9 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     image.listFunctions(program, ref functions)
     let known   = ref image.places
     let isValid = isValidImage(program, ref image, functions.toSlice())
-    if isValid and not program.runs.isEmpty() and not program.unset.isEmpty()
+    if isValid and not program.unset.isEmpty()
     {
-        guardUnset(program, ref image)
+        guardUnset(program, ref image, program.runs.isEmpty() ? program.units[body.unit].module : NoValue)
         image.listFunctions(program, ref functions)
     }
 
@@ -628,6 +649,18 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         interpreter.budget = limit
         let start = result.position
         result = interpreter.call(0, [])
+        if result.status == .StackOverflow and options.stackSize != LongStack
+        {
+            // The short evaluation did not get as far as the variable that is large.
+            options.stackSize = LongStack
+            discard interpreter.loadWith(ref image.module, image.size, fill, options)
+            memory.release()
+            interpreter.forbidMemory()
+            bindHosts(program, ref image, ref interpreter, ref memory)
+            interpreter.budget = limit
+            result = interpreter.call(0, [])
+        }
+
         used   += isPartial and result.status == .OutOfBudget ? 0 : limit - interpreter.budget
         if result.status == .OutOfBudget
         {
@@ -639,7 +672,8 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     program.steps -= used
 
     // What the program runs when it is compiled can be long, unlike a constant.
-    let isLong = result.status == .OutOfBudget and not program.runs.isEmpty()
+    let isStart = isStarting(ref image, ref interpreter, record.size)
+    let isLong  = result.status == .OutOfBudget and (isStart or not program.runs.isEmpty())
     if (isLong or result.status == .HostMissing) and
        program.system == #os and
        (isLong or callsForeign(program, ref image))
@@ -665,10 +699,36 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
+    if program.observed != null
+    {
+        if result.isFinished()
+        {
+            var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), false, true, memory: ref memory}
+            keepVariables(body, ref reader)
+        }
+        else if result.status == .HostMissing
+        {
+            interpreter.touch(moved, record.size)
+            discard leaveStart(program, interpreter.dataAddress(moved))
+        }
+
+        return Operand.nothing()
+    }
+
     interpreter.touch(moved, record.size)
     if result.status == .HostMissing and leaveStart(program, interpreter.dataAddress(moved))
     {
         return Operand.nothing()
+    }
+
+    // It cannot start here: the expression runs without it, and stops where it needs what this one computes.
+    if result.status == .HostMissing and isStart and program.system != #os
+    {
+        let marker = deref cast(*const u32, interpreter.dataAddress(endOfResult(moved, record.size)))
+        if leaveStart(program, image.starts[marker])
+        {
+            return runImage(body, value, node, code, place, isWhole, needsWhole)
+        }
     }
 
     let at = placeOfRun(body, interpreter.dataAddress(moved), node)
@@ -733,6 +793,102 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     return body.loadData(value.type, offset)
 }
 
+// Changes where the code writes its result.
+private func moveResult(function: *IrFunction, place, moved: u64)
+{
+    for ref inst in function.code where inst.op == .GlobalAddress and inst.imm >= place
+    {
+        inst.imm = moved + (inst.imm - place)
+    }
+}
+
+// Returns where an evaluation notes which start it runs, after its result.
+private func endOfResult(place, size: u64)->u64 => Memory.align(place + size, 4)
+
+// Returns whether an evaluation stopped before the end of the functions that start the modules.
+private func isStarting(image: *const Image, interpreter: *Interpreter, size: u64)->bool
+{
+    if image.starts.isEmpty()
+    {
+        return false
+    }
+
+    let marker = endOfResult(image.place, size)
+    interpreter.touch(marker, 4)
+    return deref cast(*const u32, interpreter.dataAddress(marker)) < image.starts.count
+}
+
+// Lists the functions that must run before the code of an image, for the variables of other modules that it uses.
+private func startsOf(body: *Body, image: *Image)->Array!{u32}
+{
+    let program = body.program
+    let module  = program.units[body.unit].module
+    var used:    HashSet!{u64}
+    var waiting: Array!{u32}
+    var isSeen:  Array!{bool}
+    isSeen.resize(image.sources.count)
+    waiting.add(0)
+    isSeen[0] = true
+    while not waiting.isEmpty()
+    {
+        for ref inst in image.functionAt(program, waiting.popBack()).code
+        {
+            if inst.op == .GlobalAddress and inst.imm < image.dataSize
+            {
+                let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+                let known = program.variables.tryFind(start)
+                if known != null
+                {
+                    let unit = ref program.units[program.symbols[known.value].unit]
+                    if unit.isLazy and not unit.isOwn and unit.module != module
+                    {
+                        used.add(start)
+                    }
+                }
+            }
+            else if inst.op == .Call or inst.op == .FuncAddress
+            {
+                let place = image.places.tryFind(inst.a)
+                if place != null and not isSeen[place.value]
+                {
+                    isSeen[place.value] = true
+                    waiting.add(place.value)
+                }
+            }
+        }
+    }
+
+    return used.isEmpty() ? {} : chooseStarts(program, module, ref used, not program.ranImports)
+}
+
+// Calls functions before the code of `function`, and notes which one runs at `marker`.
+private func callStarts(program: *Program, function: *IrFunction, starts: [..] const u32, marker: u64)
+{
+    let position = function.code[0].position
+    let address  = function.addValue(.I64)
+    var code: Array!{IrInst}
+    code.add({op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: position, imm: marker})
+    for i in starts.count + 1
+    {
+        let number = function.addValue(.I32)
+        code.add({op: .Const, type: .I32, dst: number, a: NoValue, b: NoValue, position: position, imm: i})
+        code.add({op: .Store, type: .I32, dst: NoValue, a: address, b: number, position: position})
+        if i != starts.count
+        {
+            code.add({op: .Call, type: .Void, dst: NoValue, a: targetOf(program, starts[i]), b: cast(u32, function.arguments.count), position: position})
+        }
+    }
+
+    let count = cast(u32, code.count)
+    code.add(function.code.toSlice())
+    function.code = #move code
+    function.blocks[0].count += count
+    for i in 1 until function.blocks.count
+    {
+        function.blocks[i].first += count
+    }
+}
+
 // Keeps what an evaluation printed, for whoever compiles the program. Only `#run` and a function with `Swag.ConstExpr`
 // can print: this reports the others and returns false.
 private func tellPrinted(body: *Body, memory: *CompilerMemory, node: NodeId)->bool
@@ -748,7 +904,13 @@ private func tellPrinted(body: *Body, memory: *CompilerMemory, node: NodeId)->bo
         return false
     }
 
-    body.program.printed.append(memory.printed.toString())
+    let program = body.program
+    program.printed.append(memory.printed.toString())
+    if not program.runs.isEmpty() and not program.units[program.functions[program.runs.back()].unit].isLazy
+    {
+        program.printedRuns.append(memory.printed.toString())
+    }
+
     memory.printed.clear()
     return true
 }
@@ -847,6 +1009,17 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     defer native.end()
     let trap = native.run(module)
     program.asksSystem = program.asksSystem or native.askedSystem()
+    if program.observed != null
+    {
+        if native.why.length == 0 and trap.reason == .None
+        {
+            var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), false, true, memory: memory}
+            keepVariables(body, ref reader)
+        }
+
+        return Operand.nothing()
+    }
+
     if native.why.length
     {
         return body.reject(.SemaErrCompilerError, node, {"because", native.why})
@@ -1103,9 +1276,60 @@ private func bindHosts(program: *Program, image: *const Image, interpreter: *Int
     }
 }
 
-// Makes an evaluation stop where it reaches a variable that should have a value, which nothing could compute here.
-private func guardUnset(program: *Program, image: *Image)
+// Tells whether a function of an image uses a variable without a value, which most evaluations ask for the same ones.
+private func usesUnset(program: *Program, image: *const Image, place: u32)->bool
 {
+    let source = image.sources[place]
+    if source == NoValue or image.copied.contains(place)
+    {
+        return readsUnset(program, image.functionAt(program, place))
+    }
+
+    if program.unsetUses.count <= source
+    {
+        program.unsetUses.resize(program.module.functions.count)
+    }
+
+    let known = ref program.unsetUses[source]
+    let count = cast(u32, program.unset.count)
+    if known.count != count or known.version != image.versions[place]
+    {
+        deref known = {image.versions[place], count, readsUnset(program, ref program.module.functions[source])}
+    }
+
+    return known.isUser
+}
+
+private func readsUnset(program: *const Program, function: *const IrFunction)->bool
+{
+    for ref inst in function.code where inst.op == .GlobalAddress
+    {
+        let start = variableAt(program, inst.imm)
+        if start != Swag.U64.Max and program.unset.contains(start)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Makes an evaluation stop where it reaches a variable that should have a value, which nothing could compute here.
+//
+// The expressions of `module` see its own variables as they are at first.
+private func guardUnset(program: *Program, image: *Image, module: u32)
+{
+    var users: Array!{u32}
+    for place in cast(u32, image.sources.count) where usesUnset(program, image, place)
+    {
+        users.add(place)
+    }
+
+    if users.isEmpty()
+    {
+        return
+    }
+
     if not image.hasHosts
     {
         image.module.hosts = program.module.hosts
@@ -1113,7 +1337,7 @@ private func guardUnset(program: *Program, image: *Image)
 
     let hosts = ref image.module.hosts
     image.unset = cast(u32, hosts.count)
-    for place in cast(u32, image.sources.count)
+    for place in users
     {
         for i in image.functionAt(program, place).code.count
         {
@@ -1124,7 +1348,8 @@ private func guardUnset(program: *Program, image: *Image)
             }
 
             let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
-            if not program.unset.contains(start)
+            if not program.unset.contains(start) or
+               program.units[program.symbols[program.variables.find(start).value].unit].module == module
             {
                 continue
             }

@@ -58,7 +58,8 @@ func viewTakenBefore() fail
     let name = ref shared.names[0]
     var group: Swag.TaskGroup
     group.spawn(func|ref shared|() { addsOne(ref shared); })
-    name.clear()     // swc-expected-error {{strict_err_lent_storage}}
+    // The task also writes the elements, which ends the view.
+    name.clear()     // swc-expected-error {{strict_err_lent_storage}} {{strict_err_ended_view}}
     try group.join()
 }
 

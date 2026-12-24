@@ -1,0 +1,637 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// What the memory checker asks about types: which addresses a value owns, and which types it can lead to.
+
+// Tells what an address means for the value that holds it.
+enum AddressUse: u8
+{
+    None        // A number, or the address of something that never ends
+    Owned       // What it shows ends with the value
+    View        // What it shows belongs to something else
+    Up          // It shows the owner of the value, as `Swag.Up` says
+    Unknown     // It can be owned as well as shown
+}
+
+// Holds an address that is in a value.
+struct AddressWord
+{
+    offset: u64            // From the start of the value
+    size:   u64            // With the count or the type that follows it
+    type:   TypeId         // Its type
+    target: TypeId         // Type of what it shows, or `Invalid` when it can be anything
+    use:    AddressUse
+}
+
+// Holds what is known of each struct, once for the whole program.
+struct StructFacts
+{
+    private
+    {
+        uses:      Array!{AddressUse}     // By the number of the field
+        firstHeir: Array!{u32}            // First struct that starts with a value of each one, or `NoValue`
+        nextHeir:  Array!{u32}            // Next one that starts with the same struct
+    }
+}
+
+impl StructFacts
+{
+    mtd read(program: *Program, owners: *const Array!{bool})
+    {
+        let types     = ref program.types
+        let allocator = findAllocator(program)
+        .uses.resize(types.fields.count)
+        reset(ref .firstHeir, types.structs.count, NoValue)
+        reset(ref .nextHeir, types.structs.count, NoValue)
+        for ref layout, i in types.structs
+        {
+            // A table of handles finds an object, and does not keep it: what `Handle` finds is asked for again each time.
+            let isTable = layout.symbol != 0 and program.names.get(program.symbols[layout.symbol].name) == "HandleSlot"
+            for k in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                .uses[k] = isTable ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
+            }
+
+            if layout.state != .Done or layout.fieldCount == 0
+            {
+                continue
+            }
+
+            let first = ref types.fields[layout.firstField]
+            let kind  = types.kindOf(types.plainOf(first.type))
+            if first.offset == 0 and (kind == .Struct or kind == .Record)
+            {
+                let base = types.get(types.plainOf(first.type)).index
+                .nextHeir[i]     = .firstHeir[base]
+                .firstHeir[base] = cast(u32, i)
+            }
+        }
+    }
+
+    // Returns whether the objects of a type show their owner.
+    mtd const hasUp(program: *const Program, type: TypeId)->bool
+    {
+        let types = ref program.types
+        let item  = types.plainOf(type)
+        let kind  = types.kindOf(item)
+        if kind != .Struct and kind != .Record
+        {
+            return false
+        }
+
+        let layout = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            if .uses[i] == .Up or types.fields[i].isUsing and .hasUp(program, types.fields[i].type)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns what the address in a field means for its struct.
+    mtd const useOf(field: u32)->AddressUse => .uses[field]
+}
+
+// Returns the interface `Swag.IAllocator`, whose objects stay as long as what they gave.
+private func findAllocator(program: *Program)->TypeId
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    let id    = space != 0 ? program.find(space, program.names.intern("IAllocator")) : 0_u32
+    return id != 0 ? program.symbols[id].type : 0
+}
+
+private func useOf(program: *Program, field: *const Field, isInOwner: bool, allocator: TypeId)->AddressUse
+{
+    let types = ref program.types
+    let type  = types.plainOf(field.type)
+    let kind  = types.kindOf(type)
+    var item  = field.uses
+    while item != 0
+    {
+        let use = ref program.attributeUses[item - 1]
+        switch use.known != 0 ? program.names.get(use.known) : ""
+        {
+        case "Owns": return .Owned
+        case "View": return .View
+        case "Up":   return .Up
+        default:     item = use.previous
+        }
+    }
+
+    if type == allocator or kind == .Function
+    {
+        return .None
+    }
+
+    if kind == .Pointer and types.infoType != Native.Invalid
+    {
+        // A description of a type stays for the whole program.
+        let target = types.get(type).element
+        if startsWith(types, target, types.infoType)
+        {
+            return .None
+        }
+    }
+
+    switch kind
+    {
+    case .Pointer, .BlockPointer:   return isInOwner ? .Owned : .View
+    case .Slice, .CString, .String: return isInOwner ? .Unknown : .View
+    case .Any, .Interface:          return .View
+    default:                        return .None
+    }
+}
+
+// Returns whether a value of a type starts with one of another type, or is one.
+func startsWith(types: *const TypeTable, type, base: TypeId)->bool
+{
+    const MaxDepth = 16
+    let goal = types.plainOf(base)
+    var item = types.plainOf(type)
+    for MaxDepth
+    {
+        if item == goal
+        {
+            return true
+        }
+
+        let kind = types.kindOf(item)
+        if kind != .Struct and kind != .Record
+        {
+            return false
+        }
+
+        let layout = types.structOf(item)
+        if layout.fieldCount == 0 or types.fields[layout.firstField].offset != 0
+        {
+            return false
+        }
+
+        item = types.plainOf(types.fields[layout.firstField].type)
+    }
+
+    return false
+}
+
+// Stands for an offset that nothing tells.
+const AnyOffset = Swag.U64.Max
+
+private struct TypeStep
+{
+    type:      TypeId
+    isContent: bool     // It is behind an address
+}
+
+// Answers the questions about types of one thread, each one once.
+struct MemoryTypes
+{
+    private
+    {
+        program: maybe *const Program
+        facts:   maybe *const StructFacts
+        owned:   HashTable!{u64, bool}     // What a value has inside, itself included
+        content: HashTable!{u64, bool}     // The same, behind the addresses that it owns
+        reached: HashTable!{u64, bool}     // The same, behind every address
+        ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
+        viewing: HashTable!{u32, bool}
+        seen:    HashSet!{u32}
+        waiting: Array!{TypeStep}
+    }
+}
+
+impl MemoryTypes
+{
+    mtd start(program: *const Program, facts: *const StructFacts)
+        where .facts keeps facts
+        where .program keeps program
+    {
+        if .program != program
+        {
+            .owned.clear()
+            .content.clear()
+            .reached.clear()
+            .ended.clear()
+            .viewing.clear()
+        }
+
+        .program = program
+        .facts   = facts
+    }
+
+    // Returns whether a value of `type` has one of type `item` inside, by itself or through what it owns.
+    //
+    // A type that is not known has everything inside, and is everywhere.
+    mtd holds(type, item: TypeId)->bool => .find(ref .owned, type, item, false, false, false)
+
+    // Returns the same for what a value owns behind an address, the value itself left out.
+    mtd ownsInside(type, item: TypeId)->bool => .find(ref .content, type, item, true, false, false)
+
+    // Returns whether the addresses of a value can lead to one of type `item`, whoever owns it.
+    mtd leadsTo(type, item: TypeId)->bool => .find(ref .reached, type, item, true, true, false)
+
+    // Returns whether an object that starts with a value of `type` has one of type `item` inside, or is one.
+    mtd endsWith(type, item: TypeId)->bool => .find(ref .ended, type, item, false, false, true)
+
+    // Returns whether a type has an object of its own, which it does not have any more once it moves. A collection that moves is
+    // empty, and one can still use it.
+    mtd const hasObject(type: TypeId, depth = 0_u32)->bool
+    {
+        const MaxDepth = 8
+        let program = unwrap .program
+        let types   = ref program.types
+        let first   = types.plainOf(type)
+        let record  = types.get(first)
+        switch record.kind
+        {
+        case .Array:
+            return .hasObject(record.element, depth + 1)
+
+        case .Struct, .Record:
+            let layout = types.structOf(first)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let kind   = types.kindOf(types.fields[i].type)
+                let isOwned = kind == .Pointer and .facts!.useOf(i) == .Owned
+                if isOwned or TypeTable.isAggregate(kind) and depth < MaxDepth and .hasObject(types.fields[i].type, depth + 1)
+                {
+                    return true
+                }
+            }
+
+            return false
+
+        default:
+            return false
+        }
+    }
+
+    // Returns whether a value of a type shows something, by itself or in what it owns.
+    mtd hasView(type: TypeId)->bool
+    {
+        if .isOpaque(type)
+        {
+            return true
+        }
+
+        let types  = ref .program!.types
+        let first  = types.plainOf(type)
+        let answer = .viewing.tryFind(first)
+        if answer != null
+        {
+            return answer.value
+        }
+
+        // A type that leads to itself has the answer of its other parts.
+        .viewing.add(first, false)
+        let result = .searchView(first)
+        .viewing.add(first, result)
+        return result
+    }
+
+    private mtd searchView(type: TypeId)->bool
+    {
+        let types  = ref .program!.types
+        let record = types.get(type)
+        switch record.kind
+        {
+        case .Array:
+            return .hasView(record.element)
+
+        case .Struct, .Record:
+            let layout = deref types.structOf(type)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let item = types.plainOf(types.fields[i].type)
+                let use  = .facts!.useOf(i)
+                switch types.kindOf(item)
+                {
+                case .Struct, .Record, .Array, .Closure:
+                    if .hasView(item)
+                    {
+                        return true
+                    }
+
+                default:
+                    if use == .View or use == .Owned and .hasView(.targetOf(item))
+                    {
+                        return true
+                    }
+                }
+            }
+
+            return false
+
+        case .Pointer, .BlockPointer, .Slice, .CString, .String, .Any, .Interface, .Variadic, .Closure:
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    private mtd find(known: *HashTable!{u64, bool}, type, item: TypeId, isContent, isAny, isOpen: bool)->bool
+    {
+        if .isOpaque(type) or .isOpaque(item)
+        {
+            return true
+        }
+
+        let types  = ref .program!.types
+        let first  = types.plainOf(type)
+        let goal   = types.plainOf(item)
+        let key    = cast(u64, first) << 32 | goal
+        let answer = known.tryFind(key)
+        if answer != null
+        {
+            return answer.value
+        }
+
+        let result = .search(first, goal, isContent, isAny, isOpen)
+        known.add(key, result)
+        return result
+    }
+
+    private mtd search(type, goal: TypeId, isContent, isAny, isOpen: bool)->bool
+    {
+        let program = unwrap .program
+        let types   = ref program.types
+        let facts   = unwrap .facts
+        .seen.clear()
+        .waiting.clear()
+        .waiting.add({type, not isContent})
+        if isOpen and (types.kindOf(type) == .Struct or types.kindOf(type) == .Record)
+        {
+            .addHeirs(types.get(type).index)
+        }
+
+        while not .waiting.isEmpty()
+        {
+            let step   = .waiting.popBack()
+            let record = types.get(step.type)
+            if step.isContent and step.type == goal
+            {
+                return true
+            }
+
+            switch record.kind
+            {
+            case .Array:
+                .waiting.add({types.plainOf(record.element), step.isContent})
+
+            case .Struct, .Record:
+                let mark = step.type << 1 | (step.isContent ? 1_u32 : 0)
+                if .seen.contains(mark)
+                {
+                    continue
+                }
+
+                discard .seen.add(mark)
+                let layout = types.structOf(step.type)
+                for i in layout.firstField until layout.firstField + layout.fieldCount
+                {
+                    let use  = facts.useOf(i)
+                    let kind = types.kindOf(types.plainOf(types.fields[i].type))
+                    if kind == .Struct or kind == .Record or kind == .Array
+                    {
+                        .waiting.add({types.plainOf(types.fields[i].type), step.isContent})
+                    }
+                    else if use == .None
+                    {
+                        if step.isContent and types.plainOf(types.fields[i].type) == goal
+                        {
+                            return true
+                        }
+                    }
+                    else
+                    {
+                        if step.isContent and types.plainOf(types.fields[i].type) == goal
+                        {
+                            return true
+                        }
+
+                        if (isAny or use == .Owned or use == .Unknown) and .follow(types.fields[i].type)
+                        {
+                            return true
+                        }
+                    }
+                }
+
+            case .Pointer, .BlockPointer, .Slice, .CString, .String, .Any, .Interface, .Variadic, .Closure:
+                // The place itself is the address: what a clause names, or an element of a block.
+                if (isAny or step.type == type and isContent) and .follow(step.type)
+                {
+                    return true
+                }
+
+            default:
+                break
+            }
+        }
+
+        return false
+    }
+
+    // Goes on with what an address of a type shows. Returns whether this can be anything.
+    private mtd follow(type: TypeId)->bool
+    {
+        let types  = ref .program!.types
+        let target = .targetOf(type)
+        if .isOpaque(target)
+        {
+            return true
+        }
+
+        .waiting.add({types.plainOf(target), true})
+        let kind = types.kindOf(types.plainOf(target))
+        if kind == .Struct or kind == .Record
+        {
+            .addHeirs(types.get(types.plainOf(target)).index)
+        }
+
+        return false
+    }
+
+    // Adds the structs that start with a value of another one: an address of this one can show them.
+    private mtd addHeirs(base: u32)
+    {
+        let types = ref .program!.types
+        let facts = unwrap .facts
+        var heir  = facts.firstHeir[base]
+        while heir != NoValue
+        {
+            let type = types.structs[heir].type
+            if not .seen.contains(type << 1 | 1)
+            {
+                .waiting.add({type, true})
+                .addHeirs(heir)
+            }
+
+            heir = facts.nextHeir[heir]
+        }
+    }
+
+    // Returns whether nothing is known of the values of a type.
+    mtd const isOpaque(type: TypeId)->bool => type == Native.Invalid or type == Native.Void
+
+    // Returns the type of what an address of a type shows, or `Invalid`.
+    mtd const targetOf(type: TypeId)->TypeId
+    {
+        let types  = ref .program!.types
+        let record = types.get(types.plainOf(type))
+        switch record.kind
+        {
+        case .Pointer, .BlockPointer, .Slice: return record.element == Native.Void ? 0_u32 : types.plainOf(record.element)
+        case .String, .CString:               return Native.U8
+        default:                              return Native.Invalid
+        }
+    }
+
+    mtd const sizeOf(type: TypeId)->u64 => .isOpaque(type) ? 0_u64 : .program!.types.sizeOf(type)
+
+    // Returns what is common to all the addresses that a value of `type` has.
+    mtd const anyWord(type: TypeId)->AddressWord
+    {
+        var words: Array!{AddressWord}
+        if .isOpaque(type)
+        {
+            return AddressWord{use: .Unknown}
+        }
+
+        .addWords(type, 0, ref words)
+        if words.isEmpty()
+        {
+            return AddressWord{use: .None}
+        }
+
+        var result = words[0]
+        for word in words
+        {
+            result.use    = result.use == word.use ? word.use : .Unknown
+            result.target = result.target == word.target ? word.target : Native.Invalid
+            result.size   = Math.max(result.size, word.size)
+        }
+
+        return result
+    }
+
+    // Returns the address that a value of `type` has at an offset, whose use is `None` when there is a number.
+    mtd const wordAt(type: TypeId, offset: u64)->AddressWord
+    {
+        if .isOpaque(type)
+        {
+            return {offset, 8, Native.Invalid, Native.Invalid, .Unknown}
+        }
+
+        let types = ref .program!.types
+        var item  = types.plainOf(type)
+        var rest  = offset
+        var use   = AddressUse.View
+        while true
+        {
+            let record = types.get(item)
+            let size   = types.sizeOf(record.kind == .Array ? record.element : item)
+            rest = size == 0 ? 0_u64 : rest % size
+            if record.kind == .Array
+            {
+                item = types.plainOf(record.element)
+                continue
+            }
+
+            if record.kind != .Struct and record.kind != .Record
+            {
+                break
+            }
+
+            let layout = types.structOf(item)
+            var found  = NoValue
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                if field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
+                {
+                    if found != NoValue
+                    {
+                        // The fields of a union are at the same place.
+                        return {offset, 8, Native.Invalid, Native.Invalid, .Unknown}
+                    }
+
+                    found = i
+                }
+            }
+
+            if found == NoValue
+            {
+                return {offset, 8, Native.Invalid, Native.Invalid, .None}
+            }
+
+            use  = .facts!.useOf(found)
+            rest -= types.fields[found].offset
+            item = types.plainOf(types.fields[found].type)
+        }
+
+        let kind = types.storageKind(item)
+        if kind == .Closure
+        {
+            return {offset, 8, Native.Invalid, Native.Invalid, .View}
+        }
+
+        let isAddress = TypeTable.isAddress(kind) or TypeTable.isPair(kind)
+        let isSecond  = rest != 0 and not TypeTable.isDynamic(kind)
+        if not isAddress or kind == .Function or isSecond
+        {
+            return {offset, 8, item, Native.Invalid, .None}
+        }
+
+        return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use}
+    }
+
+    // Adds the addresses that a value of `type` has at `offset`. Those of a long array are not told apart.
+    mtd const addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
+    {
+        const MaxElements = 8_u64
+        let types  = ref .program!.types
+        let item   = types.plainOf(type)
+        let record = types.get(item)
+        switch record.kind
+        {
+        case .Array:
+            let size = types.sizeOf(record.element)
+            for i in Math.min(record.count, MaxElements)
+            {
+                .addWords(record.element, record.count > MaxElements ? AnyOffset : offset + i * size, words)
+            }
+
+        case .Struct, .Record:
+            let layout = types.structOf(item)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                let place = offset == AnyOffset ? AnyOffset : offset + field.offset
+                let kind  = types.kindOf(types.plainOf(field.type))
+                if kind == .Struct or kind == .Record or kind == .Array
+                {
+                    .addWords(field.type, place, words)
+                }
+                else if .facts!.useOf(i) != .None
+                {
+                    words.add({place, types.sizeOf(field.type), field.type, .targetOf(field.type), .facts.useOf(i)})
+                }
+            }
+
+        case .Closure:
+            words.add({offset, types.sizeOf(item), item, Native.Invalid, .View})
+
+        default:
+            let kind = types.storageKind(item)
+            if (TypeTable.isAddress(kind) or TypeTable.isPair(kind)) and kind != .Function
+            {
+                words.add({offset, types.sizeOf(item), item, .targetOf(item), .View})
+            }
+        }
+    }
+}

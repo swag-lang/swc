@@ -106,18 +106,6 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
     if target.kind == .Functions
     {
         site.lender = cast(u32, target.bits)
-        let isPlain = site.hasReceiver and not body.program.function(body.program.symbols[target.first].index).isMethod
-        if isPlain and
-           tree.kindOf(callee) == .AutoMemberAccessExpr and
-           body.program.symbols[target.first].parent != 0 and
-           evaluateArguments(body, ref site) and
-           not canTake(body, ref site, target.first)
-        {
-            // A function of the module, which does not take the receiver, can be called with a dot too.
-            site.arguments.removeAtOrdered(0)
-            site.hasReceiver = false
-        }
-
         return callFunctions(body, target.first, target.second, ref site)
     }
 
@@ -636,15 +624,21 @@ private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bo
            program.symbols[program.find(runtimeScope(program), program.names.intern("__recordOfError"))].unit != body.unit
 }
 
+// Returns whether an argument is an array that may have no value yet.
+func isUnfilled(body: *Body, argument: *const CallArgument)->bool
+{
+    let node  = argument.isEvaluated or argument.name != 0 ? 0_u32 : argument.node
+    let local = node != 0 and body.tree().kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
+    return local != 0 and
+           body.locals[local - 1].isUnset and
+           body.kindOf(body.locals[local - 1].value.type) == .Array
+}
+
 // Takes an array without a value yet as filled by the call when every function receives it as a slice to write in.
 private func assignFilled(body: *Body, argument: *const CallArgument, index: u64, functions: [..] const u32)
 {
     let program = body.program
-    let node    = argument.isEvaluated or argument.name != 0 ? 0_u32 : argument.node
-    let local   = node != 0 and body.tree().kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
-    if local == 0 or
-       not body.locals[local - 1].isUnset or
-       body.kindOf(body.locals[local - 1].value.type) != .Array
+    if not isUnfilled(body, argument)
     {
         return
     }
@@ -661,11 +655,14 @@ private func assignFilled(body: *Body, argument: *const CallArgument, index: u64
 
     if functions.count != 0
     {
-        markAssigned(body, pathOf(body, node))
+        markAssigned(body, pathOf(body, argument.node))
     }
 }
 
-func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
+// Calls the function that fits a call best among those that start at `first`, or that come after them.
+//
+// `isWhole` asks to look at each of them, even when they are many.
+func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhole = false)->Operand
 {
     let program = body.program
     if not program.hasRuntime and
@@ -708,7 +705,8 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     let place   = program.symbols[program.symbols[first].parent].kind
     let isOwned = place == .Struct or place == .Enum or place == .Implementation or place == .Interface
-    var symbol  = first
+    let isNear  = not isWhole and chooseNearest(body, first, site, ref candidates)
+    var symbol  = isNear ? 0_u32 : first
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -747,7 +745,6 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return Operand.error()
     }
 
-    // A function of a type without receiver ignores the value it is called on. The others come first.
     for index in candidates where not site.hasReceiver or takesReceiver(program, index, site)
     {
         if matchArguments(body, site, index, ref order)
@@ -756,36 +753,41 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    if site.hasReceiver and fitting.count == 0
+    // A leading dot writes no value: it can name a function of the type that takes no receiver.
+    if site.hasReceiver and fitting.count == 0 and body.tree().kindOf(site.calleeNode) == .AutoMemberAccessExpr
     {
-        var isPlain = false
-        var plain: Array!{u32}
+        let receiver = site.arguments[0]
+        var takes    = false
+        var members: Array!{u32}
         for index in candidates
         {
-            let info = program.function(index)
-            isPlain = isPlain or not takesReceiver(program, index, site)
-            if not takesReceiver(program, index, site) or info.receiver == Native.Invalid
+            if takesReceiver(program, index, site)
             {
-                plain.add(index)
+                takes = true
+            }
+            else
+            {
+                members.add(index)
             }
         }
 
-        // A plain function that has no parameter for the value is called without it.
-        let receiver = site.arguments[0]
-        site.arguments.removeAtOrdered(0)
-        site.hasReceiver = false
-        for index in plain
+        if not members.isEmpty()
         {
-            if matchArguments(body, site, index, ref order)
+            site.arguments.removeAtOrdered(0)
+            site.hasReceiver = false
+            for index in members
             {
-                fitting.add(index)
+                if matchArguments(body, site, index, ref order)
+                {
+                    fitting.add(index)
+                }
             }
-        }
 
-        if not isPlain and fitting.count == 0
-        {
-            site.arguments.insertAt(0, receiver)
-            site.hasReceiver = true
+            if takes and fitting.count == 0
+            {
+                site.arguments.insertAt(0, receiver)
+                site.hasReceiver = true
+            }
         }
     }
 
@@ -823,9 +825,15 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return callFunctions(body, next, 0, site)
     }
 
+    // A value written before the dot is never dropped.
+    if site.hasReceiver and fitting.count == 0 and not hasReceiverParam(body, candidates.toSlice(), site)
+    {
+        return body.reject(.SemaErrNoReceiver, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
+    }
+
     // One function that has the right parameters is the one, unless its name is known to have others.
     let name     = program.symbols[first].name
-    let isSingle = candidates.count == 1 and fitting.count == 1 and not isSharedName(program, name)
+    let isSingle = not isNear and candidates.count == 1 and fitting.count == 1 and not isSharedName(program, name)
     if second == 0 and
        isNamed and
        not isSingle and
@@ -839,7 +847,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    if candidates.count == 1
+    if not isNear and candidates.count == 1
     {
         return callFunction(body, fitting.count == 1 ? fitting[0] : candidates[0], site)
     }
@@ -952,6 +960,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
+    if isNear and (unbeaten != 1 or copiesUnique(body, site, best))
+    {
+        // Every function has a part in what is said then.
+        return callFunctions(body, first, second, site, true)
+    }
+
     if unbeaten != 1
     {
         // The function that the source keeps for itself comes before one of the module that takes the same.
@@ -997,7 +1011,7 @@ private func ownedBy(program: *const Program, unit: u32, functions: [..] const u
 }
 
 // Finds the arguments that a function receives as code, which are not evaluated.
-private func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->bool
+func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->bool
 {
     let program  = body.program
     var hasTaken = false
@@ -1477,6 +1491,41 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
     }
 
     return known.receiver == Native.Invalid or known.paramCount != 0 and program.params[known.firstParam].isMe
+}
+
+// Returns whether one of the functions has a parameter for the value before the dot.
+//
+// When the arguments do not fit, a function whose first parameter cannot take the value is reported for the
+// receiver it lacks, not for a count of arguments that includes it.
+private func hasReceiverParam(body: *Body, candidates: [..] const u32, site: *const CallSite)->bool
+{
+    let program = body.program
+    let isAuto  = body.tree().kindOf(site.calleeNode) == .AutoMemberAccessExpr
+    for index in candidates where takesReceiver(program, index, site)
+    {
+        let known = program.function(index)
+        if known.paramCount == 0
+        {
+            continue
+        }
+
+        let param = deref ref program.params[known.firstParam]
+        // With room for the value, a written one is reported on the type of that parameter.
+        let hasRoom = not isAuto and known.paramCount >= site.arguments.count
+        if hasRoom or param.isMe or known.generic != 0
+        {
+            return true
+        }
+
+        let given  = site.arguments[0].value
+        let record = body.typeOf(param.type)
+        if record.kind == .Pointer and record.element == given.type or acceptsReceiver(body, given, param.type, false)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool

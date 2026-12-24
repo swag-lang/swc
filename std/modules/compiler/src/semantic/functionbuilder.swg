@@ -125,6 +125,7 @@ impl FunctionBuilder
         .shadows.clear()
         .extent   = FunctionScope
         .room     = FunctionScope
+        .isStrict = false
         .isDead   = false
         .position = 0
         .block    = .addBlock()
@@ -443,12 +444,38 @@ impl FunctionBuilder
         .room   = isBlock ? .extent : .room
     }
 
+    // Ends every block and statement inside `extent`, the first of them having started at instruction `first`, and in the
+    // sources at `position`.
+    mtd closeScopes(extent: u32, first: u64, position = 0_u32)
+        where ends .marks.strict
+    {
+        if .isStrict
+        {
+            .marks.strict.add(StrictMark{.Scope, cast(u32, first), cast(u32, .target.code.count), .extent, position})
+        }
+
+        .extent = extent
+    }
+
+    // Tells the checkers of strict safety that a statement reads a value, or the place `offset` bytes after it, even when no
+    // instruction does.
+    mtd markUse(value: IrValue, isPlace: bool, offset: u64)
+        where ends .marks.strict
+    {
+        .marks.strict.add(StrictMark{.Use, value, cast(u32, .target.code.count), isPlace ? cast(u32, offset) + 1 : 0, .position})
+    }
+
     // Tells the analysis of the views what an address, or a register, stands for in the source.
-    mtd markPlace(kind: PlaceMarkKind, value: IrValue, position: u32, name = 0_u32, isDropped = false)
+    mtd markPlace(kind: PlaceMarkKind, value: IrValue, type: u32, position: u32, name = 0_u32, isDropped = false)
         where ends .marks.places
+        where ends .marks.strict
     {
         let extent = kind == .Temporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
         .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
+        if .isStrict
+        {
+            .marks.strict.add(StrictMark{.Place, value, 0, type, 0})
+        }
     }
 
     // Tells the analysis of the views that a value ends what its field at this address points to.
@@ -475,11 +502,17 @@ impl FunctionBuilder
     }
 
     // Tells the analysis of the views that some bytes leave the function. A register has no size.
-    mtd markLeave(address: IrValue, offset, size: u64, isBoxed: bool)
+    mtd markLeave(address: IrValue, type: u32, offset, size: u64, isBoxed: bool)
         where ends .marks.leaves
+        where ends .marks.strict
     {
         if not .isDead
         {
+            if .isStrict and offset == 0
+            {
+                .marks.strict.add(StrictMark{.Place, address, 0, type, 0})
+            }
+
             .marks.leaves.add(LeaveMark{cast(u32, .target.code.count), address, offset, size, .position, isBoxed})
         }
     }

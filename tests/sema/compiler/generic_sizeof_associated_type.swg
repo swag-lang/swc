@@ -38,10 +38,9 @@ impl SemaGenericSizeBox
 
 func semaTest001()
 {
-    var box: SemaGenericSizeBox!{s32}
-    let stride     = box.byteCount(4)
-    let entry      = box.makeEntry(7)
-    let aliasEntry = box.makeAliasedEntry(9)
+    let stride     = SemaGenericSizeBox!{s32}.byteCount(4)
+    let entry      = SemaGenericSizeBox!{s32}.makeEntry(7)
+    let aliasEntry = SemaGenericSizeBox!{s32}.makeAliasedEntry(9)
 
     #assert(#offsetof(entry.hash) == 0)
     #assert(#offsetof(entry.first) == 4)

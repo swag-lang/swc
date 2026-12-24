@@ -129,6 +129,13 @@ it, so discuss the contract before the code.
 - A message can have several templates. The first one that the given arguments fill is used, so list
   them from the most to the least specific.
 - A token reports its first error only.
+- A call does not look at every function of a name that has 32 of them or more. `semantic/overloadset.swg` finds them by
+  the type of their first parameter: one that takes the first argument as it is comes before those that convert it,
+  whatever they accept, and the address of a struct is not taken for the one of another struct. Every function is
+  looked at when none of those that were found takes the call, when two take it as well, for a call on a value, for
+  the functions of a type, and when the first argument is a literal. The messages are then the same.
+- What is known at a place is a `FactSet`, one bit for each path. A condition keeps what its left part proves and
+  changes, so that a long chain of `and` or `or` looks at each of its parts once.
 - A failed attempt keeps its messages when its caller asks. `semantic/overloadreport.swg` tries each candidate of
   a call again and turns the first error of each one into the reason of a note, so an overload and a direct call
   refuse an argument for the same reason.
@@ -289,6 +296,14 @@ it, so discuss the contract before the code.
   no slot and no table.
 - The program calls `name#start` of each library when its runtime is ready, in the order of the imports, then its own
   `#init`. It calls `name#stop` in the other order at the end.
+- A module that several files hold starts once and ends once, for all of them. Its mark is a variable that they share by
+  the name of the module. The first file that starts, which is a library, sets the marks that are not set yet and starts
+  these modules, so a module is ready before all that use it. The program starts the ones that remain. The file that
+  owns the mark runs the `#drop` functions: the program when it holds the module, or else the first library, since both
+  end after those that come later. No program knows this at build time, so each file has the code of both cases.
+- This only holds for the files that start together. A library that a program loads itself has its own copy of each
+  module that it holds, with its own variables: it starts them when it is loaded and ends them when it is closed, even
+  before the program ends.
 - A shared library without an interface is one that a program loads itself, with `dlopen` or `LoadLibrary`. It starts
   while the system loads it, before the program can give it anything, so there is no `name#start` to call. The program
   lends the function that finds the context of a thread instead: it calls `Swag.__lendContext` before each call that
@@ -406,6 +421,13 @@ it, so discuss the contract before the code.
 - Native functions share the routines that compare a number of bytes that is not known, and that copy or clear between 192
   and 2048 bytes. A routine uses the registers of the instruction and no stack, but its call writes below the stack
   pointer: `layFrame` counts it. They come before the first function, which tells the fault handler to report their caller.
+- `Context.entry` of the JIT is the innermost call from the host, and each call keeps the one before it. A jump to an
+  earlier place, as `catchPanic` makes, abandons the calls in between: `emitForget` runs before the functions that
+  `jumpsBack` names, and finds the call that holds the frame of this place. Add to it any other function of the system
+  that jumps.
+- On Linux, a program can stop in its own handler of a fault, and the system then runs the refused instruction again.
+  `emitRepeatedFault` sees the second call of the handler and changes the address that the system goes back to, so the
+  thread leaves the program. It knows this call by the code of the C library that ends a handler.
 - An executable has a symbol table only when it has debug information.
 - A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
   rows out of the unwind tables.
@@ -428,6 +450,15 @@ it, so discuss the contract before the code.
   and `codeview.swg` as the records that a `.pdb` and a COFF object share. An object leaves the addresses to the linker.
 - The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
   its own functions leaves it out.
+- An executable says why a wrong pointer or too much stack ends it. Its code has no check for that: `Fault.watch` gives
+  the system a function that writes one line on the error output, then lets the instruction run again. The process
+  ends as it does without the line: signal `SIGSEGV`, code 139 on Linux, and the code of the exception on Windows.
+- On Linux this function runs on another stack of 64 KB, which starts with a mark. `Fault.prepare` makes the one of the
+  first thread, and `Swag.enterFaultStack` those of the threads of the runtime and of the library. A thread without
+  this mark, a signal that a process sends, and a signal that something handles before the program or after it starts
+  give no line. An address next to the stack pointer means that no stack is left. In tests the same stack lets the
+  report go on with the place of the instruction, and the test fails.
+- On Windows each of these threads keeps 64 KB of its stack for the function, which only speaks for a thread that does.
 
 ### Semantic
 
@@ -855,6 +886,13 @@ follows the others for the subset it accepts: a case enters its tests with the f
   machine refused, such as reading a file.
 - A script reaches the host only through the functions that the host declares. This is a boundary of
   names, not a sandbox: a script that writes through an address can write anywhere.
+- No source uses all the stack, when the thread is large enough: 512 KiB for the lexer, the parser, the formatter and
+  the documentation, 8 MiB for the semantic pass and what follows. The first thread of a program has 8 MiB, and so
+  do those that the runtime starts for the compiler. A host with small threads gives one of this size to
+  `lowerSources`. `ParseOptions` holds what the parser accepts: how deep the source nests, how long a chain such
+  as `a + b + c` is, whose tree is as deep as it is long, and how many functions with a `#fwd` parameter are one
+  inside the other, which each double the tree. `DepthLimit` bounds the semantic pass. A pass that walks the tree
+  or the types by calling itself must fit in these limits, with the `devmode` compiler too.
 - No layer exists only for embedding. A host combines the same layers as the compiler.
 
 ## Building and trying it

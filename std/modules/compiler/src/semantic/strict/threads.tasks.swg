@@ -85,11 +85,11 @@ impl TaskChecker
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
     {
+        .loans.clear()
         if not lendsSomething(function)
         {
             if function.effects.isTurn(function.index)
             {
-                .loans.clear()
                 .turns.check(function, ref .loans, findings)
             }
 
@@ -99,7 +99,6 @@ impl TaskChecker
         .function = function
         .findings = findings
         .origins.read(function.code, function.info, function.effects.testCalls())
-        .loans.clear()
         .readLoans(function.effects, function.signatures)
         .walk()
         if function.effects.isTurn(function.index)
@@ -109,6 +108,33 @@ impl TaskChecker
 
         .function = null
         .findings = null
+    }
+
+    // Returns whether a task can use a variable of the stack at an instruction of the function that was checked last.
+    mtd const isLentAt(function: *const StrictFunction, at, slot: u32)->bool
+    {
+        for ref loan, i in .loans where loan.root == .Slot and loan.index == slot and not loan.isJoined
+        {
+            // From the start of the block of this instruction.
+            for ref range, block in function.code.blocks where range.first <= at and at < range.first + range.count
+            {
+                var isLive = .entered[block * .loans.count + i]
+                for j in range.first until at where function.code.code[j].op == .Call
+                {
+                    let inst  = function.code.code.opIndexPtr(j)
+                    let isEnd = function.effects.callOf(function.program.owners[inst.a]) == .Join and
+                                loan.group.isSame(.origins.places.placeOf(.origins.places.argumentOf(inst, 0)))
+                    isLive = loan.at == j or isLive and not isEnd
+                }
+
+                if isLive
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     // Adds to `result` the parameters that a function leaves to tasks, which its callers must know.
@@ -392,7 +418,7 @@ private impl TaskChecker
             if loan.group.root != .Slot or loan.group.index < loan.index
             {
                 loan.isRefused = true
-                .report(.StrictErrEscapingView, loan.at, {"sym", String.from(name)})
+                .report(.StrictErrEscapingView, loan.at, {"tok", String.from(name)})
             }
 
         case .Value:
@@ -582,6 +608,50 @@ private impl TaskChecker
         .others.clear()
         .origins.find(function.program, function.signatures, address, ref .others)
         .requireFree(at, 0, offset, size, isWrite)
+        .requireNew(at, address, offset)
+    }
+
+    // Checks that an address in guarded storage of a variable was not taken before a task had the variable: the lock was not
+    // needed there.
+    mtd requireNew(at: u32, address: IrValue, offset: u64)
+    {
+        for ref loan, i in .loans where .live[i] and loan.isShared and loan.root == .Slot
+        {
+            for ref origin in .others where origin.root == .Slot and origin.index == loan.index
+            {
+                let taken = .guardedAt(at, address, origin, offset)
+                if taken != NoValue and taken < loan.at and loan.at < at
+                {
+                    .reportOnce(.StrictErrLentStorage, at, loan)
+                    return
+                }
+            }
+        }
+    }
+
+    // Returns the instruction that takes an address in guarded storage of a variable, or `NoValue`.
+    mtd const guardedAt(at: u32, address: IrValue, origin: *const ThreadOrigin, offset: u64)->u32
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let place    = .origins.places.placeOf(address)
+        var result   = NoValue
+        for ref mark in function.marks.fields where mark.at <= at and function.effects.levels.guardOf(program, mark.uses) != 0
+        {
+            let field = .origins.places.placeOf(mark.address).at(mark.offset)
+            let from  = origin.offset + #wrap (origin.isExact ? offset : 0)
+            if field.root == .Slot and
+               field.index == origin.index and
+               from >= field.offset and
+               from - field.offset < Math.max(program.types.sizeOf(mark.type), 1)
+            {
+                result = mark.at
+            }
+        }
+
+        // What a call or a load gave stays what it was, whatever names the field again.
+        let given = place.root == .Value and result != NoValue ? .origins.definitionOf(place.index) : NoValue
+        return given != NoValue ? given : result
     }
 
     // Checks that the code does not use an atomic that a task writes without its operations.

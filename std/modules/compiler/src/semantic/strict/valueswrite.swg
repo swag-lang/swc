@@ -5,7 +5,7 @@ using Core
 
 // Finds the stores that the caller of a function can see, for `never writes`.
 //
-// A function can write its variables, its result, its error, and what a value that it just made owns. Any address that does not
+// A function can write its variables, its result, its error, the value that it ends, and what a value that it just made owns. Any address that does not
 // surely start from one of these can be in the storage of the caller.
 struct WriteReader
 {
@@ -16,6 +16,7 @@ struct WriteReader
         signatures: maybe *const StrictSignatures
         addresses:  AddressReader
         error:      IrValue               // Parameter that shows where an error goes, or `NoValue`
+        receiver:   IrValue               // Parameter that shows the value that the function ends, or `NoValue`
         captures:   IrValue               // Parameter that shows what a closure captured, or `NoValue`
         states:     Array!{WriteState}     // For each value
         pending:    Array!{u32}
@@ -34,6 +35,19 @@ enum WriteState: u8
     Other
 }
 
+// Returns whether a function is what the end of a value runs. It can write this value, which nobody sees any more.
+func endsReceiver(program: *const Program, target: u32)->bool
+{
+    if target >= program.owners.count
+    {
+        return false
+    }
+
+    let info = ref program.functions[program.owners[target]]
+    return info.kind == .Hook and info.hook == .Drop or
+           info.isMethod and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "opDrop"
+}
+
 // Returns the one of two states that more code sees.
 func worst(first, second: WriteState)->WriteState => cast(u8, first) < cast(u8, second) ? second : first
 
@@ -48,6 +62,7 @@ impl WriteReader
         .signatures = signatures
         .error      = program.marks[target].errorValue
         .captures   = isClosure and .error != code.paramCount - 1 ? code.paramCount - 1 : NoValue
+        .receiver   = endsReceiver(program, target) ? 0_u32 : NoValue
         .addresses.read(code)
         .captured.clear()
         .fresh.clear()
@@ -62,6 +77,11 @@ impl WriteReader
             case .Store, .MemCopy, .MemZero, .Vector,
                  .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
                 seen[i] = .stateOf(inst.a)
+
+            // The value that ends is written, and must be one of the function.
+            case .Call where inst.imm != 0 and endsReceiver(program, inst.a):
+                let state = .stateOf(code.arguments[inst.b])
+                seen[i] = state == .Own ? WriteState.Unknown : state
 
             default:
                 break
@@ -113,7 +133,7 @@ private impl WriteReader
     mtd followDefinitions(value: IrValue)->WriteState
     {
         let code     = unwrap .code
-        let isResult = value == 0 and code.hasNewResult or value == .error
+        let isResult = value == 0 and code.hasNewResult or value == .error or value == .receiver
         if value < code.paramCount and not isResult or value >= code.paramCount and .addresses.firsts[value] == 0
         {
             return .Other

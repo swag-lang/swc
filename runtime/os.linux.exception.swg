@@ -58,6 +58,83 @@ private const LinuxSignalInfo      = 4_u32
 private const LinuxSignalOnStack   = 0x08000000_u32
 private const LinuxSignalResetHand = 0x80000000_u32
 
+// The stack that the handler of the program runs on, when its thread has none left. The handler only speaks for a
+// thread whose stack starts with this word: `runtimesource.swg` of the compiler has the same two values, and a
+// change here is a change there.
+private const LinuxFaultStackSize = 0x1_0000_u64
+private const LinuxFaultStackMark = 0x6B63_6174_5367_6177_u64
+private const LinuxFaultGuardSize = 4096_u64
+private const LinuxStackDisabled  = 2_s32
+
+// The stack of the last thread that ended, or zero. The next one takes it without a call for new memory.
+private var linuxSpareFaultStack: u64
+
+// Gives the calling thread a stack for the handler of the program. A thread that has one keeps it, and one without
+// memory for it only ends without a message.
+//
+// A thread that the runtime or a library of the language starts calls it first, then
+// '__hostLeaveFaultStack' last.
+#[Swag.Safety(.ValueBorrow, false)]
+func __hostEnterFaultStack()
+{
+    var known: __LinuxRT.SignalStack
+    if Swag.jit() or
+       __LinuxRT.sigaltstack(null, ref known) != 0 or
+       (known.flags & LinuxStackDisabled) == 0
+    {
+        return
+    }
+
+    var base = Swag.atomicExchange(ref linuxSpareFaultStack, 0)
+    if base == 0
+    {
+        let mapping = __LinuxRT.mmap(null, LinuxFaultStackSize + LinuxFaultGuardSize, 0, __LinuxRT.MapPrivateAnonymous, -1, 0)
+        if cast(s64, mapping) == -1
+        {
+            return
+        }
+
+        base = cast(u64, mapping) + LinuxFaultGuardSize
+        if __LinuxRT.mprotect(cast(*void, base), LinuxFaultStackSize, __LinuxRT.ProtectReadWrite) != 0
+        {
+            discard __LinuxRT.munmap(mapping, LinuxFaultStackSize + LinuxFaultGuardSize)
+            return
+        }
+
+        deref cast(*u64, base) = LinuxFaultStackMark
+    }
+
+    let stack = __LinuxRT.SignalStack{address: cast(*void, base), size: LinuxFaultStackSize}
+    discard __LinuxRT.sigaltstack(ref stack, null)
+}
+
+// Takes back what '__hostEnterFaultStack' gave to the calling thread, which is about to end.
+#[Swag.Safety(.ValueBorrow, false)]
+func __hostLeaveFaultStack()
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var known: __LinuxRT.SignalStack
+    let none = __LinuxRT.SignalStack{flags: LinuxStackDisabled}
+    if __LinuxRT.sigaltstack(null, ref known) != 0 or
+       (known.flags & LinuxStackDisabled) != 0 or
+       known.size != LinuxFaultStackSize or
+       deref cast(*const u64, unwrap known.address) != LinuxFaultStackMark or
+       __LinuxRT.sigaltstack(ref none, null) != 0
+    {
+        return
+    }
+
+    let other = Swag.atomicExchange(ref linuxSpareFaultStack, cast(u64, known.address))
+    if other != 0
+    {
+        discard __LinuxRT.munmap(cast(*void, other - LinuxFaultGuardSize), LinuxFaultStackSize + LinuxFaultGuardSize)
+    }
+}
+
 private struct LinuxTestFilter
 {
     previous:      [4] __LinuxRT.SignalAction

@@ -666,7 +666,7 @@ private impl ThreadChecker
 
             let lock  = fieldNamed(program, mark.owner, guard)
             let place = .places.placeOf(mark.address).at(mark.offset - #wrap mark.place)
-            if .isLocal(place)
+            if .isLocal(place) and (place.root != .Slot or not .tasks.isLentAt(function, at, place.index))
             {
                 continue
             }

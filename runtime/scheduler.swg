@@ -843,6 +843,7 @@ internal func runPendingWork()->bool
 #[Swag.CallingConvention(.C)]
 private func schedulerWorkerEntry(param: maybe *void)->u32
 {
+    __hostEnterFaultStack()
     let worker = cast(*Worker, unwrap param)
     let sched  = unwrap worker.scheduler
     let home   = homeShardOf(sched, worker)
@@ -921,6 +922,7 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
     }
 
     leaveWorkerContext(ref worker.context)
+    __hostLeaveFaultStack()
     return 0
 }
 

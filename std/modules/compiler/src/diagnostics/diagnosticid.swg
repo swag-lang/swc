@@ -88,6 +88,8 @@ enum DiagnosticId: u16
     ParserErrMixedDestructuring
     ParserErrBareScope
     ParserErrNestingTooDeep
+    ParserErrChainTooLong
+    ParserErrNestedForwards
     ParserErrCatchElse
     ParserErrCatchAsOwner
     ParserErrSwagErrRemoved
@@ -103,6 +105,7 @@ enum DiagnosticId: u16
     ParserNoteControlledStatement
     ParserNoteNoMatchingOpening
     ParserNoteNextStatement
+    ParserNoteListStartsHere
     ParserNoteBlockStartsHere
     ParserNoteSwitchBodyStartsHere
     ParserNoteNextSwitchSectionStartsHere
@@ -267,6 +270,7 @@ enum DiagnosticId: u16
     SemaErrImplNotStruct
     SemaErrTooManyArguments
     SemaErrTooFewArguments
+    SemaErrNoReceiver
     SemaErrNotCallable
     SemaErrNoOverloadMatch
     SemaErrEmptyArrayLiteral
@@ -552,18 +556,24 @@ enum DiagnosticId: u16
     SemaHelpDereferencePointerOperand
     SemaNoteUnsignedSigned
     SemaNoteCyclicDependencyLink
+    StrictErrEndedView
+    StrictErrMovedValue
+    StrictErrEscapingView
+    StrictErrMissingClause
+    StrictErrWrongResult
+    StrictErrSharedArgument
+    StrictErrUnmarkedPointer
+    StrictErrUpOutsideChildren
+    StrictErrPossibleCircle
     StrictErrUnguardedStorage
     StrictErrLockOrder
     StrictErrUnboundedWait
-    StrictErrMissingClause
     StrictErrEffect
     StrictErrUntrustedOperation
     StrictErrUnprovenCondition
     StrictErrLentStorage
     StrictErrNotSendable
     StrictErrSharedWrite
-    StrictErrSharedArgument
-    StrictErrEscapingView
     StrictErrStaleValue
 }
 
@@ -605,16 +615,24 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrClauseNeedsWord,                    "parser_err_clause_needs_word",                      .Error,   "clause needs the word '{value}' here"},
     {.ParserErrTerminalBang,                       "parser_err_terminal_bang",                          .Error,   "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
+    {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong {because}"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
     {.ParserErrReturnValueBeforeClosing,           "parser_err_return_value_before_closing",            .Error,   "'return' needs a value or ';' before '}' on the same line; [help] write 'return;' or put '}' on the next line"},
+    {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}' {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam} {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam}; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' {because} before '{tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' {because} before {tok-fam}"},
     {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' before '{tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' before {tok-fam}"},
+    {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} {because} before '{tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} {because} before {tok-fam}"},
     {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} before '{tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} before {tok-fam}"},
     {.ParserErrExpectedClosing,                    "parser_err_expected_closing",                       .Error,   "expected closing '{expect-tok}'; [help] add '{expect-tok}' to complete this construct"},
     {.ParserErrExpectedClosingBefore,              "parser_err_expected_closing_before",                .Error,   "expected closing '{expect-tok}' before {tok-fam} '{tok}'; [help] insert '{expect-tok}' to close the current construct"},
+    {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type {because}; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrExpectedArrayDim,                   "parser_err_expected_array_dim",                     .Error,   "expected an array dimension or array specifier inside '[]'"},
     {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "expected ';' to separate statements; [help] insert ';' before the next statement, or move it to a new line"},
@@ -671,7 +689,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrTuplePatternComma,                  "parser_err_tuple_pattern_comma",                    .Error,   "one-element tuple pattern needs a trailing comma; [help] write '(binding,)'"},
     {.ParserErrNamedPatternField,                  "parser_err_named_pattern_field",                    .Error,   "named pattern needs a field name; [help] write 'field: _' to ignore a named field"},
     {.ParserErrMixedDestructuring,                 "parser_err_mixed_destructuring",                    .Error,   "positional tuple pattern does not accept a field name; [help] use '{field: binding}' for named destructuring"},
-    {.ParserErrNestingTooDeep,                     "parser_err_nesting_too_deep",                       .Error,   "source nests too deeply here; [help] split this construct into named parts"},
+    {.ParserErrNestingTooDeep,                     "parser_err_nesting_too_deep",                       .Error,   "source nests too deeply here; it accepts {value} levels, and a block, a call or a function takes several; [help] split this construct into named parts"},
+    {.ParserErrChainTooLong,                       "parser_err_chain_too_long",                         .Error,   "expression chain accepts {value} operators, accesses and calls; [help] put the first part of the expression in a variable of its own"},
+    {.ParserErrNestedForwards,                     "parser_err_nested_forwards",                        .Error,   "functions with a '#fwd' parameter accept a depth of {value}, one inside the other; [help] declare this function outside of the others"},
     {.ParserErrBareScope,                          "parser_err_bare_scope",                             .Error,   "a '{' cannot open a scope by itself; [help] write 'scope { ... }' to open a scope"},
     {.ParserErrCatchElse,                          "parser_err_catch_else",                             .Error,   "'catch' does not accept 'else'; [help] write 'orelse <value>' for a replacement value, or put a handler block directly after the operand"},
     {.ParserErrCatchAsOwner,                       "parser_err_catch_as_owner",                         .Error,   "'as' gives the error a new name and cannot name an existing place; [help] write 'into <owner>' to retain the error in an existing 'Swag.Error' variable"},
@@ -688,6 +708,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserNoteControlledStatement,               "parser_note_controlled_statement",                  .Note,    "the controlled statement starts here"},
     {.ParserNoteNoMatchingOpening,                 "parser_note_no_matching_opening",                   .Note,    "no matching '{expect-tok}' is open in this scope"},
     {.ParserNoteNextStatement,                     "parser_note_next_statement",                        .Note,    "next statement starts here"},
+    {.ParserNoteListStartsHere,                    "parser_note_list_starts_here",                      .Note,    "this {what} starts here"},
     {.ParserNoteBlockStartsHere,                   "parser_note_block_starts_here",                     .Note,    "block starts here"},
     {.ParserNoteSwitchBodyStartsHere,              "parser_note_switch_body_starts_here",               .Note,    "switch body starts here"},
     {.ParserNoteNextSwitchSectionStartsHere,       "parser_note_next_switch_section_starts_here",       .Note,    "next switch section starts here"},
@@ -907,6 +928,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrImplNotStruct,                        "sema_err_impl_not_struct",                          .Error,   "implementation block needs a struct, but '{sym}' is {a-sym-fam}; [help] name a struct after 'impl'"},
     {.SemaErrTooManyArguments,                     "sema_err_too_many_arguments",                       .Error,   "call to '{sym}' accepts {what}, found {value}"},
     {.SemaErrTooManyArguments,                     "sema_err_too_many_arguments",                       .Error,   "call accepts {what}, found {value}"},
+    {.SemaErrNoReceiver,                           "sema_err_no_receiver",                              .Error,   "'{sym}' does not accept a receiver; [help] call it without the value and its dot, or through the type that declares it"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call to '{sym}' is missing required parameter '{param}'; it needs {what}, found {value}"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call to '{sym}' needs {what}, found {value}"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call needs {what}, found {value}"},
@@ -1228,6 +1250,24 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
     {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
     {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{sym}' has no value here because it was moved; [help] give '{sym}' another value first"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "this place has no value here because it was moved; [help] give it another value first"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view of '{sym}' leaves for a place that outlives it; [help] copy what '{sym}' has, or move '{sym}' itself"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view leaves for a place that outlives what it shows; [help] keep an owner of its own in this place"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{tok}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                        .Error,   "'{value}' needs a clause in the signature of this function; [help] add 'where {what}'"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                        .Error,   "'{sym}' has a clause '{tok}' and cannot be called through a type that does not say it; [help] call '{sym}' by its name"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this takes {sym}, which is not {value} or above it as the signature says; [help] correct the clause 'locks' of the function"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
+    {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}'"},
+    {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                       .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
+    {.StrictErrUnmarkedPointer,                    "strict_err_unmarked_pointer",                      .Error,   "pointer field '{sym}' needs a mark that says who owns what it shows; [help] add '#[Swag.View]', or use an owner such as 'Own'"},
+    {.StrictErrPossibleCircle,                     "strict_err_possible_circle",                       .Error,   "this value can have the '{type}' that receives it inside, and nobody would release them; [help] add a field '#[Swag.Up]' to '{type}', and hold it in 'Children'"},
+    {.StrictErrUpOutsideChildren,                  "strict_err_up_outside_children",                   .Error,   "'{type}' has a field 'Swag.Up' and can only be held by 'Children'; [help] hold it in a field of this type"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{sym}' is used without its lock '{value}'; [help] take the lock of the same object with 'Swag.scopedLock', or add 'where holds' to the function"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{what}' needs the lock '{value}' of the same object; [help] take it with 'Swag.scopedLock' before the call"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{tok}' cannot be written with a lock that others can hold too; [help] take the lock with 'Swag.scopedLock'"},
@@ -1238,8 +1278,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{tok}' appears more than once in the order of the levels of this module; [help] keep one 'Swag.LevelOrder' with each level once"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{type}' gives back a lock that is not the last one taken; [help] release the other locks before the wait"},
     {.StrictErrUnboundedWait,                      "strict_err_unbounded_wait",                         .Error,   "'{sym}' waits without a limit of time for what no task owes; [help] use the function with a time limit"},
-    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this takes {sym}, which is not {value} or above it as the signature says; [help] correct the clause 'locks' of the function"},
-    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
@@ -1251,8 +1289,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
-    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
-    {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{sym}' ends before the task that uses it; [help] declare it before the group of the task"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

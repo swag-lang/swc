@@ -9,6 +9,9 @@ private const HeldVersion = 1_u32
 // Bytes that what is kept for every module can take together.
 private const HeldLimit = 0x1_8000_0000_u64
 
+// Hours without any change after which nothing writes a file any more. A build writes one in seconds.
+private const UnfinishedHours = 1_s32
+
 // Keeps what the compiler knows of the modules that another one imports, from one command to the next.
 //
 // Checking them takes most of the time of a build, and depends on none of the sources of the module itself. A first
@@ -372,11 +375,14 @@ private impl HeldImports
         .useKey = Hash.xxHash64(content)
     }
 
-    // Deletes the oldest files when all of them take too much room.
+    // Deletes what stopped builds left, and the oldest files when all of them take too much room.
     mtd limit()
     {
         let directory = Path.directoryName(.path) orelse ""
-        var entries   = catch Directory.enumerate(directory, {wantDirectories: false}) { return; }
+        var latest    = Time.Timestamp.utcNow()
+        latest.addHours(-UnfinishedHours)
+        deleteUnfinished(directory, latest.toDateTime())
+        var entries = catch Directory.enumerate(directory, {wantDirectories: false}) { return; }
         var total     = 0_u64
         for ref entry in entries
         {
@@ -402,6 +408,33 @@ private impl HeldImports
             total -= entries[oldest].size
             discard catch File.delete(entries[oldest].fullName)
             entries.removeAt(oldest)
+        }
+    }
+}
+
+// Deletes the files of a directory that a build began before `latest`, and never finished.
+//
+// The process whose number ends their name can be on another machine, and its number can be the one of another process by
+// now: only the last write tells that nothing writes them any more.
+func deleteUnfinished(directory: string, latest: Time.DateTime)
+{
+    func isNumber(text: string)->bool
+    {
+        for c in text where not Latin1.isDigit(c)
+        {
+            return false
+        }
+
+        return text.count != 0
+    }
+
+    let entries = catch Directory.enumerate(directory, {wantDirectories: false}) { return; }
+    for ref entry in entries where entry.lastWriteTime < latest
+    {
+        let kind = Path.extension(entry.fullName) orelse ""
+        if kind.count != 0 and isNumber(kind[1 until kind.count])
+        {
+            discard catch File.delete(entry.fullName)
         }
     }
 }

@@ -396,6 +396,10 @@ it, so discuss the contract before the code.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
+- `overflowflags.swg`, in the backend, makes a test of overflow read the flags of the sum, the difference or the product just
+  before it. The semantic pass writes this test with plain operations, for the interpreter and the optimizer to need nothing
+  else: the signs of the operands and of the result, or both halves of a product. When an instruction that changes the
+  flags stands in between, the test stays as it is written.
 - A module lists the values of its data. The ones that the program reaches decide which functions stay, and
   `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
   optimizer, which can compute an address outside of a value.

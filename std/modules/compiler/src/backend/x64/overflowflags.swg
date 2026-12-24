@@ -1,0 +1,568 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Makes a test of overflow read what the operation itself told the processor.
+//
+// ```text
+// r = a + b                       r = a + b
+// f = (a ^ r) & (b ^ r) < 0       jump on overflow
+// jump on f
+// ```
+//
+// The tests of the sums, the differences and the products of 32 and 64 bits are written without the flags, with
+// operations that every target has. This finds them again in front of a jump, once nothing else changes the instructions.
+// The operation gets the form `Checked`, which keeps it from being written as an address. The comparison gets the
+// form `Carry` or `Overflow`, and only reads the result so that the operation stays.
+struct OverflowFlags
+{
+    private
+    {
+        target: maybe *Body
+        first:  u32     // First instruction of the block
+        inner:  [MaxInner] u32     // Instructions that only the test needs
+        count:  u32
+    }
+}
+
+// Holds an operand that is a constant or a value.
+private struct Factor
+{
+    value: u32 = NoValue
+    imm:   u64
+}
+
+private const MaxInner = 16_u32
+private const MaxGap   = 32_u32     // Instructions between the operation and the jump
+
+impl OverflowFlags
+{
+    mtd run(body: *Body)
+        where .target keeps body
+    {
+        .target = body
+        for block in body.blocks
+        {
+            if block.end == block.first
+            {
+                continue
+            }
+
+            let last = ref body.insts[block.end - 1]
+            if last.op != .Branch or
+               last.a == last.b or
+               not (last.flags & .Fused) or
+               last.form != .None
+            {
+                continue
+            }
+
+            let compare = ref body.insts[last.c]
+            if compare.form != .None or
+               compare.flags & (.MemA | .MemB) or
+               compare.type != .I32 and
+               compare.type != .I64 or
+               last.c < block.first
+            {
+                continue
+            }
+
+            .first = block.first
+            .count = 0
+            if .testSum(compare, last.c, block.end - 1)
+            {
+                continue
+            }
+
+            .count = 0
+            if .testSigns(compare, block.end - 1)
+            {
+                continue
+            }
+
+            .count = 0
+            if .testNarrowProduct(compare, block.end - 1)
+            {
+                continue
+            }
+
+            .count = 0
+            discard .testWideProduct(compare, block.end - 1)
+        }
+    }
+}
+
+private impl OverflowFlags
+{
+    #[Swag.Inline]
+    mtd const body()->*Body => unwrap .target
+
+    // Finds a sum compared with one of its terms, or the terms of a difference of unsigned numbers.
+    mtd testSum(compare: *Inst, at, jump: u32)->bool
+    {
+        if compare.op != .LtU and compare.op != .LtS or compare.flags & .ImmB
+        {
+            return false
+        }
+
+        let isSigned  = compare.op == .LtS
+        let isSwapped = compare.flags & .Swapped != .Zero
+        let less      = isSwapped ? compare.b : compare.a
+        let more      = isSwapped ? compare.a : compare.b
+        for result in [less, more]
+        {
+            let sum = .blockDef(result)
+            if not sum or not isPlain(sum) or sum.type != compare.type or sum.op != .Add
+            {
+                continue
+            }
+
+            let from  = .indexOf(sum)
+            let other = result == less ? more : less
+            if sum.flags & .ImmB
+            {
+                // A signed result moves the way that the sign of the constant tells.
+                let falls = signExtend(sum.type, sum.imm) < 0
+                let isOne = isSigned ? (result == more) == falls : result == less
+                if isOne and other == sum.a and .isSame(other, from, at)
+                {
+                    return .change(compare, sum, jump, isSigned)
+                }
+            }
+            else if not isSigned and
+                    result == less and
+                    (other == sum.a or other == sum.b) and
+                    .isSame(other, from, at)
+            {
+                return .change(compare, sum, jump, false)
+            }
+        }
+
+        return not isSigned and .testDifference(compare, less, more, at, jump)
+    }
+
+    mtd testDifference(compare: *Inst, less, more, at, jump: u32)->bool
+    {
+        let body = .body()
+        for i in 1 until Math.min(MaxGap, jump - .first + 1)
+        {
+            let inst = ref body.insts[jump - i]
+            if inst.op == .Sub and
+               inst.type == compare.type and
+               isPlain(inst) and
+               inst.flags == .Zero and
+               inst.a == less and
+               inst.b == more
+            {
+                return .isSame(less, jump - i, at) and
+                       .isSame(more, jump - i, at) and
+                       .change(compare, inst, jump, false)
+            }
+
+            if not body.keepsFlags(inst)
+            {
+                break
+            }
+        }
+
+        return false
+    }
+
+    // Finds `(a ^ r) & (b ^ r) < 0` for a sum, and `(a ^ b) & (a ^ r) < 0` for a difference.
+    mtd testSigns(compare: *Inst, jump: u32)->bool
+    {
+        if compare.op != .LtS or
+           compare.flags & (.ImmB | .Swapped) != .ImmB or
+           zeroExtend(compare.type, compare.imm)
+        {
+            return false
+        }
+
+        let both = .onlyUse(compare.a)
+        if not both or
+           both.op != .And or
+           both.type != compare.type or
+           not isPlain(both) or
+           both.flags != .Zero
+        {
+            return false
+        }
+
+        let first  = .plainDef(both.a, .Xor)
+        let second = .plainDef(both.b, .Xor)
+        if not first or not second
+        {
+            return false
+        }
+
+        for result in [first.a, first.b, second.a, second.b]
+        {
+            let def = .blockDef(result)
+            if not def or not isPlain(def) or def.type != compare.type or def.op != .Add and def.op != .Sub
+            {
+                continue
+            }
+
+            let a      = Factor{def.a}
+            let b      = .second(def)
+            let r      = Factor{result}
+            let isSum  = def.op == .Add
+            let pairs: [2] {x, y: Factor} = [isSum ? {a, r} : {a, b}, isSum ? {b, r} : {a, r}]
+            let isMade = .isPair(first, pairs[0].x, pairs[0].y) and .isPair(second, pairs[1].x, pairs[1].y) or .isPair(second, pairs[0].x, pairs[0].y) and .isPair(first, pairs[1].x, pairs[1].y)
+            if not isMade
+            {
+                continue
+            }
+
+            let from = .indexOf(def)
+            if .isSame(def.a, from, .indexOf(first)) and
+               .isSame(def.a, from, .indexOf(second)) and
+               .isSame(b.value, from, .indexOf(first)) and
+               .isSame(b.value, from, .indexOf(second))
+            {
+                .addInner(compare.a)
+                .addInner(both.a)
+                .addInner(both.b)
+                return .change(compare, def, jump, true)
+            }
+        }
+
+        return false
+    }
+
+    // Finds the product of 64 bits of two signed numbers of 32 bits, which its low half has to give back.
+    mtd testNarrowProduct(compare: *Inst, jump: u32)->bool
+    {
+        if compare.op != .Ne and compare.op != .Eq or compare.type != .I64 or compare.flags & .ImmB
+        {
+            return false
+        }
+
+        let body = .body()
+        for whole in [compare.a, compare.b]
+        {
+            let back    = .plainDef(whole == compare.a ? compare.b : compare.a, .ExtendS)
+            let narrow  = back ? .plainDef(back.a, .Truncate) : null
+            let product = .blockDef(whole)
+            if not back or
+               not narrow or
+               not product or
+               narrow.type != .I32 or
+               narrow.a != whole or
+               not isPlain(product) or
+               body.values[whole].uses != 2
+            {
+                continue
+            }
+
+            let isShift = product.op == .Shl and product.flags == .ImmB and product.imm < 31
+            if product.op != .Mul and not isShift
+            {
+                continue
+            }
+
+            // The operation goes where the low half is.
+            let from  = .indexOf(product)
+            let low   = .indexOf(narrow)
+            let left  = .plainDef(product.a, .ExtendS)
+            let right = product.flags & .ImmB ? null : .plainDef(product.b, .ExtendS)
+            if low < from or
+               not left or
+               body.values[left.a].type != .I32 or
+               not .isSame(left.a, .indexOf(left), low) or
+               not (product.flags & .ImmB) and
+               (not right or
+                body.values[right.a].type != .I32 or
+                not .isSame(right.a, .indexOf(right), low))
+            {
+                continue
+            }
+
+            let imm = isShift ? 1_u64 << cast(u32, product.imm) : product.imm
+            if product.flags & .ImmB and cast #bit(s64, imm) != signExtend(.I32, imm)
+            {
+                continue
+            }
+
+            .addInner(compare.a == whole ? compare.b : compare.a)
+            if not .isReached(low, jump)
+            {
+                continue
+            }
+
+            // The new operands count before the old ones go.
+            let a = left.a
+            let b = right ? right.a : NoValue
+            body.values[a].uses += 1
+            if b != NoValue
+            {
+                body.values[b].uses += 1
+            }
+
+            narrow.op    = .Mul
+            narrow.flags = product.flags & .ImmB
+            narrow.imm   = product.flags & .ImmB ? imm : 0
+            narrow.a     = a
+            narrow.b     = b
+            body.release(whole)
+            return .change(compare, narrow, jump, true)
+        }
+
+        return false
+    }
+
+    // Finds the product of 64 bits whose high half has to repeat the sign of the low one.
+    //
+    // The high half is the one of unsigned numbers: `b` is taken from it when `a` is negative, then `a` when `b` is.
+    mtd testWideProduct(compare: *Inst, jump: u32)->bool
+    {
+        if compare.op != .Ne and compare.op != .Eq or compare.type != .I64 or compare.flags & .ImmB
+        {
+            return false
+        }
+
+        for whole in [compare.a, compare.b]
+        {
+            let other   = whole == compare.a ? compare.b : compare.a
+            let sign    = .plainDef(other, .ShrS)
+            let product = sign ? .blockDef(sign.a) : null
+            if not sign or
+               not product or
+               sign.flags != .ImmB or
+               sign.imm != 63 or
+               not isPlain(product)
+            {
+                continue
+            }
+
+            let isShift = product.op == .Shl and product.flags == .ImmB and product.imm < 31
+            if product.op != .Mul and not isShift
+            {
+                continue
+            }
+
+            let a = Factor{product.a}
+            let b = isShift ? Factor{NoValue, 1_u64 << cast(u32, product.imm)} : .second(product)
+            if not .isKept(a) or not .isKept(b) or not .isWholeOf(whole, a, b)
+            {
+                continue
+            }
+
+            .addInner(other)
+            if not .isReached(.indexOf(product), jump)
+            {
+                return false
+            }
+
+            if isShift
+            {
+                product.op  = .Mul
+                product.imm = b.imm
+            }
+
+            return .change(compare, product, jump, true)
+        }
+
+        return false
+    }
+
+    // Tells whether `name` is the high half of the product of two signed numbers.
+    mtd isWholeOf(name: u32, a, b: Factor)->bool
+    {
+        var whole = name
+        var left: [2] bool = [not isPositive(a), not isPositive(b)]
+        .addInner(whole)
+        for 2
+        {
+            let step = .plainDef(whole, .Sub)
+            if not step or step.flags & .ImmB
+            {
+                break
+            }
+
+            for side in 2_u32 where left[side]
+            {
+                if .isTakenWhen(step.b, side == 0 ? a : b, side == 0 ? b : a)
+                {
+                    .addInner(step.b)
+                    .addInner(step.a)
+                    left[side] = false
+                    whole      = step.a
+                    break
+                }
+            }
+        }
+
+        let high = .plainDef(whole, .MulHigh)
+        return high != null and not left[0] and not left[1] and .isPair(high, a, b)
+    }
+
+    // Tells whether a name is `other` when `number` is negative, and zero when it is not.
+    mtd isTakenWhen(name: u32, number, other: Factor)->bool
+    {
+        if number.value == NoValue
+        {
+            return areSame(.factorOf(name), other)
+        }
+
+        let both = .plainDef(name, .And)
+        if not both
+        {
+            return false
+        }
+
+        for isSecond in [false, true]
+        {
+            let mask = isSecond ? .second(both).value : both.a
+            let kept = isSecond ? .factorOf(both.a) : .second(both)
+            let sign = mask != NoValue ? .plainDef(mask, .ShrS) : null
+            if sign and
+               sign.flags == .ImmB and
+               sign.imm == 63 and
+               sign.a == number.value and
+               areSame(kept, other)
+            {
+                .addInner(mask)
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Makes the comparison read the flags of `operation`, which the jump follows, and tells whether it can.
+    mtd change(compare, operation: *Inst, jump: u32, isSigned: bool)->bool
+    {
+        let body = .body()
+        if not .isReached(.indexOf(operation), jump)
+        {
+            return false
+        }
+
+        // The operation stays even when nothing else reads its result.
+        let result = operation.dst
+        let a      = compare.a
+        let b      = compare.flags & .ImmB ? NoValue : compare.b
+        body.values[result].uses += 1
+        operation.form = .Checked
+        compare.form   = isSigned ? .Overflow : .Carry
+        compare.op     = compare.op == .Eq ? .Eq : .Ne
+        compare.type   = operation.type
+        compare.flags  = .Fused
+        compare.a      = result
+        compare.b      = NoValue
+        compare.imm    = 0
+        body.release(a)
+        if b != NoValue
+        {
+            body.release(b)
+        }
+
+        return true
+    }
+
+    // Tells whether the flags that the instruction at `from` leaves are still there at `jump`, once what only the
+    // test needs is gone.
+    mtd isReached(from, jump: u32)->bool
+    {
+        if from < .first or from >= jump or jump - from > MaxGap
+        {
+            return false
+        }
+
+        let body = .body()
+        for i in from + 1 until jump
+        {
+            var isInner = false
+            for k in .count where .inner[k] == i
+            {
+                isInner = true
+                break
+            }
+
+            if not isInner and not body.keepsFlags(ref body.insts[i])
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Records the instruction that computes `value` when what is already recorded is all that reads it.
+    mtd addInner(value: u32)
+    {
+        let body = .body()
+        if .count < MaxInner and body.values[value].uses == 1 and body.onlyDef(value)
+        {
+            .inner[.count] = body.values[value].lastDef - 1
+            .count         += 1
+        }
+    }
+
+    func isPlain(inst: *const Inst)->bool   => inst.form == .None and not (inst.flags & ~InstFlags.ImmB) and inst.dst != NoValue
+    func isPositive(factor: Factor)->bool   => factor.value == NoValue and cast #bit(s64, factor.imm) >= 0
+    func areSame(left, right: Factor)->bool => left.value == right.value and (left.value != NoValue or left.imm == right.imm)
+    mtd indexOf(inst: *const Inst)->u32     => .body().values[inst.dst].lastDef - 1
+    mtd isKept(factor: Factor)->bool        => factor.value == NoValue or .body().values[factor.value].defs == 1
+    mtd second(inst: *const Inst)->Factor   => inst.flags & .ImmB ? Factor{NoValue, inst.imm} : .factorOf(inst.b)
+
+    mtd factorOf(value: u32)->Factor
+    {
+        var bits: u64
+        return .body().constantOf(value, ref bits) ? Factor{NoValue, bits} : Factor{value}
+    }
+
+    // Tells whether `inst` works on two factors, in either order.
+    mtd isPair(inst: *const Inst, x, y: Factor)->bool
+    {
+        let a = .factorOf(inst.a)
+        let b = .second(inst)
+        return areSame(a, x) and areSame(b, y) or areSame(a, y) and areSame(b, x)
+    }
+
+    // Returns the instruction of the block that computes `value`, if it is the only one.
+    mtd blockDef(value: u32)->maybe *Inst
+    {
+        if value == NoValue
+        {
+            return null
+        }
+
+        let def = .body().onlyDef(value)
+        return def and .body().values[value].lastDef > .first ? def : null
+    }
+
+    // Returns the only instruction that computes `value` when it is a plain one that does `op`.
+    mtd plainDef(value: u32, op: IrOp)->maybe *Inst
+    {
+        let def = value == NoValue ? null : .body().onlyDef(value)
+        return def and def.op == op and isPlain(def) ? def : null
+    }
+
+    mtd onlyUse(value: u32)->maybe *Inst => .body().values[value].uses == 1 ? .blockDef(value) : null
+
+    // Tells whether `value` holds the same at two instructions, whichever comes first.
+    mtd isSame(value, left, right: u32)->bool
+    {
+        let body = .body()
+        if value == NoValue or body.values[value].defs == 1
+        {
+            return true
+        }
+
+        let from = Math.min(left, right)
+        if from < .first
+        {
+            return false
+        }
+
+        for i in from until Math.max(left, right) where body.insts[i].dst == value
+        {
+            return false
+        }
+
+        return true
+    }
+}

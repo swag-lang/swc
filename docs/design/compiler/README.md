@@ -337,6 +337,10 @@ it, so discuss the contract before the code.
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
   What is added to the address of a variable is taken to stay in it.
+- `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields
+  of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
+  what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next
+  turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.

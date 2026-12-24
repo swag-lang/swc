@@ -150,8 +150,9 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
 
             let target = part.severity == .Help ? ref helps : text
 
-            // A help that stands alone applies to the place of its error.
-            if i or part.severity == .Help
+            // A help that stands alone applies to the place of its error, unless it has another one.
+            let isPlaced = i == 0 and not item.isBare and (part.severity != .Help or item.start != items[0].start)
+            if not isPlaced
             {
                 target.append(part.severity == .Help ? "help: " : "note: ")
                 appendAscii(target, part.text)
@@ -165,7 +166,7 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
             case .Error:   target.appendFormat(": error[%]: ", item.id.name())
             case .Warning: target.appendFormat(": warning[%]: ", item.id.name())
             case .Note:    target.append(": note: ")
-            case .Help:    break
+            case .Help:    target.append(": help: ")
             }
 
             appendAscii(target, part.text)

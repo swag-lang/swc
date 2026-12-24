@@ -86,6 +86,7 @@ private func collectUsings(program: *Program, unit: u32, parent: SymbolId, root:
 func resolveAll(program: *Program)
 {
     flushPostponed(program)
+    declareAnnounced(program)
     var i, j = 0_u64
 
     // A declaration can ask for an instance of a generic one, which adds others.
@@ -903,7 +904,12 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     else if not hasBody and not isShape and not program.units[item.unit].isHost
     {
         // It only announces a function that another declaration gives, or an operation of the compiler.
-        return
+        if program.units[item.unit].isOwn or program.units[item.unit].isLazy
+        {
+            return
+        }
+
+        info.kind = .Prototype
     }
 
     var added = item
@@ -926,9 +932,33 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         program.generics[info.generic - 1].receiver = info.receiver
     }
 
+    if info.kind == .Prototype and not isShape
+    {
+        program.announced.add(AnnouncedFunction{added, info})
+        return
+    }
+
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
     program.function(added.index).symbol = id
+}
+
+// Gives a name to the functions that no declaration gives the code of, once every other name is known.
+private func declareAnnounced(program: *Program)
+{
+    let count = program.symbols.count
+    for ref item in program.announced
+    {
+        let known = program.find(item.symbol.parent, item.symbol.name)
+        if known == 0 or known >= count
+        {
+            var added = item.symbol
+            added.index = addFunction(program, item.info)
+            program.function(added.index).symbol = program.declare(added)
+        }
+    }
+
+    program.announced.clear()
 }
 
 // Returns the type that the function around a block is for, which those declared inside are for too.
@@ -2043,6 +2073,7 @@ func requireDefault(body: *Body, type: TypeId, token: TokenId)->bool
     }
 
     body.program.reportToken(body.unit, .SemaErrTypeRequiresInit, token, {"type", body.program.typeName(type)})
+    noteRequired(body, type)
     return false
 }
 
@@ -2555,6 +2586,13 @@ func parameterName(body: *Body, token: TokenId)->NameId
     return isUnnamed ? 0 : body.program.nameOf(body.unit, token)
 }
 
+// Returns whether a function is only announced, which can be done again.
+private func isAnnounced(program: *Program, index: u32)->bool
+{
+    let info = program.function(index)
+    return info.kind == .Prototype and program.symbols[program.symbols[info.symbol].parent].kind != .Interface
+}
+
 // Reports two overloads that take the same types.
 private func reportSameSignature(program: *Program, index: u32)
 {
@@ -2573,6 +2611,8 @@ private func reportSameSignature(program: *Program, index: u32)
         if known.kind != .Function or
            known.index == index or
            program.function(known.index).signatureState != .Done or
+           isAnnounced(program, index) and
+           isAnnounced(program, known.index) or
            program.function(known.index).generic != 0 or
            program.function(known.index).hasConstraints
         {

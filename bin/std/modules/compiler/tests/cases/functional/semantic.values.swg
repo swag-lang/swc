@@ -849,6 +849,7 @@
            2:104 sema_err_late_with_initializer: a 'late' field cannot have an initializer; [help] 'late' means the field starts unset and receives its value later: remove the initializer or the modifier
            5:16 sema_err_late_not_field: 'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead
            9:11 sema_err_struct_cast_missing_field_no_default: struct literal for 'Box' is missing required field 'next'; [help] initialize 'next', or give it a default value in the struct declaration
+           2:32 sema_note_required_struct_field_declared_here: required field 'next' is declared here
            10:19 sema_err_late_not_field: 'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead
            13:6 sema_err_late_read_never_set: 'late' field 'item' of 's' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null
            14:6 sema_err_bool_test_late_slot: a 'late' slot has type '*Item', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null
@@ -1012,7 +1013,8 @@
             let p: *const s32 = ref n
             a(ref p) }"""
     let expected =
-        """4:4 sema_err_cannot_cast: argument 1 for call to 'a' has type '*const *const s32', but parameter 'x' needs '**s32'"""
+        """4:4 sema_err_cannot_cast: argument 1 for call to 'a' has type '*const (*const s32)', but parameter 'x' needs '**s32'
+           1:8 sema_note_parameter_declared_here: parameter 'x' of 'a' is declared here"""
     expectMessages(source, expected)
 }
 

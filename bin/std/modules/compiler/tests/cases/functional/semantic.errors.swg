@@ -64,7 +64,8 @@
            func f2() fail { fail E2{} }
            #main { catch f1() {}; catch f2() {} }"""
     let expected =
-        """3:23 sema_err_struct_cast_missing_field_no_default: struct literal for 'E2' is missing required field 'a'; [help] initialize 'a', or give it a default value in the struct declaration"""
+        """3:23 sema_err_struct_cast_missing_field_no_default: struct literal for 'E2' is missing required field 'a'; [help] initialize 'a', or give it a default value in the struct declaration
+           1:13 sema_note_required_struct_field_declared_here: required field 'a' is declared here"""
     expectMessages(source, expected)
 }
 

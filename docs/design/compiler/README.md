@@ -375,8 +375,9 @@ it, so discuss the contract before the code.
 - The memory that unknown code gives can belong to others: a view stored there is judged at the end, unless the
   function lent it to a call before.
 - A function that looks for a type in a dynamic value has no summary, because it can go through any number of them.
-  `viewedBy` follows its code instead when the description that it receives is known. A cast to a type known at run
-  time can give a view of storage of the function: `PlaceMarkKind.Cast` names it.
+  `viewedBy` follows its code instead when the description that it receives is known, and otherwise counts
+  each part of the value that it can return. A cast to a type known at run time can give a view of storage of the
+  function: `PlaceMarkKind.Cast` names it.
 - A summary also tells which address of the caller is in the memory of the caller when a check fails. What a function
   writes later to take the address back does not run then, and the handler of the failure can read it.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is

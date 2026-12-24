@@ -67,21 +67,6 @@ Under the same condition, an evaluation can print. The text waits until the eval
 that starts again would print twice, and comes out before the program runs. The code of a script that prints
 while it is compiled is not kept, so that each run says the same.
 
-An evaluation that passes the first limit can have its result kept for the next programs. Who calls `lowerSources` gives
-the directory; the driver gives `evaluations`, beside the code of the scripts. `EvaluationWalk` writes all that decides the
-result: the code of the functions that it can reach, the data that they read, and what this data leads to. It names them by
-the order that it meets them in, never by an index or a place, so an edit elsewhere leaves the key as it was. The key also
-has the compiler, the system, the processor and the layout of the type of the result.
-
-- `ResultLog` records what reading the result adds to the data. The same steps in the same order give another program the same
-  data, so the file is the same with the cache, without it, and with `--rebuild`.
-- What an evaluation prints or reports, and the variables that it changes, are not in the result: it is not kept. Neither
-  is one whose code can reach a library, such as the clock: it is evaluated in each build.
-- When the evaluation can take an address for a number, the first result is not used. A second build evaluates again, in
-  another process with its memory elsewhere. The same result can be used from there on, and another one makes the file
-  useless for good.
-- A file of someone else, or one that is not whole, is not read. The directory keeps 256 MB at most.
-
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
 that needs it writes it again when types came since. When its code comes out the same, the functions that call it stay
 as an earlier evaluation optimized them. `viewCandidates` remembers which ones can hold the type, and
@@ -536,10 +521,12 @@ it, so discuss the contract before the code.
 - `HeldMemory` is an allocator at an address that its file names, where no system puts anything by itself, so that every
   pointer in it stays right. While it is open, all that the imports need comes from it. Once closed it only lends:
   a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
-  the place is taken, or on Windows, which can load the compiler elsewhere after a restart, the build starts from nothing.
-- `BuildInputs.stateOfImports` is the key, with the identity of the running system: the memory also holds addresses of the
-  compiler. The files that the imports include are compared one by one. Three names in the sources of the program change the
-  code of the imports, and `HeldNames` lists them.
+  the place is taken, the build starts from nothing. `heldpages` has what each system does.
+- `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,
+  which Windows can load elsewhere after a restart. The name of the memory is the hash of the `.use` file that it was made
+  from: writing another one puts the memory aside. Windows refuses to delete a file that a process maps. The files that
+  the imports include are compared one by one. Three names in the sources of the program change the code of the imports,
+  and `HeldNames` lists them.
 - Nothing is kept when an evaluation of the imports read something outside, or when they gave a message: the next build has
   to show it again. The build of a whole workspace keeps nothing, as the memories of its modules would be there together.
 - The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all of them at most

@@ -252,6 +252,23 @@ func makeImage(width, height: s32, texel: func(s32, s32, *[4] u8))->Image
     }
 }
 
+// The two parities of the high endpoint of this block are a near tie, which one rounding decides.
+// The same bytes come out of every build configuration.
+#test
+{
+    func ramp(x, y: s32, rgba: *[4] u8)
+    {
+        discard x
+        let row = cast(u8, y)
+        deref rgba = [3 - row, 252 + row, cast(u8, 14 - y * 4), cast(u8, 41 - y * 12)]
+    }
+
+    let image   = makeImage(4, 4, ref ramp)
+    let encoded = expect CompressedTextureSource.encode(image, .BC7)
+    let expected: [16] u8 = [0xC0, 0x00, 0xC0, 0xFF, 0x3F, 0x04, 0x28, 0x03, 0x00, 0x00, 0x55, 0x55, 0xAA, 0xAA, 0xFF, 0xFF]
+    Swag.require(encoded.data() == expected)
+}
+
 // The second square rounds before addition. Fusing it with the addition
 // changes the low bit of the endpoint error in Release builds.
 #test

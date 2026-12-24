@@ -27,6 +27,11 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
         }
     }
 
+    for set in analyzer.changes.sets
+    {
+        discard reportFirst(program, function, code[set.at].position, .SanityErrBorrowOwningCast, {"type", program.typeName(set.type)})
+    }
+
     for ref visit in analyzer.changes.visits
     {
         let change = ref marks.changes.changes[visit.change]

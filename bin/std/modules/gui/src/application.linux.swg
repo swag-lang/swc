@@ -660,6 +660,11 @@ namespace LinuxDesktop
             return
         }
 
+        if wasPressed and not app.keyboard.repeatEnabled
+        {
+            return
+        }
+
         let keyboardState = unwrap context.keyboardState
         discard context.xkb_state_update_mask(keyboardState, packet.state & 255, 0, 0, 0, 0, (packet.state >> 13) & 3)
         var symbol = context.xkb_state_key_get_one_sym(keyboardState, packet.detail)

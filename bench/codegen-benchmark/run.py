@@ -4,6 +4,7 @@
 Each kernel is the same algorithm written once per language in kernels/. The script builds every
 kernel with every compiler available on PATH, runs each binary, and prints the best wall time of
 the runs in milliseconds together with the first line of output, so a wrong result is visible.
+It then measures the compile times with compile_time.py.
 Run from a Linux checkout after `python3 tools/tool.py swc`:
 
     python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
@@ -16,6 +17,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+import compile_time
 
 HERE = Path(__file__).resolve().parent
 KERNELS = ['nbody', 'matmul', 'matmulT', 'matmulS', 'sieve', 'collatz', 'mandel', 'fib',
@@ -73,9 +76,18 @@ def main():
     parser.add_argument('--kernels', default=','.join(KERNELS))
     parser.add_argument('--runs', type=int, default=5)
     parser.add_argument('--cpu', type=int, help='pin each run to this CPU (Linux taskset)')
+    parser.add_argument('--only', choices=('code', 'compile'), help='measure the generated code or the compile times')
     args = parser.parse_args()
     env = dict(os.environ)
     env.setdefault('SWAG_PATH', str(HERE.parents[1] / 'bin'))
+    compiler = str(Path(args.compiler).resolve())
+    if args.only != 'compile':
+        run_kernels(args, compiler, env)
+    if args.only != 'code':
+        compile_time.measure_all(compiler, env)
+
+
+def run_kernels(args, compiler, env):
     tags = ['swag'] + [tag for tag, (_, prefix) in TOOLS.items() if shutil.which(prefix[0])]
     print('kernel\t' + '\t'.join(tags))
     with tempfile.TemporaryDirectory(prefix='codegen-bench-') as temp:
@@ -83,7 +95,7 @@ def main():
         for kernel in args.kernels.split(','):
             cells, outputs = [], {}
             for tag in tags:
-                exe = build(tag, kernel, work, args.compiler, env)
+                exe = build(tag, kernel, work, compiler, env)
                 if exe is None:
                     cells.append('build-failed')
                     continue

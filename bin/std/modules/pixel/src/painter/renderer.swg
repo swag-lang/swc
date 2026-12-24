@@ -190,6 +190,14 @@ interface IRenderer
     // Returns an invalid texture if the backend cannot allocate or upload every plane.
     mtd addImage(view: *const YuvPlanarView)->Texture
 
+    // Converts a PQ or HLG picture into an sRGB texture owned by this renderer.
+    //
+    // The result is an ordinary texture, `RGBA8` for a view with an opacity and `RGB8` for an opaque one. A
+    // backend with shaders converts on the graphics processor. One is [[Pixel.HdrDiffuseWhite]]: brighter
+    // light and colors outside sRGB are clipped. Returns an invalid texture for an invalid view or when the
+    // backend cannot allocate or upload every plane.
+    mtd addImage(view: *const HdrPlanarView)->Texture
+
     // Replaces all tightly packed bytes of a texture owned by this renderer.
     //
     // Planar bytes are ordered as luma, chromaB, then chromaR, with top-down rows and no padding;
@@ -205,6 +213,13 @@ interface IRenderer
     // geometry is fixed when it is created. Its opacity can come and go. Returns false when the view is incompatible or the
     // backend cannot complete every plane upload.
     mtd updateTexture(texture: Texture, view: *const YuvPlanarView)->bool
+
+    // Replaces the picture of a texture created from a high dynamic range view.
+    //
+    // The view must have the dimensions and the chroma layout of the first one, and an opacity if that one
+    // had one. Its depths and colors can change. Returns false when the view is incompatible or the backend
+    // cannot complete the conversion.
+    mtd updateTexture(texture: Texture, view: *const HdrPlanarView)->bool
 
     // Reads a texture into the requested tightly packed pixel format.
     //

@@ -234,7 +234,7 @@ The built-in formats cover these streams.
   picture past the part indexed so far without waiting for what precedes it. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
   and a stream that restarts its clock, such as joined recordings, continues on one timeline, also when
-  its program number or its packet identifiers change.
+  its program number, its packet identifiers or the codec of its pictures change.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost
   sound becomes silence, so what remains keeps its time. A program that is scrambled or changes
   its sequence parameters fails to open.
@@ -293,7 +293,9 @@ Their [[Video.FieldOrder]] says whether the rows of a picture were captured at o
 came first.
 The eight-bit frames and images of a PQ or HLG picture of these codecs hold sRGB colors: their light is computed
 as for stills, with [[Pixel.HdrDiffuseWhite]] as the white of sRGB, and brighter light is clipped without tone
-mapping. [[Video.DeepFrame.convertToLinear]] keeps that light. Pictures without a matrix use BT.601 or BT.709 after
+mapping. [[Video.DeepFrame.convertToLinear]] keeps that light. A player that draws such pictures reads a
+[[Video.DeepFrame]] and gives [[Video.DeepFrame.hdrView]] to the renderer of Pixel, which computes the same colors on
+the graphics processor. Pictures without a matrix use BT.601 or BT.709 after
 their size, and PQ or HLG pictures without primaries or matrix use BT.2020.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF pictures (`.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, `.heifs`)

@@ -293,4 +293,4 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   chosen one.
 - Done when: a multi-program fixture opens on its default program, each playable program can be
   chosen from the track menu and by command, and the other choices keep working after the switch.
-- Related: app.scope.video.019, std.video.048
+- Related: app.scope.video.019

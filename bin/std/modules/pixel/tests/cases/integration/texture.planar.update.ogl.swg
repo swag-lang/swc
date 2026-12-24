@@ -217,3 +217,18 @@ using Swag, Core
     assertPlanarOpacity(gpu)
     gpu.end()
 }
+
+// High dynamic range planes become the sRGB texture that the processor computes.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    var renderer: RenderOgl
+    renderer.setOffscreen()
+    let gpu: IRenderer = ref renderer
+    var context        = expect gpu.createContext(null, 32, 32)
+    defer gpu.deleteContext(ref context)
+    gpu.setCurrentContext(context)
+    gpu.init()
+    assertHdrPlanarConversion(gpu)
+    gpu.end()
+}

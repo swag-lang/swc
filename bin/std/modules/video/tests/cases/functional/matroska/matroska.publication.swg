@@ -53,3 +53,68 @@ using Core, Audio
     Swag.require(Atomic.get(ref index.currentSeekSound) == sought)
     Swag.require(Atomic.get(ref index.soundStage) == 1)
 }
+
+// A voice crosses the windows of a long film without being replaced, and only the current window stays.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac-10min.mkv"))
+    waitForMatroskaAudio(ref reader, 2)
+    let decoder = cast(*Matroska.Decoder, (unwrap reader.decoder).buffer)
+    let index   = unwrap decoder.fileIndex
+    while not Atomic.get(ref index.soundStage)
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    // A seek in progress holds the full index back.
+    Atomic.exchange(ref index.soundPause, 1)
+    expect Audio.createNoSoundEngine()
+    defer Audio.destroyEngine()
+    buildWindow(index, 0)
+    var sound = unwrap reader.audioTrack(1)
+    let voice = expect Audio.Voice.create(sound)
+    defer voice.destroy()
+    let full = ref index.soundTracks[1]
+    Swag.require(sound != full and sound.durationInSeconds() < full.durationInSeconds() / 2)
+
+    // Opening the film can have built a window too.
+    reader.releaseReplacedTracks(sound)
+    Swag.require(index.seekSounds.count == 1)
+
+    var seconds: u64
+    while seconds < 520
+    {
+        seconds += 40
+        let frame = cast(u64, (cast(f64, seconds) - sound.timelineStartSeconds()) * sound.sampleRateHz())
+        expect voice.seekSampleFrame(frame)
+        buildWindow(index, seconds)
+        let next = unwrap reader.audioTrack(1)
+        Swag.require(next != sound and index.seekSounds.count == 2)
+
+        // Both windows stay while the voice reads the first one.
+        reader.releaseReplacedTracks(sound)
+        Swag.require(index.seekSounds.count == 2)
+        expect voice.continueWith(next)
+        reader.releaseReplacedTracks(next)
+        Swag.require(index.seekSounds.count == 1 and reader.audioTrack(1) == next)
+        sound = next
+        let position = sound.timelineStartSeconds() + voice.playbackPositionSeconds()
+        Swag.require(Math.abs(position - cast(f64, seconds)) < 0.05, Format.toString("% at %", position, seconds))
+    }
+
+    // The full index takes over like a window, and then no window stays.
+    let position = sound.timelineStartSeconds() + voice.playbackPositionSeconds()
+    Atomic.exchange(ref index.currentSeekSound, 0)
+    Swag.require(reader.audioTrack(1) == full)
+    expect voice.continueWith(full)
+    reader.releaseReplacedTracks(full)
+    Swag.require(index.seekSounds.isEmpty())
+    Swag.require(Math.abs(full.timelineStartSeconds() + voice.playbackPositionSeconds() - position) < 0.05)
+}
+
+private func buildWindow(index: *Matroska.FileIndex, seconds: u64)
+{
+    let target = seconds * 1_000_000_000
+    Matroska.selectSoundWindow(index, target)
+    expect Matroska.buildSoundWindow(index, target)
+}

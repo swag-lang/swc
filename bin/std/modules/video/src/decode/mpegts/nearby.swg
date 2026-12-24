@@ -221,8 +221,9 @@ impl NearbyIndex
                 break
             }
 
-            let node = .placeProbe(ref low, ref high, Math.max(found.position, low.position + 1), found.value, found.isStated)
+            let node = .placeProbe(at, Math.max(found.position, low.position + 1), found.value, found.isStated)
             .nodes.insertAt(at + 1, node)
+            .orderAround(at + 1)
             if node.time <= wanted
             {
                 at += 1
@@ -232,9 +233,12 @@ impl NearbyIndex
         return .nodes[at].position
     }
 
-    // Returns the node of a probe between two others, whose times it continues when it can.
-    private mtd const placeProbe(low, high: *const ClockNode, position, raw: u64, isStated: bool)->ClockNode
+    // Returns the node of a probe between the ones at `at` and `at + 1`. Its time continues the nearest
+    // stated ones when it can, for the times of the others are only as good as the byte rate is even.
+    private mtd const placeProbe(at, position, raw: u64, isStated: bool)->ClockNode
     {
+        let low      = .nodes[at]
+        let high     = .nodes[at + 1]
         let share    = cast(f64, position - low.position) / cast(f64, high.position - low.position)
         let expected = cast(s64, cast(f64, high.time - low.time) * share)
         var result   = ClockNode{position, low.time + expected, raw, isStated}
@@ -243,9 +247,21 @@ impl NearbyIndex
             return result
         }
 
+        var first = at
+        var last  = at + 1
+        while first and not .nodes[first].isStated
+        {
+            first -= 1
+        }
+
+        while last + 1 < .nodes.count and not .nodes[last].isStated
+        {
+            last += 1
+        }
+
         // Around a clock break, only one of the two neighbors tells the time.
-        let after  = follow(low, raw, expected)
-        let before = follow(high, raw, expected - (high.time - low.time))
+        let after  = follow(ref .nodes[first], raw, result.time - .nodes[first].time)
+        let before = follow(ref .nodes[last], raw, result.time - .nodes[last].time)
         if after.isPlausible and (not before.isPlausible or Math.abs(after.value - result.time) <= Math.abs(before.value - result.time))
         {
             result.time = after.value
@@ -255,8 +271,23 @@ impl NearbyIndex
             result.time = before.value
         }
 
-        result.time = Math.clamp(result.time, low.time, high.time)
+        result.time = Math.clamp(result.time, .nodes[first].time, .nodes[last].time)
         return result
+    }
+
+    // Moves the estimated times around a stated one, which come after it or before it otherwise.
+    private mtd orderAround(at: u64)
+    {
+        let time = .nodes[at].time
+        for index in at where not .nodes[index].isStated
+        {
+            .nodes[index].time = Math.min(.nodes[index].time, time)
+        }
+
+        for index in at + 1 until .nodes.count where not .nodes[index].isStated
+        {
+            .nodes[index].time = Math.max(.nodes[index].time, time)
+        }
     }
 
     private mtd const covers(wanted: s64, size: u64)->bool
@@ -337,7 +368,7 @@ impl NearbyIndex
             at += 1
         }
 
-        let node = .placeProbe(ref .nodes[at], ref .nodes[at + 1], Math.clamp(position, .nodes[at].position, .nodes[at + 1].position), mark.raw(), true)
+        let node = .placeProbe(at, Math.clamp(position, .nodes[at].position, .nodes[at + 1].position), mark.raw(), true)
         .origin = node.time - mark.time
         .part   = part
         .end    = end

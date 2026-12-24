@@ -218,7 +218,10 @@ struct MediaInfoStrings
     empty:             string = "None"
     unavailable:       string = "Read error"
     iccProfile:        string = "Embedded ICC profile"
-    iccInspectionOnly: string = "% · inspection only"
+    colorPoints:       string = "Declared colors"
+    colorPointsValue:  string = "primaries %, transfer %"
+    colorsStored:      string = "% · shown as stored"
+    colorsConverted:   string = "% · converted to sRGB; color readings give the displayed values"
     iccProfileError:   string = "Embedded ICC profile cannot be inspected: %"
     xmpPacket:         string = "XMP packet"
     xmpNoFields:       string = "No supported descriptive fields"
@@ -1272,7 +1275,7 @@ impl MediaInfoData
             {
                 if inspectIccProfile(profile.toSlice(), ref identity, ref problem)
                 {
-                    .addText(strings.iccProfile, Format.toString(strings.iccInspectionOnly, identity))
+                    .addText(strings.iccProfile, Format.toString(strings.colorsStored, identity))
                 }
                 else
                 {
@@ -1313,14 +1316,23 @@ impl MediaInfoData
                 continue
             }
 
-            if record.isTag("ICC") or record.isTag("ICC.CMYK")
+            if record.value.count == 4 and (record.isTag("cICP") or record.isTag("cICP.Source"))
+            {
+                let strings = ref g_MediaInfoStrings
+                let points  = Format.toString(strings.colorPointsValue, record.value[0], record.value[1])
+                .addText(strings.colorPoints, Format.toString(record.isTag("cICP") ? strings.colorsStored : strings.colorsConverted, points))
+                continue
+            }
+
+            let isConverted = record.isTag("ICC.Source") or record.isTag("ICC.CMYK")
+            if record.isTag("ICC") or isConverted
             {
                 let strings = ref g_MediaInfoStrings
                 var identity: String
                 var problem:  String
                 if inspectIccProfile(record.toSlice(), ref identity, ref problem)
                 {
-                    .addText(strings.iccProfile, Format.toString(strings.iccInspectionOnly, identity))
+                    .addText(strings.iccProfile, Format.toString(isConverted ? strings.colorsConverted : strings.colorsStored, identity))
                 }
                 else
                 {

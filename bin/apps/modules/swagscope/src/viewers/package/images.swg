@@ -206,7 +206,7 @@ private func reducedPicture(bytes: [..] const u8, sourceType: string, mediaType:
     default: return {}
     }
 
-    var options = DecodeOptions{decodeMetadata: false}
+    var options = DecodeOptions{decodeMetadata: false, useDisplayColors: true}
     options.maxInputBytes   = LargePictureBytes
     options.maxPixels       = LargePicturePixels
     options.maxDecodedBytes = LargePicturePixels * 4
@@ -392,8 +392,9 @@ func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u
                 }
             }
 
-            options.decodePixels   = true
-            options.decodeMetadata = false
+            options.decodePixels     = true
+            options.decodeMetadata   = false
+            options.useDisplayColors = true
             var preview = catch Jpg.decodePreview(bytes, 8, options) orelse Image{}
             if not preview.isValid()
             {

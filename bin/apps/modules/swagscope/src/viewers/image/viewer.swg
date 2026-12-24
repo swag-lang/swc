@@ -134,6 +134,9 @@ struct EarlyPictureReadyEvent
 
 impl IEvent for EarlyPictureReadyEvent {}
 
+// What a reading of a color adds when a profile or code points of the file led to it.
+private const ConvertedColorsMark = " sRGB"
+
 // The limits of one picture. A decoded picture costs what its pixels take, so a share of the memory
 // that is free now bounds it, and a panorama opens wherever it fits.
 private func pictureOptions()->DecodeOptions
@@ -141,12 +144,13 @@ private func pictureOptions()->DecodeOptions
     let memory = Swag.availablePhysicalMemory()
     let budget = memory.valid ? Math.clamp(memory.bytes / 2, 512 * 1024 * 1024_u64, 4 * 1024 * 1024 * 1024_u64) : 512 * 1024 * 1024_u64
     return {maxPixels: budget, maxDecodedBytes: budget, maxInputBytes: budget, maxRetainedBytes: 2 * budget,
-            useExrDisplayWindow: true, useDisplayRange: true}
+            useDisplayColors: true, useExrDisplayWindow: true, useDisplayRange: true}
 }
 
 // The limits of a picture read by regions. Only the mapping follows the size of the file: every
 // region that is decoded has the size of a part of the screen.
-private func regionalOptions()->DecodeOptions => {maxPixels: 0, maxDecodedBytes: 0, maxInputBytes: 0, maxRetainedBytes: 0}
+private func regionalOptions()->DecodeOptions =>
+{maxPixels: 0, maxDecodedBytes: 0, maxInputBytes: 0, maxRetainedBytes: 0, useDisplayColors: true}
 
 private func readRegionalThumbnail(fileName: string, index: u32, width, height: f32)->Image fail
 {
@@ -187,6 +191,7 @@ private func loadItemThumbnail(fileName: string, index: u32)->Image fail
         var reader = try ImageReader.load(fileName, {maxPixels: 4 * 1024 * 1024,
                                                      maxDecodedBytes: 16 * 1024 * 1024,
                                                      maxInputBytes: 128 * 1024 * 1024,
+                                                     useDisplayColors: true,
                                                      useExrDisplayWindow: true,
                                                      useDisplayRange: true})
         if Swag.isCancelled()
@@ -216,7 +221,7 @@ func loadViewerImage(fileName: string)->Image fail
 {
     if Raw.matchesFileName(fileName)
     {
-        var preview = try Raw.loadPreview(fileName)
+        var preview = try Raw.loadPreview(fileName, {useDisplayColors: true})
         preview.image.orient(preview.orientation, keepWorkingBuffer: false)
         return #move preview.image
     }
@@ -225,7 +230,7 @@ func loadViewerImage(fileName: string)->Image fail
     {
         var file   = try File.MappedFile.open(fileName)
         let region = try file.mapAll()
-        var image  = try Image.decode(fileName, region.bytes(), {useExrDisplayWindow: true, useDisplayRange: true})
+        var image  = try Image.decode(fileName, region.bytes(), {useDisplayColors: true, useExrDisplayWindow: true, useDisplayRange: true})
         image.orient(Exif.orientationOf(image.metadata.toSlice()))
         return image
     }
@@ -239,7 +244,7 @@ func loadViewerImage(fileName: string)->Image fail
     return drawing.rasterize(width, height, 1)
 }
 
-private func loadHeifPreview(fileName: string, preferredSide: u32, options: DecodeOptions = {})->Image fail
+private func loadHeifPreview(fileName: string, preferredSide: u32, options = DecodeOptions{useDisplayColors: true})->Image fail
 {
     var preview: Image
     catch { preview = try Video.Heif.loadThumbnail(fileName, options, preferredSide) }
@@ -254,7 +259,8 @@ private func loadHeifPreview(fileName: string, preferredSide: u32, options: Deco
 private func loadHugeThumbnail(fileName: string, side: u32)->Image fail
 {
     const Limit = 1024 * 1024 * 1024_u64
-    var reader  = try ImageReader.map(fileName, {maxFrames: 1, maxPixels: Limit, maxDecodedBytes: Limit, maxRetainedBytes: Limit})
+    var reader = try ImageReader.map(fileName, {maxFrames: 1, maxPixels: Limit, maxDecodedBytes: Limit, maxRetainedBytes: Limit,
+                                                useDisplayColors: true})
     var preview = try reader.readPreview(0, cast(s32, Math.min(side, 4096)) * 2)
     preview.image.orient(Exif.orientationOf(preview.image.metadata.toSlice()))
     return #move preview.image
@@ -276,7 +282,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         {
             // A camera's 160-pixel thumbnail can fill an Explorer tile of up to 320 pixels.
             let preferredSide = side / 2 + side % 2
-            var preview       = try Raw.loadPreview(fileName, preferredSide: preferredSide, rasterSide: side)
+            var preview       = try Raw.loadPreview(fileName, {useDisplayColors: true}, preferredSide: preferredSide, rasterSide: side)
             image = #move preview.image
             image.orient(preview.orientation, keepWorkingBuffer: false)
         }
@@ -289,7 +295,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         }
         else if Jp2.matchesFileName(fileName)
         {
-            catch { image = try Jp2.loadPreview(fileName, Math.min(side, Swag.U32.Max / 2) * 2) }
+            catch { image = try Jp2.loadPreview(fileName, Math.min(side, Swag.U32.Max / 2) * 2, {useDisplayColors: true}) }
             {
                 image = try loadViewerImage(fileName)
             }
@@ -370,7 +376,7 @@ func loadEarlyRawPreview(fileName: string)->Image fail
         return {}
     }
 
-    let options = DecodeOptions{decodeMetadata: false, maxPixels: Math.min(3_000_000_u64, area / 4)}
+    let options = DecodeOptions{decodeMetadata: false, useDisplayColors: true, maxPixels: Math.min(3_000_000_u64, area / 4)}
     var preview: Raw.Preview
     catch { preview = try Raw.loadPreview(fileName, options, preferredSide: 640) }
     {
@@ -492,13 +498,15 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
             result.information.add(.Dimensions, Format.toString("% × % px", frame.width, frame.height))
             result.information.add(.PixelFormat, Reflection.enumName(PixelFormat, ref frame.pixelFormat, fullyQualified: false))
             result.information.add(.Depth, Format.toString("%", depth))
+            result.information.addImageMetadata(result.overview.metadata.toSlice(), false)
+            result.facts.converted = result.overview.hasDisplayColors()
             return result
         }
 
         // RAW previews and still images decode straight into the picture the view will own.
         if raw
         {
-            var preview = try Raw.loadPreviewWithProgress(fileName, progress)
+            var preview = try Raw.loadPreviewWithProgress(fileName, progress, {useDisplayColors: true})
             result.image = #move preview.image
             result.image.orient(preview.orientation, keepWorkingBuffer: false)
             if preview.format == .Developed
@@ -538,7 +546,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
                     try decodeError.raise()
                 }
 
-                catch { result.image = try Video.Heif.loadThumbnail(fileName) }
+                catch { result.image = try Video.Heif.loadThumbnail(fileName, {useDisplayColors: true}) }
                 {
                     try decodeError.raise()
                 }
@@ -574,6 +582,8 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         result.facts.height = Format.toString("%", shown.height)
         result.facts.bits   = shown.bitsPerPixel
         result.facts.frames = frameCount
+
+        result.facts.converted = shown.hasDisplayColors()
 
         // Adding information can move what 'result' holds: read the frame first.
         let dimensions  = Format.toString("% × % px", shown.width, shown.height)
@@ -726,6 +736,7 @@ struct ViewerFacts
     bits:          u32
     frames:        s32
     vector:        bool
+    converted:     bool     // The view shows sRGB values that differ from the samples of the file.
 }
 
 private impl ViewerFacts
@@ -1827,11 +1838,11 @@ private impl Panel
                 }
                 else if jp2
                 {
-                    image = try Jp2.loadPreview(name, 640, {decodeMetadata: false})
+                    image = try Jp2.loadPreview(name, 640, {decodeMetadata: false, useDisplayColors: true})
                 }
                 else
                 {
-                    image = try loadHeifPreview(name, 640, {decodeMetadata: false})
+                    image = try loadHeifPreview(name, 640, {decodeMetadata: false, useDisplayColors: true})
                 }
             }
             {
@@ -2090,8 +2101,13 @@ private impl Panel
         .zoomLabel.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.image.zoomMenu") }
     }
 
+    // Reports whether the colors read from the view were converted to sRGB. The items of a set can differ.
+    mtd const showsConvertedColors()->bool =>
+        .imageView.movie.frameCount > 1 ? .imageView.movie.frame.hasDisplayColors() : .facts.converted
+
     // Returns the reading of the content under `local`, a point of the picture view: the pixel
-    // and, for a bitmap, its color and opacity; or an empty string beside the picture.
+    // and, for a bitmap, its displayed color and opacity; or an empty string beside the picture.
+    // A color that is not the one the file stores names the space it was converted to.
     mtd probeText(local: Math.Point)->String
     {
         var result: String
@@ -2109,6 +2125,11 @@ private impl Panel
         {
             let color = sample.color
             result += Format.toString(" · #%{X02}%{X02}%{X02}", color.r, color.g, color.b)
+            if .showsConvertedColors()
+            {
+                result += ConvertedColorsMark
+            }
+
             if color.a != 255
             {
                 result += Format.toString(" · %", Format.toString(texts().ui_ProbeAlpha, shareText(color.a, 255)))
@@ -2127,6 +2148,11 @@ private impl Panel
         if .imageView.hasPicture()
         {
             result += " · #000000"
+            if .showsConvertedColors()
+            {
+                result += ConvertedColorsMark
+            }
+
             if .imageView.pictureHasAlpha()
             {
                 result += Format.toString(" · %", Format.toString(texts().ui_ProbeAlpha, "99%"))

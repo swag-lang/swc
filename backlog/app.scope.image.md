@@ -33,8 +33,10 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
 
 ### app.scope.image.003 — Expose source and display color management in the Image viewer
 
-- Evidence: ICC inspection in the information panel covers profile identity. It does not expose
-  the active transfer function, primaries, display target or clipping.
+- Evidence: a picture shows in sRGB according to its ICC profile or code points. The information panel names
+  the profile and says whether the colors were converted, and a color read from a converted picture is marked `sRGB`.
+  The panel does not expose the transfer function, primaries, display target or clipping, and the conversion
+  cannot be turned off to read the stored samples.
   For monochrome FITS decoded to floating-point physical values, Scope uses a finite linear
   display range and lists its black and white endpoints for a single image. Normal Pixel decoding
   retains the physical samples. Compare the [Horsehead Nebula plate](https://raw.githubusercontent.com/astropy/astropy-data/268364ef8954367a4d3defadd6bf5fc8b1445542/tutorials/FITS-images/HorseHead.fits).

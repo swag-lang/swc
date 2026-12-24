@@ -3172,7 +3172,7 @@ func embeddedSleeve(tags: *SoundTags, side = cast(s32, CoverSize * 2))->Image
     var result: Image
     if not tags.picture.isEmpty()
     {
-        result = catch Image.decode(tags.pictureExtension.toString(), tags.picture.toSlice()) orelse {}
+        result = catch Image.decode(tags.pictureExtension.toString(), tags.picture.toSlice(), {useDisplayColors: true}) orelse {}
         if result.isValid()
         {
             fitSleeve(ref result, side)
@@ -3204,7 +3204,7 @@ func localSleeve(fileName: string)->Image
             continue
         }
 
-        var image = catch Image.load(candidate) { continue }
+        var image = catch Image.load(candidate, {useDisplayColors: true}) { continue }
         fitSleeve(ref image)
         return image
     }

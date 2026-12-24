@@ -11,8 +11,8 @@ private func setupOf(kind, more: string)->String
 // Adds a workspace of two modules that have an API, where the first one needs the second.
 private func addLibraries(work: *DriverWorkspace)
 {
-    work.root = "bin"
-    work.add("runtime/r.swg", "#global public\n#global namespace Swag\n// A mark.\nstruct Mark {}\n")
+    work.root = "tree"
+    work.add("tree/runtime/r.swg", "#global public\n#global namespace Swag\n// A mark.\nstruct Mark {}\n")
     work.add("w/modules/a/module.swg", Format.toString("%#import(\"b\")\n", setupOf("Api", "    cfg.genDoc.outputName = \"lib.a\"\n    cfg.moduleNamespace = \"Alpha\"\n    cfg.genDoc.css = \"look/a.css\"\n")))
     work.add("w/modules/a/src/a.swg", "// Uses the other module.\npublic func use(value: B.Item) {}\n")
     work.add("w/modules/b/module.swg", setupOf("Api", "    cfg.genDoc.outputName = \"lib.b\"\n    cfg.genDoc.css = \"look/a.css\"\n"))
@@ -65,8 +65,8 @@ private func addLibraries(work: *DriverWorkspace)
 #test
 {
     var work: DriverWorkspace
-    work.root = "bin"
-    work.add("runtime/r.swg", "#global public\n#global namespace Swag\nenum TargetOs\n{\n    Windows\n    Linux\n}\n")
+    work.root = "tree"
+    work.add("tree/runtime/r.swg", "#global public\n#global namespace Swag\nenum TargetOs\n{\n    Windows\n    Linux\n}\n")
     work.add("m/module.swg", setupOf("Api", "    if #os == Swag.TargetOs.Windows { cfg.genDoc.titleContent = \"Glass\" } else { cfg.genDoc.titleContent = \"Bird\" }\n"))
     work.add("m/src/a.windows.swg", "#global if #os == Swag.TargetOs.Windows\npublic func pane() {}\n")
     work.add("m/src/a.linux.swg", "#global if #os == Swag.TargetOs.Linux\npublic func wing() {}\n")
@@ -144,8 +144,8 @@ struct Shape { public level = makeLevel() }
 #test
 {
     var work: DriverWorkspace
-    work.root = "bin"
-    work.add("runtime/r.swg", "#global public\n#global namespace Swag\nstruct Mark {}\n")
+    work.root = "tree"
+    work.add("tree/runtime/r.swg", "#global public\n#global namespace Swag\nstruct Mark {}\n")
     work.add("m/module.swg", setupOf("Api", ""))
     work.add("m/src/a.swg", ComputedApi)
     requirePart(work.run("doc -mf m --doc-output-dir out"), "doc ok: 2 pages\ncommand ok: doc m\nexit 0\n")

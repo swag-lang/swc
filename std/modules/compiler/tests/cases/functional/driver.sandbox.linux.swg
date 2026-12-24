@@ -70,9 +70,9 @@ private func rootOfSources()->String
 #test
 {
     var work: DriverWorkspace
-    work.root = "bin"
-    work.add("std/modules/core/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n")
-    work.add("std/modules/core/src/a.swg", "#global public\nfunc three()->s32 => 3\n")
+    work.root = "tree"
+    work.add("tree/std/modules/core/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .SharedLibrary\n}\n")
+    work.add("tree/std/modules/core/src/a.swg", "#global public\nfunc three()->s32 => 3\n")
     work.add("w/modules/m/module.swg", Setup)
     work.add("w/modules/m/tests/t.swg", "#test { Swag.print(\"ran \", Core.three(), \"\\n\") }\n")
     for engine in ["interpreter", "jit"]

@@ -101,8 +101,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Question: a function can only name one level in `locks`, so one that takes locks of two modules that have no order says nothing.
   Taken instead: `locks Beta`, the name of a module, stands for all of its locks.
 - Evidence, found by the attack: a closure that captured `low` by value, takes `low.lock` and then uses `low.count`, is refused, in a task
-  as in a partition: `threads.captured_guard.swg`. A capture by value does not change. `tryLock` is refused by the order of the levels
-  too, where the design lets it be used at any level.
+  as in a partition: `threads.captured_guard.swg`. A capture by value does not change.
+- Hole, found by the attack: `Swag.helpUntil` without a lock is accepted, in a task and elsewhere. The design refuses it in a task, and
+  wants a time limit elsewhere: `threads.help_until.swg`.
 - Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
   moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
 - Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such

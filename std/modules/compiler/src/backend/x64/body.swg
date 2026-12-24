@@ -257,6 +257,7 @@ struct Body
         splitter:   TestSplitter
         combiner:   Combiner
         zeroJoiner: ZeroJoiner
+        stepper:    IndexStepper
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -330,6 +331,7 @@ impl Body
         .splitter.run(me)
         .combiner.run(me)
         .zeroJoiner.run(me)
+        .stepper.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()

@@ -1,5 +1,5 @@
 //! Format: MPEG-4 AAC in a low overhead audio stream (LOAS) of multiplex elements (LATM).
-//! Supported: Native `.latm` and `.loas` files: synchronized elements of AAC Low Complexity and HE-AAC audio, indexed by walking their headers.
+//! Supported: Native `.latm` and `.loas` files: synchronized elements of AAC Low Complexity, HE-AAC, Main, and LTP audio, indexed by walking their headers.
 //! Not supported: Error-protected and unsynchronized streams, and writing LATM.
 //! Role: This file finds the elements of a synchronized stream and builds the streamed packet sound of a file.
 //

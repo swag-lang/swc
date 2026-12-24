@@ -181,22 +181,13 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   scheduled frame without an extra or skipped sample; seek, pause and stop are deterministic.
 - Related: std.audio.003, std.audio.018
 
-### std.audio.022 — Decode the low-delay and xHE-AAC profiles
+### std.audio.022 — Decode the rare forms of AAC
 
-- Evidence: `Audio.Aac` decodes AAC-LC, with 1,024 or 960 samples in a frame, and HE-AAC versions 1 and 2. It refuses:
-  - AAC-LD and AAC-ELD. They need ISO/IEC 14496-3 subpart 4: the error-resilient syntax, the band tables of 480 and
-    512 lines, the low-overlap window, and for ELD its long window and the low-delay band replication filters.
-  - xHE-AAC. It needs ISO/IEC 23003-3 (USAC): the arithmetic coder contexts, the linear prediction modes with their
-    codebooks, the enhanced band replication and MPEG Surround, and ISO/IEC 23003-4 for the loudness data.
-  - HE-AAC with frames of 960 samples, as DAB+ sends it: `sbr.swg` and `ps.swg` count 16 time slots, and it has 15.
-  - The Main and LTP profiles, explicit sample rates, and independent coupling channels in HE-AAC.
-- Sources: ISO sells the standards. libxaac publishes a decoder of LD, ELD and USAC with its tables under the Apache 2.0
-  license, and the `aac` folder of the FATE suite holds reference streams.
-  [libxaac](https://github.com/ittiam-systems/libxaac)
-- Decision: whether tables can come from libxaac, with its notice.
-- Next: read the 15 time slots of HE-AAC, which need no other table, then add the ELD filterbank.
-- Done when: the FATE streams of each added profile decode at the correct output rate and channel
-  count, within a declared tolerance of the reference.
+- Evidence: `Audio.Aac` decodes AAC-LC, Main, LTP and HE-AAC, and refuses with a reason what no stream at hand has:
+  coupling channels that join the decoded samples of HE-AAC, any coupling channel with LTP, band replication at a rate
+  that no index names, and frames of 960 samples with Main or LTP.
+- Next: add one of them when a file that needs it turns up.
+- Done when: such a file decodes within a declared tolerance of its reference.
 
 ### std.audio.024 — Finish the lossless DTS-HD sound
 
@@ -251,6 +242,8 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   correction file `.wvc` beside it is not read.
 - Decision: the module reads WavPack, Monkey's Audio and Matroska audio (`.mka`), and leaves the other formats
   of the suite out.
+- Decision: AAC-LD, AAC-ELD and xHE-AAC (USAC) are left out. `Audio.Aac` refuses them by their names in the MP4,
+  Core Audio, Matroska and LATM files that carry them. HE-AAC, AAC Main and AAC LTP are read.
 - Next: read correction files or older Monkey's Audio versions only when files that need them turn up.
 - Done when: the decision changes.
 - Related: std.video.048

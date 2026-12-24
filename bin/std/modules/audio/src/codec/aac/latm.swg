@@ -1,6 +1,6 @@
 //! Format: MPEG-4 low overhead audio transport multiplex (LATM) of AAC packets.
-//! Supported: Multiplex elements of one program, one layer and one AAC Low Complexity or HE-AAC access unit, in versions 0 and 1 of the multiplex.
-//! Not supported: Other AAC profiles, several programs, layers or access units in one element, and scalable or non-AAC frame lengths.
+//! Supported: Multiplex elements of one program, one layer and one access unit that the AAC packet decoder reads, in versions 0 and 1 of the multiplex.
+//! Not supported: Several programs, layers or access units in one element, and scalable or non-AAC frame lengths.
 //! Role: This file reads multiplex elements, the configuration they carry, and the access unit inside them.
 //
 #global namespace Aac

@@ -1,6 +1,6 @@
 //! Format: MPEG-4 spectral band replication (HE-AAC).
-//! Supported: Extension payloads of 1024-sample AAC frames for single channels and coupled or independent pairs, with 64-band and 32-band synthesis, and the parametric stereo they carry.
-//! Not supported: The low-power decoder, 960-sample frames, and the payload checksum, which is skipped.
+//! Supported: Extension payloads of AAC frames of 1024 and 960 samples for single channels and coupled or independent pairs, with 64-band and 32-band synthesis, and the parametric stereo they carry.
+//! Not supported: The low-power decoder and the payload checksum, which is skipped.
 //! Role: This file owns the payload syntax, the high-frequency generator, and the envelope adjuster of ISO/IEC 14496-3 clause 4.6.18.
 //
 #global namespace Aac
@@ -15,7 +15,7 @@ private const MaxBandCount  = 48     // Bands of the widest replicated range, in
 private const MaxNoiseBands = 5
 private const MaxPatches    = 6     // One more than the standard allows, which existing encoders use.
 private const MaxLimiters   = MaxBandCount + MaxPatches
-private const TimeSlots     = 16     // Envelope time slots of one access unit, each of two QMF columns.
+private const SlotSamples   = 64     // Samples of the coded channel in one envelope time slot, which has two QMF columns.
 private const AdjustDelay   = 2      // Columns the adjuster keeps behind the generator.
 private const LeadColumns   = QmfHistory - AdjustDelay
 private const SmoothSlots   = 4
@@ -504,7 +504,7 @@ private impl SbrBands
 }
 
 // When the envelopes and the noise floors of one channel start and end, clause 4.6.18.3.3.
-private struct SbrGrid
+struct SbrGrid
 {
     envelopes:    s32
     noises:       s32
@@ -515,9 +515,10 @@ private struct SbrGrid
     isSteady:     bool     // One envelope over the whole access unit.
 }
 
-private impl SbrGrid
+impl SbrGrid
 {
-    func read(reader: *BitReader)->SbrGrid fail
+    // `timeSlots` is the number of time slots in the access unit.
+    func read(reader: *BitReader, timeSlots: s32)->SbrGrid fail
     {
         const FixFix = 0_u32
         const FixVar = 1_u32
@@ -526,7 +527,7 @@ private impl SbrGrid
         var result: #returntype
         let kind    = reader.get(2)
         var start   = 0_s32
-        var end     = TimeSlots
+        var end     = timeSlots
         var pointer = 0_s32
         if kind == FixFix
         {
@@ -540,7 +541,7 @@ private impl SbrGrid
             for index in count
             {
                 result.isDetailed[index] = isDetailed
-                result.borders[index]    = index * (TimeSlots / count)
+                result.borders[index]    = index * ((timeSlots + count / 2) / count)
             }
 
             result.envelopes = count
@@ -680,7 +681,7 @@ private struct SbrChannel
     sineIndex:    u32
     first:        s32 = 32     // Bands of the last access unit.
     count:        s32
-    end:          s32 = TimeSlots     // Where its last envelope ended.
+    overhang:     s32     // Time slots of its last envelope past its end.
     endsInAttack: bool
 }
 
@@ -697,6 +698,7 @@ struct SbrScratch
 struct SbrElement
 {
     sampleRate: u32     // Rate the bands are divided for, twice that of the coded channels.
+    timeSlots:  s32     // Envelope time slots of one access unit.
     hasHeader:  bool
     header:     SbrHeader
     bands:      SbrBands
@@ -896,9 +898,10 @@ private impl SbrFrame
 
 impl SbrElement
 {
-    mtd initialize(coreRate: u32)
+    mtd initialize(coreRate: u32, frameSamples: s32)
     {
         .sampleRate = 2 * coreRate
+        .timeSlots  = frameSamples / SlotSamples
     }
 
     // Forgets the sound decoded so far, but not the header, which packets repeat only now and then.
@@ -997,7 +1000,7 @@ impl SbrElement
 
         let frame = ref .frame
         frame.isCoupled        = false
-        frame.channels[0].grid = try SbrGrid.read(reader)
+        frame.channels[0].grid = try SbrGrid.read(reader, .timeSlots)
         frame.readDirections(reader, 0)
         frame.readInverseModes(reader, 0)
         try frame.readEnvelopes(reader, 0, ref .channels[0])
@@ -1014,8 +1017,8 @@ impl SbrElement
 
         let frame = ref .frame
         frame.isCoupled        = reader.get1() != 0
-        frame.channels[0].grid = try SbrGrid.read(reader)
-        frame.channels[1].grid = frame.isCoupled ? frame.channels[0].grid : try SbrGrid.read(reader)
+        frame.channels[0].grid = try SbrGrid.read(reader, .timeSlots)
+        frame.channels[1].grid = frame.isCoupled ? frame.channels[0].grid : try SbrGrid.read(reader, .timeSlots)
         frame.readDirections(reader, 0)
         frame.readDirections(reader, 1)
         frame.readInverseModes(reader, 0)
@@ -1063,7 +1066,7 @@ impl SbrElement
                 break
             }
 
-            try .stereo.read(reader)
+            try .stereo.read(reader, 2 * .timeSlots)
         }
 
         let unread = cast(s64, reader.left()) - end
@@ -1084,18 +1087,19 @@ impl SbrElement
     // from its parametric stereo, or repeats that channel. `isDownsampled` keeps the rate of the coded channels.
     mtd process(inputs: [..] const ([*] const f32), outputs: [..] const ([*] f32), scratch: *SbrScratch, isDownsampled: bool)
     {
-        func synthesize(bank: *SynthesisBank, columns: *const QmfGrid, output: [*] f32, isDownsampled: bool)
+        func synthesize(bank: *SynthesisBank, columns: *const QmfGrid, slots: u64, output: [*] f32, isDownsampled: bool)
         {
             if isDownsampled
             {
-                bank.process!{32}(columns, output)
+                bank.process!{32}(columns, slots, output)
             }
             else
             {
-                bank.process!{64}(columns, output)
+                bank.process!{64}(columns, slots, output)
             }
         }
 
+        let slots = cast(u64, 2 * .timeSlots)
         let frame = ref .frame
         if frame.isPresent
         {
@@ -1111,20 +1115,21 @@ impl SbrElement
             .buildColumns(channel, index, input, scratch)
             if outputs.count == inputs.count
             {
-                synthesize(ref channel.synthesis, ref scratch.mixed, outputs[index], isDownsampled)
+                synthesize(ref channel.synthesis, ref scratch.mixed, slots, outputs[index], isDownsampled)
                 continue
             }
 
-            .stereo.process(ref scratch.mixed, ref scratch.right, channel.first + channel.count)
-            synthesize(ref channel.synthesis, ref scratch.mixed, outputs[0], isDownsampled)
-            synthesize(ref .channels[1].synthesis, ref scratch.right, outputs[1], isDownsampled)
+            .stereo.process(ref scratch.mixed, ref scratch.right, slots, channel.first + channel.count)
+            synthesize(ref channel.synthesis, ref scratch.mixed, slots, outputs[0], isDownsampled)
+            synthesize(ref .channels[1].synthesis, ref scratch.right, slots, outputs[1], isDownsampled)
         }
     }
 
     // Fills `scratch.mixed` with the coded bands and the replicated ones above them.
     private mtd buildColumns(channel: *SbrChannel, index: u64, input: [*] const f32, scratch: *SbrScratch)
     {
-        let low = ref scratch.low
+        let slots = 2 * .timeSlots
+        let low   = ref scratch.low
         Memory.copy(ref low.re[0, 0], ref channel.lowRe[0, 0], #sizeof(channel.lowRe))
         Memory.copy(ref low.im[0, 0], ref channel.lowIm[0, 0], #sizeof(channel.lowIm))
         for slot in QmfHistory
@@ -1134,33 +1139,34 @@ impl SbrElement
             Memory.clear(ref low.im[slot, channel.first], (QmfStride - channel.first) * #sizeof(f32))
         }
 
-        channel.analysis.process(input[until FrameSamples], low, QmfHistory)
-        Memory.copy(ref channel.lowRe[0, 0], ref low.re[QmfSlots, 0], #sizeof(channel.lowRe))
-        Memory.copy(ref channel.lowIm[0, 0], ref low.im[QmfSlots, 0], #sizeof(channel.lowIm))
+        channel.analysis.process(input[until .timeSlots * SlotSamples], low, QmfHistory)
+        Memory.copy(ref channel.lowRe[0, 0], ref low.re[slots, 0], #sizeof(channel.lowRe))
+        Memory.copy(ref channel.lowIm[0, 0], ref low.im[slots, 0], #sizeof(channel.lowIm))
 
         let isActive      = .frame.isPresent
         let previousFirst = channel.first
         let previousCount = channel.count
-        let previousEnd   = 2 * (channel.end - TimeSlots)
-        channel.first = 32
-        channel.count = 0
-        channel.end   = TimeSlots
+        let previousEnd   = 2 * channel.overhang
+        channel.first    = 32
+        channel.count    = 0
+        channel.overhang = 0
         if isActive
         {
             let data = ref .frame.channels[index]
             Memory.clear(ref scratch.high, #sizeof(QmfGrid))
             channel.first = .bands.first
             channel.count = .bands.count
-            channel.end   = data.grid.borders[data.grid.envelopes]
+            let end = data.grid.borders[data.grid.envelopes]
+            channel.overhang = end - .timeSlots
             channel.updateChirps(ref .bands, data)
-            generate(low, ref scratch.high, ref .bands, ref channel.chirps, 2 * data.grid.borders[0], 2 * channel.end)
+            generate(low, ref scratch.high, ref .bands, ref channel.chirps, slots, 2 * data.grid.borders[0], 2 * end)
             .adjust(channel, index, ref scratch.high)
         }
 
         // The envelopes of the access unit before can go on into this one.
         let mixed = ref scratch.mixed
         Memory.clear(mixed, #sizeof(QmfGrid))
-        for slot in QmfSlots
+        for slot in slots
         {
             let isPrevious = slot < previousEnd
             let first      = isPrevious ? previousFirst : channel.first
@@ -1177,7 +1183,7 @@ impl SbrElement
         }
 
         // Parametric stereo filters the lowest bands ahead of the access unit.
-        for slot in QmfSlots until QmfSlots + LeadColumns
+        for slot in slots until slots + LeadColumns
         {
             Memory.copy(ref mixed.re[slot, 0], ref low.re[slot + AdjustDelay, 0], PsSplitBands * #sizeof(f32))
             Memory.copy(ref mixed.im[slot, 0], ref low.im[slot + AdjustDelay, 0], PsSplitBands * #sizeof(f32))
@@ -1185,8 +1191,8 @@ impl SbrElement
 
         if isActive
         {
-            Memory.copy(ref channel.highRe[0, 0], ref scratch.high.re[QmfSlots, 0], #sizeof(channel.highRe))
-            Memory.copy(ref channel.highIm[0, 0], ref scratch.high.im[QmfSlots, 0], #sizeof(channel.highIm))
+            Memory.copy(ref channel.highRe[0, 0], ref scratch.high.re[slots, 0], #sizeof(channel.highRe))
+            Memory.copy(ref channel.highIm[0, 0], ref scratch.high.im[slots, 0], #sizeof(channel.highIm))
         }
     }
 }
@@ -1215,7 +1221,7 @@ private impl SbrChannel
 
 // Copies the coded bands up and filters out the tonality the chirps ask to remove, clause
 // 4.6.18.6. Column `slot` of `high` comes from column `slot + AdjustDelay` of `low`.
-private func generate(low: *const QmfGrid, high: *QmfGrid, bands: *const SbrBands, chirps: *const ([MaxNoiseBands] f32), begin, end: s32)
+private func generate(low: *const QmfGrid, high: *QmfGrid, bands: *const SbrBands, chirps: *const ([MaxNoiseBands] f32), slots, begin, end: s32)
 {
     // Second-order linear prediction of every coded band, one vector of bands at a time.
     var firstRe, firstIm, secondRe, secondIm: [QmfStride] f32
@@ -1223,7 +1229,7 @@ private func generate(low: *const QmfGrid, high: *QmfGrid, bands: *const SbrBand
     {
         let at = 4 * group
         var phi01re, phi01im, phi02re, phi02im, phi12re, phi12im, phi11, phi22: Simd.F32x4
-        for slot in QmfColumns - 2
+        for slot in slots + cast(s32, QmfHistory) - 2
         {
             let re0 = Simd.load(ref low.re[slot + 2, at])
             let im0 = Simd.load(ref low.im[slot + 2, at])

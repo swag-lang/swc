@@ -233,6 +233,12 @@ internal impl Optimizer
         {
             .numberValues(module, function)
             discard .cfg.run(function)
+
+            // Several choices on one condition can be a single branch now.
+            if level == .Full
+            {
+                discard .convertBranches(function)
+            }
         }
 
         if level == .Full

@@ -290,3 +290,33 @@ using Core
            }"""
     expectCompiledOutput(source, "210 208 115\n")
 }
+
+// A foreign function takes the convention around it wherever `Swag.Foreign` is written, unless this one gives its own.
+#test
+{
+    func sourceOf(attributes, tail: string)->String
+    {
+        return Format.toString("struct Parts { quotient, rest: s64 }\n%\nfunc ldiv(a, b: s64)->Parts\n%\n#main { let v = ldiv(17, 5); Swag.print(v.quotient, v.rest) }", attributes, tail)
+    }
+
+    const Library = "Swag.Foreign(\"libc.so.6\")"
+    const Native  = "Swag.CallingConvention(.C)"
+    expectOutput(sourceOf(Format.toString("#[%, %]", Library, Native), ""), "32")
+    expectOutput(sourceOf(Format.toString("#[%, %]", Native, Library), ""), "32")
+    expectOutput(sourceOf(Format.toString("#[%]\n#[%]", Library, Native), ""), "32")
+    expectOutput(sourceOf(Format.toString("#[%]\n{\n#[%]", Library, Native), "}"), "32")
+    expectOutput(sourceOf(Format.toString("#[%]\n{\n#[%]", Native, Library), "}"), "32")
+    expectOutput(sourceOf("#[Swag.Foreign(\"libc.so.6\", callconv: .C), Swag.CallingConvention(.Swag)]", ""), "32")
+}
+
+// Nothing calls a library of this system with the convention of Windows, stated or inherited.
+#test
+{
+    for attributes in ["Swag.Foreign(\"libc.so.6\", callconv: .WindowsX64)",
+                       "Swag.CallingConvention(.WindowsX64), Swag.Foreign(\"libc.so.6\")",
+                       "Swag.Foreign(\"libc.so.6\"), Swag.CallingConvention(.WindowsX64)"]
+    {
+        let source = Format.toString("#[%]\nfunc labs(v: s64)->s64\n#main { Swag.print(labs(-5)) }", attributes)
+        expectMessages(source, "3:20 sema_err_not_supported: the call of a foreign function that does not follow the C convention is not supported yet by this compiler")
+    }
+}

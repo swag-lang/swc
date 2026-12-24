@@ -23,7 +23,7 @@ that library's directory.
 | [std.pixel](std.pixel.html) | `Pixel` | Images, codecs, transforms, vector drawing, text layout, brushes, paths, and OpenGL rendering |
 | [std.gui](std.gui.html) | `Gui`, `Pdf` | Native desktop applications, surfaces, controls, layouts, events, themes, dialogs, document engines, and actions |
 | [std.audio](std.audio.html) | `Audio` | WAV loading, decoding, streaming, voices, buses, codecs, and process-wide playback |
-| [std.video](std.video.html) | `Video` | Streamed video reading and writing, frame by frame, with YUV4MPEG2 and Motion JPEG AVI codecs |
+| [std.video](std.video.html) | `Video` | Streamed video reading and writing, frame by frame: MP4, Matroska, AVI and other containers, with decoders such as H.264, HEVC, AV1 and VP9 |
 | [std.truetype](std.truetype.html) | `TrueType` | TrueType parsing, metrics, outlines, rasterization, kerning, and distance fields |
 | [std.screen](std.screen.html) | `Screen` | Live desktop pixel capture of an area, independent of GUI event handling |
 | [std.net](std.net.html) | `Net` | Blocking TCP and UDP, DNS resolution, bounded HTTP requests and servers, WebSockets, and URL helpers |

@@ -27,8 +27,8 @@ navigation and optional online lookups for film posters and album covers.
 
 The universal capture, as Scope is the universal viewer. One gesture aims at a screen,
 a window, an area, or an area anchored to a window. One key chooses what to keep, and
-one editor annotates the result. Pictures and animated recordings work today; video and
-sound are next on the roadmap.
+one editor annotates the result. Pictures, short animations and screen video work today, and a video can
+record the microphone and the system sound on Windows. Sound alone and scrolled pages are next.
 
 A capture is a timeline, and a picture is a timeline of zero length. Recordings of
 several hours are a design requirement: recorded media is appended to a file while the

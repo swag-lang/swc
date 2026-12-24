@@ -91,14 +91,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
 - Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
   (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in
-  a list or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A closure that
-  ends the list of a structure does not end the views of the elements (`memory.closure_field.swg`). A view taken through the pointer
-  that a method gave does not end with the field (`memory.inner_pointer.swg`). A pointer to a number of a tagged union outlives its
+  a list or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A pointer to a number of a tagged union outlives its
   case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the
   drop that reads its parent.
 - Refusals of right programs, found by the attack: after a call that `ends any`, a call that can fail, the `join` of a new group and the result of a
   closure are ended views; and in a closure with `ref box`, `box.numbers[0]` after `box.numbers.add` is one (`memory.taken_again.swg`). A
-  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`).
+  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`). Two records with a text and a number
+  of 8 bits cannot change places, since a text shows numbers of this type (`memory.swapped_records.swg`).
+- Evidence: `core`, `compiler` and `swagvault`, marked as strict without one clause, are read to their end, in 1, 3 and 20 seconds with one
+  Past 256 places that one call can show, those of one type are no longer told apart.
 - Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
   `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect the opposite, and leave.
 - Evidence: a raised error owns its texts. The runtime copies each field `string` and cuts what does not fit in the 760 bytes of the
@@ -238,6 +239,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   atomics, conversions, branches) are all refused, and the 5 right functions next to them are accepted.
 - Evidence: about 190 wrong variants on the memory (generics, arrays, tuples, slices, pointers to pointers, unions, operators, defers, loops, moves,
   errors, drops, private and recursive functions) and about 75 right functions gave the holes and the refusals of 004. The others are judged well.
+- Evidence: `strictwatch.swg` with 25 seeds and every form still finds 5 functions accepted with an ended view, all with a closure held as a
+  value (004).
 - Next: the same attack again when 004 and 005 correct their cases, with `isWide` always on.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

@@ -145,7 +145,7 @@ private impl EffectReader
         {
             let index = cast(u32, i)
             let bit   = 1_u64 << index
-            if index == 0 and program.module.functions[target].hasNewResult or i + 1 == inst.imm and program.functions[function].isFallible
+            if index == 0 and (program.module.functions[target].hasNewResult or endsReceiver(program, target)) or i + 1 == inst.imm and program.functions[function].isFallible
             {
                 result.given |= bit
             }

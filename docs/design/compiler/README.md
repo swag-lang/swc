@@ -229,6 +229,10 @@ it, so discuss the contract before the code.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
   becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
+- Native functions share the routines that compare a number of bytes that is not known, and that copy or clear between 192
+  and 2048 bytes. A routine uses the registers of the instruction and no stack, but its call writes below the stack
+  pointer: `layFrame` counts it. They come before the first function, which tells the fault handler to report their caller.
+- An executable has a symbol table only when it has debug information.
 - A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
   rows out of the unwind tables.
 - `--debug` shows the variables too, in any configuration. `shownvariable.swg` copies each local variable to a slot

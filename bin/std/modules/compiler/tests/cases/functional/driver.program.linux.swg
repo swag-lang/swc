@@ -200,3 +200,17 @@ using Core
         }
     }
 }
+
+// The names of the private functions are for a debugger: a release program only has them with `--debug`.
+#test
+{
+    var work: DriverWorkspace
+    work.add("n.swg", "#main { Swag.print(\"names\\n\") }\n")
+    for options in ["-bc release", "-bc release --debug", "-bc devmode"]
+    {
+        let built = work.run(Format.toString("build -f n.swg -od out %", options))
+        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        let bytes = expect File.readAllBytes(Path.combine(work.directory, "out/n"))
+        Swag.require((ElfReader.open(bytes.toSlice(), 2).find(".symtab") != 0) == (options != "-bc release"), options)
+    }
+}

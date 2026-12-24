@@ -1017,8 +1017,9 @@ impl SourceProgram
             }
         }
 
-        let file   = .fileNameOf(artifact)
-        var native = NativeOptions{format: isWindows ? .Pe : .Elf}
+        let file    = .fileNameOf(artifact)
+        let isDebug = .options.hasDebugInfo or .options.configuration == .DevMode
+        var native  = NativeOptions{format: isWindows ? .Pe : .Elf, hasSymbols: isDebug}
         native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {
@@ -1059,7 +1060,7 @@ impl SourceProgram
             lowering: .loweringOptions(0),
             level: .level(),
             exports: exports.toSlice(),
-            hasDebugInfo: .options.hasDebugInfo or .options.configuration == .DevMode,
+            hasDebugInfo: isDebug,
             isTest: artifact == .Test,
             workers: .options.workers,
             native: native}

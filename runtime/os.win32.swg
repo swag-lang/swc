@@ -76,6 +76,8 @@ namespace __Win32RT
     #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
     {
         func RtlCaptureContext(contextRecord: *void)
+        func RtlLookupFunctionEntry(controlPc: u64, imageBase: *u64, historyTable: maybe *void)->maybe *void
+        func RtlVirtualUnwind(handlerType: u32, imageBase, controlPc: u64, functionEntry: *void, contextRecord: *void, handlerData: *maybe *void, establisherFrame: *u64, contextPointers: maybe *void)->maybe *void
         #[Swag.NoReturn]
         func RtlRestoreContext(contextRecord: *void, exceptionRecord: maybe *void)
         func RtlCaptureStackBackTrace(framesToSkip: ULONG, framesToCapture: ULONG, backTrace: **void, backTraceHash: maybe *ULONG)->USHORT
@@ -795,7 +797,54 @@ func __hostTestRestoreHardwareFilter(previous: maybe *void)
 func __captureStack(skip: u32, wh: [..] maybe *void)->u32
 {
     using __Win32RT
-    return RtlCaptureStackBackTrace(skip + 1, cast(ULONG, wh.count), cast(**void, wh.buffer), null)
+    let count = RtlCaptureStackBackTrace(skip + 1, cast(ULONG, wh.count), cast(**void, wh.buffer), null)
+    return count != 0 ? count : __unwindStack(skip + 1, wh)
+}
+
+// The capture above walks the loaded images only. Code compiled in memory, as by the JIT, tells the system about its
+// frames with tables that only the unwinder reads, so such a stack is left one frame at a time. The first address
+// recorded is in the caller of the caller, plus `skip` frames.
+#[Swag.NoInline]
+func __unwindStack(skip: u32, wh: [..] maybe *void)->u32
+{
+    using __Win32RT
+
+    // The registers of the thread take 1232 bytes, aligned on 16. The stack pointer is at 0x98, the instruction
+    // pointer at 0xF8.
+    var storage: [1248] u8
+    let context   = cast(*void, (cast(u64, ref storage) + 15) & ~15_u64)
+    let registers = cast([*] u64, context)
+    RtlCaptureContext(context)
+
+    var count = 0_u32
+    var depth = 0_u32
+    while count < wh.count
+    {
+        var base  = 0_u64
+        var frame = 0_u64
+        var data: maybe *void
+        let entry = RtlLookupFunctionEntry(registers[31], ref base, null)
+        if not entry
+        {
+            break
+        }
+
+        discard RtlVirtualUnwind(0, base, registers[31], entry, context, ref data, ref frame, null)
+        if registers[31] == 0
+        {
+            break
+        }
+
+        if depth >= skip
+        {
+            wh[count] = cast(*void, registers[31])
+            count += 1
+        }
+
+        depth += 1
+    }
+
+    return count
 }
 
 // Returns the image that owns an address without changing its loader reference count.

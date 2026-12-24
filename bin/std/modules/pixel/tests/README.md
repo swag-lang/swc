@@ -247,6 +247,18 @@ one bit and diagonal ramps of eight. A table of contents and a property list mus
 file is 36,164 bytes with SHA-256 `ad04fa648a00f16c2edca63871eeda33c1157998fec81f5bc600300e6ad67a40`.
 It uses the same license as this repository.
 
+### Windows metafiles
+
+A script wrote these original drawings record by record. `wmf/shapes.wmf` covers a placeable header, pens,
+hatch and bitmap brushes, polygons, text, a mask and paint pair, clipping and an inverting raster
+operation. `emf/shapes.emf` covers paths, a world transform, a gradient, a clip region, UTF-16 text and
+translucent bitmaps. They use the same license as this repository.
+
+- `wmf/shapes.wmf` SHA-256 `060fde4ec0023dc7b67a80597b4f57634854418b9ce6da455280c4a4298e45ae`
+- `emf/shapes.emf` SHA-256 `28ace13e2caa98bd62f30fba03996ad3dd0834c7a9bd9a0efe1106461dc2e047`
+
+### Procedural Photoshop documents
+
 A separate Python program wrote four procedural Photoshop documents. `psd/layers-masks.psd` has layers
 with every kind of mask record, checked with psd-tools. The `psd/composite-cmyk-*.psd` files embed small
 made-up press profiles, one for each lookup table encoding. Their expected colors come from Little CMS

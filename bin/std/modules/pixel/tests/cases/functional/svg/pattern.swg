@@ -26,3 +26,25 @@ using Swag, Core
     Swag.require(blue.b > 200 and blue.r < 32 and blue.a == 255)
     Swag.require(image.pixelColor(19, 6).a == 0)
 }
+
+// Strokes paint in a tile, over a fill or over nothing, and keep their opacity.
+#test
+{
+    const Source = """\
+        <svg width='40' height='20'><defs>\
+        <pattern id='over' patternUnits='userSpaceOnUse' width='10' height='10'>\
+        <rect width='10' height='10' fill='#ff0000'/><path stroke='#0000ff' stroke-width='4' d='M0 5H10'/></pattern>\
+        <pattern id='alone' patternUnits='userSpaceOnUse' width='10' height='10'>\
+        <path stroke='#0000ff' stroke-opacity='0.5' stroke-width='4' d='M0 5H10'/></pattern></defs>\
+        <rect width='20' height='20' fill='url(#over)'/><rect x='20' width='20' height='20' fill='url(#alone)'/></svg>"""
+
+    let drawing = expect Svg.Drawing.parse(Source)
+    let image   = drawing.rasterize(40, 20, 1)
+    for y in [0, 10]
+    {
+        Swag.require(image.pixelColor(5, y + 1).argb == 0xFFFF0000 and image.pixelColor(5, y + 5).argb == 0xFF0000FF)
+        let half = image.pixelColor(25, y + 5)
+        Swag.require(image.pixelColor(25, y + 1).a == 0)
+        Swag.require(half.a >= 126 and half.a <= 130 and half.b >= 253 and half.r <= 2, Format.toString("%", half).toString())
+    }
+}

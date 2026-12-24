@@ -1,7 +1,7 @@
 #global internal
-#global namespace Viewers.Package.Metafile
+#global namespace Metafile
 
-using Core, Pixel
+using Core
 
 private const LongestDibSide = 32768_s32
 private const DibPixels      = 48 * 1024 * 1024_u64
@@ -9,16 +9,17 @@ private const DibPixels      = 48 * 1024 * 1024_u64
 // A device-independent bitmap saved in a record. Plain pixels are read in place; a compressed bitmap is decoded once.
 struct Dib
 {
-    width:         s32
-    height:        s32
-    bitsPerPixel:  u32
-    stride:        u64
-    topDown:       bool
-    pixels:        [..] const u8 = []
-    palette:       [256] u32
-    masks:         [3] u32
-    decoded:       Image
-    paletteColors: u32     // The entries of `palette` that the record states.
+    width:        s32
+    height:       s32
+    bitsPerPixel: u32
+    stride:       u64
+    topDown:      bool
+    pixels:       [..] const u8 = []
+    palette:      [256] u32
+    masks:        [3] u32
+    decoded:      Image
+    encoded:      [..] const u8 = []     // The file of a compressed bitmap that a page can hold as it is.
+    mediaType:    string        = ""
 }
 
 impl Dib
@@ -122,7 +123,6 @@ impl Dib
             return {}
         }
 
-        result.paletteColors = colors
         let pixels = data.count ? data : reader.slice(reader.at, reader.remaining())
         if compression == 1 or compression == 2 or compression == 4 or compression == 5
         {
@@ -133,6 +133,11 @@ impl Dib
             {
                 result.width  = width
                 result.height = rows
+                if compression > 2
+                {
+                    result.encoded   = pixels
+                    result.mediaType = compression == 4 ? "image/jpeg" : "image/png"
+                }
             }
 
             return result
@@ -156,6 +161,29 @@ impl Dib
         result.topDown      = height < 0
         result.pixels       = pixels
         return result
+    }
+
+    // The number of different colors, up to one more than `limit`.
+    mtd const colorCount(limit: u64)->u64
+    {
+        var seen: Array!{u32}
+        for y in .height
+        {
+            for x in .width
+            {
+                let color = .color(x, y)
+                if not seen.contains(color)
+                {
+                    seen.add(color)
+                    if seen.count > limit
+                    {
+                        return seen.count
+                    }
+                }
+            }
+        }
+
+        return seen.count
     }
 
     // The color at a column and a row counted from the top, as `AARRGGBB`. Only 32-bit pixels carry their own alpha.

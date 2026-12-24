@@ -3433,24 +3433,44 @@ private impl Parser
                 return
             }
 
+            // Contours that overlap can leave one between two levels: its first point lies inside a neighbor
+            // that is no island itself. No group holds it then, so the shape stays whole.
+            var groups: Array!{LinePathList}
+            var grouped = 0_u64
             for i in count where depth[i] % 2 == 0
             {
-                var group: LinePathList
+                let group = groups.emplaceInitAddress()
                 group.paths.add(work.paths[i])
                 if indexed
                 {
-                    appendHoles(ref group, ref work, depth.toSlice(), i, index.candidateHoles(i))
+                    appendHoles(group, ref work, depth.toSlice(), i, index.candidateHoles(i))
                 }
                 else
                 {
-                    appendHoles(ref group, ref work, depth.toSlice(), i, count)
+                    appendHoles(group, ref work, depth.toSlice(), i, count)
                 }
 
-                .emitShape(#move group, state)
+                grouped += group.paths.count
+            }
+
+            if grouped != count
+            {
+                for ref group in groups
+                {
+                    group.paths.clear()
+                }
+
+                .emitShapeOne(#move work, state)
+                return
             }
 
             // The group lists now own the path pointers.
             work.paths.clear()
+            for ref group in groups
+            {
+                .emitShape(#move deref group, state)
+            }
+
             return
         }
 
@@ -5241,7 +5261,7 @@ private impl Parser
                     raster = #move try Image.fromDataUri(href)
                 }
 
-                .drawing.rasterImages.add(#move raster)
+                .storeRaster(#move raster)
                 entry.value = index + 1
             }
 
@@ -5304,7 +5324,7 @@ private impl Parser
                         raster = #move try Image.decode(fullPath.toString(), encoded)
                     }
 
-                    .drawing.rasterImages.add(#move raster)
+                    .storeRaster(#move raster)
                     let entry = .externalImages.findOrAdd(key)
                     entry.value.index = index
                     entry.value.encoded.clear()
@@ -5324,8 +5344,62 @@ private impl Parser
             raster = #move try Image.load(fullPath.toString())
         }
 
-        .drawing.rasterImages.add(#move raster)
+        .storeRaster(#move raster)
         return index
+    }
+
+    // Keeps a picture for painting. The painter filters straight colors, so a transparent pixel takes the color of an
+    // opaque neighbor: whatever color the file gives it would show as a rim around an enlarged picture.
+    mtd storeRaster(image: #move Image)
+    {
+        let order = image.pixelFormat
+        if (order == .BGRA8 or order == .RGBA8) and image.alphaMode == .Straight
+        {
+            let width  = cast(u64, image.width)
+            let height = cast(u64, image.height)
+            let stride = cast(u64, image.rowStride)
+            let pixels = image.pixels.storage()
+            for y in height
+            {
+                let row = pixels + y * stride
+                for x in width where row[x * 4 + 3] == 0
+                {
+                    let pixel = row + x * 4
+                    if x and row[x * 4 - 1] != 0
+                    {
+                        Memory.copy(pixel, pixel - 4, 3)
+                    }
+                    else if x + 1 < width and pixel[7] != 0
+                    {
+                        Memory.copy(pixel, pixel + 4, 3)
+                    }
+                    else
+                    {
+                        // The rows below and above, with their diagonals.
+                        for offset in 6
+                        {
+                            let column  = cast(s64, x) + offset % 3 - 1
+                            let isBelow = offset < 3
+                            if column < 0 or
+                               column >= cast(s64, width) or
+                               (isBelow ? y == 0 : y + 1 == height)
+                            {
+                                continue
+                            }
+
+                            let other = (isBelow ? row - stride : row + stride) + cast(u64, column) * 4
+                            if other[3] != 0
+                            {
+                                Memory.copy(pixel, other, 3)
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        .drawing.rasterImages.add(#move image)
     }
 
     mtd loadResolvedRaster(href: string)->u64 fail
@@ -5338,8 +5412,8 @@ private impl Parser
         }
 
         let index = .drawing.rasterImages.count
-        let image = try .rasterResolver!(href)
-        .drawing.rasterImages.add(#move image)
+        var image = try .rasterResolver!(href)
+        .storeRaster(#move image)
         .embeddedImages.add(key, index + 1)
         return index
     }
@@ -8548,6 +8622,9 @@ impl Drawing
         var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
         cpu.begin(pixelWidth, pixelHeight)
+
+        // A tile is painted over nothing, so its strokes and soft edges have to build its alpha.
+        cpu.setRenderTargetAlphaCompositing(true)
         var target      = renderer.createRenderTarget(pixelWidth, pixelHeight)
         var tilePainter = Painter.create(renderer)
         tilePainter.begin()

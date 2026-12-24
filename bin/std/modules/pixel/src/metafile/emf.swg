@@ -1,5 +1,5 @@
 #global internal
-#global namespace Viewers.Package.Metafile
+#global namespace Metafile
 
 using Core
 
@@ -67,6 +67,65 @@ func isEmf(bytes: [..] const u8)->bool
     return reader.readU32() == EnhancedSignature
 }
 
+// Returns whether the records of a 32-bit metafile follow one another up to the end record.
+func isWholeEmf(bytes: [..] const u8)->bool
+{
+    let header = readHeader(bytes)
+    if not header.present
+    {
+        return false
+    }
+
+    var file = RecordReader{bytes, header.bytes}
+    while file.remaining() >= 8
+    {
+        let start = file.at
+        let kind  = file.readU32()
+        let size  = cast(u64, file.readU32())
+        if kind == 14
+        {
+            return true
+        }
+
+        if size < 8 or size > bytes.count - start
+        {
+            return false
+        }
+
+        file.at = start + size
+    }
+
+    return false
+}
+
+// The 16-bit metafile that a comment at the start of a 32-bit one carries, or nothing.
+func windowsCopy(bytes: [..] const u8)->[..] const u8
+{
+    const CommentMark = 0x43494447
+    const WindowsCopy = 0x80000001
+
+    let header = readHeader(bytes)
+    var file   = RecordReader{bytes, header.bytes}
+    let start  = file.at
+    let kind   = file.readU32()
+    let size   = cast(u64, file.readU32())
+    if not header.present or kind != 70 or size < 8 or size > bytes.count - start
+    {
+        return []
+    }
+
+    var record = RecordReader{bytes[start until start + size], 12}
+    if record.readU32() != CommentMark or record.readU32() != WindowsCopy
+    {
+        return []
+    }
+
+    record.skip(12)
+    let count = cast(u64, record.readU32())
+    let copy  = record.slice(record.at, count)
+    return not record.short and isMetafile(copy) and not isEmf(copy) ? copy : []
+}
+
 // The natural size of a 32-bit metafile, in 96 dpi pixels, or zero when the file does not hold one.
 func emfSize(bytes: [..] const u8)->Spot
 {
@@ -74,13 +133,14 @@ func emfSize(bytes: [..] const u8)->Spot
     return header.present ? {header.frame.width() / header.metersX * 96 / 0.0254, header.frame.height() / header.metersY * 96 / 0.0254} : Spot{}
 }
 
-// Plays the records of a 32-bit metafile over the whole surface of `device`.
-func playEmf(device: *Device, bytes: [..] const u8)
+// Plays the records of a 32-bit metafile over the whole canvas of `device`. With a `plus` player, its comments draw the picture, and
+// the other records only draw where it asks for them.
+func playEmf(device: *Device, bytes: [..] const u8, plus: maybe *PlusPlayer = null)
 {
     let header = readHeader(bytes)
     if not header.present
     {
-        device.leaveOut()
+        device.leaveOut(.Damage)
         return
     }
 
@@ -88,9 +148,7 @@ func playEmf(device: *Device, bytes: [..] const u8)
     {
         .unitsPerMeterX = header.metersX
         .unitsPerMeterY = header.metersY
-        .toSurface      = Matrix{m11: .surface.width / header.frame.width(), m22: .surface.height / header.frame.height()}
-        .toSurface.dx   = -header.frame.left * .toSurface.m11
-        .toSurface.dy   = -header.frame.top * .toSurface.m22
+        .toCanvas       = Matrix.fromUnit(header.frame).inverse().followedBy(.placement)
         .updateTransform()
     }
 
@@ -103,30 +161,41 @@ func playEmf(device: *Device, bytes: [..] const u8)
         let size  = cast(u64, file.readU32())
         if kind == 14
         {
+            device.canvas.muted = false
             return
         }
 
         records += 1
         if size < 8 or
            size > bytes.count - start or
-           device.surface.isExhausted() or
+           device.canvas.isExhausted() or
            ((records & 255) == 0 and Swag.isCancelled())
         {
             break
         }
 
         var record = RecordReader{bytes[start until start + size], 8}
-        playEmfRecord(device, kind, ref record)
+        if plus and kind == 70
+        {
+            plus.playComment(ref record)
+        }
+        else
+        {
+            device.canvas.muted = plus != null and not plus.sharesDevice
+            playEmfRecord(device, kind, ref record)
+        }
+
         if record.short
         {
-            device.leaveOut()
+            device.leaveOut(.Damage)
         }
 
         file.at = start + size
     }
 
     // Only the end record finishes a whole picture.
-    device.leaveOut()
+    device.canvas.muted = false
+    device.leaveOut(.Damage)
 }
 
 private func readPoints(record: *RecordReader, count: u64, wide: bool)->Array!{Spot}
@@ -288,14 +357,14 @@ private func playEmfRecord(device: *Device, kind: u32, record: *RecordReader)
         readEmfFont(device, record)
 
     case 93, 94:
-        readTileBrush(device, record)
+        readTileBrush(device, record, kind == 93)
 
     case 95:
         readExtendedPen(device, record)
 
     // Clipping.
     case 26:
-        device.leaveOut()
+        device.offsetClip(record.readPoint(true))
 
     case 29:
         device.clipBox(record.readBox(), .Diff)
@@ -321,7 +390,7 @@ private func playEmfRecord(device: *Device, kind: u32, record: *RecordReader)
         }
         else if mode != .None
         {
-            let region = readRegion(device, record, device.toSurface)
+            let region = readRegion(device, record, device.toCanvas)
             device.clipOutline(ref region, false, mode)
         }
 
@@ -355,7 +424,9 @@ private func playEmfRecord(device: *Device, kind: u32, record: *RecordReader)
         break
 
     case 66:
-        device.leaveOut()
+
+        // The path becomes the border of the line that follows it, which only a clip or a fill could use.
+        device.leaveOut(.Pen)
 
     case 68:
         device.path.clear()
@@ -401,18 +472,23 @@ private func playEmfRecord(device: *Device, kind: u32, record: *RecordReader)
     case 54:
         device.lineTo([record.readPoint(true)])
 
-    case 71, 74:
-        record.skip(16)
-        let bytes = record.readU32()
-        discard bytes
+    case 71, 72, 73, 74:
+        record.skip(20)
         let brush = state.brush
-        if kind == 71
+        if kind == 71 or kind == 72
         {
             selectEmfObject(device, record.readU32())
         }
 
+        let border = kind == 72 ? record.readPoint(true) : Spot{}
         let region = readRegion(device, record, device.transform)
-        device.fillOutline(ref region, false)
+        switch kind
+        {
+        case 72: device.frameRegion(ref region, border)
+        case 73: device.invertRegion(ref region)
+        default: device.fillOutline(ref region, false)
+        }
+
         state.brush = brush
 
     case 118:
@@ -420,13 +496,27 @@ private func playEmfRecord(device: *Device, kind: u32, record: *RecordReader)
 
     // Text.
     case 83, 84:
+        record.skip(28)
         playEmfText(device, kind == 84, record)
+
+    case 96, 97:
+        record.skip(28)
+        for record.readU32()
+        {
+            if record.short or device.canvas.isExhausted()
+            {
+                break
+            }
+
+            device.canvas.spend(64)
+            playEmfText(device, kind == 97, record)
+        }
 
     case 108:
         playSmallText(device, record)
 
     // Bitmaps.
-    case 76, 77, 80, 81, 114, 116:
+    case 76, 77, 78, 79, 80, 81, 114, 116:
         playEmfTransfer(device, kind, record)
 
     // Records that change nothing here: hints for the device, color management, palette changes, and comments, which
@@ -436,11 +526,11 @@ private func playEmfRecord(device: *Device, kind: u32, record: *RecordReader)
         break
 
     default:
-        device.leaveOut()
+        device.leaveOut(.Record)
     }
 }
 
-private func clipMode(value: u32)->ClipMode
+func clipMode(value: u32)->ClipMode
 {
     const Modes: [?] ClipMode = [.None, .And, .Or, .Xor, .Diff, .Copy]
     return value < Modes.count ? Modes[value] : .None
@@ -513,7 +603,7 @@ private func readEmfFont(device: *Device, record: *RecordReader)
     device.setObject(index, MetaObject{kind: .Font, font: font})
 }
 
-private func readTileBrush(device: *Device, record: *RecordReader)
+private func readTileBrush(device: *Device, record: *RecordReader, isStencil: bool)
 {
     let index      = record.readU32()
     let usage      = record.readU32()
@@ -523,7 +613,7 @@ private func readTileBrush(device: *Device, record: *RecordReader)
     let pixelsSize = record.readU32()
     let pixels     = record.slice(pixelsAt, pixelsSize)
     var tile       = pixels.count ? Dib.read(record.slice(headerAt, headerSize), pixels, usage == 1, device.palette.toSlice()) : Dib{}
-    device.setObject(index, MetaObject{kind: .Brush, brush: device.tileBrush(#move tile)})
+    device.setObject(index, MetaObject{kind: .Brush, brush: device.tileBrush(#move tile, isStencil)})
 }
 
 private func readExtendedPen(device: *Device, record: *RecordReader)
@@ -565,39 +655,33 @@ private func readExtendedPen(device: *Device, record: *RecordReader)
     if kind > 1
     {
         // A pattern along a line is drawn in its plain color.
-        device.leaveOut()
+        device.leaveOut(.Pen)
     }
 
     device.setObject(index, MetaObject{kind: .Pen, pen: pen})
 }
 
-// The rectangles of a region, as contours of the surface.
+// The rectangles of a region, as contours of the canvas.
 private func readRegion(device: *Device, record: *RecordReader, transform: Matrix)->Outline
 {
-    var result: #returntype
     let start = record.at
     let size  = cast(u64, record.readU32())
     record.skip(4)
     let count = cast(u64, record.readU32())
     record.at = start
     record.skip(size)
-    for Math.min(count, record.remaining() / 16)
+    var boxes: Array!{Box}
+    for Math.min(count, Math.min(record.remaining() / 16, RegionBoxLimit))
     {
-        result.start()
-        for corner in record.readBox().corners()
-        {
-            result.add(transform.apply(deref corner))
-        }
-
-        result.close()
+        boxes.add(record.readBox())
     }
 
-    if result.contours.count < count
+    if boxes.count < count
     {
-        device.leaveOut()
+        device.leaveOut(.Damage)
     }
 
-    return result
+    return device.boxesOutline(boxes.toSlice(), transform)
 }
 
 private func playPoints(device: *Device, kind: u32, record: *RecordReader)
@@ -626,11 +710,10 @@ private func playPoints(device: *Device, kind: u32, record: *RecordReader)
 
     default:
         var shape: Outline
-        shape.start()
-        shape.add(points[0])
+        shape.move(points[0])
         for index in (points.count - 1) / 3
         {
-            shape.addCurve(points[index * 3 + 1], points[index * 3 + 2], points[index * 3 + 3])
+            shape.curve(points[index * 3 + 1], points[index * 3 + 2], points[index * 3 + 3])
         }
 
         device.draw(ref shape, false)
@@ -658,8 +741,7 @@ private func playPointLists(device: *Device, kind: u32, record: *RecordReader)
             return
         }
 
-        shape.start()
-        shape.points.add(points.toSlice())
+        shape.addOpen(points.toSlice())
         if closed
         {
             shape.close()
@@ -686,23 +768,21 @@ private func playMixedPoints(device: *Device, wide: bool, record: *RecordReader)
     }
 
     var shape: Outline
-    shape.start()
-    shape.add(device.state.position)
+    shape.move(device.state.position)
     var index = 0_u64
     while index < count
     {
         switch kinds[index] & 6
         {
         case 6:
-            shape.start()
-            shape.add(points[index])
+            shape.move(points[index])
 
         case 4 where index + 2 < count:
-            shape.addCurve(points[index], points[index + 1], points[index + 2])
+            shape.curve(points[index], points[index + 1], points[index + 2])
             index += 2
 
         default:
-            shape.add(points[index])
+            shape.line(points[index])
         }
 
         if kinds[index] & 1
@@ -722,7 +802,6 @@ private func playMixedPoints(device: *Device, wide: bool, record: *RecordReader)
 
 private func playEmfText(device: *Device, wide: bool, record: *RecordReader)
 {
-    record.skip(28)
     let reference = record.readPoint(true)
     let count     = cast(u64, record.readU32())
     let textAt    = record.readU32()
@@ -746,26 +825,8 @@ private func playEmfText(device: *Device, wide: bool, record: *RecordReader)
     }
 
     let run = wide ? TextRun.fromUnits(readUnits(bytes).toSlice(), advances.toSlice(), (options & TextFlag.Glyphs) != 0) :
-              TextRun.fromBytes(bytes, advances.toSlice(), device.state.font.charset)
-    drawEmfText(device, ref run, reference, box, options)
-}
-
-private func drawEmfText(device: *Device, run: *const TextRun, reference: Spot, box: Box, options: u32)
-{
-    if device.inPath
-    {
-        device.leaveOut()
-        return
-    }
-
-    if run.glyphs
-    {
-        // Glyph numbers mean nothing in a font that stands in for the named one.
-        device.leaveOut()
-        return
-    }
-
-    device.drawText(run, reference, box, options)
+              TextRun.fromBytes(device, bytes, advances.toSlice())
+    device.drawText(ref run, reference, box, options)
 }
 
 private func playSmallText(device: *Device, record: *RecordReader)
@@ -787,34 +848,65 @@ private func playSmallText(device: *Device, record: *RecordReader)
     }
 
     let run = wide ? TextRun.fromUnits(readUnits(bytes).toSlice(), [], (options & TextFlag.Glyphs) != 0) :
-              TextRun.fromBytes(bytes, [], device.state.font.charset)
-    drawEmfText(device, ref run, reference, box, options)
+              TextRun.fromBytes(device, bytes, [])
+    device.drawText(ref run, reference, box, options)
+}
+
+// Reads the place of a bitmap in its record, then the bitmap.
+private func readBitmap(device: *Device, record: *RecordReader)->Dib
+{
+    let usage      = record.readU32()
+    let headerAt   = record.readU32()
+    let headerSize = record.readU32()
+    let pixelsAt   = record.readU32()
+    let pixelsSize = record.readU32()
+    let pixels     = record.slice(pixelsAt, pixelsSize)
+    return pixels.count ? Dib.read(record.slice(headerAt, headerSize), pixels, usage == 1, device.palette.toSlice()) : Dib{}
 }
 
 private func playEmfTransfer(device: *Device, kind: u32, record: *RecordReader)
 {
     record.skip(16)
-    let corner     = record.readPoint(true)
-    var size:   Spot
-    var source: Spot
-    var part:   Spot
-    var operation  = 0_u32
-    var headerAt, headerSize, pixelsAt, pixelsSize, usage: u32
-    let fromBottom = kind == 80 or kind == 81
-    if fromBottom
+    var corners: [3] Spot
+    var size, source, part: Spot
+    var mode:    Transfer
+    var bitmap:  Dib
+    var mask:    Dib
+    if kind == 79
     {
-        source     = record.readPoint(true)
-        part       = record.readPoint(true)
-        headerAt   = record.readU32()
-        headerSize = record.readU32()
-        pixelsAt   = record.readU32()
-        pixelsSize = record.readU32()
-        usage      = record.readU32()
-        size       = part
-        operation  = 0x00CC0020
+        for ref corner in corners
+        {
+            deref corner = record.readPoint(true)
+        }
+
+        mode.code     = Rop.SourceCopy
+        mode.backCode = Rop.Destination
+    }
+    else
+    {
+        corners[0] = record.readPoint(true)
+    }
+
+    switch kind
+    {
+    case 80, 81:
+        source = record.readPoint(true)
+        part   = record.readPoint(true)
+        size   = part
+        let headerAt   = record.readU32()
+        let headerSize = record.readU32()
+        let pixelsAt   = record.readU32()
+        let pixelsSize = record.readU32()
+        let usage      = record.readU32()
+        let pixels     = record.slice(pixelsAt, pixelsSize)
+        if pixels.count
+        {
+            bitmap = Dib.read(record.slice(headerAt, headerSize), pixels, usage == 1, device.palette.toSlice())
+        }
+
         if kind == 81
         {
-            operation = record.readU32()
+            mode.code = Math.byteAt(record.readU32(), 2)
             size      = record.readPoint(true)
         }
         else
@@ -823,57 +915,96 @@ private func playEmfTransfer(device: *Device, kind: u32, record: *RecordReader)
             part.y = Math.min(part.y, cast(f64, record.readU32()))
             size.y = part.y
         }
-    }
-    else
-    {
-        size      = record.readPoint(true)
-        operation = record.readU32()
-        source    = record.readPoint(true)
+
+        // These records count the rows of the source from the bottom of the bitmap.
+        source.y = bitmap.topDown ? source.y : bitmap.height - source.y - part.y
+
+    default:
+        var operation = 0_u32
+        if kind != 79
+        {
+            size      = record.readPoint(true)
+            operation = record.readU32()
+        }
+
+        source = record.readPoint(true)
+        part   = kind == 79 ? record.readPoint(true) : size
         record.skip(28)
-        usage      = record.readU32()
-        headerAt   = record.readU32()
-        headerSize = record.readU32()
-        pixelsAt   = record.readU32()
-        pixelsSize = record.readU32()
-        part       = kind == 76 ? size : record.readPoint(true)
+        bitmap = readBitmap(device, record)
+        switch kind
+        {
+        case 76, 77:
+            mode.code = Math.byteAt(operation, 2)
+
+        case 78:
+            mode.code     = Math.byteAt(operation, 2)
+            mode.backCode = Math.byteAt(operation, 3)
+
+        case 114:
+            mode.blended  = true
+            mode.opacity  = Math.byteAt(operation, 2)
+            mode.ownAlpha = (operation >> 24) & 1 != 0 and bitmap.bitsPerPixel == 32
+
+        case 116:
+            mode.keyed = true
+            mode.key   = device.colorOf(operation)
+        }
+
+        if kind == 78 or kind == 79
+        {
+            mode.maskX = cast(s32, record.readS32())
+            mode.maskY = cast(s32, record.readS32())
+            mask       = readBitmap(device, record)
+        }
+        else if kind != 76
+        {
+            part = record.readPoint(true)
+        }
     }
 
-    let box  = Box{corner.x, corner.y, corner.x + size.x, corner.y + size.y}
-    let code = kind == 114 or kind == 116 ? Rop.SourceCopy : cast(u32, Math.byteAt(operation, 2))
-    if not Rop.readsSource(code)
+    if record.short
     {
-        device.transferPattern(box, code)
         return
     }
 
-    let pixels = record.slice(pixelsAt, pixelsSize)
-    if not pixels.count
+    if kind != 79
     {
-        device.leaveOut()
+        corners[1] = {corners[0].x + size.x, corners[0].y}
+        corners[2] = {corners[0].x, corners[0].y + size.y}
+    }
+
+    if mask.isValid() and mask.bitsPerPixel == 1
+    {
+        // The mask says where each of the two operations applies, one bit for each pixel of the source.
+        mask.palette[0] = 0
+        mask.palette[1] = 0xFFFFFF
+        mode.mask       = ref mask
+        mode.maskX      -= cast(s32, Math.clamp(source.x, -1e6, 1e6))
+        mode.maskY      -= cast(s32, Math.clamp(source.y, -1e6, 1e6))
+        if not bitmap.isValid() and
+           not Rop.readsSource(mode.code) and
+           not Rop.readsSource(mode.backCode)
+        {
+            source     = {mode.maskX + source.x, mode.maskY + source.y}
+            mode.maskX = 0
+            mode.maskY = 0
+            device.transfer(ref mask, source.x, source.y, part.x, part.y, corners, ref mode)
+            return
+        }
+    }
+    else if not Rop.readsSource(mode.code) and not mode.blended and not mode.keyed
+    {
+        device.transferPattern({corners[0].x, corners[0].y, corners[1].x, corners[2].y}, mode.code)
         return
     }
 
-    let bitmap = Dib.read(record.slice(headerAt, headerSize), pixels, usage == 1, device.palette.toSlice())
-    var paint  = device.brushPaint(code)
-    if kind == 114
-    {
-        paint.blended  = true
-        paint.opacity  = Math.byteAt(operation, 2)
-        paint.ownAlpha = (operation >> 24) & 1 != 0 and bitmap.bitsPerPixel == 32
-    }
-    else if kind == 116
-    {
-        paint.keyed = true
-        paint.key   = device.colorOf(operation)
-    }
-
-    let top = fromBottom and not bitmap.topDown ? bitmap.height - source.y - part.y : source.y
-    device.transferBox(ref bitmap, source.x, top, part.x, part.y, box, paint)
+    device.transfer(ref bitmap, source.x, source.y, part.x, part.y, corners, ref mode)
 }
 
 private struct GradientVertex
 {
     at:       Spot
+    color:    u32
     channels: [3] f64
 }
 
@@ -891,7 +1022,9 @@ private func playGradient(device: *Device, record: *RecordReader)
         vertex.at = device.transform.apply(record.readPoint(true))
         for ref channel in vertex.channels
         {
-            deref channel = cast(f64, record.readU16()) / 257
+            let value = record.readU16()
+            deref channel = cast(f64, value) / 257
+            vertex.color  = vertex.color << 8 | value >> 8
         }
 
         record.skip(2)
@@ -920,47 +1053,62 @@ private func playGradient(device: *Device, record: *RecordReader)
             chosen[index] = vertices[number]
         }
 
-        var outline: Outline
         if mode == 2
         {
-            outline.addClosed([chosen[0].at, chosen[1].at, chosen[2].at])
-        }
-        else
-        {
-            let from = chosen[0].at
-            let last = chosen[1].at
-            outline.addClosed(Box{from.x, from.y, last.x, last.y}.corners())
-
-            // A third corner with a color of one end makes the colors vary along one direction.
-            chosen[2]    = chosen[0]
-            chosen[2].at = mode == 0 ? {from.x, last.y} : {last.x, from.y}
+            drawTriangle(device, chosen)
+            continue
         }
 
-        let ramp = rampThrough(chosen)
-        device.surface.fill(ref outline, false, Paint{ramp: ref ramp}, device.state.clip)
+        let from = chosen[0].at
+        let last = chosen[1].at
+        var outline: Outline
+        outline.addClosed(Box{from.x, from.y, last.x, last.y}.corners())
+        let end    = mode == 0 ? Spot{last.x, from.y} : Spot{from.x, last.y}
+        let server = device.canvas.linearGradient(from, end, [ColorStop{0, chosen[0].color, 255}, ColorStop{1, chosen[1].color, 255}], {}, .Pad)
+        device.canvas.fill(ref outline, false, Paint{server: server}, ref device.state.clip)
     }
 }
 
-// The ramp that takes the color of three points at their places.
-private func rampThrough(points: [3] GradientVertex)->Ramp
+// Paints a triangle through a small picture of its colors, which vary evenly and so stay exact at any size.
+private func drawTriangle(device: *Device, corners: [..] const GradientVertex)
 {
-    var result: #returntype
-    let across = Spot{points[1].at.x - points[0].at.x, points[1].at.y - points[0].at.y}
-    let down   = Spot{points[2].at.x - points[0].at.x, points[2].at.y - points[0].at.y}
+    const Side = 64_s32
+
+    var outline: Outline
+    outline.addClosed([corners[0].at, corners[1].at, corners[2].at])
+    let box    = outline.bounds()
+    let across = Spot{corners[1].at.x - corners[0].at.x, corners[1].at.y - corners[0].at.y}
+    let down   = Spot{corners[2].at.x - corners[0].at.x, corners[2].at.y - corners[0].at.y}
     let area   = across.x * down.y - across.y * down.x
-    for index in 3
+    if Math.abs(area) < 0.001 or not device.canvas.takePixels(Side, Side)
     {
-        let base = points[0].channels[index]
-        result.base[index] = base
-        if Math.abs(area) > 0.001
+        return
+    }
+
+    let width  = Math.min(Side, 2 + cast(s32, box.width() / device.canvas.unit))
+    let height = Math.min(Side, 2 + cast(s32, box.height() / device.canvas.unit))
+    let stepX  = box.width() / width
+    let stepY  = box.height() / height
+    var image  = PixelGrid.create(width, height)
+    for y in height
+    {
+        for x in width
         {
-            let first = points[1].channels[index] - base
-            let last  = points[2].channels[index] - base
-            result.alongX[index] = (first * down.y - last * across.y) / area
-            result.alongY[index] = (last * across.x - first * down.x) / area
-            result.base[index]   = base - result.alongX[index] * points[0].at.x - result.alongY[index] * points[0].at.y
+            let offX   = box.left + (x + 0.5) * stepX - corners[0].at.x
+            let offY   = box.top + (y + 0.5) * stepY - corners[0].at.y
+            let first  = (offX * down.y - offY * down.x) / area
+            let second = (across.x * offY - across.y * offX) / area
+            var color  = 255_u32
+            for index in 3
+            {
+                let base  = corners[0].channels[index]
+                let value = base + first * (corners[1].channels[index] - base) + second * (corners[2].channels[index] - base)
+                color = color << 8 | cast(u32, Math.clamp(value + 0.5, 0.0, 255.0))
+            }
+
+            image.set(x, y, color)
         }
     }
 
-    return result
+    device.canvas.drawThrough(ref outline, false, ref image, Matrix{stepX, 0, 0, stepY, box.left, box.top}, ref device.state.clip)
 }

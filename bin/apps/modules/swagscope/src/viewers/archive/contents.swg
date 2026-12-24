@@ -476,6 +476,11 @@ func contentsExtension(bytes: [..] const u8, fallback = ".bin")->string
         return icon == 0x10000 ? ".ico" : ".cur"
     }
 
+    if icon == 0x9AC6CDD7
+    {
+        return ".wmf"
+    }
+
     if contentsMatch(bytes, 40, " EMF")
     {
         return ".emf"

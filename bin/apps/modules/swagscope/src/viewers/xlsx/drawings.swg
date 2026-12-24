@@ -150,16 +150,17 @@ func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget
     }
 
     let bytes = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
-    if Package.Metafile.isNamed(path)
+    if Package.isMetafileName(path)
     {
-        var picture = Package.Metafile.draw(bytes.toSlice())
-        if not picture.image.isValid() or picture.image.byteCount > deref budget
+        let picture = Package.convertMetafile(bytes.toSlice())
+        var drawn   = Package.paintMetafile(ref picture)
+        if not drawn.isValid() or drawn.byteCount > deref budget
         {
             return {}
         }
 
         // A caller that cannot raise a notice only gets a complete drawing.
-        if picture.approximate
+        if picture.omitted
         {
             if not simplified
             {
@@ -169,8 +170,8 @@ func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget
             deref simplified = true
         }
 
-        deref budget -= picture.image.byteCount
-        return #move picture.image
+        deref budget -= drawn.byteCount
+        return #move drawn
     }
 
     let options = DecodeOptions{maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,

@@ -234,3 +234,35 @@ using Swag, Core
     Swag.require(image.pixelColor(118, 4) == red)
     Swag.require(image.pixelColor(138, 27) == blue)
 }
+
+// The edge of a picture keeps its color, whatever color its transparent pixels have.
+#test
+{
+    var source = Image.create(3, 3, .RGBA8)
+    for index in 9
+    {
+        let isInk = index == 4
+        source.pixels[index * 4]     = isInk ? 255 : 0
+        source.pixels[index * 4 + 3] = isInk ? 255 : 0
+    }
+
+    let bytes   = expect source.encodeToBytes("embedded.png")
+    let svg     = Format.toString("<svg width='48' height='48'><image width='48' height='48' href='data:image/png;base64,%'/></svg>", Base64.encode(bytes.toSlice()))
+    let drawing = expect Svg.Drawing.parse(svg.toString())
+    let image   = drawing.rasterize(48, 48, 1)
+    var soft: u64
+    for y in 48
+    {
+        for x in 48
+        {
+            let color = image.pixelColor(x, y)
+            if color.a > 32
+            {
+                Swag.require(color.r >= 248, Format.toString("%,%: %", x, y, color).toString())
+                soft += color.a < 224 ? 1_u64 : 0
+            }
+        }
+    }
+
+    Swag.require(soft > 50 and image.pixelColor(24, 24).a >= 230)
+}

@@ -1,5 +1,5 @@
 #global internal
-#global namespace Viewers.Package.Metafile
+#global namespace Metafile
 
 using Core
 

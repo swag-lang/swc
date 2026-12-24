@@ -1,5 +1,5 @@
 #global internal
-#global namespace Viewers.Package.Metafile
+#global namespace Metafile
 
 using Core
 
@@ -29,6 +29,13 @@ private func readFrame(bytes: [..] const u8)->Frame
         result.perInch = reader.readU16()
         result.records = 22
         result.present = from.x != last.x and from.y != last.y
+    }
+
+    // A picture inside EMF+ records pads its placeable header to four bytes.
+    reader.at = result.records
+    if result.records and reader.readU16() == 0
+    {
+        result.records += 2
     }
 
     reader.at = result.records + 2
@@ -113,24 +120,24 @@ func wmfSize(bytes: [..] const u8)->Spot
     return {width * scale, height * scale}
 }
 
-// Plays the records of a 16-bit metafile over the whole surface of `device`.
+// Plays the records of a 16-bit metafile over the whole canvas of `device`.
 func playWmf(device: *Device, bytes: [..] const u8)
 {
     let frame = readFrame(bytes)
     if not frame.present
     {
-        device.leaveOut()
+        device.leaveOut(.Damage)
         return
     }
 
-    let left = Math.min(frame.viewport.left, frame.viewport.right)
-    let top  = Math.min(frame.viewport.top, frame.viewport.bottom)
+    let left   = Math.min(frame.viewport.left, frame.viewport.right)
+    let top    = Math.min(frame.viewport.top, frame.viewport.bottom)
+    let right  = Math.max(frame.viewport.left, frame.viewport.right)
+    let bottom = Math.max(frame.viewport.top, frame.viewport.bottom)
     with device
     {
         .fixedExtents = true
-        .toSurface    = Matrix{m11: .surface.width / Math.abs(frame.viewport.width()), m22: .surface.height / Math.abs(frame.viewport.height())}
-        .toSurface.dx = -left * .toSurface.m11
-        .toSurface.dy = -top * .toSurface.m22
+        .toCanvas     = Matrix.fromUnit({left, top, right, bottom}).inverse().followedBy(.placement)
 
         .state.windowOrigin   = {frame.window.left, frame.window.top}
         .state.windowExtent   = {frame.window.width(), frame.window.height()}
@@ -154,7 +161,7 @@ func playWmf(device: *Device, bytes: [..] const u8)
         records += 1
         if words < 3 or
            words * 2 > bytes.count - start or
-           device.surface.isExhausted() or
+           device.canvas.isExhausted() or
            ((records & 255) == 0 and Swag.isCancelled())
         {
             break
@@ -164,14 +171,14 @@ func playWmf(device: *Device, bytes: [..] const u8)
         playWmfRecord(device, function, ref record)
         if record.short
         {
-            device.leaveOut()
+            device.leaveOut(.Damage)
         }
 
         file.at = start + words * 2
     }
 
     // Only the end record finishes a whole picture.
-    device.leaveOut()
+    device.leaveOut(.Damage)
 }
 
 // Points and sizes are saved with the vertical part first.
@@ -310,18 +317,19 @@ private func playWmfRecord(device: *Device, function: u16, record: *RecordReader
         device.addObject(MetaObject{kind: .Palette, palette: readPalette(record, record.readU16())})
 
     case 0x0142:
-        record.skip(2)
+        let style = record.readU16()
         let usage = record.readU16()
         var tile  = Dib.read(record.slice(record.at, record.remaining()), [], usage == 1, device.palette.toSlice())
-        device.addObject(MetaObject{kind: .Brush, brush: device.tileBrush(#move tile)})
+        device.addObject(MetaObject{kind: .Brush, brush: device.tileBrush(#move tile, style == 3)})
 
     case 0x01F9:
-        device.leaveOut()
-        device.addObject(MetaObject{kind: .Brush, brush: Brush{color: 0x808080}})
+        let header = record.slice(0, 10)
+        record.skip(32)
+        var tile = readDeviceBitmap(device, header, record.slice(record.at, record.remaining()))
+        device.addObject(MetaObject{kind: .Brush, brush: device.tileBrush(#move tile, true)})
 
     case 0x06FF:
-        device.leaveOut()
-        device.addObject(MetaObject{kind: .Other})
+        device.addObject(readRegion(record))
 
     case 0x0234:
         device.select(record.readU16())
@@ -333,18 +341,45 @@ private func playWmfRecord(device: *Device, function: u16, record: *RecordReader
     case 0x0416:
         device.clipBox(readReversedBox(record), .And)
 
+    case 0x0220:
+        device.offsetClip(readReversed(record))
+
     case 0x012C:
 
         // Number zero, or a freed one, stands for no region.
         let index = record.readU16()
-        if index < device.objects.count and device.objects[index].kind == .Other
+        if index < device.objects.count and device.objects[index].kind == .Region
         {
-            device.leaveOut()
+            device.selectRegion(index)
         }
         else
         {
             device.resetClip()
         }
+
+    // Regions.
+    case 0x0228, 0x0429:
+        let region = device.regionOutline(record.readU16())
+        let brush  = state.brush
+        device.select(record.readU16())
+        if function == 0x0228
+        {
+            device.fillOutline(ref region, false)
+        }
+        else
+        {
+            device.frameRegion(ref region, readReversed(record))
+        }
+
+        state.brush = brush
+
+    case 0x012B:
+        let region = device.regionOutline(record.readU16())
+        device.fillOutline(ref region, false)
+
+    case 0x012A:
+        let region = device.regionOutline(record.readU16())
+        device.invertRegion(ref region)
 
     // Lines and shapes.
     case 0x0214:
@@ -386,7 +421,7 @@ private func playWmfRecord(device: *Device, function: u16, record: *RecordReader
         let count = cast(u64, record.readU16())
         let bytes = record.slice(record.at, count)
         record.skip(count + (count & 1))
-        let run = TextRun.fromBytes(bytes, [], state.font.charset)
+        let run = TextRun.fromBytes(device, bytes, [])
         device.drawText(ref run, readReversed(record), {}, 0)
 
     case 0x0A32:
@@ -399,7 +434,7 @@ private func playWmfRecord(device: *Device, function: u16, record: *RecordReader
         let from = readReversed(record)
         device.transferPattern({from.x, from.y, from.x + size.x, from.y + size.y}, code)
 
-    case 0x0940, 0x0B41, 0x0F43:
+    case 0x0940, 0x0B41, 0x0F43, 0x0922, 0x0B23:
         playTransfer(device, function, record)
 
     case 0x0D33:
@@ -412,14 +447,14 @@ private func playWmfRecord(device: *Device, function: u16, record: *RecordReader
         let bitmap = Dib.read(record.slice(record.at, record.remaining()), [], usage == 1, device.palette.toSlice())
         let part   = Math.min(size.y, count)
         let target = Box{from.x, from.y, from.x + size.x, from.y + part}
-        device.transferBox(ref bitmap, source.x, bitmap.height - source.y - part, size.x, part, target, Paint{code: Rop.SourceCopy})
+        device.transferBox(ref bitmap, source.x, bitmap.height - source.y - part, size.x, part, target, Transfer{})
 
-    // Records that change nothing here: hints for the device, palette changes, printer escapes and the start of a region.
+    // Records that change nothing here: hints for the device, palette changes and printer escapes.
     case 0x0035, 0x0037, 0x0103, 0x0105, 0x0107, 0x0139, 0x0149, 0x0231, 0x0436, 0x0626:
         break
 
     default:
-        device.leaveOut()
+        device.leaveOut(.Record)
     }
 }
 
@@ -573,11 +608,97 @@ private func playExtendedText(device: *Device, record: *RecordReader)
         }
     }
 
-    let run = TextRun.fromBytes(bytes, advances.toSlice(), device.state.font.charset)
+    let run = TextRun.fromBytes(device, bytes, advances.toSlice())
     device.drawText(ref run, at, box, options)
 }
 
-// `DIBBitBlt`, `DIBStretchBlt` and `StretchDIB`, which differ by the order of their fields.
+// The scanlines of a region, as boxes in logical units.
+private func readRegion(record: *RecordReader)->MetaObject
+{
+    var result = MetaObject{kind: .Region}
+    record.skip(10)
+    let scans = record.readU16()
+    record.skip(10)
+    for scans
+    {
+        let ends = record.readU16()
+        let top  = cast(f64, record.readS16())
+        let last = cast(f64, record.readS16())
+        for ends / 2
+        {
+            let left = cast(f64, record.readS16())
+            result.region.add(Box{left, top, cast(f64, record.readS16()), last})
+            if record.short or result.region.count > RegionBoxLimit
+            {
+                record.short = true
+                return MetaObject{kind: .Region}
+            }
+        }
+
+        record.skip(2)
+    }
+
+    return result
+}
+
+// A bitmap in the form of a device, whose rows go down and take whole words. One without colors of its own takes those
+// of the text and the paper.
+private func readDeviceBitmap(device: *Device, header, pixels: [..] const u8)->Dib
+{
+    var reader = RecordReader{header, 2}
+    var result: Dib
+    let width  = cast(s32, reader.readS16())
+    let height = cast(s32, reader.readS16())
+    reader.skip(2)
+    let planes = reader.readU8()
+    let bits   = cast(u32, reader.readU8())
+    if reader.short or width <= 0 or height <= 0 or planes != 1
+    {
+        return result
+    }
+
+    switch bits
+    {
+    case 1:
+        result.palette[0] = device.state.textColor
+        result.palette[1] = device.state.paperColor
+
+    case 4, 8:
+        for index in Math.min(device.palette.count, 1_u64 << bits)
+        {
+            result.palette[index] = device.palette[index]
+        }
+
+        if device.palette.isEmpty()
+        {
+            return result
+        }
+
+    case 16:
+        result.masks = [0xF800_u32, 0x07E0, 0x001F]
+
+    case 24, 32:
+        result.masks = [0x00FF0000_u32, 0x0000FF00, 0x000000FF]
+
+    default:
+        return result
+    }
+
+    result.stride = (cast(u64, width) * bits + 15) / 16 * 2
+    if pixels.count < result.stride * cast(u64, height)
+    {
+        return result
+    }
+
+    result.width        = width
+    result.height       = height
+    result.bitsPerPixel = bits
+    result.topDown      = true
+    result.pixels       = pixels
+    return result
+}
+
+// `BitBlt`, `StretchBlt`, `DIBBitBlt`, `DIBStretchBlt` and `StretchDIB`, which differ by the order of their fields.
 private func playTransfer(device: *Device, function: u16, record: *RecordReader)
 {
     let words = record.bytes.count / 2 + 3
@@ -586,39 +707,106 @@ private func playTransfer(device: *Device, function: u16, record: *RecordReader)
     // A record that is as short as its number says holds no bitmap.
     let bare  = words == cast(u64, function >> 8) + 3
     let usage = function == 0x0F43 ? record.readU16() : 0_u16
-    var part:   Spot
-    var source: Spot
-    if function == 0x0940
+    let equal = function == 0x0940 or function == 0x0922
+    var part: Spot
+    if not equal
     {
-        source = readReversed(record)
-        if bare
-        {
-            record.skip(2)
-        }
+        part = readReversed(record)
     }
-    else
+
+    let source = readReversed(record)
+    if equal and bare
     {
-        part   = readReversed(record)
-        source = readReversed(record)
+        record.skip(2)
     }
 
     let size = readReversed(record)
     let from = readReversed(record)
     let box  = Box{from.x, from.y, from.x + size.x, from.y + size.y}
-    if bare or not Rop.readsSource(code)
+    if not Rop.readsSource(code)
     {
         device.transferPattern(box, code)
         return
     }
 
-    if function == 0x0940
+    if bare
     {
-        part = size
+        // Only the screen that the record was made for holds the source.
+        device.leaveOut(.Bitmap)
+        return
     }
 
-    let bitmap = Dib.read(record.slice(record.at, record.remaining()), [], usage == 1, device.palette.toSlice())
+    let owned = function == 0x0922 or function == 0x0B23
+    let bits  = record.slice(record.at, record.remaining())
+    if owned and bits.count < 10
+    {
+        record.short = true
+        return
+    }
+
+    let bitmap = owned ? readDeviceBitmap(device, bits[0 until 10], bits[10 until bits.count]) :
+                 Dib.read(bits, [], usage == 1, device.palette.toSlice())
+    part = equal ? size : part
 
     // `StretchDIB` counts the rows of the source from the bottom of the bitmap.
     let top = function == 0x0F43 and not bitmap.topDown ? bitmap.height - source.y - part.y : source.y
-    device.transferBox(ref bitmap, source.x, top, part.x, part.y, box, device.brushPaint(code))
+    device.transferBox(ref bitmap, source.x, top, part.x, part.y, box, Transfer{code: code})
+}
+
+// The 32-bit metafile that the comments of a 16-bit one carry in pieces, or nothing when a piece is missing.
+func readEnhancedCopy(bytes: [..] const u8)->Array!{u8}
+{
+    const Escape      = 0x0626
+    const CommentMark = 0x43464D57
+    const HeaderBytes = 38_u64
+    const CopyLimit   = 64 * 1024 * 1024
+
+    var result: #returntype
+    var reader = RecordReader{bytes}
+    let start  = reader.readU32() == PlaceableKey ? 22_u64 : 0_u64
+    reader.at = start + 18
+    while reader.remaining() >= 6
+    {
+        let at       = reader.at
+        let size     = cast(u64, reader.readU32()) * 2
+        let function = reader.readU16()
+        if size < 6 or function == 0 or size > bytes.count - at
+        {
+            break
+        }
+
+        var record = RecordReader{bytes[at + 6 until at + size]}
+        reader.at = at + size
+        if function != Escape or record.readU16() != 15
+        {
+            continue
+        }
+
+        record.skip(2)
+        if record.readU32() != CommentMark or record.readU32() != 1
+        {
+            continue
+        }
+
+        record.skip(14)
+        let count = cast(u64, record.readU32())
+        let rest  = cast(u64, record.readU32())
+        let total = cast(u64, record.readU32())
+        let piece = record.slice(HeaderBytes, count)
+        if record.short or
+           piece.count != count or
+           total > CopyLimit or
+           result.count + count + rest != total
+        {
+            return {}
+        }
+
+        result.add(piece)
+        if not rest
+        {
+            return result
+        }
+    }
+
+    return {}
 }

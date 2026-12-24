@@ -366,14 +366,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.091 — Choose which remaining image formats to read
-
-- Evidence: no decoder claims these formats of the FATE and Pillow sets: IFF ILBM,
-  JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
-  and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
-- Decision: which ones to read. Metafiles are the pictures Office documents embed.
-- Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
-
 ### std.pixel.image.094 — Match attribute, sibling and pseudo-class selectors in SVG stylesheets
 
 - Evidence: `StyleSheet` matches tags, classes, identifiers, `*`, descendants and children, and agrees
@@ -417,3 +409,17 @@ ships; history lives in Git, not here.
 - Done when: a masked and a filtered group match a browser under 30 and 90 degrees, and box units
   include the text of the group.
 - Related: std.pixel.018, std.pixel.image.096
+
+### std.pixel.image.098 — Draw the metafile records that `Metafile.convert` simplifies
+
+- Evidence: `src/metafile/` reads WMF, EMF and EMF+ and names what it leaves out in
+  `Metafile.Omission`. These records have no exact drawing: raster operations that invert what is
+  below them, which use white paper; flood fills; patterned and parallel-line pens, custom line caps
+  and their EMF+ equivalents, which become plain lines; tiled brushes over more than 4,096 pixels a
+  side; EMF+ image effects; glyph numbers of a font that is not installed; and bitmaps copied from the
+  screen of the program that wrote the file. Text of another code page than Windows-1252 needs the
+  `decodeText` of the caller, which Scope supplies.
+- Next: collect published files that need one of them before adding it.
+- Done when: a published sample that needs one of these records is drawn, or the entry is closed for lack
+  of one.
+- Related: app.scope.pptx.008

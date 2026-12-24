@@ -84,6 +84,12 @@ private const BuiltinImageSignatures = [
     ImageSignature{#typeof(Ras.Decoder), {0, 4, 0x59A66A95, 0, 0, 0}},
     ImageSignature{#typeof(Ras.Decoder), {0, 4, 0x956AA659, 0, 0, 0}},
     ImageSignature{#typeof(Wpg.Decoder), {0, 4, 0xFF575043, 0, 0, 0}},
+    ImageSignature{#typeof(Metafile.Decoder), {0, 4, 0x01000000, 40, 4, 0x20454D46}},
+    ImageSignature{#typeof(Metafile.Decoder), {0, 4, 0xD7CDC69A, 0, 0, 0}},
+    ImageSignature{#typeof(Metafile.Decoder), {0, 6, 0x010009000003, 0, 0, 0}},
+    ImageSignature{#typeof(Metafile.Decoder), {0, 6, 0x010009000001, 0, 0, 0}},
+    ImageSignature{#typeof(Metafile.Decoder), {0, 6, 0x020009000003, 0, 0, 0}},
+    ImageSignature{#typeof(Metafile.Decoder), {0, 6, 0x020009000001, 0, 0, 0}},
     ImageSignature{#typeof(Sfw.Decoder), {0, 6, 0x534657393441, 0, 0, 0}}]
 
 private struct DecoderMatch
@@ -381,6 +387,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Pict.Decoder}(),
     builtinDecoder!{Pcd.Decoder}(),
     builtinDecoder!{Wpg.Decoder}(),
+    builtinDecoder!{Metafile.Decoder}(),
     builtinDecoder!{Jp2.Decoder}(),
     builtinDecoder!{Jxr.Decoder}(),
     builtinDecoder!{Jxl.Decoder}(),

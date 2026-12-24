@@ -52,7 +52,7 @@ private const ImageThumbnailHeight   = 24
 // Caps the expanded SVG source before parsing.
 private const SvgzSourceLimit = 64 * 1024 * 1024
 
-private func isSvgExtension(extension: string)->bool => extension == ".svg" or extension == ".svgz"
+private func isVectorExtension(extension: string)->bool => extension == ".svg" or extension == ".svgz" or extension == ".wmf" or extension == ".emf"
 
 private func isRegionalExtension(extension: string)->bool =>
     extension == ".bmp" or
@@ -221,7 +221,7 @@ func loadViewerImage(fileName: string)->Image fail
         return #move preview.image
     }
 
-    if not isSvgExtension(Path.lowercaseExtension(fileName))
+    if not isVectorExtension(Path.lowercaseExtension(fileName))
     {
         var file   = try File.MappedFile.open(fileName)
         let region = try file.mapAll()
@@ -268,7 +268,7 @@ private func loadHugeThumbnail(fileName: string, side: u32)->Image fail
 func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
     let extension = Path.lowercaseExtension(fileName)
-    if not isSvgExtension(extension)
+    if not isVectorExtension(extension)
     {
         let side = Math.max(maxSide, 1_u32)
         var image: Image
@@ -333,7 +333,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     return drawing.rasterize(width, height, 2)
 }
 
-// Parses the vector document of an SVG file.
+// Parses the vector document of an SVG file, or converts a Windows metafile to one.
 func loadViewerDrawing(fileName: string, options: Svg.ParseOptions = {})->Svg.Drawing fail
 {
     var file   = try File.MappedFile.open(fileName)
@@ -344,6 +344,17 @@ func loadViewerDrawing(fileName: string, options: Svg.ParseOptions = {})->Svg.Dr
         var gzip: Compress.Gzip
         let text = try gzip.decompress(bytes, maxOutputSize: SvgzSourceLimit)
         return try Svg.Drawing.parse(cast(string, text.toSlice()), options)
+    }
+
+    if Metafile.isMetafile(bytes)
+    {
+        let picture = Package.convertMetafile(bytes)
+        if picture.empty
+        {
+            fail Errors.InvalidFormatError{"metafile draws nothing"}
+        }
+
+        return try Svg.Drawing.parse(picture.svg.toString(), options)
     }
 
     return try Svg.Drawing.parse(cast(string, bytes), options)
@@ -404,7 +415,7 @@ private func loadRegionalPicture(fileName: string, size: Math.Point, content: *V
 private func pictureExtension(fileName: string)->String
 {
     let extension = Path.lowercaseExtension(fileName)
-    if isSvgExtension(extension) or Image.canLoad(fileName)
+    if isVectorExtension(extension) or Image.canLoad(fileName)
     {
         return extension
     }
@@ -428,7 +439,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     let extension = pictureExtension(fileName)
     result.information.add(.Image, group: true)
     result.information.add(.Format, String.toUpper(extension.toString()[Math.min(extension.count, 1) to]))
-    if isSvgExtension(extension)
+    if isVectorExtension(extension)
     {
         var options: Svg.ParseOptions
         options.preferScanFills = true

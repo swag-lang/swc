@@ -322,6 +322,9 @@ it, so discuss the contract before the code.
 - `columnpacker.swg` gives vectors to a loop that computes four neighbor floats from a matrix whose columns are apart. It
   loads them once, before the loop, so the program first checks that the loop does not write them, and that it makes
   enough turns. The loop as it was stays for the other case.
+- `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
+  `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
+  together without moving any access to the memory, and gives the totals back after the loop.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.

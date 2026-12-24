@@ -42,8 +42,11 @@ float sharedSupport(vec3 position, vec3 normal, float footprint, float light, ve
     float reach = length(delta);
     float plane = max(abs(dot(delta, normal)), abs(dot(delta, surface.xyz)));
     float change = abs(light - surface.w) / max(light + surface.w, 1e-4);
+    // Give a coplanar probe two tiles away half weight. At one tile
+    // the old twelve-pixel radius all but discarded the diagonal rays.
+    const float radius = 32.0;
     return smoothstep(0.3, 0.7, dot(normal, surface.xyz)) *
-           (1.0 - smoothstep(0.35, 0.7, plane / max(reach, 4.0))) * exp2(-reach * reach / 144.0) *
+           (1.0 - smoothstep(0.35, 0.7, plane / max(reach, 4.0))) * exp2(-reach * reach / (radius * radius)) *
            (1.0 - smoothstep(0.3, 0.8, change));
 }
 

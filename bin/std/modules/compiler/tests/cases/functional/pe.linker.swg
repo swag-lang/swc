@@ -112,11 +112,9 @@ func buildCoff(sections: [..] const CoffSection, symbols: [..] const CoffSymbol)
 func addName(bytes: *Array!{u8}, name: string)
 {
     Swag.require(name.count <= 8)
+    let end = bytes.count + 8
     bytes.add(cast([..] const u8, name))
-    for _ in 8 - name.count
-    {
-        bytes.add(0_u8)
-    }
+    bytes.resize(end)
 }
 
 func addSymbol(bytes: *Array!{u8}, symbol: *const CoffSymbol, extra: u8)

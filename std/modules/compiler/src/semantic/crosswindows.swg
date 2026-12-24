@@ -25,8 +25,8 @@ func bindWindows(program: *Program, interpreter: *Interpreter, memory: *Compiler
         case "TryAcquireSRWLockExclusive", "TryAcquireSRWLockShared":
             interpreter.bindHost(index, func(call) { call.result = 1 })
 
-        case "GetLocalTime":  interpreter.bindHost(index, func|memory|(call) { writeClock(call, memory, Time.DateTime.now()) })
-        case "GetSystemTime": interpreter.bindHost(index, func|memory|(call) { writeClock(call, memory, Time.DateTime.utcNow()) })
+        case "GetLocalTime":  interpreter.bindHost(index, func(call) { writeClock(call, Time.DateTime.now()) })
+        case "GetSystemTime": interpreter.bindHost(index, func(call) { writeClock(call, Time.DateTime.utcNow()) })
         case "VirtualAlloc":  interpreter.bindHost(index, func|memory|(call) { call.result = reservePages(call, memory) })
         case "VirtualFree":   interpreter.bindHost(index, func|memory|(call) { call.result = freePages(call, memory) })
 
@@ -65,9 +65,8 @@ func bindWindows(program: *Program, interpreter: *Interpreter, memory: *Compiler
 }
 
 // Writes a `SYSTEMTIME` where a call asks for it.
-private func writeClock(call: *InterpreterHostCall, memory: *CompilerMemory, now: Time.DateTime)
+private func writeClock(call: *InterpreterHostCall, now: Time.DateTime)
 {
-    memory.hasClock = true
     let fields = [now.year, now.month, cast(u16, now.dayOfWeek()), now.day, now.hour, now.minute, now.second, now.millisecond]
     let place  = call.interpreter.readable(call.arguments[0], #sizeof(fields))
     if place == null

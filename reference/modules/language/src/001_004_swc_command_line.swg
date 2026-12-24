@@ -161,9 +161,6 @@ The first run of a script keeps its code, and the next one starts from it while 
 script, nor a module that it imports, nor the compiler has changed. '--cache' removes this
 code, and the next run of each script compiles it again.
 
-A module keeps the results of its long evaluations at compile time in the same place, and the
-next build uses them while nothing that they come from has changed. '--rebuild' uses none.
-
 # Formatting
 
 'swc format' rewrites sources in the canonical Swag style, which is built into

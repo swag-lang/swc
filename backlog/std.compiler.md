@@ -512,10 +512,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   optimizer and 1 076 after it, 3.4% of the code. A key made of all that a function reaches would drop 29 445 of them:
   it must name the functions that the optimizer read.
 - Evidence: two builds of the same sources give the same file, but for the date that `actionabout.swg` asks at compile time.
-- Evidence: the results of the long evaluations that reach no library are kept, under a key made of their code and of the data
-  that they read. In `swagscope`, 42 of them take 7 ms instead of 0.14 s; `swagcapture` gains nothing. What reaches a library
-  still runs in each build, for 0.25 s in the interpreter and about 0.6 s as machine code in `sky.builtin.swg`. Most
-  only reach the system calls of the allocator: the interpreter never makes one, so those that it finishes could be kept too.
+- Evidence: keeping the results of the long evaluations was tried and removed on 2026-12-24, as it only saved 0.13 s in
+  `swagscope` and nothing in `swagcapture`: optimizing only what an evaluation calls had made them much cheaper.
 - Evidence: 800 MB written in a file are mapped again at a fixed address in 0.1 ms, and a change in 2% of the pages takes
   10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
 - Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.

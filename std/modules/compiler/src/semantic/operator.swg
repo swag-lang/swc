@@ -1173,24 +1173,21 @@ private func multiply(body: *Body, kind: TypeKind, a, b: IrValue, checks: bool)-
         return result
     }
 
-    // Divide back, unless the first factor is zero.
+    // The high half of the product only repeats the sign of the low one, or is zero.
+    let high   = builder.compute(.MulHigh, type, a, b)
     let result = builder.compute(.Mul, type, a, b)
-    let check  = builder.addBlock()
-    let after  = builder.addBlock()
-    let zero   = builder.constant(type, 0)
-    builder.branch(builder.compare(.Eq, type, a, zero), after, check)
-    builder.begin(check)
-    if isSigned
+    if not isSigned
     {
-        // The division itself overflows for the minimum value and -1.
-        let least = builder.compare(.Eq, type, result, builder.constant(type, 1_u64 << 63))
-        let minus = builder.compare(.Eq, type, a, builder.constant(type, Swag.U64.Max))
-        builder.trapWhen(builder.compute(.And, .I8, least, minus), .Overflow)
+        builder.trapWhen(builder.compare(.Ne, type, high, builder.constant(type, 0)), .Overflow)
+        return result
     }
 
-    let back = builder.compute(isSigned ? .DivS : .DivU, type, result, a)
-    builder.trapWhen(builder.compare(.Ne, type, back, b), .Overflow)
-    builder.begin(after)
+    // An operand below zero was read as a number that is 2^64 too large.
+    let sign   = builder.constant(type, 63)
+    let first  = builder.compute(.And, type, builder.compute(.ShrS, type, a, sign), b)
+    let second = builder.compute(.And, type, builder.compute(.ShrS, type, b, sign), a)
+    let whole  = builder.compute(.Sub, type, builder.compute(.Sub, type, high, first), second)
+    builder.trapWhen(builder.compare(.Ne, type, whole, builder.compute(.ShrS, type, result, sign)), .Overflow)
     return result
 }
 

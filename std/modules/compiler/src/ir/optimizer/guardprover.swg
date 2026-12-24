@@ -97,8 +97,9 @@ private struct Fact
 // Holds a value that a test tells to have lost a part of its number.
 private struct Result
 {
-    name:     u32 = NoValue
+    name:     u32     = NoValue
     isSigned: bool
+    positive: [2] u32 = [NoValue, NoValue]     // Factors of the product that the test takes for numbers that are not negative
 }
 
 // Holds the result of `rangeOf` for the same arguments.
@@ -687,6 +688,14 @@ private impl GuardProver
             return zero.isKnown and zero.bits == 0 ? Result{.resultOf(def.a), true} : Result{}
 
         case .Ne:
+            let product = .productTestedBy(def)
+            if product.name != NoValue and
+               product.positive[0] == NoValue and
+               product.positive[1] == NoValue
+            {
+                return product
+            }
+
             for i in 2_u32
             {
                 let wide   = i == 0 ? left : right
@@ -703,6 +712,120 @@ private impl GuardProver
         default:
             return {}
         }
+    }
+
+    // Returns the product of 64 bits whose high half `def` compares with what it is when nothing is lost.
+    //
+    // This is zero for unsigned numbers. For signed ones, it is the sign of the low half, and `b` is taken from the high half when
+    // `a` is negative, then `a` when `b` is.
+    mtd productTestedBy(def: *const IrInst)->Result
+    {
+        let zero = .constantOf(def.b)
+        if zero.isKnown and zero.bits == 0
+        {
+            return Result{.lowOf(def.a), false}
+        }
+
+        for i in 2_u32
+        {
+            let sign = .definitionOf(i == 0 ? def.b : def.a)
+            if not sign or sign.op != .ShrS or sign.type != .I64 or .constantOf(sign.b).bits != 63
+            {
+                continue
+            }
+
+            let low = .definitionOf(sign.a)
+            if not low or low.op != .Mul
+            {
+                continue
+            }
+
+            // What is taken away is gone when the optimizer knows the sign of a factor.
+            var name = i == 0 ? def.a : def.b
+            var left: [2] bool = [not .isKnownPositive(low.a), not .isKnownPositive(low.b)]
+            for 2
+            {
+                let whole = .definitionOf(name)
+                if not whole or whole.op != .Sub
+                {
+                    break
+                }
+
+                for side in 2_u32 where left[side]
+                {
+                    if .isTakenWhen(whole.b, side == 0 ? low.a : low.b, side == 0 ? low.b : low.a)
+                    {
+                        left[side] = false
+                        name       = whole.a
+                        break
+                    }
+                }
+            }
+
+            let high = .definitionOf(name)
+            if high and high.op == .MulHigh and isPair(high, low.a, low.b)
+            {
+                return Result{sign.a, true, [left[0] ? low.a : NoValue, left[1] ? low.b : NoValue]}
+            }
+        }
+
+        return {}
+    }
+
+    mtd isKnownPositive(name: u32)->bool
+    {
+        let bits = .constantOf(name)
+        return bits.isKnown and signedOf(bits.bits, .I64) >= 0
+    }
+
+    // Tells whether a name is `other` when `number` is negative, and zero when it is not.
+    mtd isTakenWhen(name, number, other: u32)->bool
+    {
+        let bits = .constantOf(number)
+        if bits.isKnown and signedOf(bits.bits, .I64) < 0 and name == other
+        {
+            return true
+        }
+
+        let both = .definitionOf(name)
+        if not both or both.op != .And or both.a != other and both.b != other
+        {
+            return false
+        }
+
+        let sign = .definitionOf(both.a == other ? both.b : both.a)
+        return sign != null and
+               sign.op == .ShrS and
+               sign.a == number and
+               .constantOf(sign.b).isKnown and
+               .constantOf(sign.b).bits == 63
+    }
+
+    // Returns the low half of the product whose high half is `name`, which comes just after it, or [[Compiler.NoValue]].
+    mtd lowOf(name: u32)->u32
+    {
+        const MaxDistance = 4_u32
+        let high = .definitionOf(name)
+        if not high or high.op != .MulHigh
+        {
+            return NoValue
+        }
+
+        for i in 1 until MaxDistance
+        {
+            let next = ref .code[.names[name].at + i]
+            if traitsOf(next.op) & .Ends
+            {
+                break
+            }
+
+            if next.op == .Mul and next.type == .I64 and isPair(next, high.a, high.b)
+            {
+                return next.dst
+            }
+        }
+
+        return NoValue
     }
 
     // Tells whether adding a name takes a number away, which is how a constant whose highest bit is set is read.
@@ -890,7 +1013,11 @@ private impl GuardProver
             }
         }
 
-        if .loop != NoValue and traitsOf(def.op) & .Compares and isInteger(def.type) and .isBefore(def.a) and .isBefore(def.b)
+        if .loop != NoValue and
+           traitsOf(def.op) & .Compares and
+           isInteger(def.type) and
+           .isBefore(def.a) and
+           .isBefore(def.b)
         {
             let need = Need{Question{value: def.a, base: def.b}, def.op, holds}
             return .withoutNeeds(.decide(condition, holds, moment, depth - 1)) or .addNeed(need)
@@ -963,6 +1090,17 @@ private impl GuardProver
         if .undoes(def.a, def.b, moment) or .undoes(def.b, def.a, moment)
         {
             return true
+        }
+
+        let product = .productTestedBy(def)
+        if product.name != NoValue
+        {
+            for name in product.positive where name != NoValue and not .isPositive(name, moment, MaxDepth)
+            {
+                return false
+            }
+
+            return .isExact(product.name, product.isSigned, moment, MaxDepth)
         }
 
         return .isBelow(def.a, def.b, false, 0, moment) and .isBelow(def.b, def.a, false, 0, moment)
@@ -1208,7 +1346,10 @@ private impl GuardProver
         // A question about a constant becomes one about the base.
         let def      = .definitionOf(question.value)
         let isTurned = def != null and (def.op == .Copy or def.op == .Const and question.base != NoValue)
-        if depth != 0 and not isTurned and .isBefore(question.value) and (question.base == NoValue or .isBefore(question.base))
+        if depth != 0 and
+           not isTurned and
+           .isBefore(question.value) and
+           (question.base == NoValue or .isBefore(question.base))
         {
             return .withoutNeeds(.proveValue(question, moment, depth)) or .addNeed(Need{question})
         }

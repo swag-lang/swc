@@ -82,6 +82,57 @@ private const TouchedNames: [..] const {name: string, effect: Effects} = [
     {"network", .Network},
     {"process", .Process}]
 
+// Returns the name of the first of some effects, as the source writes it after `never`.
+func nameOfEffect(effects: Effects)->string
+{
+    for item in EffectNames where item.effect & effects != .Zero
+    {
+        return item.name
+    }
+
+    switch cast(u32, effects) & (~cast(u32, effects) + #wrap 1)
+    {
+    case cast(u32, Effects.Disk):    return "touches disk"
+    case cast(u32, Effects.Network): return "touches network"
+    default:                         return "touches process"
+    }
+}
+
+// Tells whether a function of a source can say that it never panics. This is asked before the signatures are read.
+func deniesPanics(program: *const Program, unit: u32)->bool
+{
+    let source  = ref program.units[unit]
+    let tokens  = ref source.syntax.tokens
+    var isNever = false
+    for ref token, i in tokens.items
+    {
+        let length = tokens.lengthOf(cast(u32, i))
+        if isNever and length == 6 and source.source.slice(token.start, length) == "panics"
+        {
+            return true
+        }
+
+        isNever = length == 5 and source.source.slice(token.start, length) == "never"
+    }
+
+    return false
+}
+
+// Returns the tests that a body makes.
+//
+// The checker proves the ones of a function that never panics, and of the functions whose clauses it finds. They are then there
+// in each configuration, so that all of them refuse the same programs.
+func checksOfBody(program: *const Program, info: *const FunctionInfo)->SafetyChecks
+{
+    let checks = info.attributes.checks
+    if not program.units[info.unit].isCalm or not (info.never & .Panics) and not hasFoundClauses(program, info)
+    {
+        return checks
+    }
+
+    return checks | .All & ~(SafetyChecks.ValueBorrow | .Lifecycle)
+}
+
 // Tells whether a function has a condition after `where`, and not only clauses.
 func hasConditions(tree: *const SyntaxTree, node: NodeId, slot: u32)->bool
 {

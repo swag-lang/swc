@@ -82,7 +82,8 @@ struct CompiledProgram
 func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions = {})->CompiledProgram fail
 {
     var lowering = options.lowering
-    lowering.isFile = true
+    lowering.isFile   = true
+    lowering.isLoaded = options.native.output == .SharedLibrary and options.interfaceName.count == 0
     lowering.system = options.native.format == .Pe ? .Windows : .Linux
     var program = lowerSources(sources, lowering)
     return program.errorCount ? {errorCount: program.errorCount} : try finishProgram(ref program, sources, options)

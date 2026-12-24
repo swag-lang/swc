@@ -293,6 +293,13 @@ func emitNativeCall(body: *Body, function: u32, address: IrValue, values: [..] c
         return body.unsupported(node, "a vector in the call of a C function")
     }
 
+    if function != NoValue and program.isFile and not program.hasRuntime and loadsLibrary(program, function)
+    {
+        // The library looks for the context while the system loads it.
+        discard loadContext(program)
+        discard callLibrary(body, "__lendContext", [], node)
+    }
+
     if isWindows or program.system == .Windows
     {
         return emitWindowsCall(body, function, address, values, fixedCount, result, destination, node)
@@ -677,6 +684,15 @@ private func windowsHostFor(body: *Body, arguments: [..] const IrValue, type: Ir
 
     hosts.add(IrHostFunction{returnType: type, params: params, isWindows: true})
     return cast(u32, hosts.count - 1)
+}
+
+// Tells whether a foreign function is one of those of the system that load a library.
+private func loadsLibrary(program: *const Program, function: u32)->bool
+{
+    let info   = ref program.functions[function]
+    let symbol = program.origins[info.attributes.foreign - 1].symbol
+    let name   = program.names.get(symbol != 0 ? symbol : program.symbols[info.symbol].name)
+    return Slice.contains(["dlopen", "LoadLibraryA", "LoadLibraryW", "LoadLibraryExA", "LoadLibraryExW"], name)
 }
 
 // Returns the place in the hosts of a foreign function called with these arguments.

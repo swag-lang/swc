@@ -14,7 +14,7 @@ namespace ExitCode
 
 // Runs a command on the sources that the options select, and returns an [[Compiler.Driver.ExitCode]].
 //
-// It writes the records of `swc-cpp` with `writer` and prints nothing itself. The records are the same whatever
+// It writes the records of `swc` with `writer` and prints nothing itself. The records are the same whatever
 // the number of threads, the durations aside.
 //
 // ```swag

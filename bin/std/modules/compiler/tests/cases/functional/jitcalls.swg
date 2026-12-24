@@ -367,6 +367,7 @@ const ManyTypes: [18] IrType = [
             var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(kind), isNative: true}
             emitter.begin()
             emitter.emit(0)
+            emitter.asm.finish()
 
             // `call [reg + 24]`
             var found = false

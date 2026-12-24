@@ -37,6 +37,7 @@ private struct Image
     isPart:   bool                     // It would hold more of them if it was whole
     isAbsent: bool                     // The code can have read the address of one that it does not hold
     stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
+    unset:    u32 = NoValue            // First of the hosts that stand for the variables without a value, after those of the program
 }
 
 // Keeps the functions that long evaluations optimized, for the next ones.
@@ -559,9 +560,16 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     var interpreter: Interpreter
     var functions:   Array!{*const IrFunction}
     image.listFunctions(program, ref functions)
-    let list  = functions.toSlice()
-    let known = ref image.places
-    if not isValidImage(program, ref image, list) or
+    let known   = ref image.places
+    let isValid = isValidImage(program, ref image, functions.toSlice())
+    if isValid and not program.runs.isEmpty() and not program.unset.isEmpty()
+    {
+        guardUnset(program, ref image)
+        image.listFunctions(program, ref functions)
+    }
+
+    let list = functions.toSlice()
+    if not isValid or
        not interpreter.loadWith(ref image.module, image.size, fill, {runsLong: false}, list, known).isValid()
     {
         if image.isPart
@@ -651,6 +659,11 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     interpreter.touch(moved, record.size)
+    if result.status == .HostMissing and leaveStart(program, interpreter.dataAddress(moved))
+    {
+        return Operand.nothing()
+    }
+
     let at = placeOfRun(body, interpreter.dataAddress(moved), node)
     if not tellPrinted(body, ref memory, at)
     {
@@ -664,7 +677,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     if not result.isFinished()
     {
-        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter), limit)
+        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter), limit, interpreter.missing >= image.unset)
     }
 
     var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, not program.runs.isEmpty(), memory: ref memory}
@@ -686,9 +699,10 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return rejectResult(body, ref reader, node)
     }
 
-    if used <= ShortSteps and readsDigits(program, ref image)
+    if used <= ShortSteps and readsDigits(program, ref image) and not callsForeign(program, ref image)
     {
         // An address is not a number that the program can keep: the result must be the same with the memory elsewhere.
+        // What a library gives, such as the time, can change between the two evaluations.
         var second: Interpreter
         var other:  CompilerMemory
         defer other.release()
@@ -752,7 +766,7 @@ private func callsForeign(program: *const Program, image: *const Image)->bool
     {
         for ref inst in image.functionAt(program, i).code where inst.op == .CallHost
         {
-            if program.module.hosts[inst.a].library.length != 0
+            if inst.a < program.module.hosts.count and program.module.hosts[inst.a].library.length != 0
             {
                 return true
             }
@@ -935,7 +949,7 @@ private func isValidImage(program: *Program, image: *const Image, functions: [..
 private func optimizeImage(program: *Program, image: *Image, options: *InterpreterOptions)
 {
     // What was done to a function that cannot run yet is not the code of the program.
-    let isShared = image.stopped.isEmpty()
+    let isShared = image.stopped.isEmpty() and image.unset == NoValue
     let known    = ref program.optimized
     var isDone: Array!{bool}
     if isShared
@@ -1039,6 +1053,50 @@ private func bindHosts(program: *Program, image: *const Image, interpreter: *Int
             const Kinds: [?] RuntimeCall = [.PrintText, .PrintSigned, .PrintUnsigned, .PrintFloat, .PrintBool, .PrintAddress]
             let kind = Kinds[call]
             interpreter.bindHost(cast(u32, i), func|memory, kind|(request) { appendPrinted(ref memory.printed, kind, request.arguments[1]) })
+        }
+    }
+}
+
+// Makes an evaluation stop where it reaches a variable that should have a value, which nothing could compute here.
+private func guardUnset(program: *Program, image: *Image)
+{
+    if not image.hasHosts
+    {
+        image.module.hosts = program.module.hosts
+    }
+
+    let hosts = ref image.module.hosts
+    image.unset = cast(u32, hosts.count)
+    for place in cast(u32, image.sources.count)
+    {
+        for i in image.functionAt(program, place).code.count
+        {
+            let inst = image.functionAt(program, place).code[i]
+            if inst.op != .GlobalAddress or inst.imm >= program.module.data.count
+            {
+                continue
+            }
+
+            let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+            if not program.unset.contains(start)
+            {
+                continue
+            }
+
+            // The name of the host is that of the variable, for the message.
+            let name = program.names.get(program.symbols[program.variables.find(start).value].name)
+            var host = image.unset
+            while host < hosts.count and hosts[host].name != name
+            {
+                host += 1
+            }
+
+            if host == hosts.count
+            {
+                hosts.add(IrHostFunction{name: String.from(name), returnType: .I64})
+            }
+
+            image.copyOf(program, place).code[i] = {op: .CallHost, type: .I64, dst: inst.dst, a: host, b: 0, position: inst.position}
         }
     }
 }
@@ -1524,7 +1582,7 @@ private func nameOfMissing(image: *const Image, interpreter: *const Interpreter)
 }
 
 // Reports why an evaluation did not end by itself, when it could run `limit` instructions.
-private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, missing = "", limit = StepLimit)->Operand
+private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, missing = "", limit = StepLimit, isUnset = false)->Operand
 {
     var reason: String
     switch result.status
@@ -1540,6 +1598,9 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, mi
 
     case .BadAddress:
         reason = "it uses the address of memory it does not own"
+
+    case .HostMissing where isUnset:
+        reason = Format.toString("it uses '%', whose value only the running program computes", missing)
 
     case .HostMissing:
         reason = missing.count ? Format.toString("it calls '%', which only the running program has", missing) : "it calls a function that only the running program has"

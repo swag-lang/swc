@@ -75,3 +75,38 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a clause that names a field of a struct that differs by system is refused on the other one: one case, in `prism`.
 - Done when: the compiler enforces the two rules of `Children` given above.
 - Related: design.safety.001, std.compiler.046, std.compiler.047
+
+### design.safety.004 — Check owners and views in strict sources
+
+- Evidence: `src/semantic/strict/memory.swg` receives each strict function with its code, its marks and the signatures, and checks
+  nothing yet. A prototype of the two walks [measured](../docs/design/safety/measures.md) 11 to 25% of today's analyses, and
+  refused 306 of the 368 memory errors of `tests/sanity`, with summaries in place of the signatures.
+- Next: the events and the origins of the [design](../docs/design/safety/README.md#storage-and-views), then the clauses of the body
+  against those of the signature, then what a private function does, found in its file.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
+- Related: design.safety.003, design.safety.007
+
+### design.safety.005 — Check tasks, locks and waits in strict sources
+
+- Evidence: `src/semantic/strict/threads.swg` checks nothing yet, and the attributes `Level`, `LevelOrder`, `GuardedBy`, the lending
+  capture `const name`, the scoped lock and `Children` lent to a task do not exist.
+- Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
+  lending and its end at `join`, then the levels.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
+- Related: design.safety.003, design.safety.007, language.parallelism.002
+
+### design.safety.006 — Check values and effects in strict sources
+
+- Evidence: `src/semantic/strict/values.swg` checks nothing yet. `never` is read with the signature, and `where <condition>` on a value
+  that is only known when the program runs is still refused.
+- Next: std.compiler.050 first, since it proves the tests that stay. Then the effects, then the conditions.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
+- Related: design.safety.003, std.compiler.050
+
+### design.safety.007 — Attack the checkers of strict safety
+
+- Evidence: the [counterexamples](../docs/design/safety/counterexamples.md) were found on paper, and nothing compiles them.
+- Next: write them in `tests/strict`, right programs as well as wrong ones. Then the generator, and the interpreter that watches
+  who owns each byte.
+- Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
+- Related: design.safety.004, design.safety.005, design.safety.006

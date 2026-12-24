@@ -362,6 +362,10 @@ public impl Scene
         }
 
         let itf = unwrap Swag.makeInterface(instance, importer.type, ISceneImporter)
-        return try itf.load(bytes, baseDirectory, options)
+        let scene = try itf.load(bytes, baseDirectory, options)
+
+        // An importer that stops early gives what it has, and that scene is not the one of the file.
+        try checkImportCancellation(itf.format().name)
+        return #move scene
     }
 }

@@ -227,15 +227,6 @@ func writesResult(value: u32)->Counter
     return result
 }
 
-// Right: nobody else has the new storage.
-func writesNewStorage(value: u32)->Own!{Counter}
-    where never writes
-{
-    var result = Own!{Counter}.create(Counter{value, 0})
-    result.getMutable().total = value
-    return result
-}
-
 // Right: what it gets by value is its own.
 func writesValue(counter: Counter)->u32
     where never writes

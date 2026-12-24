@@ -120,8 +120,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `Swag.Safety` turns off inside a function that never panics is not seen: this should be an operation of trusted code.
 - Evidence: a test on a value in memory, such as `if i < list.count { list.items[i] }` with two reads of the count, is not
   proven yet. `where <condition>` on a value that is only known when the program runs is still refused.
-- Evidence: a function that never writes can write its own variables, its result and its error, and nothing else. A store in a block
-  that it just allocated is refused too: such a block is not told from the storage of the caller yet.
+- Evidence: a function that never writes can write its own variables, its result and its error, and nothing else.
+  `values.writes_new.swg`, which writes what it just allocated, is refused too: such a block is not told from the storage of
+  the caller yet.
 - Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
   Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
   or an integer that is not proven keeps its test, and is an error only where `never panics` is.

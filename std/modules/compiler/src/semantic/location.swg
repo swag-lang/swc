@@ -124,6 +124,11 @@ func tokenLocation(program: *Program, unit: u32, token: TokenId, function: strin
     return makeLocation(program, unit, {first, first + tokens.lengthOf(token)}, function)
 }
 
+// Returns the index in the sources of [[Compiler.lowerSources]] of the one that `unit` is.
+//
+// The compiler can add its own units before those of the program, while it checks the imported modules.
+func sourceOf(program: *const Program, unit: u32)->u32 => cast(u32, Slice.findSorted(program.placed.toSlice(), unit))
+
 // Returns the source that holds a position, or `unit` when there is none.
 func unitAt(program: *const Program, position, unit: u32)->u32
 {

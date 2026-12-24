@@ -57,7 +57,7 @@ func describeLinks(program: *Program, result: *LoweredProgram)
         result.functions.add(LinkedFunction{
             symbol: numbered(ref known, program.fullName(info.symbol)),
             function: info.target,
-            source: info.unit - 1,
+            source: sourceOf(program, info.unit),
             module: program.units[info.unit].module,
             node: info.node,
             isKept: keepsBody(program, cast(u32, i))})

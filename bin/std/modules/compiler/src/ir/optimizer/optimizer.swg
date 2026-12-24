@@ -103,6 +103,7 @@ internal struct Optimizer
     slots:     SlotPromoter
     forwarder: SlotForwarder
     merger:    SlotMerger
+    stores:    DeadStores
     zeros:     ZeroTrimmer
     webs:      WebRenamer
     numbers:   ValueNumbering
@@ -253,6 +254,12 @@ internal impl Optimizer
 
         if level == .Full
         {
+            if .stores.run(function, ref .graph, ref .callees)
+            {
+                .graph.forgetValues()
+                .graph.build(function)
+            }
+
             .mergeSlots(module, function)
         }
 

@@ -110,3 +110,45 @@ func writeCaller(callee: Callee)->IrModule
         }
     }
 }
+
+// What clears a variable stays only on the paths where something reads it afterward.
+#test
+{
+    for isLoop in [false, true]
+    {
+        var source: IrModule
+        var show = IrWriter.start(ref source, "show", .I64, [.I64])
+        show.ret(show.op(.Load, .I64, 0))
+        source.functions[0].isKept = true
+
+        var b = IrWriter.start(ref source, "main", .I64, [.I64])
+        let own  = b.op(.SlotAddress, .I64, b.slot(8))
+        let turn = b.value(.I64)
+        let loop = b.addBlock()
+        let yes  = b.addBlock()
+        let no   = b.addBlock()
+        b.copy(turn, 0)
+        b.emit({op: .MemZero, dst: NoValue, a: own, imm: 8})
+        b.jump(loop)
+        b.begin(loop)
+        b.store(.I64, own, turn)
+        let shown = b.call(.Call, .I64, 0, [own])
+        b.emit({op: .MemZero, dst: NoValue, a: own, imm: 8})
+        b.copy(turn, b.op(.Sub, .I64, turn, b.integer(.I64, 1)))
+        b.branch(b.op(.LtS, .I64, turn, b.integer(.I64, 1)), yes, isLoop ? loop : no)
+        b.begin(yes)
+        b.ret(b.op(.Add, .I64, shown, b.integer(.I64, 7)))
+        b.begin(no)
+        b.ret(b.call(.Call, .I64, 0, [own]))
+
+        Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+        var module = source
+        optimizeModule(ref module)
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(countOf(ref module, 1, .MemZero) == (isLoop ? 0 : 1))
+        for turns in [0_u64, 1, 2, 5]
+        {
+            Swag.require(runOnce(ref module, 1, [turns]).value == runOnce(ref source, 1, [turns]).value)
+        }
+    }
+}

@@ -8,10 +8,10 @@ using Core
 // nothing reads it once the function returns.
 struct PrivateSlots
 {
-    roots:    Array!{u32}      // Slot that each value is an address in, or `NoValue`
+    roots:     Array!{u32}      // Slot that each value is an address in, or `NoValue`
     isPrivate: Array!{bool}     // For each slot
     isRead:    Array!{bool}     // For each slot, when something can read it
-    hasAny: bool            // There is one
+    hasAny:    bool             // There is one
 }
 
 // Tells what a function that is being optimized knows of the ones that it calls.

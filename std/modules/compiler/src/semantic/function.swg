@@ -327,7 +327,7 @@ func lowerFunction(program: *Program, index: u32)
         parent: info.container,
         receiver: info.receiver,
         returnType: info.returnType,
-        checks: info.attributes.checks,
+        checks: checksOfBody(program, ref info),
         isNative: cast(bool, info.attributes.flags & .Native),
         isWindows: cast(bool, info.attributes.flags & .Windows),
         warnings: info.attributes.warnings,

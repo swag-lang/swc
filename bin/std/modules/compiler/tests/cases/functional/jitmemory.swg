@@ -231,3 +231,50 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
         Swag.require(variant.call(0, cast(u64, ref value) - #wrap 0x1234_5678_9ABC, 0, 0, 0) == value)
     }
 }
+
+// Copies constants of every size, one or two at once, with vector registers in use around them.
+#test
+{
+    const MaxSize = 200_u64
+    var b: IrBuilder
+    b.module.data.resize(2 * MaxSize)
+    for i in b.module.data.count
+    {
+        b.module.data[i] = cast(u8, ((i * 0x9E37) >> 8) & 0xFF) | 1
+    }
+
+    for size in 1 to MaxSize
+    {
+        discard b.begin("copy", .I64, [IrType.I64, IrType.I64, IrType.I64])
+        let kept = b.emit(.BitCast, .F64, .F64, 2)
+        b.raw(.MemCopy, .Void, NoValue, 0, b.emit(.GlobalAddress, .I64, .I64, imm: 3), size)
+        b.raw(.MemCopy, .Void, NoValue, 1, b.emit(.GlobalAddress, .I64, .I64, imm: MaxSize), size)
+        b.raw(.MemZero, .Void, NoValue, b.binary(.Add, .I64, 1, b.constant(.I64, size)), NoValue, size)
+        b.ret(.I64, b.emit(.BitCast, .I64, .I64, b.binary(.AddF, .F64, kept, kept)))
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for size in 1 to MaxSize
+        {
+            var first, second: [2 * MaxSize + 16] u8
+            for i in first.count
+            {
+                first[i]  = 0xEE
+                second[i] = 0xEE
+            }
+
+            let index = cast(u32, size - 1)
+            let value = cast #bit(u64, 1.25_f64 + cast(f64, size))
+            let twice = cast #bit(u64, 2.5_f64 + 2 * cast(f64, size))
+            Swag.require(variant.call(index, cast(u64, ref first[8]), cast(u64, ref second[8]), value, 0) == twice)
+            for i in first.count
+            {
+                let at = i - #wrap 8
+                Swag.require(first[i] == (at < size ? b.module.data[at + 3] : 0xEE))
+                Swag.require(second[i] == (at < size ? b.module.data[at + MaxSize] : at < 2 * size ? 0 : 0xEE))
+            }
+        }
+    }
+}

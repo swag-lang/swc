@@ -2024,6 +2024,19 @@ internal struct PublishedSound
     pictures:  Array!{Subtitle.PictureTrack}
 }
 
+private impl PublishedSound
+{
+    mtd const holds(sound: *const SoundFile)->bool
+    {
+        for ref track in .tracks where track == sound
+        {
+            return true
+        }
+
+        return false
+    }
+}
+
 #[Swag.NoCopy]
 internal struct FileIndex
 {
@@ -2151,8 +2164,26 @@ internal func publishSeekSound(index: *FileIndex, tracks: *Array!{SoundFile}, su
     Atomic.exchange(ref index.currentSeekSound, cast(u64, published))
 }
 
-private impl FileIndex
+internal impl FileIndex
 {
+    // Releases the windows that a later one replaced, apart from the one that `playing` belongs to.
+    mtd releaseWindows(playing: maybe *const SoundFile)
+    {
+        Sync.scopedLock(ref .soundLock)
+        let current = Atomic.get(ref .currentSeekSound)
+        for index in reversed(.seekSounds.count)
+        {
+            let window = .seekSounds[index]
+            if cast(u64, window) == current or (playing and window.holds(playing))
+            {
+                continue
+            }
+
+            Memory.delete(window)
+            .seekSounds.removeAt(index)
+        }
+    }
+
     mtd opDrop()
     {
         Atomic.exchange(ref .cancel, 1)
@@ -2428,7 +2459,7 @@ internal func buildEditionWindow(index: *FileIndex, timestampNanoseconds: u64) f
 }
 
 // Publishes a bounded packet window around one media-timeline position.
-private func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
+internal func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
 {
     if not index.edition.isEmpty()
     {
@@ -4035,6 +4066,14 @@ impl IAudioDecoder for Decoder
         }
 
         return index < fileIndex.soundTracks.count ? ref fileIndex.soundTracks[index] : null
+    }
+}
+
+internal impl IReplacedTracksDecoder for Decoder
+{
+    mtd impl releaseReplacedTracks(playing: maybe *const SoundFile)
+    {
+        .fileIndex?.releaseWindows(playing)
     }
 }
 

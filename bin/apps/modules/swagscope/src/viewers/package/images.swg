@@ -76,7 +76,9 @@ impl ImageCatalog
     // The encoded bytes of a bitmap or vector picture and its media type, within the catalog's bounds. A bitmap that
     // is too large, or in a format that a page cannot hold, comes back smaller or converted; `natural` then receives
     // its original size in pixels.
-    internal mtd encoded(id: string, mediaType: *string, natural: maybe *Math.Vector2 = null)->Array!{u8}
+    //
+    // A metafile comes back as pixels, unless `keepsMetafiles` asks for the file itself.
+    internal mtd encoded(id: string, mediaType: *string, natural: maybe *Math.Vector2 = null, keepsMetafiles = false)->Array!{u8}
     {
         var result: #returntype
         if not id.count or .archive == null
@@ -104,6 +106,12 @@ impl ImageCatalog
             }
 
             deref mediaType = kind.mediaType
+            if keepsMetafiles and kind.mediaType == MetafileType
+            {
+                .encodedBytes += bytes.count
+                return bytes
+            }
+
             if kind.converted or (bytes.count > EmbeddedPictureBytes and kind.mediaType != "image/svg+xml")
             {
                 bytes = reducedPicture(bytes.toSlice(), kind.mediaType, mediaType, natural, ref .simplified)
@@ -125,13 +133,13 @@ impl ImageCatalog
     internal mtd html(id: string, width, height: u32, description: string)->String
     {
         var mediaType: string = ""
-        let bytes = .encoded(id, ref mediaType)
+        let bytes = .encoded(id, ref mediaType, keepsMetafiles: true)
         if bytes.isEmpty() or mediaType == "image/svg+xml"
         {
             return {}
         }
 
-        return embeddedImageHtml(bytes.toSlice(), mediaType, width, height, description)
+        return embeddedImageHtml(bytes.toSlice(), mediaType, width, height, description, simplified: ref .simplified)
     }
 }
 
@@ -160,7 +168,7 @@ private func pictureKind(path: string)->PictureKind
     case ".svg":          return {"image/svg+xml", false}
     case ".bmp", ".dib":  return {"image/bmp", true}
     case ".tif", ".tiff": return {"image/tiff", true}
-    case ".wmf", ".emf":  return {Metafile.MediaType, true}
+    case ".wmf", ".emf":  return {MetafileType, true}
     default:              return {}
     }
 }
@@ -168,21 +176,22 @@ private func pictureKind(path: string)->PictureKind
 // Decodes a picture within bounds, limits its longest side and encodes it for a page.
 private func reducedPicture(bytes: [..] const u8, sourceType: string, mediaType: *string, natural: maybe *Math.Vector2, simplified: *bool)->Array!{u8}
 {
-    if sourceType == Metafile.MediaType
+    if sourceType == MetafileType
     {
-        var picture = Metafile.draw(bytes)
-        if not picture.image.isValid()
+        let picture = convertMetafile(bytes)
+        var image   = paintMetafile(ref picture)
+        if not image.isValid()
         {
             return {}
         }
 
         if let size = natural
         {
-            deref size = picture.natural
+            deref size = picture.size
         }
 
-        deref simplified = deref simplified or picture.approximate
-        return encodedPicture(ref picture.image, true, mediaType)
+        deref simplified = deref simplified or cast(bool, picture.omitted)
+        return encodedPicture(ref image, true, mediaType)
     }
 
     var decoder: ImageFileDecoder
@@ -279,10 +288,71 @@ struct ImageBackdrop
     jpegPreview:   Image
 }
 
-// Encodes a supported raster only after bounded metadata validation; no external resource is read.
-// A backdrop also gets intrinsic lengths in 96-dpi layout pixels and a small JPEG color preview.
-func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u32, description: string, backdrop: maybe *ImageBackdrop = null)->String
+// The markup of an embedded picture, up to its description and its data.
+private func imageMarkup(bytes: [..] const u8, mediaType: string, width, height: u32, description: string)->String
 {
+    var result: String = "<img style=\"max-width:100%;height:auto\""
+    if width and height
+    {
+        result = Format.toString("<img width=\"%\" height=\"%\" style=\"max-width:100%%;height:auto\"", width, height)
+    }
+
+    result += " alt=\""
+    appendHtmlEscaped(ref result, description)
+    result += "\" src=\"data:"
+    result += mediaType
+    result += ";base64,"
+    result += Base64.encode(bytes)
+    result += "\">"
+    return result
+}
+
+// Embeds a metafile as a vector picture, or as pixels when its drawing is too long for a page.
+private func metafileHtml(bytes: [..] const u8, width, height: u32, description: string, backdrop: maybe *ImageBackdrop, simplified: maybe *bool)->String
+{
+    let picture = convertMetafile(bytes)
+    if picture.empty
+    {
+        return {}
+    }
+
+    if let info = backdrop
+    {
+        info.intrinsicSize = picture.size
+    }
+
+    if let notice = simplified
+    {
+        deref notice = deref notice or cast(bool, picture.omitted)
+    }
+
+    let markup = cast([..] const u8, picture.svg.toString())
+    if markup.count <= EmbeddedPictureBytes
+    {
+        return imageMarkup(markup, "image/svg+xml", width, height, description)
+    }
+
+    var image = paintMetafile(ref picture)
+    if not image.isValid()
+    {
+        return {}
+    }
+
+    var mediaType: string = ""
+    let pixels = encodedPicture(ref image, true, ref mediaType)
+    return pixels.isEmpty() ? String{} : imageMarkup(pixels.toSlice(), mediaType, width, height, description)
+}
+
+// Encodes a supported raster only after bounded metadata validation; no external resource is read. A metafile becomes a
+// vector picture, and sets `simplified` when it leaves something out.
+// A backdrop also gets intrinsic lengths in 96-dpi layout pixels and a small JPEG color preview.
+func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u32, description: string, backdrop: maybe *ImageBackdrop = null, simplified: maybe *bool = null)->String
+{
+    if mediaType == MetafileType
+    {
+        return metafileHtml(bytes, width, height, description, backdrop, simplified)
+    }
+
     var decoder: ImageFileDecoder
     switch mediaType
     {
@@ -341,18 +411,5 @@ func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u
         }
     }
 
-    var result: String = "<img style=\"max-width:100%;height:auto\""
-    if width and height
-    {
-        result = Format.toString("<img width=\"%\" height=\"%\" style=\"max-width:100%%;height:auto\"", width, height)
-    }
-
-    result += " alt=\""
-    appendHtmlEscaped(ref result, description)
-    result += "\" src=\"data:"
-    result += mediaType
-    result += ";base64,"
-    result += Base64.encode(bytes)
-    result += "\">"
-    return result
+    return imageMarkup(bytes, mediaType, width, height, description)
 }

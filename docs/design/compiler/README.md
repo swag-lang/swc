@@ -271,6 +271,8 @@ it, so discuss the contract before the code.
   writes in the other.
 - `splitConstants` runs before `placeData`. A constant that the program only copies, such as the first value of a
   large structure, keeps its long runs of zeros out of the file: each copy clears their place and writes the rest.
+  Words that come back at a regular distance, as in an array of structures, are listed as runs that one function
+  of the program writes.
   The shortest run that it takes out is chosen for each constant, from the size of the code that the copies need.
 - `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
   address never changes, and the places in the sources count only where a trap or a debugger shows them.

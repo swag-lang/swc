@@ -16,15 +16,15 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
-- Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
-  profiles. `Icc.InkProfile` converts CMYK through lut8, lut16 and lutAToB tables, for PSD only.
-  Sampled curves, general parametric curves and LUTs of RGB, CMYK profiles of the other formats, other
-  gray white points and output targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
-  curves and multistage pipelines. [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
-- Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
-  ICC data to the shared color-space contract and when conversion is requested.
-- Done when: embedded sRGB, Display P3, gray and LUT fixtures convert to a declared destination
-  within reference tolerances, and unsupported profiles are reported with original bytes intact.
+- Evidence: the conversion to sRGB reads matrix, sampled, parametric and lookup-table profiles of RGB and
+  gray pictures, and CMYK profiles of PSD, JPEG and TIFF, within one step of Little CMS. Still open:
+  black point compensation, output spaces beyond sRGB, the profiles of CMYK JPEG XR and JPEG 2000 files,
+  12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Viewers show the
+  stored RGB samples and do not ask for the conversion.
+  [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
+- Next: attach the PNG profile, then decide when a viewer converts a picture that carries a profile.
+- Done when: every format that carries a profile attaches it, and a picture in Display P3 shows in Scope
+  as it does in Chrome.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
 ### std.pixel.image.027 — Encode VarDCT JPEG XL still images
@@ -249,18 +249,6 @@ ships; history lives in Git, not here.
   composite with its layer.
 - Done when: that composite decodes to the colors of its layer, or the file shows that it has no matte.
 
-### std.pixel.image.072 — Shape SVG text on a referenced path
-
-- Evidence: `Svg.Drawing` supports ordinary text and styled runs, resolves font families to
-  broad generic classes and leaves path-relative text placement open. resvg resolves
-  `textPath` and uses glyph-level positioning.
-  [resvg text parser](https://github.com/linebender/resvg/blob/main/crates/usvg/src/parser/text.rs)
-- Next: resolve authored path references and measure relative glyph positions using the Pixel
-  path and font contracts. Carry the caller's permitted font selection into run shaping.
-- Done when: a reference fixture matches glyph placement and tangents across a curved path,
-  with multiple spans, start offsets and predictable behavior for unavailable fonts and paths.
-- Related: std.pixel.009, std.pixel.028, std.truetype.025
-
 ### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 
 - Evidence: DDS and KTX2 decode every BC, ETC2, EAC and two-dimensional ASTC format on the CPU.
@@ -286,7 +274,6 @@ ships; history lives in Git, not here.
 - Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
-- Related: std.pixel.image.072
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
@@ -303,21 +290,14 @@ ships; history lives in Git, not here.
   the remaining vector drawing visible.
 - Related: std.gui.html.009, std.pixel.image.077
 
-### std.pixel.image.080 — Use document-embedded font faces in SVG
+### std.pixel.image.080 — Use WOFF2 font faces embedded in SVG
 
-- Evidence: OpenTelemetry’s published context propagation diagram embeds Nunito through
-  `@font-face` and a WOFF2 data URL. Chromium chooses that face. Replacing its container
-  with the equivalent TrueType program leaves Chromium’s pixels identical. Scope paints
-  identical fallback text for both embedded formats. Providing the same Nunito program as
-  a local font alias changes the rendered glyphs, isolating the missing document face
-  selection from the WOFF2 decoder and the system font fallback.
+- Evidence: SVG text uses the TrueType, OpenType and WOFF faces of `@font-face` data URLs, and passes a
+  WOFF2 one over. OpenTelemetry's published context propagation diagram embeds Nunito in WOFF2, so it
+  keeps the fallback face.
   [Original OpenTelemetry diagram](https://raw.githubusercontent.com/open-telemetry/opentelemetry.io/17a61dcfe06c68c5028f45d2ecbd90dc9cc46e6d/content/en/docs/concepts/context-propagation/context-propagation-example.svg)
-- Next: register bounded `@font-face` data URLs in the SVG document and select a matching
-  local face before generic fallback. Reuse the font decoder for supported containers and
-  keep resource resolution local. Include WOFF2 when its decoder is available.
-- Done when: the TrueType witness selects its embedded face without a caller alias, the
-  untouched original selects the same face with WOFF2 support, and unavailable data keeps
-  the configured fallback usable.
+- Next: accept WOFF2 in `Svg.FontFaces` when std.truetype.002 reads it.
+- Done when: the original diagram selects its embedded Nunito.
 - Related: std.pixel.image.077, std.truetype.002
 
 ### std.pixel.image.082 — Stop decoder scratch from faulting fresh pages on every image
@@ -361,22 +341,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.091 — Choose which remaining image formats to read
-
-- Evidence: no decoder claims these formats of the FATE and Pillow sets: IFF ILBM,
-  JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
-  and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
-- Decision: which ones to read. Metafiles are the pictures Office documents embed.
-- Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
-
-### std.pixel.image.094 — Match attribute, sibling and pseudo-class selectors in SVG stylesheets
-
-- Evidence: `StyleSheet` matches tags, classes, identifiers, `*`, descendants and children, and agrees
-  with Chromium on random documents. An alternative with `[attribute]`, `+`, `~`, `:root` or
-  `:first-child` matches nothing, and `!important` and `@media` blocks are not interpreted.
-- Next: read `[attribute]`, `[attribute=value]`, `:root` and `!important`, which need no new state.
-- Done when: each of them matches Chromium on a fixture, including specificity and lists.
-
 ### std.pixel.image.095 — Draw every element an SVG `use` can name
 
 - Evidence: `use` only finds the vector shapes of definitions read before it. On minimal documents
@@ -412,3 +376,26 @@ ships; history lives in Git, not here.
 - Done when: a masked and a filtered group match a browser under 30 and 90 degrees, and box units
   include the text of the group.
 - Related: std.pixel.018, std.pixel.image.096
+
+### std.pixel.image.098 — Draw the metafile records that `Metafile.convert` simplifies
+
+- Evidence: `src/metafile/` reads WMF, EMF and EMF+ and names what it leaves out in
+  `Metafile.Omission`. These records have no exact drawing: raster operations that invert what is
+  below them, which use white paper; flood fills; patterned and parallel-line pens, custom line caps
+  and their EMF+ equivalents, which become plain lines; tiled brushes over more than 4,096 pixels a
+  side; EMF+ image effects; glyph numbers of a font that is not installed; and bitmaps copied from the
+  screen of the program that wrote the file. Text of another code page than Windows-1252 needs the
+  `decodeText` of the caller, which Scope supplies.
+- Next: collect published files that need one of them before adding it.
+- Done when: a published sample that needs one of these records is drawn, or the entry is closed for lack
+  of one.
+- Related: app.scope.pptx.008
+
+### std.pixel.image.099 — Match the functional pseudo-classes in SVG stylesheets
+
+- Evidence: `StyleSheet` agrees with Chromium on tags, classes, identifiers, attributes, combinators,
+  `:root`, `:first-child`, `:last-child`, `:only-child`, `!important` and `@media`. A selector with
+  `:not`, `:is`, `:where`, an `:nth-` or an `-of-type` pseudo-class, a namespace prefix or an escaped
+  character matches nothing. Rules inside `@supports` and `@layer` are skipped.
+- Next: collect published drawings that need one of them, starting with `:not` and `:nth-child`.
+- Done when: the forms that published drawings use match Chromium, or the entry is closed for lack of one.

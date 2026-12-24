@@ -37,3 +37,20 @@ using Core
         {20,  20,  0x00000000}]
     requirePixels(Source, 180, 200, Expected)
 }
+
+// Letters that touch their neighbors stay filled beside a separate mark. The first point of each one lies in the next.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='70' height='40'>\
+        <path d='M17 10V13H12V30H9V13H5V10H9V5L12 2H17V5L12 6V10ZM28 10V13H23V30H20V13H16V10H20V5L23 2H28V5L23 6V10ZM39 10V13H34V30H31V13H27V10H31V5L34 2H39V5L34 6V10ZM60 14L59 4H63L62 14Z'/>\
+        </svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {10, 20, 0xFF000000},
+        {21, 20, 0xFF000000},
+        {32, 20, 0xFF000000},
+        {61, 8,  0xFF000000},
+        {15, 20, 0x00000000}]
+    requirePixels(Source, 70, 40, Expected)
+}

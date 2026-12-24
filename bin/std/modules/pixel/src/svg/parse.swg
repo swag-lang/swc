@@ -214,6 +214,7 @@ struct Drawing
     clipRanges:      Array!{ClipRange}                // Clips with more than one shape.
     paintIndex:      Array!{PaintIndex}               // Owned spatial index, mutable when text is first measured.
     paintBlocks:     Array!{PaintBlock}               // Bounds of consecutive runs of paint items.
+    textPaths:       Array!{TextPath}                 // The paths that text follows.
     strokes:         Array!{ShapeStroke}              // Paint and line style for stroked shapes.
     dashValues:      Array!{f32}                      // Resolved dash lengths, shared where possible.
     gradientBrushes: Array!{SvgGradientBrush}         // Resolved gradient geometry and tint.
@@ -390,6 +391,7 @@ private const TextMeasureCacheSize = 128
 private struct SvgTextScratch
 {
     shaped:           ShapedRun
+    next:             ShapedRun     // A run after the one in `shaped`, or one of its glyphs.
     measurements:     HashTable!{string, SvgTextMeasure}
     remainingLookups: u32 = TextMeasureCacheSize
 }
@@ -412,6 +414,18 @@ private struct SvgTextRun
     forceBold:     bool
     forceItalic:   bool
     hasX, hasY:    bool
+
+    // A run on a path keeps its position and its shift along the path in `x` and `dx`, and across it in `dy`.
+    path:       u64      // Index plus one of the text path.
+    startsPath: bool     // Whether the run is the first one of its `textPath` element.
+}
+
+// A `textPath` element that waits for the path it names, which can stand anywhere in the document.
+private struct TextPathReference
+{
+    name:      string = ""
+    start:     SvgLength
+    transform: Transform2     // User units of the text to drawing space.
 }
 
 #[Swag.Opaque]
@@ -507,6 +521,8 @@ private struct GroupState
     paintDepths: PaintDepths     // Origin of each inherited paint property.
 
     fontSize:      f32    = 16
+    fontFamilies:  string = ""     // The authored list, where a document looks for its own faces.
+    fontWeight:    u32    = 400
     fontFamily:    FontFamilyKind
     letterSpacing: FontSpacing     // Extra space between glyphs.
     wordSpacing:   FontSpacing     // Extra space added to each blank.
@@ -785,7 +801,7 @@ private struct DefinitionStyle
 private struct MaskDefinition
 {
     state:           GroupState     // Paint its content inherits.
-    ancestors:       Array!{StyledElement}     // Elements around the content, for selectors.
+    openElements:    u32            // Elements around the content.
     pos:             u64            // Source position of the content.
     x, y:            SvgLength
     width, height:   SvgLength
@@ -843,13 +859,17 @@ private struct Parser
     patterns:          HashTable!{u64, Pattern}
     filters:           HashTable!{u64, SvgFilter}
     styles:            StyleSheet
-    ancestors:         Array!{StyledElement}     // Open elements around the current one, for selectors.
+    openElements:      u32     // Elements around the current one.
     dashPatterns:      HashTable!{string, ParsedDashPattern}
     lastDashScaling:   DashScaling
     lastSolidStroke:   u64
     embeddedImages:    HashTable!{string, u64}     // Raster indices plus one, keyed by the authored URI.
     lastEmbeddedHref:  string = ""
     lastEmbeddedIndex: u64
+    textPaths:         Array!{TextPathReference}     // Fills the text path of the drawing with the same index.
+    currentTextPath:   u64      // Index plus one of the text path whose content is being read.
+    pendingTextSpace:  bool     // Whether the last content of the text element ends with a space.
+    spaceBeforeText:   bool     // The same for the content before the last text that was read.
     externalImages:    HashTable!{string, CachedExternalRaster}     // Encoded bytes and raster indices for small files.
     options:           ParseOptions
     typeFaces:         [FontFamilyKind.count] maybe *TypeFace
@@ -937,6 +957,7 @@ private enum AttributeKind
     Style
     TextLength
     LengthAdjust
+    StartOffset
 }
 
 #assert(AttributeKind.count <= 64)
@@ -1009,6 +1030,7 @@ private func attributeKind(name: string)->AttributeKind
     case "fr":                          return .Fr
     case "points":                      return .Points
     case "pathLength":                  return .PathLength
+    case "startOffset":                 return .StartOffset
     case "x1":                          return .X1
     case "y1":                          return .Y1
     case "x2":                          return .X2
@@ -1176,6 +1198,7 @@ private func rasterPlacement(viewport: Rectangle, raster: *const Image, aspect: 
 private struct StyleDeclaration
 {
     name, value: string
+    isImportant: bool     // The declaration ends with `!important`, which the value leaves out.
 }
 
 // One rule of a stylesheet. The alternatives of a selector list share their declarations.
@@ -1188,18 +1211,63 @@ private struct StyleRule
     specificity:  u32     // Counts of identifiers, classes and tags, from the highest byte.
 }
 
-// The names that a selector can test on an element. They borrow the bytes of the source.
+// An element of the document, as selectors see it. It borrows the bytes of the source.
 private struct StyledElement
 {
     tag, classes, id: string = ""
+    attributes:       string = ""     // The source from the end of the name on.
+    parent:           u64    = NoElement
+    previous:         u64    = NoElement     // The sibling before this one.
+    lastChild:        u64    = NoElement
+}
+
+private const NoElement = Swag.U64.Max
+
+private enum SelectorRelation
+{
+    Descendant
+    Child
+    Adjacent     // `+`: the next sibling.
+    Sibling      // `~`: any later sibling.
+}
+
+private enum SelectorTestKind
+{
+    Present       // `[name]`
+    Equal         // `[name=value]`
+    Word          // `[name~=value]`: one of the words that blanks separate.
+    Language      // `[name|=value]`: the value, alone or before a hyphen.
+    Prefix        // `[name^=value]`
+    Suffix        // `[name$=value]`
+    Substring     // `[name*=value]`
+    Root
+    FirstChild
+    LastChild
+    OnlyChild
+}
+
+private enum SelectorSupport
+{
+    Supported
+    Unsupported     // A valid selector that matches nothing here.
+    Invalid         // Makes the whole list invalid.
+}
+
+// A condition on an attribute or on the place of an element.
+private struct SelectorTest
+{
+    kind:        SelectorTestKind
+    name, value: string = ""
+    ignoreCase:  bool
 }
 
 // The conditions of a selector on one element, between two combinators.
 private struct SelectorPart
 {
-    tag, id:      string = ""     // Empty accepts any element.
+    tag, id:                string = ""     // Empty accepts any element.
     firstClass, classCount: u64
-    isParentOnly: bool     // The next part must match a child of this element.
+    firstTest, testCount:   u64
+    relation:               SelectorRelation     // Where the next part looks, from this element.
 }
 
 private struct StyleRuleList
@@ -1227,7 +1295,17 @@ private struct StyleSheet
     universal:    StyleRuleList
     parts:        Array!{SelectorPart}
     partClasses:  Array!{string}
-    hasParts:     bool     // Whether a rule needs its conditions checked.
+    partTests:    Array!{SelectorTest}
+    decoded:      Array!{Array!{u8}}     // Sources whose references were replaced, which the rules borrow.
+    hasParts:     bool     // Whether a rule needs its conditions checked, or the cascade needs two passes.
+    hasImportant: bool
+
+    // Every element of the document in source order, when `hasParts` is set.
+    elements:    Array!{StyledElement}
+    lastElement: u64
+    stepsLeft:   u64 = 50_000_000     // Bounds the elements that selectors visit in a hostile document.
+
+    fontFaces: Svg.FontFaces     // The faces that the document brings with it.
 
     classMatches:    Array!{u64}
     matchGeneration: u64
@@ -1727,6 +1805,30 @@ private func scanTextReference(text: string, pos: *u64)->rune
     return cast(rune, value)
 }
 
+// The name after the `#` of a reference to the same document, or an empty one.
+private func fragmentName(reference: string)->string
+{
+    let name = Latin1.trim(reference)
+    return name.count > 1 and name[0] == '#' ? name[1 to] : ""
+}
+
+// The position of a text element also addresses its first glyph when a descendant holds it.
+private func inheritTextPosition(child, parent: *AttributeMap, block: *const SvgText)
+{
+    if not block.runs.isEmpty()
+    {
+        return
+    }
+
+    for kind in [AttributeKind.X, .Y, .Dx, .Dy] where not child.tryFind(kind)
+    {
+        if let inherited = parent.tryFind(kind)
+        {
+            child.add(kind, inherited.value)
+        }
+    }
+}
+
 private func appendNormalizedText(value: string, result: *String, pendingSpace: *bool, decodeReferences: bool)
 {
     var pos = 0_u64
@@ -1738,7 +1840,7 @@ private func appendNormalizedText(value: string, result: *String, pendingSpace: 
         let c         = reference ? reference : cast(rune, byte)
         if c == ' ' or c == '\t' or c == '\r' or c == '\n'
         {
-            deref pendingSpace = not result.isEmpty()
+            deref pendingSpace = true
             continue
         }
 
@@ -2065,6 +2167,7 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         state.markerEndId = parsePaintId(value)
 
     case "font-family":
+        state.fontFamilies = value
         let family = parseFontFamily(value)
         if family.matched
         {
@@ -2084,7 +2187,10 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         let weight = Latin1.trim(value)
         var pos    = 0_u64
         let number = scanNumber(weight, ref pos)
-        state.forceBold = not Latin1.compare(weight, "bold", ignoreCase: true) or number >= 600
+        state.fontWeight = not Latin1.compare(weight, "bold", ignoreCase: true) ? 700_u32 :
+                           number >= 1 and number <= 1000 ? cast(u32, number) :
+                           400
+        state.forceBold = state.fontWeight >= 600
 
     case "font-style":
         let style = Latin1.trim(value)
@@ -2283,46 +2389,42 @@ private func nextStyleDeclaration(text: string, cursor: *u64)->StyleDeclaration
         let name = Latin1.trim(text[start until colon])
         if name.count
         {
-            return {name: name, value: Latin1.trim(text[colon + 1 until end])}
+            let {value, isImportant, isValid} = splitImportance(Latin1.trim(text[colon + 1 until end]))
+            if isValid
+            {
+                return {name, value, isImportant}
+            }
         }
     }
 
     return {name: "", value: ""}
 }
 
-private func applyAttribute(state: *GroupState, name, value: string)
+// Separates `!important` from the value it ends. Any other `!` outside a string makes the declaration invalid.
+private func splitImportance(text: string)->{ value: string, isImportant, isValid: bool }
 {
-    if name == "style"
+    let mark = Utf8.lastIndexOf(text, "!")
+    if mark == Swag.U64.Max
     {
-        var cursor = 0_u64
-        while cursor < value.count
-        {
-            let declaration = nextStyleDeclaration(value, ref cursor)
-            if declaration.name.count
-            {
-                applyStyleProperty(state, declaration.name, declaration.value)
-            }
-        }
-
-        return
+        return {text, false, true}
     }
 
-    applyStyleProperty(state, name, value)
+    let isImportant = Latin1.compare(Latin1.trim(text[mark + 1 to]), "important", ignoreCase: true) == 0
+    return {isImportant ? Latin1.trim(text[0 until mark]) : text, isImportant, isImportant or Utf8.contains(text, '"'_u8) or Utf8.contains(text, '\''_u8)}
 }
 
-private func styleValue(style, property: string)->string
+// Applies the declarations of a `style` attribute that have the given importance.
+private func applyDeclarations(state: *GroupState, style: string, important: bool)
 {
     var cursor = 0_u64
     while cursor < style.count
     {
         let declaration = nextStyleDeclaration(style, ref cursor)
-        if not Latin1.compare(declaration.name, property, ignoreCase: true)
+        if declaration.name.count and declaration.isImportant == important
         {
-            return declaration.value
+            applyStyleProperty(state, declaration.name, declaration.value)
         }
     }
-
-    return ""
 }
 
 // Geometry /////////////////////////////////////////////////////////////////////
@@ -3433,24 +3535,44 @@ private impl Parser
                 return
             }
 
+            // Contours that overlap can leave one between two levels: its first point lies inside a neighbor
+            // that is no island itself. No group holds it then, so the shape stays whole.
+            var groups: Array!{LinePathList}
+            var grouped = 0_u64
             for i in count where depth[i] % 2 == 0
             {
-                var group: LinePathList
+                let group = groups.emplaceInitAddress()
                 group.paths.add(work.paths[i])
                 if indexed
                 {
-                    appendHoles(ref group, ref work, depth.toSlice(), i, index.candidateHoles(i))
+                    appendHoles(group, ref work, depth.toSlice(), i, index.candidateHoles(i))
                 }
                 else
                 {
-                    appendHoles(ref group, ref work, depth.toSlice(), i, count)
+                    appendHoles(group, ref work, depth.toSlice(), i, count)
                 }
 
-                .emitShape(#move group, state)
+                grouped += group.paths.count
+            }
+
+            if grouped != count
+            {
+                for ref group in groups
+                {
+                    group.paths.clear()
+                }
+
+                .emitShapeOne(#move work, state)
+                return
             }
 
             // The group lists now own the path pointers.
             work.paths.clear()
+            for ref group in groups
+            {
+                .emitShape(#move deref group, state)
+            }
+
             return
         }
 
@@ -3762,13 +3884,6 @@ private impl Parser
     }
 }
 
-private func styledElement(name: string, geo: *const AttributeMap)->StyledElement
-{
-    let classes = geo.tryFind(.Class)
-    let id      = geo.tryFind(.Id)
-    return {name, classes ? classes.value : "", id ? id.value : ""}
-}
-
 private func hasClass(classes, name: string)->bool
 {
     var start = 0_u64
@@ -3827,40 +3942,30 @@ private func selectorEnd(selectors: string, start: u64)->u64
     return pos
 }
 
-private func isCombinator(c: u8)->bool => c == '>' or c == '+' or c == '~'
-
-// Tells whether a selector has a condition at both ends.
-private func isCompleteSelector(selector: string)->bool
-{
-    let {next, isChild} = skipCombinator(selector, 0)
-    let last = Latin1.trim(selector)
-    return next < selector.count and
-           not isChild and
-           not isCombinator(selector[next]) and
-           not isCombinator(last[last.count - 1])
-}
-
 private func isSelectorName(c: u8)->bool => Latin1.isAsciiLetterOrDigit(c) or c == '-' or c == '_' or c >= 0x80
 
-// Skips the blanks, comments and child combinator at `start` in a selector.
-private func skipCombinator(selector: string, start: u64)->{ next: u64, isSeparated, isChild: bool }
+// Skips the blanks, comments and combinator at `start` in a selector.
+private func skipCombinator(selector: string, start: u64)->{ next: u64, isSeparated, isExplicit: bool, relation: SelectorRelation }
 {
-    var pos = start
-    var isSeparated, isChild: bool
+    var pos      = start
+    var isSeparated, isExplicit: bool
+    var relation = SelectorRelation.Descendant
     while pos < selector.count
     {
-        if selector[pos] == '/' and pos + 1 < selector.count and selector[pos + 1] == '*'
+        let c = selector[pos]
+        if c == '/' and pos + 1 < selector.count and selector[pos + 1] == '*'
         {
             let end = Utf8.indexOf(selector, "*/", pos + 2)
             pos = end == Swag.U64.Max ? selector.count : end + 2
             continue
         }
 
-        if selector[pos] == '>' and not isChild
+        if not isExplicit and (c == '>' or c == '+' or c == '~')
         {
-            isChild = true
+            isExplicit = true
+            relation   = c == '+' ? .Adjacent : c == '~' ? .Sibling : .Child
         }
-        else if not Latin1.isSpace(selector[pos])
+        else if not Latin1.isSpace(c)
         {
             break
         }
@@ -3869,33 +3974,405 @@ private func skipCombinator(selector: string, start: u64)->{ next: u64, isSepara
         pos         += 1
     }
 
-    return {pos, isSeparated, isChild}
+    return {pos, isSeparated, isExplicit, relation}
+}
+
+// Returns the position after the comment that starts at `pos`, or `pos` when none does.
+private func skipStyleComment(text: string, pos: u64)->u64
+{
+    if Utf8.startsWith(text[pos to], "/*")
+    {
+        let end = Utf8.indexOf(text, "*/", pos + 2)
+        return end == Swag.U64.Max ? text.count : end + 2
+    }
+
+    // A stylesheet can hide in a markup comment, whose ends mean nothing.
+    return Utf8.startsWith(text[pos to], "<!--") ? pos + 4 : Utf8.startsWith(text[pos to], "-->") ? pos + 3 : pos
+}
+
+// Returns the position of the first of `stops` outside strings, comments and brackets, or the end of the text.
+internal func styleBlockEnd(text: string, start: u64, stops: string)->u64
+{
+    var pos   = start
+    var depth = 0_u64
+    while pos < text.count
+    {
+        let c = text[pos]
+        if not depth and Utf8.contains(stops, c)
+        {
+            return pos
+        }
+
+        switch c
+        {
+        case '"', '\'':
+            pos += 1
+            while pos < text.count and text[pos] != c and text[pos] != '\n'
+            {
+                pos += text[pos] == '\\' ? 2 : 1
+            }
+
+        case '/':
+            let next = skipStyleComment(text, pos)
+            if next > pos
+            {
+                pos = next
+                continue
+            }
+
+        case '\\':
+            pos += 1
+
+        case '(', '[', '{':
+            depth += 1
+
+        case ')', ']', '}':
+            depth -= depth ? 1 : 0
+        }
+
+        pos += 1
+    }
+
+    return text.count
+}
+
+// Returns the position of the bracket that closes the one at `start`, or the end of the text.
+private func bracketEnd(text: string, start: u64)->u64 =>
+    styleBlockEnd(text, start + 1, text[start] == '(' ? ")" : "]")
+
+private enum MediaResult
+{
+    False
+    True
+    Unknown     // A feature or a syntax that is not known, which also keeps `not` from matching.
+}
+
+private func splitMediaFeature(text: string)->{ name, value: string }
+{
+    let colon = Utf8.indexOf(text, ":")
+    if colon == Swag.U64.Max
+    {
+        return {text, ""}
+    }
+
+    return {Latin1.trim(text[0 until colon]), Latin1.trim(text[colon + 1 to])}
+}
+
+private struct SourceAttribute
+{
+    name, value: string = ""
+    isLast:      bool     // The tag ends here, without an attribute.
+    isClosed:    bool     // The tag ends with a slash.
+}
+
+private func isMarkupSpace(c: u8)->bool => c == ' ' or c == '\t' or c == '\n' or c == '\r'
+
+// Reads the next attribute of a tag, or its end.
+private func nextAttribute(text: string, pos: *u64)->SourceAttribute
+{
+    var result: #returntype
+    var at = deref pos
+    while at < text.count
+    {
+        let c = text[at]
+        if isMarkupSpace(c)
+        {
+            at += 1
+            continue
+        }
+
+        if c == '/'
+        {
+            result.isClosed = true
+            at += 1
+            continue
+        }
+
+        if c == '>'
+        {
+            at += 1
+            break
+        }
+
+        let nameStart = at
+        while at < text.count and
+              text[at] != '=' and
+              text[at] != '>' and
+              text[at] != '/' and
+              not isMarkupSpace(text[at])
+        {
+            at += 1
+        }
+
+        let name = text[nameStart until at]
+        while at < text.count and text[at] != '=' and text[at] != '>' and text[at] != '/'
+        {
+            at += 1
+        }
+
+        if at >= text.count or text[at] != '='
+        {
+            continue
+        }
+
+        while at < text.count and text[at] != '"' and text[at] != '\''
+        {
+            at += 1
+        }
+
+        if at >= text.count
+        {
+            break
+        }
+
+        let end = Math.min(Utf8.indexOf(text, cast(rune, text[at]), at + 1), text.count)
+        result.name  = name
+        result.value = text[at + 1 until end]
+        deref pos    = Math.min(end + 1, text.count)
+        return result
+    }
+
+    deref pos     = at
+    result.isLast = true
+    return result
+}
+
+// The value of an attribute or the text of a stylesheet, with its references and its blanks replaced.
+private func attributeText(value: string)->String
+{
+    var result: #returntype
+    var pos = 0_u64
+    while pos < value.count
+    {
+        let c = value[pos]
+        pos += 1
+        let reference = c == '&' ? scanTextReference(value, ref pos) : cast(rune, 0)
+        if reference
+        {
+            result.append(reference)
+        }
+        else
+        {
+            result.append(isMarkupSpace(c) ? ' '_u8 : c)
+        }
+    }
+
+    return result
+}
+
+private func isKnownPseudoClass(name: string)->bool
+{
+    const Known: [?] string = ["hover", "active", "focus", "focus-visible", "focus-within", "link", "visited", "any-link", "target", "enabled", "disabled",
+                               "checked", "empty", "not", "is", "where", "has", "lang", "dir", "defined", "scope", "nth-child", "nth-last-child", "nth-of-type",
+                               "nth-last-of-type", "first-of-type", "last-of-type", "only-of-type", "indeterminate", "default", "required", "optional", "valid",
+                               "invalid", "in-range", "out-of-range", "read-only", "read-write", "placeholder-shown", "autofill", "fullscreen", "host",
+                               "before", "after", "first-line", "first-letter"]
+    for known in Known where not Latin1.compare(known, name, ignoreCase: true)
+    {
+        return true
+    }
+
+    return false
+}
+
+// Reads the condition between the brackets of an attribute selector.
+private func readAttributeTest(text: string)->{ test: SelectorTest, support: SelectorSupport }
+{
+    let body = Latin1.trim(text)
+    var pos  = 0_u64
+    while pos < body.count and isSelectorName(body[pos])
+    {
+        pos += 1
+    }
+
+    var result = SelectorTest{name: body[0 until pos]}
+    while pos < body.count and Latin1.isSpace(body[pos])
+    {
+        pos += 1
+    }
+
+    if pos == body.count and result.name.count
+    {
+        return {result, .Supported}
+    }
+
+    if body.count and
+       (body[pos] == '|' or body[pos] == '*' or body[pos] == '\\') and
+       (pos + 1 == body.count or body[pos + 1] != '=')
+    {
+        // A namespace or an escape.
+        return {{}, .Unsupported}
+    }
+
+    result.kind = .Equal
+    if pos < body.count and body[pos] != '='
+    {
+        switch body[pos]
+        {
+        case '~': result.kind = .Word
+        case '|': result.kind = .Language
+        case '^': result.kind = .Prefix
+        case '$': result.kind = .Suffix
+        case '*': result.kind = .Substring
+        default:  return {{}, .Invalid}
+        }
+
+        pos += 1
+    }
+
+    if not result.name.count or pos >= body.count or body[pos] != '='
+    {
+        return {{}, .Invalid}
+    }
+
+    let rest = Latin1.trim(body[pos + 1 to])
+    if not rest.count
+    {
+        return {{}, .Invalid}
+    }
+
+    var end = 0_u64
+    if rest[0] == '"' or rest[0] == '\''
+    {
+        end = Utf8.indexOf(rest, cast(rune, rest[0]), 1)
+        if end == Swag.U64.Max
+        {
+            return {{}, .Invalid}
+        }
+
+        result.value = rest[1 until end]
+        end += 1
+    }
+    else
+    {
+        while end < rest.count and isSelectorName(rest[end])
+        {
+            end += 1
+        }
+
+        result.value = rest[0 until end]
+        if not end or Latin1.isDigit(rest[0])
+        {
+            return {{}, .Invalid}
+        }
+    }
+
+    if Utf8.contains(result.value, "\\")
+    {
+        return {{}, .Unsupported}
+    }
+
+    let flag = Latin1.trim(rest[end to])
+    result.ignoreCase = flag == "i" or flag == "I"
+    if flag.count and not result.ignoreCase and flag != "s" and flag != "S"
+    {
+        return {{}, .Invalid}
+    }
+
+    return {result, .Supported}
+}
+
+// The parts of a selector that other elements must still match, one bit for each.
+private struct PendingParts
+{
+    parent, ancestors, adjacent, siblings: u64
+}
+
+private impl PendingParts
+{
+    mtd add(relation: SelectorRelation, part: u64)
+    {
+        switch relation
+        {
+        case .Child:      .parent |= part
+        case .Descendant: .ancestors |= part
+        case .Adjacent:   .adjacent |= part
+        case .Sibling:    .siblings |= part
+        }
+    }
+}
+
+private func matchesValue(test: *const SelectorTest, value: string)->bool
+{
+    let wanted  = test.value
+    let compare = test.ignoreCase ? Utf8.ComparisonType.Latin1NoCase : Utf8.ComparisonType.Latin1
+    switch test.kind
+    {
+    case .Equal:
+        return Utf8.compare(value, wanted, compare) == 0
+
+    case .Language:
+        return Utf8.startsWith(value, wanted, compare) and (value.count == wanted.count or value[wanted.count] == '-')
+
+    case .Prefix:
+        return wanted.count and Utf8.startsWith(value, wanted, compare)
+
+    case .Suffix:
+        return wanted.count and Utf8.endsWith(value, wanted, compare)
+
+    case .Substring:
+        return wanted.count and Utf8.indexOf(value, wanted, 0, compare) != Swag.U64.Max
+
+    case .Word:
+        if not wanted.count
+        {
+            return false
+        }
+
+        for word in Tokenize.split(value, " ") where Utf8.compare(word, wanted, compare) == 0
+        {
+            return true
+        }
+
+        return false
+
+    default:
+        return true
+    }
 }
 
 private impl StyleSheet
 {
-    // Adds a rule for each alternative of a selector list. An alternative that uses other
-    // conditions than tags, classes, identifiers and ancestors matches nothing. An incomplete one
-    // makes the whole list invalid.
+    // Adds a rule for each alternative of a selector list. An alternative with a condition that is not
+    // supported matches nothing. An invalid one makes the whole list invalid.
     mtd add(selectors, declarations: string)
     {
-        var checked = 0_u64
-        while checked <= selectors.count
+        let firstPart  = .parts.count
+        let firstClass = .partClasses.count
+        let firstTest  = .partTests.count
+        var shared     = StyleRule{first: .declarations.count}
+        var rules: Array!{StyleRule}
+        var start      = 0_u64
+        while start <= selectors.count
         {
-            let end = selectorEnd(selectors, checked)
-            if not isCompleteSelector(selectors[checked until end])
+            let end  = selectorEnd(selectors, start)
+            var rule = shared
+            rule.firstPart = .parts.count
+            let classes = .partClasses.count
+            let tests   = .partTests.count
+            let {specificity, support} = .readSelector(selectors[start until end])
+            rule.specificity = specificity
+            start = end + 1
+            if support == .Unsupported
             {
+                .dropParts(rule.firstPart, classes, tests)
+                continue
+            }
+
+            if support == .Invalid
+            {
+                .dropParts(firstPart, firstClass, firstTest)
                 return
             }
 
-            checked = end + 1
+            rule.partCount = .parts.count - rule.firstPart
+            rules.add(rule)
         }
 
         .lastApplication.valid = false
         .replayMisses = 0
         .replayDelay  = 0
 
-        var rule   = StyleRule{first: .declarations.count}
         var cursor = 0_u64
         while cursor < declarations.count
         {
@@ -3903,37 +4380,57 @@ private impl StyleSheet
             if declaration.name.count
             {
                 .declarations.add(declaration)
+                .hasImportant = .hasImportant or declaration.isImportant
+                .hasParts     = .hasParts or
+                                declaration.isImportant or
+                                Utf8.startsWith(declaration.name, "stop-", .Latin1NoCase)
             }
         }
 
-        rule.count = .declarations.count - rule.first
-        var start = 0_u64
-        while start < selectors.count
+        for ref rule in rules
         {
-            let end = selectorEnd(selectors, start)
-            .addSelector(selectors[start until end], rule)
-            start = end + 1
+            rule.count = .declarations.count - rule.first
+            .fileRule(rule)
+        }
+    }
+
+    mtd dropParts(parts, classes, tests: u64)
+    {
+        while .parts.count > parts
+        {
+            .parts.removeBack()
+        }
+
+        while .partClasses.count > classes
+        {
+            .partClasses.removeBack()
+        }
+
+        while .partTests.count > tests
+        {
+            .partTests.removeBack()
         }
     }
 
     // Reads the parts of one selector after the ones of the sheet, and returns their specificity.
     // It is zero for `*` alone.
-    mtd readSelector(selector: string)->u32 fail
+    mtd readSelector(selector: string)->{ specificity: u32, support: SelectorSupport }
     {
         const MaxParts = 64_u64
         let firstPart = .parts.count
-        var part      = SelectorPart{firstClass: .partClasses.count}
-        var ids, classes, tags: u32
-        var isOpen: bool
+        var part      = SelectorPart{firstClass: .partClasses.count, firstTest: .partTests.count}
+        var ids, classes, tags:  u32
+        var isOpen, isSupported: bool
         var pos       = 0_u64
+        isSupported = true
         while true
         {
-            // Blanks and a child combinator end the part before them.
-            let {next, isSeparated, isChild} = skipCombinator(selector, pos)
+            // Blanks and a combinator end the part before them.
+            let {next, isSeparated, isExplicit, relation} = skipCombinator(selector, pos)
             pos = next
-            if isChild and (not isOpen or pos == selector.count)
+            if isExplicit and (not isOpen or pos == selector.count)
             {
-                fail Errors.InvalidFormatError{}
+                return {0, .Invalid}
             }
 
             if pos == selector.count
@@ -3943,9 +4440,9 @@ private impl StyleSheet
 
             if isOpen and isSeparated
             {
-                part.isParentOnly = isChild
+                part.relation = relation
                 .parts.add(part)
-                part   = SelectorPart{firstClass: .partClasses.count}
+                part   = SelectorPart{firstClass: .partClasses.count, firstTest: .partTests.count}
                 isOpen = false
             }
 
@@ -3957,33 +4454,98 @@ private impl StyleSheet
                 continue
             }
 
-            let isKeyed   = kind == '.' or kind == '#'
-            let nameStart = isKeyed ? pos + 1 : pos
+            if kind == '['
+            {
+                let end = bracketEnd(selector, pos)
+                if end == selector.count
+                {
+                    return {0, .Invalid}
+                }
+
+                let {test, support} = readAttributeTest(selector[pos + 1 until end])
+                if support == .Invalid
+                {
+                    return {0, .Invalid}
+                }
+
+                isSupported = isSupported and support == .Supported
+                .partTests.add(test)
+                part.testCount += 1
+                classes        += 1
+                isOpen         = true
+                pos            = end + 1
+                continue
+            }
+
+            if kind == '\\' or kind == '|' or kind == '&'
+            {
+                return {0, .Unsupported}
+            }
+
+            let isElement = kind == ':' and pos + 1 < selector.count and selector[pos + 1] == ':'
+            let isKeyed   = kind == '.' or kind == '#' or kind == ':'
+            let nameStart = pos + (isElement ? 2_u64 : isKeyed ? 1 : 0)
             pos = nameStart
             while pos < selector.count and isSelectorName(selector[pos])
             {
                 pos += 1
             }
 
-            // A tag comes first, and an element has one identifier.
+            // A tag comes first.
             let name = selector[nameStart until pos]
-            if not name.count or
-               (isOpen and not isKeyed) or
-               (kind == '#' and part.id.count and part.id != name)
+            if not name.count or (isOpen and not isKeyed)
             {
-                fail Errors.UnsupportedFormatError{}
+                return {0, .Invalid}
             }
 
             switch kind
             {
             case '#':
-                part.id = name
-                ids     += 1
+
+                // An element has one identifier.
+                isSupported = isSupported and (not part.id.count or part.id == name)
+                part.id     = name
+                ids         += 1
 
             case '.':
                 .partClasses.add(name)
                 part.classCount += 1
                 classes         += 1
+
+            case ':':
+                var test: SelectorTest
+                switch String.toLower(name).toString()
+                {
+                case "root":
+                    test.kind = .Root
+
+                case "first-child":
+                    test.kind = .FirstChild
+
+                case "last-child":
+                    test.kind = .LastChild
+
+                case "only-child":
+                    test.kind = .OnlyChild
+
+                default:
+                    if not isElement and not isKnownPseudoClass(name)
+                    {
+                        return {0, .Invalid}
+                    }
+
+                    isSupported = false
+                }
+
+                if pos < selector.count and selector[pos] == '('
+                {
+                    isSupported = false
+                    pos         = Math.min(bracketEnd(selector, pos) + 1, selector.count)
+                }
+
+                .partTests.add(test)
+                part.testCount += 1
+                classes        += 1
 
             default:
                 part.tag = name
@@ -3993,43 +4555,33 @@ private impl StyleSheet
             isOpen = true
         }
 
-        if not isOpen or .parts.count - firstPart >= MaxParts
+        if not isOpen
         {
-            fail Errors.UnsupportedFormatError{}
+            return {0, .Invalid}
+        }
+
+        if not isSupported or .parts.count - firstPart >= MaxParts
+        {
+            return {0, .Unsupported}
         }
 
         .parts.add(part)
-        return Math.min(ids, 255) << 16 | Math.min(classes, 255) << 8 | Math.min(tags, 255)
+        return {Math.min(ids, 255) << 16 | Math.min(classes, 255) << 8 | Math.min(tags, 255), .Supported}
     }
 
-    // Files the rule of one selector under the last element it names.
-    mtd addSelector(selector: string, shared: StyleRule)
+    // Files a rule under the last element that its selector names.
+    mtd fileRule(shared: StyleRule)
     {
-        let firstPart  = .parts.count
-        let firstClass = .partClasses.count
         var rule       = shared
-        rule.specificity = catch .readSelector(selector)
+        let part       = .parts[rule.firstPart + rule.partCount - 1]
+        let conditions = (part.tag.count != 0 ? 1_u64 : 0) + (part.id.count != 0 ? 1_u64 : 0) + part.classCount + part.testCount
+        if rule.partCount > 1 or conditions > 1
         {
-            while .parts.count > firstPart
-            {
-                .parts.removeBack()
-            }
-
-            while .partClasses.count > firstClass
-            {
-                .partClasses.removeBack()
-            }
-
-            return
+            .hasParts = true
         }
-
-        let part       = deref .parts.backPtr()
-        let conditions = (part.tag.count != 0 ? 1_u64 : 0) + (part.id.count != 0 ? 1_u64 : 0) + part.classCount
-        rule.firstPart = firstPart
-        if .parts.count - firstPart > 1 or conditions > 1
+        else if not part.testCount
         {
-            rule.partCount = .parts.count - firstPart
-            .hasParts      = true
+            rule.partCount = 0
         }
 
         if part.id.count
@@ -4068,6 +4620,43 @@ private impl StyleSheet
         .rules.add(rule)
     }
 
+    mtd const matchesTest(test: *const SelectorTest, element: *const StyledElement)->bool
+    {
+        switch test.kind
+        {
+        case .Root:       return element.parent == NoElement
+        case .FirstChild: return element.previous == NoElement
+        case .LastChild:  return .isLastChild(element)
+        case .OnlyChild:  return element.previous == NoElement and .isLastChild(element)
+        default:          break
+        }
+
+        var pos = 0_u64
+        while true
+        {
+            let attribute = nextAttribute(element.attributes, ref pos)
+            if attribute.isLast
+            {
+                return false
+            }
+
+            if attribute.name == test.name
+            {
+                return test.kind == .Present or matchesValue(test, attributeText(attribute.value).toString())
+            }
+        }
+    }
+
+    mtd const isLastChild(element: *const StyledElement)->bool
+    {
+        if element.parent == NoElement
+        {
+            return true
+        }
+
+        return .elements[.elements[element.parent].lastChild].tag.buffer == element.tag.buffer
+    }
+
     mtd const matchesPart(part: *const SelectorPart, element: *const StyledElement)->bool
     {
         if (part.id.count and part.id != element.id) or
@@ -4081,11 +4670,42 @@ private impl StyleSheet
             return false
         }
 
+        for i in part.testCount where not .matchesTest(ref .partTests[part.firstTest + i], element)
+        {
+            return false
+        }
+
         return true
     }
 
-    // Tests a selector on an element, then its other parts on the ancestors from the nearest one.
-    mtd const matchesRule(rule: *const StyleRule, element: *const StyledElement, ancestors: [..] const StyledElement)->bool
+    // Finds the parts among `expected` that match an element, and adds the part before each of them to the elements
+    // it can be on. Tells whether the first part of the selector matched.
+    mtd const matchParts(parts: [..] const SelectorPart, expected: u64, element: *const StyledElement, pending: *PendingParts)->bool
+    {
+        var left = expected
+        while left
+        {
+            let index = Math.trailingZeros(left)
+            left &= left - 1
+            if not .matchesPart(ref parts[index], element)
+            {
+                continue
+            }
+
+            if index == 0
+            {
+                return true
+            }
+
+            pending.add(parts[index - 1].relation, 1_u64 << (index - 1))
+        }
+
+        return false
+    }
+
+    // Tests a selector on an element, then its other parts on the siblings before it and on its ancestors, from the
+    // nearest one.
+    mtd matchesRule(rule: *const StyleRule, element: *const StyledElement)->bool
     {
         if not rule.partCount
         {
@@ -4093,64 +4713,63 @@ private impl StyleSheet
         }
 
         let parts = .parts.toSlice()[rule.firstPart until rule.firstPart + rule.partCount]
-        if not .matchesPart(ref parts[parts.count - 1], element)
-        {
-            return false
-        }
-
-        if parts.count == 1
+        var pending: PendingParts
+        if .matchParts(parts, 1_u64 << (parts.count - 1), element, ref pending)
         {
             return true
         }
 
-        // Each bit is a part that an ancestor must still match: any one above, or the parent.
-        let next   = 1_u64 << (parts.count - 2)
-        var above  = parts[parts.count - 2].isParentOnly ? 0_u64 : next
-        var parent = parts[parts.count - 2].isParentOnly ? next : 0_u64
-        for i in reversed(ancestors.count)
+        var level = element
+        while true
         {
-            let ancestor = ref ancestors[i]
-            var expected = above | parent
-            parent = 0
-            if not expected
+            var previous = level.previous
+            while previous != NoElement and pending.adjacent | pending.siblings
             {
-                return false
-            }
-
-            while expected
-            {
-                let index = Math.trailingZeros(expected)
-                expected &= expected - 1
-                if not .matchesPart(ref parts[index], ancestor)
+                if not .stepsLeft
                 {
-                    continue
+                    return false
                 }
 
-                if index == 0
+                .stepsLeft -= 1
+                let expected = pending.adjacent | pending.siblings
+                let sibling  = ref .elements[previous]
+                pending.adjacent = 0
+                if .matchParts(parts, expected, sibling, ref pending)
                 {
                     return true
                 }
 
-                let bit = 1_u64 << (index - 1)
-                if parts[index - 1].isParentOnly
-                {
-                    parent |= bit
-                }
-                else
-                {
-                    above |= bit
-                }
+                previous = sibling.previous
+            }
+
+            let expected = pending.parent | pending.ancestors
+            if level.parent == NoElement or not expected or not .stepsLeft
+            {
+                return false
+            }
+
+            .stepsLeft       -= 1
+            pending.parent   = 0
+            pending.adjacent = 0
+            pending.siblings = 0
+            level            = ref .elements[level.parent]
+            if .matchParts(parts, expected, level, ref pending)
+            {
+                return true
             }
         }
-
-        return false
     }
 
-    mtd const applyRule(rule: *const StyleRule, state: *GroupState)
+    mtd const applyRule(rule: *const StyleRule, state: *GroupState, important = false)
     {
         for i in rule.first until rule.first + rule.count
         {
             let declaration = ref .declarations[i]
+            if declaration.isImportant != important
+            {
+                continue
+            }
+
             applyStyleProperty(state, declaration.name, declaration.value)
         }
     }
@@ -4232,8 +4851,46 @@ private impl StyleSheet
         }
     }
 
-    // Applies the rules that match an element inside its ancestors, by specificity then source order.
-    mtd applyMatching(element: *const StyledElement, ancestors: [..] const StyledElement, state: *GroupState)
+    // The element whose name is `name`, a view into `source`, or null when the document has no such element.
+    mtd findElement(source, name: string)->maybe *const StyledElement
+    {
+        // The document is read in order, except for the content of masks.
+        let elements = .elements.toSlice()
+        let next     = .lastElement + 1
+        if next < elements.count and elements[next].tag.buffer == name.buffer
+        {
+            .lastElement = next
+            return ref elements[next]
+        }
+
+        let position = cast(u64, name.buffer - source.buffer)
+        var first    = 0_u64
+        var last     = elements.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            let at     = cast(u64, elements[middle].tag.buffer - source.buffer)
+            if at == position
+            {
+                .lastElement = middle
+                return ref elements[middle]
+            }
+
+            if at < position
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        return null
+    }
+
+    // Finds the rules that match an element, by specificity then source order.
+    mtd match(element: *const StyledElement)
     {
         .classMatches.clear()
         .collect(ref .universal)
@@ -4264,7 +4921,7 @@ private impl StyleSheet
         {
             let index = .classMatches[i]
             let rule  = ref .rules[index]
-            if .matchesRule(rule, element, ancestors)
+            if .matchesRule(rule, element)
             {
                 .classMatches[kept] = cast(u64, rule.specificity) << IndexBits | index
                 kept += 1
@@ -4273,21 +4930,24 @@ private impl StyleSheet
 
         .classMatches.resize(kept)
         .classMatches.sort()
-        for key in .classMatches
+        for ref key in .classMatches
         {
-            .applyRule(ref .rules[key & ((1_u64 << IndexBits) - 1)], state)
+            deref key &= (1_u64 << IndexBits) - 1
         }
     }
 
-    mtd apply(elementName: string, geo: *AttributeMap, ancestors: [..] const StyledElement, state: *GroupState)
+    // Applies the declarations of one importance of the rules that [[match]] found.
+    mtd const applyMatches(state: *GroupState, important: bool)
     {
-        if .hasParts
+        for index in .classMatches
         {
-            let element = styledElement(elementName, geo)
-            .applyMatching(ref element, ancestors, state)
-            return
+            .applyRule(ref .rules[index], state, important)
         }
+    }
 
+    // Applies the rules of a sheet without `hasParts`.
+    mtd apply(elementName: string, geo: *AttributeMap, state: *GroupState)
+    {
         let tag       = .byTag.count ? elementName : ""
         let classAttr = .byClass.count ? geo.tryFind(.Class) : null
         let idAttr    = .byId.count ? geo.tryFind(.Id) : null
@@ -4454,6 +5114,7 @@ private impl Parser
             return
         }
 
+        defer .pos = 0
         while .pos < len
         {
             .skipUntil('<')
@@ -4503,7 +5164,103 @@ private impl Parser
             }
         }
 
+        if .styles.hasParts and not .dimensionsOnly
+        {
+            try .indexElements()
+        }
+    }
+
+    // Records every element of the document with its parent and its siblings, for the selectors.
+    mtd indexElements() fail
+    {
+        const CDataStart = "![CDATA["
+        const CDataEnd   = "]]>"
+        let len  = (.text).count
+        var open = NoElement
         .pos = 0
+        while .pos < len
+        {
+            .skipUntil('<')
+            .pos += 1
+            if .pos >= len
+            {
+                break
+            }
+
+            if .text[.pos] == '/'
+            {
+                .skipUntil('>')
+                if open != NoElement
+                {
+                    open = .styles.elements[open].parent
+                }
+
+                continue
+            }
+
+            if Utf8.startsWith(.text[.pos to], CDataStart)
+            {
+                let end = Utf8.indexOf(.text, CDataEnd, .pos)
+                .pos = end == Swag.U64.Max ? len : end + CDataEnd.count
+                continue
+            }
+
+            if .text[.pos] == '?' or .text[.pos] == '!'
+            {
+                .skipMarkupDeclaration()
+                continue
+            }
+
+            let nameStart = .pos
+            while .pos < len and
+                  .text[.pos] != '>' and
+                  .text[.pos] != '/' and
+                  not isMarkupSpace(.text[.pos])
+            {
+                .pos += 1
+            }
+
+            var element = StyledElement{tag: .text[nameStart until .pos], attributes: .text[.pos to], parent: open}
+            var isClosed: bool
+            while true
+            {
+                let attribute = nextAttribute(.text, ref .pos)
+                isClosed = isClosed or attribute.isClosed
+                if attribute.isLast
+                {
+                    break
+                }
+
+                switch attribute.name
+                {
+                case "class": element.classes = attribute.value
+                case "id":    element.id = attribute.value
+                }
+            }
+
+            let index = .styles.elements.count
+            if open != NoElement
+            {
+                let parent = ref .styles.elements[open]
+                element.previous = parent.lastChild
+                parent.lastChild = index
+            }
+
+            let isStyle = element.tag == "style"
+            .styles.elements.add(element)
+            if isClosed
+            {
+                continue
+            }
+
+            if isStyle
+            {
+                try .parseStyleSheet(collect: false)
+                continue
+            }
+
+            open = index
+        }
     }
 
     // Reads the content of a stylesheet up to the end of its element, and keeps the rules when
@@ -4539,7 +5296,7 @@ private impl Parser
                 }
 
                 .collectRules(collect, .text[start until end])
-                .collectRules(collect, .text[bodyStart until bodyEnd])
+                .collectRules(collect, .text[bodyStart until bodyEnd], isLiteral: true)
                 .pos  = bodyEnd + CDataEnd.count
                 start = .pos
                 continue
@@ -4563,60 +5320,337 @@ private impl Parser
         }
     }
 
-    mtd collectRules(collect: bool, content: string)
+    mtd collectRules(collect: bool, content: string, isLiteral = false)
     {
         if not collect
         {
             return
         }
 
+        if isLiteral or not Utf8.contains(content, '&'_u8)
+        {
+            .collectRuleList(content, 0)
+            return
+        }
+
+        // Outside a character data section, a serializer writes `>` as a reference.
+        let text  = attributeText(content)
+        let bytes = .styles.decoded.emplaceInitAddress()
+        bytes.add(text.toSlice())
+        .collectRuleList(cast(string, bytes.toSlice()), 0)
+    }
+
+    // Reads the rules of a stylesheet or of a block. An unclosed block ends with its text.
+    mtd collectRuleList(content: string, depth: u32)
+    {
+        const MaxDepth = 8
         var pos = 0_u64
         while pos < content.count
         {
-            while pos < content.count and content[pos] != '{'
+            if Latin1.isSpace(content[pos])
             {
                 pos += 1
+                continue
             }
 
-            if pos >= content.count
+            let skipped = skipStyleComment(content, pos)
+            if skipped > pos
             {
-                break
+                pos = skipped
+                continue
             }
 
-            var selectorStart = pos
-            while selectorStart and content[selectorStart - 1] != '}'
-            {
-                selectorStart -= 1
-            }
-
-            let selector = Latin1.trim(content[selectorStart until pos])
-            pos += 1
-            let declarationsStart = pos
-            while pos < content.count and content[pos] != '}'
+            let start  = pos
+            let isRule = content[pos] != '@'
+            pos = styleBlockEnd(content, start, isRule ? "{" : "{;")
+            let prelude = Latin1.trim(content[start until pos])
+            if pos == content.count or content[pos] == ';'
             {
                 pos += 1
+                continue
             }
 
-            if pos >= content.count
-            {
-                break
-            }
-
-            if selector.count and selector[0] != '@'
-            {
-                .styles.add(selector, Latin1.trim(content[declarationsStart until pos]))
-            }
-
+            let bodyStart = pos + 1
+            pos = styleBlockEnd(content, bodyStart, "}")
+            let body = Latin1.trim(content[bodyStart until pos])
             pos += 1
+            if isRule
+            {
+                .styles.add(prelude, body)
+            }
+            else if Latin1.compare(prelude, "@font-face", ignoreCase: true) == 0
+            {
+                .styles.fontFaces.add(body)
+            }
+            else if depth < MaxDepth and
+                    Utf8.startsWith(prelude, "@media", .Latin1NoCase) and
+                    (prelude.count == 6 or not isSelectorName(prelude[6])) and
+                    .matchesMedia(prelude[6 to])
+            {
+                .collectRuleList(body, depth + 1)
+            }
         }
+    }
+
+    // Whether a list of media queries accepts a picture on a screen, under a light color scheme.
+    mtd matchesMedia(queries: string)->bool
+    {
+        var start = 0_u64
+        if not Latin1.trim(queries).count
+        {
+            return true
+        }
+
+        while start <= queries.count
+        {
+            let end = selectorEnd(queries, start)
+            if .evaluateMedia(queries[start until end], isQuery: true) == .True
+            {
+                return true
+            }
+
+            start = end + 1
+        }
+
+        return false
+    }
+
+    // The size of the root element, which is the viewport of a picture.
+    mtd readRootSize()->Vector2
+    {
+        let start = Utf8.indexOf(.text, "<svg")
+        if start == Swag.U64.Max
+        {
+            return {}
+        }
+
+        var size, view: Vector2
+        var pos = start + 4
+        while true
+        {
+            let attribute = nextAttribute(.text, ref pos)
+            if attribute.isLast
+            {
+                break
+            }
+
+            switch attribute.name
+            {
+            case "width":
+                size.x = parseImageLength(attribute.value)
+
+            case "height":
+                size.y = parseImageLength(attribute.value)
+
+            case "viewBox":
+                var at = 0_u64
+                discard scanNumber(attribute.value, ref at)
+                discard scanNumber(attribute.value, ref at)
+                view.x = scanNumber(attribute.value, ref at)
+                view.y = scanNumber(attribute.value, ref at)
+            }
+        }
+
+        return {size.x > 0 ? size.x : view.x, size.y > 0 ? size.y : view.y}
+    }
+
+    // Evaluates what stands between the parentheses of a media query.
+    mtd evaluateMediaTerm(text: string, depth: u32)->MediaResult
+    {
+        const MaxDepth = 8_u32
+        if text.count and (text[0] == '(' or Utf8.startsWith(text, "not", .Latin1NoCase))
+        {
+            return depth == MaxDepth ? .Unknown : .evaluateMedia(text, isQuery: false, depth: depth + 1)
+        }
+
+        var {name, value} = splitMediaFeature(text)
+        let feature       = String.toLower(name)
+        let expected      = String.toLower(value)
+        switch feature.toString()
+        {
+        case "prefers-color-scheme": return expected.isEmpty() or expected == "light" ? .True : expected == "dark" ? .False : .Unknown
+        case "prefers-reduced-motion", "prefers-contrast", "prefers-reduced-transparency": return expected == "no-preference" ? .True : .False
+        case "forced-colors", "inverted-colors": return expected == "none" ? .True : .False
+        }
+
+        let size = .readRootSize()
+        if feature == "orientation"
+        {
+            return expected.isEmpty() or (expected == "portrait") == (size.y >= size.x) ? .True : .False
+        }
+
+        // A comparison, with the smallest or the largest length on either side.
+        for sign, index in ["<=", ">=", "<", ">", "="]
+        {
+            let at = Utf8.indexOf(text, sign)
+            if at == Swag.U64.Max
+            {
+                continue
+            }
+
+            let left  = Latin1.trim(text[0 until at])
+            let right = Latin1.trim(text[at + sign.count to])
+            let isOut = Latin1.compare(left, "width", ignoreCase: true) != 0 and Latin1.compare(left, "height", ignoreCase: true) != 0
+            var tail  = right
+            if isOut
+            {
+                // `400px <= width <= 700px`
+                let second = Utf8.indexOf(right, sign[0 until 1])
+                if second != Swag.U64.Max
+                {
+                    if .evaluateMediaTerm(right, depth) != .True
+                    {
+                        return .evaluateMediaTerm(right, depth)
+                    }
+
+                    tail = Latin1.trim(right[0 until second])
+                }
+            }
+
+            let axis   = isOut ? tail : left
+            let bound  = parseImageLength(isOut ? left : right)
+            let isWide = Latin1.compare(axis, "width", ignoreCase: true) == 0
+            if not isWide and Latin1.compare(axis, "height", ignoreCase: true) != 0
+            {
+                return .Unknown
+            }
+
+            let actual = isWide ? size.x : size.y
+            let first  = isOut ? bound : actual
+            let last   = isOut ? actual : bound
+            var holds: bool
+            switch index
+            {
+            case 0:  holds = first <= last
+            case 1:  holds = first >= last
+            case 2:  holds = first < last
+            case 3:  holds = first > last
+            default: holds = first == last
+            }
+
+            return holds ? .True : .False
+        }
+
+        let bound = parseImageLength(expected.toString())
+        var holds: bool
+        switch feature.toString()
+        {
+        case "width":      holds = expected.isEmpty() ? size.x > 0 : size.x == bound
+        case "height":     holds = expected.isEmpty() ? size.y > 0 : size.y == bound
+        case "min-width":  holds = size.x >= bound
+        case "max-width":  holds = size.x <= bound
+        case "min-height": holds = size.y >= bound
+        case "max-height": holds = size.y <= bound
+        default:           return .Unknown
+        }
+
+        return holds ? .True : .False
+    }
+
+    // Evaluates a media query, or the condition between two parentheses.
+    mtd evaluateMedia(text: string, isQuery: bool, depth = 0_u32)->MediaResult
+    {
+        var pos = 0_u64
+        var result:     MediaResult
+        var hasTerm:    bool
+        var isInverted: bool     // `not` before the query or before its only condition.
+        var joint:      string = ""
+        while true
+        {
+            while pos < text.count and Latin1.isSpace(text[pos])
+            {
+                pos += 1
+            }
+
+            if pos == text.count
+            {
+                break
+            }
+
+            var term: MediaResult
+            if text[pos] == '('
+            {
+                let end = bracketEnd(text, pos)
+                if end == text.count
+                {
+                    return .Unknown
+                }
+
+                let inner = Latin1.trim(text[pos + 1 until end])
+                pos  = end + 1
+                term = .evaluateMediaTerm(inner, depth)
+            }
+            else
+            {
+                let start = pos
+                while pos < text.count and isSelectorName(text[pos])
+                {
+                    pos += 1
+                }
+
+                let word = String.toLower(text[start until pos])
+                switch word.toString()
+                {
+                case "not" where not hasTerm and not isInverted:
+                    isInverted = true
+                    continue
+
+                case "only" where not hasTerm and not isInverted and isQuery:
+                    continue
+
+                case "and", "or" where hasTerm and not joint.count or joint == word.toString():
+                    joint = word.toString() == "and" ? "and" : "or"
+                    continue
+
+                case "all", "screen" where not hasTerm and isQuery:
+                    term = .True
+
+                default:
+                    if hasTerm or not isQuery or start == pos
+                    {
+                        return .Unknown
+                    }
+
+                    term = .False
+                }
+            }
+
+            if not hasTerm
+            {
+                result = term
+            }
+            else if joint == "or"
+            {
+                result = result == .True or term == .True ? .True : result == .Unknown or term == .Unknown ? .Unknown : .False
+            }
+            else
+            {
+                result = result == .False or term == .False ? .False : result == .Unknown or term == .Unknown ? .Unknown : .True
+            }
+
+            hasTerm = true
+        }
+
+        if not hasTerm or result == .Unknown
+        {
+            return .Unknown
+        }
+
+        return (result == .True) != isInverted ? .True : .False
     }
 
     mtd applyInlineStyle(state: *GroupState, value: string)
     {
+        if Utf8.contains(value, '!'_u8)
+        {
+            applyDeclarations(state, value, important: false)
+            return
+        }
+
         // Cache repeated styles with enough declarations to benefit from a saved scan.
         if value.count < 32 or value.count > 1024
         {
-            applyAttribute(state, "style", value)
+            applyDeclarations(state, value, important: false)
             return
         }
 
@@ -4628,7 +5662,7 @@ private impl Parser
 
         if not .inlineCacheReady and value.buffer == .lastInlineStyle.buffer
         {
-            applyAttribute(state, "style", value)
+            applyDeclarations(state, value, important: false)
             return
         }
 
@@ -4657,19 +5691,90 @@ private impl Parser
 
     mtd applyStyles(elementName: string, geo: *AttributeMap, state: *GroupState)
     {
-        if .styles.rules.count
+        if not .styles.rules.count
         {
-            .styles.apply(elementName, geo, .ancestors.toSlice(), state)
+            .finishStyles(geo, state, isImportant: false)
+            return
         }
 
-        .finishStyles(geo, state)
+        if not .styles.hasParts
+        {
+            .styles.apply(elementName, geo, state)
+            .finishStyles(geo, state, isImportant: false)
+            return
+        }
+
+        .matchStyles(elementName)
+        .styles.applyMatches(state, important: false)
+        .finishStyles(geo, state, isImportant: .styles.hasImportant)
     }
 
-    mtd finishStyles(geo: *AttributeMap, state: *GroupState)
+    // Finds the rules that apply to an element of a sheet with `hasParts`.
+    mtd matchStyles(elementName: string)
     {
-        if let inlineStyle = geo.tryFind(.Style)
+        .styles.classMatches.clear()
+        if .styles.hasParts
+        {
+            if let element = .styles.findElement(.text, elementName)
+            {
+                .styles.match(element)
+            }
+        }
+    }
+
+    // The value of a property that is not part of the state, after the rules and the `style` attribute.
+    mtd cascadedValue(authored: string, property: string, style: string)->string
+    {
+        var result = authored
+        for important in [false, true]
+        {
+            for index in .styles.classMatches
+            {
+                let rule = ref .styles.rules[index]
+                for i in rule.first until rule.first + rule.count
+                {
+                    let declaration = ref .styles.declarations[i]
+                    if declaration.isImportant == important and
+                       declaration.value.count and
+                       not Latin1.compare(declaration.name, property, ignoreCase: true)
+                    {
+                        result = declaration.value
+                    }
+                }
+            }
+
+            var cursor = 0_u64
+            while cursor < style.count
+            {
+                let declaration = nextStyleDeclaration(style, ref cursor)
+                if declaration.isImportant == important and
+                   declaration.value.count and
+                   not Latin1.compare(declaration.name, property, ignoreCase: true)
+                {
+                    result = declaration.value
+                }
+            }
+        }
+
+        return result
+    }
+
+    mtd finishStyles(geo: *AttributeMap, state: *GroupState, isImportant: bool)
+    {
+        let inlineStyle = geo.tryFind(.Style)
+        if inlineStyle
         {
             .applyInlineStyle(state, inlineStyle.value)
+        }
+
+        if isImportant
+        {
+            .styles.applyMatches(state, important: true)
+        }
+
+        if inlineStyle and Utf8.contains(inlineStyle.value, '!'_u8)
+        {
+            applyDeclarations(state, inlineStyle.value, important: true)
         }
 
         // Children inherit the computed spacing length, even if they change the font size.
@@ -4800,7 +5905,7 @@ private impl Parser
             let kind = attributeKind(name)
             switch kind
             {
-            case .Unknown:   applyAttribute(state, name, value)
+            case .Unknown:   applyStyleProperty(state, name, value)
             case .Transform: .applyTransform(state, value)
             default:         geo.add(kind, value)
             }
@@ -5006,45 +6111,23 @@ private impl Parser
                     offset = parseLength(offsetAttr.value)
                 }
 
-                var color      = Color.fromArgb(Argb.Black)
-                var colorValue = ""
-                let colorAttr  = geo.tryFind(.StopColor)
-                if colorAttr
-                {
-                    colorValue = colorAttr.value
-                }
-
-                let style = geo.tryFind(.Style)
-                if style
-                {
-                    let styled = styleValue(style.value, "stop-color")
-                    if styled.count
-                    {
-                        colorValue = styled
-                    }
-                }
-
+                var color       = Color.fromArgb(Argb.Black)
+                let colorAttr   = geo.tryFind(.StopColor)
+                let opacityAttr = geo.tryFind(.StopOpacity)
+                let styleAttr   = geo.tryFind(.Style)
+                let style       = styleAttr ? styleAttr.value : ""
+                .matchStyles(name)
+                let colorValue = .cascadedValue(colorAttr ? colorAttr.value : "", "stop-color", style)
                 if colorValue.count
                 {
                     color = parseColor(colorValue).color
                 }
 
-                var opacity     = 1.0_f32
-                let opacityAttr = geo.tryFind(.StopOpacity)
-                if opacityAttr
+                var opacity      = 1.0_f32
+                let opacityValue = .cascadedValue(opacityAttr ? opacityAttr.value : "", "stop-opacity", style)
+                if opacityValue.count
                 {
-                    let parsed = parseLength(opacityAttr.value, {1, false})
-                    opacity = Math.saturate(parsed.value)
-                }
-
-                if style
-                {
-                    let styled = styleValue(style.value, "stop-opacity")
-                    if styled.count
-                    {
-                        let parsed = parseLength(styled, {1, false})
-                        opacity = Math.saturate(parsed.value)
-                    }
+                    opacity = Math.saturate(parseLength(opacityValue, {1, false}).value)
                 }
 
                 color.a = cast(u8, Math.round(cast(f32, color.a) * opacity))
@@ -5241,7 +6324,7 @@ private impl Parser
                     raster = #move try Image.fromDataUri(href)
                 }
 
-                .drawing.rasterImages.add(#move raster)
+                .storeRaster(#move raster)
                 entry.value = index + 1
             }
 
@@ -5304,7 +6387,7 @@ private impl Parser
                         raster = #move try Image.decode(fullPath.toString(), encoded)
                     }
 
-                    .drawing.rasterImages.add(#move raster)
+                    .storeRaster(#move raster)
                     let entry = .externalImages.findOrAdd(key)
                     entry.value.index = index
                     entry.value.encoded.clear()
@@ -5324,8 +6407,62 @@ private impl Parser
             raster = #move try Image.load(fullPath.toString())
         }
 
-        .drawing.rasterImages.add(#move raster)
+        .storeRaster(#move raster)
         return index
+    }
+
+    // Keeps a picture for painting. The painter filters straight colors, so a transparent pixel takes the color of an
+    // opaque neighbor: whatever color the file gives it would show as a rim around an enlarged picture.
+    mtd storeRaster(image: #move Image)
+    {
+        let order = image.pixelFormat
+        if (order == .BGRA8 or order == .RGBA8) and image.alphaMode == .Straight
+        {
+            let width  = cast(u64, image.width)
+            let height = cast(u64, image.height)
+            let stride = cast(u64, image.rowStride)
+            let pixels = image.pixels.storage()
+            for y in height
+            {
+                let row = pixels + y * stride
+                for x in width where row[x * 4 + 3] == 0
+                {
+                    let pixel = row + x * 4
+                    if x and row[x * 4 - 1] != 0
+                    {
+                        Memory.copy(pixel, pixel - 4, 3)
+                    }
+                    else if x + 1 < width and pixel[7] != 0
+                    {
+                        Memory.copy(pixel, pixel + 4, 3)
+                    }
+                    else
+                    {
+                        // The rows below and above, with their diagonals.
+                        for offset in 6
+                        {
+                            let column  = cast(s64, x) + offset % 3 - 1
+                            let isBelow = offset < 3
+                            if column < 0 or
+                               column >= cast(s64, width) or
+                               (isBelow ? y == 0 : y + 1 == height)
+                            {
+                                continue
+                            }
+
+                            let other = (isBelow ? row - stride : row + stride) + cast(u64, column) * 4
+                            if other[3] != 0
+                            {
+                                Memory.copy(pixel, other, 3)
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        .drawing.rasterImages.add(#move image)
     }
 
     mtd loadResolvedRaster(href: string)->u64 fail
@@ -5338,8 +6475,8 @@ private impl Parser
         }
 
         let index = .drawing.rasterImages.count
-        let image = try .rasterResolver!(href)
-        .drawing.rasterImages.add(#move image)
+        var image = try .rasterResolver!(href)
+        .storeRaster(#move image)
         .embeddedImages.add(key, index + 1)
         return index
     }
@@ -5430,6 +6567,35 @@ private impl Parser
         return face
     }
 
+    // The face of the document that draws a text, unless a family that stands before it in the list is a common one.
+    mtd embeddedFace(state: *const GroupState, text: string)->Svg.FontChoice
+    {
+        let faces = ref .styles.fontFaces
+        if faces.faces.isEmpty()
+        {
+            return {}
+        }
+
+        // The first character that is not a space decides between the faces that share a family by script.
+        let {c: letter} = Utf8.decodeRune(cast([..] const u8, Latin1.trim(text)))
+
+        var start = 0_u64
+        while start < state.fontFamilies.count
+        {
+            let end    = styleBlockEnd(state.fontFamilies, start, ",")
+            let family = state.fontFamilies[start until end]
+            let choice = faces.choose(unquotedName(family), state.fontWeight, state.forceItalic, letter)
+            if choice.typeFace or parseFontFamily(family).matched
+            {
+                return choice
+            }
+
+            start = end + 1
+        }
+
+        return {}
+    }
+
     mtd addTextRun(text: #move String, state: *const GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
     {
         if text.isEmpty()
@@ -5437,7 +6603,22 @@ private impl Parser
             return
         }
 
-        let typeFace = try .typeFaceFor(state.fontFamily)
+        // Spaces collapse across elements, and the text element starts without one.
+        if first or .spaceBeforeText
+        {
+            if text[0] == ' '
+            {
+                text.remove(0, 1)
+            }
+
+            if not first and not geo.tryFind(.X)
+            {
+                block.runs.backPtr().text += ' '
+            }
+        }
+
+        let embedded = .embeddedFace(state, text.toString())
+        let typeFace = embedded.typeFace ? embedded.typeFace : try .typeFaceFor(state.fontFamily)
 
         let x   = geo.tryFind(.X)
         let y   = geo.tryFind(.Y)
@@ -5462,8 +6643,17 @@ private impl Parser
         run.color         = state.fillUsesCurrentColor ? state.currentColor : state.fillColor
         run.opacity       = state.fillOpacity * state.opacity
         run.anchor        = state.textAnchor
-        run.forceBold     = state.forceBold
-        run.forceItalic   = state.forceItalic
+        if .currentTextPath
+        {
+            run.path       = .currentTextPath
+            run.startsPath = block.runs.count == 1 or block.runs[block.runs.count - 2].path != run.path
+            run.x          = x ? .geoNumber(geo, .X) * scale.x : 0
+            run.dx         = dx * scale.x
+            run.dy         = dy * scale.y
+        }
+
+        run.forceBold   = embedded.typeFace ? embedded.bold : state.forceBold
+        run.forceItalic = embedded.typeFace ? embedded.italic : state.forceItalic
     }
 
     mtd setTextLength(run: *SvgTextRun, state: *const GroupState, geo: *AttributeMap)
@@ -5481,6 +6671,7 @@ private impl Parser
     }
 
     // Normalizes a text run across XML nodes, interpreting references only in ordinary text.
+    // A space at the end of the content waits in `pendingTextSpace` for the next character of the text element.
     mtd readTextContent(state: *const GroupState)->{text: String, hasContent: bool} fail
     {
         const CDataStart = "![CDATA["
@@ -5505,6 +6696,7 @@ private impl Parser
 
             if end + 1 >= len or (.text[end + 1] != '!' and .text[end + 1] != '?')
             {
+                .keepTextSpace(ref result.text, pendingSpace)
                 return result
             }
 
@@ -5517,6 +6709,7 @@ private impl Parser
             if not Utf8.startsWith(.text[.pos to], CDataStart)
             {
                 .pos = end
+                .keepTextSpace(ref result.text, pendingSpace)
                 return result
             }
 
@@ -5539,6 +6732,20 @@ private impl Parser
         }
     }
 
+    // A space between two elements belongs to the first one, and spaces around it collapse into it.
+    mtd keepTextSpace(text: *String, endsWithSpace: bool)
+    {
+        if text.isEmpty()
+        {
+            .pendingTextSpace = .pendingTextSpace or endsWithSpace
+        }
+        else
+        {
+            .spaceBeforeText  = .pendingTextSpace
+            .pendingTextSpace = endsWithSpace
+        }
+    }
+
     mtd parseText(state: GroupState, geo: *AttributeMap, selfClosed: bool) fail
     {
         if selfClosed
@@ -5546,19 +6753,39 @@ private impl Parser
             return
         }
 
+        .pendingTextSpace = false
+        var block: SvgText
+        try .parseTextNodes(ref state, geo, ref block)
+
+        // An ancestor's requested length covers all its runs as a unit.
+        if block.runs.count == 1 and not block.runs[0].textLength
+        {
+            .setTextLength(block.runs.backPtr(), ref state, geo)
+        }
+
+        if block.runs.count and not state.inDefs
+        {
+            let index = .drawing.texts.count
+            .drawing.texts.add(#move block)
+            .drawing.items.add(DrawingItem{kind: .Text, index: index})
+        }
+    }
+
+    // Reads the runs of a `text` or a `textPath` element, up to the end of the element.
+    mtd parseTextNodes(state: *GroupState, geo: *AttributeMap, block: *SvgText) fail
+    {
         let len = (.text).count
-        var block:           SvgText
         var childGeo:        AttributeMap
         var continuationGeo: AttributeMap
         while .pos < len
         {
-            var content = try .readTextContent(ref state)
+            var content = try .readTextContent(state)
             if content.hasContent
             {
                 // Later direct text continues from the preceding glyph.
                 let first  = block.runs.isEmpty()
                 let runGeo = first ? geo : ref continuationGeo
-                try .addTextRun(#move content.text, ref state, runGeo, ref block, first)
+                try .addTextRun(#move content.text, state, runGeo, block, first)
             }
 
             if .pos >= len
@@ -5588,7 +6815,7 @@ private impl Parser
 
             let name = .text[nameStart until .pos]
 
-            var childState = state
+            var childState = deref state
             childState.opacity = 1
             let {selfClosed: childClosed} = .scanAttributes(ref childState, ref childGeo)
             if childClosed
@@ -5598,49 +6825,145 @@ private impl Parser
 
             .applyStyles(name, ref childGeo, ref childState)
             childState.opacity *= state.opacity
+            if name == "textPath" and not .currentTextPath
+            {
+                inheritTextPosition(ref childGeo, geo, block)
+                let href  = childGeo.tryFind(.Href) orelse childGeo.tryFind(.XlinkHref)
+                let start = .geoLength(ref childGeo, .StartOffset, {})
+                .textPaths.add({.sourceView(href ? fragmentName(href.value) : ""), start, childState.transform})
+                .currentTextPath = .textPaths.count
+                defer .currentTextPath = 0
+                .openElements += 1
+                try .parseTextNodes(ref childState, ref childGeo, block)
+                .openElements -= 1
+                continue
+            }
+
             if name != "tspan"
             {
-                .ancestors.add(styledElement(name, ref childGeo))
+                .openElements += 1
                 try .parseContent(childState)
-                .ancestors.removeBack()
+                .openElements -= 1
                 continue
             }
 
             var childText = try .readTextContent(ref childState)
             let first     = block.runs.isEmpty()
-            if first and not childText.text.isEmpty()
-            {
-                // Initial coordinates on the text element also address its first descendant glyph.
-                for kind in [AttributeKind.X, .Y, .Dx, .Dy] where not childGeo.tryFind(kind)
-                {
-                    if let inherited = geo.tryFind(kind)
-                    {
-                        childGeo.add(kind, inherited.value)
-                    }
-                }
-            }
-
             if not childText.text.isEmpty()
             {
-                try .addTextRun(#move childText.text, ref childState, ref childGeo, ref block, first)
+                inheritTextPosition(ref childGeo, geo, block)
+                try .addTextRun(#move childText.text, ref childState, ref childGeo, block, first)
                 .setTextLength(block.runs.backPtr(), ref childState, ref childGeo)
             }
 
             .skipUntil('>')
             .pos += 1
         }
+    }
 
-        // An ancestor's requested length covers all its runs as a unit.
-        if block.runs.count == 1 and not block.runs[0].textLength
+    // Finds the paths that texts follow and measures them.
+    mtd resolveTextPaths()
+    {
+        struct NamedPath
         {
-            .setTextLength(block.runs.backPtr(), ref state, geo)
+            points:  Array!{Vector2}
+            lengths: Array!{f32}
+            scale:   f32 = 1     // Authored units of length to user units.
         }
 
-        if block.runs.count and not state.inDefs
+        const PointLimit = 4_000_000_u64
+        if .textPaths.isEmpty()
         {
-            let index = .drawing.texts.count
-            .drawing.texts.add(#move block)
-            .drawing.items.add(DrawingItem{kind: .Text, index: index})
+            return
+        }
+
+        var paths: HashTable!{string, NamedPath}
+        for ref reference in .textPaths where reference.name.count
+        {
+            paths.add(reference.name, {})
+        }
+
+        .pos = 0
+        while .pos < (.text).count
+        {
+            .skipUntil('<')
+            .pos += 1
+            if .pos >= (.text).count
+            {
+                break
+            }
+
+            if .text[.pos] == '?' or .text[.pos] == '!'
+            {
+                .skipMarkupDeclaration()
+                continue
+            }
+
+            if not Utf8.startsWith(.text[.pos to], "path") or
+               .pos + 4 >= (.text).count or
+               not isMarkupSpace(.text[.pos + 4])
+            {
+                continue
+            }
+
+            .pos += 4
+            var id, data, length: string = ""
+            var state: GroupState
+            while true
+            {
+                let attribute = nextAttribute(.text, ref .pos)
+                if attribute.isLast
+                {
+                    break
+                }
+
+                switch attribute.name
+                {
+                case "id":         id = attribute.value
+                case "d":          data = attribute.value
+                case "pathLength": length = attribute.value
+                case "transform":  .applyTransform(ref state, attribute.value)
+                }
+            }
+
+            // The first element of a name is the one that a reference finds.
+            let path = paths.tryFind(id)
+            if not path or path.value.points.count or not data.count
+            {
+                continue
+            }
+
+            var list:     LinePathList
+            var segments: u64
+            parsePathData(ref list, data, ref state, null, false, ref segments)
+            measureTextPath(ref list, ref path.value.points, ref path.value.lengths)
+            var at       = 0_u64
+            let authored = length.count ? scanNumber(length, ref at) : 0
+            if authored > 0 and path.value.lengths.count
+            {
+                path.value.scale = path.value.lengths.back() / authored
+            }
+        }
+
+        var pointsLeft = PointLimit
+        for ref reference in .textPaths
+        {
+            let path = paths.tryFind(reference.name)
+            let text = .drawing.textPaths.emplaceInitAddress()
+            if not path or path.value.points.count < 2 or path.value.points.count > pointsLeft
+            {
+                continue
+            }
+
+            pointsLeft -= path.value.points.count
+            let scale = transformScale(reference.transform)
+            for point, index in path.value.points
+            {
+                text.points.add(reference.transform.transformPoint(point))
+                text.lengths.add(path.value.lengths[index] * scale)
+            }
+
+            text.offset = reference.start.isPercent ? reference.start.value * text.length() : reference.start.value * scale * path.value.scale
         }
     }
 
@@ -5757,7 +7080,7 @@ private impl Parser
 
                 if not childClosed
                 {
-                    .finishStyles(ref attrs, ref state)
+                    .finishStyles(ref attrs, ref state, isImportant: false)
                     try .parseContent(state)
                 }
             }
@@ -5999,13 +7322,13 @@ private impl Parser
             state.maskId      = ""
             state.ownsFilter  = false
             state.opacity     = 1
-            state.depth       = cast(u32, .ancestors.count) + 1
+            state.depth       = .openElements + 1
             let {selfClosed} = .scanAttributes(ref state, ref geo)
             .applyStyles(name, ref geo, ref state)
             state.opacity *= inherited.opacity
             if not selfClosed
             {
-                .ancestors.add(styledElement(name, ref geo))
+                .openElements += 1
             }
 
             // A clip is stated in the user space of the element that names it, and children may
@@ -6442,7 +7765,7 @@ private impl Parser
             .finishElement(ref state, firstShape, firstItem, groupIndex, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
             if not selfClosed
             {
-                .ancestors.removeBack()
+                .openElements -= 1
             }
         }
 
@@ -6463,7 +7786,7 @@ private impl Parser
 
         .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex, frame.pathLength, frame.definitionId)
         scopes.removeBack()
-        .ancestors.removeBack()
+        .openElements -= 1
     }
 
     mtd const elementDefinitionId(state: *const GroupState, geo: *const AttributeMap)->maybe string
@@ -6895,7 +8218,7 @@ private impl Parser
         mask.state             = definitionState(state)
         mask.state.inDefs      = false
         mask.state.isAlphaMask = state.isAlphaMask
-        mask.ancestors         = .ancestors
+        mask.openElements      = .openElements
         mask.pos               = pos
         mask.x                 = .geoLength(geo, .X, {-0.1, true})
         mask.y                 = .geoLength(geo, .Y, {-0.1, true})
@@ -7040,7 +8363,7 @@ private impl Parser
             var state = mask.state
             state.transform = transform
             .pos            = mask.pos
-            .ancestors      = mask.ancestors
+            .openElements   = mask.openElements
             .svgDepth       = 1
             let start = .pos
             try .parseContent(state)
@@ -8079,7 +9402,9 @@ impl Drawing
     // runs with `x`, `y`, `dx`, `dy`, size, family class, anchor, weight, style, letter
     // and word spacing, solid fill, and opacity, and runs along the direction its element
     // is turned by. A positive absolute `textLength` uses either `lengthAdjust` mode
-    // when the element's text forms one run. Raster images honor `preserveAspectRatio`, with centered `meet`
+    // when the element's text forms one run. A `textPath` places its text along a referenced `path`, one glyph at a
+    // time. `@font-face` rules supply TrueType, OpenType and WOFF faces from `data:` addresses, before the configured
+    // ones; a WOFF2 face, a remote one and a damaged one are passed over. Raster images honor `preserveAspectRatio`, with centered `meet`
     // as the default. Patterns repeat vector shape tiles in user or object-bounding-box units. Filters support either a
     // simple blur and offset or shadow, plus graphs in sRGB or linear light with
     // named inputs, flood, matrix, blur, offset, normal blend and selected composite operators.
@@ -8119,6 +9444,7 @@ impl Drawing
         try parser.parseStyleSheets()
         try parser.parseContent(root)
         try parser.resolveEffects()
+        parser.resolveTextPaths()
         parser.resolveGradientInheritance()
         parser.resolvePaints()
         result.patterns = #move parser.patterns
@@ -8548,6 +9874,9 @@ impl Drawing
         var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
         cpu.begin(pixelWidth, pixelHeight)
+
+        // A tile is painted over nothing, so its strokes and soft edges have to build its alpha.
+        cpu.setRenderTargetAlphaCompositing(true)
         var target      = renderer.createRenderTarget(pixelWidth, pixelHeight)
         var tilePainter = Painter.create(renderer)
         tilePainter.begin()
@@ -8640,6 +9969,103 @@ impl Drawing
         painter.releaseTexture(texture)
     }
 
+    // Shapes a run with its font and its spacing. The width includes the length that its element asks for.
+    private func shapeTextRun(painter: *Painter, run: *const SvgTextRun, shaped: *ShapedRun)->{ font: *Font, width: f32 }
+    {
+        let size = cast(u32, Math.max(Math.round(run.fontSize), 1.0_f32))
+        let font = painter.renderer().fontCache().createFont(run.typeFace, size, forceBold: run.forceBold, forceItalic: run.forceItalic)
+        Painter.shapeRunInto(shaped, run.text.toString(), font, letterSpacing: run.letterSpacing, wordSpacing: run.wordSpacing)
+        return {font, run.textLength ? run.textLength : Painter.measureString(shaped).width}
+    }
+
+    // Paints the runs of a `textPath` element, one glyph at a time, and returns the rectangle that they cover.
+    //
+    // The middle of a glyph stands on the path. A glyph whose middle falls outside the path is not drawn.
+    private mtd const paintPathRuns(painter: *Painter, runs: [..] const SvgTextRun, scratch: *SvgTextScratch, visible: Rectangle, clipRuns: bool)->Rectangle
+    {
+        var result: #returntype
+        let path   = ref .textPaths[runs[0].path - 1]
+        let length = path.length()
+        if not (length > 0) or not Math.isFinite(length)
+        {
+            return result
+        }
+
+        var count = 0_u64
+        while count < runs.count and runs[count].path == runs[0].path
+        {
+            count += 1
+        }
+
+        var position = path.offset
+        var across: f32
+        if runs[0].anchor != .Start
+        {
+            var total = 0.0_f32
+            for run, index in runs[0 until count]
+            {
+                total += (index ? run.dx : 0) + shapeTextRun(painter, run, ref scratch.shaped).width
+            }
+
+            position -= runs[0].anchor == .Middle ? total * 0.5 : total
+        }
+
+        let outer = painter.transform()
+        painter.pushState()
+        defer painter.popState()
+        for run, index in runs[0 until count]
+        {
+            position += run.dx
+            across   += run.dy
+            if run.hasX and (index or run.x != 0)
+            {
+                position = index ? path.offset + run.x : position + run.x
+            }
+
+            let {font} = shapeTextRun(painter, run, ref scratch.shaped)
+            let brush  = Brush.createSolid(run.color.withAlphaF32(run.opacity))
+            scratch.next.glyphs.clear()
+            Painter.shapeRunInto(ref scratch.next, " ", font)
+            for glyph in scratch.shaped.glyphs
+            {
+                let advance = glyph.advanceX * font.scale()
+                let middle  = position + glyph.offsetX * font.scale() + advance * 0.5
+                position = middle + advance * 0.5
+                if middle < 0 or middle > length
+                {
+                    continue
+                }
+
+                let {point, direction} = path.locate(middle)
+                let reach = Math.max(run.fontSize, advance) * 1.5 + Math.abs(across)
+                let box   = Rectangle{point.x - reach, point.y - reach, reach * 2, reach * 2}
+                if result.isEmpty()
+                {
+                    result = box
+                }
+                else
+                {
+                    result.expandToInclude(box)
+                }
+
+                if clipRuns and not visible.intersects(outer.transformBounds(box))
+                {
+                    continue
+                }
+
+                var placement = Transform2{direction.x, direction.y, -direction.y, direction.x, point.x, point.y}
+                placement.multiply(outer)
+                painter.setTransform(placement)
+                scratch.next.glyphs.clear()
+                scratch.next.glyphs.add(glyph)
+                scratch.next.glyphs[0].offsetX = 0
+                painter.drawShapedRun(-advance * 0.5, across - font.ascent, ref scratch.next, font, brush)
+            }
+        }
+
+        return result
+    }
+
     // Paints one text block and returns the drawing-space rectangle its runs covered.
     private mtd const paintText(painter: *Painter, text: *const SvgText, scratch: *SvgTextScratch, visible: Rectangle, clipRuns: bool)->Rectangle
     {
@@ -8652,13 +10078,50 @@ impl Drawing
         var inked:    #returntype
         var hasInked: bool
 
-        for run in text.runs
+        // An anchor moves all the runs up to the next absolute position.
+        var anchorShift: f32
+        var leavesPath:  bool
+        for run, index in text.runs
         {
+            if run.path
+            {
+                if run.startsPath
+                {
+                    // Text after the element starts at the end of the path.
+                    let path = ref .textPaths[run.path - 1]
+                    if not path.points.isEmpty()
+                    {
+                        origin     = path.points.back()
+                        advance    = 0
+                        leavesPath = true
+                    }
+
+                    let pathBox = .paintPathRuns(painter, text.runs.toSlice()[index to], scratch, visible, clipRuns)
+                    if not pathBox.isEmpty()
+                    {
+                        if hasInked
+                        {
+                            inked.expandToInclude(pathBox)
+                        }
+                        else
+                        {
+                            inked    = pathBox
+                            hasInked = true
+                        }
+                    }
+                }
+
+                continue
+            }
+
             if run.hasX
             {
                 origin.x = run.x
                 advance  = 0
             }
+
+            let startsChunk = index == 0 or run.hasX or leavesPath
+            leavesPath = false
 
             if run.hasY
             {
@@ -8738,15 +10201,27 @@ impl Drawing
                 }
             }
 
-            var offset = advance
-            if run.anchor == .Middle
+            if startsChunk
             {
-                offset -= metrics.width * 0.5
+                anchorShift = 0
+                if run.anchor != .Start
+                {
+                    var total = metrics.width
+                    for next in text.runs.toSlice()[index + 1 to]
+                    {
+                        if next.hasX or next.path
+                        {
+                            break
+                        }
+
+                        total += next.dx + shapeTextRun(painter, next, ref scratch.next).width
+                    }
+
+                    anchorShift = run.anchor == .Middle ? total * 0.5 : total
+                }
             }
-            else if run.anchor == .End
-            {
-                offset -= metrics.width
-            }
+
+            let offset = advance - anchorShift
 
             // The run is drawn from `font.ascent` above the baseline; its glyphs can reach a
             // little past the recommended extents either way, so the box takes the larger of

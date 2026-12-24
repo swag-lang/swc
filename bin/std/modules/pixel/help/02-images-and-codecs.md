@@ -121,6 +121,9 @@ preview using the built-in or stored thread colors.
 Macintosh PICT (`.pict`, `.pct`) opens version 2 RGB and RGBA pictures with one
 full-frame component PackBits raster.
 WordPerfect Graphics (`.wpg`) opens the first raster in WPG1 and WPG2 files.
+Windows metafiles (`.wmf`, `.emf`) are drawings, and the codec rasterizes them at the size that they
+state. [[Pixel.Metafile.convert]] returns the same drawing as an SVG document, which stays sharp at any
+size, and names what it leaves out. It reads placeable and plain WMF, EMF, and EMF+ records.
 GIMP XCF (`.xcf`) renders visible 8-bit RGB, grayscale, and indexed layers in
 versions 0 through 23. Version 12 or later can also render RGB and grayscale
 with unsigned 16-bit or 32-bit samples and 16-bit or 32-bit floating-point
@@ -296,6 +299,9 @@ try image.save("avatar.png")
 `crop`, `resize`, `flip`, filters, and channel operations mutate the image. This
 makes a processing pipeline read naturally and avoids a chain of short-lived image
 values.
+
+The module leaves these formats out on purpose: IFF ILBM, JPEG-LS (`.jls`), JPEG XS, Autodesk FLI and FLC,
+Alias PIX, PICtor, FlashPix, X-Face, SPIDER, MSP, IM, FTEX and WAL.
 
 ## Read animations and image sets
 

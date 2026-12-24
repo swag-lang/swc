@@ -121,7 +121,7 @@ impl ChannelResources
     }
 
     // Fills the name, the color and the role of the extra channel `index`.
-    mtd const describe(index: u32, inks: maybe *const Icc.InkProfile, frame: *ImageFrameInfo)
+    mtd const describe(index: u32, inks: maybe *const Icc.Transform, frame: *ImageFrameInfo)
     {
         frame.name = .name(index)
         let offset = cast(u64, index) * .displaySize
@@ -140,7 +140,7 @@ impl ChannelResources
 }
 
 // Converts the color of a channel record. An unknown color book gives black.
-private func readDisplayColor(record: [*] const u8, inks: maybe *const Icc.InkProfile)->Color
+private func readDisplayColor(record: [*] const u8, inks: maybe *const Icc.Transform)->Color
 {
     let words = [Math.readBigEndian!{u16}(record + 2), Math.readBigEndian!{u16}(record + 4),
                  Math.readBigEndian!{u16}(record + 6), Math.readBigEndian!{u16}(record + 8)]

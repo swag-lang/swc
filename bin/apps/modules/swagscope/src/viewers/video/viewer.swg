@@ -311,6 +311,7 @@ struct Panel
     anchorPending:        bool     // The next published picture re-anchors the playback clock on itself.
     hasFrame:             bool
     resumeAudioAfterSeek: bool
+    keepsReplacedTracks:  bool     // A voice that failed to stop may still read a replaced track.
     audioRangePending:    bool     // The progressive sound index does not reach the picture yet.
 
     timer:              maybe *Timer
@@ -1605,6 +1606,12 @@ private impl Panel
             {
                 try .selectAudioTrack(.audioTrackIndex)
             }
+        }
+
+        // A long film replaces its tracks as it plays. The worker that reads a subtitle picture still uses one.
+        if not .pictureLoad.started and not .keepsReplacedTracks
+        {
+            .video.releaseReplacedTracks(.audio)
         }
     }
 

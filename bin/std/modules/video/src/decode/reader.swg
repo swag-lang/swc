@@ -177,6 +177,13 @@ interface ISubtitleDecoder
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track
 }
 
+// Internal capability for a container that replaces its tracks while it is indexed.
+internal interface IReplacedTracksDecoder
+{
+    // Releases the replaced tracks, apart from those published together with `playing`.
+    mtd releaseReplacedTracks(playing: maybe *const SoundFile)
+}
+
 // Internal capability for a container that carries subtitles stored as pictures.
 internal interface IPictureSubtitleDecoder
 {
@@ -828,17 +835,38 @@ impl Reader
 
     // Returns sound track `index`, owned by this reader, or `null` past the end.
     //
-    // The track streams from its own file cursor and remains valid until the reader is closed. While
-    // [[Video.Reader.isIndexing]] is true, it can end before the sound of the file does.
+    // The track streams from its own file cursor and remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it.
+    //
+    // While [[Video.Reader.isIndexing]] is true, the track can end before the sound of the file does, and later
+    // calls give tracks with more of it or a later part. [[Audio.Voice.continueWith]] moves a voice to such a
+    // track without a gap.
     mtd const audioTrack(index: u32)->maybe *const SoundFile => .audioDecoder ? .audioDecoder.audioTrack(index) : null
+
+    // Releases the sound and subtitle tracks that this reader no longer gives, and keeps those of `playing`.
+    //
+    // Reading a long Matroska file replaces its tracks from time to time, and the replaced ones stay until
+    // the reader is closed when nothing calls this. `playing` is the sound track that a voice still plays,
+    // if any: the subtitle tracks that came with it stay too. Every other track that
+    // [[Video.Reader.audioTrack]], [[Video.Reader.subtitleTrack]] and [[Video.Reader.pictureSubtitleTrack]]
+    // returned before must no longer be in use, unless they still return it. Call it from the thread that
+    // calls them. Pictures can be decoded on another thread meanwhile.
+    mtd releaseReplacedTracks(playing: maybe *const SoundFile = null)
+    {
+        if .decoder and .audioDecoder
+        {
+            Swag.makeInterface((.decoder).buffer, unwrap .decoderType, IReplacedTracksDecoder)?.releaseReplacedTracks(playing)
+        }
+    }
 
     // Returns the number of decoded subtitle tracks carried by the opened stream.
     mtd const subtitleTrackCount()->u32 => .subtitleDecoder ? .subtitleDecoder.subtitleTrackCount() : 0
 
     // Returns subtitle track `index`, owned by this reader, or `null` past the end.
     //
-    // The returned track remains valid until the reader is closed. Its cues use the same media
-    // timeline as [[Video.Reader.frameTimestamp]].
+    // The returned track remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it. Its cues use the same media timeline as
+    // [[Video.Reader.frameTimestamp]].
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
 
     // Returns the number of subtitle tracks that hold pictures instead of text.
@@ -849,9 +877,9 @@ impl Reader
 
     // Returns picture subtitle track `index`, owned by this reader, or `null` past the end.
     //
-    // The returned track remains valid until the reader is closed, and keeps the cues it lists. Ask
-    // again for the ones indexed since. Cue times are on the timeline of
-    // [[Video.Reader.frameTimestamp]].
+    // The returned track remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it, and keeps the cues it lists. Ask again for the
+    // ones indexed since. Cue times are on the timeline of [[Video.Reader.frameTimestamp]].
     mtd const pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
     {
         return .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrack(index) : null

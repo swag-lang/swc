@@ -108,13 +108,14 @@ struct PictureIndex
     hasPicture: bool
     header:     PictureHeader
 
-    needsSync: bool = true     // Pictures cannot be decoded before the next sync picture.
-    lastSync:  PictureHeader
-    group:     u32
-    dropped:   u64     // Pictures left out because they could not be decoded.
-    captions:  maybe *Subtitle.CaptionData     // Takes the closed captions of the pictures, when they are wanted.
-    lost:      Array!{LostPicture}
-    leftOut:   u32     // Reference pictures among them since the last one of the index, after its sync picture.
+    needsSync:    bool = true     // Pictures cannot be decoded before the next sync picture.
+    lastSync:     PictureHeader
+    group:        u32
+    dropped:      u64     // Pictures left out because they could not be decoded.
+    captions:     maybe *Subtitle.CaptionData     // Takes the closed captions of the pictures, when they are wanted.
+    firstCaption: u64     // Number of the first picture there.
+    lost:         Array!{LostPicture}
+    leftOut:      u32     // Reference pictures among them since the last one of the index, after its sync picture.
 
     delayed: u64 = Swag.U64.Max     // The last picture whose place on screen depends on one to come.
     stored:  s64     // Rank in the file of the last picture, for the codecs that have some.
@@ -210,7 +211,7 @@ impl PictureIndex
 
         if let captions = .captions
         {
-            captions.picture = cast(u32, .frames.count)
+            captions.picture = cast(u32, (.firstCaption + .frames.count))
             .parser.readCaptions(unit, captions)
         }
 
@@ -272,7 +273,7 @@ impl PictureIndex
         {
             if let captions = .captions
             {
-                captions.keepPictures(.frames.count)
+                captions.keepPictures(.firstCaption + .frames.count)
             }
         }
 

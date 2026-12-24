@@ -6,7 +6,7 @@ both simultaneous CPU execution and concurrent operations that mostly wait.
 
 All new Swag types of this concurrency system belong to `bin/runtime`. Library algorithms and
 consumer migration stay in [std.core.md](std.core.md), general memory-safety prerequisites in
-[compiler.safety.md](../src/backlog/compiler.safety.md), and operating-system adapters in
+[std.compiler.md](std.compiler.md), and operating-system adapters in
 [platform.portability.md](platform.portability.md).
 
 ## Vocabulary
@@ -89,10 +89,8 @@ of simplicity when every useful helper needs an unchecked contract.
   contention, cancellation latency under stated cooperation assumptions, serial thresholds, and
   throughput against what the code did before.
 - Every implemented syntax change updates the language reference, the editor grammar, the
-  formatter and the relevant diagnostics together. Keep `SWC_BUILD_NUM` stable during ordinary
-  compiler changes; change it only for an explicit release or cache-identity decision. Isolate or
-  clear affected caches when validating changed compiler behavior. Serialized effect summaries
-  and runtime ABI changes must invalidate incompatible cached artifacts.
+  formatter and the relevant diagnostics together. Serialized effect summaries
+  and runtime ABI changes must invalidate incompatible kept code of the scripts.
 
 ### language.parallelism.002 — Nothing suspends
 

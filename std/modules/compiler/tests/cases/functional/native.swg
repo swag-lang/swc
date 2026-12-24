@@ -54,8 +54,8 @@ const Libc: [2] NativeImport = [{library: "libc.so.6"}, {library: "libc.so.6"}]
     requireRefused(ref module, {output: .SharedLibrary, entry: 0}, "a shared library has no entry function")
     requireRefused(ref module, {output: .SharedLibrary, initialize: 3}, "the function 3 that starts or ends the library does not exist")
     requireRefused(ref module, {output: .SharedLibrary, finalize: 2}, "the function `half` that starts or ends the library has parameters")
-    requireRefused(ref module, {initialize: 0}, "only a shared library has a name and functions that start and end it")
-    requireRefused(ref module, {output: .Executable, entry: 0, libraryName: "a"}, "only a shared library has a name and functions that start and end it")
+    requireRefused(ref module, {format: .Pe, initialize: 0}, "only a shared library has a name, and an executable or an object for Windows has no functions that start and end it")
+    requireRefused(ref module, {output: .Executable, entry: 0, libraryName: "a"}, "only a shared library has a name, and an executable or an object for Windows has no functions that start and end it")
     requireRefused(ref module, {output: .Executable, entry: 0, imports: Libc, loader: ""}, "a symbol, a library or a loader has an empty name, or a zero byte in it")
 }
 

@@ -116,6 +116,19 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
         discard out.endSection(Section{name: name, type: .Rela, flags: .InfoIsLink, link: symbols, info: target, align: 8, entry: RelaSize}, start)
     }
 
+    // Adds a list that holds one function.
+    func addCalled(out: *Writer, name, fields: string, type: SectionType, symbols: u32, function: u64)
+    {
+        out.align(8)
+        var start = out.size()
+        out.zeros(8)
+        let list = cast(u32, out.sections.count)
+        discard out.endSection(Section{name: name, type: type, flags: .Allocated | .Writable, align: 8, entry: 8}, start)
+        start = out.size()
+        out.rela(0, Text, .Address, cast(s64, function))
+        discard out.endSection(Section{name: fields, type: .Rela, flags: .InfoIsLink, link: symbols, info: list, align: 8, entry: RelaSize}, start)
+    }
+
     if program.hasUnwind
     {
         out.align(8)
@@ -147,6 +160,17 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
 
             addSection(ref out, i ? ".rela.debug_line" : ".rela.debug_info", symbols, abbreviations + 1 + i, start)
         }
+    }
+
+    // Whoever holds the object calls these, before its own code and at its end.
+    if program.initialize != NoValue
+    {
+        addCalled(ref out, ".init_array", ".rela.init_array", .Constructors, symbols, code.functions[program.initialize].start)
+    }
+
+    if program.finalize != NoValue
+    {
+        addCalled(ref out, ".fini_array", ".rela.fini_array", .Destructors, symbols, code.functions[program.finalize].start)
     }
 
     // An empty note tells the linker that no code runs on the stack.

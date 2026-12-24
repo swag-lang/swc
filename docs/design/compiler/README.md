@@ -600,7 +600,11 @@ The semantic layer differs on purpose in these cases:
   variables. `swc-cpp` has the same rule.
 - An evaluation whose result holds the address of something as a number is refused, since the number would be the address
   that the compiler had. `cast(u64, text.buffer)` alone stays an address, which the program corrects when it is loaded:
-  it is accepted, and `swc-cpp` refuses it. A comparison with null and a remainder are plain numbers.
+  it is accepted, and `swc-cpp` refuses it. A comparison with null and a remainder by a small alignment are plain numbers.
+  To tell them from `cast(u64, text.buffer) >> 4`, an evaluation that takes an address for a number runs a second time with
+  its memory elsewhere, and a result that changes is refused. This misses what is the same at both places, such as the test
+  of one bit or the highest digits, an address read as bytes through another pointer, and an evaluation too long to run
+  twice or that calls a foreign library.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.

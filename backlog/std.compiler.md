@@ -137,14 +137,15 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
-- Evidence: 49 of the 64 sources of `bin/unittests/sanity` pass. The others mostly expect
-  `sanity_err_borrow_invalidated`, for a view read after its owner has changed, or the notes that say where a
-  view was taken and where a loop reads its collection. `sanity_err_collection_mutated` is not reported yet.
-- Evidence: `docs/design/compiler/README.md` states where the analysis runs.
-- Evidence: `let found = find(ref list, 2)`, then `list.reserve(64)` and a read of `found`, is accepted and reads freed
-  memory. So is `let e = unwrap (ref list).buffer + 1`. In `let {parent, name} = v.resolve(path)`, where only `parent`
-  views `v`, a change of `v` must leave `name` valid: this is accepted today and must stay so.
-- Next: write the invalidation messages with these notes, then `sanity_err_collection_mutated`.
+- Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
+  applications and `swcs` give no false error, in `release` and in `devmode`.
+- Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
+  an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
+- Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
+  `verify_expectations` of `bin/unittests/workspace`, expects it.
+- Evidence: a function that stores the address of its own variable in the memory of its caller, then clears it, is
+  accepted, also when a check can fail in between and leave it there.
+- Next: write `sanity_err_borrow_owning_cast`, then decide the last case.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 

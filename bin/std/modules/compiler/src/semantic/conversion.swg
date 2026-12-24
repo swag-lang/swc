@@ -1160,13 +1160,7 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
 
     if decided.step == .ToInterface
     {
-        let isKept = context.role != .Argument and context.role != .Explicit
-        if isKept and value.flags & .Owned and lifetimeOf(body.program, value.type) != .Zero
-        {
-            // The object ends with the statement.
-            return body.unsupported(node, "an interface to a temporary value that owns something")
-        }
-
+        // An object that owns something ends with the statement, and the analysis of the views tells when it is kept.
         return makeInterfaceOf(body, value, target, node)
     }
 

@@ -355,7 +355,30 @@ it, so discuss the contract before the code.
   does not. The address of what a variable owns, such as the buffer of an array, ends with the variable.
 - `ReleaseAnalyzer` finds what is true on every path: a block used or given back again after its release, and the
   release of an address that no allocator gave. It names each value, and forgets what an unknown call can write.
+  Its summary tells which addresses of the caller a new block holds.
 - What a value owns goes where the value is moved, and its views with it.
+- `ViewChanges` finds the views that are read after their storage was changed. The analysis gives it each change:
+  a method that releases or moves what its receiver owns, an error that takes the place of another one, and a tagged
+  union that gets another case. Then it walks the paths, for the few variables that show what changes: from the change
+  back to where the variable was given its value, and from the change to an instruction that reads it.
+- Only a variable that the source names is judged there. The ones that a collection declares to go from an element to
+  the next are not, nor is a view of what a variable shows without owning it.
+- A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
+  source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
+  collection provides.
+- A collection cannot change while a loop visits it, unless the loop ends there. `swc` refuses every method without
+  `const`; here one that does not write its receiver, such as a `toSlice` that gives a mutable slice, is accepted.
+- An owned field that was emptied, or that was given another block, no longer leads to the views taken before.
+- The code under `if false` is written and judged, although nothing goes there. The optimizer removes it.
+- A wrong view hides the names that its function declares for nothing, since the correction can need them. These are
+  reported with the body, and `retractUnused` takes them back.
+- The memory that unknown code gives can belong to others: a view stored there is judged at the end, unless the
+  function lent it to a call before.
+- A function that looks for a type in a dynamic value has no summary, because it can go through any number of them.
+  `viewedBy` follows its code instead when the description that it receives is known. A cast to a type known at run
+  time can give a view of storage of the function: `PlaceMarkKind.Cast` names it.
+- A summary also tells which address of the caller is in the memory of the caller when a check fails. What a function
+  writes later to take the address back does not run then, and the handler of the failure can read it.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
   wrong.
 - After a move or a copy, the new value shows its own content and no longer the old place. A type with

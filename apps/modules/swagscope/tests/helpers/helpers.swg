@@ -27,8 +27,7 @@ func scopeTestFixturePath(name: string, loc: Swag.SourceCodeLocation = #callerlo
 // with [[discardIsolatedScopeFixture]].
 func isolatedScopeFixture(name: string, loc: Swag.SourceCodeLocation = #callerlocation, asName: string = "")->String
 {
-    let folder = Testing.tempFilePath("scope-fixture-", "")
-    expect Directory.create(folder)
+    let folder = privateReadingFolder("scope-fixture-")
 
     let bytes    = expect File.readAllBytes(scopeTestFixturePath(name, loc))
     let fileName = asName.count == 0 ? name : asName
@@ -40,7 +39,26 @@ func isolatedScopeFixture(name: string, loc: Swag.SourceCodeLocation = #callerlo
 // Deletes the private folder created for a fixture or a golden temporary file.
 func discardIsolatedScopeFixture(file: string)
 {
-    discard catch Directory.delete(Path.directoryName(file) orelse "", recurse: true)
+    var folder = Path.directoryName(file) orelse ""
+    while Path.fileName(folder) == "reading" or Path.fileName(folder) == "library"
+    {
+        folder = Path.directoryName(folder) orelse ""
+    }
+
+    discard catch Directory.delete(folder, recurse: true)
+}
+
+// Makes a new empty folder whose last two names never change. A pane's top bar draws the path of
+// its file, so a golden cannot show the random name that keeps one test apart from another.
+func privateReadingFolder(prefix: string)->String
+{
+    let root = Testing.tempFilePath(prefix, "")
+    expect Directory.create(root)
+    let library = Path.combine(root, "library")
+    expect Directory.create(library)
+    let folder = Path.combine(library, "reading")
+    expect Directory.create(folder)
+    return folder
 }
 
 // Compares an image against the application's viewer goldens.
@@ -514,12 +532,7 @@ func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.Mod
 
 // Gives a golden a stable visible filename in a new private folder.
 // Use [[discardIsolatedScopeFixture]] to remove its file and folder.
-func goldenTempFile(name: string)->String
-{
-    let folder = Testing.tempFilePath("scope-golden-", "")
-    expect Directory.create(folder)
-    return Path.combine(folder, name)
-}
+func goldenTempFile(name: string)->String => Path.combine(privateReadingFolder("scope-golden-"), name)
 
 // Also paints the initial frame for tests that inspect rendered content or its caches.
 func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow

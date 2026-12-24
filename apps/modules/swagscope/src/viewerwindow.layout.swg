@@ -468,8 +468,9 @@ impl ViewerWindow
         .documentHost.padding = Math.Vector4{0, strip + search, 0, 0}
         if let markdown = readingMarkdownView(.currentView)
         {
-            // Let the page reach the chrome when both use the same reading appearance.
-            if Viewers.MarkdownText.g_ViewerSettings.themeIndex == 0 or .appearanceButton.appearanceTheme == .Document
+            // With no top bar between them, let the page reach the chrome when both use the same
+            // reading appearance.
+            if not .hasPaneBar() and (Viewers.MarkdownText.g_ViewerSettings.themeIndex == 0 or .appearanceButton.appearanceTheme == .Document)
             {
                 .documentHost.padding.y = 0
                 markdown.padding.y      = strip + search

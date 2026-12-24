@@ -485,6 +485,12 @@ impl Program
         return .units[unit].source.slice(tokens.items[token].start, tokens.lengthOf(token))
     }
 
+    // Gives back what remembers the name of each token, which only a message still asks for once the bodies are written.
+    mtd forgetTokenNames()
+    {
+        .tokenNames.free()
+    }
+
     // Returns the name a token spells.
     mtd nameOf(unit: u32, token: TokenId)->NameId
     {
@@ -1094,6 +1100,9 @@ impl Program
         let known = .relocatedAt(offset)
         return known == 0 ? null : ref .module.relocations[known - 1]
     }
+
+    // Returns, for each 8 bytes of the data, the relocation of the address that starts there plus one, or zero.
+    mtd const relocatedPlaces()->*const Array!{u32} => ref .relocated
 
     // Returns the place in the relocations plus one of the address at `offset`, or zero.
     private mtd const relocatedAt(offset: u64)->u32

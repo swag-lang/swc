@@ -538,13 +538,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
-- Evidence: on Linux with four threads, the peak of a build is 952 MB for `swagscope` in release and 998 MB in devmode,
-  559 and 603 MB for `swagcapture`. It is at the analysis of the views. In `swagscope`, 5.4 million instructions then
-  take 175 MB, the trees 100, the tokens 58, the texts 46, the symbols 57, the marks 49 and the names of the tokens 29.
-- Evidence: the allocator keeps blocks and pages for later, up to 290 MB in the native writer. Freeing the names of the
-  tokens before the analysis changes nothing, for this reason. Its attributes still read the trees.
-- Next: resolve the attributes before the analysis, then free the trees and the names together. Let a command compare a
-  build with its limit.
+- Evidence: on Linux with four threads, the peak of a build of `swagscope` is 890 MB in release and 957 MB in devmode.
+  It is at the analysis of the views, a little above the evaluations that end the bodies. The instructions then take
+  200 MB, the trees 100, the tokens 59, the symbols 57, the texts 47 and the marks 35. The writer of the file stays
+  under 810 MB, now that the allocator gives back what it keeps before the optimizer and before that writer.
+- Evidence: each thread of the analysis of the views adds about 15 MB: 60 MB with one thread and 100 with four.
+- Evidence: about forty places read the trees by their source, and some of them resolve a symbol of the runtime after the
+  bodies. A task can still write the trees of a module for the next command.
+- Next: list what reads the trees once the bodies are written, with a compiler in devmode that finds them empty, then
+  free those of the imported modules there. Let a command compare a build with its limit.
 - Done when: the builds of `core`, `gui` and `swagscope` have a limit that a command checks, and stay under it.
 - Related: std.compiler.072
 

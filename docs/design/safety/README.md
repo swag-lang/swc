@@ -176,10 +176,13 @@ These rules make a call safe without its body:
 - What a call ends must not be reached by another of its arguments. Two locals are apart. Two pointers that can lead
   to the same type, by what their types hold, are not. The body can then use its parameters without asking whether
   they are the same.
-- An error that a call raises shows all of its view parameters, unless its type owns what it says.
+- An error that a call raises shows nothing. It has its own copy of its fields `string`, and `fail` refuses any other view of a
+  parameter or of a local, such as a slice, a pointer or an `any`.
 - A place whose content was moved out by a call has received another value, or its type is `maybe`.
 - `ends any Wnd` ends every view of a `Wnd`, or of what it holds, that the caller has: the code after the call goes back
-  to its `Handle`. `pin` keeps one object alive for a block, and its
+  to its `Handle`. The caller repeats the clause, unless it gives the objects to the call itself, by a variable that it owns
+  and that nobody else reaches: no parameter and no variable of the program leads to them, and no call put in this variable
+  an object that comes from elsewhere. `pin` keeps one object alive for a block, and its
   release then waits for the end of the block. If its owner goes first, its `Up` is cleared.
 
 A type whose objects are reached from everywhere, such as `Wnd`, does not release them where they are closed. It gives

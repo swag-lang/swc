@@ -110,7 +110,6 @@ impl MemoryChecker
         }
 
         .readClosures(at, args)
-        .readError(info, args, params.toSlice())
         .readGiven(at, callee, info, params.toSlice(), ref shown)
         if shown.isEmpty()
         {
@@ -250,36 +249,6 @@ impl MemoryChecker
                 }
             }
         }
-    }
-
-    // An error that a call raises can show the texts that the call received.
-    //
-    // The object of a pointer is not one of them: the code that raises an error cannot say yet that this one shows it.
-    private mtd readError(info: *const FunctionInfo, args: [..] const IrValue, params: [..] const MemoryPlace)
-    {
-        if not info.isFallible or args.count == 0 or not .isAddress(args[args.count - 1])
-        {
-            return
-        }
-
-        let program = unwrap .program
-        var shown: Array!{MemoryPlace}
-        for i in params.count where params[i].region != NoValue and canSay(program.types.storageKind(program.types.plainOf(program.params[info.firstParam + i].type)))
-        {
-            shown.add(params[i])
-        }
-
-        if shown.isEmpty()
-        {
-            return
-        }
-
-        let state  = .placeAt(args[args.count - 1], 0, WholeSize)
-        let region = .graph.add(.Zero, 0, Native.Invalid)
-        .graph.regions[.graph.find(state.region)].type = Native.Invalid
-        discard .show(region, Native.Invalid, shown.toSlice(), true)
-        .stores.add(MemoryStore{at: cast(u32, .current), target: {region: state.region}, source: region, first: 0, size: WholeSize})
-        .joinWord(.graph.wordAt(state.region, AnyOffset, ref .types), state.region, region, AnyOffset)
     }
 
     // A closure that a call receives can run, and does what its body does to what it captured.
@@ -704,6 +673,3 @@ impl MemoryChecker
         }
     }
 }
-
-// Returns whether a parameter is something that an error says, as a name or a text.
-private func canSay(kind: TypeKind)->bool => kind == .String or kind == .CString or kind == .Slice or kind == .Any

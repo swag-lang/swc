@@ -268,7 +268,14 @@ impl MemoryChecker
             for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].flags != .Fixed
             {
                 let type = .graph.regions[i].type
-                if .graph.regions[i].flags & .Local and type == Native.Invalid
+                let flags = .graph.regions[i].flags
+                if flags & .Local and type == Native.Invalid
+                {
+                    continue
+                }
+
+                // Nobody else releases a variable of the function.
+                if event.isStorage and (flags == .Local or flags == .Result) and .graph.isOne(cast(u32, i))
                 {
                     continue
                 }
@@ -468,6 +475,11 @@ impl MemoryChecker
 
     private mtd judgeClass(event: *const MemoryEvent)
     {
+        if .isOwn(event)
+        {
+            return
+        }
+
         for ref known in .classes
         {
             if known.count == 0 and (known.type == event.place.type or .types.endsWith(known.type, event.place.type))
@@ -495,6 +507,96 @@ impl MemoryChecker
         }
 
         .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(event))}, {"what", Format.toString("ends any %", .classText(ref place))})
+    }
+
+    // Returns whether what a call ends hangs from variables of the function, which nobody else can reach.
+    //
+    // The callee finds its objects in its arguments and in the variables of the program: a signature does not say which ones it
+    // reads, so any variable that leads to the type counts.
+    private mtd isOwn(event: *const MemoryEvent)->bool
+    {
+        let code = unwrap .code
+        let goal = event.place.type
+        let inst = ref code.code[event.at]
+        if inst.op != .Call or event.callee == NoValue
+        {
+            return false
+        }
+
+        for type in .signatures!.structs.globals where .types.reaches(type, goal)
+        {
+            return false
+        }
+
+        let args = rangeOf(ref code.arguments, inst.b, inst.imm)
+        .stamp += 1
+        .queue.clear()
+        for value in args
+        {
+            if .isAddress(value) and not .isError(value)
+            {
+                .push(.regionOf[value])
+            }
+        }
+
+        var isHeld: bool
+        var at = 0_u64
+        while at < .queue.count
+        {
+            let region = .queue[at]
+            at += 1
+            isHeld = isHeld or .canGive(.graph.regions[region].type, goal)
+            if .isOther(region, goal)
+            {
+                return false
+            }
+
+            var word = .graph.regions[region].firstWord
+            while word != NoValue
+            {
+                .push(.graph.words[word].target)
+                word = .graph.words[word].next
+            }
+        }
+
+        // Nothing here has one: the call ends what its caller does not see.
+        if not isHeld
+        {
+            return false
+        }
+
+        // A call that had an object from elsewhere beside one of them can have put it there.
+        for i in code.code.count where (code.code[i].op == .Call or code.code[i].op == .CallHost) and i != event.at
+        {
+            let given = rangeOf(ref code.arguments, code.code[i].b, code.code[i].imm)
+            var hasOwn, hasOther: bool
+            for value in given where .isAddress(value) and not .isError(value)
+            {
+                let region = .graph.find(.regionOf[value])
+                hasOwn   = hasOwn or .stamps[region] == .stamp and .graph.regions[region].flags != .Fixed
+                hasOther = hasOther or .isOther(region, goal)
+            }
+
+            if hasOwn and hasOther
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether a function that has something of a type can find an object of type `goal` from it.
+    private mtd canGive(type, goal: TypeId)->bool => .types.isOpaque(type) or .program!.types.plainOf(type) == .program.types.plainOf(goal) or .types.reaches(type, goal)
+
+    // Returns whether a value is the place where the error of the function goes.
+    private mtd isError(value: IrValue)->bool => .error != NoValue and .graph.find(.regionOf[value]) == .graph.find(.error)
+
+    // Returns whether a region comes from elsewhere, and can lead to an object of a type.
+    private mtd isOther(region: u32, goal: TypeId)->bool
+    {
+        let item = ref .graph.regions[region]
+        return .outside[region] != OnlyLocal and .canGive(item.type, goal)
     }
 
     // Returns whether a value that moves had something that a view can show.
@@ -550,7 +652,11 @@ impl MemoryChecker
 
             if goal.flags == .Result
             {
-                if goal.index == 0 and (signature.isInferred or not signature.needsResult)
+                if goal.index == 1
+                {
+                    .judgeError(store.at)
+                }
+                else if (signature.isInferred or not signature.needsResult)
                 {
                     .judgeResult(ref store)
                 }
@@ -559,6 +665,26 @@ impl MemoryChecker
             }
 
             .judgeKeeps(ref store, ref goal)
+        }
+    }
+
+    // Reports an error that shows what a parameter leads to: a call does not say what its errors show.
+    private mtd judgeError(at: u32)
+    {
+        let info = unwrap .info
+        for ref root in .climbed where root.flags & .Param
+        {
+            if root.index < info.paramCount
+            {
+                let param = ref .program!.params[info.firstParam + root.index]
+                if param.isMove or param.isForward
+                {
+                    continue
+                }
+            }
+
+            .report(.StrictErrEscapingView, at)
+            return
         }
     }
 

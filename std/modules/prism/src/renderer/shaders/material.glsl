@@ -1238,6 +1238,20 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #endif
         probes = sampleProbeTransport(position, m.ng, diffuseNormal, reflection, needsDiffuse, needsSpecular, true, reflected, reflectedSky);
 #ifdef PASS_OPAQUE
+        // A probe across a thin wall can see open sky at a closed corner.
+        // A covered screen receiver has its own visibility. Limit the volume's
+        // excess energy there, preserving narrow reflection lobes.
+        if (screen.gathered && reflectedSky.a > 0.0 && screen.indirect.a > 0.25)
+        {
+            vec3 local = screen.indirect.rgb * (Pi / screen.indirect.a);
+            float reference = max(maxComponent(local), 1e-5);
+            float support = smoothstep(0.25, 0.75, screen.indirect.a);
+            float excess = smoothstep(2.0 * reference, 4.0 * reference, maxComponent(probes.rgb));
+            probes.rgb = mix(probes.rgb, local, excess * support);
+            float broad = smoothstep(0.5, 0.75, m.perceptualRoughness);
+            float skyExcess = smoothstep(2.0 * reference, 4.0 * reference, maxComponent(reflectedSky.rgb));
+            reflectedSky *= 1.0 - broad * skyExcess * support;
+        }
         // Let traced radiance fill the fraction the cache cannot yet supply.
         screen.reflection *= 1.0 - probeShare * probes.a;
         needsSpecular = screen.reflection.a < 1.0;

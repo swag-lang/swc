@@ -2,7 +2,7 @@
 
 using Core, Core.Math, Pixel
 
-func wallLuminance(color: Color)->f32
+func motionLuminance(color: Color)->f32
 {
     return 0.2126 * cast(f32, color.r) + 0.7152 * cast(f32, color.g) + 0.0722 * cast(f32, color.b)
 }
@@ -70,7 +70,7 @@ func wallLuminance(color: Color)->f32
                 for x in Width
                 {
                     let color = image.pixelColor(cast(s32, x), cast(s32, y + FirstWallRow))
-                    reference[y * Width + x] += wallLuminance(color) / ReferenceCount
+                    reference[y * Width + x] += motionLuminance(color) / ReferenceCount
                 }
             }
         }
@@ -84,7 +84,7 @@ func wallLuminance(color: Color)->f32
             for x in Width
             {
                 let color = image.pixelColor(cast(s32, x), cast(s32, y + FirstWallRow))
-                let error = wallLuminance(color) - reference[y * Width + x]
+                let error = motionLuminance(color) - reference[y * Width + x]
                 dark   += error < -8 ? 1 : 0
                 bright += error > 5 ? 1 : 0
             }
@@ -101,9 +101,8 @@ func wallLuminance(color: Color)->f32
     Swag.check(brightRate < 9, Format.toString("bright patches cover % percent of the measured wall pixels after the turn", brightRate))
 }
 
-// The left wall enters from the edge during a turn. Compare the same patch
-// immediately and after the camera stops. Signed error measures lost light,
-// absolute error catches bands that would otherwise cancel one another.
+// Keep separate budgets for the whole image, the entering strip and the
+// eighth frame after stopping. A good average can hide a noisy edge.
 #[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
@@ -117,7 +116,21 @@ func wallLuminance(color: Color)->f32
         return
     }
 
-    let scene = expect Scene.load(testFixturePath("salon-cove.glb"))
+    checkGatherPath(gpu, "salon-cove", travel: false, maxError: 4, maxEdge: 5, maxStopped: 3)
+    checkGatherPath(gpu, "courtyard-porch", travel: false, maxError: 3, maxEdge: 3, maxStopped: 2.5)
+    checkGatherPath(gpu, "forge-mirror", travel: true, maxError: 6, maxEdge: 6, maxStopped: 5.5)
+    checkGatherPath(gpu, "light-well-oculus", travel: true, maxError: 5.5, maxEdge: 3, maxStopped: 5)
+    checkGatherPath(gpu, "relay-gold", travel: false, maxError: 4.5, maxEdge: 6, maxStopped: 4)
+    checkGatherPath(gpu, "periscope-silver", travel: true, maxError: 2.5, maxEdge: 2.5, maxStopped: 2.5)
+    checkGatherPath(gpu, "periscope-silver", travel: false, maxError: 4.5, maxEdge: 5, maxStopped: 3.5)
+    checkGatherPath(gpu, "hall-pin", travel: false, maxError: 7, maxEdge: 9, maxStopped: 6)
+    checkGatherPath(gpu, "canopy-amberfirst", travel: false, maxError: 3.5, maxEdge: 4, maxStopped: 2.5)
+    checkGatherPath(gpu, "uplink-silver", travel: false, maxError: 4.5, maxEdge: 4, maxStopped: 4)
+}
+
+func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge, maxStopped: f32)
+{
+    let scene = expect Scene.load(testFixturePath(Format.toString("%.glb", name)))
     var start: OrbitCamera
     Swag.require(start.fitScene(ref scene, 0))
     let eye = start.position()
@@ -127,9 +140,25 @@ func wallLuminance(color: Color)->f32
     renderer.settings.resolution.dynamic  = false
     renderer.settings.resolution.maxScale = 0.5
     renderer.settings.autoExposure.adaptationSpeed = 0
+    if name == "courtyard-porch" or name == "canopy-amberfirst"
+    {
+        renderer.settings.solarSky = {enabled: true, hour: 12}
+        if name == "canopy-amberfirst"
+        {
+            renderer.settings.exposure = {0.3}
+        }
+    }
+    else if name == "relay-gold" or name == "uplink-silver" or name == "hall-pin"
+    {
+        renderer.settings.environmentIntensity = 0
+        renderer.settings.exposure = {name == "hall-pin" ? 4.0 : 6.0}
+    }
+
     renderer.setRenderScale(0.5)
     expect renderer.upload(ref scene)
-    let target = expect gpu.createTarget({width: 960, height: 540})
+    const Width  = 960
+    const Height = 540
+    let target = expect gpu.createTarget({width: Width, height: Height})
     defer gpu.destroyTarget(target)
 
     for 76
@@ -141,15 +170,86 @@ func wallLuminance(color: Color)->f32
     for frame in 32
     {
         camera = start
-        camera.orbit(Angle.fromDegrees(cast(f32, frame)), Angle.fromDegrees(0))
-        camera.target += eye - camera.position()
+        if travel
+        {
+            camera.target += camera.axes().right * (0.006 * camera.distance * cast(f32, frame))
+        }
+        else
+        {
+            camera.orbit(Angle.fromDegrees(cast(f32, frame)), Angle.fromDegrees(0))
+            camera.target += eye - camera.position()
+        }
+
         expect renderer.render(ref world, camera, target, {})
     }
 
     let moving = expect gpu.readTarget(target)
-    for 80
+    for 8
     {
         expect renderer.render(ref world, camera, target, {})
+    }
+
+    let stopped = expect gpu.readTarget(target)
+    for 71
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let previous = expect gpu.readTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    let settled = expect gpu.readTarget(target)
+    var motionError, edge, after, flicker, totalLight: f32
+    const Strip = 160
+    for y in Height
+    {
+        for x in Width
+        {
+            let px        = cast(s32, x)
+            let py        = cast(s32, y)
+            let reference = motionLuminance(settled.pixelColor(px, py))
+            let delta     = Math.abs(motionLuminance(moving.pixelColor(px, py)) - reference)
+            totalLight  += reference
+            motionError += delta
+            after       += Math.abs(motionLuminance(stopped.pixelColor(px, py)) - reference)
+            flicker     += Math.abs(motionLuminance(previous.pixelColor(px, py)) - reference)
+            if travel ? x >= Width - Strip : x < Strip
+            {
+                edge += delta
+            }
+        }
+    }
+
+    motionError /= Width * Height
+    after       /= Width * Height
+    edge        /= Strip * Height
+    flicker     /= Width * Height
+    Console.printf("%: motion %, entering edge %, stopped %, flicker %\n", name, motionError, edge, after, flicker)
+    Swag.check(flicker < 0.5, Format.toString("% changes by % levels between the last two still frames", name, flicker))
+    Swag.check(totalLight > Width * Height * 20, Format.toString("% has no usable lighting reference", name))
+    Swag.check(motionError < maxError, Format.toString("% differs from its settled image by % levels in motion", name, motionError))
+    Swag.check(edge < maxEdge, Format.toString("% differs by % levels at the entering edge", name, edge))
+    Swag.check(after < maxStopped, Format.toString("% still differs by % levels eight frames after stopping", name, after))
+    if name == "periscope-silver" and not travel
+    {
+        // The floor seam fills only a few rows. A frame average misses it.
+        var bright: u32
+        for y in 480 until 540
+        {
+            for x in 140 until 220
+            {
+                let px     = cast(s32, x)
+                let py     = cast(s32, y)
+                let excess = motionLuminance(moving.pixelColor(px, py)) - motionLuminance(settled.pixelColor(px, py))
+                bright += excess > 60 ? 1 : 0
+            }
+        }
+
+        Swag.check(bright < 48, Format.toString("the periscope floor seam covers % bright pixels", bright))
+    }
+
+    if name != "salon-cove"
+    {
+        return
     }
 
     // Measure the contrast between columns half a probe tile apart.
@@ -157,7 +257,6 @@ func wallLuminance(color: Color)->f32
     const Columns = 150
     const Rows    = 250
     const Step    = 16
-    let settled = expect gpu.readTarget(target)
     var column: [Columns] f32
     var bias, error, contrast: f32
     for x in Columns
@@ -166,8 +265,8 @@ func wallLuminance(color: Color)->f32
         {
             let px    = 30 + cast(s32, x)
             let py    = 160 + cast(s32, y)
-            let light = wallLuminance(moving.pixelColor(px, py))
-            let delta = light - wallLuminance(settled.pixelColor(px, py))
+            let light = motionLuminance(moving.pixelColor(px, py))
+            let delta = light - motionLuminance(settled.pixelColor(px, py))
             column[x] += light / Rows
             bias      += delta
             error     += Math.abs(delta)

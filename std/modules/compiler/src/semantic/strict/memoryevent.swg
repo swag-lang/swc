@@ -11,6 +11,11 @@ impl MemoryChecker
     private mtd finish()
     {
         .joinLoose()
+        .graph.trim()
+        .climbLists.clear()
+        .climbKept.clear()
+        .isSettled = true
+        .findNamed()
         let count = .graph.regions.count
         reset(ref .backStart, count + 1, 0_u32)
         for ref region, i in .graph.regions where region.up == i
@@ -59,6 +64,26 @@ impl MemoryChecker
         for i in .events.count where not .graph.isOver()
         {
             .spread(.events.opIndexPtr(i))
+        }
+    }
+
+    // Lists the regions with a name that keep the words of an outline, or that did.
+    private mtd findNamed()
+    {
+        .named.clear()
+        for ref region, i in .graph.regions where region.up == i and region.isOutline
+        {
+            var at = region.firstLink
+            while at != NoValue
+            {
+                var link = .graph.links[at]
+                at = link.next
+                if link.kind == .Same and .graph.regions[.graph.find(link.region)].flags != .Zero
+                {
+                    link.next = cast(u32, i)
+                    .named.add(link)
+                }
+            }
         }
     }
 
@@ -144,6 +169,27 @@ impl MemoryChecker
             return
         }
 
+        // The views that a function keeps often come from the same place. The answer stays once the regions no longer change.
+        let canKeep = .isSettled and allowed.count == 0 and not .isJudging
+        var asked   = 4 * cast(u64, start.region) + cast(u8, .climbGoal)
+        asked = mixed(mixed(asked, start.first), start.size)
+        let known = canKeep ? .climbLists.find(asked) : Swag.U64.Max
+        if known != Swag.U64.Max
+        {
+            .graph.steps += known & 0xFFFFFFFF
+            .climbed.add(rangeOf(ref .climbKept, cast(u32, known >> 32), known & 0xFFFFFFFF))
+            return
+        }
+
+        defer
+        {
+            if canKeep and not .graph.isOver()
+            {
+                .climbLists.set(asked, .climbKept.count << 32 | .climbed.count)
+                .climbKept.add(.climbed.toSlice())
+            }
+        }
+
         .roots.add(start)
         .climbs.start(.graph.regions.count)
         .climbCount.resize(.graph.regions.count)
@@ -151,7 +197,7 @@ impl MemoryChecker
         .followed.start(2 * .graph.regions.count)
         discard .addPlace(ref start)
         var at = 0_u64
-        while at < .roots.count and not .graph.isOver()
+        while at < .roots.count and not .graph.isOver() and not .hasClimbGoal()
         {
             .graph.steps += 1
             let step = .roots[at]
@@ -175,13 +221,33 @@ impl MemoryChecker
             }
 
             // Where a region is does not depend on which part of it is asked, unless the way itself is.
-            let isFollowed = allowed.count == 0 and
-                             not item.isOutline and
-                             not .followed.add(2 * step.region + (step.shown != NoValue ? 1_u32 : 0))
+            let canSkip    = allowed.count == 0 and (not item.isOutline or not .isJudging or .classes.isEmpty())
+            let isFollowed = canSkip and not .followed.add(2 * step.region + (step.shown != NoValue ? 1_u32 : 0))
+            if isFollowed and item.isOutline
+            {
+                // Its regions were followed too. Only those with a name tell which part it is.
+                for ref link in .named where link.next == step.region
+                {
+                    var next = step
+                    next.region = .graph.find(link.region)
+                    .graph.steps += 1
+                    if .addPlace(ref next)
+                    {
+                        .roots.add(next)
+                    }
+                }
+            }
+
             var link = isFollowed ? NoValue : item.firstLink
             while link != NoValue
             {
                 let part = .graph.links[link]
+                if part.kind == .Shown and .climbGoal == .Own
+                {
+                    link = part.next
+                    continue
+                }
+
                 if part.kind != .Same and .isStatedWay(ref step, ref part, allowed)
                 {
                     link = part.next
@@ -213,6 +279,26 @@ impl MemoryChecker
                 link = part.next
             }
         }
+    }
+
+    // Returns whether the search has what it looked for. The roots come in the order of their distance.
+    private mtd const hasClimbGoal()->bool
+    {
+        if .climbGoal == .All
+        {
+            return false
+        }
+
+        for ref root in .climbed
+        {
+            let isOwn = root.flags & .Local or root.flags & .Given
+            if .climbGoal == .Own ? isOwn : not (root.flags & .Local) and root.flags != .Fixed
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Remembers a place that the search found, which becomes all of its region past a few parts. Returns false when it was there.
@@ -465,15 +551,19 @@ impl MemoryChecker
     // Adds what can be a part of the content that ends, and that calls gave without saying where it is.
     private mtd pushParts(region: u32, first, size: u64, type: TypeId)
     {
-        var steps: Array!{MemoryRoot}
+        let steps = ref .partSteps
+        steps.clear()
         steps.add(MemoryRoot{region: region, first: first, size: size})
+        .partSeen.start(.graph.regions.count)
+        discard .partSeen.add(region)
+        .outlineSeen.clear()
         .visits.start(.graph.regions.count)
         var isLoose: bool
         var at = 0_u64
         while at < steps.count and not .graph.isOver()
         {
             let step = steps[at]
-            .graph.steps += .backStart[step.region + 1] - .backStart[step.region] + steps.count / 8 + 1
+            .graph.steps += .backStart[step.region + 1] - .backStart[step.region] + 1
             for i in .backStart[step.region] until .backStart[step.region + 1]
             {
                 if .backLinks[i].kind != .Same
@@ -483,6 +573,13 @@ impl MemoryChecker
                 }
 
                 let outline = .backLinks[i].region
+                let part    = mixed(mixed(2 * cast(u64, outline) + (isLoose ? 1_u64 : 0), step.first), step.size)
+                if .outlineSeen.contains(part)
+                {
+                    continue
+                }
+
+                .outlineSeen.set(part, 1)
                 .graph.steps += .backStart[outline + 1] - .backStart[outline]
                 for k in .backStart[outline] until .backStart[outline + 1]
                 {
@@ -496,18 +593,11 @@ impl MemoryChecker
             {
                 let part = .graph.links[link]
                 let goal = .graph.find(part.region)
-                var isKnown: bool
-                for ref known in steps where known.region == goal
-                {
-                    isKnown = true
-                    break
-                }
-
-                if part.kind == .Inside and not isKnown
+                if part.kind == .Inside and .partSeen.add(goal)
                 {
                     steps.add(MemoryRoot{region: goal, first: part.first, size: part.size})
                 }
-                else if part.kind == .Same and not isKnown
+                else if part.kind == .Same and .partSeen.add(goal)
                 {
                     steps.add(MemoryRoot{region: goal, first: step.first, size: step.size})
                 }
@@ -870,7 +960,9 @@ impl MemoryChecker
             }
 
             let store = .stores[i]
+            .climbGoal = .Outside
             .climb(store.target.region, store.target.first, store.target.size, [])
+            .climbGoal = .All
             var goal: MemoryRoot
             goal.flags = .Local
             for ref root in .climbed where not (root.flags & .Local) and root.flags != .Fixed
@@ -884,10 +976,17 @@ impl MemoryChecker
                 continue
             }
 
+            .climbGoal = .Own
             .climb(store.source, store.first, store.size, [], store.base)
+            .climbGoal = .All
             if .hasLocal(store.at)
             {
                 continue
+            }
+
+            if goal.flags != .Result or goal.index == 1 or signature.isInferred
+            {
+                .climb(store.source, store.first, store.size, [], store.base)
             }
 
             if goal.flags == .Result

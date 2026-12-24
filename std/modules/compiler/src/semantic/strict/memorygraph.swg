@@ -155,10 +155,10 @@ const MaxWords = 64_u32
 // outline end with it.
 const HeadOffset = AnyOffset - 1
 
-// Adds a number to a key, where each bit of the two counts.
+// Adds a number to a key. The key is spread before, so that a small number does not undo a small key.
 func mixed(key, part: u64)->u64
 {
-    let result = (key ^ part) * #wrap 0x9E3779B97F4A7C15
+    let result = (key * #wrap 0xFF51AFD7ED558CCD ^ part) * #wrap 0x9E3779B97F4A7C15
     return result ^ result >> 32
 }
 
@@ -339,6 +339,36 @@ impl RegionGraph
         added.next = .regions[start].firstLink
         .regions[start].firstLink = cast(u32, .links.count)
         .links.add(added)
+    }
+
+    // Leaves one link of those that say the same, now that no region joins another one.
+    mtd trim()
+    {
+        .known.clear()
+        .steps += .links.count
+        for ref region, i in .regions where region.up == i
+        {
+            var last = NoValue
+            var at   = region.firstLink
+            while at != NoValue
+            {
+                let link = ref .links[at]
+                let next = link.next
+                link.region = .find(link.region)
+                let key  = linkKey(cast(u32, i), link.region, link)
+                if last != NoValue and .known.contains(key)
+                {
+                    .links[last].next = next
+                }
+                else
+                {
+                    .known.set(key, 1)
+                    last = at
+                }
+
+                at = next
+            }
+        }
     }
 
     // Returns whether a region has an address, by itself or in its outline.

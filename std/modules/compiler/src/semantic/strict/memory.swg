@@ -98,6 +98,14 @@ struct MemoryRoot
     length: u64
 }
 
+// Tells what a search of where a place comes from has to find.
+enum ClimbGoal: u8
+{
+    All
+    Outside     // The first variable or parameter that the caller knows too
+    Own         // The first variable or parameter of the function itself, the views being left out
+}
+
 // Work that a function can ask for: the time of the checker follows its size.
 private const MinSteps = 400_000_u64
 private const StepsPerInstruction = 1_000_u64
@@ -164,6 +172,11 @@ struct MemoryChecker
     visits:       RegionVisits
     climbs:       RegionVisits
     followed:     RegionVisits           // By region, twice, with one more behind a view: those whose links the search followed
+    climbGoal:    ClimbGoal
+    climbLists:   MarkTable              // By what a search asked: the first of what it found in `climbKept`, and how many follow
+    climbKept:    Array!{MemoryRoot}
+    isSettled:    bool                   // The regions no longer change
+    named:        Array!{RegionLink}     // From an outline to the regions that a variable or a parameter names, `next` being the outline
     climbCount:   Array!{u32}            // By region: how many of its parts the search of where a place comes from has
     climbParts:   MarkTable              // These parts
     current:      u32                    // Instruction that the first walk reads
@@ -189,6 +202,9 @@ struct MemoryChecker
     sames:  Array!{u32}
     nextOf: Array!{u32}     // By region: where its next link goes
 
+    partSteps:   Array!{MemoryRoot}     // Places above the content that ends
+    partSeen:    RegionVisits           // Regions of these
+    outlineSeen: MarkTable              // By outline and part of a place: its regions were already looked at
     looseTypes:  MarkTable       // Types with a region that can be any part of something
     wordTargets: MarkTable       // By region and offset: an address at this offset shows it
     shownFirst:  MarkTable       // By type and offset: the first region that such an address shows
@@ -303,7 +319,8 @@ impl MemoryChecker
             .callees[i] = .signatures!.calledBy(inst)
         }
 
-        .nextUse = 0
+        .nextUse   = 0
+        .isSettled = false
         .ended.clear()
         .allowed.clear()
         .classes.clear()

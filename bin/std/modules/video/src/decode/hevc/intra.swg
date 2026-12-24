@@ -551,104 +551,112 @@ impl Decoder
         reference.size  = size
         reference.count = total * 2 + 1
 
-        // Availability is uniform inside a four-sample luma block, so it is answered once per
-        // group rather than once per sample.
-        let stepX  = component == 0 ? 4_u32 : 2_u32
-        let stepY  = scaleY == 1 ? 4_u32 : 2_u32
-        let stride = component == 0 ? frame.strideLuma : frame.strideChroma
+        // A group is the samples of one luma block of four, the grain of the prediction modes.
+        let stepX       = component == 0 ? 4_u32 : 2_u32
+        let stepY       = scaleY == 1 ? 4_u32 : 2_u32
+        let stride      = component == 0 ? frame.strideLuma : frame.strideChroma
+        let constrained = pps.constrainedIntraPred
+        var missing     = false
 
         // The corner.
-        let cornerAvailable = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma - 1, pps.constrainedIntraPred)
-        reference.available[size * 2] = cornerAvailable
+        let cornerAvailable = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma - 1, constrained)
+        reference.available[total] = cornerAvailable
         if cornerAvailable
         {
             reference.setCorner(.reconstructedSample(component, x - 1, y - 1))
         }
-
-        // The left column, downward.
-        let left   = component == 0 ? unwrap frame.lumaAt(x - 1, y) : frame.chromaAtMutable(component - 1, x - 1, y)
-        var offset = 0_u32
-        while offset < total
+        else
         {
-            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma + cast(s32, offset) * scaleY, pps.constrainedIntraPred)
+            missing = true
+        }
+
+        // Each side is the length of two blocks. What borders one of them is decoded as a whole
+        // before or after this block, so it is asked once, and only the picture edge cuts it short.
+        let left = component == 0 ? unwrap frame.lumaAt(x - 1, y) : frame.chromaAtMutable(component - 1, x - 1, y)
+        for half in 2_u32
+        {
+            let first = half * size
+            let yNb   = yLuma + cast(s32, first) * scaleY
+            let run   = .isAvailable(xLuma, yLuma, xLuma - 1, yNb) ? Math.min(size, cast(u32, (cast(s32, sps.height) - yNb) / scaleY)) : 0_u32
+            missing = missing or run != size or constrained
 
             // Left samples come from successive rows and land in reverse order.
-            let index = size * 2 - offset - stepY
-            if stepY == 4
+            var offset = first
+            while offset < first + size
             {
-                cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
-                if available
+                let index     = total - offset - stepY
+                let available = offset - first < run and (not constrained or .predMode[.blockIndex(xLuma - 1, yLuma + cast(s32, offset) * scaleY)] == ModeIntra)
+                let samples   = left + cast(u64, offset) * stride
+                if stepY == 4
                 {
-                    let samples = left + cast(u64, offset) * stride
-                    let values  = (cast(u64, samples[0]) << 48) | (cast(u64, samples[stride]) << 32) |
-                                  (cast(u64, samples[2 * stride]) << 16) | cast(u64, samples[3 * stride])
-                    cast([*] u64, ref reference.samples[index])[0] = values
+                    cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
+                    if available
+                    {
+                        let values = (cast(u64, samples[0]) << 48) | (cast(u64, samples[stride]) << 32) |
+                                     (cast(u64, samples[2 * stride]) << 16) | cast(u64, samples[3 * stride])
+                        cast([*] u64, ref reference.samples[index])[0] = values
+                    }
                 }
-            }
-            else
-            {
-                cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
-                if available
+                else
                 {
-                    let samples = left + cast(u64, offset) * stride
-                    let values  = (cast(u32, samples[0]) << 16) | cast(u32, samples[stride])
-                    cast([*] u32, ref reference.samples[index])[0] = values
+                    cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
+                    if available
+                    {
+                        cast([*] u32, ref reference.samples[index])[0] = (cast(u32, samples[0]) << 16) | cast(u32, samples[stride])
+                    }
                 }
-            }
 
-            offset += stepY
+                offset += stepY
+            }
         }
 
-        // The top row, rightward.
+        // The top row, rightward. Its samples are contiguous in the plane and in the reference.
         let top = component == 0 ? unwrap frame.lumaAt(x, y - 1) : frame.chromaAtMutable(component - 1, x, y - 1)
-        offset = 0
-        while offset < total
+        for half in 2_u32
         {
-            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma + cast(s32, offset) * scaleX, yLuma - 1, pps.constrainedIntraPred)
+            let first = half * size
+            let xNb   = xLuma + cast(s32, first) * scaleX
+            let run   = .isAvailable(xLuma, yLuma, xNb, yLuma - 1) ? Math.min(size, cast(u32, (cast(s32, sps.width) - xNb) / scaleX)) : 0_u32
+            missing = missing or run != size or constrained
 
-            // Both supported group sizes divide the reference length. Adjacent
-            // top samples are contiguous in the padded plane and reference array.
-            let index = size * 2 + 1 + offset
-            if component == 0
+            var offset = first
+            while offset < first + size
             {
-                cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
-                if available
+                let index     = total + 1 + offset
+                let available = offset - first < run and (not constrained or .predMode[.blockIndex(xLuma + cast(s32, offset) * scaleX, yLuma - 1)] == ModeIntra)
+                if component == 0
                 {
-                    cast([*] u64, ref reference.samples[index])[0] = cast([*] const u64, top + offset)[0]
+                    cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
+                    if available
+                    {
+                        cast([*] u64, ref reference.samples[index])[0] = cast([*] const u64, top + offset)[0]
+                    }
                 }
-            }
-            else
-            {
-                cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
-                if available
+                else
                 {
-                    cast([*] u32, ref reference.samples[index])[0] = cast([*] const u32, top + offset)[0]
+                    cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
+                    if available
+                    {
+                        cast([*] u32, ref reference.samples[index])[0] = cast([*] const u32, top + offset)[0]
+                    }
                 }
-            }
 
-            offset += stepX
+                offset += stepX
+            }
         }
 
-        .substituteReference(reference, bitDepth)
+        if missing
+        {
+            .substituteReference(reference, bitDepth)
+        }
     }
 
     // Reports whether a neighbouring sample may be used for intra prediction, clause 8.4.4.2.1.
+    //
+    // Constrained intra prediction refuses everything an inter block reconstructed, so a picture
+    // stays decodable when the pictures it predicted from were lost.
     private mtd const isIntraNeighbourAvailable(xCurr, yCurr, xNb, yNb: s32, constrained: bool)->bool
-    {
-        if not .isAvailable(xCurr, yCurr, xNb, yNb)
-        {
-            return false
-        }
-
-        // Constrained intra prediction refuses everything an inter block reconstructed, so a
-        // picture stays decodable when the pictures it predicted from were lost.
-        if constrained and .predMode[.blockIndex(xNb, yNb)] != ModeIntra
-        {
-            return false
-        }
-
-        return true
-    }
+        => .isAvailable(xCurr, yCurr, xNb, yNb) and (not constrained or .predMode[.blockIndex(xNb, yNb)] == ModeIntra)
 
     // Fills the reference samples that were not available, clause 8.4.4.2.2.
     private mtd const substituteReference(reference: *IntraReference, bitDepth: u32)

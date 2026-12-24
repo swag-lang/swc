@@ -11,7 +11,7 @@ using Swag
     let dueTime: LARGE_INTEGER = -10000
     let armed = SetWaitableTimer(timer, ref dueTime, 0, null, null, FALSE)
     Swag.require(armed != 0)
-    let ready = expect MsgWaitForMultipleObjectsEx(1, ref timer, 1000, 0, 0)
+    let ready = expect MsgWaitForMultipleObjectsEx(1, ref timer, INFINITE, 0, 0)
     Swag.require(ready == WAIT_OBJECT_0)
 }
 

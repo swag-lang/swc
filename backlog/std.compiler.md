@@ -785,3 +785,15 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
   release and a new base. Until then, compare a strange release result with devmode.
 - Done when: the latest published release and the base compiler hold the correction.
+
+### std.compiler.090 — Recognize a type across a library that a program loads itself
+
+- Evidence: a program catches an error that a function of such a library raised, and `error is Swag.BaseError` is false, in
+  release and devmode on Linux. The same holds for a structure that both sources declare alike. Each file has its own
+  descriptions of types, and the test compares their addresses.
+- Evidence: a program that uses a library through its interface asks the runtime then, which compares what the
+  descriptions say (`__viewElsewhere` in `src/semantic/runtimeglue.swg`). A library loaded with `dlopen` has no such tables.
+- Next: let `Swag.__lendContext` lend what the comparison needs too, without a cost for a program that loads nothing.
+- Done when: a program recognizes the type of an error that a loaded library raised, or the owner keeps the rule that
+  the language reference states.
+- Related: std.compiler.009

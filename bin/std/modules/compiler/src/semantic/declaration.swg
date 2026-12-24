@@ -1924,9 +1924,9 @@ private func buildDefault(body: *Body, index: u32)
             continue
         }
 
-        if record.flags & .Union and not program.forgetAddresses(offset + field.offset, body.sizeOf(field.type))
+        if record.flags & .Union and not program.replaceAddresses(offset + field.offset, body.sizeOf(field.type), holdsAddress(program, value))
         {
-            discard body.unsupported(field.init, "a constant that replaces a part of an address")
+            discard body.unsupported(field.init, "a constant that replaces a part of an address by another address")
             continue
         }
 

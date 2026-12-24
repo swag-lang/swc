@@ -69,6 +69,7 @@ private const Frames    = 3_u32
 // any byte of it to any other.
 func writeObject(program: *const Native.Program)->Array!{u8} fail
 {
+    try Native.requireMoving(program.module, 0)
     let module = program.module
     let code   = ref program.code
     if module.data.count + code.text.count * 3 + module.relocations.count * 10 > cast(u64, Swag.S32.Max)

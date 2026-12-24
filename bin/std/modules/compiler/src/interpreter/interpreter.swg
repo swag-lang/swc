@@ -505,8 +505,9 @@ private impl Interpreter
     {
         for ref it in module.relocations
         {
-            let address = .addressAt(it.isFunction ? it.target * FunctionTokenSize : .dataStart + it.target)
-            Swag.memcpy(unwrap .memory + .dataStart + it.offset, ref address, 8)
+            let place   = cast(*const u64, unwrap .memory + .dataStart + it.offset)
+            let address = it.wordOf(.addressAt(it.isFunction ? it.target * FunctionTokenSize : .dataStart + it.target), deref place)
+            Swag.memcpy(.memory + .dataStart + it.offset, ref address, 8)
         }
     }
 

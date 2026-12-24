@@ -67,6 +67,7 @@ struct JitLink
 {
     at:     u32     // Offset in the data
     target: u32     // Offset in the memory of the program
+    parts:  u8      // Bytes of the address that are written
 }
 
 impl JitImage
@@ -130,7 +131,7 @@ impl JitImage
                 place = known != NoValue ? known - #wrap outer!.start : emitter.stubOf(target)
             }
 
-            result.links.add({cast(u32, relocation.offset), place})
+            result.links.add({cast(u32, relocation.offset), place, relocation.parts})
         }
 
         result.addData(module.data.toSlice())

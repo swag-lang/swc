@@ -1052,6 +1052,11 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
     if text == "count"
     {
         let kind = body.kindOf(left.type)
+        if isListed(body, left.type)
+        {
+            return Operand.constant(Native.U64, program.types.structOf(left.type).fieldCount)
+        }
+
         if kind == .Array or kind == .CString or TypeTable.isPair(kind) and not TypeTable.isDynamic(kind)
         {
             return countOf(body, left, node)
@@ -1318,11 +1323,12 @@ private func partOf(whole, part: Operand)->Operand
     return result
 }
 
-// Returns whether a number would be read where the module data holds an address.
+// Returns whether a number would be read where the module data holds an address, or anything where it holds a part of one.
 private func readsAddress(body: *Body, type: TypeId, offset: u64)->bool
 {
-    let kind = body.program.types.storageKind(type)
-    return TypeTable.isNumeric(kind) and body.program.relocationAt(offset & ~7_u64) != null
+    let kind  = body.program.types.storageKind(type)
+    let known = body.program.relocationAt(offset & ~7_u64)
+    return known != null and (TypeTable.isNumeric(kind) or known.parts != 0xFF)
 }
 
 // Returns the place, or the constant, of a field of `subject`.
@@ -1872,7 +1878,7 @@ private func indexList(body: *Body, value: Operand, node: NodeId, isPlace: bool)
 
         let isJoined = body.typeOf(item.type).flags & .Joined
         let isLast   = i + 1 == list.count
-        if not isJoined and not isLast
+        if not isJoined and not isLast and not isListed(body, item.type)
         {
             let kind = body.kindOf(body.typeOf(item.type).element)
             let id   = kind == .Array or kind == .Slice
@@ -1932,6 +1938,36 @@ func viewCString(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Returns one element of an array, a slice, a string or a block pointer.
+// Returns whether a type is the one of an array literal whose elements have different types.
+private func isListed(body: *Body, type: TypeId)->bool
+{
+    return body.kindOf(type) == .Record and body.typeOf(type).flags & .Listed != .Zero
+}
+
+// Returns an element of an array literal whose elements have different types, which a constant tells.
+private func listedElement(body: *Body, value, index: Operand, node: NodeId)->Operand
+{
+    let place = indexValue(body, index, node)
+    if place.isError()
+    {
+        return place
+    }
+
+    if place.kind != .Constant
+    {
+        return body.reject(.SemaErrExprNotConst, node)
+    }
+
+    let count = body.program.types.structOf(value.type).fieldCount
+    if place.bits >= count
+    {
+        let limit = Format.toString("%", count)
+        return body.reject(.SemaErrIndexOutOfRange, node, {"value", body.program.constantText(place)}, {"count", limit})
+    }
+
+    return fieldOf(body, value, body.program.names.intern(Format.toString("item%", place.bits)), node)
+}
+
 private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Operand
 {
     let program = body.program
@@ -1956,6 +1992,9 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
 
     switch record.kind
     {
+    case .Record where record.flags & .Listed:
+        return listedElement(body, value, index, indexNode)
+
     case .BlockPointer where program.types.plainOf(record.element) == Native.Void:
         return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
 

@@ -869,17 +869,17 @@ impl Program
         return result
     }
 
-    // Asks for the address of `target` to be written at `offset`.
-    mtd relocate(offset, target: u64, isFunction = false)
+    // Asks for the address of `target` to be written at `offset`, or only some of its bytes.
+    mtd relocate(offset, target: u64, isFunction = false, parts = 0xFF_u8)
     {
         let known = .relocatedAt(offset)
         if known != 0
         {
-            .module.relocations[known - 1] = {offset, isFunction, target}
+            .module.relocations[known - 1] = {offset, isFunction, target, parts}
             return
         }
 
-        .module.relocations.add({offset, isFunction, target})
+        .module.relocations.add({offset, isFunction, target, parts})
         .relocated.growResize(offset / 8 + 1)
         .relocated[offset / 8] = cast(u32, .module.relocations.count)
         .dataMap.noteAddress(offset)
@@ -911,6 +911,36 @@ impl Program
                 }
 
                 .relocated[place / 8] = 0
+            }
+
+            place = .nextAddress(place + 1, end)
+        }
+
+        return true
+    }
+
+    // Gives `size` bytes at `offset` to a value that replaces the addresses, or the parts of them, that are there.
+    // Returns false when it holds an address too, and one that is there keeps a part.
+    mtd replaceAddresses(offset, size: u64, holdsAddress: bool)->bool
+    {
+        if holdsAddress
+        {
+            return .forgetAddresses(offset, size)
+        }
+
+        let end   = offset + size
+        var place = .nextAddress(offset - Math.min(offset, 7), end)
+        while place < end
+        {
+            let relocation = ref .module.relocations[.relocatedAt(place) - 1]
+            for i in 8_u32 where place + i >= offset and place + i < end
+            {
+                relocation.parts &= ~cast #wrap (u8, 1_u32 << i)
+            }
+
+            if relocation.parts == 0
+            {
+                discard .forgetAddresses(place, 8)
             }
 
             place = .nextAddress(place + 1, end)
@@ -970,7 +1000,7 @@ impl Program
         while place < source + size
         {
             let relocation = deref unwrap .relocationAt(place)
-            .relocate(target + (place - source), relocation.target, relocation.isFunction)
+            .relocate(target + (place - source), relocation.target, relocation.isFunction, relocation.parts)
             place = .nextAddress(place + 1, source + size)
         }
     }
@@ -1046,4 +1076,22 @@ func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
 {
     let source = ref program.units[unit]
     return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
+}
+
+// Returns whether writing a constant in the module data writes an address too.
+func holdsAddress(program: *const Program, value: Operand)->bool
+{
+    if value.kind == .Function
+    {
+        return true
+    }
+
+    if value.kind != .Data
+    {
+        return false
+    }
+
+    let kind = program.types.storageKind(value.type)
+    let end  = value.bits + program.types.sizeOf(value.type)
+    return not TypeTable.isAggregate(kind) or program.nextAddress(value.bits, end) < end
 }

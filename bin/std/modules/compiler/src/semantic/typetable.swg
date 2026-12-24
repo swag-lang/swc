@@ -80,6 +80,7 @@ enum TypeFlags: u16
     Joined    = 0x04       // Array whose elements are arrays indexed in the same brackets
     Tuple     = 0x08       // Record whose fields have a position rather than a name
     Method    = 0x10       // Function type declared with `mtd`
+    Listed    = 0x10       // Tuple that an array literal makes when its elements have different types
     Unnamed   = 0x20       // Array literal whose elements still adapt to their context
     Open      = 0x40       // Remaining arguments of any type, written `...`
     Simd      = 0x200      // Array of 16 or 32 bytes that is one value, written `#simd [N] T`
@@ -939,7 +940,7 @@ impl TypeTable
     {
         let record  = .get(type)
         let isTuple = record.flags & .Tuple
-        text.append(isTuple ? "(" : record.flags & .Union ? "union {" : "{")
+        text.append(isTuple ? record.flags & .Listed ? "[" : "(" : record.flags & .Union ? "union {" : "{")
         for i in record.count
         {
             if i != 0
@@ -957,7 +958,7 @@ impl TypeTable
             .appendName(text, .lists[record.index + i * 2 + 1], names, owner)
         }
 
-        text.append(isTuple ? ")" : "}")
+        text.append(isTuple ? record.flags & .Listed ? "]" : ")" : "}")
     }
 
     private mtd const appendFunction(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)

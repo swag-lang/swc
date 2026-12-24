@@ -260,6 +260,30 @@ struct IrRelocation
     public offset:     u64      // Where to write the 64-bit address in [[Compiler.IrModule.data]]
     public isFunction: bool     // `target` is a function index rather than a data offset
     public target:     u64      // Function index or byte offset
+    public parts:      u8 = 0xFF     // Bytes of the address that are written, the first one in the low bit; the data gives the others
+}
+
+impl IrRelocation
+{
+    // Returns the word to write for `address`, where the data has `before`.
+    mtd const wordOf(address, before: u64)->u64 => wordOfParts(.parts, address, before)
+}
+
+// Returns the bytes `parts` of `address`, and those of `before` for the others.
+internal func wordOfParts(parts: u8, address, before: u64)->u64
+{
+    if parts == 0xFF
+    {
+        return address
+    }
+
+    var mask = 0_u64
+    for i in 8_u32 where parts >> i & 1 != 0
+    {
+        mask |= 0xFF_u64 << (i * 8)
+    }
+
+    return (address & mask) | (before & ~mask)
 }
 
 // Tells where a value is in the module data: a variable, a constant or a part of one.

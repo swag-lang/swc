@@ -306,7 +306,9 @@ private impl DataPlacer
                 other = .nextLink[other]
             }
 
-            if other == NoValue or module.relocations[link].isFunction != module.relocations[other].isFunction
+            if other == NoValue or
+               module.relocations[link].isFunction != module.relocations[other].isFunction or
+               module.relocations[link].parts != module.relocations[other].parts
             {
                 return false
             }

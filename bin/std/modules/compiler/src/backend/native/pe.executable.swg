@@ -87,6 +87,8 @@ private struct ImageWriter
 // The third and the fourth ones follow each other, for the module data to stay one block.
 func writeImage(program: *const Native.Program)->Array!{u8} fail
 {
+    // The system moves a file by 64 KB at least, which keeps the two low bytes of an address.
+    try Native.requireMoving(program.module, 0x03)
     let module = program.module
     let size   = module.data.count + program.code.text.count + program.code.constants.count * 8 + (program.imports.count + program.exports.count) * 128 +
                  program.code.functions.count * 256 + 16 * PageSize + (program.output == .Executable ? (unwrap program.resources).icon.count : 0)
@@ -539,7 +541,8 @@ private impl ImageWriter
         for ref it in .program.module.relocations
         {
             let target = it.isFunction ? .text + .program.code.functions[it.target].start : .data + it.target
-            Math.writeLittleEndian(bytes + .dataOffset + it.offset, .base + target)
+            let place  = bytes + .dataOffset + it.offset
+            Math.writeLittleEndian(place, it.wordOf(.base + target, Math.readLittleEndian!{u64}(.program.module.data.storage() + it.offset)))
         }
     }
 

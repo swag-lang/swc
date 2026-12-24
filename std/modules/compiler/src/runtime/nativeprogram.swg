@@ -270,10 +270,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             native.finalize = addEntry(program, "finalize", stops, ref runtime, sources, NoValue, last)
         }
 
-    case .Object where not isShared and not isWindows:
+    case .Object where not isShared:
 
-        // What holds the object can be a program in C, which only knows the lists that a linker joins. Those of Windows are not
-        // written yet.
+        // What holds the object can be a program in C, which only knows the lists that a linker joins.
         let hasStart = hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
         let hasStop  = hasEntry(program, .Drop) or hasEntry(program, .Stop)
         if hasStart

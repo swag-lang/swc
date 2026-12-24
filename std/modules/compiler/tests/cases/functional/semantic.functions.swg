@@ -324,8 +324,7 @@
            impl P { func two()->s32 => 2 }
            #main
            {
-               var p: P
-               Swag.print(p.two())
+               Swag.print(P.two())
            }"""
     expectOutput(source, "2")
 }
@@ -396,7 +395,7 @@
     expectOutput(source, "152 0 23 16 576 24")
 }
 
-// A function without a receiver keeps the order of its arguments when it is called on a value.
+// A function without a receiver keeps the order of its arguments when a leading dot names it.
 #test
 {
     let source =
@@ -406,7 +405,7 @@
                func join(a, b, c: u64)->u64 => a * 100 + b * 10 + c
                mtd both()->u64 => .join(1, 2, 3) + .n
            }
-           #main { var s = S{1000}; Swag.print(s.both(), " ", s.join(4, 5, 6)) }"""
+           #main { var s = S{1000}; Swag.print(s.both(), " ", S.join(4, 5, 6)) }"""
     expectOutput(source, "1123 456")
 }
 
@@ -550,9 +549,9 @@
     let source =
         """struct T { x: s32 }
            func twice(a: s32)->s32 => a * 2
-           impl T { mtd g()->s32 => .twice(3) }
+           impl T { mtd g()->s32 => twice(3) }
            #main { var t: T
-            Swag.print(t.g(), t.twice(4)) }"""
+            Swag.print(t.g(), twice(4)) }"""
     expectOutput(source, "68")
 }
 

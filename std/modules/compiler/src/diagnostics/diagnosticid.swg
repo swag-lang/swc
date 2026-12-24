@@ -267,6 +267,7 @@ enum DiagnosticId: u16
     SemaErrImplNotStruct
     SemaErrTooManyArguments
     SemaErrTooFewArguments
+    SemaErrNoReceiver
     SemaErrNotCallable
     SemaErrNoOverloadMatch
     SemaErrEmptyArrayLiteral
@@ -906,6 +907,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrImplNotStruct,                        "sema_err_impl_not_struct",                          .Error,   "implementation block needs a struct, but '{sym}' is {a-sym-fam}; [help] name a struct after 'impl'"},
     {.SemaErrTooManyArguments,                     "sema_err_too_many_arguments",                       .Error,   "call to '{sym}' accepts {what}, found {value}"},
     {.SemaErrTooManyArguments,                     "sema_err_too_many_arguments",                       .Error,   "call accepts {what}, found {value}"},
+    {.SemaErrNoReceiver,                           "sema_err_no_receiver",                              .Error,   "'{sym}' does not accept a receiver; [help] call it without the value and its dot, or through the type that declares it"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call to '{sym}' is missing required parameter '{param}'; it needs {what}, found {value}"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call to '{sym}' needs {what}, found {value}"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call needs {what}, found {value}"},

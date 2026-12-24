@@ -84,7 +84,7 @@ func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
     gpu.begin(context)
     defer gpu.end()
 
-    let s3tc = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
+    let s3tc = RenderOgl.hasExtension("GL_EXT_texture_compression_s3tc")
     let compressedRenderer: ICompressedTextureRenderer = ref ogl
 
     // Four BC6H blocks that differ, so a row order error changes the picture.

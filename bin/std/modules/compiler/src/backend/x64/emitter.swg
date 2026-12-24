@@ -1195,7 +1195,8 @@ private impl Emitter
     // register that was just pushed, if any. A vector register was rather copied `offset` bytes above `base`.
     mtd noteFrame(offset: s32, saved = NoReg, base = Rsp)
     {
-        if .isNative
+        // Windows wants to know them for the code in memory too.
+        if .isNative or .abi.kind == .Windows
         {
             .map.addFrame(Native.FrameRow{.asm.size(), offset, base, saved})
         }

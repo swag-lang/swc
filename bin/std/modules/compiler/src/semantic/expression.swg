@@ -235,8 +235,9 @@ private func evaluateNumber(body: *Body, node: NodeId, expected: TypeId)->Operan
         return Operand.constant(Native.CharacterLiteral, cast(u64, value))
 
     default:
-        var value = 0_u64
-        if not parseInteger(text, ref value)
+        var value: WideInteger
+        let isRead = parseInteger(text, ref value)
+        if not isRead or value.high != 0
         {
             // Any whole number written in base ten can be the value of a float.
             var float = 0.0_f64
@@ -246,18 +247,16 @@ private func evaluateNumber(body: *Body, node: NodeId, expected: TypeId)->Operan
             {
                 return Operand.float(Native.FloatLiteral, float)
             }
-
-            if isBeyondReach(text)
-            {
-                return body.reject(.SemaErrNumberTooBig, node, {"value", text})
-            }
-
-            return TypeTable.isInteger(body.kindOf(expected))
-                   ? body.reject(.SemaErrLiteralOverflow, node, {"value", decimalOf(text)}, {"requested-type", body.program.typeName(expected)})
-                   : body.reject(.SemaErrLiteralTooBig, node, {"value", decimalOf(text)})
         }
 
-        return Operand.constant(Native.IntegerLiteral, value)
+        if isRead
+        {
+            return literalOf(value)
+        }
+
+        return isBeyondReach(text)
+               ? body.reject(.SemaErrNumberTooBig, node, {"value", text})
+               : body.reject(.SemaErrLiteralTooBig, node, {"value", decimalOf(text)})
     }
 }
 
@@ -1163,10 +1162,10 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
 // Returns whether a node is an integer literal that no integer type holds.
 func isTooLarge(body: *Body, node: NodeId)->bool
 {
-    var value = 0_u64
-    let tree  = body.tree()
+    var value: WideInteger
+    let tree = body.tree()
     return tree.kindOf(node) == .IntegerLiteral and
-           not parseInteger(body.program.tokenText(body.unit, tree.node(node).token), ref value)
+           (not parseInteger(body.program.tokenText(body.unit, tree.node(node).token), ref value) or value.high != 0)
 }
 
 // Returns what a pointer to a struct points at, and any other value as it is.
@@ -2166,7 +2165,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         {
             let wanted = builder.constant(.I64, offset.bits)
             let limit  = count != NoValue ? count : builder.constant(.I64, record.count)
-            builder.trapWhen(builder.compare(.LeU, .I64, limit, wanted), .Bounds)
+            checkIndex(body, wanted, limit, false, indexNode)
         }
 
         // The address of an element is a value of its own, as with an index that is not known: the analysis of
@@ -2186,7 +2185,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     if not isPointer and body.has(.BoundCheck)
     {
         let limit = count != NoValue ? count : builder.constant(.I64, record.count)
-        builder.trapWhen(builder.compare(.LeU, .I64, limit, number), .Bounds)
+        checkIndex(body, number, limit, TypeTable.isSigned(body.kindOf(position.type)), indexNode)
     }
 
     let distance = size == 1 ? number : builder.compute(.Mul, .I64, number, builder.constant(.I64, size))
@@ -2253,16 +2252,17 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let lowNode     = tree.child(range, Slot.RangeExpr.Low)
     let highNode    = tree.child(range, Slot.RangeExpr.High)
     let isInclusive = tree.node(range).flags & NodeFlag.RangeInclusive != 0
+    var shape       = isInclusive ? SliceShape.InclusiveEnd : .Zero
     var low         = Operand.constant(Native.U64, 0)
     var high        = Operand.nothing()
     if lowNode != 0
     {
-        low = indexBound(body, lowNode)
+        low = indexBound(body, lowNode, ref shape, .SignedStart)
     }
 
     if highNode != 0
     {
-        high = indexBound(body, highNode)
+        high = indexBound(body, highNode, ref shape, .SignedEnd)
     }
 
     if low.isError() or high.isError()
@@ -2347,14 +2347,20 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 
     if body.has(.BoundCheck)
     {
+        if shape & .InclusiveEnd and high.kind != .Constant
+        {
+            // The number after the largest one is zero, which would select nothing.
+            checkSlice(body, builder.compare(.Eq, .I64, last, builder.constant(.I64, 0)), first, last, limit, shape, range)
+        }
+
         if low.kind != .Constant or low.bits != 0
         {
-            builder.trapWhen(builder.compare(.LtU, .I64, last, first), .Bounds)
+            checkSlice(body, builder.compare(.LtU, .I64, last, first), first, last, limit, shape, range)
         }
 
         if limit != NoValue and highNode != 0
         {
-            builder.trapWhen(builder.compare(.LtU, .I64, limit, last), .Bounds)
+            checkSlice(body, builder.compare(.LtU, .I64, limit, last), first, last, limit, shape, range)
         }
     }
 
@@ -2370,9 +2376,14 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     return Operand.value(type, builder.compute(.Add, .I64, base, distance), count)
 }
 
-private func indexBound(body: *Body, node: NodeId)->Operand
+private func indexBound(body: *Body, node: NodeId, shape: *SliceShape, signed: SliceShape)->Operand
 {
     let value = evaluateValue(body, node)
+    if TypeTable.isSigned(body.kindOf(value.type))
+    {
+        deref shape |= signed
+    }
+
     return value.isError() ? value : indexValue(body, value, node)
 }
 

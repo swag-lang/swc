@@ -167,6 +167,7 @@ struct ResultReader
     image:   *const Image             // What it ran
     start:   u64                      // Address of the module data
     keeps:   bool                     // The variables of what ran still hold their values
+    isWhole: bool                     // Reads the variables of the program, whose addresses stay the same
     room:    u64 = ResultLimit        // Bytes that can still be added
     copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
@@ -353,10 +354,31 @@ func isPureCall(outer: *Body, node: NodeId)->bool
 // Evaluates `#run value` or `#run { ... }`.
 func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
 {
+    // One that changed variables does it once, however many times its value is asked for.
+    let program = outer.program
+    let place   = RunPlace{outer.unit, node, outer.function, outer.parent, outer.expansion}
+    for ref known in program.changingRuns where known.place == place
+    {
+        return known.value
+    }
+
+    let count  = program.changeCount
+    let result = evaluateRunOnce(outer, node, expected)
+    if program.changeCount != count and result.isKnown()
+    {
+        program.changingRuns.add({place, result})
+    }
+
+    return result
+}
+
+private func evaluateRunOnce(outer: *Body, node: NodeId, expected: TypeId)->Operand
+{
     let program = outer.program
     let inner   = outer.tree().slot(node, 0)
     var body    = openConstant(outer)
     body.readsGlobals = true
+    body.keepsWrites  = true
     if outer.tree().kindOf(node) == .CompilerRunExpr
     {
         var given = evaluate(ref body, inner, expected)
@@ -624,7 +646,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter))
     }
 
-    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, memory: ref memory}
+    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, not program.runs.isEmpty(), memory: ref memory}
     if not program.runs.isEmpty()
     {
         keepVariables(body, ref reader)
@@ -637,6 +659,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return body.reject(.SemaErrConstantStorageNotStatic, node)
     }
 
+    keepWrites(body, ref reader)
     return body.loadData(value.type, offset)
 }
 
@@ -777,7 +800,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     case .StackOverflow: return reportStop(body, {status: .StackOverflow, position: trap.position}, at)
     }
 
-    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock, memory: memory}
+    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock, not program.runs.isEmpty(), memory: memory}
     if not program.runs.isEmpty()
     {
         keepVariables(body, ref reader)
@@ -785,9 +808,13 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     }
 
     let offset = program.addData(record.size, record.align)
-    return reader.readResult(value.type, reader.start + image.place, offset)
-           ? body.loadData(value.type, offset)
-           : body.reject(.SemaErrConstantStorageNotStatic, node)
+    if not reader.readResult(value.type, reader.start + image.place, offset)
+    {
+        return body.reject(.SemaErrConstantStorageNotStatic, node)
+    }
+
+    keepWrites(body, ref reader)
+    return body.loadData(value.type, offset)
 }
 
 // Returns a copy of the code of a function that names the others by their place in the image.
@@ -1513,6 +1540,7 @@ func trapText(trap: IrTrap)->string
     case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
     case .Uncaught:     return "uncaught runtime error"
     case .BadAddress:   return "memory access violation"
+    case .BadCount:     return "loop count is negative"
     case .BadShift:     return "shift amount is negative or not below the bit width of the shifted value"
     case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
@@ -1892,7 +1920,7 @@ impl ResultReader
             let record = deref .program.types.get(type)
             let item   = .program.types.sizeOf(type)
             let size   = count <= ResultLimit ? item * count : 0
-            if size == 0 or size > .room or not .program.runs.isEmpty() or not .canRead(address, size)
+            if size == 0 or size > .room or .isWhole or not .canRead(address, size)
             {
                 return false
             }
@@ -1930,7 +1958,7 @@ impl ResultReader
             let size   = .program.types.sizeOf(element)
             let offset = address - #wrap .start
             var place  = 0_u64
-            if not .program.runs.isEmpty() and offset < .image.dataSize
+            if .isWhole and offset < .image.dataSize
             {
                 // A part of another variable stays one.
                 .program.relocate(target, offset)

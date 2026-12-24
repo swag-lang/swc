@@ -47,6 +47,11 @@ func reportViews(program: *Program)
     summaries.start(ref program.module)
     fixAllocators(program, ref summaries)
     fixForeign(program, ref summaries)
+    for function in borrowChecks(program)
+    {
+        summaries.keepNothing(function, 0, 0)
+    }
+
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
     {
@@ -60,7 +65,7 @@ func reportViews(program: *Program)
     }
 
     let runtime = program.hasRuntime ? 0_u32 : runtimeScope(program)
-    for name in ["__openBorrow", "__guardWrite"] where runtime != 0
+    for name in ["__openBorrow", "__guardWrite", "__guardRange"] where runtime != 0
     {
         let symbol = program.find(runtime, program.names.intern(name))
         if symbol != 0

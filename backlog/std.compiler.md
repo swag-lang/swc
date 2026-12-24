@@ -126,6 +126,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
   `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
   before the rename, which needs every session to pause.
+- Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
+  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
   `python tools/tool.py docs`. Measure the figures of
   `performance.md` again with `swc`.

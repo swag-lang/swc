@@ -2171,6 +2171,12 @@ private impl BorrowAnalyzer
 {
     mtd call(inst: *const IrInst)
     {
+        // The checks of the program are not in the source: they change nothing that it sees.
+        if inst.op == .Call and (unwrap .summaries).watchers.contains(inst.a)
+        {
+            return
+        }
+
         let function = unwrap .function
         let contexts = ref (unwrap .marks).contexts
         if .context < contexts.count and contexts[.context].at == .at
@@ -2453,6 +2459,8 @@ private impl BorrowAnalyzer
 
             // One of several places is only a guess.
             .isUnsure = .isUnsure or .table.placesOf(address).count > 1
+            // The hook of a copy can note its address, for as long as the copy lives.
+            .isUnsure = .isUnsure or isRenewal
             .put(address, entry.size, inst.position, true, isWeak or entry.isWeak, entry.region == NoValue)
         }
 

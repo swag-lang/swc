@@ -8,8 +8,9 @@ using Core
 // It covers the values of every integer type, which none of them does alone.
 struct WideInteger
 {
-    magnitude:  u64      // Distance to zero
+    magnitude:  u64      // Distance to zero, without what `high` holds
     isNegative: bool     // Below zero
+    high:       u64      // Upper half of the distance to zero, which only an untyped number needs
 }
 
 // States how the evaluation of a constant operation ended.
@@ -35,13 +36,33 @@ impl WideInteger
         return {bits, false}
     }
 
-    // Returns the two's complement pattern of the value.
+    // Reads a number of 128 bits, whose upper half tells the sign.
+    func fromWords(low, high: u64)->WideInteger
+    {
+        let isNegative = (high >> 63) != 0
+        if not isNegative
+        {
+            return {low, false, high}
+        }
+
+        return {0_u64 - #wrap low, true, low == 0 ? 0_u64 - #wrap high : ~high}
+    }
+
+    // Returns the upper half of the two's complement pattern of the value.
+    mtd const upperBits()->u64 => not .isNegative ? .high : .magnitude == 0 ? 0_u64 - #wrap .high : ~.high
+
+    // Returns the lower half of the two's complement pattern of the value.
     mtd const toBits()->u64 => .isNegative ? 0_u64 - #wrap .magnitude : .magnitude
 
     // Returns whether the value can be stored in a type of kind `kind`.
     mtd const fits(kind: TypeKind)->bool
     {
         let bits = bitWidth(kind)
+        if .high != 0
+        {
+            return false
+        }
+
         if TypeTable.isSigned(kind)
         {
             let limit = 1_u64 << (bits - 1)
@@ -57,42 +78,235 @@ impl WideInteger
         return .fits(.S32) ? .S32 : .fits(.S64) ? .S64 : .U64
     }
 
+    // Returns whether the value is zero.
+    mtd const isZero()->bool => .magnitude == 0 and .high == 0
+
+    // Returns whether 128 bits hold the value with its sign.
+    mtd const isHeld()->bool => .high >> 63 == 0
+
+    // Returns whether the distance to zero is below the one of `other`.
+    mtd const isNearer(other: WideInteger)->bool
+    {
+        return .high < other.high or .high == other.high and .magnitude < other.magnitude
+    }
+
+    // Returns -1, 0 or 1 when the value is below, equal to or above `other`.
+    mtd const orderOf(other: WideInteger)->s32
+    {
+        if .isNegative != other.isNegative
+        {
+            return .isNegative ? -1 : 1
+        }
+
+        if .isNearer(other)
+        {
+            return .isNegative ? 1 : -1
+        }
+
+        return not other.isNearer(deref me) ? 0 : .isNegative ? -1 : 1
+    }
+
     // Adds `other` into this value and returns whether the result can be held.
     mtd add(other: WideInteger)->bool
     {
         if .isNegative == other.isNegative
         {
-            let sum  = .magnitude + #wrap other.magnitude
-            let isOk = sum >= .magnitude
+            let sum   = .magnitude + #wrap other.magnitude
+            let carry = sum < .magnitude ? 1_u64 : 0_u64
             .magnitude = sum
-            return isOk
+            .high      = .high + #wrap other.high + #wrap carry
+            return .isHeld()
         }
 
-        if .magnitude >= other.magnitude
+        var far  = deref me
+        var near = other
+        if .isNearer(other)
         {
-            .magnitude -= other.magnitude
-        }
-        else
-        {
-            .magnitude  = other.magnitude - .magnitude
-            .isNegative = other.isNegative
+            far  = other
+            near = deref me
         }
 
-        .isNegative = .isNegative and .magnitude != 0
+        let borrow = far.magnitude < near.magnitude ? 1_u64 : 0_u64
+        .magnitude  = far.magnitude - #wrap near.magnitude
+        .high       = far.high - near.high - borrow
+        .isNegative = far.isNegative and not .isZero()
         return true
     }
 
     // Multiplies this value by `other` and returns whether the result can be held.
     mtd multiply(other: WideInteger)->bool
     {
-        let isOk = .magnitude == 0 or other.magnitude <= Swag.U64.Max / .magnitude
-        .magnitude  = .magnitude * #wrap other.magnitude
-        .isNegative = .isNegative != other.isNegative and .magnitude != 0
-        return isOk
+        var upper, crossed, spilled: u64
+        let low   = Swag.mulWide(.magnitude, other.magnitude, ref upper)
+        let first = Swag.mulWide(.high, other.magnitude, ref crossed)
+        let then  = Swag.mulWide(.magnitude, other.high, ref spilled)
+        let sum   = upper + #wrap first
+        let total = sum + #wrap then
+        let isOk  = crossed == 0 and
+                    spilled == 0 and
+                    (.high == 0 or other.high == 0) and
+                    sum >= upper and
+                    total >= sum
+        .magnitude  = low
+        .high       = total
+        .isNegative = .isNegative != other.isNegative and not .isZero()
+        return isOk and .isHeld()
+    }
+
+    // Moves the distance to zero by `count` bits to the left, and returns whether the result can be held.
+    mtd shiftLeft(count: u64)->bool
+    {
+        if .isZero()
+        {
+            return true
+        }
+
+        if count >= 128
+        {
+            return false
+        }
+
+        let before = deref me
+        let bits   = cast(u32, count % 64)
+        if count >= 64
+        {
+            .high      = .magnitude
+            .magnitude = 0
+        }
+
+        if bits != 0
+        {
+            .high      = (.high << #wrap bits) | (.magnitude >> (64 - bits))
+            .magnitude = .magnitude << #wrap bits
+        }
+
+        var back = deref me
+        back.shiftDistance(count)
+        return .isHeld() and back.magnitude == before.magnitude and back.high == before.high
+    }
+
+    // Moves the value by `count` bits to the right. What is lost rounds it down.
+    mtd shiftRight(count: u64)
+    {
+        let before = deref me
+        .shiftDistance(count)
+        if not .isNegative
+        {
+            return
+        }
+
+        var back = deref me
+        if count >= 128 or not back.shiftLeft(count) or back.magnitude != before.magnitude or back.high != before.high
+        {
+            discard .add({1, true})
+        }
+    }
+
+    // Moves the distance to zero by `count` bits to the right.
+    mtd shiftDistance(count: u64)
+    {
+        if count >= 128
+        {
+            .magnitude = 0
+            .high      = 0
+            return
+        }
+
+        if count >= 64
+        {
+            .magnitude = .high
+            .high      = 0
+        }
+
+        let bits = cast(u32, count % 64)
+        if bits != 0
+        {
+            .magnitude = (.magnitude >> bits) | (.high << #wrap (64 - bits))
+            .high    >>= bits
+        }
+    }
+
+    // Divides the distance to zero by the one of `other`, which is not zero, and returns what remains.
+    //
+    // Neither sign changes.
+    mtd divide(other: WideInteger)->WideInteger
+    {
+        if .high == 0 and other.high == 0
+        {
+            let rest = WideInteger{.magnitude % other.magnitude, .isNegative}
+            .magnitude /= other.magnitude
+            return rest
+        }
+
+        var rest     = WideInteger{0, .isNegative}
+        var quotient = WideInteger{0, .isNegative}
+        for i in 128_u64
+        {
+            var digit = deref me
+            digit.shiftDistance(127 - i)
+            discard quotient.shiftLeft(1)
+            discard rest.shiftLeft(1)
+            rest.magnitude |= digit.magnitude & 1
+            if not rest.isNearer(other)
+            {
+                let borrow = rest.magnitude < other.magnitude ? 1_u64 : 0_u64
+                rest.magnitude      = rest.magnitude - #wrap other.magnitude
+                rest.high           = rest.high - other.high - borrow
+                quotient.magnitude |= 1
+            }
+        }
+
+        .magnitude = quotient.magnitude
+        .high      = quotient.high
+        return rest
+    }
+
+    // Returns the nearest float.
+    mtd const toFloat()->f64
+    {
+        var distance = cast(f64, .magnitude)
+        if .high != 0
+        {
+            // What the lower half loses only decides how the rest rounds.
+            let count = cast(u64, 64 - Swag.leadingZeros(.high))
+            var short = deref me
+            short.shiftDistance(count)
+            var back = short
+            discard back.shiftLeft(count)
+            let lost = back.magnitude != .magnitude ? 1_u64 : 0_u64
+            distance = cast(f64, short.magnitude | lost) * Math.pow(2.0_f64, cast(f64, count))
+        }
+
+        return .isNegative ? -distance : distance
+    }
+
+    // Returns the value in base ten.
+    mtd const toText()->String
+    {
+        // The largest power of ten that 64 bits hold.
+        const Group = 10_000_000_000_000_000_000_u64
+        var rest = deref me
+        var text: String
+        while rest.high != 0
+        {
+            let digits = rest.divide({Group, false})
+            let part   = Format.toString("%", digits.magnitude)
+            var longer: String
+            for 19 - part.count
+            {
+                longer.append('0'_u8)
+            }
+
+            longer.append(part.toString())
+            longer.append(text.toString())
+            text = #move longer
+        }
+
+        return String.join("", .isNegative ? "-" : "", Format.toString("%", rest.magnitude).toString(), text.toString())
     }
 
     // Returns the negated value.
-    mtd const negated()->WideInteger => {.magnitude, not .isNegative and .magnitude != 0}
+    mtd const negated()->WideInteger => {.magnitude, not .isNegative and not .isZero(), .high}
 }
 
 // Returns the width in bits of a scalar kind.
@@ -140,34 +354,38 @@ func foldInteger(kind: TypeKind, operator: TokenKind, left, right: WideInteger, 
         isExact = value.multiply(right)
 
     case .SymSlash, .SymPercent:
-        if right.magnitude == 0
+        if right.isZero()
         {
             return .DivideByZero
         }
 
         // The minimum value modulo -1 overflows the division it comes with.
-        let quotient = WideInteger{left.magnitude / right.magnitude, left.isNegative != right.isNegative}
-        isExact = kind == .IntegerLiteral or quotient.magnitude == 0 or quotient.fits(kind)
-        value   = quotient
+        let rest = value.divide(right)
+        value.isNegative = left.isNegative != right.isNegative
+        isExact          = kind == .IntegerLiteral or value.isZero() or value.fits(kind)
         if operator == .SymPercent
         {
-            value = {left.magnitude % right.magnitude, left.isNegative}
+            value = rest
         }
 
-        value.isNegative = value.isNegative and value.magnitude != 0
+        value.isNegative = value.isNegative and not value.isZero()
 
     default:
-        let a    = left.toBits()
-        let b    = right.toBits()
-        let bits = operator == .SymAmpersand ? a & b : operator == .SymPipe ? a | b : a ^ b
-        deref result = WideInteger.fromBits(bits, left.isNegative or right.isNegative)
+        func combine(operator: TokenKind, a, b: u64)->u64
+        {
+            return operator == .SymAmpersand ? a & b : operator == .SymPipe ? a | b : a ^ b
+        }
+
+        let low  = combine(operator, left.toBits(), right.toBits())
+        let high = combine(operator, left.upperBits(), right.upperBits())
+        deref result = WideInteger.fromWords(low, high)
         return .Done
     }
 
     deref result = value
     if kind == .IntegerLiteral
     {
-        return isExact and (value.fits(.S64) or value.fits(.U64)) ? .Done : .Overflow
+        return isExact ? .Done : .Overflow
     }
 
     return isExact and value.fits(kind) ? .Done : .Overflow
@@ -226,11 +444,11 @@ func foldFloat(kind: TypeKind, operator: TokenKind, left, right: f64)->f64
 
 // Reads an integer literal: decimal, `0x` or `0b`, with its `_` separators.
 //
-// Returns false when it does not fit 64 bits.
-func parseInteger(text: string, result: *u64)->bool
+// Returns false when it does not fit 127 bits, the most that a constant without a type has.
+func parseInteger(text: string, result: *WideInteger)->bool
 {
     var base  = 10_u64
-    var value = 0_u64
+    var value = WideInteger{}
     var start = 0_u64
     if isBased(text)
     {
@@ -242,12 +460,10 @@ func parseInteger(text: string, result: *u64)->bool
     {
         let c     = text[i]
         let digit = cast(u64, c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10)
-        if value > (Swag.U64.Max - digit) / base
+        if not value.multiply({base, false}) or not value.add({digit, false})
         {
             return false
         }
-
-        value = value * base + digit
     }
 
     deref result = value

@@ -30,16 +30,16 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         return callFunctions(body, known, 0, ref site)
     }
 
-    let isJudged = kind == .Assert or kind == .Require
     body.destination = {}
-    if kind == .Check
+    if kind == .Check or kind == .Assert or kind == .Require
     {
-        return lowerCheck(body, node, list)
-    }
+        var given: GivenAssertion
+        if not readAssertion(body, node, list, ref given)
+        {
+            return Operand.error()
+        }
 
-    if isJudged
-    {
-        return lowerAssert(body, node, list, kind == .Require)
+        return kind == .Check ? lowerCheck(body, node, ref given) : lowerAssert(body, node, ref given, kind == .Require)
     }
 
     if kind == .Print
@@ -247,7 +247,7 @@ func makesMessages(program: *Program)->bool
 func asksBorrows(program: *Program)->bool
 {
     scanSources(program)
-    return program.asksBorrows
+    return program.asksBorrows or program.checks & .ValueBorrow
 }
 
 // Looks for these names in the sources added since the last time.
@@ -275,44 +275,59 @@ func stopsAlone(body: *const Body)->bool
     return program.hasRuntime or program.units[body.unit].isOwn and program.library.processUnit == 0
 }
 
-// Holds what an assertion receives after its condition, or zero.
-private struct GivenAssertion
+// Holds what an assertion receives, or zero.
+struct GivenAssertion
 {
+    value: NodeId     // Condition
     text:  NodeId     // Message
     place: NodeId     // Location to report
 }
 
-// Finds the message and the place that an assertion receives, by their position or by their name, or zero.
-private func readAssertion(body: *Body, list: [..] const u32, given: *GivenAssertion)->bool
+// Finds what an assertion receives, by position or by name, or reports what is wrong.
+private func readAssertion(body: *Body, node: NodeId, list: [..] const u32, given: *GivenAssertion)->bool
 {
     let tree    = body.tree()
     let program = body.program
-    for child, i in list where i != 0
+    let called  = program.tokenText(body.unit, tree.node(node).token)
+    for child, i in list
     {
         let isNamed = tree.kindOf(child) == .NamedArgument
-        let name    = isNamed ? program.names.get(body.nameOf(child)) : i == 1 ? "message" : "loc"
-        let value   = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
-        let isText  = name == "message"
-        if not isText and name != "loc"
+        let name    = isNamed ? program.names.get(body.nameOf(child)) : i == 0 ? "value" : i == 1 ? "message" : "loc"
+        var place   = ref given.value
+        switch name
         {
-            discard body.reject(.SemaErrNamedArgumentUnknown, child, {"value", name}, {"sym", "require"})
+        case "value":
+            break
+
+        case "message":
+            place = ref given.text
+
+        case "loc":
+            place = ref given.place
+
+        default:
+            discard body.reject(.SemaErrNamedArgumentUnknown, child, {"value", name}, {"sym", called})
             return false
         }
 
-        if (isText ? given.text : given.place) != 0
+        if deref place != 0
         {
-            discard body.reject(.SemaErrNamedArgumentDuplicate, child, {"value", name}, {"sym", "require"})
+            discard body.reject(.SemaErrNamedArgumentDuplicate, child, {"value", name}, {"sym", called})
             return false
         }
 
-        if isText
-        {
-            given.text = value
-        }
-        else
-        {
-            given.place = value
-        }
+        deref place = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
+    }
+
+    if given.value == 0
+    {
+        discard body.reject(.SemaErrTooFewArguments,
+                            node,
+                            {"sym", called},
+                            {"param", "value"},
+                            {"what", "1 argument"},
+                            {"value", Format.toString("%", list.count)})
+        return false
     }
 
     return true
@@ -321,14 +336,8 @@ private func readAssertion(body: *Body, list: [..] const u32, given: *GivenAsser
 // Lowers what follows the condition of an assertion or of a check, which only runs when it fails.
 //
 // An assertion without a text only needs the trap that follows: its place gives the condition.
-func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, kind: MessageKind)
+func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind: MessageKind)
 {
-    var given: GivenAssertion
-    if not readAssertion(body, list, ref given)
-    {
-        return
-    }
-
     let program = body.program
     let facts   = saveFacts(body)
     let mark    = body.defers.count
@@ -345,7 +354,7 @@ func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, kind: Message
         message = convert(body, program.stringOperand(conditionOf(unit.source, ref unit.syntax.tokens, body.tree().node(node).token)), type, node)
     }
 
-    let isGiven = not stopsAlone(body) and (list.count > 1 or isCheck)
+    let isGiven = not stopsAlone(body) and (given.text != 0 or given.place != 0 or isCheck)
     var place   = given.place != 0 ? evaluateValue(body, given.place) : Operand.nothing()
     if isGiven and not message.isError() and not place.isError()
     {
@@ -373,7 +382,7 @@ func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, kind: Message
     restoreFacts(body, ref facts)
 }
 
-private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequired: bool)->Operand
+private func lowerAssert(body: *Body, node: NodeId, given: *const GivenAssertion, isRequired: bool)->Operand
 {
     if not isRequired
     {
@@ -385,22 +394,14 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
     let mark    = builder.mark()
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
-    if list.count != 0
-    {
-        discard lowerCondition(body, list[0], passed, failed)
-    }
-
+    discard lowerCondition(body, given.value, passed, failed)
     beginAfter(builder, failed)
-    lowerMessage(body, node, list, .Assertion)
+    lowerMessage(body, node, given, .Assertion)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.
         builder.rewind(mark)
-        if list.count != 0
-        {
-            applyFacts(body, list[0], true)
-        }
-
+        applyFacts(body, given.value, true)
         return Operand.nothing()
     }
 
@@ -412,7 +413,7 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
 
     // As in `swc`, the code that follows is never said to be out of reach.
     let isStopped = not builder.isReached(passed)
-    if isStopped and list.count != 0
+    if isStopped
     {
         builder.beginFree(passed)
     }
@@ -421,11 +422,7 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         beginAfter(builder, passed)
     }
 
-    if list.count != 0
-    {
-        applyFacts(body, list[0], true)
-    }
-
+    applyFacts(body, given.value, true)
     return Operand.nothing()
 }
 

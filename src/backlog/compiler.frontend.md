@@ -98,7 +98,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.007 — Suppress dependent errors while keeping independent diagnostics
 
-- Evidence: [the semantic wait checker](../src/Compiler/Sema/Helpers/SemaCycle.cpp)
+- Evidence: [the semantic wait checker](../Compiler/Sema/Helpers/SemaCycle.cpp)
   suppresses stalled dependency reports once an error is known. Failed constants, aliases,
   field types, return types, impl blocks, enums, generic bodies and `#static if` conditions
   leave each a single report beside an independent error
@@ -447,3 +447,13 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: print the kind of the symbol that was found. Then make a `using` wait for the namespaces of the imports.
 - Done when: 200 builds in a row pass.
 - Related: std.compiler.020, whose first `swcs` comes from this build.
+
+### compiler.frontend.047 — Give an imported struct one identity in a type test
+
+- Evidence: on 2026-12-24, on Windows 11 in release, `bin/apps/modules/swagscope/tests/cases/functional/viewers/markdown/links.swg:23`
+  fails each time. The interface under the pointer holds an `InlineView`, whose name `Swag.kindOf` gives, but
+  `w is Markdown.InlineView` is false. It fails since `InlineView` of
+  `bin/std/modules/gui/src/controls/markdown/inlineview.swg` is public (commit `e2f2644e88`). It passes with `swcs`.
+- Next: compare the descriptor of the type that `gui` stores in the interface with the one that `swagscope` tests.
+- Done when: the test passes with `swc`, or `src/` is removed.
+- Related: compiler.codegen.017

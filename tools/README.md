@@ -3,6 +3,16 @@
 Use `tools/tool.py` for repository builds, tests, documentation and host setup. It requires
 Python 3.9 or newer. Run the examples with `python` on Windows and `python3` on Linux.
 
+Two compilers exist during the switch. `swcs`, written in Swag, is the one that these commands use.
+`swc`, the C++ one, is the fallback. Everything that serves only `swc` is under [src/](../src/): its project, its
+build tools in `src/tools/` and its backlog in `src/backlog/`.
+
+Build `swcs` first, and again after a change of its sources:
+
+```sh
+python3 tools/tool.py swcs
+```
+
 Run the checkout's own compiler whenever more than one worktree exists. `dm` selects the local
 DevMode compiler. Tool compiler calls detect the available
 processor count. Pass `--num-cores` to change compiler parallelism. Workspace tests inherit this
@@ -27,7 +37,7 @@ The root contains the command runner and its host helpers. Other tools are group
 | `apps/` | Prepare application assets and run application-specific checks. |
 | `help/` | Generate website assets and audit published API pages. |
 | `design/` | Refresh charter images from approved application goldens. |
-| `compiler/` | Check workspace dependency tracking and build determinism. |
+| `compiler/` | Build `swcs` from its predecessor, and check workspace dependency tracking and build determinism. |
 | `tests/` | Test the repository tools. |
 
 Benchmarks, their measurement reports and the TagBin reference codec live in [bench/](../bench/README.md), outside this directory.
@@ -38,6 +48,49 @@ from the repository root unless their usage says otherwise.
 For application iteration, use the default Release compiler by omitting `dm`. Reserve
 `swc.dm.exe` for debugging compiler problems. `-bc` and `--configuration` select the compiled
 program configuration independently.
+
+## Build the compiler with its predecessor
+
+`swcs` is written in Swag, so it needs a compiler that already exists: the base. `python tools/tool.py swcs` has the
+base build the current sources, then the result build them again, until two results in a row are identical. That one
+no longer depends on the base. It is installed in `tools/compiler/swcs/.output/release`, and it builds the one of
+`tools/compiler/swcs/.output/devmode`. These directories are ignored by Git. When the cycle fails, the compiler that
+was there stays.
+
+| Command | Result |
+| --- | --- |
+| `tool.py swcs` | Build and install `swcs` |
+| `tool.py swcs check` | Build, then run the tests of the compiler module |
+| `tool.py swcs package` | Increment the build number of `swcs`, check it, then write the files of the next release |
+| `tool.py swcs package-apps` | Write the applications of the release for the other system |
+
+The base is, in this order:
+
+1. The file of `--base`, or of the `SWCS_BASE` environment variable.
+2. The release that `tools/compiler/swcs-base.json` pins, with the SHA-256 of its files. It is downloaded once. No release is
+   pinned yet.
+3. `bin/swc[.exe]`. On Linux, build it as described below, then pass it with `--base`.
+
+Each release has its own version, such as `0.1.1198`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
+program. An ordinary build or commit keeps the number.
+
+The release is public, so it holds every program, in release and in devmode, for Windows and for Linux: `swcs` with
+the runtime and the standard modules, Swag Scope, Swag Capture and Swag Vault. It also holds the two bare `swcs` that
+the pin names. To publish one:
+
+1. On Windows, run `python tools/tool.py swcs package`. It writes the new build number in
+   `bin/std/modules/compiler/src/version.swg`. Commit and push that file.
+2. On Linux, on that commit, run `python3 tools/tool.py swcs package-apps`. An application evaluates code of its system
+   while it compiles, so Windows cannot build the ones of Linux.
+3. Publish the files of both `tools/compiler/swcs/.output/package` directories, except `swcs-base.json`, under the tag that
+   this file names.
+4. Copy `swcs-base.json` to `tools/compiler/` and commit it. Every machine then starts from this release.
+
+Publish a new base only when the current one no longer builds the sources, for example before they use a new form of
+the language: first a commit that teaches the form to `swcs`, then the release, then the sources that use it.
+
+Do not alternate the two compilers in one checkout. They write in the same `.output` directories, and `swc` can
+take a library of `swcs` for its own (std.compiler.042).
 
 ## Shared Windows and Linux launchers
 
@@ -51,11 +104,13 @@ python3 tools/tool.py examples test gui1
 python3 tools/tool.py tests functional -bc release
 ```
 
-Without `dm`, the launcher uses the locally built `bin/swc[.exe]`. `dm` uses the locally built `bin/swc.dm[.exe]`.
-`SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select an external installation with its runtime.
+Without `dm`, the launcher uses `tools/compiler/swcs/.output/release/swcs[.exe]`. `dm` uses the one of `devmode`.
+`SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select another compiler with its runtime, such as `bin/swc[.exe]`
+and `bin/swc.dm[.exe]`.
 These direct commands use normal workspace outputs and caches. Tests detect the available processor
 count; explicit compiler options retain precedence. An existing `SWAG_RUNTIME_THREADS` is preserved.
-The default `tests` pass is `functional`. It includes C++ tests with `dm`, compiler input suites,
+The default `tests` pass is `functional`. It includes the C++ tests with `dm`
+when `SWC_DEVMODE_COMPILER` names the C++ compiler, compiler input suites,
 workspace fixtures and the ordinary tests of the standard modules, examples, applications and
 reference. It stops on failure by default and preserves the failing exit status. Dynamic-library
 fixtures use the host extension.
@@ -81,8 +136,10 @@ python3 tools/tool.py apps run swagscope
 python3 tools/tool.py std test gui --test-file appearancebutton.swg
 ```
 
-The session sets `SWAG_PATH`, `SWC_BUILD_DIR`, `SWC_COMPILER`, `SWC_DEVMODE_COMPILER`, `TMPDIR` and
-the compiler search path. WSLg displays Linux application windows on the Windows desktop.
+The session sets `SWAG_PATH`, `SWC_BUILD_DIR`, `TMPDIR` and the compiler search path. It sets `SWCS_BASE` to the
+C++ compiler of the build directory while no release is pinned: run `python3 tools/tool.py swcs` once, then again
+after each `sync` that changes the compiler.
+ WSLg displays Linux application windows on the Windows desktop.
 
 From Windows:
 
@@ -138,7 +195,7 @@ fail under the JIT by design.
 python3 tools/tool.py compiler --build-dir /absolute/path/outside/checkout --configuration devmode
 ```
 
-This incremental GNU Make build reuses the compiler source inventory in `swc.vcxproj` and selects
+This incremental GNU Make build reuses the compiler source inventory in `src/swc.vcxproj` and selects
 Linux OS leaves. It requires GCC 14 or later, supports `--configuration release`, `--cxx`, and
 `--jobs` (default: detected processor count). Objects,
 dependency files, the precompiled header and the executable remain under the supplied build

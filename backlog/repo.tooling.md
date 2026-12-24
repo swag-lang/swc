@@ -16,30 +16,6 @@ being compiled by it.
 - Done when: a checked-in producer reproducibly creates both small header cases and tests
   verify timestamp-derived frame rate and non-square display geometry without private media.
 
-### repo.tooling.005 — An incremental Release build can mix two versions of the diagnostic table
-
-- Evidence: a warm Release object tree linked `SemaClone.obj` older than `Errors.Sema.inc`.
-  Inserting an ID shifted nearby printed diagnostics, and recompiling that translation unit
-  restored them. `DiagnosticTypes.h` includes the ID catalogs, while `.msg` files supply text.
-- Next: reproduce a catalog edit over a warm Release object tree and inspect the MSBuild tracked
-  reads for `DiagnosticTypes.h`, its `.inc` catalogs, and the affected translation units. Distinguish
-  an identifier insertion in `.inc` from a message-only edit in `.msg`, then fix the dependency
-  that fails to invalidate.
-- Done when: an incremental Release build after ids are added to an `.inc` catalog either
-  recompiles what depends on them, or cannot produce a binary whose reported id and printed text
-  disagree.
-
-### repo.tooling.007 — Separate formatter input preparation from formatter cost
-
-- Evidence: formatting a fresh private copy spends most sampled worker time opening files (`SourceFile::loadContent`, mostly
-  `NtCreateFile`). Formatting the original sources spends most of it in `Formatter::prepare`,
-  with little in indentation. Sharing the indentation pass's two line-column computations
-  gave no measurable gain and was removed. Do not retry it without a new profile.
-- Next: measure fresh-copy and original-source formatting separately, attribute the opening
-  delay externally, and profile the formatter's dominant passes before choosing another change.
-- Done when: the campaign distinguishes input-opening cost from formatting CPU and a retained
-  optimization has an order-alternated speed gain with identical output and measured memory.
-
 ### repo.tooling.008 — Record module timings with load observed during each sample
 
 - Evidence: GUI rebuild samples varied more than fivefold when the measurement mixed different
@@ -51,18 +27,6 @@ being compiled by it.
 - Done when: GUI, Pixel, and OGL regressions can be assessed with repeatable paired module
   timings and memory peaks, and a disturbed sample is identified in the record.
 - Related: compiler.optimization.029
-
-### repo.tooling.009 — Measure Release LTO build cost and compiler throughput
-
-- Evidence: Release currently disables whole-program optimization and link-time code
-  generation (`swc.vcxproj`, also documented in `tools/README.md`). Earlier LTCG links took
-  several minutes, including after a change to one semantic-analysis source; those observations
-  are not a current comparison of compiler throughput, memory and incremental build cost.
-- Next: measure compiler throughput, binary size, peak memory and incremental link time with
-  and without LTO under comparable load; consider a separate fast-iteration build if the costs
-  outweigh the measured compiler throughput benefit.
-- Done when: comparable measurements support the Release policy and any fast-iteration option
-  has an explicit place in the build workflow.
 
 ### repo.tooling.010 — Separate cross-language build scenarios from compiler throughput
 

@@ -8,12 +8,13 @@ using Core
 // and a wrong index reaches other memory.
 struct SafetyOptions
 {
-    public overflow: bool = true     // Integer arithmetic, shifts and conversions
-    public bounds:   bool = true     // Indices and ranges
-    public math:     bool = true     // Integer divisions by zero
-    public nullness: bool = true     // `!` and `unwrap` applied to `null`
-    public asserts:  bool = true     // `Swag.assert`; `Swag.require` always runs
-    public cases:    bool = true     // `!` and `unwrap` applied to a payload that is not the active one
+    public overflow: bool = true      // Integer arithmetic, shifts and conversions
+    public bounds:   bool = true      // Indices and ranges
+    public math:     bool = true      // Integer divisions by zero
+    public nullness: bool = true      // `!` and `unwrap` applied to `null`
+    public asserts:  bool = true      // `Swag.assert`; `Swag.require` always runs
+    public cases:    bool = true      // `!` and `unwrap` applied to a payload that is not the active one
+    public borrows:  bool = false     // Writes to a value that a call is using
 }
 
 // Configures [[Compiler.lowerSources]].
@@ -117,6 +118,8 @@ struct LoweredProgram
 
     // Functions whose code is not whole because of an error, which nothing can call.
     public broken: Array!{u32}
+
+    public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
 
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
@@ -536,6 +539,7 @@ internal impl Lowering
 
         Semantic.describeShown(ref .program)
         result.included = #move .program.included
+        result.linked   = #move .program.linked
         result.printed  = #move .program.printed
         result.module   = #move .program.module
         return result
@@ -577,6 +581,7 @@ internal impl Lowering
         split.calls     = program.addData(count, 1, isVariable: true)
         result.module   = program.module
         result.included = program.included
+        result.linked   = program.linked
         result.printed  = #move program.printed
         return result
     }

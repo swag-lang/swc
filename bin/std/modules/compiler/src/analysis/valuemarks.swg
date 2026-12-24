@@ -334,7 +334,9 @@ impl FunctionMarks
         .changes.rewind(count)
     }
 
-    // Follows the instructions, once the one at each index is at the place that `places` tells.
+    // Follows the instructions, once what was added before each one starts at the place that `places` tells.
+    //
+    // There is one place more than instructions. A mark that names an instruction follows it past what was added.
     mtd moveTo(places: [..] const u32)
     {
         for ref item in .ranges
@@ -353,5 +355,43 @@ impl FunctionMarks
         }
 
         .changes.moveTo(places)
+
+        for ref item in .places
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .leaves
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .takes
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .expansions
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .contexts
+        {
+            item.at = places[item.at + 1] - 1
+        }
+
+        for ref item in .requests
+        {
+            item.at = places[item.at + 1] - 1
+        }
+
+        for list in [ref .renewals, ref .ends, ref .failures, ref .numbers]
+        {
+            for ref at in deref list
+            {
+                deref at = places[deref at + 1] - 1
+            }
+        }
     }
 }

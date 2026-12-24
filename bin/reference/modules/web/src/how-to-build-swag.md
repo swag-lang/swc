@@ -1,7 +1,7 @@
 # Build Swag from source
 
 `swc` is a C++ application with no LLVM inside, and it builds on
-either supported host: Windows first, then Linux below. On Windows, MSBuild and `swc.sln` are the maintained path. On
+either supported host: Windows first, then Linux below. On Windows, MSBuild and `src/swc.sln` are the maintained path. On
 Linux, a script generates a GNU Make build from the same source list. Once built, the
 compiler needs nothing from the toolchain that produced it.
 
@@ -15,7 +15,7 @@ Install Visual Studio 2026 or its standalone Build Tools with:
 - the MSVC `v145` x64/x86 toolset;
 - Windows SDK `10.0.26100.0`.
 
-The exact toolset and SDK are pinned in `swc.vcxproj`. If MSBuild reports that
+The exact toolset and SDK are pinned in `src/swc.vcxproj`. If MSBuild reports that
 either component is missing, install that component through Visual Studio
 Installer before changing the project target.
 
@@ -25,7 +25,7 @@ Open a Developer PowerShell for Visual Studio, change to the repository root,
 and build the release configuration:
 
 ```text
-msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
+msbuild src/swc.sln /m /p:Configuration=Release /p:Platform=x64
 ```
 
 The solution also opens directly in Visual Studio. Select `x64` and the desired

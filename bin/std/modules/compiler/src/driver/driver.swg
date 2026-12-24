@@ -62,6 +62,14 @@ func run(options: *const Options, writer: *RecordWriter)->s32
     return exit
 }
 
+// Reports that the filters of the command leave no test to run.
+func reportNoTest(writer: *RecordWriter)
+{
+    writer.error("cmd_err_test_filter_no_match",
+                 "no '#test' function ran with the active test filters",
+                 help: "check '--test-tag' and '--test-file', or run without it")
+}
+
 // Returns what a command works on, as its last line names it.
 private func scopeName(options: *const Options)->String
 {
@@ -297,6 +305,14 @@ private impl Session
 
         if .options.workspace.length
         {
+            if .options.command == .Test and
+               .options.isFiltered() and
+               passed == 0 and
+               .writer.errorCount == 0
+            {
+                reportNoTest(.writer)
+            }
+
             let title   = scopeName(.options)
             let modules = countText(set.order.count, "module")
             let shown   = done == set.order.count ? modules : Format.toString("%/%", done, modules)

@@ -20,16 +20,18 @@ cd "$source"
 export SWAG_SOURCE="$source"
 export SWAG_PATH="$source/bin"
 export SWC_BUILD_DIR="$build"
-export SWC_COMPILER="$build/release/swc"
-export SWC_DEVMODE_COMPILER="$build/devmode/swc.dm"
+cpp_release="$build/release/swc"
+cpp_devmode="$build/devmode/swc.dm"
+if [ ! -f tools/compiler/swcs-base.json ] && [ -x "$cpp_release" ]; then export SWCS_BASE="${SWCS_BASE:-$cpp_release}"; fi
 export TMPDIR="$(dirname "$source")/tmp"
 export PATH="$build/release:$build/devmode:$PATH"
 mkdir -p "$TMPDIR"
-compiler=$SWC_DEVMODE_COMPILER
-if [ "$configuration" = release ]; then compiler=$SWC_COMPILER; fi
+compiler=$cpp_devmode
+if [ "$configuration" = release ]; then compiler=$cpp_release; fi
 case "$action" in
     shell)
-        printf 'Swag Linux: %s\nCompiler: %s\n' "$source" "$compiler"
+        printf 'Swag Linux: %s\nC++ compiler: %s\n' "$source" "$compiler"
+        printf 'Build swcs, which the workspace commands use: python3 tools/tool.py swcs\n'
         printf 'Workspace commands: python3 tools/tool.py apps build swagscope\n'
         exec bash -i
         ;;
@@ -39,14 +41,14 @@ case "$action" in
         exec git merge --ff-only FETCH_HEAD
         ;;
     build)
-        python3 tools/linux-build.py --build-dir "$build" --configuration "$configuration" --cxx "${SWC_LINUX_CXX:-g++-14}" "$@"
+        python3 src/tools/linux-build.py --build-dir "$build" --configuration "$configuration" --cxx "${SWC_LINUX_CXX:-g++-14}" "$@"
         mkdir -p "$build/$configuration/runtime"
         cp -a bin/runtime/. "$build/$configuration/runtime/"
         ;;
     test)
         suite=${1:-compiler}
         if [ "$#" -gt 0 ]; then shift; fi
-        exec python3 tools/linux-tests.py "$suite" --compiler "$compiler" --dev-compiler "$SWC_DEVMODE_COMPILER" "$@"
+        exec python3 tools/linux-tests.py "$suite" --compiler "$compiler" --dev-compiler "$cpp_devmode" "$@"
         ;;
     exec) exec "$@" ;;
 esac

@@ -54,6 +54,7 @@ enum SymbolType: u8
     LocalFunction  = 0x02
     LocalSection   = 0x03
     GlobalUnknown  = 0x10
+    GlobalData     = 0x11
     GlobalFunction = 0x12
 }
 
@@ -62,6 +63,7 @@ enum RelaType: u32
 {
     Address      = 1      // 64-bit address
     Distance     = 2      // 32-bit distance
+    Copy         = 5      // The variable of a library, copied by the loader
     GlobalSlot   = 6      // 64-bit address of a symbol, written by the loader
     Relative     = 8      // 64-bit address of a byte of the file, written by the loader
     Offset       = 10     // 32-bit address, for a place in a section that is not loaded

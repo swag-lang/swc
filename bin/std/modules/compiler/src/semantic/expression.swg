@@ -3989,9 +3989,8 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
     case .CompilerArch:
         return namedConstant(body, node, "TargetArch", "X86_64")
 
-    // The compiler that builds this one tells them, so that both agree.
     case .CompilerSwcVersion:
-        return Operand.constant(Native.IntegerLiteral, #swcversion)
+        return Operand.constant(Native.IntegerLiteral, CompilerVersion)
 
     case .CompilerSwagOs:
         return namedConstant(body, node, "TargetOs", #os == Swag.TargetOs.Windows ? "Windows" : "Linux")
@@ -4007,10 +4006,10 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
         return scopeSymbol != 0 ? program.stringOperand(plainScopeName(program, scopeSymbol).toString()) : program.stringOperand("")
 
     case .CompilerSwcRevision:
-        return Operand.constant(Native.IntegerLiteral, #swcrevision)
+        return Operand.constant(Native.IntegerLiteral, CompilerRevision)
 
     case .CompilerSwcBuildNum:
-        return Operand.constant(Native.IntegerLiteral, #swcbuildnum)
+        return Operand.constant(Native.IntegerLiteral, CompilerBuildNum)
 
     case .CompilerFile:
         return program.stringOperand(program.units[body.unit].source.path.toString())

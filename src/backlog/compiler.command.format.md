@@ -5,7 +5,7 @@ prettier, black and `zig fmt`. The compiler that hosts it is
 [compiler.build.md](compiler.build.md).
 
 Evidence, investigations, and intended outcomes for the command stay together here.
-[README.md](README.md) has the whole layout.
+[README.md](../../backlog/README.md) has the whole layout.
 
 
 ## Entries
@@ -64,7 +64,7 @@ Evidence, investigations, and intended outcomes for the command stay together he
 ### compiler.command.format.005 — Format source that is temporarily invalid
 
 - Evidence: a file that fails to parse is counted and skipped
-  ([FormatJob.cpp:36](../src/Format/FormatJob.cpp#L36)), so format-on-type cannot format
+  ([FormatJob.cpp:36](../Format/FormatJob.cpp#L36)), so format-on-type cannot format
   incomplete source.
 - Next: define the token-level recovery contract, stating which regions are formatted and
   which are left intact and reported. Implement it without making a successful parse a
@@ -84,3 +84,14 @@ Evidence, investigations, and intended outcomes for the command stay together he
 - Done when: recursive check and rewrite select the same visible sources, per-directory exclusions
   are testable without writing inputs, and explicit file formatting can still target an excluded copy.
 - Related: compiler.command.format.001.
+
+### compiler.command.format.010 — Separate formatter input preparation from formatter cost
+
+- Evidence: formatting a fresh private copy spends most sampled worker time opening files (`SourceFile::loadContent`, mostly
+  `NtCreateFile`). Formatting the original sources spends most of it in `Formatter::prepare`,
+  with little in indentation. Sharing the indentation pass's two line-column computations
+  gave no measurable gain and was removed. Do not retry it without a new profile.
+- Next: measure fresh-copy and original-source formatting separately, attribute the opening
+  delay externally, and profile the formatter's dominant passes before choosing another change.
+- Done when: the campaign distinguishes input-opening cost from formatting CPU and a retained
+  optimization has an order-alternated speed gain with identical output and measured memory.

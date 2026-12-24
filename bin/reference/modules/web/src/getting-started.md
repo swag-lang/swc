@@ -21,7 +21,7 @@ your system.
 workload, then build the release configuration and register the checkout:
 
 ```text
-msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
+msbuild src/swc.sln /m /p:Configuration=Release /p:Platform=x64
 python tools/tool.py setup
 ```
 

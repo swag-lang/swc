@@ -168,11 +168,12 @@ identifier does not.
 
 ## Keep One Backlog Per Domain
 
-The whole backlog lives in [backlog/](../../../backlog/) — nowhere else. Each domain has one file
+The whole backlog lives in [backlog/](../../../backlog/) — nowhere else, except what concerns only
+the C++ compiler, which lives in [src/backlog/](../../../src/backlog/README.md) and is deleted with its sources. Each domain has one file
 that contains only unresolved outcomes and the minimum evidence needed to act. Read
 [backlog/README.md](../../../backlog/README.md) for the inventory and entry format.
 
-- `backlog/compiler.command.doc.md`, `compiler.optimization.md`, `std.gui.html.md`,
+- `src/backlog/compiler.command.doc.md`, `compiler.optimization.md`, `std.gui.html.md`,
   `app.scope.midi.md`, and their peers are split by the domain where the issue will be
   investigated or fixed, not by the task that noticed it.
 - `backlog/platform.portability.md` is the cross-domain exception: every operating-system backend, product
@@ -334,7 +335,8 @@ finished until they would.
 - Watch it fail without the fix before keeping it. A test that passes either way records nothing.
 - Reduce it to the language construct. A suite source is standalone: a case that still needs
   `gui` to reproduce is a `bin/std` test, not a suite test.
-- Record an entry in [the matching compiler backlog](../../../backlog/README.md#domain-files) when
+- Record an entry in the backlog of the compiler that shows it ([swcs](../../../backlog/std.compiler.md) or
+  [swc](../../../src/backlog/README.md)) when
   the case genuinely does not reduce, saying why. That is the only accepted outcome other than a
   new test.
 

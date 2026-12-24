@@ -40,7 +40,7 @@ outcome with a measurable acceptance condition.
 | Advanced experiments | Partial evaluation, CPU variants, private data representations | compiler.optimization.122, compiler.optimization.123, compiler.optimization.124 |
 
 For each implementation, select validation using
-[validate-swag-changes](../.agents/skills/validate-swag-changes/SKILL.md). Import, publication,
+[validate-swag-changes](../../.agents/skills/validate-swag-changes/SKILL.md). Import, publication,
 identity, and cache cases belong in `bin/unittests/workspace`; runtime code shapes in `native`;
 compile-time behavior in `jit`; guarded paths in `safety` or `sanity`; graph, cache, IR, ABI,
 linker, and profile helpers in the corresponding C++ tests. Dedicated debug-information fixtures
@@ -227,11 +227,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   inlining, constant cloning, or propagation; otherwise the call stays an ordinary call. A published
   body never changes source validity, overload resolution, or diagnostics; absent or invalid
   material falls back to the call.
-- Evidence: [ModuleApiExport.Generate.cpp](../src/Compiler/ModuleApi/ModuleApiExport.Generate.cpp)
+- Evidence: [ModuleApiExport.Generate.cpp](../Compiler/ModuleApi/ModuleApiExport.Generate.cpp)
   (`exportsForeignDeclaration`) publishes 1,779 of core's 2,443 public non-generic functions as
   bodyless `Foreign` declarations; 664 carry a hand-written `Inline` to cross the boundary.
   `canInlineCall` rejects `Foreign` callees, and `shouldAutoInline` in
-  [SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp) also rejects another module
+  [SemaInline.cpp](../Compiler/Sema/Helpers/SemaInline.cpp) also rejects another module
   namespace. Each consumer still re-lexes, re-parses and re-analyzes the textual API: importing
   core and linux into an empty consumer costs 4.01G of its 4.66G instructions under callgrind
   (+110 MB RSS), 85% of it semantic analysis (compiler.build.120).
@@ -319,7 +319,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.108 — Build a bounded global call index and optimization driver
 
-- Evidence: [MicroPassManager.cpp](../src/Backend/Micro/MicroPassManager.cpp) operates on individual
+- Evidence: [MicroPassManager.cpp](../Backend/Micro/MicroPassManager.cpp) operates on individual
   functions; semantic automatic inlining has a limited call graph; the linker resolves emitted
   symbols. These are not a general selective importer and interprocedural transformation driver.
 - Evidence. A private capture reads resolved direct relocations while the existing
@@ -347,7 +347,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.109 — Cache bodies and the assumptions used by callers
 
-- Evidence: the incremental ELF object cache in [NativeBackendBuilder.cpp](../src/Backend/Native/NativeBackendBuilder.cpp)
+- Evidence: the incremental ELF object cache in [NativeBackendBuilder.cpp](../Backend/Native/NativeBackendBuilder.cpp)
   keys Micro without relocations. The shared `MachineCodeCache` also fingerprints relocations.
   Workspace import mirrors now repair a cached API copy that differs from captured bytes
   even with the original size and timestamp. Importing implementations still creates
@@ -455,7 +455,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `SemaJIT::tryRunConstCall`, and value generics clone per constant (`GenericInstanceKey`); a
   partially constant call to an ordinary function runs the general body. Inlining is the only path
   that delivers a call-site constant to a callee, its selection (`Parser::finalizeAutoInlineCandidates`,
-  `shouldAutoInline` in [SemaInline.cpp](../src/Compiler/Sema/Helpers/SemaInline.cpp)) never reads
+  `shouldAutoInline` in [SemaInline.cpp](../Compiler/Sema/Helpers/SemaInline.cpp)) never reads
   the arguments, and there is no Micro-level inliner.
 - Evidence: the `swag` bench `murmur` calls core `Hash.murmur3` with `13 + (off & 31)`. The
   caller's Micro passes already prove 13: the call site is `mov $0xd, %edx`. A `NoInline` local copy
@@ -1053,11 +1053,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: the bench3 `vec3` loop (`benchVec3`) sent the `z` lane of `c`, of
   `scale(c, 0.001)` and of `acc` through `vmovq %xmm, %rsi; vmovq %rsi, %xmm` round trips.
-  `emitMemCopyChunk` in [CodeGenMemoryHelpers.cpp](../src/Compiler/CodeGen/Core/CodeGenMemoryHelpers.cpp)
+  `emitMemCopyChunk` in [CodeGenMemoryHelpers.cpp](../Compiler/CodeGen/Core/CodeGenMemoryHelpers.cpp)
   copies a 24-byte `Vec3` as a 16-byte XMM chunk plus an 8-byte chunk through an integer
   temporary, and mem-to-reg promotes each slot with one cross-class move
   (`%274 = %f139; %f366 = %274`), which copy elimination does not forward
-  (`isForwardableVirtualCopy` in [Pass.CopyElimination.cpp](../src/Backend/Micro/Passes/Pass.CopyElimination.cpp)).
+  (`isForwardableVirtualCopy` in [Pass.CopyElimination.cpp](../Backend/Micro/Passes/Pass.CopyElimination.cpp)).
 - Evidence: InstructionCombine now stores a lane from the vector register it was moved from
   (`tryStoreLaneFromVectorRegister`) and moves it back between vector registers behind a clear
   (`tryReturnLaneWithoutGeneralRegister`), whenever the vector register still holds the value.

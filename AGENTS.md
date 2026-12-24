@@ -151,4 +151,6 @@ lives in one file per domain under [backlog/](backlog/). Evidence, open decision
 outcomes stay together so an entry can mature without moving or changing identity.
 [backlog/README.md](backlog/README.md) defines ownership and numbering. Keep entries in each file
 in ascending numeric order, with new entries appended to the entry list using the next unused
-identifier after the highest one issued for that file.
+identifier after the highest one issued for that file. Problems of `swcs`, the compiler written in Swag, go to
+[backlog/std.compiler.md](backlog/std.compiler.md). What concerns only `swc`, the C++ compiler, goes to
+[src/backlog/](src/backlog/README.md), which is deleted with its sources.

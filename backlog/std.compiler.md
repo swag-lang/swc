@@ -3,7 +3,7 @@
 This file owns `std/compiler`, the Swag compiler written in Swag, until it replaces the C++ compiler
 in `src/`. Its design, its contracts and the stages of the replacement are in
 [docs/design/compiler/README.md](../docs/design/compiler/README.md). Defects of the C++ compiler stay
-in the `compiler.*` files.
+in [src/backlog/](../src/backlog/README.md).
 
 ### std.compiler.001 — Make the comparison with the C++ front end a repository command
 
@@ -260,8 +260,9 @@ in the `compiler.*` files.
   `tools/windows_tools.py`. These name them and need an edit: `tools/tool.py`, `tools/linux-tests.py`,
   `tools/setup.sh`, `tools/linux.py`, `tools/README.md`, `AGENTS.md`, five skills with their `cpp-coding-rules.md`,
   `bin/PORTABILITY.md` and `how-to-build-swag.md`. No test reads `src/` any more.
-- Evidence: decisions of the owner: no compiler is published in a release of the repository, the compilers at the
-  root of `bin/` go away, and the golden images are recorded again with `swcs`.
+- Evidence: decisions of the owner: the compilers at the root of `bin/` go away, and the golden images are recorded
+  again with `swcs`. A release of the repository publishes one frozen `swcs` for each system, which builds the current
+  sources. It is replaced only when the sources need a newer base. This replaces the earlier decision to publish none.
 - Evidence: on 2026-12-24, on Linux in release with the JIT, only golden images fail in the applications: 9 of
   `swagvault`, 55 of `swagcapture` and 98 of `swagscope`. The functional tests in devmode, the desktop integrations and
   the applications as native test executables were not run on that commit. std.compiler.035 describes the images.
@@ -277,10 +278,13 @@ in the `compiler.*` files.
   `swcs`, such as a new cloud session, needs the build from the history described below, on Linux too.
 - Evidence: decision of the owner on 2026-12-24: `swcs` keeps the fusion of multiplications, and records every golden
   image from now on. The Linux session records the shared ones; Windows only records its own, if some differ.
-- Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
-  `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
-  that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the
-  result in an ignored output directory instead of the root of `bin/`, where the compiler looks for the modules today.
+- Evidence: `python tools/tool.py swcs` builds the current sources from the base until two results in a row are
+  identical, then installs them in `tools/compiler/swcs/.output`, which the other commands use by default. On Windows
+  it takes 2.5 s when the base is a `swcs`. `swc` is the base until `tools/compiler/swcs-base.json` pins a release.
+- Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools in
+  `src/tools/` and its backlog in `src/backlog/`.
+- Next: publish the first base release with `python tools/tool.py swcs package` and commit its pin, then finish the
+  functional tests of the applications and of `std` (std.compiler.038 to 041).
   Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
@@ -473,3 +477,54 @@ in the `compiler.*` files.
   zero, or share the image of a structure that another one contains.
 - Done when: `.const` of `swagscope` is not larger than `.rdata` of `swc`, and the start of the program is not slower.
 - Related: std.compiler.020, std.compiler.021
+
+### std.compiler.038 — Release the storage of a caught error on Windows
+
+- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swcs` because blocks remain after a
+  `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
+  `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227). The first one passes with `swc`.
+  Run `python tools/tool.py std test win32 -bc release`.
+- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` failed once with `each run keeps blocks`
+  in the whole suite of `prism`, and passes alone.
+- Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
+- Done when: the three tests pass with `swcs`.
+
+### std.compiler.039 — Index the one-element array that ends a Windows structure
+
+- Evidence: `bin/std/modules/core/src/filesystem/watcher.win32.swg:200` stops with `index is outside the collection` in
+  a program of `swcs`, in release. It takes `ref info.FileName[0]`, where `FileName` is a `[1] WCHAR`. The test
+  `explorer.swg:242` of `swagscope` ends there, and hides the tests that follow it. It passes with `swc`.
+- Next: reduce it to `ref p.items[0]` on a `*const` structure, then look at the bound that the guard compares.
+- Done when: `python tools/tool.py apps test swagscope -bc release --test-file explorer.swg` passes.
+
+### std.compiler.040 — Follow an HTTP redirect on Windows
+
+- Evidence: `bin/std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
+  [[Net.NetworkError]]` at line 176 with `swcs`, on Windows 11 in release. The 28 tests of the file pass with `swc`.
+- Next: print the code of the error, then compare the call of WinHTTP that fails.
+- Done when: `python tools/tool.py std test net -bc release` passes.
+
+### std.compiler.041 — Name the Windows program in the test of the driver
+
+- Evidence: `bin/std/modules/compiler/tests/cases/functional/driver.testrun.linux.swg:36` looks for `a.test` and `a`,
+  without `.exe`, and runs on Windows too, where it fails with both compilers.
+- Next: guard the file for Linux as the other `.linux.swg` ones, or use the suffix of the host.
+- Done when: `python tools/tool.py swcs check` passes on Windows.
+
+### std.compiler.042 — Keep the outputs of the two compilers apart
+
+- Evidence: `swc` and `swcs` write a module in the same `.output` directory. After `swcs` built `std`, `swc` takes the
+  library of `win32` for its own and stops with `cannot resolve external symbol '__swc_rt_stage_c26d131b'`, even with
+  `--rebuild`. It passes once `bin/std/.output/win32` is removed.
+- Next: decide whether to separate the outputs, or to accept this until `src/` is removed.
+- Done when: a build of one compiler never changes the result of the other, or `src/` is removed.
+
+### std.compiler.043 — Take over the entries of `swc` that hold for this compiler
+
+- Evidence: the entries of [src/backlog/](../src/backlog/README.md) are deleted with `src/`. Many describe the C++
+  sources, but others describe the language or a command, whichever compiler offers it: `compiler.command.*`,
+  `compiler.query.*`, compiler.build.005, 016, 027, 083, 119 and 120, compiler.safety.007, 033, 034, 038 to 040 and 044 to 049,
+  compiler.frontend.007 and 017, and compiler.optimization.106 to 124.
+- Next: test each one on `swcs`. Write the ones that hold in this file, and leave the others where they are.
+- Done when: no entry of `src/backlog/` describes a wish or a problem that this file lacks and `swcs` has.
+- Related: std.compiler.020

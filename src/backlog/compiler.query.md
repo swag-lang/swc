@@ -60,7 +60,7 @@ This file owns semantic queries, analyzed-snapshot comparison, and verified sour
 
 ### compiler.query.004 — Check a proposed edit over the real workspace in memory
 
-- Evidence: [in-memory semantic analysis](../src/Unittest/Compiler/Test.Compiler.InMemorySource.cpp#L1107)
+- Evidence: [in-memory semantic analysis](../Unittest/Compiler/Test.Compiler.InMemorySource.cpp#L1107)
   exists internally. The CLI takes files and directories, or a workspace and module,
   so checking a prospective edit currently requires writing the source first.
 - Next: accept a versioned overlay of additions, substitutions and deletions keyed by

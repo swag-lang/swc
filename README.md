@@ -71,7 +71,7 @@ left behind.
 | | |
 |---|---|
 | **A compiler that answers fast** | On a file of 4,000 functions, `swc` in release takes 2.8 s against 4.7 s for rustc `-O`, 6.3 s for clang `-O2` and 15.8 s for gcc `-O2`. Its backend, optimizer, JIT and linkers are inside `swc`. |
-| **Generated code in range, with known gaps** | Level with gcc `-O2` on several kernels, and behind on others, such as small structs passed by value and matrix loops. Each gap is measured and recorded in the [optimization backlog](backlog/compiler.optimization.md). |
+| **Generated code in range, with known gaps** | Level with gcc `-O2` on several kernels, and behind on others, such as small structs passed by value and matrix loops. Each gap is measured and recorded in the [optimization backlog](src/backlog/compiler.optimization.md). |
 | **One language, two times** | `#run` executes ordinary functions at build time, reflection reads any type, and `#static if` picks the code it needs. There is no second language for metaprogramming. |
 | **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. |
 | **Failure is in the signature** | `fail`, `try`, `catch` and `orelse`. An error cannot be forgotten, and there is no hidden control flow. |

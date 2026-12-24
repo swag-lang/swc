@@ -5,7 +5,7 @@ This file owns test selection and failure reports provided by compiler test comm
 ### compiler.command.test.001 — Rerun one failed test by stable identity
 
 - Evidence: file and tag filters and per-test events already exist. An
-  [anonymous JIT test](../src/Main/Command/Command.Test.cpp#L675) is reported with its source
+  [anonymous JIT test](../Main/Command/Command.Test.cpp#L675) is reported with its source
   location, but moving it changes that identity and a file filter can rerun its neighbors. The existing no-match diagnostic covers file and tag filters.
 - Next: add an explicit test name or stable ID, with exact selection and a printed
   reproduction command carrying its workspace, module, effective preset, backend and
@@ -18,7 +18,7 @@ This file owns test selection and failure reports provided by compiler test comm
 ### compiler.command.test.002 — Show both values of a failed test comparison
 
 - Evidence: `Swag.check(actual == expected)` reports the expression but gives no values
-  for a failure such as 11 versus 10. [Existing verdicts](../bin/runtime/intrinsics.swg#L14)
+  for a failure such as 11 versus 10. [Existing verdicts](../../bin/runtime/intrinsics.swg#L14)
   already distinguish stopping at a failure from recording it and continuing.
 - Next: add a comparison assertion or a lowering of comparisons in test checks that
   captures each operand once and prints bounded values on failure. Start with scalars and

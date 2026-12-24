@@ -325,6 +325,11 @@ it, so discuss the contract before the code.
 - `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
   `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
   together without moving any access to the memory, and gives the totals back after the loop.
+- `twinpacker.swg` gives vectors of two `f64` to a block that does the same work on neighboring places, such as the
+  `x` and `y` of a body. It starts from the stores of neighbors, and judges together all the operations that use each
+  other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
+  without calls in another order, where each instruction still comes after what it reads and after the accesses that
+  can touch the same bytes. The backend does it for the smaller groups of `packer.swg`, one group of stores at a time
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.

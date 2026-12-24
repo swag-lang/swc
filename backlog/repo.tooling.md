@@ -89,6 +89,10 @@ being compiled by it.
   Vulkan pass of `prism` uses this tool: do not trust it before this is corrected.
 - Next: make the test programs obey these two arguments, natively and with the JIT. Build with all the tests, and fail
   when the batches together do not run them all.
+- Evidence: on 2026-12-24 the session "Release officielle GitHub" saw the same on Windows, and changed
+  `tools/test-batches.py` in a local commit that is not pushed yet: each batch builds its own tests, and one that runs
+  none fails. Do not correct it a second time. The same session takes app.scope.043, app.scope.video.023 and
+  app.scope.viewers.024.
 - Done when: the tool runs the 252 tests, and fails when a batch chooses nothing.
 
 ### repo.tooling.017 — Check on Windows the programs that end their global variables

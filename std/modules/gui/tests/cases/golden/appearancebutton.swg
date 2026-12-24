@@ -121,7 +121,7 @@ using Swag, Core, Pixel
     Swag.require(host.theme.colors.ground == encre)
     expect button.setAppearanceLanguage("fr", notify: true)
     Swag.require(themeChanges == 3 and languageChanges == 1)
-    Swag.require(host.app.language() == "fr")
+    Swag.require(Application.language() == "fr")
 
     // About closes the sheet before its owner opens anything.
     host.activateOptionRowWhenShown(strings().appearance_About)

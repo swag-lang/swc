@@ -210,12 +210,13 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
         if ((verticalEdge ? edge.x : edge.y) < 16.0)
         {
             // Interleave nine distances along the edge over the 3x3 kernel.
-            // At a corner a one-sided pair would pull light from just one
-            // end of the wall. Keep the compact grid if either tap is lost.
+            // Near a corner keep the compact grid while its nearest taps
+            // can reach history. Once the incoming strip is wider than that
+            // radius even a single tangent can support a narrow receiver.
             const int first = 8;
             const int stride = 6;
             vec2 room = min(p, view.viewport.xy - p);
-            if ((verticalEdge ? room.y : room.x) >= float(first + 8 * stride))
+            if (abs(speed) > 6.0 || (verticalEdge ? room.y : room.x) >= float(first + 8 * stride))
             {
                 int along = first + stride * (phase.x + 3 * phase.y);
                 int across = speed > 0.0 ? 12 : -12;

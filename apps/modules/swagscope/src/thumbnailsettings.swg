@@ -50,7 +50,7 @@ impl ThumbnailSettings
         settings.palette          = includeTheme ? thumbnailPalette(window.themeColors()) : .Neutral
         if window.onlineMovies
         {
-            settings.movieLanguage      = window.app().language()
+            settings.movieLanguage      = Application.language()
             settings.movieProviderStamp = tmdbCredentialStamp()
         }
 

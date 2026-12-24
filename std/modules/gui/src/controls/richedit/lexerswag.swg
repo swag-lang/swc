@@ -157,7 +157,7 @@ impl RichEditLexerSwag
             "#decltype", "#returntype", "#hastag", "#gettag", "#runes", "#safety", "#sanity",
             "Swag.stringCmp", "Swag.typeCmp", "Swag.getContext", "Swag.compiler", "Swag.setContext",
             "Swag.print", "Swag.compilerError", "Swag.compilerWarning", "Swag.breakpoint", "Swag.assert",
-            "Swag.require", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
+            "Swag.require", "Swag.prove", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
             "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
             "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.args", "Swag.jit",
             "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules",

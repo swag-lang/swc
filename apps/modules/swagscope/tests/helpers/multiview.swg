@@ -12,11 +12,25 @@ func testWorkspace(host: *Testing.HeadlessHost, light = false, width = 1080, hei
     return workspace
 }
 
+// Completes the loading of every view of the scene, with what their reading lines say of the file.
+//
+// Loading a view fires the timers of the others, so a slow one alone decides whether their floating commands are gone.
+// They always are here, apart from those of the view that is loaded last.
 func openViews(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace)
 {
     let scene = unwrap workspace.scene()
-    for ref view in scene.views
+    for ref view, index in scene.views
     {
-        completeQueuedViewerFile(host, unwrap view.document)
+        let document = unwrap view.document
+        completeQueuedViewerFile(host, document)
+        if document.currentView is PlainText.Panel as text
+        {
+            completeTextStatistics(host, text)
+        }
+
+        if index + 1 < scene.views.count
+        {
+            document.concealViewerBar()
+        }
     }
 }

@@ -1078,10 +1078,10 @@ private impl Zip
 
     // Bounds that keep a hostile directory or entry from exhausting memory: the directory is read
     // whole, and an entry is inflated whole to be previewed.
-    const EntryLimit      = 250_000_u64
-    const DirectoryLimit  = 512 * 1024 * 1024_u64
-    const PreviewLimit    = 256 * 1024 * 1024_u64
-    const LinkTargetLimit = 32 * 1024_u64
+    const EntryLimit            = 250_000_u64
+    const DirectoryLimit        = 512 * 1024 * 1024_u64
+    internal const PreviewLimit = 256 * 1024 * 1024_u64
+    const LinkTargetLimit       = 32 * 1024_u64
 
     // Creator systems with POSIX mode bits in the high word of external attributes.
     const CreatorUnix      = 3_u8

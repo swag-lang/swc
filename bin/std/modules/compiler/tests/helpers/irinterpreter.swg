@@ -262,6 +262,9 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
     case .Sub:
         return a - #wrap b
 
+    case .MulHigh:
+        return highOf(a, b)
+
     case .Mul:
         return a * #wrap b
 
@@ -300,6 +303,42 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
 
     case .Not:
         return a ^ mask
+
+    case .CountOnes:
+        var count = 0_u64
+        for i in bits
+        {
+            count += a >> i & 1
+        }
+
+        return count
+
+    case .LeadingZeros:
+        var count = 0_u64
+        while count < bits and not (a >> cast(u32, bits - 1 - count) & 1)
+        {
+            count += 1
+        }
+
+        return count
+
+    case .TrailingZeros:
+        var count = 0_u64
+        while count < bits and not (a >> cast(u32, count) & 1)
+        {
+            count += 1
+        }
+
+        return count
+
+    case .SwapBytes:
+        var result = 0_u64
+        for i in bits / 8
+        {
+            result = result << 8 | (a >> (i * 8) & 0xFF)
+        }
+
+        return result
 
     case .Eq:
         return a == b ? 1 : 0
@@ -364,6 +403,10 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
         case .DivF:  return cast #bit(u32, x / y)
         case .NegF:  return a ^ 0x8000_0000
         case .SqrtF: return cast #bit(u32, Swag.sqrt(x))
+        case .FloorF: return cast #bit(u32, Swag.floor(x))
+        case .CeilF: return cast #bit(u32, Swag.ceil(x))
+        case .TruncF: return cast #bit(u32, Swag.trunc(x))
+        case .RoundF: return cast #bit(u32, cast(f32, roundAway(x)))
         case .EqF:   return x == y ? 1 : 0
         case .NeF:   return x != y ? 1 : 0
         case .LtF:   return x < y ? 1 : 0
@@ -383,6 +426,10 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
         case .DivF:  return cast #bit(u64, x / y)
         case .NegF:  return a ^ 0x8000_0000_0000_0000
         case .SqrtF: return cast #bit(u64, Swag.sqrt(x))
+        case .FloorF: return cast #bit(u64, Swag.floor(x))
+        case .CeilF: return cast #bit(u64, Swag.ceil(x))
+        case .TruncF: return cast #bit(u64, Swag.trunc(x))
+        case .RoundF: return cast #bit(u64, roundAway(x))
         case .EqF:   return x == y ? 1 : 0
         case .NeF:   return x != y ? 1 : 0
         case .LtF:   return x < y ? 1 : 0
@@ -392,4 +439,13 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
     }
 
     Swag.panic("operation not interpreted", #curlocation)
+}
+
+// Returns the high half of a product, from the products of its halves.
+private func highOf(a, b: u64)->u64
+{
+    const Mask = 0xFFFF_FFFF_u64
+    let middle = (a >> 32) * (b & Mask) + ((a & Mask) * (b & Mask) >> 32)
+    let other  = (a & Mask) * (b >> 32) + (middle & Mask)
+    return (a >> 32) * (b >> 32) + (middle >> 32) + (other >> 32)
 }

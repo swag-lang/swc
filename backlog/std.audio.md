@@ -184,13 +184,18 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.022 — Decode the low-delay and xHE-AAC profiles
 
-- Evidence: `Audio.Aac` decodes AAC-LC and HE-AAC, versions 1 and 2, but refuses the error-resilient
-  low-delay profiles (LD, ELD) and xHE-AAC (USAC). It also refuses pulse data, 960-sample frames and
-  channel configuration 0, which describes its channels in a program element. The `aac` folder of the
-  FATE suite holds reference streams for all of them.
-  [FFmpeg AAC decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/aac/aacdec.c)
-- Next: read the program configuration element and pulse data, which files of the profiles already
-  supported can carry, then add the ELD filterbank.
+- Evidence: `Audio.Aac` decodes AAC-LC, with 1,024 or 960 samples in a frame, and HE-AAC versions 1 and 2. It refuses:
+  - AAC-LD and AAC-ELD. They need ISO/IEC 14496-3 subpart 4: the error-resilient syntax, the band tables of 480 and
+    512 lines, the low-overlap window, and for ELD its long window and the low-delay band replication filters.
+  - xHE-AAC. It needs ISO/IEC 23003-3 (USAC): the arithmetic coder contexts, the linear prediction modes with their
+    codebooks, the enhanced band replication and MPEG Surround, and ISO/IEC 23003-4 for the loudness data.
+  - HE-AAC with frames of 960 samples, as DAB+ sends it: `sbr.swg` and `ps.swg` count 16 time slots, and it has 15.
+  - The Main and LTP profiles, explicit sample rates, and independent coupling channels in HE-AAC.
+- Sources: ISO sells the standards. libxaac publishes a decoder of LD, ELD and USAC with its tables under the Apache 2.0
+  license, and the `aac` folder of the FATE suite holds reference streams.
+  [libxaac](https://github.com/ittiam-systems/libxaac)
+- Decision: whether tables can come from libxaac, with its notice.
+- Next: read the 15 time slots of HE-AAC, which need no other table, then add the ELD filterbank.
 - Done when: the FATE streams of each added profile decode at the correct output rate and channel
   count, within a declared tolerance of the reference.
 

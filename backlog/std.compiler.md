@@ -243,14 +243,19 @@ in the `compiler.*` files.
   `tools/setup.sh`, `tools/linux.py`, `tools/README.md`, `AGENTS.md`, five skills with their `cpp-coding-rules.md`,
   `bin/PORTABILITY.md` and `how-to-build-swag.md`. No test reads `src/` any more.
 - Evidence: decisions of the owner: no compiler is published in a release of the repository, the compilers at the
-  root of `bin/` go away, and the golden images are recorded again with `swcs`. About 52 of them differ from those of
-  `swc` by one level of color.
+  root of `bin/` go away, and the golden images are recorded again with `swcs`.
+- Evidence: on 2026-12-24, on Linux in release with the JIT, only golden images fail in the applications: 9 of
+  `swagvault`, 55 of `swagcapture` and 98 of `swagscope`. The functional tests in devmode, the desktop integrations and
+  the applications as native test executables were not run on that commit. std.compiler.035 describes the images.
+- Evidence: on 2026-12-24, with `SWC_COMPILER` set to `swcs`, these commands of `tools/tool.py` pass: `unittests` lexer,
+  parser and jit, `reference test`, `examples test`, `tests smoke`, `docs` and `scripts`. The sema, native, safety and
+  workspace suites fail on sources that std.compiler.004, 022, 028 and 036 cover. `std test` stops at `net`, whose UDP
+  tests need IPv6. `coverage`, `goldens` and `integrations` were not run.
 - Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
   `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
   that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the
   result in an ignored output directory instead of the root of `bin/`, where the compiler looks for the modules today.
-  Record the golden images that differ by one level only, and explain any other one before it is accepted. Read the
-  entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
+  Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
@@ -388,3 +393,43 @@ in the `compiler.*` files.
 - Next: find which products of the wavelet of JPEG 2000 are not fused, and why. Decide then whether the tolerance
   of the test, which the exact computation nearly reaches, is too small.
 - Done when: the native tests of `pixel` pass in release with this compiler.
+
+### std.compiler.035 — Explain the golden images that differ from those of `swc`
+
+- Evidence: most of the images differ by one level of color, and disappear or change when `swcs` does not fuse the
+  multiplications. Without fusion, 56 images of `swagscope` still differ, by 31 levels in the hatches and 28 in
+  `viewer.pptx.charts.areastacked.encre`. `swc` without fusion was not measured, because `-bc release` overrides
+  `backend.math.fma` of `module.swg`, so another numeric fault of `swcs` is neither proven nor excluded.
+- Evidence: `viewer.ods.chartcombos.paper`, `viewer.xlsx.chartcombos.paper` and `viewer.xlsx.chartgroups.encre` print
+  "-0%" in place of "0%" on an axis: `tickValue` in `swagscope/src/viewers/xlsx/chart.swg` computes
+  `.high - cast(f64, tick) * .step`, which `swcs` fuses and `swc` does not.
+- Evidence: `viewer.pptx.charts.doughnut.encre` differs by 20 levels with fusion only, `viewer.odp.hatch.paper` by 31
+  with or without it, and three `commands.*` images of `swagcapture` by 125 on one or two pixels with fusion only.
+- Evidence: `resident.hub.encre.linux` and `resident.hub.keyboard.papier.linux` differ in the same way with `swc`: the
+  images are older than the key caps.
+- Next: run the golden tests with `swc` in a configuration whose `fma` is false, and compare with `swcs` without
+  fusion. Equal images leave fusion as the only cause; otherwise start from the hatches. Then correct the "-0%".
+- Done when: each image that differs has a known cause, and the set is recorded with `swcs`.
+- Related: std.compiler.020, std.compiler.034
+
+### std.compiler.036 — Accept the programs that only `swc` compiles
+
+- Evidence: these sources of `bin/unittests` pass with `swc` and fail here. `union_constant_relocations`: a constant
+  union that replaces a part of an address. `run_pointer_constant`: a `#run` that returns memory it allocated.
+  `index_list_aggregate`: `values[1, 0]` on lists of different lengths. `execution_lane`: a `#run` that changes a global
+  variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
+  64 bits. `literal_child_context`: the type of the second list comes from the first one.
+- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `value_borrow_defaults`, `lifecycle_return_storage_local`,
+  `error_storage`, `bound_check` and, in `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a
+  move that `docs/design/compiler/README.md` decides to spare.
+- Evidence: a first correction of `union_constant_relocations`, `run_pointer_constant` and `index_list_aggregate` is in
+  the sources, and the three pass on Linux in release and devmode. It is not finished: it has no test of its own, the
+  executables for Windows were not run, `elf.object.swg` must refuse the partial addresses with
+  `requireMoving(module, 0)`, and a `#run` that returns a `[*] T` is still refused. The tests of the module and the
+  three generations of `swcs` were not run with it.
+- Evidence: `Swag.assert(value: ...)` by name is refused, and a wrong name there is reported for `require`.
+- Next: correct them in this order, without removing or weakening a test. Several sources also cast the address of a
+  field of a `const` receiver to a pointer that can write, which is refused here: decide whether the reference states
+  that rule, then change the sources or the compiler.
+- Done when: the suites of `bin/unittests` pass, or each source left has its reason in the design document.
+- Related: std.compiler.004, std.compiler.028

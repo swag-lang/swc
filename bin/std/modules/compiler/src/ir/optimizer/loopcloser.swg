@@ -103,7 +103,9 @@ private impl LoopCloser
             latch = block
         }
 
-        if latch == NoValue or function.terminatorOf(latch).op != .Jump or function.blocks[latch].count > MaxSize
+        if latch == NoValue or
+           function.terminatorOf(latch).op != .Jump or
+           function.blocks[latch].count > MaxSize
         {
             return NoValue
         }
@@ -114,7 +116,9 @@ private impl LoopCloser
         {
             // `t = i + 1` can come before the copy.
             let inst = ref function.code[at]
-            if inst.op == .Nop or inst.op == .Const or (inst.op == .Add and inst.a != inst.dst and step == NoValue)
+            if inst.op == .Nop or
+               inst.op == .Const or
+               (inst.op == .Add and inst.a != inst.dst and step == NoValue)
             {
                 continue
             }
@@ -150,9 +154,9 @@ private impl LoopCloser
         let one     = isFirst ? add.b : add.a
         let number  = .definitions.at[one]
         let isOne   = .definitions.writes[one] == 1 and
-                    number != NoValue and
-                    function.code[number].op == .Const and
-                    (function.code[number].imm & maskOf(add.type)) == 1
+                      number != NoValue and
+                      function.code[number].op == .Const and
+                      (function.code[number].imm & maskOf(add.type)) == 1
         return isOne and (isFirst or add.b == inst.dst) and isInteger(add.type) ? inst.dst : NoValue
     }
 
@@ -186,7 +190,10 @@ private impl LoopCloser
         }
 
         let before = graph.predecessorsOf(latch)
-        if entry == NoValue or latch == header or before.count != 1
+        if entry == NoValue or
+           latch == header or
+           before.count != 1 or
+           not startsAgain(function, graph, entry, variable)
         {
             return
         }
@@ -216,13 +223,18 @@ private impl LoopCloser
         let isLessEq = compare.op == .LeS or compare.op == .LeU
         let counter  = isStaying ? compare.a : compare.b
         let last     = isStaying ? compare.b : compare.a
-        if not (isStaying ? isLess : isLessEq) or counter != variable or last == counter or .definitions.isVariable[last]
+        if not (isStaying ? isLess : isLessEq) or
+           counter != variable or
+           last == counter or
+           .definitions.isVariable[last]
         {
             return
         }
 
         let from = .definitions.at[last]
-        if from != NoValue and isInside(graph, graph.loopOf[.definitions.block[last]], loop) and function.code[from].op != .Const
+        if from != NoValue and
+           isInside(graph, graph.loopOf[.definitions.block[last]], loop) and
+           function.code[from].op != .Const
         {
             return
         }
@@ -238,6 +250,38 @@ private impl LoopCloser
         let next      = function.code[step].op == .Copy ? function.code[step].a : NoValue
         let isInLatch = next != NoValue and .definitions.block[next] == latch
         .closings.add(Closing{loop, counter, last, entry, test, latch, step, isInLatch ? next : NoValue, compare.op == .LtS or compare.op == .LeS, true})
+    }
+
+    // Tells whether `counter` gets a number each time that `entry` leads to the loop. The loop would otherwise
+    // go on from the number it left, which is not the same once the test comes after the step.
+    func startsAgain(function: *IrFunction, graph: *const FlowGraph, entry, counter: u32)->bool
+    {
+        const MaxBlocks = 8
+
+        var at = entry
+        for MaxBlocks
+        {
+            let block = function.blocks[at]
+            for i in block.first until block.first + block.count
+            {
+                let inst = ref function.code[i]
+                if writesValue(inst) and inst.dst == counter
+                {
+                    return true
+                }
+            }
+
+            let before = graph.predecessorsOf(at)
+            if at == 0 or before.count != 1
+            {
+                // The function starts once.
+                return at == 0 and before.count == 0
+            }
+
+            at = before[0]
+        }
+
+        return false
     }
 
     // Leaves the counters that something else changes in the loop, or that are read after it.
@@ -279,7 +323,9 @@ private impl LoopCloser
                 if writesValue(inst) and .closingOf[inst.dst] != NoValue
                 {
                     let closing = ref .closings[.closingOf[inst.dst]]
-                    if inst.dst == closing.counter and at != closing.step and isInside(graph, graph.loopOf[i], closing.loop)
+                    if inst.dst == closing.counter and
+                       at != closing.step and
+                       isInside(graph, graph.loopOf[i], closing.loop)
                     {
                         closing.isValid = false
                     }

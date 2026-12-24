@@ -4,10 +4,20 @@
 
 using Core, Core.Math, Linux.Cups
 
+// Opens the library of the print service, or returns a closed value.
+//
+// Each thread that calls it keeps memory that its code frees when the thread ends, so it stays loaded.
+private func loadCups()->NativeLibrary
+{
+    discard Linux.dlopen("libcups.so.2".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL | Linux.RTLD_NODELETE)
+    var library = #move catch NativeLibrary.load("libcups.so.2") orelse NativeLibrary{}
+    return library
+}
+
 func printers()->Array!{Printer}
 {
     var result: #returntype
-    var library = #move catch NativeLibrary.load("libcups.so.2") orelse NativeLibrary{}
+    var library = loadCups()
     if not library.isOpen()
     {
         return result
@@ -74,7 +84,7 @@ private func mediaName(paper: Paper)->string
 
 func printerSheet(printer: *const Printer, setup: PageSetup)->Sheet fail
 {
-    var library = #move catch NativeLibrary.load("libcups.so.2") orelse NativeLibrary{}
+    var library = loadCups()
     if not library.isOpen()
     {
         fail PrintError{.PrinterUnavailable}
@@ -139,7 +149,7 @@ func printNative(printer: *const Printer, layout: *const Layout, options: JobOpt
         return {sheet: sheet}
     }
 
-    var library = #move catch NativeLibrary.load("libcups.so.2") orelse NativeLibrary{}
+    var library = loadCups()
     if not library.isOpen()
     {
         fail PrintError{.PrinterUnavailable}

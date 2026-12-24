@@ -425,6 +425,12 @@ func totalOutlineSignedArea(outline: *const Outline)->f64
     return total
 }
 
+// Returns the 26.6 unit nearest to `value`, and the one further from zero for a half.
+//
+// A shift of half a unit is common, and its computation often ends one rounding error below the half. Adding the half
+// before the fraction is dropped rounds the sum up, so such a value counts as the half that it stands for.
+func nearestUnit(value: f64)->s32 => cast(s32, Math.trunc(value + (value < 0 ? -0.5 : 0.5)))
+
 func applyEmboldenToContour(points: [..] Vector, strength: f64, ccw: bool)
 {
     if points.count < 2 or Math.isZeroEpsilon(cast(f32, strength))
@@ -488,7 +494,7 @@ func applyEmboldenToContour(points: [..] Vector, strength: f64, ccw: bool)
         let miter = dot > 0.25 ? Math.min(4.0, 1.0 / dot) : 1.0
 
         // Round the displacement before adding the origin at the final 26.6 boundary.
-        points[index].x = cast(s32, Math.round(Math.mulAdd(dirx * strength, miter, cast(f64, cur.x))))
-        points[index].y = cast(s32, Math.round(Math.mulAdd(diry * strength, miter, cast(f64, cur.y))))
+        points[index].x = nearestUnit(Math.mulAdd(dirx * strength, miter, cast(f64, cur.x)))
+        points[index].y = nearestUnit(Math.mulAdd(diry * strength, miter, cast(f64, cur.y)))
     }
 }

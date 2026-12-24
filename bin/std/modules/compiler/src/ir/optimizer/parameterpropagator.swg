@@ -4,8 +4,8 @@ using Core
 
 // Gives a function the constants that all its calls pass, such as the length of the only array it reads.
 //
-// Every call must be known, so only the functions with [[Compiler.IrFunction.isLocal]] qualify. The
-// callers come first: what one of them always receives is a constant for the functions it calls too.
+// Every call must be known, so only the functions with [[Compiler.IrFunction.isLocal]] qualify, unless
+// their order is not. The callers come first: what one of them always receives is a constant for the functions it calls too.
 struct ParameterPropagator
 {
     private
@@ -41,7 +41,7 @@ impl ParameterPropagator
         .known.clear()
         for ref function, i in module.functions
         {
-            let isKnown = function.isLocal and not calls.isRecursive[i]
+            let isKnown = function.isLocal and not calls.isLate[i] and not calls.isRecursive[i]
             .first.add(cast(u32, .known.count))
             for function.paramCount
             {

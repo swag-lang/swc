@@ -20,8 +20,10 @@ private enum Directory: u8
 {
     Exports     = 0
     Imports     = 1
+    Resources   = 2
     Exceptions  = 3
     Relocations = 5
+    Debug       = 6
     Addresses   = 12     // Slots that the loader fills with the addresses of the imports
 }
 
@@ -67,6 +69,7 @@ private struct ImageWriter
     data:        u64
     dataOffset:  u64     // Place of the module data in the file
     textOffset:  u64
+    identity:    u64     // Place in the file of the number of the debug information
 }
 
 // Writes an executable or a shared library for Windows.
@@ -78,14 +81,17 @@ private struct ImageWriter
 //    are read, then the table of these on another page;
 // 3. the constants of the module data are read;
 // 4. the rest of the module data is written;
-// 5. the places of the addresses are only there for the loader, which can move the file.
+// 5. what Windows shows about an executable is read;
+// 6. the places of the addresses are only there for the loader, which can move the file.
 //
 // The third and the fourth ones follow each other, for the module data to stay one block.
 func writeImage(program: *const Native.Program)->Array!{u8} fail
 {
+    // The system moves a file by 64 KB at least, which keeps the two low bytes of an address.
+    try Native.requireMoving(program.module, 0x03)
     let module = program.module
     let size   = module.data.count + program.code.text.count + program.code.constants.count * 8 + (program.imports.count + program.exports.count) * 128 +
-                 program.code.functions.count * 256 + 16 * PageSize
+                 program.code.functions.count * 256 + 16 * PageSize + (program.output == .Executable ? (unwrap program.resources).icon.count : 0)
     if size > cast(u64, Swag.S32.Max)
     {
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
@@ -122,6 +128,11 @@ private impl ImageWriter
             .writeExports()
         }
 
+        if program.debugFile
+        {
+            .writeDebugLink()
+        }
+
         let table = program.hasUnwind ? buildUnwind(code) : UnwindTable{}
         .align(4)
         let infos = .address()
@@ -137,9 +148,23 @@ private impl ImageWriter
             .writeData()
         }
 
+        if program.output == .Executable
+        {
+            .beginSection(".rsrc", .Data | .Read)
+            let start     = .address()
+            let resources = buildResources(unwrap program.resources, start)
+            .copy(resources.storage(), resources.count)
+            .setDirectory(.Resources, start, resources.count)
+            .endSection()
+        }
+
         .writeRelocations()
         .relocate()
         .writeHeaders()
+        if let debugFile = program.debugFile
+        {
+            .writeDebugFile(debugFile)
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -360,6 +385,44 @@ private impl ImageWriter
         .setDirectory(.Exports, start, .address() - start)
     }
 
+    // Tells where the debug information is: the name of its file, and a number that must be the same there.
+    mtd writeDebugLink()
+    {
+        const EntrySize = 28_u64
+        const IsPdb     = 2_u32
+        const Mark      = "RSDS"
+
+        .align(4)
+        let start = .address()
+        let place = .bytes.count + EntrySize
+        let size  = Mark.count + #sizeof(DebugIdentity) + 4 + .program.debugName.count + 1
+        .bytes.addLittleEndian(0_u64)
+        .bytes.addLittleEndian(0_u32)
+        .bytes.addLittleEndian(IsPdb)
+        .bytes.addLittleEndian(cast(u32, size))
+        .bytes.addLittleEndian(cast(u32, start + EntrySize))
+        .bytes.addLittleEndian(cast(u32, place))
+        .bytes.add(cast([..] const u8, Mark))
+        .identity = .bytes.count
+        .zeros(#sizeof(DebugIdentity))
+        .bytes.addLittleEndian(DebugAge)
+        .name(.program.debugName)
+        .setDirectory(.Debug, start, EntrySize)
+    }
+
+    mtd writeDebugFile(debugFile: *Array!{u8})
+    {
+        var sections: Array!{DebugSection}
+        for ref it in .sections
+        {
+            sections.add(DebugSection{it.name, cast(u32, it.flags), cast(u32, it.address), cast(u32, it.size), cast(u32, it.offset), cast(u32, it.fileSize)})
+        }
+
+        var identity: DebugIdentity
+        deref debugFile = buildPdb(.program, sections.toSlice(), ref identity)
+        Memory.copy(.bytes.storage() + .identity, ref identity, #sizeof(DebugIdentity))
+    }
+
     // Writes the table that finds the description of a frame, among those at `infos`, by the address of the function.
     // The tools that read a file look for it in a section of its own.
     mtd writeFrames(table: *const UnwindTable, infos: u64)
@@ -478,7 +541,8 @@ private impl ImageWriter
         for ref it in .program.module.relocations
         {
             let target = it.isFunction ? .text + .program.code.functions[it.target].start : .data + it.target
-            Math.writeLittleEndian(bytes + .dataOffset + it.offset, .base + target)
+            let place  = bytes + .dataOffset + it.offset
+            Math.writeLittleEndian(place, it.wordOf(.base + target, Math.readLittleEndian!{u64}(.program.module.data.storage() + it.offset)))
         }
     }
 

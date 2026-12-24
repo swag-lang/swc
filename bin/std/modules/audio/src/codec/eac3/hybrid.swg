@@ -18,6 +18,10 @@ const HybridLfe      = MaxFullBandwidthChannels
 const HybridCoupling = HybridLfe + 1
 const HybridChannels = HybridCoupling + 1
 
+// The transform is orthogonal and multiplies the energy of what it codes by its size. Dither stands for
+// coefficients before the transform, so what it leaves in the blocks is as much dither, this much louder.
+const HybridDitherGain = 2.4494897427831781
+
 // The coefficients of one channel for every block of the frame.
 alias HybridSpectra = [BlocksPerAc3Frame, SamplesPerBlock] f64
 
@@ -93,7 +97,7 @@ func readHybridSpectra(reader: *BitReader, allocation: [*] const s32, gains: [*]
         {
             for block in BlocksPerAc3Frame
             {
-                (deref spectra)[block, bin] = noise ? noise.get(gain) : 0.0
+                (deref spectra)[block, bin] = noise ? noise.get(gain * HybridDitherGain) : 0.0
             }
 
             continue
@@ -155,9 +159,8 @@ private func readAdaptiveValue(reader: *BitReader, bits, shift: u32)->f64
 
 // Tables E4.1 to E4.7: the vectors of quantizers 1 to 7, in units of 1/32768.
 //
-// Quantizer 4 differs from FFmpeg, which does not have its first vector and so shifts the others by one.
-// This has not been checked against the standard. A test stream supports the order here: it sends the
-// nearly silent vector most often.
+// Every vector matches ETSI TS 102 366 V1.4.1, tables E.3.1 to E.3.7. Quantizer 4 differs from FFmpeg,
+// which does not have its first vector and so shifts the others by one.
 private const Vectors: [956 * BlocksPerAc3Frame] s16 = [
     7167, 4739, 1106, 4269, 10412, 4820, -5702, -3187, -14483, -1392, -2027, 849, 633, 6199, 7009, -12779, -2306,
     -2636, -1468, -7031, 7592, 10617, -5946, -3062, -12073, 608, -7019, 590, 4000, 869, 6692, 15689, -6178, -9239, -74,

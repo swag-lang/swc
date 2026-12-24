@@ -248,6 +248,7 @@ impl IrFuzzer
         const IntOps:    [6] IrOp = [.Add, .Sub, .Mul, .And, .Or, .Xor]
         const ShiftOps:  [3] IrOp = [.Shl, .ShrS, .ShrU]
         const DivideOps: [4] IrOp = [.DivS, .DivU, .RemS, .RemU]
+        const UnaryOps:  [6] IrOp = [.NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]
         const FloatOps:  [4] IrOp = [.AddF, .SubF, .MulF, .DivF]
 
         let b     = ref .builder
@@ -258,7 +259,8 @@ impl IrFuzzer
         {
         case 0 to 5:
             let left = .pick(type)
-            .keep(b.binary(IntOps[.random(6)], type, left, .pick(type)))
+            let op   = type == .I64 and not .random(8) ? IrOp.MulHigh : IntOps[.random(6)]
+            .keep(b.binary(op, type, left, .pick(type)))
 
         case 6:
             let limit = b.constant(type, widthOf(type) * 8 - 1)
@@ -275,7 +277,9 @@ impl IrFuzzer
             .keep(b.binary(DivideOps[.random(4)], type, .pick(type), divisor))
 
         case 8:
-            .keep(b.unary(.random(2) ? .Neg : .Not, type, .pick(type)))
+            const Bits: [4] IrOp = [.CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes]
+            let isWord = type == .I32 or type == .I64
+            .keep(b.unary(isWord and .random(2) ? Bits[.random(4)] : .random(2) ? .Neg : .Not, type, .pick(type)))
 
         case 9, 10:
             let left = .pick(float)
@@ -287,7 +291,7 @@ impl IrFuzzer
             .keep(b.emit(.MulAddF, float, float, left, right, .pick(float)))
 
         case 11:
-            .keep(b.unary(.random(3) ? .NegF : .SqrtF, float, .pick(float)))
+            .keep(b.unary(UnaryOps[.random(6)], float, .pick(float)))
 
         case 12:
             let kind = FuzzTypes[.random(6)]

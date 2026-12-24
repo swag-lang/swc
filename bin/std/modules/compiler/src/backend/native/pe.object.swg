@@ -69,6 +69,7 @@ private const Frames    = 3_u32
 // any byte of it to any other.
 func writeObject(program: *const Native.Program)->Array!{u8} fail
 {
+    try Native.requireMoving(program.module, 0)
     let module = program.module
     let code   = ref program.code
     if module.data.count + code.text.count * 3 + module.relocations.count * 10 > cast(u64, Swag.S32.Max)
@@ -94,14 +95,16 @@ private impl ObjectWriter
 
         .add(".text", .Code | .Execute | .Read | .Align16, code.text.storage(), code.text.count)
         .add(".rdata", .Data | .Read | .Align16, code.constants.storage(), code.constants.count * 8)
+        // Powers of two are numbered from one, in these four bits.
+        let alignment  = cast(ObjectFlags, (Swag.trailingZeros(module.dataAlign) + 1) << 20)
         let isConstant = module.data.count and program.constantSize == module.data.count
         if not isConstant and Elf.filledSize(module) == 0
         {
-            .sections.add(ObjectSection{name: ".bss", flags: .Zeros | .Read | .Write | .Align16, size: module.data.count})
+            .sections.add(ObjectSection{name: ".bss", flags: .Zeros | .Read | .Write | alignment, size: module.data.count})
         }
         else
         {
-            .add(isConstant ? ".rdata" : ".data", isConstant ? .Data | .Read | .Align16 : .Data | .Read | .Write | .Align16, module.data.storage(), module.data.count)
+            .add(isConstant ? ".rdata" : ".data", isConstant ? .Data | .Read | alignment : .Data | .Read | .Write | alignment, module.data.storage(), module.data.count)
         }
 
         if count == 5

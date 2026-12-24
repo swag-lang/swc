@@ -167,11 +167,25 @@ struct Program
     loader:        string             // Path of the dynamic loader
     name:          string             // Name of the library for the programs that use it, or empty
     output:        NativeOutput
-    initialize:    u32      // Function that runs when the library is loaded, or none
-    finalize:      u32      // Function that runs when it is unloaded, or none
-    isRelocatable: bool     // The file can be loaded at any address
-    hasUnwind:     bool     // Tell how to leave each function
-    sources:       [..] const NativeSource     // Where the lines of the debug information are; none for no information
-    hasSymbols:    bool     // Name the functions that are not exported too
-    hasWindow:     bool     // The system gives no console to the process
+    initialize:    u32                          // Function that runs when the library is loaded, or none
+    finalize:      u32                          // Function that runs when it is unloaded, or none
+    isRelocatable: bool                         // The file can be loaded at any address
+    hasUnwind:     bool                         // Tell how to leave each function
+    sources:       [..] const NativeSource      // Where the lines of the debug information are; none for no information
+    debugName:     string = ""                  // Name of the file with this information, for Windows
+    debugFile:     maybe *Array!{u8} = null     // Receives this file, or nothing
+    hasSymbols:    bool                         // Name the functions that are not exported too
+    hasWindow:     bool                         // The system gives no console to the process
+    resources:     maybe *const NativeResources = null     // What Windows shows about the file
+}
+
+// Fails when a constant replaces a part of an address that is only known once the file is linked or loaded.
+//
+// `known` lists the bytes of an address that do not change then.
+func requireMoving(module: *const IrModule, known: u8) fail
+{
+    for ref it in module.relocations where it.parts | known != 0xFF
+    {
+        fail Swag.SystemError{"a constant replaces a part of an address, which needs an executable with a fixed address"}
+    }
 }

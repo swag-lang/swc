@@ -54,12 +54,15 @@ private enum DynamicTag: u64
     RelaEntry    = 9
     StringsBytes = 10
     SymbolEntry  = 11
-    Initialize   = 12     // Function that the loader calls first
-    Finalize     = 13     // Function that the loader calls last
-    Name         = 14     // Name that the programs linked with the library look for
-    Debug        = 21     // A place for the loader to help a debugger
+    Initialize   = 12              // Function that the loader calls first
+    Finalize     = 13              // Function that the loader calls last
+    Name         = 14              // Name that the programs linked with the library look for
+    Debug        = 21              // A place for the loader to help a debugger
+    Versions     = 0x6FFF_FFF0     // Version of each symbol
     RelativeRela = 0x6FFF_FFF9     // Number of relocations that need no symbol, which come first
     Flags        = 0x6FFF_FFFB
+    VersionNeeds = 0x6FFF_FFFE
+    NeedCount    = 0x6FFF_FFFF     // Number of libraries that must have some versions
 }
 
 private struct ImageWriter
@@ -107,6 +110,12 @@ func writeImage(program: *const Native.Program)->Array!{u8} fail
     if size > cast(u64, Swag.S32.Max) - FixedBase
     {
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
+    }
+
+    if program.isRelocatable
+    {
+        // The loader moves a file by whole pages, which keeps the low byte of an address.
+        try Native.requireMoving(module, 0x01)
     }
 
     var image = ImageWriter{program: program, base: program.isRelocatable ? 0_u64 : FixedBase}
@@ -287,9 +296,20 @@ private impl ImageWriter
             discard names.add(symbol)
         }
 
+        var versions: VersionTable
+        var origin:   u32
+        versions.find(program, symbols.count)
         for library in program.libraries
         {
-            .addDynamic(.Needed, names.add(library))
+            let place = names.add(library)
+            origin = library == LibraryC ? place : origin
+            .addDynamic(.Needed, place)
+        }
+
+        var places: Array!{u32}
+        for name in versions.names
+        {
+            places.add(names.add(name))
         }
 
         if program.name.count
@@ -302,6 +322,26 @@ private impl ImageWriter
         discard .endLoaded(Section{name: ".dynstr", type: .Strings, flags: .Allocated}, start)
         .addDynamic(.Strings, .base + start)
         .addDynamic(.StringsBytes, .size() - start)
+
+        if places.count
+        {
+            .align(8)
+            start = .size()
+            for number in versions.symbols
+            {
+                .bytes.addLittleEndian(number)
+            }
+
+            discard .endLoaded(Section{name: ".gnu.version", type: .SymbolVersions, flags: .Allocated, link: table, align: 2, entry: 2}, start)
+            .addDynamic(.Versions, .base + start)
+
+            .align(8)
+            start = .size()
+            .bytes.add(versions.needs(origin, places.toSlice()).toSlice())
+            discard .endLoaded(Section{name: ".gnu.version_r", type: .VersionNeeds, flags: .Allocated, link: table + 1, info: 1, align: 8}, start)
+            .addDynamic(.VersionNeeds, .base + start)
+            .addDynamic(.NeedCount, 1)
+        }
 
         let relativeCount = program.isRelocatable ? program.module.relocations.count : 0
         let bytes         = (relativeCount + program.imports.count) * RelaSize
@@ -334,19 +374,6 @@ private impl ImageWriter
     // Writes the table that finds a symbol by its name. Symbol zero is the empty one.
     mtd writeHash(symbols: [..] const string)
     {
-        func hashOf(name: string)->u32
-        {
-            var hash = 0_u32
-            for byte in cast([..] const u8, name)
-            {
-                hash = (hash << 4) + #wrap byte
-                let high = hash & 0xF000_0000
-                hash = (hash ^ (high >> 24)) & ~high
-            }
-
-            return hash
-        }
-
         // An odd number of buckets, with less than two symbols each on average.
         let bucketCount = cast(u32, symbols.count / 2) | 1
         var buckets, chain: Array!{u32}
@@ -515,10 +542,11 @@ private impl ImageWriter
 
     mtd const addressOf(relocation: *const IrRelocation)->u64
     {
-        return .base +
-               (relocation.isFunction
-                ? .text + .program.code.functions[relocation.target].start
-                : .data + relocation.target)
+        let address = .base +
+                      (relocation.isFunction
+                       ? .text + .program.code.functions[relocation.target].start
+                       : .data + relocation.target)
+        return relocation.wordOf(address, Math.readLittleEndian!{u64}(.program.module.data.storage() + relocation.offset))
     }
 
     // Writes the distances and the addresses that depend on the place of each part.

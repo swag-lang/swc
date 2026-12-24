@@ -19,15 +19,15 @@ struct IrPackWriter
     type:    IrType
     size:    u64
     lanes:   u32
-    places:  Array!{u32}     // Values that hold an address
-    scalars: Array!{u32}     // Values of type `type` that every lane can read
+    places:  Array!{u32}         // Values that hold an address
+    scalars: Array!{u32}         // Values of type `type` that every lane can read
     rows:    Array!{[4] u32}     // What the lanes of the operations before computed
     noise:   u32                 // Chances in a hundred for a lane to be different
 }
 
-private const PackBytes                 = 384_u32
-private const PackTypes:   [4] IrType   = [.F32, .F64, .I32, .I64]
-private const PackInteger: [6] IrOp     = [.Add, .Sub, .And, .Or, .Xor, .Mul]
+private const PackBytes = 384_u32
+private const PackTypes:   [4] IrType = [.F32, .F64, .I32, .I64]
+private const PackInteger: [6] IrOp   = [.Add, .Sub, .And, .Or, .Xor, .Mul]
 
 func buildPackModule(seed: u64)->IrModule
 {
@@ -53,10 +53,9 @@ func checkPacks(seed: u64)->bool
 }
 
 // Returns whether the machine code of the first function of `module` works on vectors outside of its loops.
-func hasPack(module: *const IrModule, contractFloats = false)->bool
+func hasPack(module: *const IrModule)->bool
 {
     var body: X64.Body
-    body.contractFloats = contractFloats
     body.build(module, 0)
     return not body.packOps.isEmpty()
 }
@@ -230,7 +229,7 @@ impl IrPackWriter
     // Reads and writes one place anywhere, or a variable that the lanes read.
     private mtd disturb()
     {
-        let b     = ref .builder
+        let b = ref .builder
         if .dice.chance(30)
         {
             let place = .dice.pick(.places.toSlice())

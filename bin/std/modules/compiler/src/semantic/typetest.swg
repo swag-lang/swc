@@ -167,30 +167,34 @@ func targetInfo(body: *Body, node: NodeId)->Operand
 {
     let tree = body.tree()
     var item = node
-    while tree.kindOf(item) == .NamedType
+    while tree.kindOf(item) == .NamedType or tree.kindOf(item) == .ParenExpr
     {
         item = tree.slot(item, 0)
     }
 
-    let kind = tree.kindOf(item)
-    if kind != .Identifier and kind != .MemberAccessExpr and kind != .CallExpr
+    let kind     = tree.kindOf(item)
+    let isChoice = kind == .ConditionalExpr
+    if kind != .Identifier and kind != .MemberAccessExpr and kind != .CallExpr and not isChoice
     {
         return Operand.nothing()
     }
 
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
-    let tried = beginAttempt(body.program)
-    let found = evaluate(body, item)
+    let mark   = body.builder.mark()
+    let ends   = body.defers.count
+    let tried  = beginAttempt(body.program)
+    let wanted = isChoice ? infoPointer(body.program) : 0_u32
+    let facts  = saveFacts(body)
+    let found  = evaluate(body, item, wanted)
     endAttempt(body.program, tried)
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     if not found.isValue() or not isInfoPointer(body.program, found.type)
     {
         return Operand.nothing()
     }
 
-    return evaluate(body, item)
+    return evaluate(body, item, wanted)
 }
 
 // Tells whether what a value or a description has as its type can be seen as the type that a description names.

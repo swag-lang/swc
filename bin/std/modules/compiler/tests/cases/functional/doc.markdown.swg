@@ -162,6 +162,23 @@ using Core
     requirePart(html, "&lt;&amp;&gt;")
 }
 
+// A name of a sample leads to the declaration of the owner that it follows, whatever has the same short name.
+#test
+{
+    var html:     String
+    var local:    Doc.LinkTable
+    var external: Doc.LinkTable
+    local.addNames({name: "Prism.Pack.Source"}, .TopLevel)
+    local.addNames({name: "Prism.Shader.Source"}, .TopLevel)
+    external.addNames({page: "std.gui.html", name: "Gui.Markdown.Source"}, .TopLevel)
+    external.addNames({page: "std.core.html", name: "Core.Math.Rectangle"}, .TopLevel)
+    let links = Doc.LinkScope{local: ref local, external: ref external}
+    Doc.appendCodeBlock(ref html, "let a = Prism.Shader.Source{}\nlet b = Math.Rectangle{}\nlet c = area.Rectangle\nlet d = Source{}", ref links)
+    requirePart(html, "href=\"#Prism_Shader_Source\">Source</a>")
+    Swag.require(countParts(html, "href=\"std.core.html#Core_Math_Rectangle\">Rectangle</a>") == 2)
+    requireNoPart(html, "Markdown")
+}
+
 // The names of the fields and of the parameters of a type are not links.
 #test
 {

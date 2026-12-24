@@ -273,17 +273,19 @@ impl StreamIndex
         return name
     }
 
-    // Opens the sound tracks. One that cannot be read is left out, and two that hold the sides of one recording
-    // play together. Returns the name of a layout that has no decoder.
+    // Opens the sound tracks. One that cannot be read is left out. The two tracks of one channel of a file that has no
+    // other one hold the sides of one recording, and play together. Returns the name of a layout that has no decoder.
     private mtd openSounds(source: *ByteSource)->String
     {
         var name:      String
         var described: Array!{TimedSound}
         var tracks:    Array!{*const EssenceTrack}
+        var monos:     u32
         for track in .packets.tracks where track.isSound()
         {
             var sound: TimedSound
             var unsupported = catch describeSound(source, track, ref sound) orelse String.from("unreadable")
+            monos += sound.channels == 1 ? 1 : 0
             if name.isEmpty()
             {
                 name = unsupported
@@ -299,42 +301,51 @@ impl StreamIndex
             described.add(#move sound)
         }
 
-        var index = 0_u64
-        while index < tracks.count
+        // The second track of a pair, once the first one plays them both.
+        var partner   = Swag.U64.Max
+        var pairPlays = false
+        for track, index in tracks
         {
-            let track    = tracks[index]
-            let sound    = ref described[index]
-            let codec    = sound.encoding == .ALaw ? "G.711" : "PCM"
-            let isPaired = index + 1 < tracks.count and isPair(track, sound, tracks[index + 1], ref described[index + 1])
-            if isPaired
+            let sound  = ref described[index]
+            let codec  = String.from(sound.encoding == .ALaw ? "G.711" : "PCM")
+            var isOpen = pairPlays
+            if index != partner
             {
-                let layout = Memory.new!{MpegPs.StreamLayout}()
-                .pairs.add(layout)
-                placePair(track, tracks[index + 1], layout, sound)
-            }
-            else
-            {
-                catch placeSound(source, track, sound)
-            }
+                var isPaired = false
+                for other in index + 1 until tracks.count where monos == 2 and isPair(track, sound, tracks[other], ref described[other])
+                {
+                    partner  = other
+                    isPaired = true
+                    break
+                }
 
-            let isOpen = .openSound(source, sound)
-            for part in isPaired ? 2_u64 : 1
-            {
-                if isOpen and not part
+                if isPaired
+                {
+                    let layout = Memory.new!{MpegPs.StreamLayout}()
+                    .pairs.add(layout)
+                    placePair(track, tracks[partner], layout, sound)
+                }
+                else
+                {
+                    catch placeSound(source, track, sound)
+                }
+
+                isOpen = .openSound(source, sound)
+                if isOpen
                 {
                     .container.soundTracks.add(cast(u32, .container.tracks.count))
                 }
 
-                .container.tracks.add(TrackInfo{
-                    id: tracks[index + part].trackId,
-                    kind: .Sound,
-                    codecId: String.from(codec),
-                    isDefault: isOpen and .sounds.count == 1,
-                    isPlayable: isOpen,
-                    obstacle: isOpen ? .None : .Data})
+                pairPlays = isOpen
             }
 
-            index += isPaired ? 2 : 1
+            .container.tracks.add(TrackInfo{
+                id: track.trackId,
+                kind: .Sound,
+                codecId: codec,
+                isDefault: isOpen and .sounds.count == 1,
+                isPlayable: isOpen,
+                obstacle: isOpen ? .None : .Data})
         }
 
         return name

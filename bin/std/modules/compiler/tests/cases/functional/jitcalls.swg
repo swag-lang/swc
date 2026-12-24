@@ -319,3 +319,33 @@ const ManyTypes: [18] IrType = [
     let program = expect JitProgram.compile(ref module)
     Swag.require(program.trap().reason == .None)
 }
+
+// Two arguments that the caller leaves on the stack, one written before it is read, then copied to the other:
+// both can have one place, which must be the one of the argument that is read.
+#test
+{
+    const Eleven: [11] IrType = [.I64, .I64, .I64, .I64, .I64, .I64, .I64, .I64, .I64, .I64, .I64]
+    const Pairs:  [6] [2] u32 = [[9, 10], [10, 9], [4, 10], [10, 4], [0, 10], [10, 0]]
+    for pair in Pairs
+    {
+        let (from, into) = (pair[0], pair[1])
+        var b: IrBuilder
+        let last         = b.begin("last", .I64, Eleven)
+        b.copy(into, b.binary(.Add, .I64, from, b.constant(.I64, 1)))
+        b.copy(from, into)
+        b.ret(.I64, b.binary(.Add, .I64, b.binary(.Mul, .I64, into, b.constant(.I64, 100)), from))
+
+        let main = b.begin("main", .I64, [IrType.I64, .I64, .I64, .I64])
+        var args: Array!{IrValue}
+        for i in 11_u64
+        {
+            args.add(b.constant(.I64, i + 1))
+        }
+
+        b.ret(.I64, b.call(.Call, .I64, last, args.toSlice()))
+        for v in VariantCount
+        {
+            Swag.require(compileVariant(ref b.module, v).call(main, 0, 0, 0, 0) == (from + 2) * 101)
+        }
+    }
+}

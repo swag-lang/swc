@@ -37,7 +37,7 @@ private func finishPageSearch(host: *HeadlessHost, window: *ViewerWindow)
     window.searchBox.setText("bold claim")
     finishPageSearch(ref host, window)
     let panel = assume cast(*Html.Panel, window.currentView)
-    var bounds: Pixel.Math.Rectangle
+    var bounds: Math.Rectangle
     Swag.require(panel.view.searchMatchRect(ref bounds) and bounds.width > 40)
 
     window.setSearchOption(ViewerCommands.RegularExpression)

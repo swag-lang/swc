@@ -1050,16 +1050,3 @@ func __closeRuntime()
 {
     __exit()
 }
-
-func __dropGlobalVariables()
-{
-    for g in Swag.globalsToDrop()
-    {
-        var ptr = cast([*] u8, g.ptr)
-        for x in g.count
-        {
-            g.opDrop(ptr)
-            ptr += g.sizeOf
-        }
-    }
-}

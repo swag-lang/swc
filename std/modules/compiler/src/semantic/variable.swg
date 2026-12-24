@@ -200,12 +200,6 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
         type  = type == Native.Invalid and not value.isError() ? value.type : type
     }
 
-    if type != Native.Invalid and lifetimeOf(program, type) & .Drop
-    {
-        discard body.unsupported(init != 0 ? init : typeNode, "a `global` in a function whose value must be dropped")
-        value = Operand.error()
-    }
-
     if type == Native.Invalid or value.isError()
     {
         declareErrors(body, tokens)
@@ -215,8 +209,15 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
     let record = deref program.types.get(type)
     for token in tokens
     {
-        let offset = program.addData(record.size, record.align, isVariable: true)
-        if init != 0
+        // The same statement can be written several times for one variable.
+        let key    = sharedKey(body, token)
+        let known  = key != 0 ? program.sharedPlaces.tryFind(key) : null
+        let offset = known != null ? known.value : program.addData(record.size, record.align, isVariable: true)
+        if known != null
+        {
+            // It has its value.
+        }
+        else if init != 0
         {
             body.storeData(offset, value)
         }
@@ -247,7 +248,36 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
         let local = body.declareLocal(name, token, held)
         local.isUsed = true
         local.shared = shared
+        if known == null
+        {
+            noteGlobal(program, body.unit, token, type, offset, body.function)
+            if key != 0
+            {
+                program.sharedPlaces.add(key, offset)
+            }
+        }
     }
+}
+
+// Returns a number for a `global` of a function, whose statement can be written several times: in each form of an inline
+// function, and wherever a `defer` runs. Returns zero for one that is declared again each time.
+private func sharedKey(body: *const Body, token: TokenId)->u64
+{
+    let program = body.program
+    if body.function == NoValue or
+       body.expansion != 0 or
+       body.unit != program.functions[body.function].unit
+    {
+        // Each copy of a macro has its own.
+        return 0
+    }
+
+    for ref form in program.unchecked where form.written == body.function
+    {
+        return cast(u64, form.function + 1) << 32 | token
+    }
+
+    return cast(u64, body.function + 1) << 32 | token
 }
 
 private func declareDefault(body: *Body, token: TokenId, type: TypeId, typeNode: NodeId, flags: u8)

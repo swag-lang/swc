@@ -181,6 +181,9 @@ struct Program
     changingRuns:    Array!{ChangingRun}                // Those with a value that changed variables
     changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
+    globals:         Array!{GlobalVariable}             // Global variables, in the order they were resolved
+    endedGlobals:    u64                                // Number of them that the functions below know
+    ends:            Array!{ModuleEnd}                  // What ends the variables of each module that has some to drop
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     locations:       HashTable!{u64, u64}               // Place in the data of each written part of a source, by its position and its length
     owners:          Array!{u32}                        // Record of each function of the module
@@ -204,6 +207,7 @@ struct Program
     openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
+    sharedPlaces:    HashTable!{u64, u64}               // Place of the variables that functions declare `global`, by function and name
     unchecked:       Array!{UncheckedForm}              // Inline functions written again without checks that their callers do not make
     lowered:         u64                                // Functions already looked at by [[Compiler.Semantic.lowerNeeded]]
     loweredNeeded:   u64                                // The same in `needed`
@@ -332,6 +336,7 @@ impl Program
         .implementers.clear()
         .needed.clear()
         .unchecked.clear()
+        .sharedPlaces.clear()
         .origins.clear()
         .attributeUses.clear()
         .attributeValues.clear()
@@ -391,6 +396,9 @@ impl Program
         .module = {}
         .dataMap.clear()
         .variables.clear()
+        .globals.clear()
+        .endedGlobals = 0
+        .ends.clear()
         .errors = 0
         .depth  = 0
         .withheld.clear()

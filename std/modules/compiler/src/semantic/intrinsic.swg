@@ -154,7 +154,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic, .SafetyPanic:
         return lowerContext(body, kind, node, list, ref values)
 
-    case .Compiler, .Modules, .GlobalsToDrop where body.program.units[body.unit].isOwn:
+    case .Compiler, .Modules where body.program.units[body.unit].isOwn:
         return lowerContext(body, kind, node, list, ref values)
 
     case .CompilerError, .CompilerWarning:

@@ -9,7 +9,6 @@ var _07 = Swag.jit()
 var _09 = Swag.runtimeFlags()
 var _10 = Swag.processInfo()
 var _11 = Swag.modules()
-var _12 = Swag.globalsToDrop()
 var _13 = Swag.compiler()
 
 var _14 = Swag.kindOf(a)

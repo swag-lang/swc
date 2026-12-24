@@ -102,7 +102,7 @@ attribute instead.
 Intrinsic values:
 
 ```swag
-Swag.args()  Swag.compiler()  Swag.globalsToDrop()  Swag.jit()
+Swag.args()  Swag.compiler()  Swag.jit()
 Swag.modules()  Swag.processInfo()  Swag.runtimeFlags()
 ```
 

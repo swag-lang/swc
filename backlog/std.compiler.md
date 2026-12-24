@@ -172,16 +172,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
 - Related: std.compiler.024
 
-### std.compiler.032 — Say what ends the global variables of a program
-
-- Evidence: `swc` does not run `opDrop` for a global variable. The runtime has `__dropGlobalVariables`, which
-  reads `Swag.globalsToDrop()`, but nothing calls it, and the reference only promises the `#drop` functions. `swc`
-  ran `opDrop` after every `#drop` until it broke the end of the applications: `Application.opDrop` hid its windows
-  after `gui` had closed its connection.
-- Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
-  `opDrop` module by module, the importing module first, each one after its own `#drop`.
-- Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
-
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
 - Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
@@ -811,7 +801,17 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   programs on Windows.
 - Done when: the four runs with `/MT` give both lines, and the reference says what `/MD` does with `#drop`.
 
-### std.compiler.100 — Remove what a stopped build leaves beside the kept imports
+### std.compiler.100 — Start a module once when a program and its library both hold it
+
+- Evidence: `consumer` imports `provider` through its interface, and both import `base` from its sources. The `#init` and
+  the `#drop` functions of `base` run twice, once in each file, on the same variables. The variables themselves end once,
+  in the file that owns them.
+- Next: let the program tell its libraries which modules it starts, as `Swag.__linkVariables` does for the variables. A
+  library then starts and ends only the modules that no file before it holds.
+- Done when: a test in `driver.ends.linux.swg` counts one `#init` and one `#drop` of the third module, for a shared and a
+  static library.
+
+### std.compiler.101 — Remove what a stopped build leaves beside the kept imports
 
 - Evidence: `HeldMemory.save` writes `<name>.held.<process>` and renames it. A build of `swagscope` killed during the
   write left this file of 824 MB. `HeldImports.limit` only counts and removes the `.held` files, so it stays until

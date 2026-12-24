@@ -51,8 +51,7 @@ const Library = """
     work.require("a.swgs", "5\nexit 0\n")
 }
 
-// A script imports modules as a `module.swg` does. Their global variables end without `opDrop`, as those of the
-// script.
+// A script imports modules as a `module.swg` does. Their global variables end after those of the script.
 #test
 {
     var work: DriverWorkspace
@@ -65,8 +64,8 @@ const Library = """
         """)
     work.add("b.swgs", "#import(\"lib\", location: \"modules\")\n#main { Lib.hidden() }\n")
     work.add("c.swgs", "#import(\"other\", location: \"modules\")\n#main { }\n")
-    work.require("a.swgs", "42\nexit 0\n")
-    work.require("run -f a.swgs -s -e interpreter", "42\nexit 0\n")
+    work.require("a.swgs", "42\ndrop 21\nexit 0\n")
+    work.require("run -f a.swgs -s -e interpreter", "42\ndrop 21\nexit 0\n")
     let refused = work.run("b.swgs")
     Swag.require(Utf8.contains(cast([..] const u8, refused), "'hidden'") and refused.toString().count != 0, refused.toString())
     let missing = work.run("c.swgs")

@@ -348,7 +348,6 @@ namespace Swag
     }
 
     func __modulesOf()->maybe [..] const Module => null
-    func __globalsOf()->maybe [..] const GlobalToDrop => null
 }
 """
 

@@ -25,7 +25,8 @@ internal func freeBytes(address: *void, size: u64)
 }
 
 // Tells the interpreter that watches a program that a new view starts here. It does nothing elsewhere.
-internal func watchView!{T}(address: T)->T => address
+internal func watchView!{T}(address: T)->T
+    where never writes => address
 
 // Tells it that the views of these bytes end here, whether they are released or not.
 internal func watchEnd(address: maybe *const void, size: u64)
@@ -48,7 +49,8 @@ struct Array!{T}
 
 impl Array
 {
-    mtd const opCount()->u64 => .count
+    mtd const opCount()->u64
+        where never writes => .count
 
     mtd opDrop()
         where ends .buffer
@@ -64,16 +66,20 @@ impl Array
         .capacity = 0
     }
 
-    mtd const isEmpty()->bool => .count == 0
+    mtd const isEmpty()->bool
+        where never writes => .count == 0
 
     mtd toSlice()->[..] T
-        where result from .buffer => Swag.makeSlice(watchView(.buffer), .count)
+        where result from .buffer
+        where never writes => Swag.makeSlice(watchView(.buffer), .count)
 
     mtd const toSlice()->[..] const T
-        where result from .buffer => Swag.makeSlice(watchView(.buffer), .count)
+        where result from .buffer
+        where never writes => Swag.makeSlice(watchView(.buffer), .count)
 
     mtd const opIndexPtr(index: u64)->*const T
         where result from .buffer
+        where never writes
     {
         Swag.assert(index < .count, "index out of range")
         return watchView(unwrap .buffer + index)
@@ -81,6 +87,7 @@ impl Array
 
     mtd opIndexPtr(index: u64)->*T
         where result from .buffer
+        where never writes
     {
         Swag.assert(index < .count, "index out of range")
         return watchView(unwrap .buffer + index)
@@ -252,6 +259,7 @@ impl String
 {
     func from(text: string)->String
         where result from nothing
+        where never writes
     {
         var result: #returntype
         result.append(text)
@@ -316,9 +324,11 @@ impl String
     }
 
     mtd const toString()->string
-        where result from .buffer => Swag.makeString(watchView(.buffer), .length)
+        where result from .buffer
+        where never writes => Swag.makeString(watchView(.buffer), .length)
 
-    mtd const isEmpty()->bool => .length == 0
+    mtd const isEmpty()->bool
+        where never writes => .length == 0
 }
 
 // Owns one object, which can be of a type that starts with `T`.
@@ -336,6 +346,7 @@ impl Own
 {
     func create!{D}(value: #move D)->Own!{T}
         where result from nothing
+        where never writes
     {
         let whole = cast(*D, allocateBytes(#sizeof(D)))
         Swag.init(whole)
@@ -362,13 +373,16 @@ impl Own
         }
     }
 
-    mtd const isEmpty()->bool => .object == null
+    mtd const isEmpty()->bool
+        where never writes => .object == null
 
     mtd const get()->*const T
-        where result from .object => watchView(unwrap .object)
+        where result from .object
+        where never writes => watchView(unwrap .object)
 
     mtd getMutable()->*T
-        where result from .object => watchView(unwrap .object)
+        where result from .object
+        where never writes => watchView(unwrap .object)
 }
 
 #[ConstExpr]
@@ -434,6 +448,7 @@ impl Children
 
     mtd take(index: u64)->Own!{T}
         where result from nothing
+        where never writes
         where ends .items.buffer
     {
         var child = .items.take(index)

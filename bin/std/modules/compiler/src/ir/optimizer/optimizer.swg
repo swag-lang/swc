@@ -112,6 +112,7 @@ internal struct Optimizer
     closer:    LoopCloser
     rotator:   LoopRotator
     unroller:  LoopUnroller
+    jammer:    LoopJammer
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
@@ -483,6 +484,7 @@ internal impl Optimizer
             discard .cfg.run(function)
         }
 
+        .jamLoops(module, function)
         .graph.build(function)
         .graph.findLoops()
         if .carrier.run(function, ref .graph, ref .indices)
@@ -504,6 +506,26 @@ internal impl Optimizer
 
         if .reducer.run(function, ref .graph)
         {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+    }
+
+    // Runs at once several turns of the loops around others.
+    mtd jamLoops(module: *IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 8
+        for MaxRounds
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if not .jammer.run(function, ref .graph, ref .indices)
+            {
+                return
+            }
+
+            .graph.forgetValues()
+            discard .cfg.run(function)
             .numberValues(module, function)
             discard .cfg.run(function)
         }

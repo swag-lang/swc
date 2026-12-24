@@ -29,8 +29,10 @@ impl Mutex
     // Waits until `condition` is true, for `milliseconds` at most. Returns whether it is.
     //
     // The caller holds the lock. `condition` runs with it, and only reads what the lock guards. The lock is free during the
-    // wait, so that another thread can change this, and the caller holds it again after, whatever the result. A change is
-    // seen a few milliseconds later. A [[Swag.Condition]] wakes sooner, but each change has to wake it.
+    // wait, so that another thread can change this, and the caller holds it again after, whatever the result.
+    //
+    // Nothing wakes the caller: it looks again, after 8 milliseconds at most. For a wait that ends as soon as the change
+    // comes, use a [[Swag.Condition]], that each change has to wake.
     //
     // ```swag
     // Swag.scopedLock(ref queue.lock)

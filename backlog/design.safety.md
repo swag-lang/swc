@@ -138,11 +138,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   is not seen.
 - Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
   lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
-- Question: a `Mutex` has no room for who waits on its condition, so `waitUntil` looks again after 1 to 8 milliseconds, where the design
-  says that each change wakes who waits. Waking needs a second field in `Mutex`, tested at each `unlock` of every program. Proposal:
-  keep it so, and use a promise where the delay counts.
-- Evidence: the lock of a local that no task has needs no clause where the function takes it itself. A private function without a
-  clause that does so still counts as one that takes it.
+- Evidence: `waitUntil` looks again after 1 to 8 milliseconds, and nothing wakes it. 100 threads that wait for 10 seconds take 0.7 seconds of
+  processor in all, on the Linux machine of 2026-12-24.
+- Later: it could wake at once without any cost for the other locks, with a flag in the word that the lock already has, which only the
+  slow path of `unlock` looks at. On Linux this is the word of the futex. On Windows `SRWLOCK` is opaque, so it needs a lock
+  written on `WaitOnAddress`.
+- Evidence: the lock of a local that no task has needs no clause, neither in the function that takes it nor in its callers.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),

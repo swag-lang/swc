@@ -136,37 +136,45 @@ impl MemoryChecker
     // Where a place comes from
 
     // Finds the variables and the parameters that a part of a region belongs to, or that show it, in `climbed`. The ways that go
-    // through one of the `allowed` places are left out.
-    mtd climb(region: u32, first, size: u64, allowed: [..] const MemoryPlace)
+    // through one of the `allowed` places are left out. `base` is the value that led to the region.
+    mtd climb(region: u32, first, size: u64, allowed: [..] const MemoryPlace, base = NoValue)
     {
         const MaxSteps = 256
         .climbed.clear()
         .roots.clear()
-        .roots.add(MemoryRoot{region: .graph.find(region), first: first, size: size})
+        let start = MemoryRoot{region: .graph.find(region), first: first, size: size}
+        for ref param, i in .paramPlace where base != NoValue and param.base == base and .writes[base] == 0
+        {
+            // The parameter itself, whatever another variable that shows it can also show.
+            if not .isInClass(ref start, .graph.regions[start.region].type)
+            {
+                .addClimbed(ref start, param.isHeld ? .Param | .Given : .Param, cast(u32, i), allowed)
+            }
+
+            return
+        }
+
+        .roots.add(start)
         var at = 0_u64
         while at < .roots.count and at < MaxSteps
         {
             let step  = .roots[at]
             let item  = deref ref .graph.regions[step.region]
             at += 1
-            if .isAllowed(ref step, item.type, allowed)
+            if .isInClass(ref step, item.type)
             {
                 continue
             }
 
             if item.flags != .Zero
             {
-                var root = step
-                root.flags = item.flags
-                root.index = item.root
-                .climbed.add(root)
+                .addClimbed(ref step, item.flags, item.root, allowed)
                 var other = item.firstAlias
                 while other != NoValue
                 {
-                    root.flags = .graph.aliases[other].flags
-                    root.index = .graph.aliases[other].root
-                    .climbed.add(root)
-                    other = .graph.aliases[other].next
+                    let named = .graph.aliases[other]
+                    .addClimbed(ref step, named.flags, named.root, allowed)
+                    other = named.next
                 }
             }
 
@@ -174,6 +182,12 @@ impl MemoryChecker
             while link != NoValue
             {
                 let part = .graph.links[link]
+                if .isStatedWay(ref step, ref part, allowed)
+                {
+                    link = part.next
+                    continue
+                }
+
                 var next = step
                 next.region = .graph.find(part.region)
                 next.first  = part.first
@@ -203,18 +217,57 @@ impl MemoryChecker
         }
     }
 
-    // Returns whether the function says that it ends a part of a region.
-    private mtd isAllowed(step: *const MemoryRoot, type: TypeId, allowed: [..] const MemoryPlace)->bool
+    // Adds a root of a region, unless one of the `allowed` places is in it and covers the step.
+    //
+    // The region can stand for several ones: a clause that names one of them says nothing of the others.
+    private mtd addClimbed(step: *const MemoryRoot, flags: RegionFlags, index: u32, allowed: [..] const MemoryPlace)
     {
-        for ref place in allowed where .graph.find(place.region) == step.region
+        for ref place in allowed where place.holder == NoValue and place.root == index and place.flags & flags != .Zero
         {
-            let isWhole = place.size == WholeSize
-            if isWhole or step.first != AnyOffset and step.first >= place.first and step.size != WholeSize and step.first + step.size <= place.first + place.size
+            if .covers(place, step)
+            {
+                return
+            }
+        }
+
+        var root = deref step
+        root.flags = flags
+        root.index = index
+        .climbed.add(root)
+    }
+
+    // Returns whether a link is the one that leads to one of the `allowed` places.
+    private mtd isStatedWay(step: *const MemoryRoot, link: *const RegionLink, allowed: [..] const MemoryPlace)->bool
+    {
+        for ref place in allowed where place.holder != NoValue and (place.from == link.first or place.from == AnyOffset)
+        {
+            if .graph.find(place.holder) == .graph.find(link.region) and .covers(place, step)
             {
                 return true
             }
         }
 
+        return false
+    }
+
+    // Returns whether a part of a region is in a place.
+    private mtd covers(place: *const MemoryPlace, step: *const MemoryRoot)->bool
+    {
+        if .graph.find(place.region) != step.region
+        {
+            return false
+        }
+
+        return place.size == WholeSize or
+               step.first != AnyOffset and
+               step.first >= place.first and
+               step.size != WholeSize and
+               step.first + step.size <= place.first + place.size
+    }
+
+    // Returns whether the function says that it ends a part of every object of a type that has this part of a region.
+    private mtd isInClass(step: *const MemoryRoot, type: TypeId)->bool
+    {
         if type == Native.Invalid
         {
             return false
@@ -488,15 +541,24 @@ impl MemoryChecker
 
             if event.kind == .Class
             {
+                if not .isHandedOver(event.effect)
+                {
                 .judgeClass(ref event)
+                }
+
                 continue
             }
 
-            .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice())
+            .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice(), event.place.base)
             for ref root in .climbed
             {
                 let isOwn = root.flags == .Local or root.flags == .Fixed or root.flags == .Result or root.flags & .Given
                 if isOwn and (root.shown == NoValue or not (root.flags & .Param))
+                {
+                    continue
+                }
+
+                if event.effect != NoValue and .isHanded(root)
                 {
                     continue
                 }
@@ -519,6 +581,31 @@ impl MemoryChecker
                 break
             }
         }
+    }
+
+    // Returns whether a value came to the function with `#move`, in `region`. The call says to the caller what its end does.
+    private mtd isHandedOver(region: u32)->bool
+    {
+        if region == NoValue
+        {
+            return false
+        }
+
+        .climb(region, 0, WholeSize, [])
+        for ref root in .climbed where not .isHanded(root)
+        {
+            return false
+        }
+
+        return not .climbed.isEmpty()
+    }
+
+    private mtd const isHanded(root: *const MemoryRoot)->bool
+    {
+        let info = unwrap .info
+        return root.flags & .Given and
+               root.index < info.paramCount and
+               .program!.params[info.firstParam + root.index].isMove
     }
 
     private mtd judgeClass(event: *const MemoryEvent)
@@ -692,7 +779,7 @@ impl MemoryChecker
                 continue
             }
 
-            .climb(store.source, store.first, store.size, [])
+            .climb(store.source, store.first, store.size, [], store.base)
             if .hasLocal(store.at)
             {
                 continue
@@ -795,7 +882,7 @@ impl MemoryChecker
             }
         }
 
-        .climb(store.source, store.first, store.size, places.toSlice())
+        .climb(store.source, store.first, store.size, places.toSlice(), store.base)
         for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
         {
             .report(.StrictErrWrongResult, store.at, {"value", .placeText(root)})
@@ -821,6 +908,8 @@ impl MemoryChecker
             }
 
             result.region = known.value
+            result.flags  = .Global
+            result.root   = place.index
         }
 
         for k in place.count
@@ -833,6 +922,9 @@ impl MemoryChecker
                     return {}
                 }
 
+                result.base   = NoValue
+                result.holder = result.region
+                result.from   = .graph.words[word].offset
                 result.region = .graph.words[word].target
                 result.first  = .graph.words[word].shift
             }

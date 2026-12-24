@@ -515,6 +515,7 @@ impl MemoryTypes
         switch record.kind
         {
         case .Pointer, .BlockPointer, .Slice: return record.element == Native.Void ? 0_u32 : types.plainOf(record.element)
+        case .Variadic:         return types.plainOf(record.element)
         case .String, .CString:               return Native.U8
         default:                              return Native.Invalid
         }

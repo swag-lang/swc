@@ -971,7 +971,7 @@
            }"""
     let expected =
         """7:18 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'v' needs 'V'
-           7:18 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           5:8 sema_note_parameter_declared_here: parameter 'v' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1200,7 +1200,7 @@
            }"""
     let expected =
         """4:18 sema_err_compare_operand_type: cannot compare 'V' with 'V' using '<'
-           4:16 sema_note_operand_has_type: operand has type 'V'"""
+           1:8 sema_help_missing_spec_op: operator overload 'opCompare' is not implemented for current-module type 'V'"""
     expectMessages(source, expected)
 }
 
@@ -1639,6 +1639,7 @@
            #main { Swag.print(f(A{1, 2}), f(B{1, 2, 3})) }"""
     expectMessages(wrong,
                    """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'A', but parameter 'p' needs '{x: s32, y: s32}'
+           3:8 sema_note_parameter_declared_here: parameter 'p' of 'f' is declared here
            4:34 sema_err_struct_cast_field_count: argument 1 for call to 'f' cannot cast from 'B' to '{x: s32, y: s32}'; source provides 3 fields, destination needs 2""")
 }
 

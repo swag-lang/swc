@@ -993,6 +993,17 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     Swag.require(not invalid.authored and invalid.low <= -5 and invalid.high >= 20)
 }
 
+// The tick on zero is exactly zero, although 0.3 is not three times 0.1. Tiny values keep their ticks.
+#test
+{
+    let descending = Xlsx.ChartValueScale{high: 0.3, step: 0.1}
+    Swag.require(descending.tickValue(3, 3) == 0)
+    let authored = Xlsx.ChartValueScale{low: -0.3, high: 0.3, step: 0.1, authored: true}
+    Swag.require(authored.tickValue(3, 6) == 0 and authored.tickValue(6, 6) == -0.3)
+    let tiny = Xlsx.ChartValueScale{high: 3e-12, step: 1e-12}
+    Swag.require(tiny.tickValue(2, 3) > 0.9e-12)
+}
+
 // A column group on a secondary value axis keeps its own cluster, and a group the viewer cannot draw is named in the chart.
 #test
 {

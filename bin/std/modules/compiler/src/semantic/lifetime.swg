@@ -962,7 +962,9 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
     }
 
     // The caller still owns what it only lends.
-    if value.flags & .Parameter and lifetimeOf(body.program, value.type) != .Zero and not guardsBorrows(body)
+    if value.flags & .Parameter and
+       lifetimeOf(body.program, value.type) != .Zero and
+       not guardsBorrows(body)
     {
         return body.unsupported(node, "moving a value that the caller keeps")
     }
@@ -1038,6 +1040,7 @@ func ownLocal(body: *Body)
         {
             local.hasEnd = body.builder.newValue(.I8)
             body.builder.copyTo(local.hasEnd, body.builder.constant(.I8, 0))
+            markVacant(body, index)
         }
     }
 }
@@ -1054,16 +1057,8 @@ func endLocal(body: *Body, item: Deferred)
 
     if not body.builder.isDead
     {
-        rejectEnd(body, item.local)
+        addEarlyUse(body, item.local, .SemaErrDefiniteInitDrop, 0)
     }
-}
-
-// Reports a variable that ends although it can have no value yet, once.
-private func rejectEnd(body: *Body, index: u32)
-{
-    let local = ref body.locals[index - 1]
-    body.program.reportToken(local.source, .SemaErrDefiniteInitDrop, local.token, {"sym", body.program.names.get(local.name)})
-    local.isUnset = false
 }
 
 // Returns the variable of the function a value is, plus one, when its content can leave with the
@@ -1114,7 +1109,9 @@ func isReturned(body: *Body, name: NameId, declaration: NodeId)->bool
     var result = false
     for i in declaration + 1 to last
     {
-        if tree.kindOf(i) == .DeferStmt and tree.node(i).modifiers != NodeModifier.Fail and leavesAfter(tree, i, last)
+        if tree.kindOf(i) == .DeferStmt and
+           tree.node(i).modifiers != NodeModifier.Fail and
+           leavesAfter(tree, i, last)
         {
             return false
         }
@@ -1288,7 +1285,18 @@ func assignOwned(body: *Body, target, value: Operand, left, node: NodeId, isDrop
         return
     }
 
-    // The first value of a variable finds nothing to end, but another path can have given one.
+    // The first value finds nothing to end. As in `swc`, the code cannot leave open whether another path gave one.
+    if isDropped and
+       (path == 0 or
+        body.paths[path - 1].parent == 0 or
+        body.paths[body.paths[path - 1].parent - 1].parent == 0) and
+       lifetimeOf(body.program, target.type) & .Drop and
+       not body.isLooking and
+       not isVacant(body, path)
+    {
+        addEarlyUse(body, index, .SemaErrDefiniteInitDrop, left)
+    }
+
     let hasEnd  = body.locals[index - 1].hasEnd
     let isWhole = target.local == index
     if hasEnd != NoValue and isWhole and isDropped
@@ -1306,4 +1314,37 @@ func assignOwned(body: *Body, target, value: Operand, left, node: NodeId, isDrop
     {
         builder.copyTo(hasEnd, builder.constant(.I8, 1))
     }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Values given to a part of a literal
+
+// Checks that a value can be given to a part of a struct or of an array, which can neither be a parameter declared
+// with `#move` without `#move`, nor take what `let` declares.
+func givesElement(body: *Body, value: Operand, node: NodeId)->bool
+{
+    let tree  = body.tree()
+    let inner = insideParens(tree, node)
+    let local = tree.kindOf(inner) == .Identifier ? body.findLocal(body.nameOf(inner)) : 0_u32
+    if local != 0 and body.locals[local - 1].isTaken and not (value.flags & .Moved)
+    {
+        body.report(.SemaErrMoveRefTypeContext, node, {"type", Format.toString("#move %", body.program.typeName(value.type))})
+        return false
+    }
+
+    if not isTakenFromLet(value)
+    {
+        return true
+    }
+
+    let name = body.program.typeName(value.type)
+    body.report(.SemaErrCannotCast, node, {"type", Format.toString("#move const %", name)}, {"requested-type", name})
+    return false
+}
+
+// Returns whether `#move` names a value declared with `let`.
+func isTakenFromLet(value: Operand)->bool
+{
+    return value.kind == .Place and
+           value.flags & (OperandFlags.Moved | .Let | .Temporary) == OperandFlags.Moved | .Let
 }

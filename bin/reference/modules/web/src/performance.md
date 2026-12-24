@@ -5,6 +5,9 @@ and how fast the program it produces runs. Every figure below was measured on on
 reference compilers installed beside `swc`, and the programs and the method are given so you can
 repeat it. Where Swag is slower, the table says so.
 
+> NOTE:
+> These figures are those of `swc`, the compiler in C++ that `swcs` replaces. They are not measured again with `swcs` yet.
+
 ## The machine and the method
 
 | Item | Value |
@@ -90,7 +93,7 @@ rest, and the gaps are large on a few shapes:
   the best compiler.
 
 None of these is a property of the language. Each is recorded with its evidence in the
-[optimization backlog](https://github.com/swag-lang/swc/blob/master/backlog/compiler.optimization.md),
+[optimization backlog](https://github.com/swag-lang/swc/blob/master/src/backlog/compiler.optimization.md),
 entries 166 to 172.
 
 ## Reproduce it

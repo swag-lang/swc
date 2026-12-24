@@ -259,10 +259,10 @@ impl ChartValueScale
     {
         if .authored
         {
-            return tick == 0 ? .high : .low + cast(f64, divisions - tick) * .step
+            return tick == 0 ? .high : chartTickValue(.low, cast(f64, divisions - tick), .step)
         }
 
-        return .high - cast(f64, tick) * .step
+        return chartTickValue(.high, -cast(f64, tick), .step)
     }
 
     mtd const tickOffset(height: f32, tick, divisions: u32, value: f64)->f32
@@ -2418,7 +2418,7 @@ impl WorksheetChart
                 painter.drawLine(x, plot.y, x, plot.bottom(), rule)
             }
 
-            painter.drawStringCenter(x, labelY, .valueLabel(low + cast(f64, tick) * step), labelFont, ink)
+            painter.drawStringCenter(x, labelY, .valueLabel(chartTickValue(low, cast(f64, tick), step)), labelFont, ink)
         }
 
         if not .categoryTitle.isEmpty()
@@ -2525,6 +2525,16 @@ func chartAutoBounds(minimum, maximum, step: f64, margin: bool)->{low: f64, high
     }
 
     return result
+}
+
+// The value of the tick `count` steps above `origin`, or below it when `count` is negative.
+//
+// An origin such as 0.3 is not an exact multiple of its step, and the tick on zero then gets a tiny remainder, which
+// a label would print as "-0%". A value that is negligible beside the step is zero.
+func chartTickValue(origin, count, step: f64)->f64
+{
+    let value = origin + count * step
+    return Math.abs(value) < Math.abs(step) * 1e-9 ? 0 : value
 }
 
 func chartTickStep(span: f64)->f64

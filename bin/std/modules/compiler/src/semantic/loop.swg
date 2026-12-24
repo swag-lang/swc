@@ -28,7 +28,7 @@ private func openLoop(body: *Body, node: NodeId, nodes: NodeId...)->Loop
     {
         // Each turn can prove it again. The function is written once more without it when one does not.
         let name    = body.paths[path - 1].name
-        let isPlain = name != AssignedName and (body.paths[path - 1].parent == 0 or name & CaseMark == 0)
+        let isPlain = not isValueMark(name) and (body.paths[path - 1].parent == 0 or name & CaseMark == 0)
         if isPlain and not body.failed.contains(keyOfProof(body, node, path))
         {
             jump.assumed.add(path)

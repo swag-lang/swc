@@ -178,7 +178,7 @@ impl ViewChanges
         {
             // One that only reads its receiver, to give a view of it, keeps the structure.
             let inst    = ref (unwrap analyzer.function).code[analyzer.at]
-            let summary = (unwrap analyzer.summaries).records[inst.a]
+            let summary = ref (unwrap analyzer.summaries).records[inst.a]
             let index   = (unwrap analyzer.module).functions[inst.a].hasNewResult ? 1_u64 : 0
             if summary.isKnown and summary.writes >> index & 1 == 0
             {
@@ -938,10 +938,9 @@ private impl ViewChanges
                 return false
             }
 
-            let summary = all.records[inst.a]
-            for i in summary.entryCount
+            let summary = ref all.records[inst.a]
+            for ref entry in summary.entries
             {
-                let entry = ref all.entries[summary.firstEntry + i]
                 if entry.isWeak or
                    entry.stride != 0 or
                    entry.region == NoValue or
@@ -950,7 +949,7 @@ private impl ViewChanges
                     continue
                 }
 
-                let target = ref all.regions[summary.firstRegion + entry.region]
+                let target = ref summary.regions[entry.region]
                 if target.parent == NoValue and
                    target.index < inst.imm and
                    .isField(analyzer, analyzer.fixedFact(function.arguments[inst.b + target.index]), entry.offset, entry.size, ref region)

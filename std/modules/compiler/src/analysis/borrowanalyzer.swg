@@ -151,6 +151,12 @@ impl BorrowAnalyzer
             .isChanged = false
             .walksAll  = false
             .visit()
+            if .missed != NoValue
+            {
+                // The analysis starts again once this summary is known.
+                return
+            }
+
             .visits += 1
             if .table.hasMerged
             {
@@ -343,6 +349,11 @@ private impl BorrowAnalyzer
 
             .isWaiting[block] = false
             .walk(block)
+            if .missed != NoValue
+            {
+                return
+            }
+
             let last = function.terminatorOf(block)
             let next = successorsOf(last)
             if last.op == .Return
@@ -579,27 +590,46 @@ private impl BorrowAnalyzer
     // Returns a set as it is once a value has left `source`: what was in the value, or belonged to it, is in the new one.
     mtd afterTake(set, source: PlaceSet, size: u64)->PlaceSet
     {
+        let rest  = .table.without(set, source, size)
+        var isMet = false
+        for place in .table.placesOf(rest)
+        {
+            isMet = isMet or .belongsTo(place, source)
+        }
+
+        if not isMet
+        {
+            return rest
+        }
+
         var result = NullPlace
-        var isMet  = false
-        let rest   = .table.without(set, source, size)
         for i in .table.placesOf(rest).count
         {
-            let place   = .table.placesOf(rest)[i]
-            let root    = .table.regions[place.region].root
-            var isOwned = false
-            for from in .table.placesOf(source)
-            {
-                isOwned = isOwned or root != place.region and from.region == root and .table.isOwnedByRoot(place.region)
-            }
-
-            isMet = isMet or isOwned
-            if not isOwned
+            let place = .table.placesOf(rest)[i]
+            if not .belongsTo(place, source)
             {
                 result = .table.join(result, .table.only(place))
             }
         }
 
-        return isMet ? result : rest
+        return result
+    }
+
+    // Returns whether an address is in what one of the values at `source` owns.
+    mtd const belongsTo(place: BorrowPlace, source: PlaceSet)->bool
+    {
+        let root = .table.regions[place.region].root
+        if root == place.region or not .table.isOwnedByRoot(place.region)
+        {
+            return false
+        }
+
+        for from in .table.placesOf(source) where from.region == root
+        {
+            return true
+        }
+
+        return false
     }
 
     // Moves or copies a value whose bytes are already in their new place.
@@ -975,12 +1005,10 @@ private impl BorrowAnalyzer
         for i in .table.placesOf(address).count
         {
             let place = .table.placesOf(address)[i]
-            if not place.isWord()
+            if place.isWord()
             {
-                continue
+                result = .table.join(result, .now.read(ref .table, place, isOwned))
             }
-
-            result = .table.join(result, .now.read(ref .table, place, isOwned))
         }
 
         return result
@@ -2383,11 +2411,10 @@ private impl BorrowAnalyzer
     mtd apply(inst: *const IrInst, target: u32, isWeak: bool)->PlaceSet
     {
         let all     = unwrap .summaries
-        let summary = all.records[target]
+        let summary = ref all.records[target]
         .mapped.clear()
-        for i in summary.regionCount
+        for ref region in summary.regions
         {
-            let region = all.regions[summary.firstRegion + i]
             if region.parent == NoValue
             {
                 .mapped.add(region.index == FreshEntry
@@ -2404,24 +2431,24 @@ private impl BorrowAnalyzer
         // What the language ends by itself, such as the value that an assignment replaces, is not a change. A foreign
         // function ends nothing here.
         let marks = unwrap .marks
-        if summary.endedCount != 0 and marks.isEnd(.at)
+        if summary.ended.count != 0 and marks.isEnd(.at)
         {
-            for i in summary.endedCount
+            for region in summary.ended
             {
-                .addDropped(.mapped[all.ended[summary.firstEnded + i]])
+                .addDropped(.mapped[region])
             }
         }
 
-        if summary.endedCount != 0 and (not marks.isEnd(.at) or marks.changes.isDrop(.at) or marks.changes.isBlockEnd(.at))
+        if summary.ended.count != 0 and (not marks.isEnd(.at) or marks.changes.isDrop(.at) or marks.changes.isBlockEnd(.at))
         {
             let place    = (unwrap .module).functions[target].hasNewResult ? 1_u32 : 0
             let receiver = all.changers[target] and place < .given.count ? .given[place] : NoPlace
-            for i in summary.endedCount
+            let drop     = receiver != NoPlace ? all.droppers[target] : NoValue
+            let isEnding = drop != NoValue and .knows(drop)
+            for region in summary.ended
             {
-                let region = all.ended[summary.firstEnded + i]
-                let shown  = all.regions[summary.firstRegion + region]
-                let isHeld = receiver != NoPlace and (all.isOwnedBy(target, region, place) or all.isHeld(target, region, place))
-                .changes.end(me, .mapped[region], receiver, isHeld, shown.parent == NoValue)
+                let isHeld = receiver != NoPlace and (all.isOwnedBy(target, region, place) or isEnding and all.isHeld(target, region, place))
+                .changes.end(me, .mapped[region], receiver, isHeld, summary.regions[region].parent == NoValue)
             }
         }
 
@@ -2447,14 +2474,13 @@ private impl BorrowAnalyzer
         let isEnd = isMarked(.marks.ends, .at)
 
         // Everything is read before anything is written.
-        let result = .mappedSet(summary.firstResult, summary.resultCount)
+        let result = .mappedSet(summary, 0, summary.resultCount)
         var copies: Array!{BorrowPiece}
         var starts: Array!{u64}
-        for i in summary.entryCount
+        for ref entry in summary.entries
         {
             starts.add(copies.count)
-            let entry = all.entries[summary.firstEntry + i]
-            let set   = .mappedSet(entry.firstPlace, entry.placeCount)
+            let set = .mappedSet(summary, entry.firstPlace, entry.placeCount)
             if entry.isRange
             {
                 .gather(set, entry.size)
@@ -2489,9 +2515,8 @@ private impl BorrowAnalyzer
         .cede(summary)
         .openResult(target)
         .openBlocks(summary)
-        for i in summary.entryCount
+        for ref entry, i in summary.entries
         {
-            let entry   = all.entries[summary.firstEntry + i]
             var address = entry.region == NoValue
                           ? NullPlace
                           : entry.region == ContextEntry
@@ -2543,9 +2568,9 @@ private impl BorrowAnalyzer
         }
 
         .openLoss()
-        for i in summary.lostCount
+        for region in summary.lost
         {
-            .loseMore(.mapped[all.lost[summary.firstLost + i]])
+            .loseMore(.mapped[region])
         }
 
         .lose()
@@ -2598,12 +2623,11 @@ private impl BorrowAnalyzer
     }
 
     // Judges the values without name that a call stores in a block of a variable, as an element of an array.
-    mtd judgeBlockStores(summary: CallSummary, position: u32)
+    mtd judgeBlockStores(summary: *const CallSummary, position: u32)
     {
         let all = unwrap .summaries
-        for i in summary.entryCount
+        for ref entry in summary.entries
         {
-            let entry = all.entries[summary.firstEntry + i]
             if entry.isRange or
                entry.placeCount == 0 or
                entry.region == NoValue or
@@ -2621,7 +2645,7 @@ private impl BorrowAnalyzer
                 continue
             }
 
-            let set = .mappedSet(entry.firstPlace, entry.placeCount)
+            let set = .mappedSet(summary, entry.firstPlace, entry.placeCount)
             for place in .table.placesOf(set)
             {
                 let source = .sourceOf(place.region)
@@ -2634,24 +2658,22 @@ private impl BorrowAnalyzer
     }
 
     // Returns the mark of the named variable that leads to a block of a summary, or `NoValue`.
-    mtd const holderOfBlock(summary: CallSummary, block: u32)->u32
+    mtd const holderOfBlock(summary: *const CallSummary, block: u32)->u32
     {
-        let all  = unwrap .summaries
         var root = block
-        while all.regions[summary.firstRegion + root].parent != NoValue
+        while summary.regions[root].parent != NoValue
         {
-            root = all.regions[summary.firstRegion + root].parent
+            root = summary.regions[root].parent
         }
 
-        if all.regions[summary.firstRegion + root].index == FreshEntry
+        if summary.regions[root].index == FreshEntry
         {
             let made = root
-            for i in summary.entryCount
+            for ref entry in summary.entries
             {
-                let entry = all.entries[summary.firstEntry + i]
-                for j in entry.placeCount where entry.region < NoValue and all.places[entry.firstPlace + j].region == made
+                for j in entry.placeCount where entry.region < NoValue and summary.places[entry.firstPlace + j].region == made
                 {
-                    if entry.region != ContextEntry and all.regions[summary.firstRegion + entry.region].parent == NoValue
+                    if entry.region != ContextEntry and summary.regions[entry.region].parent == NoValue
                     {
                         root = entry.region
                     }
@@ -2670,28 +2692,17 @@ private impl BorrowAnalyzer
     }
 
     // Keeps the blocks that a call gives out of a value that it writes: it can have taken them from this value.
-    mtd cede(summary: CallSummary)
+    mtd cede(summary: *const CallSummary)
     {
-        let all = unwrap .summaries
-        for i in summary.resultCount
+        for ref place in summary.places
         {
-            .cedeFrom(summary, all.places[summary.firstResult + i].region)
-        }
-
-        for i in summary.entryCount
-        {
-            let entry = all.entries[summary.firstEntry + i]
-            for j in entry.placeCount
-            {
-                .cedeFrom(summary, all.places[entry.firstPlace + j].region)
-            }
+            .cedeFrom(summary, place.region)
         }
     }
 
-    mtd cedeFrom(summary: CallSummary, given: u32)
+    mtd cedeFrom(summary: *const CallSummary, given: u32)
     {
-        let all  = unwrap .summaries
-        var root = all.regions[summary.firstRegion + given]
+        var root = summary.regions[given]
         if root.parent == NoValue
         {
             return
@@ -2699,7 +2710,7 @@ private impl BorrowAnalyzer
 
         while root.parent != NoValue
         {
-            root = all.regions[summary.firstRegion + root.parent]
+            root = summary.regions[root.parent]
         }
 
         if root.index == FreshEntry or summary.writes >> Math.min(root.index, 63_u32) & 1 == 0
@@ -2717,12 +2728,11 @@ private impl BorrowAnalyzer
     }
 
     // Gives a block to each field that was null before a call that writes an address through it: the call made one.
-    mtd openBlocks(summary: CallSummary)
+    mtd openBlocks(summary: *const CallSummary)
     {
         let all = unwrap .summaries
-        for i in summary.entryCount
+        for ref entry in summary.entries
         {
-            let entry = all.entries[summary.firstEntry + i]
             if entry.region == NoValue or
                entry.region == ContextEntry or
                entry.placeCount == 0 or
@@ -2732,7 +2742,7 @@ private impl BorrowAnalyzer
                 continue
             }
 
-            let region = all.regions[summary.firstRegion + entry.region]
+            let region = ref summary.regions[entry.region]
             if region.parent == NoValue or region.stride != 0
             {
                 continue
@@ -2756,13 +2766,12 @@ private impl BorrowAnalyzer
     // Returns whether what a call writes is a value that it was given, or that it found in a variable of the function.
     //
     // What it found elsewhere was there before the call, and the function only knows what can be there.
-    mtd const isGiven(summary: CallSummary, entry: SummaryEntry)->bool
+    mtd const isGiven(summary: *const CallSummary, entry: SummaryEntry)->bool
     {
-        let all = unwrap .summaries
         for i in entry.placeCount
         {
-            let index  = all.places[entry.firstPlace + i].region
-            let parent = entry.isRange ? index : all.regions[summary.firstRegion + index].parent
+            let index  = summary.places[entry.firstPlace + i].region
+            let parent = entry.isRange ? index : summary.regions[index].parent
             if parent == NoValue
             {
                 continue
@@ -2847,12 +2856,12 @@ private impl BorrowAnalyzer
         }
     }
 
-    mtd mappedSet(first, count: u32)->PlaceSet
+    mtd mappedSet(summary: *const CallSummary, first, count: u32)->PlaceSet
     {
         var result = NoPlace
         for i in count
         {
-            let place = (unwrap .summaries).places[first + i]
+            let place = summary.places[first + i]
             result = .table.join(result, .table.movedBy(.mapped[place.region], place))
         }
 

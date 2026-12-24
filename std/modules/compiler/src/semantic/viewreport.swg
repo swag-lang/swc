@@ -38,6 +38,11 @@ func reportViews(program: *Program, workers = 0_u32)
 
     program.spare.mark(ref isWrong, false)
 
+    // The rest is only judged in a function that is finished.
+    var releases: KnownReleases
+    releases.isWrong = isWrong
+    program.spare.mark(ref releases.isWrong, true)
+
     // The language runs those of a lifetime by itself.
     for ref info in program.functions where info.target < count and info.hook == .Zero and canWriteReceiver(program, info)
     {
@@ -45,8 +50,7 @@ func reportViews(program: *Program, workers = 0_u32)
     }
 
     findDroppers(program, ref summaries)
-    var order:    CallGroups
-    var analyzer: BorrowAnalyzer
+    var order: CallGroups
     summaries.start(ref program.module, program.relocatedPlaces())
     fixAllocators(program, ref summaries)
     fixForeign(program, ref summaries)
@@ -79,31 +83,23 @@ func reportViews(program: *Program, workers = 0_u32)
     }
 
     // Threads take longer to start than a small program to analyze.
-    const MinParallelSize = 100_000_u64
+    const MinParallelSize = 20_000_u64
     var size = 0_u64
     for ref code in program.module.functions
     {
         size += code.code.count
     }
 
-    let threads = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
-    order.build(ref program.module, ref summaries, asksLinks: threads > 1)
-    if threads > 1
-    {
-        var schedule = ViewSchedule{program, ref order, ref isWrong, ref summaries, threads}
-        schedule.run()
-    }
-    else
-    {
-        for i in cast(u32, order.starts.count - 1)
-        {
-            discard analyzeGroup(program, order.groupAt(i), ref isWrong, ref summaries, ref analyzer)
-        }
-    }
-
-    // The rest is only judged in a function that is finished.
-    program.spare.mark(ref isWrong, true)
-    reportReleases(program, ref order, ref isWrong)
+    order.build(ref program.module, ref summaries)
+    releases.start(program, ref order, ref summaries.groupOf)
+    var schedule = GroupSchedule{
+        program: program,
+        order: ref order,
+        isWrong: ref isWrong,
+        summaries: ref summaries,
+        releases: ref releases,
+        threads: size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()}
+    schedule.run()
     reportEndedViews(program)
 }
 
@@ -158,104 +154,170 @@ private func fixAllocators(program: *Program, summaries: *BorrowSummaries)
     }
 }
 
-// Analyzes functions that call each other until what they do for their callers no longer changes.
-//
-// After some turns without an end, nothing is known of them, and their callers report nothing about these calls.
-//
-// With `kept`, the mistakes go there in place of being reported. Returns the function whose summary is needed and
-// still to come, after which the group starts again, or `NoValue`.
-func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *const Array!{bool}, summaries: *BorrowSummaries, analyzer: *BorrowAnalyzer, kept: maybe *Array!{ViewFindings} = null)->u32
+// Finds what the functions of a program do with the addresses that they handle, for one thread.
+struct ViewFollower
 {
-    const MaxRounds = 4
-    var isChanged = true
-    var rounds    = 0
-    if group.count > 1
+    program:   maybe *Program
+    isWrong:   maybe *const Array!{bool}
+    summaries: maybe *BorrowSummaries
+    analyzer:  BorrowAnalyzer
+    writer:    SummaryWriter
+    findings:  Array!{ViewFindings}     // The mistakes, those of one group being in order
+}
+
+impl ViewFollower
+{
+    // Writes the summaries of the functions of a group, once those that they call are known.
+    //
+    // Returns the function whose summary is needed and still to come, after which the group starts again, or `NoValue`.
+    mtd follow(group: [..] const u32)->u32
     {
-        // Each one starts with doing nothing.
-        for function in group
+        let known = unwrap .summaries
+        let first = group[0]
+        let code  = ref .program!.module.functions[first]
+        if group.count == 1 and not isRecursive(code, first)
         {
-            summaries.records[function].isKnown = not isWrong[function]
-        }
-    }
-
-    // What each function gave when it was last analyzed, and the number of the analysis that last changed it.
-    var found:      Array!{Array!{BorrowFinding}}
-    var doneAt:     Array!{u32}
-    var movedAt:    Array!{u32}
-    var hasChanges: Array!{bool}
-    var turn = 1_u32
-    found.resize(group.count)
-    doneAt.resize(group.count)
-    movedAt.resize(group.count)
-    hasChanges.resize(group.count)
-    while isChanged and rounds < MaxRounds
-    {
-        isChanged = false
-        rounds    += 1
-        for function, i in group
-        {
-            let code = ref program.module.functions[function]
-            if code.code.isEmpty() or isWrong[function] or doneAt[i] != 0 and not callsChanged(code, group, movedAt.toSlice(), doneAt[i])
+            if code.code.isEmpty() or .isWrong![first]
             {
-                continue
-            }
-
-            if group.count == 1
-            {
-                summaries.records[function].isKnown = true
-            }
-
-            turn += 1
-            analyzer.analyze(ref program.module, code, ref program.marks[function], summaries, summaries.levels[function], function)
-            if analyzer.missed != NoValue
-            {
-                return analyzer.missed
-            }
-
-            let isMoved = summaries.keep(function, analyzer, function)
-            if group.count == 1 and not isRecursive(code, function)
-            {
-                giveFindings(program, function, analyzer, kept)
                 return NoValue
             }
 
-            isChanged     = isMoved or isChanged
-            doneAt[i]     = turn
-            movedAt[i]    = isMoved ? turn : movedAt[i]
-            found[i]      = analyzer.findings
-            hasChanges[i] = analyzer.changes.hasMistakes()
-        }
-    }
-
-    for function in group where isChanged
-    {
-        summaries.giveUp(function)
-    }
-
-    for function, i in group where doneAt[i] != 0
-    {
-        if isChanged or hasChanges[i]
-        {
-            // What was found refers to the tables of the last function.
-            analyzer.analyze(ref program.module, ref program.module.functions[function], ref program.marks[function], summaries, summaries.levels[function], function)
-            if analyzer.missed != NoValue
+            known.records[first].isKnown = true
+            .analyze(first)
+            if .analyzer.missed == NoValue
             {
-                return analyzer.missed
+                discard .writer.keep(known, first, ref .analyzer)
+                .keepFindings(first)
             }
 
-            giveFindings(program, function, analyzer, kept)
+            return .analyzer.missed
         }
-        else if kept == null
+
+        var records: Array!{CallSummary}
+        var levels:  Array!{MergeLevel}
+        for function in group
         {
-            reportViewFindings(program, function, ref found[i])
+            records.add(known.records[function])
+            levels.add(known.levels[function])
         }
-        else if not found[i].isEmpty()
+
+        let count  = .findings.count
+        let missed = .followTogether(group)
+        for function, i in group where missed != NoValue
         {
-            kept.add(ViewFindings{function, found[i]})
+            known.records[function] = records[i]
+            known.levels[function]  = levels[i]
+        }
+
+        if missed != NoValue
+        {
+            .findings.resize(count)
+        }
+
+        return missed
+    }
+
+    // Keeps the mistakes of the last function analyzed.
+    private mtd keepFindings(function: u32)
+    {
+        let hasChanges = .analyzer.changes.hasMistakes()
+        if hasChanges or not .analyzer.findings.isEmpty()
+        {
+            .findings.add(ViewFindings{function, .analyzer.findings, hasChanges})
         }
     }
 
-    return NoValue
+    private mtd analyze(function: u32)
+    {
+        let program = unwrap .program
+        let known   = unwrap .summaries
+        .analyzer.analyze(ref program.module, ref program.module.functions[function], ref program.marks[function], known, known.levels[function], function)
+    }
+
+    // Analyzes functions that call each other until what they do for their callers no longer changes.
+    //
+    // After some turns without an end, nothing is known of them, and their callers report nothing about these calls.
+    private mtd followTogether(group: [..] const u32)->u32
+    {
+        const MaxRounds = 4
+        let isWrong   = unwrap .isWrong
+        let summaries = unwrap .summaries
+        let analyzer  = ref .analyzer
+        for function in group
+        {
+            // Each one starts with doing nothing.
+            summaries.records[function].isKnown = not isWrong[function]
+        }
+
+        // What each function gave when it was last analyzed, and the number of the analysis that last changed it.
+        var found:      Array!{Array!{BorrowFinding}}
+        var doneAt:     Array!{u32}
+        var movedAt:    Array!{u32}
+        var hasChanges: Array!{bool}
+        var turn      = 1_u32
+        var isChanged = true
+        var rounds    = 0
+        found.resize(group.count)
+        doneAt.resize(group.count)
+        movedAt.resize(group.count)
+        hasChanges.resize(group.count)
+        while isChanged and rounds < MaxRounds
+        {
+            isChanged = false
+            rounds    += 1
+            for function, i in group
+            {
+                let code = ref .program!.module.functions[function]
+                if code.code.isEmpty() or
+                   isWrong[function] or
+                   doneAt[i] != 0 and
+                   not callsChanged(code, group, movedAt.toSlice(), doneAt[i])
+                {
+                    continue
+                }
+
+                turn += 1
+                .analyze(function)
+                if analyzer.missed != NoValue
+                {
+                    return analyzer.missed
+                }
+
+                let isMoved = .writer.keep(summaries, function, analyzer)
+                isChanged     = isMoved or isChanged
+                doneAt[i]     = turn
+                movedAt[i]    = isMoved ? turn : movedAt[i]
+                found[i]      = analyzer.findings
+                hasChanges[i] = analyzer.changes.hasMistakes()
+            }
+        }
+
+        for function in group where isChanged
+        {
+            summaries.giveUp(function)
+        }
+
+        for function, i in group where doneAt[i] != 0
+        {
+            if isChanged or hasChanges[i]
+            {
+                // What was found refers to the tables of the last function.
+                .analyze(function)
+                if analyzer.missed != NoValue
+                {
+                    return analyzer.missed
+                }
+
+                .keepFindings(function)
+            }
+            else if not found[i].isEmpty()
+            {
+                .findings.add(ViewFindings{function, found[i]})
+            }
+        }
+
+        return NoValue
+    }
 }
 
 // Mistakes of a function, to report once those of the functions before it are known.
@@ -266,23 +328,8 @@ struct ViewFindings
     hasChanges: bool     // It has others, which refer to the tables of its analysis
 }
 
-// Reports the mistakes of the last function analyzed, or adds them to `kept`.
-func giveFindings(program: *Program, function: u32, analyzer: *const BorrowAnalyzer, kept: maybe *Array!{ViewFindings})
-{
-    let hasChanges = analyzer.changes.hasMistakes()
-    if kept == null
-    {
-        reportViewFindings(program, function, ref analyzer.findings)
-        reportChanges(program, function, analyzer)
-    }
-    else if hasChanges or not analyzer.findings.isEmpty()
-    {
-        kept.add(ViewFindings{function, analyzer.findings, hasChanges})
-    }
-}
-
 // Returns whether a function calls one of its group that changed after a turn.
-private func callsChanged(code: *const IrFunction, group: [..] const u32, movedAt: [..] const u32, turn: u32)->bool
+func callsChanged(code: *const IrFunction, group: [..] const u32, movedAt: [..] const u32, turn: u32)->bool
 {
     for ref inst in code.code where inst.op == .Call
     {

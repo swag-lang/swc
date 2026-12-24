@@ -447,10 +447,9 @@ impl BorrowState
             last += 1
         }
 
-        while last > first
+        if last != first
         {
-            last -= 1
-            .entries.removeAtOrdered(last)
+            .entries.removeAtOrdered(first, last - first)
         }
     }
 
@@ -489,13 +488,14 @@ impl BorrowState
         var index = 0_u64
         while index < .entries.count
         {
-            let entry = .entries[index]
+            let item = ref .entries[index]
             index += 1
-            if entry.set != NullPlace or entry.isRange or entry.stride != 0 or entry.size <= 8
+            if item.set != NullPlace or item.isRange or item.stride != 0 or item.size <= 8
             {
                 continue
             }
 
+            let entry = deref item
             // The first of the limits that are inside of it.
             let end = entry.offset + entry.size
             var cut = end

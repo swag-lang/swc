@@ -220,8 +220,13 @@ private impl IfConverter
 
                 if .definitions[inst.dst] > 1
                 {
-                    results += 1
                     let type = function.values[inst.dst]
+                    if isVector(type)
+                    {
+                        return .None
+                    }
+
+                    results += 1
                     if isFloat(type)
                     {
                         isMasked = type == compared and (isMasked or not hasFloat)
@@ -387,6 +392,7 @@ private impl IfConverter
             if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or
                inst.op == .SqrtF or
                inst.op == .DivF or
+               isOptional(inst) or
                (inst.op != .Nop and .definitions[inst.dst] > 1)
             {
                 return false
@@ -435,7 +441,7 @@ private impl IfConverter
         {
             let inst   = ref function.code[at]
             let traits = traitsOf(inst.op)
-            if traits & (.Effect | .LoadsMemory | .Divides) or inst.op == .SqrtF or inst.op == .DivF
+            if traits & (.Effect | .LoadsMemory | .Divides) or inst.op == .SqrtF or inst.op == .DivF or isOptional(inst)
             {
                 return false
             }

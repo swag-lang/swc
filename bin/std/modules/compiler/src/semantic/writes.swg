@@ -5,7 +5,7 @@ using Core
 
 // Which places can have changed.
 //
-// As in `swc`, a proof lasts until the path is assigned again or its address is taken where the proof was made:
+// As in `swc-cpp`, a proof lasts until the path is assigned again or its address is taken where the proof was made:
 // a call ends none. A field can have two names, its own and the one that goes through the `using` field it
 // comes from: places are compared once every name is written.
 
@@ -108,7 +108,7 @@ func forgetAliases(body: *Body, path: u32, isWhole: bool)
     for i in reversed(body.checked.count)
     {
         let known = body.checked[i]
-        if body.paths[known - 1].name == AssignedName or rootOf(body, known) != root
+        if isValueMark(body.paths[known - 1].name) or rootOf(body, known) != root
         {
             continue
         }
@@ -146,7 +146,7 @@ func forgetShared(body: *Body)
     for i in reversed(body.checked.count)
     {
         let path = body.checked[i]
-        if body.paths[path - 1].name != AssignedName and body.locals[rootOf(body, path) - 1].isShared
+        if not isValueMark(body.paths[path - 1].name) and body.locals[rootOf(body, path) - 1].isShared
         {
             body.checked.removeAt(i)
         }

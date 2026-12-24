@@ -14,9 +14,19 @@ struct VectorCase
 
 func hasInstruction(op: IrVector, isWide: bool)->bool
 {
-    if op == .PermuteWide
+    if op == .PermuteWide or op == .PickHalves
     {
         return isWide
+    }
+
+    if op == .RotateRight
+    {
+        return Swag.hasCpuFeature(.PackedRotate)
+    }
+
+    if op == .MulAdd52Low or op == .MulAdd52High
+    {
+        return Swag.hasCpuFeature(.MultiplyAdd52)
     }
 
     if op >= .Sha1Schedule1 and op <= .Sha256Rounds
@@ -51,10 +61,10 @@ func listCases(cases: *Array!{VectorCase})
                     continue
                 }
 
-                let selectors = op == .ByteAlign ? 17_u8 : op == .Sha1Rounds ? 4 : op == .MulCarryless ? 18 : 1
+                let selectors = op == .ByteAlign ? 17_u8 : op == .Sha1Rounds ? 4 : op == .MulCarryless ? 18 : op == .RotateRight ? cast(u8, widthOf(type) * 8) : op == .PickHalves ? 52 : op == .Blend ? (isWide ? 255 : 16) : 1
                 for selector in selectors
                 {
-                    if op != .MulCarryless or selector & 14 == 0
+                    if selector & (op == .MulCarryless ? 14 : op == .PickHalves ? 0xCC : 0) == 0
                     {
                         cases.add({op, type, vectorDetail(op, isWide, cast(u8, selector))})
                     }
@@ -130,7 +140,7 @@ func isSame(type: IrType, a, b: [..] const u8)->bool
     return true
 }
 
-#test
+func checkCases(isOptimized: bool)
 {
     // The target, then the operands: apart, and each one at the place of another.
     const Places: [4] [3] u64 = [[40, 80, 120], [40, 40, 80], [40, 80, 40], [80, 40, 40]]
@@ -139,6 +149,7 @@ func isSame(type: IrType, a, b: [..] const u8)->bool
     listCases(ref cases)
     Swag.require(cases.count > 300)
 
+    // Each one on its own, and after it with operands in registers.
     var b: IrBuilder
     for ref entry in cases
     {
@@ -147,14 +158,39 @@ func isSame(type: IrType, a, b: [..] const u8)->bool
         b.retVoid()
     }
 
+    for ref entry in cases
+    {
+        discard b.begin("values", .Void, [IrType.I64, IrType.I64, IrType.I64])
+        let size = isWideVector(entry.detail) ? 32_u64 : 16
+        var places: [3] u32
+        for ref place, i in places
+        {
+            deref place = b.emit(.SlotAddress, .I64, .I64, b.slot(32, 16))
+            b.current().emit(b.block, IrInst{.MemCopy, .I64, NoValue, deref place, cast(u32, i), 0, size})
+        }
+
+        // The result does not depend on what the operation leaves out, and no copy can be read in its place.
+        let twice = vectorDetail(.Add, size == 32)
+        b.current().emit(b.block, IrInst{.Vector, .I8, NoValue, places[1], places[1], 0, places[0], twice})
+        b.current().emit(b.block, IrInst{.Vector, entry.type, NoValue, places[0], places[1], 0, places[2], entry.detail})
+        b.current().emit(b.block, IrInst{.MemCopy, .I64, NoValue, 0, places[0], 0, size})
+        b.retVoid()
+    }
+
     var interpreter: Interpreter
     Swag.require(interpreter.load(ref b.module).isValid())
+    if isOptimized
+    {
+        optimizeModule(ref b.module, .Full)
+    }
+
     for v in VariantCount
     {
         let compiled = compileVariant(ref b.module, v)
         var random   = IrDice{v + 1}
-        for ref entry, index in cases
+        for index in b.module.functions.count
         {
+            let entry = cases[index % cases.count]
             for round in 16_u64
             {
                 var start: [160] u8
@@ -175,3 +211,8 @@ func isSame(type: IrType, a, b: [..] const u8)->bool
         }
     }
 }
+
+#test { checkCases(false) }
+
+// The operations work on values then.
+#test { checkCases(true) }

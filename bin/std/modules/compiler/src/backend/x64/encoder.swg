@@ -87,6 +87,7 @@ enum FixupKind: u8
     Context      // A field of the program context, by byte offset
     Data         // A byte of the module data
     Host         // The slot that holds the address of a host function, by index
+    Site         // Not a displacement: the number of a trap site, which counts from the first one of the function
     CodeSize     // Not a displacement: the size of the code
 }
 
@@ -347,8 +348,9 @@ impl Assembler
         return high
     }
 
-    // Writes the bytes that follow an opcode whose operands are the field `reg` and `mem`.
-    private mtd memory(reg: Reg, mem: Mem, trail: u8)
+    // Writes the bytes that follow an opcode whose operands are the field `reg` and `mem`. A displacement always
+    // takes four bytes when `isLong` is set.
+    mtd memory(reg: Reg, mem: Mem, trail: u8, isLong = false)
     {
         let field = (reg & 7) << 3
         if mem.fix != .None
@@ -373,7 +375,7 @@ impl Assembler
 
         // rbp and r13 have no form without a displacement.
         let low      = base & 7
-        let mode: u8 = not mem.disp and low != 5 ? 0 : fits8(mem.disp) ? 0x40 : 0x80
+        let mode: u8 = not mem.disp and low != 5 ? 0 : fits8(mem.disp) and not isLong ? 0x40 : 0x80
         if hasIndex
         {
             .byte(mode | field | 4)
@@ -592,6 +594,9 @@ impl Assembler
     // `dst = ~a & b`.
     mtd andNot(wide: bool, dst, a: Reg, b: Operand) { .vex(false, .None, .Op0F38, 0xF2, dst, a, b, w: wide) }
 
+    // Counts bits: `opcode` is 0xB8 for the ones, 0xBC for the low zeros and 0xBD for the high ones.
+    mtd countBits(opcode: u8, wide: bool, dst: Reg, src: Operand) { .op(0xF3, 0x100 | cast(u32, opcode), wide ? 0x48 : 0, dst, src) }
+
     // Exchanges the bytes of an integer of `1 << sizeLog2` bytes, more than one. Two bytes leave the rest of
     // the register as it is.
     mtd swapBytes(sizeLog2: u8, reg: Reg)
@@ -652,6 +657,13 @@ impl Assembler
         case 2:  .rm(0, 0x8B, 0, dst, mem)
         default: .rm(0, 0x8B, 0x48, dst, mem)
         }
+    }
+
+    // Loads the 8 bytes at `offset` from the address that the system gives to the running thread.
+    mtd loadThread(dst, offset: Reg)
+    {
+        .byte(0x64)
+        .rm(0, 0x8B, 0x48, dst, Mem{base: offset})
     }
 
     // Stores the low `1 << sizeLog2` bytes of `src`.
@@ -748,6 +760,22 @@ impl Assembler
     mtd callOperand(operand: Operand) { .op(0, 0xFF, 0, 2, operand) }
     mtd jumpOperand(operand: Operand) { .op(0, 0xFF, 0, 4, operand) }
 
+    // Jumps to a place that is already written.
+    mtd jumpBack(place: u32)
+    {
+        let distance = cast(s64, place) - cast(s64, .size() + 2)
+        if fits8(distance)
+        {
+            .byte(0xEB)
+            .byte(cast #wrap(u8, distance))
+        }
+        else
+        {
+            .byte(0xE9)
+            .dword(place - #wrap (.size() + 4))
+        }
+    }
+
     // Jumps ahead by less than 128 bytes. Give the result to [[bind]] at the destination.
     mtd skipIf(cond: Cond)->u32
     {
@@ -769,12 +797,6 @@ impl Assembler
         .code.storage()[from - 1] = cast(u8, .size() - from)
     }
 
-    // Writes a scalar float operation, whose prefix selects the width.
-    mtd sse(double: bool, opcode: u32, dst: Reg, src: Operand)
-    {
-        .op(double ? 0xF2 : 0xF3, 0x100 | opcode, 0, dst, src)
-    }
-
     // Writes `dst = a op b` on scalar floats. The bits of `dst` above the float come from `a`, so
     // that the instruction does not wait for what `dst` held.
     mtd scalar(double: bool, opcode: u8, dst, a: Reg, b: Operand)
@@ -783,34 +805,43 @@ impl Assembler
     }
 
     // `dst = src`, one float.
+    //
+    // This one and the following ones have an older form of the same size, but it keeps the high half of
+    // the register. It has to wait for it once the function has used a vector of 32 bytes.
     mtd movFloat(double: bool, dst: Reg, src: Operand)
     {
         if src.reg == NoReg
         {
-            .rm(double ? 0xF2 : 0xF3, 0x110, 0, dst, src.mem)
+            .vex(false, double ? .PF2 : .PF3, .Op0F, 0x10, dst, NoReg, src)
         }
         else if src.reg != dst
         {
-            .rr(0, 0x128, 0, dst, src.reg)
+            .vex(false, .None, .Op0F, 0x28, dst, NoReg, src)
         }
     }
 
-    mtd storeFloat(double: bool, mem: Mem, src: Reg) { .rm(double ? 0xF2 : 0xF3, 0x111, 0, src, mem) }
+    mtd storeFloat(double: bool, mem: Mem, src: Reg) { .vex(false, double ? .PF2 : .PF3, .Op0F, 0x11, src, NoReg, memOperand(mem)) }
 
-    mtd clearFloat(dst: Reg) { .rr(0, 0x157, 0, dst, dst) }
+    mtd clearFloat(dst: Reg) { .vex(false, .None, .Op0F, 0x57, dst, dst, regOperand(dst)) }
 
     // Compares two floats and sets the flags as for unsigned integers, all three with a NaN.
-    mtd ucomis(double: bool, a: Reg, b: Operand) { .op(double ? 0x66 : 0, 0x12E, 0, a, b) }
+    mtd ucomis(double: bool, a: Reg, b: Operand) { .vex(false, double ? .P66 : .None, .Op0F, 0x2E, a, NoReg, b) }
 
     // Moves the bits of a general register or memory to a vector register.
-    mtd movToFloat(wide: bool, dst: Reg, src: Operand) { .op(0x66, 0x16E, wide ? 0x48 : 0, dst, src) }
+    mtd movToFloat(wide: bool, dst: Reg, src: Operand) { .vex(false, .P66, .Op0F, 0x6E, dst, NoReg, src, w: wide) }
 
     // Moves the bits of a vector register to a general register or memory.
-    mtd movFromFloat(wide: bool, dst: Operand, src: Reg) { .op(0x66, 0x17E, wide ? 0x48 : 0, src, dst) }
+    mtd movFromFloat(wide: bool, dst: Operand, src: Reg) { .vex(false, .P66, .Op0F, 0x7E, src, NoReg, dst, w: wide) }
+
+    // Writes the conversion of an integer to a float. The other bits of `dst` stay as they are.
+    mtd toFloat(double, wide: bool, dst: Reg, src: Operand) { .vex(false, double ? .PF2 : .PF3, .Op0F, 0x2A, dst, dst, src, w: wide) }
+
+    // Writes the conversion of a float to a signed integer, toward zero.
+    mtd toInteger(double, wide: bool, dst: Reg, src: Operand) { .vex(false, double ? .PF2 : .PF3, .Op0F, 0x2C, dst, NoReg, src, w: wide) }
 
     // Moves sixteen bytes that need no alignment.
-    mtd loadVector(dst: Reg, mem: Mem) { .rm(0, 0x110, 0, dst, mem) }
-    mtd storeVector(mem: Mem, src: Reg) { .rm(0, 0x111, 0, src, mem) }
+    mtd loadVector(dst: Reg, mem: Mem) { .vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(mem)) }
+    mtd storeVector(mem: Mem, src: Reg) { .vex(false, .None, .Op0F, 0x11, src, NoReg, memOperand(mem)) }
 
     // Writes an instruction on vectors of 32 bytes, or of 16 unless `wide`: `dst = src1 op src2`.
     //

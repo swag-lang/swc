@@ -39,18 +39,18 @@ struct ByteSource
 {
     internal
     {
-        stream:       File.FileStream         // Open file, when the source reads from a file.
-        memory:       maybe [..] const u8     // Borrowed bytes, when the source reads from memory.
-        fileName:     String                  // File the source reads, empty for a memory source.
-        window:       Array!{u8}              // Read-ahead storage. Only the first `windowCount` bytes are valid.
-        windowStart:  u64                     // Stream offset of the first byte held in the window.
-        windowCount:  u64                     // Number of valid bytes in the window.
-        filePosition: u64                     // Native cursor, or U64.Max after an incomplete read.
-        cursor:       u64                     // Read position in the stream.
-        length:       u64                     // Total size of the stream, in bytes.
-        layout:       maybe IByteLayout       // Mapping of the stream onto the stored bytes, when they differ.
-        isFile:       bool                    // Whether the source reads from `stream`.
-        isMemory:     bool                    // Whether the source reads from `memory`.
+        stream:       File.FileStream             // Open file, when the source reads from a file.
+        memory:       maybe [..] const u8         // Borrowed bytes, when the source reads from memory.
+        fileName:     String                      // File the source reads, empty for a memory source.
+        window:       Array!{u8}                  // Read-ahead storage. Only the first `windowCount` bytes are valid.
+        windowStart:  u64                         // Stream offset of the first byte held in the window.
+        windowCount:  u64                         // Number of valid bytes in the window.
+        filePosition: u64                         // Native cursor, or U64.Max after an incomplete read.
+        cursor:       u64                         // Read position in the stream.
+        length:       u64                         // Total size of the stream, in bytes.
+        layout:       maybe const IByteLayout     // Mapping of the stream onto the stored bytes, when they differ.
+        isFile:       bool                        // Whether the source reads from `stream`.
+        isMemory:     bool                        // Whether the source reads from `memory`.
     }
 }
 
@@ -70,7 +70,7 @@ impl ByteSource
     //
     // With a `layout`, the source reads the stream it presents instead of the file itself. The
     // layout is borrowed and must outlive the source.
-    func openFile(fileName: string, share: File.FileShare = .Read, layout: maybe IByteLayout = null)->ByteSource fail
+    func openFile(fileName: string, share: File.FileShare = .Read, layout: maybe const IByteLayout = null)->ByteSource fail
     {
         var result: #returntype
         result.stream   = try File.open(fileName, .Open, .Read, share)
@@ -97,7 +97,7 @@ impl ByteSource
     // the one this source holds; the bytes of a memory source stay borrowed. `share` applies to
     // the new file handle. The layout is borrowed and must outlive the result. A closed source
     // fails with [[Core.Errors.BadParameterError]].
-    mtd const openLayout(layout: IByteLayout, share: File.FileShare = .Read)->ByteSource fail
+    mtd const openLayout(layout: const IByteLayout, share: File.FileShare = .Read)->ByteSource fail
     {
         var result: #returntype
         if .isFile
@@ -132,7 +132,7 @@ impl ByteSource
         return Swag.makeSlice(cast([*] const u8, ref .length), 0)
     }
 
-    private mtd present(layout: maybe IByteLayout)
+    private mtd present(layout: maybe const IByteLayout)
     {
         .layout = layout
         if layout

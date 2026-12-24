@@ -3,7 +3,10 @@
 
 using Core
 
-// What `swc` writes itself where a program asks for the context of its thread or for what the compiler knows,
+// Names the functions of [[LinkText]] that only a program with shared libraries, or such a library, has.
+const LinkNames = ["__linkVariables", "__viewElsewhere", "__textsElsewhere"]
+
+// What `swc-cpp` writes itself where a program asks for the context of its thread or for what the compiler knows,
 // over the functions of the runtime.
 //
 // The compiler writes the function that ends the global variables, so that the runtime has none to end.
@@ -23,11 +26,120 @@ namespace Swag
         return known
     }
 
+    // The compiler writes the code: it reads the memory of the thread.
+    #[Swag.Inline]
+    func __threadWord(offset: u64)->u64 => offset
+
+    // Where the system tells the place of the slot, reading it needs no call.
     func __contextOf()->*Context
+    {
+        let offset = __contextOffset
+        if offset > 1
+        {
+            let known = __threadWord(offset)
+            if known != 0 { return cast(*Context, known) }
+        }
+
+        return __findContext()
+    }
+
+    #[Swag.NoInline]
+    func __findContext()->*Context
     {
         let known = Swag.atomicLoad(ref __contextSlot)
         let slot  = known != 0 ? known : __openContextSlot()
         return cast(*Context, unwrap __tlsGetPtr(slot - 1, ref __contextOffset))
+    }
+
+    // What a program shares with the others of its process, which `runtime/links.swg` writes.
+    struct __ProgramLinks
+    {
+        next:          maybe *__ProgramLinks
+        variables:     [*] const __SharedVariable     // In the order of the keys
+        variableCount: u64
+        slots:         [*] const __SharedSlot
+        slotCount:     u64
+    }
+
+    struct __SharedVariable { key, address: u64 }
+    struct __SharedSlot { key: u64; place: *u64; offset: u64 }
+
+    // Writes the addresses of the variables that the programs before this one own, then adds it to the chain.
+    #[Swag.NoInline]
+    func __linkVariables(links, chain: *__ProgramLinks)
+    {
+        for i in links.slotCount
+        {
+            let slot  = links.slots[i]
+            var owner: maybe *__ProgramLinks = chain
+            while owner != null
+            {
+                var first = 0_u64
+                var last  = owner.variableCount
+                while first < last
+                {
+                    let middle = (first + last) / 2
+                    if owner.variables[middle].key < slot.key { first = middle + 1 } else { last = middle }
+                }
+
+                if first < owner.variableCount and owner.variables[first].key == slot.key
+                {
+                    deref slot.place = owner.variables[first].address + #wrap slot.offset
+                    break
+                }
+
+                owner = owner.next
+            }
+        }
+
+        if links == chain { return; }
+        var tail = chain
+        while tail.next != null { tail = tail.next }
+        tail.next = links
+    }
+
+    // Finds a value in a dynamic one whose type this program does not describe itself.
+    #[Swag.NoInline]
+    func __viewElsewhere(kind: maybe typeinfo, address: maybe *void, target: typeinfo, view: maybe *Interface, readOnly: bool)->maybe *void
+    {
+        return __dynamicCastImpl(target, kind, address, view, false, null, true, readOnly)
+    }
+
+    // Tells which words of an error of another program are the address of a string, one bit each.
+    #[Swag.NoInline]
+    func __textsElsewhere(kind: maybe typeinfo)->u64 => kind == null ? 0_u64 : __textsInside(kind, 0)
+
+    func __textsInside(kind: typeinfo, offset: u64)->u64
+    {
+        let type   = __concreteAlias(kind)
+        var result = 0_u64
+        if offset >= 496 { return 0; }
+        switch type.kind
+        {
+        case .Native:
+            let native = cast(*const TypeInfoNative, cast(*const void, type))
+            if native.nativeKind == .String { result = 1_u64 << cast(u32, offset / 8) }
+
+        case .Array:
+            let array = cast(*const TypeInfoArray, cast(*const void, type))
+            let count = array.count < 62 ? array.count : 62_u64
+            for i in count
+            {
+                result |= __textsInside(array.pointedType, offset + i * array.pointedType.sizeof)
+            }
+
+        case .Struct:
+            let record = cast(*const TypeInfoStruct, cast(*const void, type))
+            for ref field in record.fields
+            {
+                if let inside = field.pointedType() { result |= __textsInside(inside, offset + field.offset) }
+            }
+
+        default:
+            break
+        }
+
+        return result
     }
 
     func __closeContextSlot()
@@ -46,11 +158,47 @@ namespace Swag
         discard __tlsSetValue(slot - 1, used)
     }
 
-    // Gives a failed assertion to the innermost `catchPanic`, when there is one.
-    #[Swag.NoInline]
-    func __failAssertion(message: maybe string, loc: SourceCodeLocation)
+    // Where the messages made from now on go, for `__closeMessages`.
+    func __messagePlace()->u64
     {
-        if Swag.getContext().panicCatch { Swag.panic(message, loc) }
+        let arena = ref Swag.getContext().errorAllocator
+        return arena.block == null ? Swag.U64.Max : arena.used
+    }
+    func __messageBlock()->u64 => cast(u64, Swag.getContext().errorAllocator.firstLeak)
+
+    // Frees the messages made since then: they are copied with the error, unless one was too long.
+    #[Swag.NoInline]
+    func __closeMessages(target: *Error, place, block: u64)
+    {
+        if textsOf(target.kind) != target.texts { return; }
+        let arena = ref Swag.getContext().errorAllocator
+        if arena.capacity == 0 { return; }
+        let allocator = Swag.makeInterface(arena, ScratchAllocator, IAllocator)
+        while cast(u64, arena.firstLeak) != block and arena.firstLeak != null
+        {
+            let leak = cast([*] ScratchAllocator.LeakHeader, arena.firstLeak)
+            var request: AllocatorRequest
+            request.address = cast(*void, leak + 1)
+            request.size    = leak.userSize
+            allocator.free(ref request)
+        }
+        if place == Swag.U64.Max and arena.block != null and arena.releaseHook == null
+        {
+            // It had no memory before.
+            let capacity = arena.capacity
+            let source   = arena.allocator
+            arena.release()
+            arena.setCapacity(capacity, unwrap source)
+            return
+        }
+
+        if arena.used <= place { return; }
+
+        // What goes from there to the end is freed as one block.
+        var request: AllocatorRequest
+        request.address = cast(*void, cast(u64, arena.block) + place)
+        request.size    = arena.used - place
+        allocator.free(ref request)
     }
 
     func __errorOfRecord(record: *ErrorRecord)->any => unwrap record.value
@@ -62,7 +210,7 @@ namespace Swag
         let words = cast([*] const u64, ref error)
         let texts = textsOf(words[1])
         let size  = cast([*] const u32, words[1])[8]
-        if texts == 0 or size > 240 { return __copyErrRecord(error) }
+        if texts == 0 or size > 496 { return __copyErrRecord(error) }
 
         let context = Swag.getContext()
         if context.errorAllocator.capacity == 0
@@ -71,9 +219,9 @@ namespace Swag
         }
 
         let allocator = Swag.makeInterface(ref context.errorAllocator, ScratchAllocator, IAllocator)
-        var fields: [30] u64
+        var fields: [62] u64
         Swag.memcpy(ref fields[0], cast(*const void, words[0]), size)
-        for i in 30
+        for i in 62
         {
             let count = (texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
             if count == 0 { continue }
@@ -121,8 +269,22 @@ func glueText()->String
     result.replace(" Error\n", " __Failure\n")
     result.append(InfoText)
     result.append(LinkText)
+    result.append(BorrowText)
     result.append(SelfText)
     return result
+}
+
+// Writes the code of `Swag.__threadWord`, which no source can spell.
+func writeThreadWord(function: *IrFunction)
+{
+    var code = IrFunction{name: #copy function.name, returnType: .I64, paramCount: 1, isInlined: true}
+    discard code.addValue(.I64)
+    let word  = code.addValue(.I64)
+    let block = code.addBlock()
+    code.beginBlock(block)
+    code.emit(block, {op: .LoadThread, type: .I64, dst: word, a: 0, b: NoValue})
+    code.emit(block, {op: .Return, type: .I64, dst: NoValue, a: word, b: NoValue})
+    deref function = #move code
 }
 
 // Returns the first function of the runtime that does what an intrinsic asks for, or zero when the compiler

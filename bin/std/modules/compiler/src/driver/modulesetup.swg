@@ -14,9 +14,8 @@ struct ModuleImport
 
 // Holds what the `module.swg` of a module states.
 //
-// The file is Swag code that `swc` runs. This compiler reads it without running it, so it accepts only what has
-// one meaning whatever the configuration: `#import` lines, `#static if` on the system, and `#run` blocks that set
-// fields of the build configuration to literals, or to one of two literals after the command. It refuses anything else, because a setting it left out could change the program.
+// The file is a program of its own, which runs before the module is compiled: it names the modules to import, and its
+// `#run` blocks change the build configuration that `Swag.compiler` gives them.
 struct ModuleSetup
 {
     name:      String         // Name of the directory of the module
@@ -24,56 +23,90 @@ struct ModuleSetup
     file:      SourceFile     // Text of `module.swg`
     unit:      SyntaxUnit     // Tokens and syntax of `module.swg`
     imports:   Array!{ModuleImport}
+    loaded:    Array!{String}        // Absolute paths of the sources that `#load` adds to those of the module
+    config:    Swag.Build.Config     // What the setup chose, whose texts are in `texts`
+    texts:     Array!{u8}
     artifact:  Artifact = .Default     // Kind of file that the module asks for
-    output:    String                  // Name of that file, or nothing for the name of the module
-    space:     String                  // Namespace that holds the declarations of the module
-    address:   String                  // Address of the directory of the module on the web, or nothing
-    pages:     Swag.Build.GenDoc       // Documentation to make, whose texts are views of `file`
+    space:     String     // Namespace that holds the declarations of the module
+    outputs:   String     // Absolute path of the directory of the written files that the command line gives, or nothing
+    work:      String     // Same for the work directory
 
-    guards:       Swag.SafetyWhat     // Checks to make besides those of the configuration
-    isUnguarded:  bool                // The checks of the configuration are left out
-    isIgnored:    bool                // The commands on the workspace leave the module out
-    isExternal:   bool                // Only read because another module needs it
-    isScript:     bool                // `directory` is the path of a script, which has its own imports
-    dependencies: Array!{u32}         // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
+    isIgnored:    bool            // The commands on the workspace leave the module out
+    isExternal:   bool            // Only read because another module needs it
+    isInterface:  bool            // The directory holds the interface of the module, which its library goes with
+    kept:         Array!{String}  // Absolute paths of the only sources to take from it, or nothing for all of them
+    isScript:     bool            // `directory` is the path of a script, which has its own imports
+    dependencies: Array!{u32}     // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
 }
 
 impl ModuleSetup
 {
-    // Reads the imports of the script, and returns whether they are accepted.
+    // Reads the imports of the script.
     //
     // The compilation of the script reports the errors of its syntax and those of its other declarations.
-    mtd loadScript(options: *const Options, writer: *RecordWriter)->bool
+    mtd loadScript(options: *const Options, writer: *RecordWriter)
     {
-        .file = catch SourceFile.fromFile(.directory) { return true }
+        .file = catch SourceFile.fromFile(.directory) { return; }
         .unit.parse(ref .file)
-        if .unit.diagnostics.hasErrors()
+        if not .unit.diagnostics.hasErrors()
         {
-            return true
+            var reader = ImportReader{setup: me, file: ref .file, unit: ref .unit}
+            reader.read()
+            .loadSources(ref reader, options, writer)
         }
+    }
 
-        var reader = SetupReader{setup: me, os: options.os, isTest: options.command == .Test}
-        let isRead = reader.readImports()
-        if not isRead
+    // Finds the sources that `#load` names, with those that they load and the modules that they import.
+    private mtd loadSources(reader: *const ImportReader, options: *const Options, writer: *RecordWriter)
+    {
+        for ref item in reader.loads
         {
-            .refuse(options, writer, reader.index, "cmd_err_module_setup_not_supported", "this import is not supported yet by this compiler")
-        }
+            let path = absolutePath(Path.directoryName(reader.file.path) orelse "", item.name)
+            if Slice.findLinear(.loaded.toSlice(), path) != Swag.U64.Max
+            {
+                continue
+            }
 
-        return isRead
+            var file: SourceFile
+            var unit: SyntaxUnit
+            file = catch SourceFile.fromFile(path)
+            {
+                writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': path does not exist", displayPath(options.directory, path)))
+                continue
+            }
+
+            // The compilation of the module reports the errors of its syntax.
+            .loaded.add(path)
+            unit.parse(ref file)
+            if unit.diagnostics.hasErrors()
+            {
+                continue
+            }
+
+            // What reports a missing module only knows the setup.
+            let first  = .imports.count
+            let origin = reader.origin orelse item
+            var inner  = ImportReader{setup: me, file: ref file, unit: ref unit, origin: origin}
+            inner.read()
+            for i in first until .imports.count
+            {
+                .imports[i].start  = origin.start
+                .imports[i].length = origin.length
+            }
+
+            .loadSources(ref inner, options, writer)
+        }
     }
 
     // Reads the `module.swg` of a directory, and returns whether it is accepted.
     mtd load(directory: string, options: *const Options, writer: *RecordWriter)->bool
     {
         .directory = directory
-        .name      = Path.fileName(directory)
-        .space     = .name
-        if .space.length and .space[0] >= 'a' and .space[0] <= 'z'
-        {
-            .space[0] = .space[0] - ('a' - 'A')
-        }
+        .name      = .isInterface ? .name : String.from(Path.fileName(directory) orelse "")
+        .space     = spaceNamed(.name.toString())
 
-        let path = Path.combine(directory, "module.swg")
+        let isNamed = not .isExternal and options.moduleFile.length != 0
+        let path    = isNamed ? absolutePath(options.directory, options.moduleFile) : Path.combine(directory, "module.swg")
         .file = catch SourceFile.fromFile(path)
         {
             writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': path does not exist", displayPath(options.directory, path)))
@@ -98,16 +131,175 @@ impl ModuleSetup
             return false
         }
 
-        // The commands that only read the sources need no meaning.
-        var reader = SetupReader{setup: me, os: options.os, isTest: options.command == .Test}
-        if not reader.read() and not isReadOnly(options.command)
+        if isReadOnly(options.command)
         {
-            const Id = "cmd_err_module_setup_not_supported"
-            .refuse(options, writer, reader.index, Id, "this module setup is not supported yet by this compiler")
+            // These commands need no meaning: the imports only give an order to the modules.
+            var reader = ImportReader{setup: me, file: ref .file, unit: ref .unit}
+            reader.read()
+            return true
+        }
+
+        if not .evaluate(options, writer)
+        {
             return false
         }
 
+        // Running the setup gave the imports.
+        var known  = #move .imports
+        var reader = ImportReader{setup: me, file: ref .file, unit: ref .unit}
+        reader.read()
+        .imports = #move known
+        .loadSources(ref reader, options, writer)
         return true
+    }
+
+    // Checks the setup and runs it, then keeps the configuration that it leaves. Returns whether it is right.
+    private mtd evaluate(options: *const Options, writer: *RecordWriter)->bool
+    {
+        var printed: Printed
+        printed.write = writer.output
+        var config = presetOf(options)
+        .outputs = options.outputDirectory.length ? absolutePath(options.directory, options.outputDirectory) : String{}
+        .work    = options.workDirectory.length ? absolutePath(options.directory, options.workDirectory) : String{}
+        let warnings = WarningNames.of(options)
+        if not .isExternal
+        {
+            .space             = options.moduleNamespace.length ? options.moduleNamespace : .space
+            config.name        = options.artifactName.length ? options.artifactName : .name
+            config.outDir      = .outputs
+            config.workDir     = .work
+            config.backendKind = kindOf(options.artifact)
+        }
+        else
+        {
+            config.name = .name
+        }
+
+        config.moduleNamespace = .space
+        let sources = [LoweringSource{ref .file, ref .unit}]
+        var lowered = lowerSources(sources, {
+            isSetup: true,
+            target: options.os,
+            hasTests: options.command == .Test,
+            isDevmode: options.configuration != .Release,
+            configuration: configurationName(options.configuration),
+            config: ref config,
+            warnings: .isExternal ? {} : warnings.views(),
+            cpu: options.cpuName(),
+            tags: options.tags.toSlice(),
+            context: cast(u64, ref printed)})
+        let errors = writer.errorCount
+        let isSeen = not .isExternal or .unit.diagnostics.hasErrors()
+        if isSeen
+        {
+            writer.diagnostics(ref .file, ref .unit.diagnostics)
+        }
+
+        if writer.errorCount != errors or lowered.errorCount != 0
+        {
+            return false
+        }
+
+        for ref item in lowered.imports
+        {
+            .imports.add({item.name, item.location, item.start, item.length})
+        }
+
+        // What does not ask for the configuration leaves the one of a program.
+        var kept:   Array!{u32}
+        var hasRun: bool
+        for ref entry in lowered.entries where entry.kind == .Need or entry.kind == .Run
+        {
+            kept.add(entry.function)
+            hasRun = hasRun or entry.kind == .Run
+        }
+
+        var runner: ProgramRunner
+        if hasRun
+        {
+            let moved = removeUnusedFunctions(ref lowered.module, kept.toSlice())
+            optimizeModule(ref lowered.module, .None)
+            let reason = runner.load(ref lowered.module, .Jit, ref printed)
+            if reason.length
+            {
+                writer.error("cmd_err_program_not_loaded", reason)
+                return false
+            }
+
+            for function in kept
+            {
+                let stop = runner.call(moved[function])
+                printed.flush()
+                if stop.message.length
+                {
+                    reportStop(writer, options.directory, sources, stop)
+                    return false
+                }
+            }
+
+            if lowered.configPlace != NoSetup
+            {
+                Memory.copy(ref config, runner.dataAddress(lowered.configPlace), #sizeof(Swag.Build.Config))
+            }
+        }
+
+        // What the command line asks for wins over the setup.
+        if not .isExternal
+        {
+            config.name = options.artifactName.length ? options.artifactName.toString() : config.name
+            config.moduleNamespace = options.moduleNamespace.length ? options.moduleNamespace.toString() : config.moduleNamespace
+        }
+
+        .keep(ref config)
+        return .checkWarnings(writer)
+    }
+
+    // Reports a name of the configuration that is no warning, and returns whether there is none.
+    private mtd const checkWarnings(writer: *RecordWriter)->bool
+    {
+        const Names = ["asErrors", "asWarnings", "disabled"]
+        let warnings = ref .config.warnings
+        for list, i in [warnings.asErrors, warnings.asWarnings, warnings.disabled]
+        {
+            let unknown = Semantic.findUnknownWarning(list orelse "")
+            if unknown.count
+            {
+                let near = Semantic.suggestWarning(unknown)
+                writer.error("cmd_err_build_cfg_unknown_warning",
+                             Format.toString("build configuration field 'warnings.%' does not accept value '%'", Names[i], unknown),
+                             "it accepts a warning identifier, or 'all' for every warning",
+                             near.count ? Format.toString("use '%' instead", near) : String{})
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Keeps a configuration, with a copy of its texts.
+    private mtd keep(config: *const Swag.Build.Config)
+    {
+        .config   = deref config
+        .artifact = artifactOf(config.backendKind)
+        let places = Semantic.textsOf(#typeof(Swag.Build.Config))
+        var size   = 0_u64
+        for offset in places
+        {
+            size += textAt(ref .config, offset).count
+        }
+
+        .texts.clear()
+        .texts.reserve(size)
+        for offset in places
+        {
+            let text  = textAt(ref .config, offset)
+            let first = .texts.count
+            .texts.add(cast([..] const u8, text))
+            deref cast(*(maybe string), cast(u64, ref .config) + offset) = text.count != 0 ? cast(string, .texts.toSlice()[first until .texts.count]) : ""
+        }
+
+        .space     = .config.moduleNamespace orelse ""
+        .isIgnored = .config.ignoreInWorkspace
     }
 
     // Returns the directory that the locations of the imports start from.
@@ -121,7 +313,24 @@ impl ModuleSetup
         var result: #returntype
         if options.command == .Syntax or options.command == .Format
         {
-            result.add(Path.combine(.directory, "module.swg"))
+            result.add(.file.path)
+        }
+
+        result.add(.loaded.toSlice())
+        if not .isExternal
+        {
+            // The sources that the options add start from the directory of the module.
+            var chosen = deref options
+            chosen.directory = .directory
+            for path in collectPaths(ref chosen, writer) where Slice.findLinear(result.toSlice(), deref path) == Swag.U64.Max
+            {
+                result.add(deref path)
+            }
+
+            if options.moduleFile.length
+            {
+                return result
+            }
         }
 
         let source = Path.combine(.directory, "src")
@@ -145,146 +354,131 @@ impl ModuleSetup
 
         return result
     }
-
-    private mtd refuse(options: *const Options, writer: *RecordWriter, token: u32, id, message: string)
-    {
-        var text: String
-        let tokens = ref .unit.tokens
-        appendError(ref text, options.directory, ref .file, tokens.items[token].start, tokens.lengthOf(token), id, message)
-        writer.errorCount += 1
-        writer.write(text)
-    }
 }
 
 // Returns whether a command reads each source without looking for its meaning in a program.
 func isReadOnly(command: Command)->bool => command == .Syntax or command == .Format or command == .Suite
 
-// Reads the tokens of a `module.swg` whose syntax is right.
-private struct SetupReader
+// Returns the text at an offset in a configuration.
+private func textAt(config: *const Swag.Build.Config, offset: u64)->string
 {
-    setup:  *ModuleSetup
-    os:     Swag.TargetOs     // System that the conditions ask about
-    isTest: bool     // The command is the one that the conditions ask about
-    index:  u32      // Token to read, and the one that is refused when the reading stops
+    return deref cast(*const (maybe string), cast(u64, config) + offset) orelse ""
 }
 
-private impl SetupReader
+private func artifactOf(kind: Swag.Build.BackendKind)->Artifact
 {
-    mtd read()->bool
+    switch kind
+    {
+    case .Executable:    return .Executable
+    case .SharedLibrary: return .SharedLibrary
+    case .StaticLibrary: return .StaticLibrary
+    case .Export, .None: return .Export
+    }
+}
+
+private func kindOf(artifact: Artifact)->Swag.Build.BackendKind
+{
+    switch artifact
+    {
+    case .Executable, .Test, .Default: return .Executable
+    case .SharedLibrary: return .SharedLibrary
+    case .StaticLibrary, .Object: return .StaticLibrary
+    case .Export:        return .Export
+    }
+}
+
+// Returns the checks that a configuration makes before the setup of a module changes them.
+func guardsOf(configuration: BuildConfiguration)->Swag.SafetyWhat => configuration == .Release ? .None : .All
+
+// Returns the namespace that holds the declarations of a program, from its name.
+func spaceNamed(name: string)->String
+{
+    var result = String.from(name)
+    if result.length and result[0] >= 'a' and result[0] <= 'z'
+    {
+        result[0] = result[0] - ('a' - 'A')
+    }
+
+    return result
+}
+
+// Returns the configuration that a module starts with.
+private func presetOf(options: *const Options)->Swag.Build.Config
+{
+    var result: #returntype
+    result.safetyGuards = guardsOf(options.configuration)
+    let backend = ref result.backend
+    backend.inlineMode = .Auto
+    backend.debugInfo  = options.hasDebugInfo
+    switch options.optimizationLevel()
+    {
+    case .None: backend.optimLevel = .O0
+    case .Fast: backend.optimLevel = .O1
+    case .Full: backend.optimLevel = .O2
+    }
+
+    if options.configuration == .DevMode
+    {
+        return result
+    }
+
+    result.errorStackTrace    = false
+    backend.vectorize         = true
+    backend.math.fma          = true
+    backend.math.noNaN        = options.configuration == .Release
+    backend.math.noInf        = options.configuration == .Release
+    backend.math.noSignedZero = true
+    return result
+}
+
+// Reads the imports of a source from its tokens, whatever the conditions around them.
+private struct ImportReader
+{
+    setup:  *ModuleSetup                  // Receives the imports
+    file:   *const SourceFile             // Text to read
+    unit:   *const SyntaxUnit             // Its tokens
+    loads:  Array!{ModuleImport}          // Paths of `#load`, as they are written
+    origin: maybe *const ModuleImport     // The `#load` of the setup that gives this source, or nothing for the setup
+    index:  u32     // Token to read
+}
+
+private impl ImportReader
+{
+    mtd read()
     {
         while .kind() != .EndOfFile
         {
-            if not .readItem()
+            switch .kind()
             {
-                return false
+            case .CompilerImport: discard .readImport()
+            case .CompilerLoad:   discard .readLoad()
+            default: .index += 1
             }
         }
-
-        return true
     }
 
-    // Reads the imports, and skips everything else.
-    mtd readImports()->bool
-    {
-        while .kind() != .EndOfFile
-        {
-            if .kind() != .CompilerImport
-            {
-                .index += 1
-            }
-            else if not .readImport()
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    mtd readItem()->bool
-    {
-        var isRead: bool
-        switch .kind()
-        {
-        case TokenKind.CompilerImport:
-            isRead = .readImport()
-
-        case TokenKind.CompilerRun:
-            isRead = .readRun()
-
-        case TokenKind.CompilerStatic:
-            .index += 1
-            isRead = .kind() == .KwdIf and .readCondition(null, null)
-
-        default:
-            break
-        }
-
-        discard .accept(.SymSemiColon)
-        return isRead
-    }
-
-    // Reads `if #os == Swag.TargetOs.Name { ... } else { ... }`, and only the block of the system.
-    //
-    // The names are those of the variables of a `#run`, or nothing outside of one.
-    mtd readCondition(compiler, config: maybe *String)->bool
+    // Reads `#load("path")`.
+    mtd readLoad()->bool
     {
         let first = .index
-        if not .accept(.KwdIf) or
-           not .accept(.CompilerOs) or
-           not .accept(.SymEqualEqual) or
-           not .acceptText("Swag") or
-           not .accept(.SymDot) or
-           not .acceptText("TargetOs") or
-           not .accept(.SymDot)
-        {
-            .index = first
-            return false
-        }
-
-        let isTaken = .text() == (.os == .Windows ? "Windows" : "Linux")
+        var item: ModuleImport
         .index += 1
-        if not .readBlock(isTaken, compiler, config)
+        if not .accept(.SymLeftParen) or not .readText(ref item.name) or .kind() != .SymRightParen
         {
             return false
         }
 
-        return .accept(.KwdElse) ? .readBlock(not isTaken, compiler, config) : true
+        .setPlace(ref item, first)
+        .loads.add(item)
+        return true
     }
 
-    // Reads a block, or skips it unless `isTaken` is set.
-    mtd readBlock(isTaken: bool, compiler, config: maybe *String)->bool
+    // Keeps the range from the token `first` to the next one to read.
+    mtd setPlace(item: *ModuleImport, first: u32)
     {
-        if not .accept(.SymLeftCurly)
-        {
-            return false
-        }
-
-        var depth = 1_u32
-        while depth != 0
-        {
-            if isTaken and .kind() != .SymRightCurly
-            {
-                let isRead = compiler and config ? .readStatement(compiler, config) : .readItem()
-                if not isRead
-                {
-                    return false
-                }
-
-                continue
-            }
-
-            if .kind() == .EndOfFile
-            {
-                return false
-            }
-
-            depth  += .kind() == .SymLeftCurly ? 1 : 0
-            depth  -= .kind() == .SymRightCurly ? 1 : 0
-            .index += 1
-        }
-
-        return true
+        let tokens = ref .unit.tokens
+        item.start  = tokens.items[first].start
+        item.length = tokens.items[.index].start + tokens.lengthOf(.index) - item.start
     }
 
     // Reads `#import("name", location: "place", link: "kind", version: "number")`.
@@ -319,390 +513,13 @@ private impl SetupReader
             }
         }
 
-        let last = .index
-        if not .accept(.SymRightParen)
+        if .kind() != .SymRightParen
         {
             return false
         }
 
-        let tokens = ref .setup.unit.tokens
-        item.start  = tokens.items[first].start
-        item.length = tokens.items[last].start + tokens.lengthOf(last) - item.start
+        .setPlace(ref item, first)
         .setup.imports.add(item)
-        return true
-    }
-
-    // Reads `#run { let cfg = unwrap Swag.compiler().getBuildCfg() cfg.field = value ... }`.
-    mtd readRun()->bool
-    {
-        var compiler, config: String     // Names of the two variables, when they exist
-        .index += 1
-        if not .accept(.SymLeftCurly)
-        {
-            return false
-        }
-
-        while not .accept(.SymRightCurly)
-        {
-            if not .readStatement(ref compiler, ref config)
-            {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    // Reads one statement of a `#run`.
-    mtd readStatement(compiler, config: *String)->bool
-    {
-        var isRead: bool
-        if .accept(.KwdLet)
-        {
-            isRead = .readVariable(compiler, config)
-        }
-        else if .kind() == .KwdIf
-        {
-            isRead = .readCondition(compiler, config)
-        }
-        else if config.length and .text() == config.toString()
-        {
-            isRead = .readSetting()
-        }
-
-        discard .accept(.SymSemiColon)
-        return isRead
-    }
-
-    // Reads the rest of `let itf = Swag.compiler()` or of `let cfg = unwrap itf.getBuildCfg()`.
-    mtd readVariable(compiler, config: *String)->bool
-    {
-        let name = .text()
-        .index += 1
-        if not .accept(.SymEqual)
-        {
-            return false
-        }
-
-        let isConfig = .accept(.KwdUnwrap)
-        if compiler.length and .text() == compiler.toString()
-        {
-            .index += 1
-        }
-        else if not .acceptText("Swag") or
-                not .accept(.SymDot) or
-                not .acceptText("compiler") or
-                not .acceptCall()
-        {
-            return false
-        }
-
-        if not isConfig
-        {
-            deref compiler = name
-            return true
-        }
-
-        deref config = name
-        return .accept(.SymDot) and .acceptText("getBuildCfg") and .acceptCall()
-    }
-
-    // Reads `cfg.field = value`.
-    mtd readSetting()->bool
-    {
-        // These fields describe the module, or how to link the modules it imports.
-        //
-        // The last one is about the windows of a program for Windows, which nothing makes yet.
-        const Descriptions = ["moduleVersion", "moduleRevision", "moduleBuildNum", "publishDependencies", "embeddedImports", "backendSubKind"]
-        .index += 1
-        let first = .index + 1
-        if not .accept(.SymDot)
-        {
-            return false
-        }
-
-        let field = .text()
-        .index += 1
-        var page = ""
-        if field == "genDoc"
-        {
-            if not .accept(.SymDot)
-            {
-                return false
-            }
-
-            page   = .text()
-            .index += 1
-        }
-
-        if field == "safetyGuards"
-        {
-            return .readGuards()
-        }
-
-        if not .accept(.SymEqual)
-        {
-            return false
-        }
-
-        switch field
-        {
-        case "name":            return .readText(ref .setup.output)
-        case "moduleNamespace": return .readText(ref .setup.space)
-        case "repoPath":        return .readText(ref .setup.address)
-        case "genDoc":          return .readPageSetting(page)
-        default:                break
-        }
-
-        if field == "backendKind"
-        {
-            return .readArtifactChoice()
-        }
-
-        if field == "ignoreInWorkspace"
-        {
-            .setup.isIgnored = .kind() == .KwdTrue
-            return .accept(.KwdTrue) or .accept(.KwdFalse)
-        }
-
-        for known in Descriptions where known == field
-        {
-            return .readValue()
-        }
-
-        .index = first
-        return false
-    }
-
-    // Reads the value of a field of the documentation.
-    mtd readPageSetting(field: string)->bool
-    {
-        let pages = ref .setup.pages
-        switch field
-        {
-        case "kind":                return .readPageKind()
-        case "theme":               return .readPageTheme()
-        case "outputName":          return .readView(ref pages.outputName)
-        case "titleToc":            return .readView(ref pages.titleToc)
-        case "titleContent":        return .readView(ref pages.titleContent)
-        case "css":                 return .readView(ref pages.css)
-        case "icon":                return .readView(ref pages.icon)
-        case "morePages":           return .readView(ref pages.morePages)
-        case "quoteIconNote":       return .readView(ref pages.quoteIconNote)
-        case "quoteIconTip":        return .readView(ref pages.quoteIconTip)
-        case "quoteIconWarning":    return .readView(ref pages.quoteIconWarning)
-        case "quoteIconAttention":  return .readView(ref pages.quoteIconAttention)
-        case "quoteIconExample":    return .readView(ref pages.quoteIconExample)
-        case "quoteTitleNote":      return .readView(ref pages.quoteTitleNote)
-        case "quoteTitleTip":       return .readView(ref pages.quoteTitleTip)
-        case "quoteTitleWarning":   return .readView(ref pages.quoteTitleWarning)
-        case "quoteTitleAttention": return .readView(ref pages.quoteTitleAttention)
-        case "quoteTitleExample":   return .readView(ref pages.quoteTitleExample)
-        case "brandName":           return .readView(ref pages.brandName)
-        case "brandUrl":            return .readView(ref pages.brandUrl)
-        case "navLinks":            return .readView(ref pages.navLinks)
-        case "footer":              return .readView(ref pages.footer)
-        case "banner":              return .readView(ref pages.banner)
-        case "hasSwagWatermark":    return .readFlag(ref pages.hasSwagWatermark)
-        case "hasSymbolIndex":      return .readFlag(ref pages.hasSymbolIndex)
-        case "hasSearch":           return .readFlag(ref pages.hasSearch)
-        case "syntaxDefaultColor":  return .readColor(ref pages.syntaxDefaultColor)
-        case "accentColor":         return .readColor(ref pages.accentColor)
-        case "syntaxColorLum":      return .readValue()
-        default:                    return false
-        }
-    }
-
-    mtd readPageKind()->bool
-    {
-        if not .accept(.SymDot)
-        {
-            return false
-        }
-
-        switch .text()
-        {
-        case "None":     .setup.pages.kind = .None
-        case "Api":      .setup.pages.kind = .Api
-        case "Examples": .setup.pages.kind = .Examples
-        case "Pages":    .setup.pages.kind = .Pages
-        default:         return false
-        }
-
-        .index += 1
-        return true
-    }
-
-    mtd readPageTheme()->bool
-    {
-        if not .accept(.SymDot)
-        {
-            return false
-        }
-
-        switch .text()
-        {
-        case "Auto":  .setup.pages.theme = .Auto
-        case "Light": .setup.pages.theme = .Light
-        case "Dark":  .setup.pages.theme = .Dark
-        default:      return false
-        }
-
-        .index += 1
-        return true
-    }
-
-    mtd readView(value: *(maybe string))->bool
-    {
-        let text = .text()
-        if .kind() != .StringLine or text[0] != '"' or Utf8.contains(cast([..] const u8, text), "\\")
-        {
-            return false
-        }
-
-        deref value = text[1 until text.count - 1]
-        .index      += 1
-        return true
-    }
-
-    mtd readFlag(value: *bool)->bool
-    {
-        deref value = .kind() == .KwdTrue
-        return .accept(.KwdTrue) or .accept(.KwdFalse)
-    }
-
-    // Reads a color in hexadecimal.
-    mtd readColor(value: *u32)->bool
-    {
-        let text = .text()
-        if .kind() != .NumberHex
-        {
-            return false
-        }
-
-        var color = 0_u32
-        for c in text[2 until text.count]
-        {
-            let digit = c >= '0' and c <= '9' ? c - '0' : c >= 'a' and c <= 'f' ? c - 'a' + 10 : c >= 'A' and c <= 'F' ? c - 'A' + 10 : 16_u8
-            if digit < 16
-            {
-                color = (color << 4) | digit
-            }
-            else if c != '_'
-            {
-                return false
-            }
-        }
-
-        deref value = color
-        .index      += 1
-        return true
-    }
-
-    // Reads `= .Name` or `|= .Name`.
-    mtd readGuards()->bool
-    {
-        if .kind() == .SymEqual
-        {
-            .setup.isUnguarded = true
-            .setup.guards      = .None
-        }
-        else if .kind() != .SymPipeEqual
-        {
-            return false
-        }
-
-        .index += 1
-        if not .accept(.SymDot)
-        {
-            return false
-        }
-
-        let layout = #typeof(Swag.SafetyWhat)
-        for ref value in layout.values where value.name == .text()
-        {
-            .setup.guards |= deref cast(*const Swag.SafetyWhat, unwrap value.value)
-            .index        += 1
-            return true
-        }
-
-        return false
-    }
-
-    // Reads a kind of file, or `#command == Swag.CompilerCommand.Test ? kind : kind`.
-    mtd readArtifactChoice()->bool
-    {
-        if .kind() != .CompilerCommand
-        {
-            return .readArtifact()
-        }
-
-        .index += 1
-        let isCondition = .accept(.SymEqualEqual) and
-                          .acceptText("Swag") and
-                          .accept(.SymDot) and
-                          .acceptText("CompilerCommand") and
-                          .accept(.SymDot) and
-                          .acceptText("Test") and
-                          .accept(.SymQuestion)
-        if not isCondition
-        {
-            return false
-        }
-
-        // The value that does not count is read first, so that the other one replaces it.
-        let first = .index
-        if not .readArtifact() or not .accept(.SymColon) or not .readArtifact()
-        {
-            return false
-        }
-
-        let last = .index
-        .index = first
-        let isRead = not .isTest or .readArtifact()
-        .index = last
-        return isRead
-    }
-
-    mtd readArtifact()->bool
-    {
-        if not .accept(.SymDot)
-        {
-            return false
-        }
-
-        switch .text()
-        {
-        case "Executable":    .setup.artifact = .Executable
-        case "SharedLibrary": .setup.artifact = .SharedLibrary
-        case "StaticLibrary", "Export": .setup.artifact = .Object
-        default: return false
-        }
-
-        .index += 1
-        return true
-    }
-
-    // Skips a value that has no effect here.
-    mtd readValue()->bool
-    {
-        if .accept(.SymDot)
-        {
-            return .accept(.Identifier)
-        }
-
-        let kind = .kind()
-        if not kind.isLiteral() and
-           kind != .KwdTrue and
-           kind != .KwdFalse and
-           kind != .CompilerSwcVersion and
-           kind != .CompilerSwcRevision and
-           kind != .CompilerSwcBuildNum
-        {
-            return false
-        }
-
-        .index += 1
         return true
     }
 
@@ -720,12 +537,12 @@ private impl SetupReader
         return true
     }
 
-    mtd kind()->TokenKind => .setup.unit.tokens.items[.index].kind
+    mtd kind()->TokenKind => .unit.tokens.items[.index].kind
 
     mtd text()->string
     {
-        let tokens = ref .setup.unit.tokens
-        return .setup.file.slice(tokens.items[.index].start, tokens.lengthOf(.index))
+        let tokens = ref .unit.tokens
+        return .file.slice(tokens.items[.index].start, tokens.lengthOf(.index))
     }
 
     mtd accept(kind: TokenKind)->bool
@@ -738,7 +555,4 @@ private impl SetupReader
         .index += 1
         return true
     }
-
-    mtd acceptText(text: string)->bool => .text() == text and .accept(.kind())
-    mtd acceptCall()->bool => .accept(.SymLeftParen) and .accept(.SymRightParen)
 }

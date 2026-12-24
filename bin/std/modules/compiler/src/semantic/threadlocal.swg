@@ -110,7 +110,7 @@ func reserveThreadLocal(program: *Program, symbol: Symbol, type: TypeId)->u64
         return 0
     }
 
-    return program.addData(8, 8) + 1
+    return program.addData(8, 8, isVariable: true) + 1
 }
 
 // Reports the word `tls` before the declaration `node`, which is not one of a global variable.

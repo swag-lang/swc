@@ -1244,3 +1244,76 @@
             Swag.print(t.b, #sizeof(T)) }"""
     expectOutput(source, "72")
 }
+
+// A loop shows the tuples of a constant array, which a pattern splits.
+#test
+{
+    let source =
+        """#main
+           {
+               const Pairs = [(1_u64, 2_u64), (3_u64, 4_u64)]
+               for pair in Pairs
+               {
+                   let (a, b) = pair
+                   Swag.print(a * 10 + b, " ")
+               }
+
+               Swag.print("\\n")
+           }"""
+    expectOutput(source, "12 34 \n")
+}
+
+// The parts of a literal given to a call take what an argument takes.
+#test
+{
+    let source =
+        """struct R { w: f32 = 0 }
+           struct Q { r: R }
+           #[Swag.Macro]
+           func twice(r: R)->f32 => r.w * 2
+           func one(q: Q)->f32 => q.r.w
+           func two(q: [2] f32)->f32 => q[1]
+           #main
+           {
+               var g = 2.5_f64
+               g += 1
+               Swag.print(one({r: {w: g}}), " ", two([g, g]), " ", twice({w: g}), "\\n")
+           }"""
+    expectOutput(source, "3.50000000 3.50000000 7.0\n")
+}
+
+// Elsewhere they need an explicit cast.
+#test
+{
+    let source =
+        """struct R { w: f32 = 0 }
+           #main
+           {
+               var g = 2.5_f64
+               g += 1
+               let r: R = {w: g}
+               Swag.print(r.w)
+           }"""
+    let expected =
+        """6:20 sema_err_cannot_cast: value for field 'w' of 'R' has type 'f64', but the field needs 'f32'
+6:20 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+// The elements that a slice views have a place of their own, even in a field that is built where it stays.
+#test
+{
+    let source =
+        """struct Info { name: string, list: [..] const string, last: u64 }
+           #[Swag.NoInline]
+           func give(k: u32)->string => k == 0 ? "zero" : "one"
+           #main
+           {
+               let t   = give(1)
+               let one = Info{give(0), [t], 7}
+               let two = Info{give(0), [give(0), t], 7}
+               let all: [..] const string = [give(1), give(0), t]
+               Swag.print(one.name, one.list.count, one.list[0], one.last, two.list[1], two.last, all.count, all[2])
+           }"""
+    expectOutput(source, "zero1one7one73one")
+}

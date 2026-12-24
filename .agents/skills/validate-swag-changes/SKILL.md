@@ -1,6 +1,6 @@
 ---
 name: validate-swag-changes
-description: Select, run, and report the smallest sufficient builds and tests for a Swag repository change. Use whenever planning validation, compiling swc or swc.dm, choosing devmode/release configurations, deciding whether dedicated debug-information tests need --debug, selecting compiler suites or bin module/application tests, focusing #test execution by source file or tag, choosing concrete consumers, reviewing text or image goldens, or deciding whether a broad repository campaign is justified.
+description: Select, run, and report the smallest sufficient builds and tests for a Swag repository change. Use whenever planning validation, compiling swc, choosing devmode/release configurations, deciding whether dedicated debug-information tests need --debug, selecting compiler suites or bin module/application tests, focusing #test execution by source file or tag, choosing concrete consumers, reviewing text or image goldens, or deciding whether a broad repository campaign is justified.
 ---
 
 # Validate Swag Changes
@@ -31,15 +31,15 @@ default output paths before launching a temporary reproducer.
 
 Inspect the final diff and decide, in order:
 
-1. Which compiler executable must drive validation: `swc.dm.exe`, `swc.exe`, or both.
+1. Which compiler executable must drive validation: the devmode `swc`, the release one, or both.
 2. Which compiled-program configuration can execute the changed path: `devmode`, `release`,
    or a justified union; and independently, whether a dedicated debug-information test needs
    `--debug`.
-3. Which smallest behavioral boundary observes the change: one C++ test family, compiler source
+3. Which smallest behavioral boundary observes the change: one test file of the compiler module, compiler source
    file, module test file, application consumer, smoke, generated diff, or golden.
 
-`dm` chooses the DevMode compiler executable. `-bc release` chooses the configuration of the
-Swag program the compiler builds. Routine validation under `bin/` uses the Release compiler
+`dm` chooses the devmode `swc`. `-bc release` chooses the configuration of the
+Swag program the compiler builds. Routine validation under `bin/` uses the release `swc`
 and explicitly selects the Release program configuration. The repository health campaign also
 uses the Release compiler. It validates the Windows `release` and `devmode` program configurations
 before testing Linux in Release. See [Prompt 1](../../../backlog/repo.prompts.md#1-repository-health-reset).
@@ -55,12 +55,11 @@ can reach it.
 
 ## Choose The Compiler Executable
 
-- Use `swc.exe` by default for builds and tests under `bin/`. Select the compiled program
+- Use the release `swc` by default for builds and tests under `bin/`. Select the compiled program
   configuration separately with `-bc` or `--configuration`.
-- Use the DevMode compiler (`swc.dm.exe`) when debugging compiler problems, including compiler
-  source changes that need its assertions, validators, statistics or C++ unit tests. For compiler
-  changes guarded by `SWC_DEV_MODE`, use DevMode; for Release-only branches, Release-only failures,
-  or shipped compiler time, memory and size, use the Release compiler.
+- Use the devmode `swc` (`dm`) when debugging compiler problems, including compiler
+  source changes that need its assertions and safety guards. For Release-only failures, or shipped compiler
+  time, memory and size, use the release one. `python tools/tool.py swc` builds both.
 - Treat a new possible deadlock, race, use-after-lifetime, or timing-dependent ordering as an
   architecture change. Exercise the failing path with real parallelism and repeat the focused
   reproducer when timing is part of the risk. Compare compiler executables if the evidence
@@ -153,10 +152,10 @@ A runtime gain needs a controlled before/after measurement on the affected workl
 
 ### Non-executable changes
 
-- Documentation-only compiler work (`src/Doc`, the `doc` command, or its private helpers): build
+- Documentation-only compiler work (`src/doc` of the compiler module, the `doc` command, or its private helpers): build
   Release, run `python tools/tool.py docs -bc release`, and inspect the generated HTML diff. Run no GUI
   campaign unless another command path changed.
-- Formatter-only compiler work (`src/Format`, the `format` command, or its private helpers): build
+- Formatter-only compiler work (`src/format` of the compiler module, the `format` command, or its private helpers): build
   Release, run `swc format -d bin`, and inspect the source diff. That full `bin/` formatting result
   is the test; do not add compiler suites or format unrelated repository trees.
 - Repository prose, backlog, or skill-only work: run the relevant static validator or search and
@@ -169,7 +168,7 @@ A runtime gain needs a controlled before/after measurement on the affected workl
 
 | Changed behavior | First boundary |
 | --- | --- |
-| C++ helper or invariant with a C++ test seam | `python tools/tool.py unittests dm cpp` |
+| any part of the compiler module | its functional tests, with `python tools/tool.py std test compiler --test-file <file>` |
 | lexing | `lexer` suite, focused with `--file-filter` when one standalone input proves it |
 | parsing | `parser` suite, focused with `--file-filter` |
 | semantic analysis or diagnostics | `sema` suite, focused with `--file-filter` |
@@ -178,12 +177,12 @@ A runtime gain needs a controlled before/after measurement on the affected workl
 | static sanity analysis | `sanity` suite |
 | native lowering, micro backend, ABI, or emitted code | `native` suite in a configuration that executes the path |
 | module graph, import, cache, workspace, publication, or cross-module artifact lifetime | `workspace` suite or its exact workspace module reproducer |
-| linker, PE/PDB, or debug information | focused C++/native tests plus one real linked consumer when the contract crosses the linker |
+| linker, PE/PDB, or debug information | focused tests of the compiler module, `native` suite, plus one real linked consumer when the contract crosses the linker |
 | driver command or process launch | the exact command boundary; add a suite only if the defect reduces to it |
 
-The `DebugInfo_*` C++ tests own compiler-to-CodeView records, symbols, types, checksums, and line
-mappings; the `Pdb_*` tests own the final PDB and DbgHelp consumer boundary. Their isolated Swag
-command lines enable debug information explicitly. Keep that opt-in inside these fixtures: do not
+In the compiler module, `codeview.swg` and `elf.debug*.swg` own the records, types and line mappings;
+`pdb.swg` and `driver.debug.linux.swg` own the file that a debugger reads. They enable debug information
+explicitly. Keep that opt-in inside these tests: do not
 forward `--debug` to `python tools/tool.py unittests`, because that would compile unrelated suites with debug
 information too.
 
@@ -305,7 +304,7 @@ consumer that activates the changed behavior.
 
 Escalate when a focused result reveals a broader contract, the diff changes shared declarations
 or artifact layout, the reproducer depends on concurrency or configuration, or no narrower test
-can observe the behavior. Do not escalate because a test is cheap, because the change is C++, or
+can observe the behavior. Do not escalate because a test is cheap, because the change is in the compiler, or
 because a path map would have selected it.
 
 After a late focused fix, rerun the failing boundary and any later evidence invalidated by that

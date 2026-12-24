@@ -60,7 +60,7 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         return codeChangesPlace(body, body.codes[body.locals[body.findLocal(body.nameOf(node)) - 1].value.first], place, depth + 1)
     }
 
-    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or kind == .CallExpr and nextMixin(body, node, 0) != Swag.U64.Max
+    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or kind == .CallExpr and callsMixin(body, node)
     {
         // What it writes is somewhere else.
         return true
@@ -84,7 +84,9 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         return true
     }
 
-    if place.isLoose and kind == .MemberAccessExpr and matchTarget(body, tree.child(node, Slot.MemberAccessExpr.Left), place) != .None
+    if place.isLoose and
+       kind == .MemberAccessExpr and
+       matchTarget(body, tree.child(node, Slot.MemberAccessExpr.Left), place) != .None
     {
         // It can be a method that writes its receiver.
         return true
@@ -130,6 +132,55 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         default:
             break
         }
+    }
+
+    return false
+}
+
+// Returns whether a node can call a macro or a mixin, whose code can write the variables of its caller.
+private func callsMixin(body: *Body, node: NodeId)->bool
+{
+    if nextMixin(body, node, 0) == Swag.U64.Max
+    {
+        return false
+    }
+
+    let tree   = body.tree()
+    var callee = tree.child(node, Slot.CallExpr.Callee)
+    if tree.kindOf(callee) == .GenericArgListExpr
+    {
+        callee = tree.child(callee, Slot.GenericArgListExpr.What)
+    }
+
+    if tree.kindOf(callee) != .Identifier
+    {
+        return true
+    }
+
+    // One of this name can be somewhere else, where this code does not see it.
+    let program = body.program
+    let start   = findSymbol(body, body.nameOf(callee))
+    if start == 0 or program.symbols[start].kind != .Function
+    {
+        return true
+    }
+
+    var next = nextMixin(body, node, 0)
+    while next != Swag.U64.Max
+    {
+        var item = start
+        while item != 0
+        {
+            let symbol = deref ref program.symbols[item]
+            if symbol.kind == .Function and symbol.index == program.mixins[next].function
+            {
+                return true
+            }
+
+            item = symbol.next
+        }
+
+        next = nextMixin(body, node, next + 1)
     }
 
     return false
@@ -487,7 +538,7 @@ func forgetFields(body: *Body, path: u32)
 
     for i in reversed(body.checked.count)
     {
-        let isMark = body.paths[body.checked[i] - 1].name == AssignedName
+        let isMark = isValueMark(body.paths[body.checked[i] - 1].name)
         var item   = body.paths[body.checked[i] - 1].parent
         while item != 0 and item != path
         {
@@ -602,7 +653,7 @@ func addFact(body: *Body, node: NodeId)
     }
 }
 
-// Lets a loop assert again what `swc` forgets before entering it, although nothing there changes it.
+// Lets a loop assert again what `swc-cpp` forgets before entering it, although nothing there changes it.
 //
 // It forgets what starts with a name that the loop writes to, and every field when one of `me` is written.
 func doubtFacts(body: *Body, nodes: NodeId...)
@@ -651,7 +702,7 @@ func doubtFacts(body: *Body, nodes: NodeId...)
         tree.children(node, ref stack)
     }
 
-    for path in body.checked where body.paths[path - 1].name != AssignedName
+    for path in body.checked where not isValueMark(body.paths[path - 1].name)
     {
         let isField = body.paths[path - 1].parent != 0
         let root    = body.locals[rootOf(body, path) - 1].name
@@ -665,20 +716,99 @@ func doubtFacts(body: *Body, nodes: NodeId...)
 // Name of a path that tells its parent received its first value.
 const AssignedName = NoValue
 
+// Name of a path that tells its parent certainly received no value yet.
+const VacantName = NoValue - 1
+
+// Returns whether the name of a path tells what is known about the value of its parent.
+func isValueMark(name: NameId)->bool => name == AssignedName or name == VacantName
+
+// Remembers that a variable just declared, and those of its fields that end with it, have no value yet.
+func markVacant(body: *Body, index: u32)
+{
+    let type = body.locals[index - 1].value.type
+    let path = addPath(body, 0, index)
+    body.checked.add(addPath(body, path, VacantName))
+    if body.kindOf(type) != .Struct and body.kindOf(type) != .Record
+    {
+        return
+    }
+
+    let layout = deref body.program.types.structOf(type)
+    for i in layout.fieldCount
+    {
+        let field = deref ref body.program.types.fields[layout.firstField + i]
+        if lifetimeOf(body.program, field.type) & .Drop
+        {
+            body.checked.add(addPath(body, addPath(body, path, field.name), VacantName))
+        }
+    }
+}
+
+// Returns whether nothing gave a value to a variable, or to its field, since its declaration, which no loop repeats.
+func isVacant(body: *const Body, path: u32)->bool
+{
+    let root = rootOf(body, path)
+    if root == 0
+    {
+        return false
+    }
+
+    let local = ref body.locals[root - 1]
+    for i in local.jumpCount until body.jumps.count where body.jumps[i].kind == .Loop
+    {
+        return false
+    }
+
+    for mark in body.checked where body.paths[mark - 1].name == VacantName and body.paths[mark - 1].parent == path
+    {
+        return true
+    }
+
+    return false
+}
+
+// Adds the use of a variable that can still have no value to what the whole function can report, once.
+func addEarlyUse(body: *Body, index: u32, id: DiagnosticId, node: NodeId, field: NameId = 0)
+{
+    let local = ref body.locals[index - 1]
+    local.isUnset = false
+    if body.program.quiet == 0
+    {
+        body.early.add(EarlyUse{id, body.unit, node, local.name, field, local.source, local.token, body.program.expansion})
+    }
+}
+
 // Remembers that a place declared without a value has one.
 func markAssigned(body: *Body, path: u32)
 {
-    let mark = path == 0 ? 0 : addPath(body, path, AssignedName)
-    if mark != 0 and not body.checked.contains(mark)
+    if path == 0
+    {
+        return
+    }
+
+    let mark = addPath(body, path, AssignedName)
+    if not body.checked.contains(mark)
     {
         body.checked.add(mark)
+    }
+
+    // The variable and the field share what is left to give.
+    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name == VacantName
+    {
+        let owner = body.paths[body.checked[i] - 1].parent
+        if owner == path or
+           body.paths[owner - 1].parent == path or
+           owner == body.paths[path - 1].parent
+        {
+            body.checked.removeAt(i)
+        }
     }
 }
 
 // Forgets what was proven not to be null since `facts` were saved, and keeps which places have a value.
 func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
 {
-    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name != AssignedName
+    for i in reversed(body.checked.count) where not isValueMark(body.paths[body.checked[i] - 1].name)
     {
         if not facts or not facts.contains(body.checked[i])
         {
@@ -688,11 +818,19 @@ func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
 }
 
 // Forgets what was proven since `facts` were saved, and keeps which places have a value.
-func forgetNewProofs(body: *Body, facts: *const Array!{u32})
+//
+// `isFieldOnly` keeps what is known about whole variables.
+func forgetNewProofs(body: *Body, facts: *const Array!{u32}, isFieldOnly = false)
 {
-    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name != AssignedName and not facts.contains(body.checked[i])
+    for i in reversed(body.checked.count)
     {
-        body.checked.removeAt(i)
+        let path   = body.checked[i]
+        let record = ref body.paths[path - 1]
+        let isKept = isValueMark(record.name) or isFieldOnly and record.parent == 0
+        if not isKept and not facts.contains(path)
+        {
+            body.checked.removeAt(i)
+        }
     }
 }
 
@@ -745,27 +883,23 @@ func hasValueAt(body: *Body, index: u32)->bool
 // Reports the use of a variable that can still have no value, or of its field `name`.
 func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
 {
-    let local = body.locals[index - 1]
     if body.isLooking or body.isCapturing or hasValueAt(body, index)
     {
         return true
     }
 
-    let text = body.program.names.get(local.name)
-    let path = findPath(body, 0, index)
     if name != 0
     {
+        let path = findPath(body, 0, index)
         if path != 0 and isAssigned(body, findPath(body, path, name))
         {
             return true
         }
-
-        body.report(.SemaErrDefiniteInitFieldUse, node, {"value", body.program.names.get(name)}, {"sym", text})
-        return false
     }
 
-    body.report(.SemaErrDefiniteInitUse, node, {"sym", text})
-    return false
+    // The errors of the function come first, which this could be a consequence of.
+    addEarlyUse(body, index, name != 0 ? DiagnosticId.SemaErrDefiniteInitFieldUse : .SemaErrDefiniteInitUse, node, name)
+    return true
 }
 
 // Forgets what is known about the places that a loop changes, before it is entered.
@@ -774,14 +908,16 @@ func forgetChanged(body: *Body, nodes: NodeId...)
     for i in reversed(body.checked.count)
     {
         let path = body.checked[i]
-        if body.paths[path - 1].name == AssignedName
+        if isValueMark(body.paths[path - 1].name)
         {
             // What received a first value only gets others.
             continue
         }
 
         let record = deref ref body.paths[path - 1]
-        if record.parent == 0 and record.name <= body.locals.count and body.locals[record.name - 1].value.flags & .Let
+        if record.parent == 0 and
+           record.name <= body.locals.count and
+           body.locals[record.name - 1].value.flags & .Let
         {
             // Nothing gives another value to a `let`.
             continue

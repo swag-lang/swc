@@ -33,8 +33,8 @@ the source files' licences.
 | Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/imageset-animation.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
-| Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae`, `3ds/tetrahedron.3ds` |
+| Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka`, `m4b/chapters.m4b`, `mka/chapters.mka` |
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae`, `zae/tetrahedron.zae`, `3ds/tetrahedron.3ds` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -267,6 +267,9 @@ audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is c
 repository's licence. `mka/sine-aac.mka` and `mka/sine-flac.mka` are the same sine in Matroska files
 without a picture track, encoded as AAC-LC at 64 kb/s and as FLAC.
 
+`m4b/chapters.m4b` and `mka/chapters.mka` are four generated seconds of a 440 Hz sine, 8 kHz mono AAC-LC at 8 kb/s,
+with three chapters, produced by FFmpeg with bit-exact flags. They are covered by this repository's licence.
+
 `webm/unsupported-opus-late-tracks.webm` is a byte-identical copy of the synthetic fixture in
 [`bin/std/modules/video/tests/README.md`](../../../../std/modules/video/tests/README.md).
 Its playable Opus tracks and picture track of an unregistered codec test the sound fallback when
@@ -287,7 +290,9 @@ repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7
 `5c0c6130cf43b3f537dcb3f657cb8a846f4d29c5876c19b4f0c7a226e41db6e7` (USDZ).
 `dae/tetrahedron.dae` is the same tetrahedron as a COLLADA 1.4.1 document with vertex colors, written by
 a short Python script and covered by this repository's licence. SHA-256:
-`48364ae279fbcd1b7873a7208c7f8f09420c8735f84196b52c45573c63aa371e`.
+`48364ae279fbcd1b7873a7208c7f8f09420c8735f84196b52c45573c63aa371e`. `zae/tetrahedron.zae` is the package of
+that document and a manifest, written by Python's `zipfile`. SHA-256:
+`d2ae93b3f92dfcda14650f38c0f2017cf7e9e67884711e8b3854ad50acf86870`.
 `3ds/tetrahedron.3ds` is the same tetrahedron with one copper material, written the same way. SHA-256:
 `e5d6a471633426e4d18037871b9baed5636660505dba4b5085a7815c727e9b6b`.
 

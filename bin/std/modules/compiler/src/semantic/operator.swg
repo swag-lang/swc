@@ -83,7 +83,11 @@ private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expect
     }
 
     let local = ref body.locals[index - 1]
-    if lifetimeOf(body.program, local.value.type) & .Unique or not local.isParam or local.isExpanded or local.isOuter or body.kindOf(local.value.type) != .Struct
+    if lifetimeOf(body.program, local.value.type) & .Unique or
+       not local.isParam or
+       local.isExpanded or
+       local.isOuter or
+       body.kindOf(local.value.type) != .Struct
     {
         return false
     }
@@ -96,6 +100,65 @@ private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expect
     return true
 }
 
+// Returns the type of a part of the receiver or of a `let` variable that names and indices reach without following an
+// address, or `Native.Invalid`.
+//
+// `.x`, `x` and `values[i]` are read-only where `me` or `values` is, but a cast can take their address to write there.
+// The whole variable, what a written `me` reaches and what is known at compile time stay read-only. `isWhole` is set
+// for the whole, and `isComputed` once an index is only known when the program runs.
+private func partByName(body: *Body, node: NodeId, isWhole: bool, isComputed = false)->TypeId
+{
+    let tree  = body.tree()
+    let types = ref body.program.types
+    switch tree.kindOf(node)
+    {
+    case .Identifier:
+        let name  = body.nameOf(node)
+        let index = body.findLocal(name)
+        if index != 0
+        {
+            let local   = ref body.locals[index - 1]
+            let isFixed = isWhole or
+                          local.isParam or
+                          not (local.value.flags & .Let) or
+                          local.known.isKnown() and
+                          not isComputed
+            return isFixed ? Native.Invalid : local.value.type
+        }
+
+        let field = body.receiver != Native.Invalid ? findField(types, types.structOf(body.receiver), name) : NoValue
+        return field == NoValue ? Native.Invalid : types.fields[field].type
+
+    case .AutoMemberAccessExpr:
+        let name  = body.nameOf(tree.child(node, Slot.AutoMemberAccessExpr.Name))
+        let field = body.receiver != Native.Invalid ? findField(types, types.structOf(body.receiver), name) : NoValue
+        return field == NoValue ? Native.Invalid : types.fields[field].type
+
+    case .MemberAccessExpr:
+        let name = tree.child(node, Slot.MemberAccessExpr.Name)
+        let left = partByName(body, tree.child(node, Slot.MemberAccessExpr.Left), false, isComputed)
+        if tree.kindOf(name) != .Identifier or
+           left == Native.Invalid or
+           body.kindOf(left) != .Struct and
+           body.kindOf(left) != .Record
+        {
+            return Native.Invalid
+        }
+
+        let field = findField(types, types.structOf(left), body.nameOf(name))
+        return field == NoValue ? Native.Invalid : types.fields[field].type
+
+    case .IndexExpr:
+        let index    = lookQuietly(body, tree.child(node, Slot.IndexExpr.Index))     // Its code is already written
+        let isLooked = isComputed or not index.isKnown()
+        let left     = partByName(body, tree.child(node, Slot.IndexExpr.Value), false, isLooked)
+        return body.kindOf(left) == .Array ? body.typeOf(left).element : Native.Invalid
+
+    default:
+        return Native.Invalid
+    }
+}
+
 private func evaluateReference(body: *Body, node, operand: NodeId, expected: TypeId)->Operand
 {
     let program = body.program
@@ -105,6 +168,8 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     {
         return value
     }
+
+    writeContract(body, operand, 0)
 
     // What holds the address can change the place without being seen.
     forgetPath(body, value.path)
@@ -128,14 +193,23 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     if value.isKnown() and value.local == 0
     {
         let stored = constantPlace(body, operand)
+        let form   = body.tree().kindOf(operand)
+        if stored.kind != .Data and form == .UnaryExpr and body.operatorOf(operand) == .KwdDeref
+        {
+            return evaluateValue(body, body.tree().child(operand, Slot.UnaryExpr.Value))
+        }
+
         return stored.kind == .Data
                ? Operand.data(types.pointerTo(value.type, .Const), stored.bits)
                : body.reject(.SemaErrTakeAddressConstant, operand)
     }
 
-    if value.kind != .Place or value.flags & .Temporary
+    // A part of a value without name has an address too, which must not leave the statement.
+    let form   = body.tree().kindOf(operand)
+    let isPart = form == .MemberAccessExpr or form == .IndexExpr
+    if value.kind != .Place or value.flags & .Temporary and not isPart
     {
-        return body.reject(.SemaErrTakeAddressNotLvalue, operand)
+        return rejectAddress(body, node, operand)
     }
 
     body.locate(node)
@@ -146,11 +220,14 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
                 not body.locals[value.local - 1].isFixed and
                 body.tree().kindOf(operand) == .Identifier and
                 not body.isAggregate(value.type)
-    let isWritable = isOwn or lendsParameter(body, value, operand, expected) or (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
-    let flags      = isWritable ? TypeFlags.Zero : .Const
-    let type       = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
-    var address    = body.addressOf(value)
-    let element    = body.lastElement
+    let isWritable = isOwn or
+                     value.flags & .Temporary != .Zero or
+                     lendsParameter(body, value, operand, expected) or
+                     (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
+    let flags   = isWritable ? TypeFlags.Zero : .Const
+    let type    = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
+    var address = body.addressOf(value)
+    let element = body.lastElement
     if element.count != 0 and
        element.address == value.first and
        body.tree().kindOf(operand) == .IndexExpr
@@ -160,7 +237,28 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
         body.builder.origins.add({address, element.index, element.known, element.count, element.size})
     }
 
-    return Operand.value(type, address)
+    let known = value.local != 0 ? body.locals[value.local - 1].known : Operand.nothing()
+    if known.isKnown() and body.tree().kindOf(operand) == .Identifier
+    {
+        var offset = known.bits
+        if known.kind != .Data or not body.isAggregate(known.type)
+        {
+            let record = deref body.typeOf(known.type)
+            offset = program.addData(record.size, record.align)
+            body.storeData(offset, known)
+        }
+
+        body.referred     = Operand.data(type, offset)
+        body.referredFrom = address
+    }
+
+    var result = Operand.value(type, address)
+    if not isWritable and partByName(body, operand, true) != Native.Invalid
+    {
+        result.flags |= .Unlocked
+    }
+
+    return result
 }
 
 func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
@@ -441,8 +539,12 @@ func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
                 return convert(body, value, peer.type, node)
             }
 
-            // An integer beside it does not make the float wider than it needs to be.
-            return bitWidth(peerKind) > 32 ? convert(body, value, Native.F64, node) : settle(body, value, node)
+            // An integer beside it does not make the float wider than it needs to be: as in `swc-cpp`, one of 32 bits
+            // that is only known at run time makes it an `f32`.
+            let isOpen = TypeTable.isInteger(peerKind) and peer.kind != .Constant
+            return bitWidth(peerKind) > 32
+                   ? convert(body, value, Native.F64, node)
+                   : isOpen ? convert(body, value, Native.F32, node) : settle(body, value, node)
         }
 
         // Against another constant, a literal takes its own default width.
@@ -610,6 +712,14 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
 
     if isVector(program, left.type) or isVector(program, right.type)
     {
+        if modifiers & (NodeModifier.Wrap | NodeModifier.Promote) != 0
+        {
+            let what = modifiers & NodeModifier.Wrap != 0 ? "#wrap" : "#prom"
+            let type = isVector(program, left.type) ? left.type : right.type
+            program.reportToken(body.unit, .SemaErrModifierOnlyInteger, body.tree().node(node).token + 1, {"tok", what}, {"type", program.typeName(type)})
+            return Operand.error()
+        }
+
         return applyVector(body, operator, left, right, node, leftNode, rightNode)
     }
 
@@ -622,7 +732,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         return offsetPointer(body, operator, left, right, node, leftNode, rightNode)
     }
 
-    if rightKind == .BlockPointer and
+    if (rightKind == .BlockPointer or rightKind == .Pointer) and
        operator == .SymPlus and
        (TypeTable.isInteger(leftKind) or leftKind == .IntegerLiteral)
     {
@@ -690,8 +800,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
 
     if modifiers & ~accepted != 0
     {
-        let what = modifiers & NodeModifier.Wrap != 0 ? "#wrap" : modifiers & NodeModifier.Promote != 0 ? "#prom" : "this modifier"
-        return body.rejectToken(.SemaErrModifierUnsupported, node, {"what", what}, {"tok", operator.spelling()})
+        return body.rejectToken(.SemaErrModifierUnsupported, node, {"what", wordOfModifier(modifiers & ~accepted)}, {"tok", operator.spelling()})
     }
 
     let isFloating = TypeTable.isFloat(leftKind) or
@@ -766,6 +875,17 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
            : computeInteger(body, operator, modifiers, a, b, node, rightNode)
 }
 
+// Tells after an error that a struct of the program could have the function of an operator.
+func helpMissing(program: *Program, type: TypeId, name: string)
+{
+    let index = program.types.kindOf(type) == .Struct ? program.types.structOf(type).symbol : 0_u32
+    if index != 0 and program.wasReported and not program.units[program.symbols[index].unit].isLazy
+    {
+        let symbol = deref ref program.symbols[index]
+        program.reportToken(symbol.unit, .SemaHelpMissingSpecOp, symbol.token, {"spec-op", name}, {"decl-sym", program.names.get(symbol.name)})
+    }
+}
+
 // Reports an operator that does not accept its operands, at the operator itself.
 func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode: NodeId, id: DiagnosticId = .SemaErrBinaryOperandType)->Operand
 {
@@ -776,6 +896,13 @@ func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode
     let first     = program.typeName(left.type)
     let second    = program.typeName(right.type)
     program.reportToken(body.unit, id, token, {"tok", program.tokenText(body.unit, token)}, {"left", first}, {"right", second})
+    if id == .SemaErrCompareOperandType and body.kindOf(left.type) == .Struct
+    {
+        let isEqual = body.operatorOf(node) == .SymEqualEqual or body.operatorOf(node) == .SymBangEqual
+        helpMissing(program, left.type, isEqual ? "opEquals" : "opCompare")
+        return Operand.error()
+    }
+
     body.report(.SemaNoteOperandHasType, isLeftBad ? leftNode : rightNode, {"type", program.typeName(culprit.type)})
     return Operand.error()
 }
@@ -1042,12 +1169,35 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
             return Operand.error()
         }
 
+        if value.kind == .Constant and isLoose and not wraps
+        {
+            // The number itself is shifted, whatever type it gets.
+            var wide = program.wideOf(value)
+            if isLeft
+            {
+                let shifted = wide.magnitude << cast(u32, amount.magnitude)
+                if shifted >> cast(u32, amount.magnitude) != wide.magnitude or wide.isNegative and shifted > 1_u64 << 63
+                {
+                    return body.reject(.SafetyErrIntegerOverflow, node)
+                }
+
+                wide.magnitude = shifted
+                return literalOf(wide)
+            }
+
+            if not wide.isNegative
+            {
+                wide.magnitude >>= cast(u32, amount.magnitude)
+                return literalOf(wide)
+            }
+        }
+
         if value.kind == .Constant
         {
             var bits = 0_u64
             discard foldShift(kind, isLeft, value.bits, amount.magnitude, false, wraps, ref bits)
             var result = Operand.constant(value.type, bits)
-            result.count = kind == .IntegerLiteral ? bits >> 63 : 0
+            result.count = kind == .IntegerLiteral and value.count != 0 ? bits >> 63 : 0
             return result
         }
     }
@@ -1069,7 +1219,11 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
         let limit = builder.constant(.I64, width)
         if body.has(.Overflow) and not wraps
         {
-            builder.trapWhen(builder.compare(.LeU, .I64, limit, wide), .Overflow)
+            builder.trapWhen(builder.compare(.LeU, .I64, limit, wide), .BadShift)
+        }
+        else if body.has(.Overflow) and TypeTable.isSigned(rightKind)
+        {
+            builder.trapWhen(builder.compare(.LtS, .I64, wide, builder.constant(.I64, 0)), .BadShift)
         }
 
         let kept = builder.compute(.And, .I64, wide, builder.constant(.I64, width - 1))
@@ -1093,7 +1247,7 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
         return Operand.error()
     }
 
-    if record.element == Native.Void
+    if program.types.plainOf(record.element) == Native.Void
     {
         return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(left.type)})
     }
@@ -1140,8 +1294,11 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     let leftNode  = tree.child(node, Slot.RelationalExpr.Left)
     let rightNode = tree.child(node, Slot.RelationalExpr.Right)
 
-    // A side without a type of its own takes it from the other one.
-    if tree.kindOf(leftNode) == .AutoMemberAccessExpr and tree.kindOf(rightNode) != .AutoMemberAccessExpr
+    // A side without a type of its own takes it from the other one, which `null` does not have.
+    let isBare = tree.kindOf(leftNode) == .AutoMemberAccessExpr
+    if isBare and
+       tree.kindOf(rightNode) != .AutoMemberAccessExpr and
+       tree.kindOf(rightNode) != .NullLiteral
     {
         let mark  = body.builder.mark()
         let ends  = body.defers.count
@@ -1154,9 +1311,10 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }
 
-    if tree.kindOf(rightNode) == .NullLiteral or tree.kindOf(leftNode) == .NullLiteral
+    let isEquality = body.operatorOf(node) == .SymEqualEqual or body.operatorOf(node) == .SymBangEqual
+    if isEquality
     {
-        body.nullTested = insideParens(tree, tree.kindOf(rightNode) == .NullLiteral ? leftNode : rightNode)
+        body.nullTested = insideParens(tree, leftNode)
     }
 
     // Whether a `late` value was given can be asked without reading it.
@@ -1167,10 +1325,30 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         return left
     }
 
+    // Comparing writes nothing, so a literal can be seen as a slice that is only read.
+    let peer = not left.isValue() ? 0_u32 : body.kindOf(left.type) == .Slice ? body.program.types.withFlags(left.type, .Const) : left.type
+    if isEquality
+    {
+        body.nullTested = insideParens(tree, rightNode)
+    }
+
     body.compared = tree.kindOf(rightNode) == .UnaryExpr ? tree.slot(rightNode, 0) : 0_u32
+    var expected = left.isValue() ? left.type : 0
+    if tree.kindOf(rightNode) == .ArrayLiteral and body.kindOf(expected) == .Slice
+    {
+        // Its elements are only read.
+        expected = body.program.types.withFlags(expected, .Const)
+    }
+
     let right = tree.kindOf(leftNode) == .NullLiteral
                 ? evaluateSlot(body, rightNode, false)
-                : evaluate(body, rightNode, left.isValue() ? left.type : 0)
+                : evaluate(body, rightNode, peer)
+    if tree.kindOf(leftNode) == .ArrayLiteral and right.isValue() and body.kindOf(right.type) == .Slice
+    {
+        let view = body.program.types.withFlags(right.type, .Const)
+        return compareValues(body, body.operatorOf(node), convert(body, left, view, leftNode), right, node, leftNode, rightNode)
+    }
+
     return compareValues(body, body.operatorOf(node), left, right, node, leftNode, rightNode)
 }
 
@@ -1188,7 +1366,7 @@ private func holdsLike(body: *Body, type: TypeId, kind: TypeKind)->bool
            ? TypeTable.isInteger(kind) or kind == .IntegerLiteral
            : TypeTable.isFloat(stored)
            ? TypeTable.isFloat(kind) or TypeTable.isLiteral(kind)
-           : stored == kind and (kind == .Bool or kind == .String or kind == .Rune)
+           : stored == kind and (kind == .Bool or kind == .String or kind == .Rune) or stored == .Rune and kind == .CharacterLiteral
 }
 
 func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
@@ -1326,7 +1504,7 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
 
     if TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind)
     {
-        // As in `swc`, any two pointers can be compared, but the signatures of functions must agree.
+        // As in `swc-cpp`, any two pointers can be compared, but the signatures of functions must agree.
         let isLink  = isPointerKind(leftKind) and isPointerKind(rightKind)
         let isAlike = isLink or left.type == right.type
         if not isAlike and
@@ -1383,6 +1561,19 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         let kind   = body.builder.compare(.Eq, .I64, first.second, second.second)
         let result = Operand.value(Native.Bool, body.builder.compute(.And, .I8, place, kind))
         return isSame ? result : invert(body, result)
+    }
+
+    if leftKind == .Slice and rightKind == .Array or leftKind == .Array and rightKind == .Slice
+    {
+        // An array is compared with a slice as a view of it.
+        let isFirst = leftKind == .Array
+        let view    = program.types.withFlags(isFirst ? right.type : left.type, .Const)
+        let array   = isFirst ? left : right
+        if body.typeOf(array.type).element == body.typeOf(view).element and accepts(program, array, view, {})
+        {
+            let seen = convert(body, array, view, isFirst ? leftNode : rightNode)
+            return compareValues(body, operator, isFirst ? seen : left, isFirst ? right : seen, node, leftNode, rightNode)
+        }
     }
 
     let isAlike = left.type == right.type or canCompareContent(body, left.type, right.type)
@@ -1522,9 +1713,11 @@ private func compareNumbers(body: *Body, operator: TokenKind, left, right: Opera
     }
     else
     {
-        var type = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
-        if type == Native.Invalid
+        var type      = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
+        let isWritten = body.tree().kindOf(leftNode) == .SuffixLiteral and body.tree().kindOf(rightNode) == .SuffixLiteral
+        if type == Native.Invalid and not isWritten
         {
+            // Two values that say their types are compared as such, even when both are known.
             type = promoteKnown(program, a, b)
         }
 
@@ -1932,6 +2125,24 @@ private func absentFamily(kind: TypeKind)->string
     }
 }
 
+// Returns whether an expression names a parameter of a macro that is declared `maybe`.
+private func isTestableParam(body: *Body, node: NodeId)->bool
+{
+    var item = node
+    while body.tree().kindOf(item) == .ParenExpr
+    {
+        item = body.tree().slot(item, 0)
+    }
+
+    if body.expansion == 0 or body.tree().kindOf(item) != .Identifier
+    {
+        return false
+    }
+
+    let local = body.findLocal(body.nameOf(item))
+    return local != 0 and body.locals[local - 1].isTestable
+}
+
 // Returns a value as the `bool` a condition tests.
 func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
 {
@@ -1951,7 +2162,9 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     let isPointer = TypeTable.isAddress(kind) or kind == .Closure
-    if (isPointer or TypeTable.isPair(kind) and kind != .Variadic) and not program.types.allowsNull(value.type)
+    if (isPointer or TypeTable.isPair(kind) and kind != .Variadic) and
+       not program.types.allowsNull(value.type) and
+       not isTestableParam(body, node)
     {
         if isLateSlot(body, node)
         {
@@ -2076,10 +2289,10 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
-        body.plain   = {}
-        let left     = isAnd
-                       ? lowerSide(body, leftNode, next, no)
-                       : lowerSide(body, leftNode, yes, next)
+        body.plain = {}
+        let left = isAnd
+                   ? lowerSide(body, leftNode, next, no)
+                   : lowerSide(body, leftNode, yes, next)
         let first = body.side
         let facts = saveFacts(body)
         builder.begin(next)

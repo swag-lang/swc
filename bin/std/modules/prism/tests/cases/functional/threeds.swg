@@ -289,6 +289,79 @@ const OneFace:  [3] u16     = [0, 1, 2]
     Swag.require(mapped.ignoredExtensions.count == 1 and mapped.ignoredExtensions[0] == "3DS reflection map")
 }
 
+// Returns a map chunk that shows `percent` of the image `name`, repeated `scale` times.
+func mapChunk(id: u16, name: string, percent: u16, scale: f32 = 1)->Writer
+{
+    var file, repeat, result: Writer
+    discard file.text(name)
+    discard repeat.real(scale)
+    var map = shareOf(percent)
+    discard map.chunk(0xA300, file).chunk(0xA354, repeat)
+    discard result.chunk(id, map)
+    return result
+}
+
+// Loads the material of a white, dull surface that has `maps`.
+func loadMaps(maps: Writer, directory: string)->Scene fail
+{
+    var name, body, material: Writer
+    discard name.text("Maps")
+    discard body.chunk(0xA000, name).chunk(0xA020, colorOf(255, 255, 255))
+    body.bytes.add(maps.bytes.toSlice())
+    discard material.chunk(0xAFFF, body)
+    return try load(fileOf(join([material, object("Pane", meshOf(Triangle, OneFace, [], "Maps"))])), directory: directory)
+}
+
+func texelOf(scene: *const Scene, slot: TextureSlot, x: s32 = 0)->Pixel.Color
+    => scene.images[scene.imageOf(scene.materials[0].texture(slot))].pixelColor(x, 0)
+
+// A second texture covers the first one, which covers the color, each by its share.
+#test
+{
+    const Texels: [8] u8 = [31, 41, 51, 255, 31, 41, 51, 0]
+    let folder = CookDirectory.create("prism-3ds-layers")
+    let first  = Pixel.Image.create(1, 1, .RGB8, [11_u8, 21, 31])
+    let second = Pixel.Image.create(2, 1, .RGBA8, Texels)
+    expect File.writeAllBytes(folder.file("first.png"), expect first.encode(".png"))
+    expect File.writeAllBytes(folder.file("second.png"), expect second.encode(".png"))
+
+    let half = expect loadMaps(mapChunk(0xA200, "first.png", 50), folder.path)
+    Swag.require(texelOf(half, .BaseColor) == Pixel.Color.fromArgb(255, 133, 138, 143))
+
+    let both = expect loadMaps(join([mapChunk(0xA200, "first.png", 100), mapChunk(0xA33A, "second.png", 50)]), folder.path)
+    Swag.require(both.images.count == 1 and both.ignoredExtensions.isEmpty())
+    Swag.require(texelOf(both, .BaseColor) == Pixel.Color.fromArgb(255, 21, 31, 41))
+    Swag.require(texelOf(both, .BaseColor, 1) == Pixel.Color.fromArgb(255, 11, 21, 31))
+
+    // The second texture alone covers the color, and a missing one changes nothing.
+    let alone = expect loadMaps(mapChunk(0xA33A, "second.png", 100, 3), folder.path)
+    Swag.require(texelOf(alone, .BaseColor) == Pixel.Color.fromArgb(255, 31, 41, 51) and
+                 texelOf(alone, .BaseColor, 1) == Pixel.Color.fromArgb(255, 255, 255, 255))
+    Swag.require(alone.materials[0].texture(.BaseColor).transform.scale.x == 3)
+    let missing = expect loadMaps(join([mapChunk(0xA200, "first.png", 100), mapChunk(0xA33A, "none.png", 50)]), folder.path)
+    Swag.require(texelOf(missing, .BaseColor) == Pixel.Color.fromArgb(255, 11, 21, 31))
+
+    // One image cannot hold two textures repeated apart.
+    let apart = expect loadMaps(join([mapChunk(0xA200, "first.png", 100), mapChunk(0xA33A, "second.png", 50, 2), mapChunk(0xA33E, "first.png", 100)]), folder.path)
+    Swag.require(texelOf(apart, .BaseColor) == Pixel.Color.fromArgb(255, 11, 21, 31))
+    Swag.require(apart.ignoredExtensions.count == 2)
+}
+
+// A shininess map gives the roughness of highlights whose exponent is `2^(10 * shininess)`.
+#test
+{
+    let folder = CookDirectory.create("prism-3ds-shine")
+    let image  = Pixel.Image.create(2, 1, .Gray8, [255_u8, 0])
+    expect File.writeAllBytes(folder.file("shine.png"), expect image.encode(".png"))
+    let full = expect loadMaps(mapChunk(0xA33C, "shine.png", 100), folder.path)
+    Swag.require(full.materials[0].roughness == 1 and full.materials[0].metallic == 0)
+    Swag.require(texelOf(full, .MetallicRoughness).g == 54 and texelOf(full, .MetallicRoughness, 1).g == 230)
+
+    // Half of the map, and half of the dull surface.
+    let half = expect loadMaps(mapChunk(0xA33C, "shine.png", 50), folder.path)
+    Swag.require(texelOf(half, .MetallicRoughness).g == 126 and texelOf(half, .MetallicRoughness, 1).g == 230)
+}
+
 // A node of the keyframer places its object from the pivot, under the node that carries it, and
 // leaves it where it was saved.
 #test

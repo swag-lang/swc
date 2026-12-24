@@ -95,12 +95,30 @@ using Core
     }
 }
 
+// A module of a workspace can have no test that the filters keep, but not all of them.
+#test
+{
+    var work: DriverWorkspace
+    const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+    work.add("w/modules/a/module.swg", Setup)
+    work.add("w/modules/a/src/a.swg", "#main {}\n#[Swag.TestTag(\"slow\")]\n#test { Swag.require(true) }\n")
+    work.add("w/modules/b/module.swg", Setup)
+    work.add("w/modules/b/src/b.swg", "#main {}\n")
+    for item in [("", true), (" --test-tag slow", true), (" --test-tag none", false), (" -m b --test-tag slow", false), (" -m b", true)]
+    {
+        let actual = work.run(Format.toString("test -w w%", item.item0))
+        let bytes  = cast([..] const u8, actual)
+        Swag.require(Utf8.contains(bytes, "error[cmd_err_test_filter_no_match]: ") != item.item1, actual.toString())
+        Swag.require(Utf8.contains(bytes, item.item1 ? "\nexit 0\n" : "\nexit 5\n"), actual.toString())
+    }
+}
+
 // The arguments that make no command are refused before any source is read.
 #test
 {
     var work: DriverWorkspace
     work.add("a.swg", "")
-    work.require("bogus", "error[cmd_err_invalid_command]: unknown command 'bogus'\nnote: available commands are 'syntax|sema|run|test|build|format|suite|doc'\n")
+    work.require("bogus", "error[cmd_err_invalid_command]: unknown command 'bogus'\nnote: available commands are 'syntax|sema|run|test|build|format|suite|doc|clean|smoke|new|fix|info'\n")
     work.require("sema --bogus", "error[cmd_err_invalid_arg]: unknown command-line argument '--bogus'\nhelp: run 'help <command>' to list the options for the command\n")
     work.require("sema -f", "error[cmd_err_missing_arg_val]: argument '-f' is missing its value\nhelp: supply its value after the option\n")
     work.require("sema -f none.swg", "error[cmd_err_invalid_file]: cannot use file 'none.swg': path does not exist\nexit 1\n")
@@ -167,13 +185,18 @@ using Core
     work.add("b.swg", "func   g( ) {}\n")
     work.add("bad.swg", "for }\n")
     work.add(".hidden/h.swg", "func   h( ) {}\n")
-    work.require("format -d . -dr", "format ok: 3 files, 1 rewritten file, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+    const Wrong = "error[cmd_err_format_failed]: cannot format 'bad.swg:1:1': the source does not parse\nformat error\ncommand error: format ., 1 error\nexit 5\n"
+    work.require("format -d . -dr", Wrong)
     Swag.require(work.text("b.swg") == "func   g( ) {}\n")
     work.require("format -d . --style preserve", "format ok: 3 files, 1 parse-error file\ncommand ok: format .\nexit 0\n")
-    work.require("format -d .", "format ok: 3 files, 1 rewritten file, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+    work.require("format -d .", Wrong)
     Swag.require(work.text("b.swg") == "func g() {}\n")
     Swag.require(work.text("bad.swg") == "for }\n")
     Swag.require(work.text(".hidden/h.swg") == "func   h( ) {}\n")
+    work.require("format -d .", Wrong)
+
+    // A directory whose layout is kept can hold sources that are wrong on purpose.
+    work.add(".swc-format", "style = preserve\n")
     work.require("format -d .", "format ok: 3 files, 1 parse-error file\ncommand ok: format .\nexit 0\n")
 }
 

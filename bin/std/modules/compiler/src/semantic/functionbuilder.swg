@@ -18,6 +18,8 @@ struct BuilderMark
     code:      u64      // Number of instructions
     arguments: u64      // Number of call arguments
     traps:     u64      // Number of pending traps
+    shown:     u64      // Number of shown variables
+    shadows:   u64      // Number of those in registers
     block:     u32      // Current block
     isDead:    bool     // Whether the current position can be reached
 }
@@ -63,7 +65,14 @@ struct FunctionBuilder
     isDead:   bool                      // Whether the current position cannot be reached
     origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
     checks:   SafetyChecks = .All       // Static checks asked for the next instructions
+    isGuarded: bool                     // The next instructions ask before they write what a call can hold
+    guards:   Array!{GuardRange}        // Where that changes
+    levels:   WarningLevels            // What the attributes around them do to each warning
     marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
+    extent:   u32                       // Innermost block or statement, from the scopes of `marks`
+    room:     u32                       // Innermost block
+    shadows:  Array!{ShownRegister}     // Variables in registers that a debugger shows
+    firstHidden: u32 = NoValue          // First block of code that never runs, whose jumps to those before reach nothing
 
     private
     {
@@ -88,6 +97,7 @@ impl FunctionBuilder
             .target.slots.clear()
             .target.blocks.clear()
             .target.arguments.clear()
+            .target.shown.clear()
         }
         else
         {
@@ -96,13 +106,19 @@ impl FunctionBuilder
         }
 
         .target.returnType = returnType
+        .firstHidden       = NoValue
         .reached.clear()
         .reached.reserve(FirstBlocks)
         .target.blocks.reserve(FirstBlocks)
         .traps.clear()
         .origins.clear()
         .marks.clear()
+        .guards.clear()
+        .isGuarded = false
         .wide.clear()
+        .shadows.clear()
+        .extent   = FunctionScope
+        .room     = FunctionScope
         .isDead   = false
         .position = 0
         .block    = .addBlock()
@@ -131,8 +147,20 @@ impl FunctionBuilder
         }
     }
 
+    // Starts a block that is checked like any other, even when nothing jumps to it.
+    mtd beginFree(block: u32)
+    {
+        .reached[block] = true
+        .begin(block)
+    }
+
     // Returns whether something jumps to `block`.
     mtd const isReached(block: u32)->bool => .reached[block]
+
+    private mtd reach(block: u32)
+    {
+        .reached[block] = .reached[block] or .firstHidden == NoValue or block >= .firstHidden
+    }
 
     // Goes to `block`.
     mtd jump(block: u32)
@@ -142,7 +170,7 @@ impl FunctionBuilder
             return
         }
 
-        .reached[block] = true
+        .reach(block)
         .emit({op: .Jump, dst: NoValue, a: block, b: NoValue})
         .isDead = true
     }
@@ -155,8 +183,8 @@ impl FunctionBuilder
             return
         }
 
-        .reached[yes] = true
-        .reached[no]  = true
+        .reach(yes)
+        .reach(no)
         .emit({op: .Branch, dst: condition, a: yes, b: no})
         .isDead = true
     }
@@ -267,6 +295,8 @@ impl FunctionBuilder
             code: .target.code.count,
             arguments: .target.arguments.count,
             traps: .traps.count,
+            shown: .target.shown.count,
+            shadows: .shadows.count,
             block: .block,
             isDead: .isDead}
     }
@@ -281,7 +311,14 @@ impl FunctionBuilder
         .target.arguments.resize(mark.arguments)
         .reached.resize(mark.blocks)
         .traps.resize(mark.traps)
-        .marks.rewind(mark.code)
+        .target.shown.resize(mark.shown)
+        .shadows.resize(mark.shadows)
+        .marks.rewind(mark.code, mark.values)
+        while not .guards.isEmpty() and .guards.back().at >= mark.code
+        {
+            .guards.removeBack()
+        }
+
         while .origins.count != 0 and .origins.back().address >= mark.values
         {
             .origins.removeBack()
@@ -331,9 +368,15 @@ impl FunctionBuilder
             return
         }
 
-        if .checks != (.marks.ranges.isEmpty() ? .All : .marks.ranges.back().checks)
+        let hasRange = not .marks.ranges.isEmpty()
+        if .checks != (hasRange ? .marks.ranges.back().checks : .All) or .levels != (hasRange ? .marks.ranges.back().levels : 0)
         {
-            .marks.ranges.add(CheckRange{cast(u32, .target.code.count), .checks})
+            .marks.ranges.add(CheckRange{cast(u32, .target.code.count), .checks, .levels})
+        }
+
+        if .isGuarded != (not .guards.isEmpty() and .guards.back().isActive)
+        {
+            .guards.add(GuardRange{cast(u32, .target.code.count), .isGuarded})
         }
 
         if .target.code.count == 0
@@ -356,8 +399,119 @@ impl FunctionBuilder
         }
     }
 
+    // Starts a block or a statement: what is declared then ends with it.
+    mtd openScope(isBlock: bool)
+    {
+        .marks.scopes.add(.extent)
+        .extent = cast(u32, .marks.scopes.count - 1)
+        .room   = isBlock ? .extent : .room
+    }
+
+    // Tells the analysis of the views what an address, or a register, stands for in the source.
+    mtd markPlace(kind: PlaceMarkKind, value: IrValue, position: u32, name = 0_u32, isDropped = false)
+    {
+        let extent = kind == .Temporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
+        .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
+    }
+
+    // Tells the analysis of the views that a value ends what its field at this address points to.
+    mtd markOwned(address: IrValue, offset: u64)
+    {
+        for i in Math.min(.marks.owned.count, 8)
+        {
+            let known = .marks.owned[.marks.owned.count - 1 - i]
+            if known.address == address and known.offset == offset
+            {
+                return
+            }
+        }
+
+        .marks.owned.add(OwnedMark{address, offset})
+    }
+
+    // Tells the reports of the analysis which macro the code comes from now on.
+    mtd markExpansion(number: u32)
+    {
+        .marks.expansions.add(ExpansionMark{cast(u32, .target.code.count), number})
+    }
+
+    // Tells the analysis of the views that some bytes leave the function. A register has no size.
+    mtd markLeave(address: IrValue, offset, size: u64, isBoxed: bool)
+    {
+        if not .isDead
+        {
+            .marks.leaves.add(LeaveMark{cast(u32, .target.code.count), address, offset, size, .position, isBoxed})
+        }
+    }
+
+    // Tells the analysis of the views that a word is a number, and returns it.
+    mtd markCount(value: IrValue)->IrValue
+    {
+        if not .isDead
+        {
+            .marks.counts.add(value)
+        }
+
+        return value
+    }
+
+    // Tells the analysis of the views that the store just written puts a number in its place, even when it comes from
+    // an address.
+    mtd markNumberStore()
+    {
+        if not .isDead
+        {
+            .marks.numbers.add(cast(u32, .target.code.count) - 1)
+        }
+    }
+
+    // Tells the analysis of the views that the call just written puts right a value that was copied or moved.
+    mtd markRenewal()
+    {
+        if not .isDead
+        {
+            .marks.renewals.add(cast(u32, .target.code.count - 1))
+        }
+    }
+
+    // Tells the analysis of the releases that the call just written is a request to an allocator.
+    mtd markRequest(kind: RequestKind, offset: u64)
+    {
+        if not .isDead
+        {
+            .marks.requests.add({cast(u32, .target.code.count - 1), kind, offset})
+        }
+    }
+
+    // Tells the analysis of the views that the call just written runs what a value does at its end.
+    mtd markEnd()
+    {
+        if not .isDead
+        {
+            .marks.ends.add(cast(u32, .target.code.count - 1))
+        }
+    }
+
+    // Tells the analysis of the views that a value in memory went from a place to another, or was copied.
+    mtd markTake(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset, size: u64, isCopied: bool)
+    {
+        if not .isDead
+        {
+            .marks.takes.add(TakeMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, isCopied})
+        }
+    }
+
+    // Tells the analysis of the views that the call just written installs a context.
+    mtd markContext(value: IrValue)
+    {
+        if not .isDead
+        {
+            .marks.contexts.add(ContextMark{cast(u32, .target.code.count - 1), value})
+        }
+    }
+
     // Tells the analysis of the values that a variable no longer has the value just copied from `source`.
-    mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position: u32, name: string)
+    mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position, name: u32)
     {
         if not .isDead
         {
@@ -370,6 +524,14 @@ impl FunctionBuilder
     {
         let result = .newValue(type)
         .emit({op: op, type: type, dst: result, a: a, b: b, imm: imm})
+        return result
+    }
+
+    // Returns the address of byte `offset` of the module data, where nothing ever changes.
+    mtd constantAddress(offset: u64)->IrValue
+    {
+        let result = .newValue(.I64)
+        .emit({op: .GlobalAddress, type: .I64, dst: result, a: NoValue, b: NoValue, imm: offset, detail: 1})
         return result
     }
 
@@ -481,6 +643,14 @@ impl FunctionBuilder
             let sourceAddress = .addressAt(source, sourceOffset)
             .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size})
         }
+    }
+
+    // Copies a vector of `size` bytes.
+    mtd copyVector(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+    {
+        let targetAddress = .addressAt(target, targetOffset)
+        let sourceAddress = .addressAt(source, sourceOffset)
+        .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size, detail: 1})
     }
 
     // Clears `size` bytes.

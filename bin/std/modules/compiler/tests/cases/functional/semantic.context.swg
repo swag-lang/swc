@@ -30,9 +30,9 @@
                Swag.setContext(context)
                Swag.print(Swag.getContext() == context, " ", context.user3, "\\n")
                const K = #run inCompiler()
-               Swag.print(K, Swag.jit(), Swag.runtimeFlags() == .Zero, #sizeof(Swag.Context), "\\n")
+               Swag.print(K, Swag.runtimeFlags() == .Zero, #sizeof(Swag.Context), "\\n")
            }"""
-    expectOutput(source, "7 13 7\ntrue 9\ntrue 0\ntruefalsetrue3056\n")
+    expectOutput(source, "7 13 7\ntrue 9\ntrue 0\ntruetrue3056\n")
 }
 
 // The allocator of the context keeps the blocks apart, aligned, and gives their memory again.
@@ -274,8 +274,6 @@
                    "5:2 sema_err_compiler_panic: compiler panic: bad")
     expectMessages("#main { Swag.print(Swag.getContext().panicStackCount) }",
                    "1:38 sema_err_not_supported: this field of the context is not supported yet by this compiler")
-    expectMessages("#[Swag.Foreign(\"libc.so.6\"), Swag.CallingConvention(.C)]\nfunc pthread_create(a: *u64, b: maybe *void, c: *void, d: maybe *void)->s32;\n#main { var t: u64\n discard pthread_create(ref t, null, ref t, null)\n Swag.print(Swag.getContext().user0) }",
-                   "4:10 sema_err_not_supported: the call of a foreign function that does not follow the C convention is not supported yet by this compiler")
 }
 
 // How a function that must not return reaches its end.
@@ -424,6 +422,51 @@
             Swag.compilerError("not reported", #curlocation)
             Swag.print(same("ab", "ab"), same("ab", "ac"), same(null, ""), same(null, "a"))
         }""", "truefalsetruefalse")
+}
+
+// Large blocks are used again once free, and never two at a time.
+#test
+{
+    const Source =
+        """#main
+           {
+               var blocks: [14] maybe *void
+               var sizes:  [14] u64
+               let heap = unwrap Swag.getContext().allocator
+               var bad  = 0
+               var seed = 1_u32
+               for 400
+               {
+                   seed = seed * #wrap 1103515245 + #wrap 12345
+                   let at = (seed >> 16) % blocks.count
+                   if blocks[at] != null
+                   {
+                       let bytes = cast([*] const u8, unwrap blocks[at])
+                       if bytes[0] != cast(u8, at + 1) or bytes[sizes[at] - 1] != cast(u8, at + 1) { bad += 1 }
+                       var gone = Swag.AllocatorRequest{address: blocks[at], size: sizes[at]}
+                       heap.free(ref gone)
+                       blocks[at] = null
+                       continue
+                   }
+
+                   // From 16 KB to 32 MB.
+                   sizes[at] = 20000_u64 << ((seed >> 8) % 12 & 15)
+                   if at == 0 { sizes[at] = 34000000 }
+                   var wanted = Swag.AllocatorRequest{size: sizes[at], alignment: at & 1 ? 4096 : 0}
+                   heap.alloc(ref wanted)
+                   blocks[at] = wanted.address
+                   if blocks[at] == null { bad += 1; continue }
+                   if at & 1 and cast(u64, blocks[at]) & 4095 != 0 { bad += 1 }
+                   let bytes = cast([*] u8, unwrap blocks[at])
+                   bytes[0]             = cast(u8, at + 1)
+                   bytes[sizes[at] - 1] = cast(u8, at + 1)
+               }
+
+               Swag.print(bad)
+           }"""
+
+    expectOutput(Source, "0")
+    expectCompiledOutput(Source, "0")
 }
 
 // Nothing is under way outside of a handler, which finds its error in the context.

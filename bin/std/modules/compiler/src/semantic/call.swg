@@ -14,6 +14,8 @@ struct CallArgument
     least:       Operand     // The furthest one below zero, when they are literals and `element` is the furthest one above
     isLiteral:   bool        // `element` is known
     isEvaluated: bool        // `value` is known
+    isLookedAt:  bool        // Only what `value` is matters: one before it has to be computed first
+    isTried:     bool        // It was looked at for what it proves
     isCode:      bool        // One of the functions receives it as code
     isTrailing:  bool        // Block written after the call
 }
@@ -34,6 +36,7 @@ struct CallSite
     hasReceiver: bool                     // The first argument is written before the dot
     destination: Operand                  // Where the result can be built
     explicit:    maybe [..] const u32     // Generic arguments between braces, or null
+    lender:      SymbolId                 // The alias that gives the first generic arguments, or zero
     rejected:    Array!{Rejection}        // Generic functions that refused the call
     given:       Operand                  // Generic argument that an operator gives
     isCommuted:  bool                     // The receiver is written after the other operand
@@ -55,6 +58,13 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         callee        = tree.child(callee, Slot.GenericArgListExpr.What)
     }
 
+    var inner = callee
+    while tree.kindOf(inner) == .ParenExpr
+    {
+        inner = tree.slot(inner, 0)
+    }
+
+    callee         = tree.kindOf(inner) == .MemberAccessExpr ? inner : callee
     site.arguments = body.program.takeArguments()
     defer body.program.giveArguments(#move site.arguments)
     var target: Operand
@@ -95,6 +105,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if target.kind == .Functions
     {
+        site.lender = cast(u32, target.bits)
         let isPlain = site.hasReceiver and not body.program.function(body.program.symbols[target.first].index).isMethod
         if isPlain and
            tree.kindOf(callee) == .AutoMemberAccessExpr and
@@ -122,13 +133,19 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if target.kind == .Type
     {
-        let name = body.program.typeName(target.type)
-        return body.reject(.SemaErrNotCallable, callee, {"sym", name}, {"a-sym-fam", "a type"})
+        return rejectFamily(body, .SemaErrNotCallable, target, callee)
+    }
+
+    let named = insideParens(body.tree(), callee)
+    if target.isValue() and body.tree().kindOf(named) == .Identifier
+    {
+        let name = body.program.names.get(body.nameOf(named))
+        return body.reject(.SemaErrNotCallable, callee, {"sym", name}, {"a-sym-fam", describeType(body.program, target.type)})
     }
 
     return target.isValue()
            ? body.reject(.SemaErrNotCallable, callee, {"type", body.program.typeName(target.type)})
-           : body.reject(.SemaErrNotCallable, callee)
+           : rejectFamily(body, .SemaErrNotCallable, target, callee)
 }
 
 // Adds the arguments that a call writes, without looking at them.
@@ -212,7 +229,7 @@ private func findCallee(body: *Body, site: *CallSite, node: NodeId)->Operand
     }
 
     let isOptional = tree.node(node).flags & NodeFlag.MemberOptional != 0
-    let left       = isOptional ? requirePresent(body, node) : evaluatePlace(body, tree.child(node, Slot.MemberAccessExpr.Left))
+    let left       = isOptional ? requirePresent(body, node) : evaluateOwner(body, node)
     if left.kind == .Scope and
        body.qualified.isValue() and
        body.program.symbols[left.first].kind == .Implementation
@@ -222,10 +239,29 @@ private func findCallee(body: *Body, site: *CallSite, node: NodeId)->Operand
 
     if left.isError() or not left.isValue()
     {
-        return left.isError() ? left : memberOf(body, left, name)
+        let around = left.kind == .Type and not hasMember(body, left, body.nameOf(name)) ? functionAround(body, left.type, body.nameOf(name)) : 0
+        return left.isError() ? left : around != 0 ? symbolOperand(body, around, name) : memberOf(body, left, name)
     }
 
     return findMethod(body, site, left, name)
+}
+
+// Returns the functions that the scopes around a type have under a name that the type has not, or zero.
+private func functionAround(body: *Body, type: TypeId, name: NameId)->SymbolId
+{
+    let program = body.program
+    var place   = scopeOfType(program, type)
+    while place != 0
+    {
+        place = program.symbols[place].parent
+        let found = place != 0 ? findVisible(program, body.unit, place, name) : 0_u32
+        if found != 0
+        {
+            return program.symbols[found].kind == .Function ? found : 0
+        }
+    }
+
+    return 0
 }
 
 // Finds what `value.Interface.name(...)` calls, in the implementation of the interface or in the interface.
@@ -248,10 +284,9 @@ private func findImplemented(body: *Body, site: *CallSite, place: SymbolId, node
 
 private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected: TypeId)->Operand
 {
-    let program = body.program
-    let name    = body.tree().child(node, Slot.AutoMemberAccessExpr.Name)
-    let id      = body.nameOf(name)
-    var i       = body.subjects.count
+    let name = body.tree().child(node, Slot.AutoMemberAccessExpr.Name)
+    let id   = body.nameOf(name)
+    var i    = body.subjects.count
     while i != 0
     {
         i -= 1
@@ -266,6 +301,16 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     if self != 0
     {
         body.locals[self - 1].isUsed = true
+        let type = body.locals[self - 1].value.type
+        if body.program.quiet == 0 and
+           body.subjects.isEmpty() and
+           findSymbol(body, id) == 0 and
+           not lendsCallee(body, type, id, 0) and
+           not hasField(body, targetOfSubject(body, type), id)
+        {
+            return rejectAutoName(body, node, id)
+        }
+
         return findMethod(body, site, withPath(body, body.locals[self - 1].value, findPath(body, 0, self)), name)
     }
 
@@ -273,10 +318,13 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     let owner  = record.kind == .Pointer ? record.element : expected
     if body.kindOf(owner) == .Struct
     {
-        return memberOf(body, Operand.typeName(owner), name)
+        // A function without a receiver reaches the other ones of its type.
+        let around  = implementedType(body)
+        let isThere = around == Native.Invalid or hasCallee(body, owner, id) or not hasCallee(body, around, id)
+        return memberOf(body, Operand.typeName(isThere ? owner : around), name)
     }
 
-    return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", program.names.get(id)})
+    return rejectAutoName(body, node, id)
 }
 
 // Returns whether a type has a function of this name, its own or one of what it lends with `using`.
@@ -284,7 +332,7 @@ func hasCallee(body: *Body, type: TypeId, name: NameId, depth = 0_u32)->bool
 {
     let record = body.typeOf(type)
     let target = TypeTable.isAddress(record.kind) ? record.element : type
-    let owner  = ownerOf(body.program, target)
+    let owner  = scopeOfType(body.program, target)
     if owner == 0 or findOwned(body, owner, name) != 0
     {
         return owner != 0
@@ -312,7 +360,7 @@ func hasCallee(body: *Body, type: TypeId, name: NameId, depth = 0_u32)->bool
 }
 
 // Returns the scope that holds the functions of a type, or zero.
-private func ownerOf(program: *const Program, type: TypeId)->SymbolId
+func scopeOfType(program: *const Program, type: TypeId)->SymbolId
 {
     switch program.types.kindOf(type)
     {
@@ -356,7 +404,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
     // The type itself, then the fields it lends with `using`.
     for depth in 8
     {
-        let owner = ownerOf(program, target.type)
+        let owner = scopeOfType(program, target.type)
         let found = owner == 0 ? 0 : findOwned(body, owner, name)
         if found != 0
         {
@@ -569,6 +617,35 @@ private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bo
            program.symbols[program.find(runtimeScope(program), program.names.intern("__recordOfError"))].unit != body.unit
 }
 
+// Takes an array without a value yet as filled by the call when every function receives it as a slice to write in.
+private func assignFilled(body: *Body, argument: *const CallArgument, index: u64, functions: [..] const u32)
+{
+    let program = body.program
+    let node    = argument.isEvaluated or argument.name != 0 ? 0_u32 : argument.node
+    let local   = node != 0 and body.tree().kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
+    if local == 0 or
+       not body.locals[local - 1].isUnset or
+       body.kindOf(body.locals[local - 1].value.type) != .Array
+    {
+        return
+    }
+
+    for function in functions
+    {
+        let info = deref program.function(function)
+        let type = index < info.paramCount ? program.params[info.firstParam + index].type : Native.Invalid
+        if body.kindOf(type) != .Slice or program.types.get(type).flags & .Const
+        {
+            return
+        }
+    }
+
+    if functions.count != 0
+    {
+        markAssigned(body, pathOf(body, node))
+    }
+}
+
 func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
@@ -619,7 +696,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         if item.kind == .Function and (isReachable(program, body.unit, symbol) or isOwned and isInsideType(body, item.parent))
         {
             // Arguments between braces are for a generic function.
-            if site.explicit == null or program.function(item.index).generic != 0
+            if site.explicit == null and site.lender == 0 or program.function(item.index).generic != 0
             {
                 resolveSignature(program, item.index)
                 candidates.add(item.index)
@@ -641,7 +718,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         symbol = item.next
     }
 
-    if candidates.count == 0 and site.explicit != null
+    if candidates.count == 0 and (site.explicit != null or site.lender != 0)
     {
         return body.unsupported(site.calleeNode, "generic arguments for a function without generic parameters")
     }
@@ -693,6 +770,11 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
+    for ref argument, i in site.arguments
+    {
+        assignFilled(body, argument, i, candidates.toSlice())
+    }
+
     let hasGenerics = narrowFitting(body, site, ref fitting, second != 0)
     if hasGenerics and evaluateArguments(body, site) == false
     {
@@ -700,7 +782,8 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     }
 
     let isNamed = body.tree().kindOf(site.calleeNode) == .Identifier
-    var next    = second == 0 and isNamed ? findNextFunctions(body, program.symbols[first].name, first) : second
+    let isPart  = site.hasReceiver and fitting.count == 0
+    var next    = second == 0 and (isNamed or isPart) ? findNextFunctions(body, program.symbols[first].name, first) : second
     if next != 0 and evaluateArguments(body, site) and not hasAccepted(body, site, fitting.toSlice())
     {
         // Those of the scopes that lend their names, then of those around, come after. The first ones are named
@@ -744,7 +827,9 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if fitting.count == 1
     {
-        return callFunction(body, fitting[0], site)
+        return takesArguments(body, site, fitting[0])
+               ? callFunction(body, fitting[0], site)
+               : rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     if fitting.count == 0
@@ -754,9 +839,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
             discard evaluateQuietly(body, argument.node)
         }
 
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
-        noteCandidates(body, site, candidates.toSlice())
-        return Operand.error()
+        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     // The arguments that have a type of their own choose the function.
@@ -791,10 +874,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     // The one that no other fits better. Two that nothing tells apart can both be worse than a third one.
     var best      = accepted.count != 0 ? accepted[0] : NoValue
+    var choices: Array!{SymbolId}     // The functions that no other one beats
     var unbeaten  = 0_u32
     var strongest = NoValue
+    var isOwnBest = false
     var isRanked  = accepted.count > 1 and hasRanks(body, site)
-    var ranks: Array!{u64}
+    var ranks:   Array!{u64}
     var highest   = 0_u64
     for index in accepted where isRanked
     {
@@ -824,24 +909,72 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
         if not isBeaten
         {
-            best     = index
-            unbeaten += 1
+            // What the source keeps for itself comes before what the others declare.
+            let symbol = ref program.symbols[program.function(index).symbol]
+            let isOwn  = symbol.isPrivate and symbol.unit == body.unit
+            if isOwn and not isOwnBest
+            {
+                isOwnBest = true
+                unbeaten  = 0
+                choices.clear()
+            }
+
+            if isOwn == isOwnBest
+            {
+                best     = index
+                unbeaten += 1
+                choices.add(program.function(index).symbol)
+            }
         }
     }
 
     if best == NoValue
     {
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
-        noteCandidates(body, site, hasGenerics ? candidates.toSlice() : fitting.toSlice())
-        return Operand.error()
+        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     if unbeaten != 1
     {
-        return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
+        // The function that the source keeps for itself comes before one of the module that takes the same.
+        best = ownedBy(program, body.unit, accepted.toSlice())
+    }
+
+    if best == NoValue
+    {
+        return rejectAmbiguous(body, site.calleeNode, program.symbols[first].name, choices.toSlice())
+    }
+
+    if copiesUnique(body, site, best)
+    {
+        // The form that copies does not exist for this type.
+        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     return callFunction(body, best, site)
+}
+
+// Returns the only one of the functions that is private to a source, or `NoValue`.
+private func ownedBy(program: *const Program, unit: u32, functions: [..] const u32)->u32
+{
+    var result = NoValue
+    for index in functions
+    {
+        let info   = ref program.functions[index]
+        let symbol = ref program.symbols[info.symbol]
+        if not symbol.isPrivate or symbol.unit != unit
+        {
+            continue
+        }
+
+        if result != NoValue
+        {
+            return NoValue
+        }
+
+        result = index
+    }
+
+    return result
 }
 
 // Finds the arguments that a function receives as code, which are not evaluated.
@@ -954,6 +1087,7 @@ func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
     }
 
     request.explicit = site.explicit
+    request.lender   = site.lender
     request.given    = site.given
     request.order    = #move order
     return specialize(body, function, ref request)
@@ -962,12 +1096,15 @@ func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
 // Evaluates the arguments that have a type of their own, and returns whether they are all right.
 func evaluateArguments(body: *Body, site: *CallSite)->bool
 {
-    var isRight = true
+    var isRight   = true
+    var isWaiting = false
+    var facts     = saveFacts(body)
     for ref argument in site.arguments where argument.node != 0
     {
         if argument.isEvaluated
         {
-            isRight = isRight and not argument.value.isError()
+            isRight   = isRight and not argument.value.isError()
+            isWaiting = isWaiting or argument.isLookedAt
             continue
         }
 
@@ -986,7 +1123,23 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
         case .AutoMemberAccessExpr where not isAroundMember(body, argument.node):
             break
 
-        case .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
+        case .StructLiteral, .ArrayLiteral:
+
+            // It is written once its type is chosen, and what follows it must wait.
+            if not body.isConstant and not argument.isTried and runsCode(body, argument.node)
+            {
+                isWaiting        = true
+                argument.isTried = true
+                discard lookQuietly(body, argument.node, true)
+            }
+
+            isWaiting = isWaiting or argument.isTried
+
+        case .ClosureExpr:
+            let captures = body.tree().childList(insideParens(body.tree(), argument.node), Slot.ClosureExpr.Captures)
+            isWaiting = isWaiting or not body.isConstant and captures.count != 0
+
+        case .FunctionExpr:
             break
 
         case .BinaryExpr where joinsMembers(body, argument.node):
@@ -996,7 +1149,7 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             break
 
         case .ConditionalExpr where choosesMembers(body, argument.node):
-            break
+            isWaiting = isWaiting or not body.isConstant and runsCode(body, argument.node)
 
         case .SuffixLiteral, .UnaryExpr where ownSuffixOf(body, argument.node) != 0:
             break
@@ -1006,15 +1159,117 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             // What it is given to decides the type of the literals.
             argument.value = evaluateItemQuietly(body, argument.node)
             isRight        = isRight and not argument.value.isError()
+            isWaiting      = isWaiting or not body.isConstant and runsCode(body, argument.node)
+
+        case where isWaiting and not body.isConstant and changes(body, argument.node):
+            argument.value       = lookAtArgument(body, argument.node)
+            argument.isEvaluated = true
+            argument.isLookedAt  = true
+            isRight              = isRight and not argument.value.isError()
 
         default:
             argument.value       = body.detach(evaluateGivenItem(body, argument.node))
             argument.isEvaluated = true
             isRight              = isRight and not argument.value.isError()
+            if argument.value.kind == .Place and
+               body.kindOf(argument.value.type) == .Struct and
+               guardsBorrows(body)
+            {
+                // The call holds it while the next ones are computed.
+                isWaiting = true
+            }
+
+            if not isWaiting
+            {
+                facts = saveFacts(body)
+            }
         }
     }
 
+    if isWaiting
+    {
+        // What the ones that wait prove is only known once they are written.
+        restoreFacts(body, ref facts)
+    }
+
     return isRight
+}
+
+// Returns the value of an argument whose code is written later, after the one of an argument before it.
+private func lookAtArgument(body: *Body, node: NodeId)->Operand
+{
+    let mark       = body.builder.mark()
+    let ends       = body.defers.count
+    let wasLooking = body.isLooking
+    body.isLooking = true
+    let value = evaluateGivenItem(body, node)
+    body.isLooking = wasLooking
+    body.builder.rewind(mark)
+    body.defers.resize(ends)
+    return value
+}
+
+// Returns the value of an argument when its turn comes.
+private func takeArgument(body: *Body, argument: *CallArgument, type: TypeId)->Operand
+{
+    if argument.isEvaluated and not argument.isLookedAt
+    {
+        return argument.value
+    }
+
+    let result = argument.isLookedAt ? evaluateGivenItem(body, argument.node) : evaluateArgument(body, argument.node, type)
+    if argument.isLookedAt
+    {
+        argument.value      = result
+        argument.isLookedAt = false
+    }
+
+    return result
+}
+
+// Returns whether the value of an expression can depend on when it is computed.
+private func changes(body: *Body, node: NodeId)->bool
+{
+    switch body.tree().kindOf(insideParens(body.tree(), node))
+    {
+    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral, .SuffixLiteral,
+         .CharacterLiteral, .StringLiteral, .BoolLiteral, .NullLiteral:
+        return false
+
+    default: return true
+    }
+}
+
+// Returns whether computing an expression can change something, or prove something.
+private func runsCode(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    if node == 0
+    {
+        return false
+    }
+
+    switch tree.kindOf(node)
+    {
+    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral,
+         .SuffixLiteral, .CharacterLiteral, .StringLiteral, .BoolLiteral,
+         .NullLiteral, .Identifier, .AutoMemberAccessExpr, .FunctionExpr:
+        return false
+
+    case .ParenExpr, .MemberAccessExpr, .ArrayLiteral, .StructLiteral, .NamedArgument,
+         .ConditionalExpr, .BinaryExpr, .RelationalExpr, .LogicalExpr, .CastExpr:
+        var children: Array!{NodeId}
+        tree.children(node, ref children)
+        for child in children where runsCode(body, child)
+        {
+            return true
+        }
+
+        return false
+
+    case .UnaryExpr: return body.operatorOf(node) != .SymMinus or runsCode(body, tree.slot(node, 0))
+    default:         return true
+    }
 }
 
 // Returns whether an argument is a `.Name`, or some that are joined, of the enum of an argument before it.
@@ -1108,7 +1363,15 @@ private func canTake(body: *Body, site: *CallSite, first: SymbolId)->bool
             resolveSignature(program, item.index)
             if matchArguments(body, site, item.index, ref order)
             {
-                fitting.add(item.index)
+                // A short name only means something once the arguments decided the types of a generic function.
+                let isOpen   = program.function(item.index).generic != 0
+                let tried    = beginAttempt(program)
+                let instance = isOpen ? specializeFor(body, item.index, site) : item.index
+                endAttempt(program, tried)
+                if instance != NoValue
+                {
+                    fitting.add(instance)
+                }
             }
         }
 
@@ -1229,7 +1492,7 @@ func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
                 continue
             }
 
-            if not acceptsArgument(body, site, j, type, params[i].isVariadic and body.typeOf(params[i].type).flags & .Open != .Zero)
+            if not acceptsArgument(body, site, function, j, type, params[i].isVariadic and body.typeOf(params[i].type).flags & .Open != .Zero)
             {
                 return false
             }
@@ -1240,7 +1503,7 @@ func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
 }
 
 // Returns whether the arguments that a function received are the ones that another one takes, unchanged.
-private func isForwarded(site: *const CallSite, first: u32, param: Parameter)->bool
+func isForwarded(site: *const CallSite, first: u32, param: Parameter)->bool
 {
     return param.isVariadic and
            first != NoValue and
@@ -1253,10 +1516,11 @@ private func rejectLent(body: *Body, value: Operand, type: TypeId, node: NodeId,
 {
     let program = body.program
     let goal    = Format.toString("#move %", program.typeName(type))
+    let given   = Format.toString(isTakenFromLet(value) ? "#move const %" : "%", program.typeName(value.type))
     let index   = Format.toString("%", context.index)
     return body.reject(.SemaErrCannotCast,
                        node,
-                       {"type", program.typeName(value.type)},
+                       {"type", given},
                        {"requested-type", goal},
                        {"index", index},
                        {"sym", program.names.get(context.callee)},
@@ -1272,7 +1536,7 @@ private func lendsAddress(body: *Body, value: Operand, type: TypeId)->bool
            body.isAggregate(type)
 }
 
-private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId, isOpen: bool)->bool
+private func acceptsArgument(body: *Body, site: *const CallSite, function, index: u32, type: TypeId, isOpen: bool)->bool
 {
     let argument = ref site.arguments[index]
     if argument.value.kind == .Code
@@ -1292,6 +1556,14 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
 
     if not argument.isEvaluated
     {
+        if body.kindOf(type) == .Slice and
+           not (body.typeOf(type).flags & .Const) and
+           body.tree().kindOf(insideParens(body.tree(), argument.node)) == .ArrayLiteral
+        {
+            // Nothing can write in the literal.
+            return false
+        }
+
         if argument.isLiteral and (body.kindOf(type) == .Slice or body.kindOf(type) == .Array)
         {
             let element = body.typeOf(type).element
@@ -1307,7 +1579,7 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
 
     if index == 0 and site.hasReceiver
     {
-        return acceptsReceiver(body, argument.value, type)
+        return acceptsReceiver(body, argument.value, type, isOperator(body.program, function))
     }
 
     return accepts(body.program, argument.value, type, {role: .Argument, isOpen: isOpen})
@@ -1342,8 +1614,25 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
     case .BinaryExpr:           return kind == .Enum
     case .ConditionalExpr:      return fitsChoice(body, node, type)
     case .StructLiteral:        return fitsStruct(body, node, type)
-    case .ArrayLiteral:         return kind == .Array or kind == .Slice
+    case .ArrayLiteral:         return (kind == .Array or kind == .Slice) and fitsElement(body, node, body.typeOf(type).element)
     default: return kind == .Function
+    }
+}
+
+// Returns whether the first element of an array literal can be given to a type.
+private func fitsElement(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let tree     = body.tree()
+    let children = tree.childList(node, Slot.ArrayLiteral.Children)
+    if children.count == 0 or type == Native.Invalid
+    {
+        return true
+    }
+
+    switch tree.kindOf(insideParens(tree, children[0]))
+    {
+    case .IntegerLiteral, .StringLiteral, .FloatLiteral, .BoolLiteral, .CharacterLiteral: return accepts(body.program, evaluateItemQuietly(body, children[0]), type, {role: .Argument})
+    default: return true
     }
 }
 
@@ -1557,22 +1846,38 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
                   ? isExact(body, argument.element, body.typeOf(param.type).element)
                   : isExactLambda(body, argument.node, param.type)
     let isNear = not isSame and isNearest(body, argument, param.type)
+
+    // Nothing can be written in a literal, so a slice that can be written comes last.
+    if not argument.isEvaluated and argument.isLiteral
+    {
+        let record     = body.typeOf(param.type)
+        let isWritable = record.kind == .Slice and not (record.flags & .Const)
+        return (isAsked ? 4_u32 : 0) + (isWritable ? 0 : isSame ? 3 : 1)
+    }
+
     return (isAsked ? isSame ? 6_u32 : 4 : isSame ? 2 : 0) + (isNear ? 1 : 0)
 }
 
 // Returns whether a parameter is the natural one for an argument that has another type, or none: the elements of an
-// array that can be written stay so, and a name after a dot is first one of the enum around it.
+// array that can be written stay so, those of a literal do not, and a name after a dot is first one of the enum
+// around it.
 private func isNearest(body: *Body, argument: *const CallArgument, type: TypeId)->bool
 {
+    let node = argument.node != 0 ? insideParens(body.tree(), argument.node) : 0_u32
+    if node != 0 and body.tree().kindOf(node) == .ArrayLiteral
+    {
+        return body.kindOf(type) == .Slice and cast(bool, body.typeOf(type).flags & .Const)
+    }
+
     if not argument.isEvaluated
     {
-        return body.openEnums.contains(type) and body.tree().kindOf(insideParens(body.tree(), argument.node)) == .AutoMemberAccessExpr
+        return body.openEnums.contains(type) and body.tree().kindOf(node) == .AutoMemberAccessExpr
     }
 
     return argument.value.type != 0 and
            body.kindOf(argument.value.type) == .Array and
            body.kindOf(type) == .Slice and
-           not (body.typeOf(type).flags & .Const)
+           cast(bool, body.typeOf(type).flags & .Const) != cast(bool, argument.value.flags & .Mutable)
 }
 
 func isExact(body: *Body, value: Operand, type: TypeId)->bool
@@ -1594,141 +1899,6 @@ func isExact(body: *Body, value: Operand, type: TypeId)->bool
            cast(bool, record.flags & .Const) != cast(bool, value.flags & .Mutable)
 }
 
-// Tells why each candidate cannot take the arguments: first those that a type stops, then the others.
-func noteCandidates(body: *Body, site: *const CallSite, candidates: [..] const u32)
-{
-    let program = body.program
-    var others: Array!{u32}
-    var order:  Array!{u32}
-    for index in candidates
-    {
-        if program.function(index).symbol == 0
-        {
-            continue
-        }
-
-        if noteGeneric(body, site, index)
-        {
-            continue
-        }
-
-        if not matchArguments(body, site, index, ref order) or not noteMismatch(body, site, index, ref order)
-        {
-            others.add(index)
-        }
-    }
-
-    for index in others
-    {
-        let info   = deref program.function(index)
-        let params = program.paramsOf(index)
-        let given  = site.arguments.count - (site.hasReceiver ? 1_u64 : 0_u64)
-        let wanted = cast(u64, info.paramCount) - (site.hasReceiver and info.isMethod ? 1_u64 : 0_u64)
-        if given <= wanted
-        {
-            continue
-        }
-
-        var name = String.from("func(")
-        for ref param, i in params
-        {
-            name.appendFormat("%%: %", i ? ", " : "", program.names.get(param.name), program.typeName(param.type))
-        }
-
-        name.append(")")
-        if info.returnType != Native.Void and info.returnType != Native.Invalid
-        {
-            name.appendFormat("->%", program.typeName(info.returnType))
-        }
-
-        let node   = site.arguments[site.arguments.count - given + wanted].node
-        let reason = Format.toString("accepts %, found %", countText(wanted).toString(), given)
-        body.report(.SemaNoteOverloadCandidateFailed, node, {"sym", name}, {"what", reason})
-    }
-}
-
-// Tells why a candidate has no instance for the arguments. Returns false when it needs none.
-private func noteGeneric(body: *Body, site: *const CallSite, index: u32)->bool
-{
-    let program = body.program
-    let info    = deref program.function(index)
-    let given   = countText(site.arguments.count - (site.hasReceiver ? 1_u64 : 0_u64))
-    var reason  = Format.toString("its parameters do not accept %", given.toString())
-    var isNoted = info.generic != 0
-    for item in site.rejected where item.function == index
-    {
-        switch item.reason
-        {
-        case .SemaErrFunctionWhereFailed, .SemaErrFunctionWhereNotBool,
-             .SemaErrFunctionWhereNotConst:
-            reason  = "its constraint refuses these arguments"
-            isNoted = true
-
-        case .SemaErrGenericParameterNotDeduced, .SemaErrGenericTypeDeductionConflict,
-             .SemaErrGenericValueDeductionConflict:
-            reason  = "its generic parameters cannot be deduced from these arguments"
-            isNoted = true
-
-        default:
-            break
-        }
-    }
-
-    if isNoted
-    {
-        let symbol = deref ref program.symbols[info.symbol]
-        program.reportToken(symbol.unit, .SemaNoteOverloadCandidateFailed, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", reason})
-    }
-
-    return isNoted
-}
-
-// Tells which argument a candidate refuses. Returns false when none is.
-private func noteMismatch(body: *Body, site: *const CallSite, index: u32, order: *const Array!{u32})->bool
-{
-    let program = body.program
-    let info    = deref program.function(index)
-    for i in info.paramCount
-    {
-        let param = deref ref program.params[info.firstParam + i]
-        let place = order[i]
-        if place == NoValue or param.isVariadic or param.type == Native.Invalid
-        {
-            continue
-        }
-
-        let argument = ref site.arguments[place]
-        if argument.node == 0 or
-           not argument.isEvaluated or
-           accepts(program, argument.value, param.type, {role: .Argument})
-        {
-            continue
-        }
-
-        let name   = program.names.get(param.name)
-        let number = place + (site.hasReceiver ? 0_u32 : 1_u32)
-        let source = program.typeName(argument.value.type)
-        let target = program.typeName(param.type)
-        var reason = Format.toString("parameter '%' needs '%', but argument % has type '%'", name, target, number, source)
-        if body.kindOf(argument.value.type) == .Struct and body.kindOf(param.type) == .Struct
-        {
-            let first  = program.types.structOf(argument.value.type).fieldCount
-            let second = program.types.structOf(param.type).fieldCount
-            reason = Format.toString("parameter '%' cannot accept argument %: cannot cast from '%' to '%'", name, number, source, target)
-            if first != second
-            {
-                reason.appendFormat("; source provides % %, destination needs %", first, first == 1 ? "field" : "fields", second)
-            }
-        }
-
-        let callee = program.names.get(program.symbols[info.symbol].name)
-        body.report(.SemaNoteOverloadCandidateFailed, argument.node, {"sym", callee}, {"what", reason})
-        return true
-    }
-
-    return false
-}
-
 func countText(count: u64)->String
 {
     return Format.toString("% %", count, count == 1 ? "argument" : "arguments")
@@ -1737,7 +1907,10 @@ func countText(count: u64)->String
 // ------------------------------------------------------------------------------------------------
 // Calls
 
-private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
+// Returns whether a method accepts the value it is called on.
+//
+// As in `swc-cpp`, an operator can also be called on a constant that it could change.
+private func acceptsReceiver(body: *Body, value: Operand, type: TypeId, isOperator: bool)->bool
 {
     let record = body.typeOf(type)
     if body.kindOf(value.type) == .Interface
@@ -1750,49 +1923,30 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
         return cast(bool, record.flags & .Const) or
                cast(bool, value.flags & .Mutable) or
                isHeldByLet(value) or
-               value.kind == .Data
+               value.kind == .Place and
+               value.flags & .Dotted or
+               value.kind == .Data and
+               (isOperator or not (value.flags & .Constant))
     }
 
     return accepts(body.program, value, type, {})
 }
 
+// Returns whether an operator of the language calls a function.
+private func isOperator(program: *const Program, function: u32)->bool
+{
+    return isReserved(program.names.get(program.symbols[program.functions[function].symbol].name))
+}
+
 // Returns whether a value is a whole `let` variable that has a place of its own.
 func isHeldByLet(value: Operand)->bool
 {
-    return value.kind == .Place and value.local != 0 and cast(bool, value.flags & .Let)
-}
-
-// Returns whether what comes before the name of a method is the result of another one, or a field of it.
-private func isFromMethod(body: *Body, callee: NodeId)->bool
-{
-    let tree = body.tree()
-    var node = callee
-    while tree.kindOf(node) == .MemberAccessExpr
-    {
-        node = insideParens(tree, tree.child(node, Slot.MemberAccessExpr.Left))
-    }
-
-    if tree.kindOf(node) != .CallExpr
-    {
-        return false
-    }
-
-    let made = tree.child(node, Slot.CallExpr.Callee)
-    if tree.kindOf(made) != .MemberAccessExpr
-    {
-        return tree.kindOf(made) == .AutoMemberAccessExpr
-    }
-
-    // The function of a type, as in `Type.make()`, has no receiver.
-    let left = tree.child(made, Slot.MemberAccessExpr.Left)
-    let name = tree.kindOf(left) == .Identifier ? body.nameOf(left) : 0_u32
-    let kind = name == 0 or body.findLocal(name) != 0 ? SymbolKind.None : body.program.symbols[findSymbol(body, name)].kind
-    return kind == .None or kind == .Constant or kind == .Global
+    return value.kind == .Place and cast(bool, value.flags & .Let)
 }
 
 // Converts the value written before the dot to the first parameter of a function, taking its address
 // if needed.
-private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
+func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
 {
     let program = body.program
     let record  = deref body.typeOf(type)
@@ -1804,7 +1958,13 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     let callee = program.symbols[program.function(function).symbol].name
     if record.kind != .Pointer or record.element != value.type
     {
-        return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
+        return convert(body, value, type, node, {role: .Argument, name: ReceiverName, callee: callee, index: 1})
+    }
+
+    if program.types.kindOf(value.type) == .Struct and isBroken(program, value.type)
+    {
+        // Nothing is known about what its methods do.
+        return Operand.error()
     }
 
     // What a method does to a temporary value would be lost, unless the value has an end of its own.
@@ -1813,13 +1973,16 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     // A function that is no method names what it writes.
     let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not program.function(function).isMethod)
 
-    // As in `swc`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
-    // first, as in `.part.act()`, and the result of another method. One that is proven to change the value is refused.
+    // As in `swc-cpp`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
+    // first, as in `.part.act()`, and the result of a call. One that is proven to change the value is refused.
+    //
+    // The address of an element does not outlive a value that goes away.
     //
     // What the code given to a macro does cannot be read in the macro: it works on a copy of a known value.
     let isMacro    = program.function(function).attributes.flags & .Macro != .Zero
     let isExpanded = value.kind == .Data and isMacro and not (record.flags & .Const)
-    let isKnown    = isLost ? isFromMethod(body, node) : cast(bool, value.flags & (OperandFlags.Let | .Dotted)) or value.kind == .Data
+    let isPlace    = program.names.get(callee) == "opIndexPtr"
+    let isKnown    = isLost and not isPlace or cast(bool, value.flags & (OperandFlags.Let | .Dotted)) or value.kind == .Data and (isOperator(program, function) or not (value.flags & .Constant))
     let isHeld     = isKnown and not writesReceiver(program, function)
     if not (record.flags & .Const) and
        not (value.flags & .Mutable) and
@@ -1827,7 +1990,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
        not isHeld and
        not isExpanded
     {
-        let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
+        let source = program.typeName(isLost or value.flags & .Constant ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)
         return body.reject(.SemaErrCannotCastConst, node, {"type", source}, {"requested-type", program.typeName(type)}, {"receiver-fn", name})
     }
@@ -1847,6 +2010,33 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     let copy = body.addStorage(value.type)
     body.store(copy, value)
     return Operand.value(type, body.addressOf(copy))
+}
+
+// Returns the form of a function that a call uses: the code of an inline one takes the place of the call, and does not
+// make the checks that the code around has given up, unless its own attributes ask for them.
+private func checkedLike(body: *Body, function: u32)->u32
+{
+    let program = body.program
+    let info    = deref program.function(function)
+    let kept    = info.attributes.checks & (body.checks | info.attributes.asked | ~SafetyChecks.All)
+    let isBound = info.captureCount != 0 or info.isLambda or info.kind != .Normal or info.bodyState == .Failed
+    if not (info.attributes.flags & .Inline) or isBound or kept == info.attributes.checks
+    {
+        return function
+    }
+
+    for ref form in program.unchecked where form.function == function and form.checks == kept
+    {
+        return form.written
+    }
+
+    var added = info
+    added.attributes.checks = kept
+    added.bodyState         = .Waiting
+    added.isLazy            = true
+    let written = addFunction(program, added)
+    program.unchecked.add({function, kept, written})
+    return written
 }
 
 func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
@@ -1884,6 +2074,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return isKnown ? reportMismatch(body, index, site, ref order) : Operand.error()
     }
 
+    noteCall(body, site.calleeNode, info.symbol)
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
         return expandCall(body, index, site, ref order)
@@ -1891,8 +2082,10 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     var values = program.takeOperands()
     defer program.giveOperands(#move values)
-    var rest: Array!{Operand}
+    var rest:   Array!{Operand}
+    var opened: Array!{Operand}
     var isWrong = false
+    let holds   = guardsBorrows(body) and info.kind != .Foreign and info.kind != .Host
     let count   = info.paramCount
     let owner   = signalOwner(body, site, index)
     values.resize(count)
@@ -1923,7 +2116,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         // Only a name stands for arguments that a function received.
         let isAlone = param.isVariadic and not isPassed and order[place] == i and i + 1 == site.arguments.count
         let isName  = isAlone and body.tree().kindOf(argument.node) == .Identifier
-        var value   = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        var value   = takeArgument(body, argument, param.type)
         param.type = signalType(body, base, owner, value)
         if isOpen and info.kind == .Foreign
         {
@@ -1954,10 +2147,16 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         {
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
             let isNative  = info.kind == .Foreign or info.attributes.flags & .Native != .Zero
-            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number}
+            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number, isMoved: param.isMove and not param.isForward}
             let hadErrors = program.errors
+            if holds and isOpen and body.sizeOf(value.type) > 8
+            {
+                // The `any` made of it refers to it.
+                value = openBorrow(body, value, ref param, index, argument.node, ref opened)
+            }
+
             value = info.shared != 0 ? fitErased(program, value, param.type) : value
-            value = param.isMove and lendsAddress(body, value, param.type)
+            value = param.isMove and (lendsAddress(body, value, param.type) or not param.isForward and isTakenFromLet(value))
                     ? rejectLent(body, value, param.type, argument.node, context)
                     : convert(body, value, param.type, argument.node, context)
             if param.type != base and value.isValue()
@@ -1968,15 +2167,21 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
             if value.isError() and
                program.errors != hadErrors and
-               info.unit == body.unit and
-               param.token != NoToken and
-               not argument.value.isError()
+               program.lastPlace.id == .SemaErrCannotCast and
+               param.token != NoToken
             {
                 noteParameter(body, param, symbol)
             }
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
+        if holds and
+           not param.isVariadic and
+           argument.node != 0 and
+           not isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
+        {
+            value = openBorrow(body, value, ref param, index, argument.node, ref opened)
+        }
 
         // An inline function takes the value before the next arguments, which can change it.
         let last = site.arguments.back().node
@@ -1999,10 +2204,10 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         {
             value = ownCopy(body, value, argument.node)
         }
-
-        else if isRegisterStruct(body, value)
+        else if not (info.attributes.flags & .Inline) and isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
         {
-            // It travels as a number does: what the function changes elsewhere does not reach it.
+            // It travels as a number does: what the function changes elsewhere does not reach it. An
+            // inline function makes this copy itself when it needs one.
             let copy = body.addStorage(value.type)
             body.store(copy, value)
             value = copy
@@ -2073,13 +2278,29 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     let isValue = site.target.isValue()
     if info.kind == .Prototype and not isSlot and not isValue
     {
-        return body.unsupported(site.node, "a method of an interface without its object")
+        return info.slot == 0
+               ? body.reject(.SemaErrUnknownSymbol, site.calleeNode, {"sym", program.names.get(symbol.name)})
+               : body.unsupported(site.node, "a method of an interface without its object")
     }
 
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
     if info.kind == .Foreign
     {
         return callForeign(body, index, ref values, rest.toSlice(), result, site)
+    }
+
+    let targetFlags = isValue and site.target.kind != .Function ? body.typeOf(site.target.type).flags : .Zero
+    if targetFlags & .Native
+    {
+        for i in values.count
+        {
+            values[i] = lendArray(body, values[i])
+        }
+
+        let isWindows = targetFlags & .Windows != .Zero
+        let value     = emitNativeCall(body, NoValue, body.scalar(site.target), values.toSlice(), count, result, site.destination, site.node, isWindows)
+        endWhenNoReturn(body, info)
+        return value
     }
 
     var op      = isSlot ? IrOp.CallIndirect : info.kind == .Host ? IrOp.CallHost : IrOp.Call
@@ -2092,7 +2313,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         let place   = body.kindOf(site.target.type) == .Closure ? body.placeOf(site.target) : Operand.nothing()
         let isKnown = site.target.kind == .Function
         op      = isKnown ? .Call : .CallIndirect
-        callee  = isKnown ? site.target.first : place.kind == .Place ? body.builder.load(.I64, place.first, place.bits) : body.scalar(site.target)
+        callee  = isKnown ? withoutEntry(program, site.target.first) : place.kind == .Place ? body.builder.load(.I64, place.first, place.bits) : body.scalar(site.target)
         capture = place.kind == .Place ? body.builder.addressAt(place.first, place.bits + 8) : NoValue
         canFail = canFail and (not isKnown or program.function(program.owners[site.target.first]).isFallible)
         if info.isFallible and not canFail
@@ -2109,12 +2330,20 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     {
         callee = isSlot
                  ? body.builder.load(.I64, body.pair(site.arguments[0].value).second, cast(u64, info.slot) * 8)
-                 : targetOf(program, index)
+                 : targetOf(program, checkedLike(body, index))
     }
 
+    let first = body.builder.target.code.count
     if not canFail
     {
         let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node, capture: capture)
+        markStructure(body, ref info, first)
+        closeBorrows(body, ref opened)
+        if isSlot
+        {
+            markRequest(body, info)
+        }
+
         endWhenNoReturn(body, info)
         return value
     }
@@ -2127,6 +2356,8 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state, capture)
+    markStructure(body, ref info, first)
+    closeBorrows(body, ref opened)
     endWhenNoReturn(body, info)
     return value
 }
@@ -2171,6 +2402,34 @@ private func passExtra(body: *Body, given: Operand, node: NodeId)->Operand
     return body.detach(lendArray(body, settleMove(body, settle(body, given, node), node)))
 }
 
+// Returns the type that a parameter of a macro has in its code. One declared `maybe` that is given
+// a value never null is not `maybe` there, and a method that lets a `maybe *void` out keeps the
+// pointer it receives.
+private func typeOfGiven(body: *const Body, given: Operand, param: Parameter, node: NodeId, isMethod: bool)->TypeId
+{
+    let types = ref body.program.types
+    if not types.allowsNull(param.type) or
+       body.kindOf(given.type) == .Null or
+       given.kind == .Constant and
+       body.tree().kindOf(node) == .Identifier or
+       types.allowsNull(given.type) and
+       given.flags & .Checked == .Zero
+    {
+        return param.type
+    }
+
+    let plain  = types.withoutFlags(param.type, .Maybe)
+    let source = types.withoutFlags(given.type, .Maybe)
+    if types.allowsNull(given.type) or
+       types.withoutFlags(types.plainOf(given.type), .Maybe) == types.withoutFlags(types.plainOf(param.type), .Maybe)
+    {
+        return plain
+    }
+
+    let isOpaque = body.kindOf(plain) == .Pointer and body.kindOf(body.typeOf(plain).element) == .Void
+    return isMethod and param.init != 0 and isOpaque and body.kindOf(source) == .Pointer ? source : param.type
+}
+
 // Evaluates the arguments of a call to a macro or to a mixin, then writes its code.
 //
 // A variable is given as it is, so that both sides see its changes.
@@ -2181,6 +2440,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     let symbol  = deref ref program.symbols[info.symbol]
     let count   = info.paramCount
     var values: Array!{Operand}
+    var rest:   Array!{Operand}
     var isWrong = false
     values.resize(count)
     for ref argument, i in site.arguments
@@ -2191,7 +2451,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             place += 1
         }
 
-        let param = deref ref program.params[info.firstParam + place]
+        var param = deref ref program.params[info.firstParam + place]
         if body.kindOf(param.type) == .Code
         {
             values[place] = argument.value.kind == .Code
@@ -2201,12 +2461,29 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             continue
         }
 
-        if param.isVariadic
+        let isPacked = param.isVariadic and not isForwarded(site, cast(u32, i), param)
+        let whole    = param.type
+        var isOpen: bool
+        if isPacked
         {
-            return body.unsupported(site.node, "a macro with a variable number of arguments")
+            isOpen     = body.typeOf(whole).flags & .Open != .Zero
+            param.type = body.typeOf(whole).element
         }
 
-        var value = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        var value = takeArgument(body, argument, param.type)
+        if isPacked and
+           i + 1 == site.arguments.count and
+           order[place] == i and
+           value.type == whole and
+           value.isValue()
+        {
+            // The arguments that a function received go on as they are.
+            argument.value       = value
+            argument.isEvaluated = true
+            values[place]        = value
+            continue
+        }
+
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, index)
@@ -2220,7 +2497,19 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             }
 
             let number = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
-            value = convert(body, value, param.type, argument.node, {role: .Argument, name: param.name, callee: symbol.name, index: number})
+            let given  = value
+            value = convert(body, value, param.type, argument.node, {role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number})
+            if value.isValue() and not isPacked
+            {
+                value.type = typeOfGiven(body, given, param, argument.node, site.hasReceiver)
+            }
+        }
+
+        if isPacked
+        {
+            isWrong = isWrong or value.isError()
+            rest.add(value.isError() ? value : body.detach(lendArray(body, value)))
+            continue
         }
 
         // A value that is no variable is computed once.
@@ -2236,10 +2525,15 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     for i in count
     {
         let param = deref ref program.params[info.firstParam + i]
-        if order[i] == NoValue
+        if param.isVariadic and (order[i] == NoValue or not isForwarded(site, order[i], param))
         {
-            values[i] = missingArgument(body, info, param, site.node)
-            isWrong   = isWrong or values[i].isError()
+            values[i] = packArguments(body, param.type, rest.toSlice())
+        }
+        else if order[i] == NoValue
+        {
+            values[i]       = missingArgument(body, info, param, site.node)
+            values[i].flags |= .Late     // A default value, for `bindParam`
+            isWrong         = isWrong or values[i].isError()
         }
     }
 
@@ -2275,14 +2569,26 @@ private func packArguments(body: *Body, type: TypeId, values: [..] const Operand
     return Operand.value(type, body.addressOf(place), body.builder.constant(.I64, values.count))
 }
 
-// Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes.
-private func isRegisterStruct(body: *Body, value: Operand)->bool
+private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size & (size - 1) == 0
+
+// Returns whether a parameter of a type is a struct or a closure that the caller lends.
+//
+// Nothing can write to it before the call ends: a program that does is wrong, and `swc-cpp` checks that in
+// its `devmode` configuration. No function needs a copy of it.
+func isLentStruct(program: *Program, type: TypeId)->bool
+{
+    let kind = program.types.kindOf(type)
+    return kind == .Closure or (kind == .Struct or kind == .Record) and not fitsRegister(program.types.sizeOf(type))
+}
+
+// Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes, or any plain struct for a
+// function with the C convention, which receives a copy.
+private func isPassedByCopy(body: *Body, value: Operand, isNative: bool)->bool
 {
     let kind = value.kind == .Place ? body.kindOf(value.type) : TypeKind.Invalid
     let size = kind == .Struct or kind == .Record ? body.program.types.sizeOf(value.type) : 0
     return size != 0 and
-           size <= 8 and
-           size & (size - 1) == 0 and
+           (isNative or fitsRegister(size)) and
            not (value.flags & (OperandFlags.Temporary | .Owned)) and
            cast(bool, value.flags & .Mutable) and
            lifetimeOf(body.program, value.type) == .Zero
@@ -2325,6 +2631,12 @@ private func noteParameter(body: *Body, param: Parameter, symbol: Symbol)
 // Returns what a call gives to a parameter it leaves out.
 private func missingArgument(body: *Body, info: FunctionInfo, param: Parameter, node: NodeId)->Operand
 {
+    if body.kindOf(param.type) == .Code
+    {
+        // The macro takes it from its own declaration.
+        return Operand.nothing()
+    }
+
     return isCallerLocation(body.program, info.unit, param.init) and param.type == locationType(body.program)
            ? expressionLocation(body, node)
            : defaultArgument(body.program, info, param)
@@ -2351,7 +2663,9 @@ func checkDefaults(program: *Program, info: FunctionInfo)
     for i in info.paramCount
     {
         var param = deref ref program.params[info.firstParam + i]
-        if param.init != 0 and param.type != Native.Invalid
+        if param.init != 0 and
+           param.type != Native.Invalid and
+           program.types.kindOf(param.type) != .Code
         {
             param.name = 0
             discard defaultArgument(program, info, param)
@@ -2420,7 +2734,23 @@ func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *cons
 
         if not isKnown
         {
-            return body.rejectToken(.SemaErrNamedArgumentUnknown, argument.nameNode, {"value", program.names.get(argument.name)}, {"sym", name})
+            var names: NameList
+            for i in hidden until params.count where params[i].name != 0
+            {
+                names.add(program.names.get(params[i].name))
+            }
+
+            discard body.rejectToken(.SemaErrNamedArgumentUnknown, argument.nameNode, {"value", program.names.get(argument.name)}, {"sym", name})
+            if names.count == 0
+            {
+                program.explain(.SemaNoteCallHasNoNamedArguments)
+            }
+            else
+            {
+                program.explain(.SemaNoteAvailableNamedArguments, {"values", names.text})
+            }
+
+            return Operand.error()
         }
 
         var isPlaced = false
@@ -2499,30 +2829,28 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return body.reject(.SemaErrNullableCall, site.calleeNode, {"type", program.typeName(target.type)})
     }
 
-    let isNative = record.flags & .Native != .Zero and target.kind != .Function
-    if not isNative
+    // The extra arguments of a C function are not packed.
+    let last       = record.count != 0 ? program.types.paramOf(target.type, record.count - 1) : Native.Void
+    let isVariadic = body.typeOf(last).flags & .Open != .Zero
+    let isEntry    = target.kind == .Function and program.function(program.owners[target.first]).kind == .Entry
+    let isNative   = record.flags & .Native != .Zero and (target.kind != .Function or isEntry)
+    if not isNative or not isVariadic
     {
         site.target = body.detach(target)
         return callFunction(body, describeCallee(body, target, site.calleeNode), site)
     }
 
-    let given      = Format.toString("%", site.arguments.count)
-    let last       = record.count != 0 ? program.types.paramOf(target.type, record.count - 1) : Native.Void
-    let isVariadic = body.typeOf(last).flags & .Open != .Zero
-    let isAccepted = isVariadic ? site.arguments.count + 1 >= record.count : site.arguments.count == record.count
-    if not isAccepted
+    if site.arguments.count + 1 < record.count
     {
-        let id = site.arguments.count > record.count
-                 ? DiagnosticId.SemaErrTooManyArguments
-                 : DiagnosticId.SemaErrTooFewArguments
-        return body.reject(id, site.node, {"what", countText(record.count)}, {"value", given})
+        let given = Format.toString("%", site.arguments.count)
+        return body.reject(.SemaErrTooFewArguments, site.node, {"what", countText(record.count)}, {"value", given})
     }
 
     var values: Array!{Operand}
     var isWrong = false
     for ref argument, i in site.arguments
     {
-        if isVariadic and i + 1 >= record.count
+        if i + 1 >= record.count
         {
             values.add(passExtra(body, evaluateGiven(body, argument.node), argument.node))
             isWrong = isWrong or values.back().isError()
@@ -2531,7 +2859,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
 
         let type  = program.types.paramOf(target.type, i)
         let given = evaluateGiven(body, argument.node, type)
-        let value = convert(body, given, type, argument.node, {isNative: isNative})
+        let value = convert(body, given, type, argument.node, {isNative: true})
         isWrong = isWrong or value.isError()
         values.add(lendArray(body, settleMove(body, value, argument.node)))
     }
@@ -2541,7 +2869,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return Operand.error()
     }
 
-    return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node, record.flags & .Windows != .Zero)
+    return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), record.count - 1, record.element, site.destination, site.node, record.flags & .Windows != .Zero)
 }
 
 // Writes a call whose arguments are ready.
@@ -2563,6 +2891,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
         storage = destination.kind == .Place and destination.type == result
                   ? destination
                   : body.addStorage(result)
+        nameResult(body, storage)
         registers.add(body.addressOf(storage))
     }
 
@@ -2614,7 +2943,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
 
     if not inMemory
     {
-        return Operand.value(result, first)
+        return Operand.value(result, isNumber(body.program, result) ? builder.markCount(first) : first)
     }
 
     return body.isPair(result) ? body.detach(storage) : own(body, storage)
@@ -2641,7 +2970,7 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
     flags |= info.isFallible ? .Fail : .Zero
     for ref param in program.paramsOf(first.index) where not (isShape and param.isMe)
     {
-        types.add(param.type)
+        types.add(param.type | (param.isMove ? MovedParam : 0))
         names.add(param.name)
         flags |= param.isMe ? .Method : .Zero
     }
@@ -2704,7 +3033,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         var params: Array!{TypeId}
         for ref param in program.paramsOf(item.index)
         {
-            params.add(param.type)
+            params.add(param.type | (param.isMove ? MovedParam : 0))
         }
 
         // One that cannot fail also stands for one that can.
@@ -2728,10 +3057,9 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         }
     }
 
-    let name = program.names.get(program.symbols[value.first].name)
     if count > 1
     {
-        return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function"}, {"sym", name})
+        return rejectAmbiguous(body, node, program.symbols[value.first].name, choices.toSlice())
     }
 
     if program.function(found).kind == .Host
@@ -2755,9 +3083,22 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         return Operand.value(type, body.builder.compute(.HostAddress, .I64, host))
     }
 
-    if program.function(found).attributes.flags & .Native and not hasPlainSignature(program, found)
+    if program.function(found).kind == .Prototype
     {
-        return body.unsupported(node, "the address of a C function that takes or returns a structure")
+        return body.reject(.SemaErrUnknownSymbol, node, {"sym", program.names.get(program.symbols[value.first].name)})
+    }
+
+    // Calls by name do not depend on the convention, but C expects it.
+    let flags = program.function(found).attributes.flags
+    if flags & .Native and (flags & .Windows or not hasPlainSignature(program, found))
+    {
+        if program.function(found).isFallible
+        {
+            return body.unsupported(node, "the address of a C function that takes or returns a structure and that can fail")
+        }
+
+        checkForeignVectors(program, found)
+        return {kind: .Function, type: type, first: targetOf(program, entryOf(program, found))}
     }
 
     return {kind: .Function, type: type, first: targetOf(program, found)}

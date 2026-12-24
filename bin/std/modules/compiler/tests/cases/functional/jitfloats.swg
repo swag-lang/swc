@@ -187,7 +187,7 @@ func bitsOf(b: *IrBuilder, type: IrType, value: IrValue)
     var b: IrBuilder
     for type in [IrType.F32, IrType.F64]
     {
-        for op in [IrOp.NegF, IrOp.SqrtF]
+        for op in [IrOp.NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]
         {
             discard b.begin("unary", type == .F64 ? .I64 : .I32, [type])
             bitsOf(ref b, type, b.unary(op, type, 0))
@@ -323,7 +323,14 @@ func fused(type: IrType, a, b, c: u64)->u64
     return cast #bit(u32, result)
 }
 
-// A product and a sum keep their two roundings, unless the options say otherwise.
+// Adds a product that no sum can leave exact.
+private func roundedProduct(b: *IrBuilder)->u32
+{
+    return b.emit(.MulF, .F64, .F64, 0, 1, RoundedFloat)
+}
+
+// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves `a * b - c`, the marked
+// operations and the strict functions.
 #test
 {
     #[Swag.CallingConvention(.C)]
@@ -342,29 +349,54 @@ func fused(type: IrType, a, b, c: u64)->u64
     discard b.begin("fused", .F64, params)
     b.ret(.F64, b.emit(.MulAddF, .F64, .F64, 0, 1, 2))
 
-    let x    = 1.0_f64 + 1.0 / 134217728.0
-    let y    = -1.0_f64 - 1.0 / 67108864.0
-    let rest = 1.0_f64 / 18014398509481984.0
+    // A mark on the product, on the sum, and the same product with and without it.
+    discard b.begin("rounded product", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, roundedProduct(ref b), 2))
+    discard b.begin("rounded sum", .F64, params)
+    b.ret(.F64, b.emit(.AddF, .F64, .F64, b.binary(.MulF, .F64, 0, 1), 2, RoundedFloat))
+    for isFirst in [false, true]
+    {
+        discard b.begin("both", .F64, params)
+        var sums: [2] u32
+        for i in 2_u32
+        {
+            sums[i] = b.binary(.AddF, .F64, isFirst == (i == 0) ? roundedProduct(ref b) : b.binary(.MulF, .F64, 0, 1), 2)
+        }
+
+        // Only the free one can have something left.
+        b.ret(.F64, b.binary(.SubF, .F64, sums[isFirst ? 1 : 0], b.binary(.MulF, .F64, sums[isFirst ? 0 : 1], b.float64(3.0))))
+    }
+
+    let x      = 1.0_f64 + 1.0 / 134217728.0
+    let y      = -1.0_f64 - 1.0 / 67108864.0
+    let rest   = 1.0_f64 / 18014398509481984.0
+    var joined = b.module
+    var strict = b.module
+    for i in joined.functions.count
+    {
+        contractFloats(ref joined.functions[i])
+        strict.functions[i].isStrictFloat = true
+        contractFloats(ref strict.functions[i])
+    }
+
     for level in [OptimizationLevel.None, .Fast, .Full]
     {
         optimizeModule(ref b.module, level)
+        optimizeModule(ref joined, level)
+        optimizeModule(ref strict, level)
         let exact    = expect JitProgram.compile(ref b.module)
-        let contract = expect JitProgram.compile(ref b.module, JitOptions{contractFloats: true})
-        for i in 5_u32
+        let contract = expect JitProgram.compile(ref joined)
+        for i in 9_u32
         {
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
-            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == rest)
+            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 2 or i == 5 or i == 6 ? 0.0 : rest))
         }
 
-        // A strict function does as if nothing was allowed.
-        var strict = b.module
-        for ref function in strict.functions
-        {
-            function.isStrictFloat = true
-        }
+        Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
 
-        let program = expect JitProgram.compile(ref strict, JitOptions{contractFloats: true})
-        for i in 5_u32
+        // The function that asks for one rounding is the only one with something left.
+        let program = expect JitProgram.compile(ref strict)
+        for i in 9_u32
         {
             Swag.require(cast(Ternary, program.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
         }

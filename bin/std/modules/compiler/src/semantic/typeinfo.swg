@@ -176,11 +176,25 @@ namespace Swag
         }
         return false
     }
+    // Returns whether a description is the one of its type, and not a copy that a program made.
+    func isGenuine(type: typeinfo)->bool
+    {
+        let slot = cast(u64, cast(*const void, type)) + #offsetof(TypeInfo.unqualified) + 8
+        let info = deref cast(*const (*const DynamicStructInfo), slot)
+        return cast(maybe *const void, info.runtimeType) == cast(*const void, type)
+    }
     func fits(source, target: typeinfo)->bool
     {
+        if not isGenuine(source) or not isGenuine(target) { return false }
         let type = plainOf(source)
-        let goal = plainOf(target)
+        var goal = plainOf(target)
         if type == goal { return true }
+        if goal.kind == .Alias
+        {
+            // The strict name of an interface looks for the interface.
+            let raw = plainOf(cast(*const TypeInfoAlias, cast(*const void, goal)).rawType)
+            if raw.kind == .Interface { goal = raw }
+        }
         if type.flags & .Nullable != .Zero and goal.flags & .Nullable == .Zero { return false }
         let isWritten = goal.flags & .Const == .Zero
         let isRead    = isWritten and type.flags & .Const != .Zero
@@ -598,11 +612,13 @@ private func completeInfo(program: *Program, key: u64)
     let type  = cast #wrap (u32, key)
     if key >= ReadOnlyKey
     {
-        // It is the one of the type, with one more flag. Both lead to the same identity.
+        // It is the one of the type, with one more flag and an identity of its own.
         const Flags = cast(u64, #offsetof(Swag.TypeInfo.flags))
         let plain = describe(program, type)
         let copy  = program.infos.offsets.find(key).value
-        program.copyData(copy, plain, shapeOf(types, type).size)
+        let shape = shapeOf(types, type)
+        program.copyData(copy, plain, shape.size)
+        writeIdentity(program, copy, shape.record)
         program.writeData(copy + Flags, 4, program.readData(plain + Flags, 4) | cast(u32, Swag.TypeInfoFlags.ReadOnlyStorage))
         return
     }
@@ -965,7 +981,7 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
     var i = symbol + 1
     while i < program.symbols.count
     {
-        let item = ref program.symbols[i]
+        let item     = ref program.symbols[i]
         let isOwn    = item.parent == symbol or program.symbols[item.parent].kind == .Implementation and program.symbols[item.parent].parent == symbol
         let isMethod = isOwn and item.kind == .Function
         let isWhole  = isMethod and program.function(item.index).generic == 0
@@ -1097,7 +1113,11 @@ func lowerPreset(program: *Program, index: u32)
 // Values
 
 // Returns the name of a declaration with those of the scopes that hold it.
-func scopedName(program: *const Program, symbol: SymbolId)->String
+//
+// It leaves out the module of what only its own source sees, as nothing reaches it through the module.
+func scopedName(program: *const Program, symbol: SymbolId)->String => nameInside(program, symbol, isHidden(program, symbol))
+
+private func nameInside(program: *const Program, symbol: SymbolId, hidesModule: bool)->String
 {
     var parent = program.symbols[symbol].parent
     while parent != 0 and program.symbols[parent].name == 0
@@ -1122,7 +1142,8 @@ func scopedName(program: *const Program, symbol: SymbolId)->String
         name.append("}")
     }
 
-    return parent == 0 ? name : Format.toString("%.%", scopedName(program, parent).toString(), name.toString())
+    let isLast = parent == 0 or hidesModule and isModuleSpace(program, parent)
+    return isLast ? name : Format.toString("%.%", nameInside(program, parent, hidesModule).toString(), name.toString())
 }
 
 // Returns the name of a type with the scopes that hold what it is made of.
@@ -1310,6 +1331,24 @@ func compareInfos(body: *Body, left, right: Operand)->Operand
 // ------------------------------------------------------------------------------------------------
 // Dynamic values
 
+// Returns whether a value is an address that is only there to read what it refers to, and that is never null.
+func isLentAddress(body: *Body, value: Operand)->bool
+{
+    let record = body.typeOf(body.program.types.plainOf(value.type))
+    return record.kind == .Pointer and
+           record.flags & .Const != .Zero and
+           (record.flags & .Maybe == .Zero or value.flags & .Checked != .Zero)
+}
+
+// Returns whether a `...` receives what an address refers to. The receiver of a method stays an address.
+private func lendsValue(body: *Body, value: Operand, node: NodeId)->bool
+{
+    let tree   = body.tree()
+    let source = insideParens(tree, node)
+    return isLentAddress(body, value) and
+           not (tree.kindOf(source) == .Identifier and body.nameOf(source) == body.program.names.intern("me"))
+}
+
 // Makes an `any` from a value: it refers to the place of a variable, and to a copy of any other value.
 //
 // With `isArgument`, it is one of the arguments of a `...`: the function can write in what it receives,
@@ -1328,6 +1367,16 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     {
         // The record of its kind is known.
         held.type = infoOf(program, described).type
+    }
+    else if isArgument and lendsValue(body, held, node)
+    {
+        if body.typeOf(program.types.plainOf(held.type)).element == Native.Void
+        {
+            // Nobody knows what is there: only the address goes with the type.
+            return Operand.value(target, body.scalar(held), body.builder.compute(.GlobalAddress, .I64, imm: describe(program, Native.Void)))
+        }
+
+        held = pointedBy(body, held, node)
     }
 
     let isConst    = body.typeOf(target).flags & .Const != .Zero
@@ -1356,6 +1405,7 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
         body.store(source, held)
     }
 
+    keepInFrame(body, source)
     var result = Operand.value(target, body.addressOf(source), body.builder.compute(.GlobalAddress, .I64, imm: info))
     result.flags = program.types.allowsNull(target) ? .Checked : .Zero
     return result
@@ -1432,8 +1482,8 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
 
     if body.kindOf(value.type) == .Interface
     {
-        let object = requireValue(body, value, node)
-        return Operand.value(infoPointer(program), describeObject(body, object))
+        let object = call == body.nullTested ? value : requireValue(body, value, node)
+        return Operand.value(kindType(body, value, call), describeObject(body, object))
     }
 
     if body.kindOf(value.type) != .Any
@@ -1447,11 +1497,20 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
         return Operand.data(type, describe(program, boxedType(program, value)))
     }
 
-    // A null `any` has no type, which only a comparison can tell: nothing would stop a read through the result.
+    // A null `any` has no type, which only a comparison receives: nothing would stop a read through the result.
     let given  = call == body.nullTested ? value : requireValue(body, value, node)
     var result = callLibrary(body, "infoOf", [given], node)
-    result.type = type
+    result.type = kindType(body, value, call)
     return result
+}
+
+// Returns the type of what the call `Swag.kindOf(value)` gives.
+private func kindType(body: *Body, value: Operand, call: NodeId)->TypeId
+{
+    let types  = ref body.program.types
+    let type   = infoPointer(body.program)
+    let isNull = call == body.nullTested and types.allowsNull(value.type) and not (value.flags & .Checked)
+    return isNull ? types.withFlags(type, types.get(type).flags | .Maybe) : type
 }
 
 // Evaluates `Swag.makeAny(address, type)`.
@@ -1459,6 +1518,7 @@ func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Op
 {
     let program = body.program
     var known   = type
+    known.type = known.isValue() ? program.types.plainOf(known.type) : known.type
     if known.isValue() and isInfoPointer(program, known.type)
     {
         // The descriptions that others refer to are declared nullable.
@@ -1477,6 +1537,13 @@ func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Op
     if not isPointer
     {
         return body.reject(.SemaErrExpectedTypeFam, node, {"type", program.typeName(value.type)}, {"a-requested-type-fam", "a pointer"})
+    }
+
+    let wanted = typeOfInfo(program, info)
+    let given  = program.types.plainOf(record.element)
+    if wanted != Native.Invalid and given != Native.Void and given != program.types.plainOf(wanted)
+    {
+        return body.reject(.SemaErrInvalidMkanyPtr, node, {"type", program.typeName(value.type)}, {"requested-type", program.typeName(wanted)})
     }
 
     let result = program.types.withFlags(Native.Any, record.flags & (TypeFlags.Const | .Maybe))

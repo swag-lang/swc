@@ -171,14 +171,15 @@ func checkLifetimeFunction(program: *Program, index: u32)
 {
     let info   = deref program.function(index)
     let symbol = deref ref program.symbols[info.symbol]
+    let self   = ReceiverName
     let name   = program.names.get(symbol.name)
     if info.receiver == Native.Invalid or not isLifetimeName(name) or info.isInferred and info.returnType == Native.Invalid
     {
         return
     }
 
-    let isRight = info.isMethod and
-                  info.paramCount == 1 and
+    let isRight = info.paramCount == 1 and
+                  (info.isMethod or program.params[info.firstParam].name == self) and
                   info.returnType == Native.Void and
                   not info.isFallible and
                   info.generic == 0
@@ -206,6 +207,14 @@ func emitHook(body: *Body, hook: LifetimeFlags, place: Operand)
 
     let target = hookTarget(program, place.type, hook)
     discard body.builder.call(.Call, .Void, target, [body.addressOf(place)])
+    if hook == .Drop
+    {
+        body.builder.markEnd()
+    }
+    else
+    {
+        body.builder.markRenewal()
+    }
 }
 
 // Returns the place in the module of the function that runs a part of the lifetime of a value.
@@ -314,60 +323,6 @@ func lowerHook(program: *Program, index: u32)
     body.builder.leave()
     body.builder.finish()
     deref ref program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState = .Done
-}
-
-// Writes the function that ends the variables of the program, when one of them needs it. Returns whether it did.
-//
-// Those of an imported module are only known once a body uses them, and what ends them can use others. The function
-// is then written again.
-func dropGlobals(program: *Program)->bool
-{
-    var count = 0_u32
-    for ref symbol in program.symbols where symbol.kind == .Global and lifetimeOf(program, symbol.type) & .Drop
-    {
-        count += 1
-    }
-
-    if count == program.droppedGlobals
-    {
-        return false
-    }
-
-    if program.droppedGlobals == 0
-    {
-        program.globalDrop = addFunction(program, {
-            kind: .Globals,
-            signatureState: .Done,
-            container: RootSymbol,
-            returnType: Native.Void})
-        discard targetOf(program, program.globalDrop)
-    }
-
-    program.droppedGlobals = count
-    lowerGlobalDrops(program, program.globalDrop)
-    return true
-}
-
-// Writes the function that ends the variables of the program, the last declared first.
-func lowerGlobalDrops(program: *Program, index: u32)
-{
-    let info    = deref program.function(index)
-    var body    = Body.forConstants(program, info.unit, info.container)
-    let builder = ref body.builder
-    builder.start("#globals.drop", .Void)
-    for i in reversed(program.symbols.count)
-    {
-        let symbol = deref ref program.symbols[i]
-        if symbol.kind == .Global and lifetimeOf(program, symbol.type) & .Drop
-        {
-            emitHook(ref body, .Drop, Operand.place(symbol.type, builder.compute(.GlobalAddress, .I64, imm: symbol.value.bits)))
-        }
-    }
-
-    builder.leave()
-    builder.finish()
-    deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
 }
 
@@ -634,6 +589,7 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
         {
             body.store(target, value)
             emitHook(body, .PostMove, target)
+            markTaken(body, target, value, false)
         }
 
         return true
@@ -659,6 +615,7 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
         source.flags &= ~OperandFlags.Moved
         body.store(target, source)
         emitHook(body, .PostMove, target)
+        markTaken(body, target, source, false)
 
         // What `#relocate` names is forgotten, unless its block still ends it.
         let isEnded = value.local != 0 and body.locals[value.local - 1].isOwner
@@ -679,7 +636,17 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
 
     body.store(target, value)
     emitHook(body, .PostCopy, target)
+    markTaken(body, target, value, true)
     return true
+}
+
+// Tells the analysis of the views that `target` has the value of `source`, once what a copy or a move runs is done.
+private func markTaken(body: *Body, target, source: Operand, isCopied: bool)
+{
+    if source.kind == .Place and target.kind == .Place
+    {
+        body.builder.markTake(source.first, source.bits, target.first, target.bits, body.sizeOf(target.type), isCopied)
+    }
 }
 
 // Replaces the bytes of a value that was moved or dropped, where the program asks for `Lifecycle`, so that
@@ -764,7 +731,7 @@ func leaveMoved(body: *Body, target, value: Operand, node: NodeId)
         source = tree.slot(source, 0)
     }
 
-    let name = program.names.get(body.locals[value.local - 1].name)
+    let name = body.locals[value.local - 1].name
     let size = cast(u32, body.sizeOf(value.type))
     body.builder.markMove(value.first, value.bits, target.first, target.bits, size, positionOf(program, body.unit, source), name)
 }
@@ -916,13 +883,25 @@ func evaluateGiven(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
            : evaluateValue(body, node, expected)
 }
 
+// Returns the first modifier of a set as it is written.
+func wordOfModifier(modifiers: u16)->string
+{
+    return modifiers & NodeModifier.Complete != 0
+           ? "#complete"
+           : modifiers & NodeModifier.Wrap != 0
+           ? "#wrap"
+           : modifiers & NodeModifier.Promote != 0
+           ? "#prom"
+           : modifiers & NodeModifier.Bit != 0 ? "#bit" : modifiers & NodeModifier.UnConst != 0 ? "#unconst" : "this modifier"
+}
+
 // Evaluates a value written after the modifiers of an assignment or of an initial value.
 func evaluateWith(body: *Body, node: NodeId, expected: TypeId, modifiers: u16)->Operand
 {
     const Transfers = NodeModifier.Move | NodeModifier.Relocate
     if modifiers & ~(Transfers | NodeModifier.NoDrop) != 0
     {
-        return body.unsupported(node, "this modifier")
+        return body.reject(.SemaErrModifierUnsupported, node, {"what", wordOfModifier(modifiers & ~(Transfers | NodeModifier.NoDrop))}, {"tok", "="})
     }
 
     if modifiers & NodeModifier.Relocate != 0 and modifiers != NodeModifier.Relocate
@@ -965,6 +944,18 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
         return body.reject(.SemaErrTakeAddressNotLvalue, node)
     }
 
+    let isPointed = TypeTable.isAddress(body.kindOf(value.type)) and body.kindOf(value.type) != .Function
+    let isShared  = body.expansion != 0 or body.function != NoValue and body.program.function(body.function).bindings != 0
+    if isPointed and
+       not isWhole and
+       not isShared and
+       expected != Native.Invalid and
+       (value.local != 0 or value.kind == .Place)
+    {
+        // Either the pointer or what it points to could be what moves.
+        return body.reject(.SemaErrUnaryOperandType, node, {"tok", "#move"}, {"type", body.program.typeName(value.type)})
+    }
+
     if value.kind != .Place or not body.isAggregate(value.type)
     {
         value       = body.detach(value)
@@ -973,9 +964,16 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
     }
 
     // The caller still owns what it only lends.
-    if value.flags & .Parameter and lifetimeOf(body.program, value.type) != .Zero
+    if value.flags & .Parameter and
+       lifetimeOf(body.program, value.type) != .Zero and
+       not guardsBorrows(body)
     {
         return body.unsupported(node, "moving a value that the caller keeps")
+    }
+
+    if value.local == 0 or value.flags & .Parameter
+    {
+        guardRange(body, body.addressOf(value), NoValue, body.sizeOf(value.type), node)
     }
 
     value.flags &= ~OperandFlags.Mutable
@@ -1008,7 +1006,13 @@ func evaluateTransfer(body: *Body, node: NodeId, expected: TypeId)->Operand
         return body.detach(value)
     }
 
-    return ownCopy(body, value, node)
+    let result = ownCopy(body, value, node)
+    if result.flags & .Temporary
+    {
+        nameResult(body, result)
+    }
+
+    return result
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1017,6 +1021,7 @@ func evaluateTransfer(body: *Body, node: NodeId, expected: TypeId)->Operand
 // Makes a variable just declared end with its block.
 func ownLocal(body: *Body)
 {
+    nameLocal(body)
     let index = cast(u32, body.locals.count)
     let local = body.locals.backPtr()
     let flags = lifetimeOf(body.program, local.value.type)
@@ -1037,6 +1042,7 @@ func ownLocal(body: *Body)
         {
             local.hasEnd = body.builder.newValue(.I8)
             body.builder.copyTo(local.hasEnd, body.builder.constant(.I8, 0))
+            markVacant(body, index)
         }
     }
 }
@@ -1053,16 +1059,8 @@ func endLocal(body: *Body, item: Deferred)
 
     if not body.builder.isDead
     {
-        rejectEnd(body, item.local)
+        addEarlyUse(body, item.local, .SemaErrDefiniteInitDrop, 0)
     }
-}
-
-// Reports a variable that ends although it can have no value yet, once.
-private func rejectEnd(body: *Body, index: u32)
-{
-    let local = ref body.locals[index - 1]
-    body.program.reportToken(body.unit, .SemaErrDefiniteInitDrop, local.token, {"sym", body.program.names.get(local.name)})
-    local.isUnset = false
 }
 
 // Returns the variable of the function a value is, plus one, when its content can leave with the
@@ -1096,35 +1094,65 @@ func leavingLocal(body: *Body, value: Operand)->u32
     return value.local
 }
 
-// Returns the variable that every `return` of a function names, when it can be the result itself.
+// Returns whether every `return` after a declaration, in its block, gives the variable `name` that it declares: this
+// variable can then be the result itself.
 //
-// Names are not hidden by others, so that two variables of this name never live together. A `defer`
-// could change the result once it is given.
-func findReturned(body: *Body, before, last: NodeId)->NameId
+// Names are not hidden by others, and what a `return` around gives has another name: no other such variable lives at the
+// same time. A `defer` could change the result once it is given.
+func isReturned(body: *Body, name: NameId, declaration: NodeId)->bool
 {
-    let tree   = body.tree()
-    var result = 0_u32
-    for i in before + 1 to last
+    if name == 0 or body.statements.count == 0 or body.expansion != 0 or body.resultAddress == NoValue
     {
-        if tree.kindOf(i) == .DeferStmt and tree.node(i).modifiers != NodeModifier.Fail
+        return false
+    }
+
+    let tree   = body.tree()
+    let last   = body.statements[body.statements.count - 1]
+    var result = false
+    for i in declaration + 1 to last
+    {
+        if tree.kindOf(i) == .DeferStmt and
+           tree.node(i).modifiers != NodeModifier.Fail and
+           leavesAfter(tree, i, last)
         {
-            return 0
+            return false
         }
 
         if tree.kindOf(i) == .ReturnStmt
         {
             let value = tree.slot(i, 0)
-            let name  = tree.kindOf(value) == .Identifier ? body.nameOf(value) : 0_u32
-            if name == 0 or result != 0 and name != result
+            if tree.kindOf(value) != .Identifier or body.nameOf(value) != name
             {
-                return 0
+                return false
             }
 
-            result = name
+            result = true
         }
     }
 
     return result
+}
+
+// Returns whether a `return` follows a statement in its block. A node comes after those that it holds.
+private func leavesAfter(tree: *const SyntaxTree, statement, last: NodeId)->bool
+{
+    var children: Array!{NodeId}
+    for i in statement + 1 to last
+    {
+        if tree.kindOf(i) == .ReturnStmt
+        {
+            return true
+        }
+
+        children.clear()
+        tree.children(i, ref children)
+        if children.contains(statement)
+        {
+            return false
+        }
+    }
+
+    return false
 }
 
 // Returns whether the nodes from `first` to `last` name something `name`.
@@ -1152,6 +1180,7 @@ func leaveWith(body: *Body, place, value: Operand, index: u32)->u64
     {
         body.store(place, source)
         emitHook(body, .PostMove, place)
+        markTaken(body, place, source, false)
     }
 
     for ref item, i in body.defers
@@ -1258,7 +1287,18 @@ func assignOwned(body: *Body, target, value: Operand, left, node: NodeId, isDrop
         return
     }
 
-    // The first value of a variable finds nothing to end, but another path can have given one.
+    // The first value finds nothing to end. As in `swc-cpp`, the code cannot leave open whether another path gave one.
+    if isDropped and
+       (path == 0 or
+        body.paths[path - 1].parent == 0 or
+        body.paths[body.paths[path - 1].parent - 1].parent == 0) and
+       lifetimeOf(body.program, target.type) & .Drop and
+       not body.isLooking and
+       not isVacant(body, path)
+    {
+        addEarlyUse(body, index, .SemaErrDefiniteInitDrop, left)
+    }
+
     let hasEnd  = body.locals[index - 1].hasEnd
     let isWhole = target.local == index
     if hasEnd != NoValue and isWhole and isDropped
@@ -1276,4 +1316,37 @@ func assignOwned(body: *Body, target, value: Operand, left, node: NodeId, isDrop
     {
         builder.copyTo(hasEnd, builder.constant(.I8, 1))
     }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Values given to a part of a literal
+
+// Checks that a value can be given to a part of a struct or of an array, which can neither be a parameter declared
+// with `#move` without `#move`, nor take what `let` declares.
+func givesElement(body: *Body, value: Operand, node: NodeId)->bool
+{
+    let tree  = body.tree()
+    let inner = insideParens(tree, node)
+    let local = tree.kindOf(inner) == .Identifier ? body.findLocal(body.nameOf(inner)) : 0_u32
+    if local != 0 and body.locals[local - 1].isTaken and not (value.flags & .Moved)
+    {
+        body.report(.SemaErrMoveRefTypeContext, node, {"type", Format.toString("#move %", body.program.typeName(value.type))})
+        return false
+    }
+
+    if not isTakenFromLet(value)
+    {
+        return true
+    }
+
+    let name = body.program.typeName(value.type)
+    body.report(.SemaErrCannotCast, node, {"type", Format.toString("#move const %", name)}, {"requested-type", name})
+    return false
+}
+
+// Returns whether `#move` names a value declared with `let`.
+func isTakenFromLet(value: Operand)->bool
+{
+    return value.kind == .Place and
+           value.flags & (OperandFlags.Moved | .Let | .Temporary) == OperandFlags.Moved | .Let
 }

@@ -3,14 +3,15 @@
 Usage: tool.py <command> [options]
 Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
 Validation commands: tests, unittests, coverage, batches, goldens, vault.
-Host commands: compiler, setup, wsl, linux-tests, linux-host, package-linux.
-Use dm immediately after a workspace or validation command to select the DevMode compiler.
+Host commands: compiler, swc, setup, wsl, linux-tests, linux-host, package-linux.
+These commands use swc, the compiler written in Swag. `tool.py swc` builds it.
+Use dm immediately after a workspace or validation command to select its DevMode build.
 Use `tool.py tests [dm] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
 The default functional pass includes stress tests.
 Use `tests integrations --list` to list integration tags and their modules.
 Use `tests integrations --test-tag <tag>` to select a specific integration. Repeat the option to select more tags.
 Use `tool.py goldens accept` to promote reviewed pending snapshots.
-Set SWC_COMPILER or SWC_DEVMODE_COMPILER to select an externally built compiler.
+Set SWC_COMPILER or SWC_DEVMODE_COMPILER to select another compiler, such as the C++ one in bin/.
 Use --keep-going to continue independent test stages after a failure.
 """
 
@@ -34,8 +35,9 @@ HOST_TOOLS = {
     'batches': 'test-batches.py',
     'wsl': 'linux.py',
     'linux-tests': 'linux-tests.py',
-    'linux-host': 'linux-host.py',
+    'linux-host': '../src/tools/linux-host.py',
     'package-linux': 'package-linux.py',
+    'swc': 'compiler/bootstrap.py',
 }
 TEST_TAG = re.compile(r'^\s*#\[\s*Swag\.TestTag\(\s*"([^"]+)"\s*\)\s*\]', re.MULTILINE)
 FILE_GUARD = re.compile(r'^#global if ([^\r\n]+)', re.MULTILINE)
@@ -46,6 +48,17 @@ class Stage:
     name: str
     command: list[str]
     requires: list[str] = field(default_factory=list)
+
+
+def default_compiler(root, *, devmode, windows):
+    """Return the swc that `tool.py swc` installs in the checkout."""
+    return (root / 'tools/compiler/swc/.output' / ('devmode' if devmode else 'release') /
+            ('swc.exe' if windows else 'swc'))
+
+
+def is_cpp_compiler(compiler):
+    """Tell whether `compiler` is the C++ one, which alone has internal tests written in C++."""
+    return Path(compiler).name.split('.')[0] == 'swc-cpp'
 
 
 def option_values(options, names):
@@ -214,8 +227,10 @@ def compiler_stages(compiler, bin_root, suite, options, *, devmode=False, window
     stages = []
     for name in COMPILER_SUITES if suite is None else (suite,):
         if name == 'cpp':
-            if devmode:
+            if devmode and is_cpp_compiler(compiler):
                 stages.append(cpp_stage(compiler, options))
+            elif suite == 'cpp':
+                raise ValueError('the cpp suite needs dm and SWC_DEVMODE_COMPILER set to the C++ compiler')
         elif name == 'workspace':
             stages += workspace_stages(compiler, bin_root, options, windows=windows)
         elif name in SOURCE_SUITES:
@@ -505,14 +520,14 @@ def main(arguments=None):
     tool = arguments.pop(0).lower()
     root = Path(__file__).resolve().parent.parent
     windows = sys.platform == 'win32'
-    if tool in HOST_TOOLS or (tool == 'compiler' and not windows):
-        helper = HOST_TOOLS.get(tool, 'linux-build.py')
+    if tool in HOST_TOOLS or tool == 'compiler':
+        helper = HOST_TOOLS.get(tool) or f'../src/tools/{"windows" if windows else "linux"}-build.py'
         return subprocess.call([sys.executable, str(root / 'tools' / helper), *arguments])
-    if tool in ('compiler', 'setup'):
+    if tool == 'setup':
         if not windows:
             return subprocess.call(['bash', str(root / 'tools/setup.sh'), *arguments])
-        from windows_tools import build_compiler, setup
-        return (build_compiler if tool == 'compiler' else setup)(root, arguments)
+        from windows_tools import setup
+        return setup(root, arguments)
     if tool not in ('tests', 'unittests', 'goldens', *WORKSPACES, *COMPILER_TOOLS):
         raise ValueError(f'unknown tool {tool!r}')
     devmode = bool(arguments and arguments[0].lower() == 'dm')
@@ -549,11 +564,12 @@ def main(arguments=None):
     if test_pass == 'integrations' and arguments == ['--list']:
         list_integrations(bin_root, windows=windows)
         return 0
-    default = bin_root / (('swc.dm' if devmode else 'swc') + ('.exe' if windows else ''))
+    default = default_compiler(root, devmode=devmode, windows=windows)
     compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
     coverage_help = tool == 'coverage' and any(flag in arguments for flag in ('-h', '--help'))
     if not compiler.is_file() and not coverage_help:
-        raise ValueError(f'compiler not found: {compiler}')
+        advice = '; build it with `tool.py swc`' if compiler == default else ''
+        raise ValueError(f'compiler not found: {compiler}{advice}')
     environment = os.environ.copy()
     action, module = 'test', None
     if tool == 'vault':

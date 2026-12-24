@@ -203,7 +203,7 @@ private func renderPageAtDpi(reader: *Pdf.Reader, index: u64, dpi: u32)->Image f
         fail Errors.InvalidFormatError{texts().err_NoPage}
     }
 
-    let page  = try reader.loadPage(index)
+    var page  = try reader.loadPage(index)
     let scale = cast(f32, dpi) / 72
     return try page.render({scale: scale, maxDimension: 16_384, maxPixels: 64 * 1024 * 1024})
 }
@@ -275,7 +275,7 @@ private func savePageRange(reader: *Pdf.Reader, folder, stem: string, first, las
             return ""
         }
 
-        let page  = try reader.loadPage(index)
+        var page  = try reader.loadPage(index)
         let image = try page.render({scale: cast(f32, dpi) / 72, maxDimension: 16_384, maxPixels: 64 * 1024 * 1024})
         try writePageImage(ref image, pageRangeFileName(folder, stem, index), refuseExisting: true)
     }
@@ -297,7 +297,7 @@ internal func loadThumbnailBatch(view: *const PdfView, first, end: u64)->Thumbna
             break
         }
 
-        let page = catch reader.loadPage(index, allowPartial: true) orelse Pdf.Page{}
+        var page = catch reader.loadPage(index, allowPartial: true) orelse Pdf.Page{}
 
         if page.width <= 0 or page.height <= 0
         {

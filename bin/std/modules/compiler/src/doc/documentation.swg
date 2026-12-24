@@ -110,7 +110,7 @@ impl Options
 {
     internal mtd const generator()->String
     {
-        return .version.count ? String.from(.version) : Format.toString("%.%.%", #swcversion, #swcrevision, #swcbuildnum)
+        return .version.count ? String.from(.version) : Format.toString("%.%.%", CompilerVersion, CompilerRevision, CompilerBuildNum)
     }
 
     // Returns the title of the page of the module.

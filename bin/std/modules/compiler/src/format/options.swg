@@ -420,7 +420,7 @@ impl Options
     // it are applied.
     mtd load(text: string) fail
     {
-        var styles = ConfigReader{text, 0, "", ""}
+        var styles = ConfigReader{rest: text}
         while try styles.next()
         {
             if styles.name == "style"
@@ -429,7 +429,7 @@ impl Options
             }
         }
 
-        var reader = ConfigReader{text, 0, "", ""}
+        var reader = ConfigReader{rest: text}
         while try reader.next()
         {
             if reader.name != "style"
@@ -438,18 +438,71 @@ impl Options
             }
         }
     }
+
+    // Returns whether these options leave every source as it is, as `style = preserve` does.
+    mtd const keepsSource()->bool
+    {
+        let other = Options.of(.Preserve)
+        return .toText() == other.toText()
+    }
+
+    // Returns the text of a `.swc-format` file that gives every option its value.
+    mtd const toText()->String
+    {
+        var text = String.from("# Every option has its value here, so no 'style' is needed.\n")
+        for ref field in #typeof(Options).fields
+        {
+            let type   = unwrap field.pointedType()
+            let source = cast([*] const u8, me) + field.offset
+            text.append("\n")
+            if type == string
+            {
+                appendSpelled(ref text, field.name())
+                text.appendFormat(" = \"%\"\n", deref cast(*const string, source))
+                continue
+            }
+
+            if type == u32
+            {
+                appendSpelled(ref text, field.name())
+                text.appendFormat(" = %\n", deref cast(*const u32, source))
+                continue
+            }
+
+            let values = (assume cast(*const Swag.TypeInfoEnum, type)).values
+            text.append("# Possible values: ")
+            for ref value, i in values
+            {
+                text.append(i ? ", " : "")
+                appendValue(ref text, type, value.name)
+            }
+
+            text.append("\n")
+            appendSpelled(ref text, field.name())
+            text.append(" = ")
+            for ref value in values where source[0] == deref cast(*const u8, unwrap value.value)
+            {
+                appendValue(ref text, type, value.name)
+                break
+            }
+
+            text.append("\n")
+        }
+
+        return text
+    }
 }
 
 // Reads the entries of a configuration one by one.
-private struct ConfigReader
+internal struct ConfigReader
 {
-    rest:  string     // Lines not read yet
-    line:  u32        // Line of the entry, from one
-    name:  string     // Name of the entry
-    value: string     // Value of the entry, without its quotes
+    rest:  string          // Lines not read yet
+    line:  u32             // Line of the entry, from one
+    name:  string = ""     // Name of the entry
+    value: string = ""     // Value of the entry, without its quotes
 }
 
-private impl ConfigReader
+internal impl ConfigReader
 {
     // Goes to the next entry, and returns false past the last one.
     mtd next()->bool fail
@@ -606,6 +659,28 @@ private func findUnquoted(text: string, what: u8)->u64
     }
 
     return quote != 0 ? InsideQuotes : Swag.U64.Max
+}
+
+// Appends the identifier `name` in lowercase words joined by dashes.
+private func appendSpelled(text: *String, name: maybe string)
+{
+    for c, i in name orelse ""
+    {
+        let isUpper = c >= 'A' and c <= 'Z'
+        text.append(isUpper and i ? "-" : "")
+        text.append(isUpper ? c + 32 : c)
+    }
+}
+
+private func appendValue(text: *String, type: typeinfo, name: maybe string)
+{
+    if type == Toggle and name != "Preserve"
+    {
+        text.append(name == "Yes" ? "true" : "false")
+        return
+    }
+
+    appendSpelled(text, name)
 }
 
 // Returns whether `text` spells the identifier `name` in lowercase words joined by dashes.

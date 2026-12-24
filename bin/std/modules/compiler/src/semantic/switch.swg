@@ -14,20 +14,21 @@ private struct CaseRange
 // Holds what a `switch` needs while its sections are lowered.
 private struct SwitchState
 {
-    node:     NodeId              // The statement
-    value:    Operand             // What is compared, or `Nothing` for conditions
-    after:    u32                 // Block that follows the statement
-    entries:  Array!{u32}         // Block of the statements of each section
-    tests:    Array!{u32}         // Block of the tests of each section, when the type of the value is compared
-    known:    Array!{Operand}     // Constants already met, without condition
-    places:   Array!{NodeId}      // Where each of them is written
-    ranges:   Array!{CaseRange}   // Ranges already met, without condition
-    facts:    Array!{u32}         // What is known before the statement
-    isStatic: bool                // The choice is made at compile time
-    tagged:   TypeId              // Tagged union whose case is compared, or `Invalid`
-    path:     u32                 // Its path, or zero
-    labels:   Array!{u32}         // Cases that lead to the current section, by place in the tag
-    isLoose:  bool                // Something else leads there too
+    node:     NodeId                // The statement
+    value:    Operand               // What is compared, or `Nothing` for conditions
+    after:    u32                   // Block that follows the statement
+    entries:  Array!{u32}           // Block of the statements of each section
+    tests:    Array!{u32}           // Block of the tests of each section, when the type of the value is compared
+    known:    Array!{Operand}       // Constants already met, without condition
+    places:   Array!{NodeId}        // Where each of them is written
+    ranges:   Array!{CaseRange}     // Ranges already met, without condition
+    facts:    Array!{u32}           // What is known before the statement
+    isStatic: bool                  // The choice is made at compile time
+    tagged:   TypeId                // Tagged union whose case is compared, or `Invalid`
+    path:     u32                   // Its path, or zero
+    labels:   Array!{u32}           // Cases that lead to the current section, by place in the tag
+    isLoose:  bool                  // Something else leads there too
+    isBroken: bool                  // One of the values was refused
 }
 
 func lowerSwitch(body: *Body, node: NodeId)
@@ -40,7 +41,7 @@ func lowerSwitch(body: *Body, node: NodeId)
     let isGuarded = body.has(.Switch) or not body.isFollowed
     var state     = SwitchState{node: node}
     state.value = Operand.nothing()
-    let known   = saveFacts(body)
+    let known = saveFacts(body)
     if valueNode != 0
     {
         state.value = body.detach(settle(body, valueOfType(body, evaluate(body, valueNode)), valueNode))
@@ -250,11 +251,6 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
     let children = tree.listOf(tree.child(cases[index], Slot.SwitchCaseStmt.Body), 0)
     let isLast   = index + 1 == cases.count
     let falls    = fallsThrough(body, cases[index])
-    for child, i in children where tree.kindOf(child) == .FallThroughStmt and i + 1 != children.count
-    {
-        body.report(.SemaErrFallthroughNotLastStmt, child)
-    }
-
     if isLast and falls
     {
         body.report(.SemaErrFallthroughInLastCase, children[children.count - 1])
@@ -271,7 +267,10 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
     beginAfter(builder, state.entries[index])
     let isTested = not isLast and state.tests[index + 1] != NoValue
     body.jumps.backPtr().onNext = isLast ? NoValue : isTested ? state.tests[index + 1] : state.entries[index + 1]
+    let isEarly = body.isBeforeMore
+    body.isBeforeMore = false
     lowerBlock(body, isLast and falls ? children[0 until children.count - 1] : children)
+    body.isBeforeMore = isEarly
     mergeSection(body, body.jumps.count - 1)
     if not builder.isDead
     {
@@ -522,7 +521,8 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
        body.kindOf(value.type) == .Enum and
        enumValue(body.program, value.type, body.nameOf(label)).kind != .Nothing
     {
-        state.isLoose = true
+        state.isLoose  = true
+        state.isBroken = true
         return body.reject(.SemaErrSwitchCaseEnumValueRequiresDot, label, {"sym", body.program.names.get(body.nameOf(label))})
     }
 
@@ -531,6 +531,7 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
         let constant = labelValue(body, value, label)
         if constant.isError()
         {
+            state.isBroken = true
             return constant
         }
 
@@ -658,16 +659,24 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         return isAsked and state.value.isValue()
     }
 
+    if state.isBroken
+    {
+        // Nothing tells which values the refused ones stand for.
+        return true
+    }
+
     let layout = deref program.types.enumOf(state.value.type)
     if (layout.isFlags or layout.isOpen) and not isAsked
     {
         return false
     }
 
-    // A variable without an initial value holds zero, even when no name stands for it.
+    // A variable without an initial value holds zero, or null, even when no name stands for it.
+    let stored  = program.types.enumOf(state.value.type).underlying
     var hasZero = isAsked or
                   state.tagged != Native.Invalid or
-                  not TypeTable.isInteger(program.types.storageKind(state.value.type))
+                  not TypeTable.isNumeric(program.types.storageKind(state.value.type)) and
+                  not program.types.allowsNull(stored)
     var isWhole = true
     for i in layout.memberCount
     {
@@ -676,7 +685,10 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         hasZero = hasZero or member.bits == 0
         for ref known in state.known
         {
-            isFound = isFound or known.bits == member.bits and not isNaN(body, known)
+            // Two zeros of different signs are the same number.
+            let isNumber = TypeTable.isFloat(program.types.storageKind(known.type))
+            let isSame   = isNumber ? known.toFloat() == cast #bit (f64, member.bits) : known.bits == member.bits
+            isFound = isFound or isSame
         }
 
         if isFound or isInRange(body, state, memberValue(state.value.type, ref member))
@@ -691,7 +703,11 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
 
         isWhole = false
         let name = Format.toString("%.%", program.typeName(state.value.type).toString(), program.names.get(member.name))
-        body.report(.SemaNoteSwitchMissingEnumValue, state.node, {"value", name})
+        program.explain(.SemaNoteSwitchMissingEnumValue, {"value", name})
+        if layout.symbol != 0 and member.token != NoToken
+        {
+            program.reportToken(program.symbols[layout.symbol].unit, .SemaNoteSwitchMissingEnumValueHere, member.token)
+        }
     }
 
     // A cast can name zero when the enum does not.
@@ -747,6 +763,7 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
     let isType          = state.value.kind == .Type or isInfoPointer(program, state.value.type)
     let expected        = isType ? Native.Invalid : state.value.type
     var selected, other = 0_u32
+    var firstDefault    = 0_u32
     for child in tree.childList(node, Slot.CompilerSwitch.Cases)
     {
         let content = tree.child(child, Slot.CompilerSwitchCase.Body)
@@ -755,13 +772,15 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
             if other != 0
             {
                 outer.report(.SemaErrStaticSwitchMultipleDefault, child)
+                outer.report(.SemaNotePreviousDefaultCase, firstDefault)
             }
             else if isWhole
             {
                 outer.report(.SemaErrSwitchCompleteHasDefault, child)
             }
 
-            other = content
+            other        = content
+            firstDefault = child
             continue
         }
 

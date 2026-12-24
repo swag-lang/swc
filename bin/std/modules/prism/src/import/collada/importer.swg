@@ -4,10 +4,14 @@
 using Core, Core.Math
 
 /*
-Imports COLLADA scenes, the built-in [[Prism.ISceneImporter]] for `.dae` files.
+Imports COLLADA scenes, the built-in [[Prism.ISceneImporter]] for `.dae` files and `.zae`
+packages.
 
 Documents of versions 1.4 and 1.5 are read, in UTF-8, UTF-16 or UTF-32, or in Latin-1 when their
 declaration says so. The namespace of the root element tells them apart from other XML files.
+
+A package is a ZIP archive that holds the document and its textures. Its `manifest.xml` names the
+document; without one, the first `.dae` file is read. Nothing outside the package is.
 
 The importer reads the node hierarchy, whose transform elements make one transform, with the nodes
 that others instantiate; triangles, polygons with their holes, fans, strips and lines, with normals,
@@ -39,7 +43,7 @@ struct Importer {}
 
 impl ISceneImporter for Importer
 {
-    mtd impl format()->SceneFormat => {"COLLADA", ".dae"}
+    mtd impl format()->SceneFormat => {"COLLADA", ".dae;.zae"}
 
     mtd impl matches(head: [..] const u8)->bool
     {
@@ -54,16 +58,85 @@ impl ISceneImporter for Importer
             fail limitError("COLLADA input exceeds the limit of % bytes", options.maxInputBytes)
         }
 
-        let text = textOf(bytes)
-        var document: Document
-        try document.read(text.isEmpty() ? bytes : text.toString())
-        if document.name(document.root()) != "COLLADA"
+        if not Utf8.startsWith(cast(string, bytes), ZipSignature)
         {
-            fail invalidError("COLLADA document has the root element <%>", shown(document.name(document.root())))
+            return try readDocument(bytes, {baseDirectory: baseDirectory orelse ""}, "", baseDirectory != null, options, bytes.count)
         }
 
-        return try buildScene(ref document, baseDirectory, options, bytes.count)
+        let package  = try ZipPackage.open(bytes)
+        var budget   = options.maxInputBytes - bytes.count
+        let root     = try rootDocument(ref package, ref budget)
+        let document = try package.read(root, ref budget)
+        if Utf8.startsWith(cast(string, document.toSlice()), ZipSignature)
+        {
+            fail unsupportedError("COLLADA package has the package \"%\" as its document", root)
+        }
+
+        return try readDocument(document.toSlice(), {package: ref package}, Path.directoryName(root) orelse "", true, options, options.maxInputBytes - budget)
     }
+}
+
+private const ZipSignature = "PK\x03\x04"
+
+// Returns the name of the part of `package` that holds the document to show.
+private func rootDocument(package: *const ZipPackage, budget: *u64)->String fail
+{
+    const Manifest = "manifest.xml"
+    if not package.nameOf(Manifest).count
+    {
+        let first = package.firstWithExtension(".dae")
+        if not first.count
+        {
+            fail invalidError("COLLADA package holds no .dae document")
+        }
+
+        return first
+    }
+
+    let bytes = try package.read(Manifest, budget)
+    var xml   = try XmlReader.open(bytes.toSlice(), Manifest)
+    xml.keepsText = true
+    var isRoot = try xml.next() == .Start and xml.name == "dae_root"
+    var url: String
+    discard try xml.next()
+    for text in xml.texts where isRoot
+    {
+        if text.isEncoded
+        {
+            try xml.decode(text.value, ref url)
+        }
+        else
+        {
+            url += text.value
+        }
+    }
+
+    // The fragment names an element of the document, which its own scene stands for.
+    url.trim()
+    let end    = Math.min(Utf8.indexOf(url, "#"), url.count)
+    let path   = pathOfUrl(url.toString()[until end])
+    var files  = Obj.FileLocator{package: package}
+    let result = path.isEmpty() ? String{} : files.locate("", path)
+    if result.isEmpty()
+    {
+        fail invalidError("COLLADA package has no document \"%\", which its manifest names", path)
+    }
+
+    return result
+}
+
+// Reads the document `bytes`, whose files are found by `files` from the directory `folder`.
+private func readDocument(bytes: [..] const u8, files: Obj.FileLocator, folder: string, hasFiles: bool, options: ImportOptions, loadedBytes: u64)->Scene fail
+{
+    let text = textOf(bytes)
+    var document: Document
+    try document.read(text.isEmpty() ? bytes : text.toString())
+    if document.name(document.root()) != "COLLADA"
+    {
+        fail invalidError("COLLADA document has the root element <%>", shown(document.name(document.root())))
+    }
+
+    return try buildScene(ref document, files, folder, hasFiles, options, loadedBytes)
 }
 
 private func isCollada(head: [..] const u8)->bool => Utf8.contains(head, "<COLLADA") or Utf8.contains(head, ":COLLADA")
@@ -86,7 +159,7 @@ private func textOf(bytes: [..] const u8)->String
     return Obj.wideTextOf(bytes)
 }
 
-private func buildScene(document: *Document, baseDirectory: maybe string, options: ImportOptions, loadedBytes: u64)->Scene fail
+private func buildScene(document: *Document, files: Obj.FileLocator, folder: string, hasFiles: bool, options: ImportOptions, loadedBytes: u64)->Scene fail
 {
     // Vertices are numbered with 32 bits, one value being reserved.
     var limits = options
@@ -103,9 +176,10 @@ private func buildScene(document: *Document, baseDirectory: maybe string, option
                                geometry: {document: document, options: limits, budget: ref budget, scene: ref scene},
                                materials: {document: document,
                                            scene: ref scene,
-                                           files: {baseDirectory: baseDirectory orelse ""},
+                                           files: files,
+                                           folder: folder,
                                            images: {options: limits, loadedBytes: loadedBytes},
-                                           hasFiles: baseDirectory != null}}
+                                           hasFiles: hasFiles}}
     var motion = try AnimationSet.read(document)
     builder.animated = motion.owners()
     try builder.run()

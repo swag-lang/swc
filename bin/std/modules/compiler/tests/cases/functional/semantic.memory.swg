@@ -6,7 +6,7 @@
     let source =
         """func check(size, from, target: u64)->bool
            {
-               var bytes, wanted: [96] u8
+               var bytes, wanted: [400] u8
                for i in bytes.count { bytes[i] = cast(u8, (i * 37 + 11) & 0xFF) }
                for i in bytes.count { wanted[i] = bytes[i] }
                for i in size { wanted[target + i] = bytes[from + i] }
@@ -16,25 +16,25 @@
            }
            func fill(size: u64)->bool
            {
-               var bytes: [96] u8
+               var bytes: [400] u8
                Swag.memset(ref bytes[3], 0xC5, size)
                for i in bytes.count { if bytes[i] != (i >= 3 and i < 3 + size ? 0xC5_u8 : 0) { return false } }
                return true
            }
            func copy(size: u64)->bool
            {
-               var bytes, others: [96] u8
-               for i in bytes.count { bytes[i] = cast(u8, i + 1) }
+               var bytes, others: [400] u8
+               for i in bytes.count { bytes[i] = cast(u8, i & 0x7F) }
                Swag.memcpy(ref others[5], ref bytes[2], size)
-               for i in others.count { if others[i] != (i >= 5 and i < 5 + size ? cast(u8, i - 2) : 0) { return false } }
+               for i in others.count { if others[i] != (i >= 5 and i < 5 + size ? cast(u8, (i - 3) & 0x7F) : 0) { return false } }
                return true
            }
            #main
            {
                var bad = 0
-               for size in [0_u64, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 18, 31, 32, 33, 49]
+               for size in [0_u64, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 18, 31, 32, 33, 49, 63, 64, 65, 96, 127, 128, 129, 159, 160, 255, 300]
                {
-                   for shift in [0_u64, 1, 3, 8, 15, 16, 17, 33]
+                   for shift in [0_u64, 1, 3, 8, 15, 16, 17, 33, 70]
                    {
                        if not check(size, 5, 5 + shift) { bad += 1 }
                        if not check(size, 5 + shift, 5) { bad += 1 }
@@ -199,7 +199,7 @@
            {
                var x = 3
                let read: [..] const s32 = [x, 2]
-               let kept = [x, 2]
+               var kept = [x, 2]
                write(kept)
                write([x, read[0]])
            }"""
@@ -252,4 +252,55 @@
         """14:9 sema_err_assign_to_const: cannot modify read-only parameter 'group' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value
            19:9 sema_err_assign_to_const: cannot modify read-only parameter 'group' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value"""
     expectMessages(source, expected)
+}
+
+// A struct without a field has a place too.
+#test
+{
+    let source =
+        """struct E {}
+           struct F { a: E; b: s32 }
+           #main { Swag.print(#sizeof(E), " ", #sizeof(F), " ", #offsetof(F.b), " ", #sizeof([3] E), "\\n") }"""
+    expectOutput(source, "1 8 4 3\n")
+}
+
+#test
+{
+    // A pointer to one value can give a slice, which has the count that the range tells.
+    let source =
+        """struct Pair { a: s32 }
+           #main { var list = [10, 20, 30]
+            let p = ref list[1]
+            let s = p[0 to 1]
+            #assert(#typeof(s) == #type [..] s32)
+            s[0] = 5
+            var pairs: [2] Pair = [{1}, {2}]
+            let q = ref pairs[0]
+            Swag.print(list[1], " ", s.count, " ", s[1], " ", q[1 until 2][0].a) }"""
+    expectOutput(source, "5 2 30 2")
+}
+
+#test
+{
+    // The slice keeps whether the value can change, and its range can start at the pointer.
+    let source =
+        """#main { var arr = [10, 20, 30, 40]
+            let p = ref arr[2]; Swag.print(#typeof(p), " ", #typeof(ref arr[1]), " ", #typeof(p[0 to 1])) }"""
+    expectOutput(source, "*s32 *s32 [..] s32")
+}
+
+#test
+{
+    let source =
+        """#main { let arr = [10, 20, 30, 40]
+            let p = ref arr[2]; let q = p[0 until 2]; Swag.print(q.count, #typeof(q)) }"""
+    expectOutput(source, "2[..] const s32")
+}
+
+#test
+{
+    let source =
+        """#main { let arr = [10, 20, 30, 40]
+            let p = ref arr[2]; let q = p[to 2]; Swag.print(q.count, #typeof(q)) }"""
+    expectOutput(source, "3[..] const s32")
 }

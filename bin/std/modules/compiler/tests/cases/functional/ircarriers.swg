@@ -10,23 +10,26 @@ struct RecurrenceShape
 {
     type:          IrType = .I32     // Of the elements
     counter:       IrType = .I64
-    step:          u32 = 1
-    reads:         u32 = 0     // Distance from the counter to the element to read
-    writes:        u32 = 1
-    turns:         u32 = 40
-    start:         u32 = 0
+    step:          u32    = 1
+    reads:         u32    = 0     // Distance from the counter to the element to read
+    writes:        u32    = 1
+    turns:         u32    = 40
+    start:         u32    = 0
     isSigned:      bool
     isConditional: bool     // The store does not run at each turn
     writesFirst:   bool     // The load comes after the store
     isOther:       bool     // Something else is written, at a place that the third parameter gives
     stepsFirst:    bool     // The counter changes before the load
+    isFixed:       bool     // The elements are the same ones at each turn
+    divides:       bool     // A division that can stop the program comes before the load
     isBranched:    bool     // A part of the turn is behind a branch, so that the loop has several blocks
 }
 
 // Returns the address of the element at `distance` from the counter.
 func elementOf(b: *IrBuilder, shape: *const RecurrenceShape, row, index, distance: u32)->u32
 {
-    let near = b.binary(.Add, shape.counter, index, b.constant(shape.counter, distance))
+    let far  = b.constant(shape.counter, distance)
+    let near = shape.isFixed ? far : b.binary(.Add, shape.counter, index, far)
     let wide = shape.counter == .I64 ? near : b.emit(shape.isSigned ? .ExtendS : .ExtendU, .I64, .I64, near)
     return b.binary(.Add, .I64, row, b.binary(.Shl, .I64, wide, b.constant(.I64, X64.sizeLog2(shape.type))))
 }
@@ -46,6 +49,8 @@ func buildRecurrence(b: *IrBuilder, shape: *const RecurrenceShape)
     let total = b.value(shape.type)
     let extra = b.value(.I64)
     b.copy(extra, 3)
+    let rest = b.value(.I64)
+    b.copy(rest, 1)
     b.copy(index, b.constant(shape.counter, shape.start))
     b.copy(total, b.constant(shape.type, 5))
     let loop = b.newBlock()
@@ -69,17 +74,22 @@ func buildRecurrence(b: *IrBuilder, shape: *const RecurrenceShape)
         b.store(shape.type, elementOf(b, shape, row, index, shape.writes), total)
     }
 
+    if shape.divides
+    {
+        b.copy(rest, b.binary(.Add, .I64, b.binary(.DivU, .I64, shape.counter == .I64 ? index : b.emit(.ExtendU, .I64, .I64, index), 3), rest))
+    }
+
     let old = b.load(shape.type, elementOf(b, shape, row, index, shape.reads))
     b.copy(total, b.binary(.Xor, shape.type, total, old))
     let next = b.binary(.Add, shape.type, b.binary(.Mul, shape.type, total, b.constant(shape.type, 3)), old)
     if shape.isBranched
     {
-        // A product that waits for the one before stays behind its branch.
+        // A division stays behind its branch.
         let some = b.newBlock()
         let rest = b.newBlock()
         b.branch(b.compare(.LtU, shape.type, total, b.constant(shape.type, 60)), some, rest)
         b.enter(some)
-        b.copy(extra, b.binary(.Add, .I64, b.binary(.Mul, .I64, extra, b.constant(.I64, 10)), 1))
+        b.copy(extra, b.binary(.Add, .I64, b.binary(.DivU, .I64, extra, b.constant(.I64, 10)), 1))
         b.jump(rest)
         b.enter(rest)
     }
@@ -114,7 +124,7 @@ func buildRecurrence(b: *IrBuilder, shape: *const RecurrenceShape)
     }
 
     let last = shape.type == .I64 ? total : b.emit(.ExtendU, .I64, .I64, total)
-    b.ret(.I64, b.binary(.Add, .I64, b.binary(.Xor, .I64, result, last), extra))
+    b.ret(.I64, b.binary(.Add, .I64, b.binary(.Xor, .I64, result, last), b.binary(.Add, .I64, extra, rest)))
 }
 
 // Returns whether the optimizer keeps the result of `shape`, and how many loads of its loop are left.
@@ -176,6 +186,16 @@ func leavesLoads(shape: RecurrenceShape, count: u32)->bool
     }
 }
 
+// Nor when it always is at the same place.
+#test
+{
+    for isBranched in [false, true]
+    {
+        Swag.require(leavesLoads(RecurrenceShape{isBranched: isBranched, isFixed: true, reads: 1}, 0))
+        Swag.require(checkRecurrence(RecurrenceShape{isBranched: isBranched, isFixed: true}).isRight)
+    }
+}
+
 // The load stays when something else can change the number, or when the store wrote elsewhere.
 #test
 {
@@ -185,11 +205,14 @@ func leavesLoads(shape: RecurrenceShape, count: u32)->bool
         var shape = base
         shape.isOther = true
         Swag.require(leavesLoads(shape, 1))
-        shape               = base
+        shape = base
         shape.isConditional = true
         Swag.require(leavesLoads(shape, 1))
-        shape             = base
+        shape = base
         shape.writesFirst = true
+        Swag.require(leavesLoads(shape, 1))
+        shape         = base
+        shape.divides = true
         Swag.require(leavesLoads(shape, 1))
         shape        = base
         shape.writes = 2
@@ -223,7 +246,9 @@ func leavesLoads(shape: RecurrenceShape, count: u32)->bool
             writesFirst: dice.chance(15),
             isOther: dice.chance(15),
             stepsFirst: dice.chance(20),
-            isBranched: dice.chance(50)}
+            isBranched: dice.chance(50),
+            isFixed: dice.chance(10),
+            divides: dice.chance(10)}
         Swag.require(checkRecurrence(shape).isRight, Format.toString("seed %", seed).toString())
     }
 }

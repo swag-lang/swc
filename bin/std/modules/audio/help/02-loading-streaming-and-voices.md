@@ -23,7 +23,11 @@ and saturates to the signed 16-bit range. NaN samples produce silence.
 [[Audio.SoundFile.decodeFloat32]] keeps the precision of the source instead. Integer samples of up to 24 bits are
 exact, floating-point ones keep their value, and a lossy codec gives the samples it computes, before they are cut to
 16 bits and saturate. [[Audio.SoundFile.preciseEncoding]] tells which of the two outputs a sound needs, and voices
-play it in that one. PCM16 is enough for a sound of 16 bits, and faster to decode when the sound is long.
+play it in that one. PCM16 is enough for a sound of 16 bits.
+
+AC-3 and E-AC-3 sound is decoded with its full dynamic range, at the level that it was coded with. The dynamic range
+control words and the dialogue level that a stream can carry are not applied. A decoder that applies them, as FFmpeg
+does by default with the first, gives other levels in quiet and loud passages.
 
 ```swag
 let master = try Audio.SoundFile.load("assets/master.flac", preloadData: false)

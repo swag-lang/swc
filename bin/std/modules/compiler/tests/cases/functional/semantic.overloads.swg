@@ -8,7 +8,9 @@
            func g(a, b: f64)->s32 => cast(s32, a + b) + 200
            #main { Swag.print(g(1.0, 2.0)) }"""
     let expected =
-        """4:20 sema_err_ambiguous_symbol: ambiguous function name 'g'"""
+        """4:20 sema_err_ambiguous_symbol: ambiguous function name 'g'
+           2:6 sema_note_could_be: could refer to a function 'g'
+           3:6 sema_note_could_be: could refer to a function 'g'"""
     expectMessages(source, expected)
 }
 
@@ -19,7 +21,9 @@
            func g(a, b: f64)->s32 => cast(s32, a + b) + 200
            #main { Swag.print(g(1.0, 2.0)) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'g'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'g'
+           1:6 sema_note_could_be: could refer to a function 'g'
+           2:6 sema_note_could_be: could refer to a function 'g'"""
     expectMessages(source, expected)
 }
 
@@ -31,7 +35,9 @@
            func g!{T}(a, b: T)->s32 => cast(s32, a + b)
            #main { Swag.print(g(1.0, 2.0)) }"""
     let expected =
-        """4:20 sema_err_ambiguous_symbol: ambiguous function name 'g'"""
+        """4:20 sema_err_ambiguous_symbol: ambiguous function name 'g'
+           1:6 sema_note_could_be: could refer to a function 'g'
+           2:6 sema_note_could_be: could refer to a function 'g'"""
     expectMessages(source, expected)
 }
 
@@ -94,7 +100,9 @@
            #main { let x: s8 = 2
             Swag.print(g(x)) }"""
     let expected =
-        """4:13 sema_err_ambiguous_symbol: ambiguous function name 'g'"""
+        """4:13 sema_err_ambiguous_symbol: ambiguous function name 'g'
+           1:6 sema_note_could_be: could refer to a function 'g'
+           2:6 sema_note_could_be: could refer to a function 'g'"""
     expectMessages(source, expected)
 }
 
@@ -105,7 +113,9 @@
            func g(a: s64)->s32 => cast(s32, a) + 200
            #main { Swag.print(g(1)) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'g'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'g'
+           1:6 sema_note_could_be: could refer to a function 'g'
+           2:6 sema_note_could_be: could refer to a function 'g'"""
     expectMessages(source, expected)
 }
 
@@ -213,4 +223,22 @@
         func use(h: *Holder)->s32 { let p = h.inner; return p ? take(p, 4) + take(p, "x") : 7 }
         #main { var h: Holder; Swag.print(use(ref h)) }
         """, "7")
+}
+
+// An array written in the call goes to the function that only reads it.
+#test
+{
+    let source =
+        #raw """func one(v: [..] s32)->u64 => v.count
+           func one(v: [..] const s32)->u64 => v.count + 10
+           func each!{T}(v: [..] T)->u64 => v.count
+           func each!{T}(v: [..] const T)->u64 => v.count + 10
+           #main
+           {
+               var x = 3
+               const Known = [3, 4, 5]
+               Swag.print(one([1, 2]), " ", one([x, 2]), " ", one(Known), " ")
+               Swag.print(each([1, 2]), " ", each([x, 2]), " ", each(Known), "\n")
+           }"""
+    expectOutput(source, "12 12 13 12 12 13\n")
 }

@@ -83,7 +83,7 @@
     <span class="SLgc">return</span> <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, buf)
 }</span></div>
 <p><span class="code-inline">swc</span> refuses it, in lines that a person or a program can act on:</p>
-<div class="code-block"><span class="SCde">e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
+<div class="code-block"><span class="SCde">e1.swgs:4:5-11: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
     return cast([..] const u8, buf)
 e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
@@ -171,7 +171,7 @@ help: copy the data or keep 'buf' alive longer</span></div>
 <p>The <a href="flappy.html">Flappy Bird walkthrough</a> explains a single-file game that imports the GUI, Pixel, Core and Audio modules and runs as a script. More runnable programs live in the repository's <a href="https://github.com/swag-lang/swc/tree/master/bin/examples">examples tree</a>.</p>
 <div class="blockquote blockquote-warning">
 <div class="blockquote-title-block"><span class="blockquote-title">Warning</span></div>
-<p>Swag is pre-1.0 and under active development. It targets x86-64 on Windows and Linux. The repository publishes no binary release yet, so you build <span class="code-inline">swc</span> from source, and source compatibility can change between revisions.</p>
+<p>Swag is pre-1.0 and under active development. It targets x86-64 on Windows and Linux, and source compatibility can change between revisions.</p>
 </div>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
@@ -179,7 +179,7 @@ help: copy the data or keep 'buf' alive longer</span></div>
 </div>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

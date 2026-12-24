@@ -153,7 +153,8 @@
             var v: V
             t(ref v) }"""
     let expected =
-        """4:4 sema_err_cannot_cast: argument 1 for call to 't' has type '*V', but parameter 'v' needs '#move V'"""
+        """4:4 sema_err_cannot_cast: argument 1 for call to 't' has type '*V', but parameter 'v' needs '#move V'
+           2:9 sema_note_parameter_declared_here: parameter 'v' of 't' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -166,7 +167,8 @@
             let p = ref v
             t(p) }"""
     let expected =
-        """5:4 sema_err_cannot_cast: argument 1 for call to 't' has type '*V', but parameter 'v' needs '#move V'"""
+        """5:4 sema_err_cannot_cast: argument 1 for call to 't' has type '*V', but parameter 'v' needs '#move V'
+           2:9 sema_note_parameter_declared_here: parameter 'v' of 't' is declared here"""
     expectMessages(source, expected)
 }
 

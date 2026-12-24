@@ -40,7 +40,8 @@ using Core
 
 func day10A()
 {
-    let slice = Tokenize.split(expect File.readAllText(puzzleInputPath("day10.txt")), ",")
+    let text  = expect File.readAllText(puzzleInputPath("day10.txt"))
+    let slice = Tokenize.split(text, ",")
     let nums  = Slice.map(slice[to], func(x) => expect StrConv.toS32(x))
 
     var arr, tmp: Array!{s32}

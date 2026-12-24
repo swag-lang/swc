@@ -62,6 +62,9 @@ impl LinkTable
         .add(lastName(entry.name), entry)
     }
 
+    // Returns whether `name` has a target, or several.
+    mtd const has(name: string)->bool => .targets.tryFind(name) != null
+
     // Returns the only target of `name`, if there is one.
     mtd const find(name: string)->maybe *const LinkTarget
     {
@@ -141,6 +144,25 @@ impl LinkScope
         return true
     }
 
+    // Appends a link to the declaration called `name` that follows `owner.` in a sample, and returns whether there is one.
+    //
+    // The name behind its owner comes first, as several declarations can share the short one.
+    mtd const appendOwnedLink(html: *String, owner, name: string)->bool
+    {
+        var path = String.from(owner)
+        path.append(".")
+        path.append(name)
+        if let target = .hides(owner) ? null : .find(path.toString())
+        {
+            openLink(html, target)
+            appendEscaped(html, name)
+            html.append("</a>")
+            return true
+        }
+
+        return .appendLink(html, name)
+    }
+
     // Appends a link to the declaration of complete name `name`, with `label` as its text.
     mtd const appendNamedLink(html: *String, name, label: string)
     {
@@ -213,13 +235,14 @@ impl LinkScope
         return false
     }
 
+    // A name that several declarations of the page share leads nowhere: the one of another module would mislead.
     private mtd const find(name: string)->maybe *const LinkTarget
     {
         if .local
         {
-            if let target = .local.find(name)
+            if .local.has(name)
             {
-                return target
+                return .local.find(name)
             }
 
             let prefix = .moduleName.count

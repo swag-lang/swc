@@ -21,7 +21,7 @@ private const AddOpcodes:   [4] u8 = [0xFC, 0xFD, 0xFE, 0xD4]
 private const SplatOpcodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
 
 // Returns the form of an operation on lanes of type `type`.
-private func formOf(op: IrVector, type: IrType)->PackedForm
+func formOf(op: IrVector, type: IrType, selector: u8)->PackedForm
 {
     let size    = sizeLog2(type)
     let isFloat = isFloat(type)
@@ -66,6 +66,9 @@ private func formOf(op: IrVector, type: IrType)->PackedForm
     case .Permute:          return form(0x00, .Op0F38)
     case .ByteAlign:        return form(0x0F, .Op0F3A)
     case .PermuteWide:      return form(0x36, .Op0F38)
+    case .PermuteLanes:     return form(0x0C, .Op0F38)
+    case .PickHalves:       return form(0x46, .Op0F3A)
+    case .Blend:            return form(0x02, .Op0F3A)
     case .Splat:            return form(SplatOpcodes[size], .Op0F38)
     case .Sqrt:             return form(0x51, .Op0F, kind)
     case .Floor:            return form(type == .F64 ? 0x09 : 0x08, .Op0F3A)
@@ -75,7 +78,7 @@ private func formOf(op: IrVector, type: IrType)->PackedForm
     case .TruncToInt:       return form(0x5B, .Op0F, .PF3)
     case .SignMask:         return size == 0 ? form(0xD7) : form(0x50, .Op0F, size == 3 ? .P66 : .None)
     case .Select:           return form(0x4C, .Op0F3A)
-    case .MulAdd:           return form(0xA8, .Op0F38, .P66, type == .F64)
+    case .MulAdd:           return form(selector == NegatedProduct ? 0xAC : 0xA8, .Op0F38, .P66, type == .F64)
     case .MulCarryless:     return form(0x44, .Op0F3A)
     case .AesEncrypt:       return form(0xDC, .Op0F38)
     case .AesEncryptLast:   return form(0xDD, .Op0F38)
@@ -90,11 +93,14 @@ private func formOf(op: IrVector, type: IrType)->PackedForm
     case .Sha256Schedule2:  return form(0xCD, .Op0F38)
     case .Sha1Rounds:       return form(0xCC, .Op0F3A)
     case .CpuId, .ReadXcr0: return {}
+
+    // Their instructions are written apart.
+    case .Extract, .Insert, .Constant, .RotateRight, .MulAdd52Low, .MulAdd52High: return {}
     }
 }
 
 // Returns the byte that follows the instruction, and whether there is one.
-private func trailOf(op: IrVector, type: IrType, selector: u8)->{ has: bool, byte: u8 }
+func trailOf(op: IrVector, type: IrType, selector: u8)->{ has: bool, byte: u8 }
 {
     switch op
     {
@@ -106,6 +112,7 @@ private func trailOf(op: IrVector, type: IrType, selector: u8)->{ has: bool, byt
     case .Ceil:  return {has: true, byte: 0x0A}
     case .Trunc: return {has: true, byte: 0x0B}
     case .ByteAlign, .MulCarryless, .Sha1Rounds: return {has: true, byte: selector}
+    case .PickHalves, .Blend: return {has: true, byte: selector}
     default:     return {has: false, byte: 0}
     }
 }
@@ -119,12 +126,18 @@ impl Emitter
         let detail  = cast(u32, inst.imm)
         let op      = vectorOpOf(detail)
         let isWide  = isWideVector(detail)
-        let form    = formOf(op, inst.type)
+        let form    = formOf(op, inst.type, selectorOf(detail))
         let trail   = trailOf(op, inst.type, selectorOf(detail))
         let scratch = .abi.floatScratch
         if op == .CpuId or op == .ReadXcr0
         {
             .emitCpuState(inst, op)
+            return
+        }
+
+        if isExtended(op)
+        {
+            .emitExtended(inst, op, isWide)
             return
         }
 
@@ -186,6 +199,28 @@ impl Emitter
             .asm.vex(isWide, .None, .Op0F, 0x11, scratch, NoReg, memOperand(place))
         }
 
+        if isWide
+        {
+            .asm.clearHighVectors()
+        }
+    }
+
+    // Writes an operation that only AVX-512 has.
+    private mtd emitExtended(inst: *const Inst, op: IrVector, isWide: bool)
+    {
+        let scratch = .abi.floatScratch
+        .loadPacked(isWide, scratch, op == .RotateRight ? inst.b : inst.a)
+        if op == .RotateRight
+        {
+            .rotateLanes(isWide, inst.type, scratch, scratch, selectorOf(cast(u32, inst.imm)))
+        }
+        else
+        {
+            .loadPacked(isWide, scratch + 1, inst.b)
+            .addProducts(isWide, op, scratch, scratch + 1, memOperand(Mem{base: .registerOf(inst.c, R11)}))
+        }
+
+        .asm.vex(isWide, .None, .Op0F, 0x11, scratch, NoReg, memOperand(Mem{base: .registerOf(inst.a, R11)}))
         if isWide
         {
             .asm.clearHighVectors()

@@ -24,7 +24,9 @@ The current commands are:
 | 'syntax' | Parse source without semantic analysis or code generation |
 | 'sema' | Parse and type-check source without backend code generation |
 | 'doc' | Parse and type-check source, then generate configured documentation |
-| 'unittest' | Run the DevMode compiler's internal C++ unit tests |
+| 'suite' | Compile and run each source alone, and count the results |
+| 'fix' | Apply the 'edit' records of a saved output to the sources |
+| 'info' | Show the compiler, its libraries, and the directories where it keeps files |
 
 # Creating a Starter
 
@@ -70,8 +72,8 @@ Use one input model per invocation:
 '--workspace' is available to 'new', 'clean', 'build', 'run', 'smoke', 'test', 'sema',
 and 'doc'. '--workspace-module' is available to 'clean', 'sema', 'doc', 'test',
 'build', 'run', and 'smoke'. The
-'format', 'syntax', and compiler-internal 'unittest' commands use the direct
-module, module-file, directory, or file modes instead.
+'format' and 'syntax' commands use the direct module, module-file, directory, or
+file modes instead.
 
 Where workspace mode is accepted, it excludes the direct module, directory,
 and file input modes. '--workspace-module' is meaningful only with
@@ -107,7 +109,7 @@ between the two rebuilds neither.
 
 The target architecture currently exposed by '--arch' is 'x86_64'. Select the
 artifact with '--artifact-kind' ('-ak'): 'executable', 'shared-library',
-'static-library', or 'export'.
+'object', or 'test'.
 
 # Common Workflows
 
@@ -126,20 +128,10 @@ swc format -mf <workspace>/modules/app --dry-run
 tools, tests, or emitted programs. '--show-config' prints the resolved command,
 environment, toolchain, and artifact configuration, then exits.
 
-Workspace builds reuse every compatible result by default. A module remains current
-while its inputs and the dependency API it consumed are unchanged. An executable
-keeps its existing image when only a private implementation inside a dynamically
-linked library changed, and the fresh library is published before the executable
-runs. When code incorporated from a static library changes, a non-debug executable
-reuses its stored module object and only links again. After a source edit,
-sufficiently large unchanged native leaf functions without external references reuse
-their cached object members instead of repeating microcode optimization and encoding.
-Debug executables and results obtained by executing imported code at compile time
-remain strict invalidation boundaries. Use '--rebuild' to recompile every selected
-module and its dependencies without consuming these cached compilation results.
-With '--workspace-module NAME', use '--rebuild-module' to force just that module;
-dependencies are still checked and rebuilt if stale. The two rebuild options cannot
-be combined.
+A build compiles the selected module and those that it imports from their sources, each
+time, into one file. It keeps no compiled code between two builds, so nothing can be out of
+date. '--rebuild' only matters for a script, whose code is kept after a run: it compiles the
+script again and replaces that code.
 
 # Cleaning
 
@@ -151,7 +143,7 @@ so it still answers on a tree that no longer builds.
 | '--workspace PATH' | The '.output' and '.tmp' directories of that workspace |
 | '--workspace-module NAME' | That module's artifacts and intermediate files |
 | '--module PATH' | The '.output' directory under that module root, and '--out-dir' and '--work-dir' when they are set |
-| '--cache' | The global dependency cache and machine-code cache |
+| '--cache' | The code that is kept for the next run of the scripts |
 | '--cache-days N' | With '--cache', only the copies unused for at least N days |
 
 ```text
@@ -166,17 +158,9 @@ The command needs at least one of those targets, and never chooses one on its
 own. A directory that is not there counts as already clean, and '--dry-run'
 reports what each target holds while removing nothing.
 
-A script reads its dependencies from a copy rather than from where they were
-built, because the compiler loads their shared libraries into its own process:
-a script that rebuilds a library it uses cannot replace a file the run has locked. Each copy is named after what it holds, so
-every script importing the same build shares one, a rebuilt dependency lands
-beside the copy a running script is reading instead of replacing it, and no run
-can observe a copy while it is being filled.
-
-Nothing invalidates a copy, because nothing can make one wrong: a dependency
-built again is different bytes, and different bytes are a different copy. What
-the old ones cost is disk. Publishing a copy removes the ones no run has used
-for a week, and '--cache' gives back the rest on demand.
+The first run of a script keeps its code, and the next one starts from it while neither the
+script, nor a module that it imports, nor the compiler has changed. '--cache' removes this
+code, and the next run of each script compiles it again.
 
 # Formatting
 

@@ -31,7 +31,7 @@ func viewerPlugin()->Viewer.Plugin
 
 private func isMatroskaMovie(fileName: string)->bool => Path.hasExtension(fileName, ".mkv") or Path.hasExtension(fileName, ".webm")
 
-private func hasEbmlHeader(head: [..] const u8)->bool => head.count >= 4 and Slice.equals(head[until 4], [0x1A_u8, 0x45, 0xDF, 0xA3])
+func hasEbmlHeader(head: [..] const u8)->bool => head.count >= 4 and Slice.equals(head[until 4], [0x1A_u8, 0x45, 0xDF, 0xA3])
 
 // Tells an ISO movie from a sound file that borrowed its extension, by the type of its first box.
 private func isIsoMovie(fileName: string, head: [..] const u8)->bool
@@ -105,7 +105,8 @@ func hasMovieSound(fileName: string, head: [..] const u8, readLateTracks: bool)-
 private struct MovieSound
 {
     unavailablePictureCodec: String
-    tracks: Array!{SoundFile}
+    tracks:   Array!{SoundFile}
+    chapters: Film.ChapterMarks     // Those of the file, on the clock of its sound.
 }
 
 // Opens the recording with the audio module or its container demuxer. The interactive movie
@@ -124,7 +125,13 @@ private func openSound(fileName: string, movie: maybe *MovieSound = null)->Sound
 
     if not isMovie
     {
-        return try SoundFile.load(fileName, preloadData: false)
+        let sound = try SoundFile.load(fileName, preloadData: false)
+        if movie
+        {
+            movie.chapters = readSoundChapters(fileName)
+        }
+
+        return sound
     }
 
     var reader = try Reader.open(fileName)
@@ -136,6 +143,7 @@ private func openSound(fileName: string, movie: maybe *MovieSound = null)->Sound
 
     if movie
     {
+        movie.chapters = soundChapters(ref reader)
         movie.unavailablePictureCodec = reader.streamInfo().unavailablePictureCodec
         if not movie.unavailablePictureCodec.isEmpty() and reader.audioTrackCount() > 1
         {
@@ -3006,6 +3014,7 @@ impl Panel
             }
 
             opened.marks = FileMarks.read(view.openFileName, opened.sound.sampleRateHz(), opened.sound.sampleFrameCount())
+            opened.marks.addChapters(ref opened.movie.chapters, opened.sound.sampleRateHz(), opened.sound.sampleFrameCount())
             return opened
         },
                                result.taskNotifier(ref result.openTask))

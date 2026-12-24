@@ -58,14 +58,28 @@ func lowerAtomic(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         return Operand.value(result, builder.compute(.AtomicXor, width, place, first))
 
     case .AtomicXchg:
-        return Operand.value(result, builder.compute(.AtomicExchange, width, place, first))
+        let old = builder.compute(.AtomicExchange, width, place, first)
+        markStore(body, type)
+        return Operand.value(result, old)
 
     case .AtomicCmpXchg:
         let next = body.scalar(numbers[1])
-        return Operand.value(result, builder.compute(.AtomicCompare, width, place, next, first))
+        let old  = builder.compute(.AtomicCompare, width, place, next, first)
+        markStore(body, type)
+        return Operand.value(result, old)
 
     default:
         builder.emit({op: .AtomicStore, type: width, dst: NoValue, a: place, b: first})
+        markStore(body, type)
         return Operand.nothing()
+    }
+}
+
+// Tells the analysis of the views when the store just written puts a number of type `type` in its place.
+private func markStore(body: *Body, type: TypeId)
+{
+    if isNumber(body.program, type)
+    {
+        body.builder.markNumberStore()
     }
 }

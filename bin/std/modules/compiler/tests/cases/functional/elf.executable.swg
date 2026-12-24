@@ -160,3 +160,76 @@ func buildSample()->IrModule
         Swag.require(first == second)
     }
 }
+
+// The loader gives the oldest set of these functions to a program that names no version, which does not know every
+// clock.
+#test
+{
+    var module: IrModule
+    addHost(ref module, "getpid", null, .I32, [])
+    addHost(ref module, "pthread_cond_init", null, .I32, [IrType.I64, IrType.I64])
+    let b    = IrWriter.start(ref module, "main", .I32)
+    let zero = b.op(.Const, .I64)
+    let name = b.call(.CallHost, .I32, 0)
+    b.ret(b.op(.Add, .I32, name, b.call(.CallHost, .I32, 1, [zero, zero])))
+    const Library = NativeImport{library: "libc.so.6"}
+    let bytes    = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: [Library, Library]})
+    let elf      = ElfReader.open(bytes.toSlice(), 2)
+    let names    = elf.symbols(".dynsym")
+    let versions = elf.section(".gnu.version")
+    Swag.require(versions.size == names.count * 2)
+    for ref name, i in names where i != 0
+    {
+        Swag.require(elf.read!{u16}(versions.offset + i * 2) == (name.name == "pthread_cond_init" ? 2_u16 : 1_u16))
+    }
+
+    // The hash of "GLIBC_2.3.2".
+    Swag.require(elf.read!{u32}(elf.section(".gnu.version_r").offset + 16) == 0x0969_1972)
+}
+
+// A constant can replace a part of an address when the file stays in place, and its low byte anywhere.
+#test
+{
+    var module = buildSample()
+    module.data[48] = 0x55
+    module.relocations[1].parts = 0xF0
+    let bytes = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: Libc})
+    let elf   = ElfReader.open(bytes.toSlice(), 2)
+    let data  = elf.section(".data").address
+    Swag.require(elf.read!{u64}(elf.offsetOf(data + 48, 6)) == ((data + 5000) & ~0xFFFF_FFFF_u64 | 0x55))
+
+    module.relocations[1].parts = 0xFE
+    let movable = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: Libc, isPositionIndependent: true})
+    let other   = ElfReader.open(movable.toSlice(), 3)
+    let place   = other.section(".data").address
+    var isFound = false
+    for ref it in other.relocations(".rela.dyn") where it.offset == place + 48
+    {
+        Swag.require(it.type == 8 and it.addend == cast(s64, (place + 5000) & ~0xFF_u64 | 0x55))
+        isFound = true
+    }
+
+    Swag.require(isFound)
+}
+
+// A file that moves by whole pages does not know the second byte, nor an object any of them.
+#test
+{
+    var module = buildSample()
+    module.relocations[1].parts = 0xFD
+    let choices: [3] NativeOptions = [
+        {output: .Executable, format: .Elf, entry: 0, imports: Libc, isPositionIndependent: true},
+        {format: .Elf},
+        {format: .Pe}]
+    var refusals = 0
+    for options in choices
+    {
+        discard catch buildNative(ref module, options)
+        {
+            refusals += 1
+            continue
+        }
+    }
+
+    Swag.require(refusals == 3)
+}

@@ -4,7 +4,7 @@
 using Core
 
 // Bytes that a kept error has for its value. A larger one is refused.
-private const ErrorCapacity = 240_u64
+private const ErrorCapacity = 496_u64
 
 // Offset of the value in `Swag.Error`, after the word that tells its type.
 private const ErrorContent = 16_u64
@@ -16,6 +16,7 @@ private const ErrorOrigin = 8_u64
 struct ErrorTarget
 {
     state:     IrValue     // Address of the `Swag.Error` that receives the error
+    keeper:    IrValue = NoValue     // Address of the one that `into` names, which takes it then
     onFail:    u32         // Block that handles it
     defers:    u64         // Number of `defer` statements active outside
     isAssumed: bool        // The failure is impossible, and never tested
@@ -76,11 +77,14 @@ private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
 
 func noteFunction(body: *Body, info: FunctionInfo)
 {
-    let symbol = deref ref body.program.symbols[info.symbol]
-    if symbol.unit == body.unit
+    if info.isLambda
     {
-        body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
+        // It has no name to show.
+        return
     }
+
+    let symbol = deref ref body.program.symbols[info.symbol]
+    body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
 }
 
 // Reports a call that can fail and says nothing about it.
@@ -153,15 +157,30 @@ func propagateFailure(body: *Body, state: IrValue)
 private func leaveFailed(body: *Body, state: IrValue)
 {
     let builder = ref body.builder
+    let first   = body.errors.count != 0 ? body.errors.back().defers : 0_u64
+    var isCleaning: bool
+    for i in first until body.defers.count where body.defers[i].kind == .Statement and body.defers[i].modifiers == NodeModifier.Fail
+    {
+        isCleaning = true
+    }
+
+    // The error holds a copy of its texts: those that the cleanup makes serve nothing after it.
+    //
+    // The cleanup can be in another source than the call that failed, whose position these calls take.
+    let isMaking = isCleaning and not body.program.units[body.unit].isOwn and makesMessages(body.program)
+    let mark     = isMaking ? markMessages(body, 0) : MessageMark{}
+    runDefers(body, first, false, true)
+    if isMaking and not builder.isDead
+    {
+        closeMessages(body, mark, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), 0)
+    }
+
     if body.errors.count != 0
     {
-        let target = body.errors.back()
-        runDefers(body, target.defers, false, true)
-        builder.jump(target.onFail)
+        builder.jump(body.errors.back().onFail)
         return
     }
 
-    runDefers(body, 0, false, true)
     if builder.isDead
     {
         return
@@ -176,19 +195,171 @@ private func leaveFailed(body: *Body, state: IrValue)
     }
 
     // The caller never reads the result of a call that failed.
-    let type = builder.target.returnType
-    builder.leave(type == .Void ? NoValue : builder.constant(type, 0))
+    let type   = builder.target.returnType
+    let result = type == .Void ? NoValue : builder.constant(type, 0)
+    builder.marks.failures.add(cast(u32, builder.target.code.count))
+    builder.leave(result)
+}
+
+// Stops the program for the error at the address `state`, that `node` does not expect.
+private func stopWithError(body: *Body, state: IrValue, node: NodeId)
+{
+    let program = body.program
+    body.locate(node)
+    if not program.hasRuntime
+    {
+        discard loadProcess(program)
+        let host  = Operand.constant(Native.U64, program.context)
+        let error = Operand.value(program.types.pointerTo(errorType(program)), state)
+        discard callLibrary(body, "__stopWithError", [host, error, expressionLocation(body, node)], node)
+    }
+
+    body.builder.trap(.Uncaught)
 }
 
 // ------------------------------------------------------------------------------------------------
 // Raising
+
+// Remembers where the runtime keeps the texts made from now on.
+private func markMessages(body: *Body, node: NodeId)->MessageMark
+{
+    discard loadContext(body.program)
+    var result = MessageMark{errors: body.errors.count}
+    result.start = body.detach(callLibrary(body, "__messagePlace", [], node))
+    result.block = body.detach(callLibrary(body, "__messageBlock", [], node))
+    return result
+}
+
+// Frees the texts made since `mark`, which the error at the address `target` holds copies of.
+private func closeMessages(body: *Body, mark: MessageMark, target: Operand, node: NodeId)
+{
+    discard callLibrary(body, "__closeMessages", [target, mark.start, mark.block], node)
+}
+
+// Marks the texts that the value of a variable makes, when a `fail` of the function uses the variable.
+func markVariable(body: *Body, tokens: [..] const u32, init: NodeId)
+{
+    let program  = body.program
+    let name     = tokens.count == 1 ? program.nameOf(body.unit, tokens[0]) : 0_u32
+    let kind     = body.tree().kindOf(init)
+    let canStart = body.errorAddress != NoValue and body.expansion == 0 and not body.isDeferring and name != 0
+    if not canStart or
+       kind != .CallExpr and
+       kind != .ErrorManagementExpr or
+       program.units[body.unit].isOwn or
+       not makesMessages(program)
+    {
+        return
+    }
+
+    if not body.hasFailNames
+    {
+        body.hasFailNames = true
+        collectFailNames(body, bodyOf(program, program.function(body.function)), false)
+    }
+
+    if body.failNames.contains(name)
+    {
+        var mark = markMessages(body, init)
+        mark.name  = name
+        mark.token = tokens[0]
+        body.messageMarks.add(mark)
+    }
+}
+
+// Adds the names that the operands of the `fail` statements below a node use.
+private func collectFailNames(body: *Body, node: NodeId, isInside: bool)
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    if node == 0 or kind == .FunctionDecl
+    {
+        return
+    }
+
+    if isInside and kind == .Identifier
+    {
+        let name = body.nameOf(node)
+        if not body.failNames.contains(name)
+        {
+            body.failNames.add(name)
+        }
+
+        return
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children
+    {
+        collectFailNames(body, child, isInside or kind == .FailExpr)
+    }
+}
+
+// Returns the first mark of the variables that the operand of a `fail` uses, or a new one.
+private func firstMark(body: *Body, valueNode, node: NodeId)->MessageMark
+{
+    if body.expansion == 0 and not body.messageMarks.isEmpty()
+    {
+        for i in body.messageMarks.count
+        {
+            let mark = body.messageMarks[i]
+            if mark.errors == body.errors.count and
+               isLastMark(body, i) and
+               namesLocal(body, valueNode, mark)
+            {
+                return mark
+            }
+        }
+    }
+
+    return markMessages(body, node)
+}
+
+// Tells whether the declaration that a mark precedes was not written again after it.
+private func isLastMark(body: *const Body, index: u64)->bool
+{
+    for i in index + 1 until body.messageMarks.count where body.messageMarks[i].token == body.messageMarks[index].token
+    {
+        return false
+    }
+
+    return true
+}
+
+private func namesLocal(body: *Body, node: NodeId, mark: MessageMark)->bool
+{
+    let tree = body.tree()
+    if node == 0
+    {
+        return false
+    }
+
+    if tree.kindOf(node) == .Identifier and body.nameOf(node) == mark.name
+    {
+        let local = body.findLocal(mark.name)
+        return local != 0 and body.locals[local - 1].token == mark.token
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where namesLocal(body, child, mark)
+    {
+        return true
+    }
+
+    return false
+}
 
 // Leaves the function, or the block that handles errors, with an error.
 func lowerFail(body: *Body, node: NodeId)
 {
     let program   = body.program
     let valueNode = body.tree().child(node, Slot.FailExpr.Value)
-    let value     = settle(body, evaluateValue(body, valueNode), valueNode)
+    let isMaking  = body.tree().kindOf(insideParens(body.tree(), valueNode)) != .Identifier and makesMessages(program)
+    let mark      = isMaking ? firstMark(body, valueNode, node) : MessageMark{}
+
+    let value = settle(body, evaluateGiven(body, valueNode), valueNode)
     if value.isError()
     {
         body.failures       += 1
@@ -205,16 +376,33 @@ func lowerFail(body: *Body, node: NodeId)
 
     body.failures += 1
     body.locate(node)
-    if lifetimeOf(program, value.type) != .Zero
+    let lifetime = lifetimeOf(program, value.type)
+    if lifetime != .Zero
     {
-        discard body.unsupported(valueNode, "an error value with a lifetime function")
-        body.builder.isDead = true
-        return
+        if body.kindOf(value.type) != .Struct
+        {
+            discard body.unsupported(valueNode, "an array or a tuple with a lifetime function as an error value")
+            body.builder.isDead = true
+            return
+        }
+
+        // What ends the error finds the functions of its type in its description.
+        discard loadReflection(program)
+    }
+
+    let isBoxed = body.kindOf(value.type) == .Any
+    if value.kind == .Place
+    {
+        body.builder.markLeave(value.first, value.bits, body.sizeOf(value.type), isBoxed)
+    }
+    else if value.kind == .Value
+    {
+        body.builder.markLeave(value.first, 0, 0, isBoxed)
     }
 
     let state = outerState(body)
     let place = Operand.value(program.types.pointerTo(errorType(program)), state)
-    if body.kindOf(value.type) == .Any
+    if isBoxed
     {
         discard callLibrary(body, "keepError", [place, value], node)
     }
@@ -236,10 +424,23 @@ func lowerFail(body: *Body, node: NodeId)
         }
 
         // The texts are copied with the value. A slice and an `any` stay views of what they were made from.
-        let word = body.builder.compute(.GlobalAddress, .I64, imm: describe(program, value.type))
-        if value.isKnown() or textsOf(program, value.type, 0) == 0
+        //
+        // A value without name leaves with the error, unless a copy must do more than keep its bytes.
+        let word   = body.builder.compute(.GlobalAddress, .I64, imm: describe(program, value.type))
+        let isLeft = value.flags & .Moved or value.flags & .Owned and not (lifetime & .PostCopy)
+        if isLeft or value.isKnown() or textsOf(program, value.type, 0) == 0
         {
-            body.store(Operand.place(value.type, state, ErrorContent), value)
+            let target = Operand.place(value.type, state, ErrorContent)
+            if isLeft and lifetime != .Zero
+            {
+                discard give(body, target, value, valueNode)
+            }
+            else
+            {
+                body.store(target, value)
+                emitHook(body, .PostCopy, target)
+            }
+
             body.builder.store(.I64, state, 0, word)
             body.builder.store(.I64, state, ErrorOrigin, body.builder.constant(.I64, 0))
         }
@@ -252,7 +453,12 @@ func lowerFail(body: *Body, node: NodeId)
                 body.store(source, value)
             }
 
-            discard callLibrary(body, "keepError", [place, Operand.value(Native.Any, body.addressOf(source), word)], node)
+            let target = place
+            discard callLibrary(body, "keepError", [target, Operand.value(Native.Any, body.addressOf(source), word)], node)
+            if isMaking
+            {
+                closeMessages(body, mark, target, node)
+            }
         }
     }
 
@@ -339,7 +545,8 @@ func lowerTexts(program: *Program, index: u32)
         builder.begin(next)
     }
 
-    builder.leave(builder.constant(.I64, 0))
+    // The error can come from another program of the process.
+    builder.leave(program.describesLinks ? builder.call(.Call, .I64, runtimeEntry(program, LinkNames[2]), [kind]) : builder.constant(.I64, 0))
     builder.finish()
     deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
@@ -377,12 +584,19 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let tree        = body.tree()
     let isDiscarded = body.isDiscarding
     body.isDiscarding = false
-    let guard = Guard{
+    var guard = Guard{
         word: body.operatorOf(node),
         operand: tree.child(node, Slot.ErrorManagementExpr.Value),
         capture: tree.child(node, Slot.ErrorManagementExpr.Capture),
         handler: tree.child(node, Slot.ErrorManagementExpr.Handler),
         name: tree.child(node, Slot.ErrorManagementExpr.ErrorName)}
+    if isDiscarded and guard.word == .KwdCatch and tree.kindOf(guard.operand) == .StructLiteral
+    {
+        // Braces can hold the only expression of a `catch` without a value.
+        let list = tree.childList(guard.operand, Slot.StructLiteral.Children)
+        guard.operand = list.count == 1 and tree.kindOf(list[0]) != .NamedArgument ? list[0] : guard.operand
+    }
+
     if guard.word == .KwdTry
     {
         warnRedundantTry(body, node)
@@ -418,6 +632,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     body.acceptsFailure = accepted
     body.isAssuming     = assumed
+    let target = body.errors.back()
     body.errors.removeBack()
     let hasFailure = body.failures != failures
     body.failures = failures
@@ -461,6 +676,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let built      = setAside(body, started)
     let successEnd = isFallback ? builder.addBlock() : after
+    discard keepCaught(body, target, false)
     builder.jump(successEnd)
     let passed = saveFacts(body)
     restoreFacts(body, ref facts)
@@ -468,8 +684,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     builder.begin(onFail)
     if guard.word != .KwdCatch
     {
-        body.locate(node)
-        builder.trap(.Uncaught)
+        stopWithError(body, state, node)
         restoreFacts(body, ref passed)
         builder.begin(after)
         body.defers.add(built.toSlice())
@@ -478,7 +693,13 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     var onFailure: Array!{Deferred}
     let mark = openScope(body)
-    bindError(body, guard.name, state)
+    let held = keepCaught(body, target, true)
+    bindError(body, guard.name, held, held == state)
+    if guard.name != NoToken and guard.capture == 0
+    {
+        nameState(body, held, guard.name)
+    }
+
     if isFallback
     {
         if value.kind == .Nothing and not isWrong
@@ -508,7 +729,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
     else if guard.handler != 0
     {
-        lowerHandler(body, guard.handler, state)
+        lowerHandler(body, guard.handler, held)
         if value.isValue() and not builder.isDead and not isDiscarded and not isWrong
         {
             body.report(.SemaErrCatchHandlerNeedsExit, guard.handler)
@@ -641,7 +862,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     body.acceptsFailure = accepted
     body.isAssuming     = assumed
 
-    // As in `swc`, what the operand proves is not known after it.
+    // As in `swc-cpp`, what the operand proves is not known after it.
     forgetProofs(body, ref facts)
     if isTry
     {
@@ -649,6 +870,7 @@ func lowerGuarded(body: *Body, node: NodeId)
         return
     }
 
+    let target = body.errors.back()
     body.errors.removeBack()
     if body.failures == failures and program.errors == hadErrors
     {
@@ -657,6 +879,7 @@ func lowerGuarded(body: *Body, node: NodeId)
 
     body.failures = failures
     let isDead = builder.isDead
+    discard keepCaught(body, target, false)
     builder.jump(after)
     let passed = saveFacts(body)
     restoreFacts(body, ref facts)
@@ -664,16 +887,21 @@ func lowerGuarded(body: *Body, node: NodeId)
     builder.begin(onFail)
     if guard.word != .KwdCatch
     {
-        body.locate(node)
-        builder.trap(.Uncaught)
+        stopWithError(body, state, node)
         restoreFacts(body, ref passed)
         beginAfter(builder, after)
         return
     }
 
     let mark = openScope(body)
-    bindError(body, guard.name, state)
-    lowerHandler(body, guard.handler, state)
+    let held = keepCaught(body, target, true)
+    bindError(body, guard.name, held, held == state)
+    if guard.name != NoToken and guard.capture == 0
+    {
+        nameState(body, held, guard.name)
+    }
+
+    lowerHandler(body, guard.handler, held)
     closeScope(body, mark)
     if isDead
     {
@@ -712,7 +940,7 @@ private func joinPaths(body: *Body, after: u32, passed: Array!{u32})
 private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
 {
     let program = body.program
-    var state   = NoValue
+    var keeper  = NoValue
     if guard.name != NoToken
     {
         checkNewName(body, guard.name)
@@ -725,8 +953,7 @@ private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
            owner.flags & .Mutable and
            program.types.plainOf(owner.type) == errorType(program)
         {
-            state = body.addressOf(owner)
-            body.builder.store(.I64, state, 0, body.builder.constant(.I64, 0))
+            keeper = body.addressOf(owner)
         }
         else if not owner.isError()
         {
@@ -734,13 +961,35 @@ private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
         }
     }
 
-    state = state == NoValue ? newErrorState(body) : state
+    let state = newErrorState(body)
     body.errors.add({
         state: state,
+        keeper: keeper,
         onFail: onFail,
         defers: body.defers.count,
         isAssumed: guard.word == .KwdAssume and not body.has(.Assume)})
     return state
+}
+
+// Gives the variable that `into` names the error of a guard that just ended, or none without a failure.
+private func keepCaught(body: *Body, target: ErrorTarget, isFailed: bool)->IrValue
+{
+    if target.keeper == NoValue
+    {
+        return target.state
+    }
+
+    if not body.builder.isDead
+    {
+        let type  = body.program.types.pointerTo(errorType(body.program))
+        let owner = Operand.value(type, target.keeper)
+        discard isFailed
+                ? callLibrary(body, "replaceError", [owner, Operand.value(type, target.state)], 0)
+                : callLibrary(body, "dropError", [owner], 0)
+        markChange(body, .Error, Operand.place(errorType(body.program), target.keeper), "catch")
+    }
+
+    return target.keeper
 }
 
 // Reports `as name` when `name` is a variable, which was probably meant to keep the error.
@@ -756,17 +1005,21 @@ private func checkNewName(body: *Body, token: TokenId)
     }
 
     program.reportToken(body.unit, .SemaErrCatchAsNamesVariable, token, {"tok", program.names.get(name)})
-    let unit = local != 0 ? body.unit : program.symbols[symbol].unit
-    if unit == body.unit
-    {
-        let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
-        program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})
-    }
+    let unit  = local != 0 ? body.locals[local - 1].source : program.symbols[symbol].unit
+    let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
+    program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})
 }
 
 // Declares the name a handler gives to its error.
-private func bindError(body: *Body, token: TokenId, state: IrValue)
+private func bindError(body: *Body, token: TokenId, state: IrValue, isOwn: bool)
 {
+    if isOwn
+    {
+        // The error ends with what handles it.
+        body.declareLocal(0, NoToken, Operand.place(errorType(body.program), state)).isUsed = true
+        ownLocal(body)
+    }
+
     if token == NoToken
     {
         return
@@ -818,6 +1071,10 @@ private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = fals
             container: RootSymbol,
             receiver: type})
         program.views.add(key, index)
+        if program.describesLinks
+        {
+            discard describe(program, type)
+        }
     }
 
     let parts  = body.pair(value)
@@ -833,6 +1090,46 @@ private func isPlainInterface(types: *const TypeTable, type: TypeId)->bool
 {
     let record = types.get(type)
     return record.kind == .Interface and record.strict == 0
+}
+
+// Views a dynamic value as the strict name of an address or of an interface: it holds a value of this type, or
+// one that the type behind the name can show.
+private func castStrict(body: *Body, value: Operand, type: TypeId, node: NodeId)->Operand
+{
+    let builder   = ref body.builder
+    let types     = ref body.program.types
+    let isWritten = not (types.get(type).flags & .Const)
+    let result    = body.addStorage(type)
+    let zero      = builder.constant(.I64, 0)
+    let own       = builder.addBlock()
+    let other     = builder.addBlock()
+    let after     = builder.addBlock()
+    let isMet     = builder.newValue(.I8)
+    builder.copyTo(isMet, builder.constant(.I8, 1))
+    let exact = viewOf(body, value, type, isWritten)
+    builder.branch(builder.compare(.Ne, .I64, exact, zero), own, other)
+    builder.begin(own)
+    body.store(result, Operand.place(type, exact))
+    builder.jump(after)
+    builder.begin(other)
+    var seen: Operand
+    if types.kindOf(type) == .Interface
+    {
+        seen = viewInterface(body, value, types.plainOf(type), isWritten)
+        builder.copyTo(isMet, builder.compare(.Ne, .I64, body.pair(seen).second, zero))
+    }
+    else
+    {
+        seen = Operand.value(type, viewOf(body, value, types.get(type).element, isWritten))
+        builder.copyTo(isMet, builder.compare(.Ne, .I64, body.scalar(seen), zero))
+    }
+
+    seen.type = type
+    body.store(result, seen)
+    builder.jump(after)
+    builder.begin(after)
+    failCast(body, isMet, node)
+    return body.detach(result)
 }
 
 // Finds the interface that a dynamic value implements, which is null when it does not.
@@ -875,15 +1172,14 @@ private func findShape(program: *Program, type, goal: TypeId, target: *ViewTarge
     return table != 0
 }
 
-// Looks for a type in the object of an interface that a dynamic value holds.
-private func lookInside(program: *Program, body: *Body, index: u32, key: u64, address, kind, view: IrValue)
+// Looks for a type in the object of an interface that a dynamic value holds. `isInside` tells whether it holds one.
+private func lookInside(program: *Program, body: *Body, index: u32, isInside, address, view: IrValue)
 {
     let builder = ref body.builder
     let found   = builder.addBlock()
     let present = builder.addBlock()
     let next    = builder.addBlock()
-    let given   = unwrap program.infos.offsets.tryFind(key)
-    builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value)), found, next)
+    builder.branch(isInside, found, next)
     builder.begin(found)
     let table = builder.load(.I64, address, 8)
     builder.branch(builder.compare(.Ne, .I64, table, builder.constant(.I64, 0)), present, next)
@@ -897,6 +1193,31 @@ private func lookInside(program: *Program, body: *Body, index: u32, key: u64, ad
     }
 
     builder.leave(builder.call(.Call, .I64, program.function(index).target, values.toSlice()))
+    builder.begin(next)
+}
+
+// Looks inside every interface at once: the description of the type tells that it is one.
+private func lookInsideInterfaces(program: *Program, body: *Body, index: u32, address, kind, view: IrValue)
+{
+    const Interface = cast(s64, cast(u8, Swag.TypeInfoKind.Interface))
+    const ReadOnly  = cast(s64, cast(u32, Swag.TypeInfoFlags.Const))
+
+    let info    = program.function(index)
+    let builder = ref body.builder
+    let known   = builder.addBlock()
+    let next    = builder.addBlock()
+    let zero    = builder.constant(.I64, 0)
+    builder.branch(builder.compare(.Ne, .I64, kind, zero), known, next)
+    builder.begin(known)
+    var isInside = builder.compare(.Eq, .I8, builder.load(.I8, kind, #offsetof(Swag.TypeInfo.kind)), builder.constant(.I8, Interface))
+    if info.isWritable
+    {
+        let flags = builder.compute(.And, .I32, builder.load(.I32, kind, #offsetof(Swag.TypeInfo.flags)), builder.constant(.I32, ReadOnly))
+        isInside  = builder.compute(.And, .I8, isInside, builder.compare(.Eq, .I32, flags, builder.constant(.I32, 0)))
+    }
+
+    lookInside(program, body, index, isInside, address, view)
+    builder.jump(next)
     builder.begin(next)
 }
 
@@ -915,6 +1236,7 @@ func lowerView(program: *Program, index: u32)
     let isShape = isPlainInterface(types, goal)
     let view    = isShape ? builder.newValue(.I64) : NoValue
     builder.target.paramCount = isShape ? 3 : 2
+    lookInsideInterfaces(program, ref body, index, address, kind, view)
     for i in program.infos.order.count
     {
         let key        = program.infos.order[i]
@@ -923,14 +1245,17 @@ func lowerView(program: *Program, index: u32)
         let isReadOnly = key >= ReadOnlyKey
         var offset     = 0_u64
 
-        // As in `swc`, a strict alias hides what it stands for, except when it can be null.
+        // As in `swc-cpp`, a strict alias hides what it stands for, except when it can be null.
         let isSame   = types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe)
         let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
         if record.kind == .Interface and not isOpaque
         {
-            if not info.isWritable or not (record.flags & .Const)
+            // The description of a strict alias tells that it is an alias.
+            if record.strict != 0 and (not info.isWritable or not (record.flags & .Const))
             {
-                lookInside(program, ref body, index, key, address, kind, view)
+                let given = unwrap program.infos.offsets.tryFind(key)
+                let same  = builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value))
+                lookInside(program, ref body, index, same, address, view)
             }
 
             continue
@@ -984,7 +1309,26 @@ func lowerView(program: *Program, index: u32)
         builder.begin(next)
     }
 
-    builder.leave(builder.constant(.I64, 0))
+    if program.describesLinks
+    {
+        // The value can come from another program of the process.
+        let zero   = builder.constant(.I64, 0)
+        let target = builder.compute(.GlobalAddress, .I64, imm: describe(program, goal))
+        let writes = builder.constant(.I8, info.isWritable ? 0_u64 : 1_u64)
+        let found  = builder.call(.Call, .I64, runtimeEntry(program, LinkNames[1]), [kind, address, target, isShape ? view : zero, writes])
+        if isShape
+        {
+            // The runtime only returns the object.
+            builder.store(.I64, view, 0, found)
+        }
+
+        builder.leave(isShape ? builder.compute(.ExtendU, .I64, builder.compare(.Ne, .I64, builder.load(.I64, view, 8), zero)) : found)
+    }
+    else
+    {
+        builder.leave(builder.constant(.I64, 0))
+    }
+
     builder.finish()
     deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
@@ -1006,7 +1350,7 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     let program = body.program
     let tree    = body.tree()
     let left    = tree.child(node, Slot.IsTypeExpr.Value)
-    let value   = evaluate(body, left)
+    var value   = evaluate(body, left)
     if tree.kindOf(tree.child(node, Slot.IsTypeExpr.Type)) == .AutoMemberAccessExpr
     {
         return testCase(body, node, value)
@@ -1028,6 +1372,11 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     }
 
     completeType(program, type)
+    if body.kindOf(type) == .Pointer
+    {
+        value = pointAt(body, value)
+    }
+
     if value.kind == .Type
     {
         completeType(program, value.type)
@@ -1189,8 +1538,20 @@ func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Oper
         return viewInterface(body, value, type, isConst == .Zero)
     }
 
-    let result = body.program.types.pointerTo(type, .Maybe | isConst)
-    return Operand.value(result, viewOf(body, value, type, isBound and isConst == .Zero))
+    let types   = ref body.program.types
+    let result  = types.pointerTo(type, .Maybe | isConst)
+    let address = viewOf(body, value, type, isBound and isConst == .Zero)
+    if types.kindOf(type) != .Interface or isBound
+    {
+        return Operand.value(result, address)
+    }
+
+    // The strict name of an interface is also met by what implements the interface.
+    let builder = ref body.builder
+    let zero    = builder.constant(.I64, 0)
+    let seen    = viewInterface(body, value, types.plainOf(type), isConst == .Zero)
+    let isOwn   = builder.compare(.Ne, .I64, address, zero)
+    return Operand.value(Native.Bool, builder.compute(.Or, .I8, isOwn, builder.compare(.Ne, .I64, body.pair(seen).second, zero)))
 }
 
 // Converts a dynamic value to the type it is expected to have.
@@ -1244,10 +1605,20 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
     let isShape   = isPlainInterface(ref body.program.types, type)
-    let isWritten = (isView or isShape) and not (record.flags & .Const)
+    let isWritten = (isView or
+                     isShape or
+                     record.kind == .BlockPointer or
+                     record.kind == .Slice or
+                     record.kind == .CString) and
+                    not (record.flags & .Const)
     if isWritten and source.flags & .Const
     {
         return body.reject(.SemaErrCannotCastConst, node, {"type", body.program.typeName(value.type)}, {"requested-type", body.program.typeName(type)})
+    }
+
+    if kind == .Any and record.strict != 0 and (record.kind == .Pointer or record.kind == .Interface)
+    {
+        return castStrict(body, held, type, node)
     }
 
     if isShape
@@ -1297,6 +1668,14 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
             // `null` itself is the value of any pointer that can be null.
             let info = builder.compute(.GlobalAddress, .I64, imm: describe(body.program, Native.Null, i != 0))
             isFound = builder.compute(.Or, .I8, isFound, builder.compare(.Eq, .I64, parts.second, info))
+        }
+
+        if body.program.describesLinks
+        {
+            // The description can be the one of another program.
+            let kind = Operand.value(body.program.types.withFlags(infoPointer(body.program), .Maybe), parts.second)
+            let same = compareInfos(body, kind, Operand{kind: .Data, type: infoPointer(body.program), bits: describe(body.program, Native.Null)})
+            isFound = builder.compute(.Or, .I8, isFound, body.scalar(same))
         }
     }
 
@@ -1387,7 +1766,7 @@ private func holdsNull(body: *Body, value: Operand, type: TypeId, first: IrValue
 }
 
 // Fails, or stops the program under `assume`, when a dynamic cast found nothing.
-private func failCast(body: *Body, isFound: IrValue, node: NodeId)
+func failCast(body: *Body, isFound: IrValue, node: NodeId)
 {
     let program = body.program
     let builder = ref body.builder

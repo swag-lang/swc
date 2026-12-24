@@ -39,7 +39,7 @@ impl MaterialLibrary
     private mtd convert(entry: *const MaterialEntry)->Material
     {
         var result: #returntype
-        let base    = .load(ref entry.diffuseMap, .BaseColor)
+        let base    = .loadBase(entry)
         let color   = base.isPresent() ? Vector3{1, 1, 1} : entry.diffuse
         let opacity = .load(ref entry.opacityMap, .Opacity)
         result.name        = entry.name
@@ -52,6 +52,18 @@ impl MaterialLibrary
 
         // The width of a highlight is a power of two of its Phong exponent, up to 1024.
         result.roughness = Obj.roughnessFromShininess(Math.pow(2_f32, entry.shininess * 10))
+        if entry.shininessMap.isUsed() and .hasFiles
+        {
+            let map    = mapOf(ref entry.shininessMap, .Shininess)
+            let sheen  = .images.loadGlossiness(.scene, ref .files, ref map, entry.shininess, entry.shininessMap.amount)
+            let placed = .wrappedAs(ref entry.shininessMap, sheen)
+            if placed.isPresent()
+            {
+                result.roughness = 1
+                result.setTexture(.MetallicRoughness, placed)
+            }
+        }
+
         if not entry.isMetal
         {
             let shine = .load(ref entry.specularMap, .SpecularColor)
@@ -89,18 +101,77 @@ impl MaterialLibrary
             return {}
         }
 
-        with var map: Obj.MaterialMap
+        let map = mapOf(entry, role)
+        return .wrappedAs(entry, .images.load(.scene, ref .files, ref map))
+    }
+
+    // Loads the image of the color: the first texture alone, or what the second one and the color of
+    // the material leave of it.
+    private mtd loadBase(entry: *const MaterialEntry)->TextureRef
+    {
+        let first     = ref entry.diffuseMap
+        let second    = ref entry.secondMap
+        let hasFirst  = first.isUsed()
+        var hasSecond = second.isUsed()
+        if hasFirst and hasSecond and not first.isPlacedAs(second)
         {
-            .role      = role
-            .name      = entry.name
-            .clamp     = entry.clamps
-            .channel   = role == .Opacity ? .Luminance : .Default
-            .transform = placementOf(entry)
+            .scene.noteIgnored("3DS second texture placed apart from the first")
+            hasSecond = false
         }
 
-        let result = .images.load(.scene, ref .files, ref map)
-        return entry.mirrors and not entry.clamps ? .images.wrapped(.scene, result, .MirroredRepeat, .MirroredRepeat) : result
+        if not .hasFiles or not (hasFirst or hasSecond)
+        {
+            return {}
+        }
+
+        if not hasSecond and first.amount == 1
+        {
+            return .load(first, .BaseColor)
+        }
+
+        let bottom = mapOf(first, .BaseColor)
+        let top    = mapOf(hasSecond ? second : first, .BaseColor)
+        let result = .images.loadLayers(.scene,
+                                        ref .files,
+                                        entry.diffuse,
+                                        hasFirst and hasSecond ? ref bottom : null,
+                                        first.amount,
+                                        ref top,
+                                        hasSecond ? second.amount : first.amount)
+        return .wrappedAs(hasSecond ? second : first, result)
     }
+
+    private mtd wrappedAs(entry: *const MapEntry, texture: TextureRef)->TextureRef
+    {
+        return entry.mirrors and not entry.clamps ? .images.wrapped(.scene, texture, .MirroredRepeat, .MirroredRepeat) : texture
+    }
+}
+
+impl MapEntry
+{
+    // Whether the map names an image and shows some of it.
+    mtd const isUsed()->bool => not .name.isEmpty() and .amount > 0
+
+    mtd const isPlacedAs(other: MapEntry)->bool
+        => .scale == other.scale and
+           .offset == other.offset and
+           .rotation == other.rotation and
+           .clamps == other.clamps and
+           .mirrors == other.mirrors
+}
+
+private func mapOf(entry: *const MapEntry, role: Obj.MapRole)->Obj.MaterialMap
+{
+    with var result: #returntype
+    {
+        .role      = role
+        .name      = entry.name
+        .clamp     = entry.clamps
+        .channel   = role == .Opacity ? .Luminance : .Default
+        .transform = placementOf(entry)
+    }
+
+    return result
 }
 
 // Returns the transform that repeats, turns around its center, then moves an image, V pointing down.

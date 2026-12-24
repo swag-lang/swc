@@ -362,7 +362,8 @@
            func f(b: Base)->u64 => b.n
            #main { Swag.print(f("x"), "\\n") }"""
     let expected =
-        """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'b' needs 'Base'"""
+        """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'b' needs 'Base'
+           3:8 sema_note_parameter_declared_here: parameter 'b' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -767,4 +768,15 @@
             var b = a
             Swag.print(b.a.n, "\\n") }"""
     expectOutput(source, "4\n")
+}
+
+// The runtime has mathematical functions that the compiler does not know, for both sizes, and constants can use them.
+// Their bits are those that the compiler of this test gives.
+#test
+{
+    const Bits: [..] const u8 = #include("../../helpers/mathbits.swg")
+
+    let source = String.join(cast(string, Bits), "const Root = Swag.cbrt(64.0_f64)\n#main { Swag.print(mathBits(), \" \", Root, \" \", Swag.hypot(3.0_f32, 4)) }\n")
+    expectOutput(source, Format.toString("% 4.0 5.0", mathBits()))
+    expectMessages("#main { Swag.print(Swag.cbrs(1.0_f64)) }", "1:25 sema_err_unknown_symbol: namespace 'Swag' has no member 'cbrs'")
 }

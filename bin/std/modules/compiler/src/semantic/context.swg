@@ -9,16 +9,42 @@ const ContextSource: [..] const u8 = #include("../../../../../runtime/context.sw
 //
 // `ReserveMemory` gives the address of new memory, or zero. `ReadArguments` writes the arguments, each
 // one followed by a zero, and returns their size, which can be more than `capacity`. `StopWithPanic`
-// does not return. The first argument is [[Compiler.LoweringOptions.context]].
+// does not return, except for a warning: `kind` is one of [[MessageKind]]. `ReportCheck` keeps a check that
+// does not hold while a test runs, and returns zero otherwise. `EndChecks` forgets them unless the test
+// failed. The first argument is [[Compiler.LoweringOptions.context]].
 private const ContextHostText = """
 namespace Swag
 {
     func __ReserveMemory(host, size: u64)->u64;
     func __ReleaseMemory(host, address, size: u64);
     func __ReadArguments(host: u64, buffer: u64, capacity: u64)->u64;
-    func __StopWithPanic(host, text, count, file, fileCount: u64, line, column: u32);
+    func __StopWithPanic(host, text, count, file, fileCount: u64, line, column, kind: u32);
+    func __ReportCheck(host, text, count, file, fileCount: u64, line, column: u32)->u64;
+    func __EndChecks(host, isFailed: u64);
 }
 """
+
+// What a program stops for, or a warning, as the numbers of [[ProcessText]].
+enum MessageKind: u8
+{
+    Panic
+    Error     // Of `Swag.compilerError`
+    Warning
+    Assertion
+    Check
+    Safety    // A check of the runtime that a source asks for
+}
+
+// Returns the kind that a program gives as a number.
+func messageKindOf(number: u64)->MessageKind
+{
+    for kind in MessageKind where cast(u64, kind) == number
+    {
+        return kind
+    }
+
+    return .Panic
+}
 
 // What stands behind `Swag.args`, `Swag.processInfo`, `Swag.panic` and `Swag.jit`, which a program can use
 // without a context.
@@ -31,8 +57,18 @@ namespace Swag
     // Calls the hook of the running thread, once the program has a context.
     var __hook: maybe func(maybe string, SourceCodeLocation)
 
+    // Forgets the values that the calls hold, once one did, before the program leaves them.
+    var __forgetBorrows: maybe func()
+
     func __processInfo()->*ProcessInfo => ref __process
-    func __jit()->bool => __isCompiler != 0
+    func __jit()->bool => __isCompiler != 0 or __isInterpreted != 0
+
+    // Returns whether a file of tests is started as the compiler starts it, which isolates it.
+    func __isTestRun()->bool
+    {
+        for argument in __args(0) { if argument == "swag.test" { return true } }
+        return false
+    }
 
     // Splits the arguments, once. The list follows the texts in the same block.
     func __args(host: u64)->[..] const string
@@ -64,30 +100,66 @@ namespace Swag
         return result
     }
 
-    // What `__StopWithPanic` reports: 0 for a panic, 1 for an error of the compiler, 2 for a warning.
-    var __messageKind: u8
-
-    func __compilerMessage(host: u64, kind: u8, message: string, loc: SourceCodeLocation)
+    func __compilerMessage(host: u64, kind: u32, message: string, loc: SourceCodeLocation)
     {
         if not __jit() { return; }
         let file = loc.fileName orelse ""
-        __messageKind = kind
-        __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart)
-        __messageKind = 0
+        __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
     }
 
     // The hook can leave by itself. One that comes back does not stop the panic.
     #[Swag.NoReturn]
-    func __panic(host: u64, message: maybe string, loc: SourceCodeLocation)
+    func __panic(host: u64, message: maybe string, loc: SourceCodeLocation) { __failWith(host, 0, message, loc) }
+
+    // The same for each kind of failure that has a text.
+    #[Swag.NoReturn, Swag.NoInline]
+    func __failWith(host: u64, kind: u32, message: maybe string, loc: SourceCodeLocation)
     {
         let hook = __hook
         if hook != null { hook(message, loc) }
+        if let forget = __forgetBorrows { forget() }
 
         var text, file: string = ""
         if message != null { text = message }
         if loc.fileName != null { file = loc.fileName }
-        __StopWithPanic(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart)
+        __StopWithPanic(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
         unreachable
+    }
+
+    // Stops for an error that nothing handles, with its type and its text, each cut to 128 bytes as in the runtime.
+    #[Swag.NoReturn, Swag.NoInline]
+    func __stopWithError(host: u64, failure: *Error, loc: SourceCodeLocation)
+    {
+        var buffer: [512] u8
+        var count:  u64
+        func add(buffer: [*] u8, count: *u64, text: string)
+        {
+            var size = Swag.min(text.count, 128)
+            while size < text.count and size != 0 and text[size] & 0xC0 == 0x80 { size -= 1 }
+            for i in size { buffer[(deref count) + i] = text[i] }
+            deref count += size
+        }
+
+        add(ref buffer[0], ref count, "uncaught runtime error [[")
+        if let error = failure.value()
+        {
+            add(ref buffer[0], ref count, Swag.kindOf(error).fullname orelse "")
+            add(ref buffer[0], ref count, "]]")
+            if error is BaseError as base
+            {
+                if let text = base.message
+                {
+                    if text.count != 0
+                    {
+                        add(ref buffer[0], ref count, " $ ")
+                        add(ref buffer[0], ref count, text)
+                    }
+                }
+            }
+        }
+
+        failure.kind = 0
+        __panic(host, Swag.makeString(ref buffer[0], count), loc)
     }
 }
 """
@@ -99,7 +171,8 @@ namespace Swag
 //
 // This allocator cuts pages of 64 KB in blocks of one size, which it keeps in a list once they are free.
 // The start of the page tells the size, so that `free` needs nothing but an address. A block that is too
-// large for a page has a region of its own, given back to the host at once.
+// large for a page has a region of its own. The last few ones freed wait for a block of about their size,
+// as the system takes long to give memory and to clear it again, and the other ones go back to it.
 private const ContextText = """
 namespace Swag
 {
@@ -117,6 +190,9 @@ namespace Swag
         blocks: [52] u64
         next:  [52] u64
         last:  [52] u64
+        regions:     [8] u64     // Pages of the free regions, the oldest one first
+        regionCount: u64
+        regionBytes: u64
     }
 
     impl __Heap
@@ -193,9 +269,32 @@ namespace Swag
         mtd newRegion(size, alignment: u64)->u64
         {
             if alignment > 0x8000 or size > 0x7FFF_FFFF_FFFF { return 0 }
-            let region = (size + 0x20FFF) & ~0xFFF_u64
-            let base   = __ReserveMemory(.host, region)
-            if base == 0 { return 0 }
+            var region = (size + 0x20FFF) & ~0xFFF_u64
+            var base   = 0_u64
+            var best: u64 = .regions.count
+            var least  = region * 2
+            for i in .regionCount
+            {
+                let free = cast(*const __HeapPage, .regions[i]).region
+                if free >= region and free < least
+                {
+                    best  = i
+                    least = free
+                }
+            }
+
+            if best != .regions.count
+            {
+                base   = cast(*const __HeapPage, .regions[best]).base
+                region = least
+                .dropRegion(best)
+            }
+            else
+            {
+                base = __ReserveMemory(.host, region)
+                if base == 0 { return 0 }
+            }
+
             let page   = (base + 0xFFFF) & ~0xFFFF_u64
             let header = cast(*__HeapPage, page)
             let first  = alignment > 64 ? alignment : 64
@@ -205,13 +304,44 @@ namespace Swag
             return page + first
         }
 
+        mtd dropRegion(index: u64)
+        {
+            .regionBytes -= cast(*const __HeapPage, .regions[index]).region
+            .regionCount -= 1
+            for i in index until .regionCount { .regions[i] = .regions[i + 1] }
+        }
+
+        mtd freeRegion(page: u64)
+        {
+            const MaxBytes = 0x400_0000_u64
+            let region = cast(*const __HeapPage, page).region
+            if region > MaxBytes / 2
+            {
+                __ReleaseMemory(.host, cast(*const __HeapPage, page).base, region)
+                return
+            }
+
+            while .regionCount == .regions.count or .regionBytes + region > MaxBytes
+            {
+                let oldest = cast(*const __HeapPage, .regions[0])
+                let base   = oldest.base
+                let size   = oldest.region
+                .dropRegion(0)
+                __ReleaseMemory(.host, base, size)
+            }
+
+            .regions[.regionCount] = page
+            .regionCount += 1
+            .regionBytes += region
+        }
+
         mtd freeBlock(address: u64)
         {
             let header = cast(*const __HeapPage, address & ~0xFFFF_u64)
             let size   = header.size
             if size > 0x4000
             {
-                __ReleaseMemory(.host, header.base, header.region)
+                .freeRegion(address & ~0xFFFF_u64)
                 return
             }
 
@@ -273,12 +403,22 @@ namespace Swag
         mtd impl free(request: *AllocatorRequest)
         {
             let old = cast(u64, request.address)
-            if old != 0 { .freeBlock(old) }
+            if old != 0
+            {
+                let guard = __freeGuard
+                if guard != null { guard(old, cast(*const __HeapPage, old & ~0xFFFF_u64).size, request.callerLoc) }
+                .freeBlock(old)
+            }
+
             request.address = null
         }
     }
 
     var __heap:           __Heap
+
+    // Looks whether a call holds a value of a block that goes away, once a call held one.
+    var __freeGuard: maybe func(u64, u64, SourceCodeLocation)
+
     var __firstContext:   Context
     var __currentContext: maybe *Context
 
@@ -344,6 +484,31 @@ namespace Swag
     func __startHosted()
     {
         __startProgram()
+
+        // The command line of the process, which the runtime reads on Windows, is not that of the program.
+        __process.arguments = null
+    }
+
+    // A test can stop inside a `catchPanic`, whose frame is no longer there for the panics of the next one.
+    var __hookOfTests: maybe func(maybe string, SourceCodeLocation)
+
+    func __readyForTest()
+    {
+        if let forget = __forgetBorrows { forget() }
+        let context = Swag.getContext()
+        if context.panicCatch == null
+        {
+            __hookOfTests = context.panic
+            return
+        }
+
+        context.panic         = __hookOfTests
+        context.panicCatch    = null
+        context.curError      = null
+        context.errorCaptures = null
+        context.hasError      = 0
+        context.errorIndex    = 0
+        context.traceIndex    = 0
     }
 
     func __stopHosted()
@@ -352,6 +517,7 @@ namespace Swag
         __closeScheduler()
         __releaseRuntime()
         __closeAllocatorKeys()
+        __closeBorrows()
         __closeArenas()
         __closePageRegistry()
         __closeContextSlot()
@@ -379,6 +545,15 @@ func loadProcess(program: *Program)->bool
     return true
 }
 
+// Adds the function that tells whether a file of tests runs them, and returns its place in the module.
+func addTestGuard(program: *Program)->u32
+{
+    discard loadProcess(program)
+    let index = program.symbols[program.find(runtimeScope(program), program.names.intern("__isTestRun"))].index
+    resolveSignature(program, index)
+    return targetOf(program, index)
+}
+
 // Reads the runtime, unless it is already known. Returns whether it did.
 //
 // Only what the program uses of it is checked and written.
@@ -393,6 +568,7 @@ func loadContext(program: *Program)->bool
     discard loadProcess(program)
     discard loadBuild(program)
     discard loadReversed(program)
+    discard loadVerdict(program)
     if library.contextUnit != 0
     {
         // One of them needed the rest.
@@ -405,13 +581,16 @@ func loadContext(program: *Program)->bool
     library.contextUnit = cast(u32, program.units.count)
     addRuntime(program)
     discard addLibrary(program, "context.link", LinkText, RootSymbol)
+    discard addLibrary(program, "context.borrow", BorrowText, RootSymbol)
     discard addLibrary(program, "context.text", ContextText, RootSymbol)
     discard addLibrary(program, "context.trap", TrapText, RootSymbol)
     finishLibrary(program, first)
     noteInterpreted(program)
     let start = program.isFile ? "__startProgram" : "__startHosted"
     let stop  = program.isFile ? "__stopProgram" : "__stopHosted"
-    for name in [start, stop, "__trapped"]
+    let ready = program.hasTests and not program.isFile ? "__readyForTest" : start
+    let isShared = program.describesLinks
+    for name in [start, stop, ready, "__trapped", isShared ? LinkNames[0] : start, isShared ? LinkNames[1] : start, isShared ? LinkNames[2] : start]
     {
         let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
         resolveSignature(program, index)
@@ -484,7 +663,7 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
         discard loadProcess(program)
     }
 
-    let host = Operand.constant(Native.U64, program.context)
+    let host = Operand.value(Native.U64, hostContext(body))
     switch kind
     {
     case .GetContext where program.hasRuntime:
@@ -532,14 +711,16 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
             return context
         }
 
-        return program.hasRuntime
-               ? callLibrary(body, "__useContext", [context], node)
-               : callLibrary(body, "__setContext", [host, context], node)
+        let result = program.hasRuntime
+                     ? callLibrary(body, "__useContext", [context], node)
+                     : callLibrary(body, "__setContext", [host, context], node)
+        body.builder.markContext(body.scalar(context))
+        return result
 
     case .CompilerError, .CompilerWarning:
         let text  = convert(body, values[0], Native.String, list[0])
         let place = convert(body, values[1], locationType(program), list[1])
-        let rank  = Operand.constant(Native.U8, kind == .CompilerError ? 1 : 2)
+        let rank  = Operand.constant(Native.U32, cast(u64, kind == .CompilerError ? MessageKind.Error : MessageKind.Warning))
         return text.isError() or place.isError()
                ? Operand.error()
                : callLibrary(body, "__compilerMessage", [host, rank, text, place], node)
@@ -564,11 +745,15 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
 // Holds what an evaluation at compile time asked the compiler for.
 struct CompilerMemory
 {
-    blocks:   Array!{[..] u8}     // Memory of its allocator
+    blocks:   Array!{[..] u8}             // Memory of its allocator
+    pages:    Array!{ExecutableMemory}     // Memory that it asked to Windows
+    slots:    Array!{u64}                 // What it keeps for each thread, in Windows
     size:     u64     // Their size
-    stop:     CompilerMessage     // What stopped it
-    warnings: Array!{CompilerMessage}
+    stop:     CompilerMessage             // What stopped it
+    messages: Array!{CompilerMessage}     // What it said before it went on
     hasPanic: bool
+    printed:  String     // What it printed
+    canPrint: bool
 }
 
 // Holds a message of the program at compile time and its place.
@@ -578,7 +763,7 @@ struct CompilerMessage
     file:   String
     line:   u32
     column: u32
-    kind:   u8     // What `__messageKind` says in [[ContextText]]
+    kind:   MessageKind
 }
 
 impl CompilerMemory
@@ -590,10 +775,52 @@ impl CompilerMemory
             Memory.free(cast #unconst ([*] u8, block.buffer), block.count)
         }
 
-        .warnings.clear()
+        .pages.clear()
+        .slots.clear()
+        .messages.clear()
+        .printed.clear()
         .blocks.clear()
         .size = 0
     }
+}
+
+// Returns the bytes that the allocator of [[ContextText]] gave with `address`, or nothing.
+func allocationOf(memory: maybe *const CompilerMemory, address: u64)->[..] const u8
+{
+    if memory == null
+    {
+        return []
+    }
+
+    // The header of a page: the size of its blocks, then the base and the size of the region of a large one.
+    const Page = 0x1_0000_u64
+    for block in memory.blocks
+    {
+        let base = cast(u64, block.buffer)
+        if address - #wrap base >= block.count
+        {
+            continue
+        }
+
+        // A region holds one block, which ends with it.
+        let first = cast([*] const u64, base + Page - 1 & ~(Page - 1))
+        if first[1] == base and first[2] == block.count
+        {
+            return Swag.makeSlice(cast([*] const u8, base + block.count - first[0]), first[0])
+        }
+
+        let page  = address & ~(Page - 1)
+        let size  = deref cast(*const u64, page)
+        let start = page + (size > 64 and size & (size - 1) == 0 ? size : 64)
+        if size == 0 or size > Page or address < start
+        {
+            break
+        }
+
+        return Swag.makeSlice(cast([*] const u8, start + (address - start) / size * size), size)
+    }
+
+    return []
 }
 
 // Returns where the module data holds a variable of [[ContextText]], or `U64.Max` when nothing uses it.
@@ -630,7 +857,6 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
         return
     }
 
-    let kindAt = contextPlace(program, "__messageKind")
     for ref host, i in program.module.hosts
     {
         let index = cast(u32, i)
@@ -667,22 +893,17 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
         // The compiler has no arguments to give.
         case "Swag.__ReadArguments": interpreter.bindHost(index, func(_) {})
 
-        case "Swag.__StopWithPanic": interpreter.bindHost(index, func|memory, kindAt|(call)
+        case "Swag.__StopWithPanic": interpreter.bindHost(index, func|memory|(call)
         {
             var message = CompilerMessage{
                 text: readText(call, 1),
                 file: readText(call, 3),
                 line: cast(u32, call.arguments[5]),
-                column: cast(u32, call.arguments[6])}
-            if kindAt != Swag.U64.Max
+                column: cast(u32, call.arguments[6]),
+                kind: messageKindOf(call.arguments[7])}
+            if message.kind == .Warning
             {
-                call.interpreter.touch(kindAt, 1)
-                message.kind = deref cast(*const u8, call.interpreter.dataAddress(kindAt))
-            }
-
-            if message.kind == 2
-            {
-                memory.warnings.add(#move message)
+                memory.messages.add(#move message)
                 return
             }
 
@@ -691,13 +912,24 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
             call.stops      = true
         })
 
+        case "Swag.__ReportCheck": interpreter.bindHost(index, func|memory|(call)
+        {
+            memory.messages.add(CompilerMessage{
+                text: readText(call, 1),
+                file: readText(call, 3),
+                line: cast(u32, call.arguments[5]),
+                column: cast(u32, call.arguments[6]),
+                kind: .Check})
+            call.result = 1
+        })
+
         default: break
         }
     }
 }
 
 // Copies the text that starts at one argument and has the size in the next one.
-private func readText(call: *const InterpreterHostCall, first: u64)->String
+func readText(call: *const InterpreterHostCall, first: u64)->String
 {
     let count = call.arguments[first + 1]
     let text  = call.interpreter.readable(call.arguments[first], count)
@@ -715,7 +947,27 @@ func reportPanic(body: *Body, memory: *const CompilerMemory, node: NodeId)->Oper
 func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
 {
     let program = body.program
-    let problem: DiagnosticId = message.kind == 0 ? .SemaErrCompilerPanic : message.kind == 1 ? .SemaErrCompilerError : .SemaWarnCompilerWarning
+    var problem: DiagnosticId
+    var text    = message.text
+    switch message.kind
+    {
+    case .Panic:
+        problem = .SemaErrCompilerPanic
+
+    case .Error:
+        problem = .SemaErrCompilerError
+
+    case .Warning:
+        problem = .SemaWarnCompilerWarning
+
+    case .Safety:
+        problem = .SafetyErrRuntime
+
+    case .Assertion, .Check:
+        problem = message.kind == .Check ? .SemaErrCheckFailed : .SemaErrAssertFailed
+        text    = text.isEmpty() ? {} : String.join(": ", text)
+    }
+
     for i in program.units.count where program.units[i].source.path == message.file and not program.units[i].isOwn
     {
         let unit   = cast(u32, i)
@@ -723,10 +975,10 @@ func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
         let start  = (cast #unconst (*SourceFile, program.units[i].source)).offsetOf(message.line, message.column)
         for ref token, j in tokens.items where token.start == start
         {
-            program.reportToken(unit, problem, cast(u32, j), {"because", message.text})
+            program.reportToken(unit, problem, cast(u32, j), {"because", text})
             return
         }
     }
 
-    body.report(problem, node, {"because", message.text})
+    body.report(problem, node, {"because", text})
 }

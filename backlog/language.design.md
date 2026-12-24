@@ -2,12 +2,10 @@
 
 This backlog covers deliberate changes to Swag language semantics and syntax. Comparative
 examples describe specific documented alternatives, not an exhaustive ranking of languages.
-Its implementation spans [compiler.frontend.md](compiler.frontend.md), [compiler.codegen.md](compiler.codegen.md),
-[compiler.optimization.md](compiler.optimization.md), and [compiler.build.md](compiler.build.md).
+The compiler that implements it is `bin/std/modules/compiler`.
 
-Frontend, code-generation, optimization, and build defects belong in their corresponding compiler
-files. Module API changes belong in the module backlog. [language.parallelism.md](language.parallelism.md)
-owns native concurrency. [compiler.safety.md](compiler.safety.md) owns the proof machinery;
+Defects of the compiler belong in [std.compiler.md](std.compiler.md). Module API changes belong in the module backlog. [language.parallelism.md](language.parallelism.md)
+owns native concurrency. The proof machinery belongs in [std.compiler.md](std.compiler.md) too;
 propose language declarations where they can express facts that the compiler cannot infer.
 
 ### language.design.015 — `#[Swag.EnumFlags]` changes implicitly assigned member values
@@ -36,7 +34,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.022 — The cost of value-dependent float inference is unmeasured
 
-- Evidence: `ApFloat::minBits` and scalar concretization select `f32` when the parsed value fits
+- Evidence: an unconstrained literal takes `f32` when the parsed value fits
   without further rounding, otherwise `f64`. The number-literals reference now states that rule
   and tests `1.5`, `0.1`, `16777216.0`, `16777217.0` and an explicitly rounded `f32`.
 - Proposed contract: Choose one stable default width for unconstrained floating literals instead of using
@@ -51,14 +49,12 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.027 — Loop index types follow different count, range, and collection rules
 
-- Evidence: `SemaHelpers::resolveCountOfResult` concretizes unsized integer counts with an
-  unsigned preference but preserves a runtime integer's type. `AstForStmt` uses that count type
-  or the range expression's type. `foreachElementTypes` ordinarily supplies `u64`, but an
-  enum-indexed array supplies its enum index type. Custom `opVisit` code defines its own bindings.
-  Sources: [Sema.Loop.cpp](../src/Compiler/Sema/Ast/Sema.Loop.cpp),
-  [SemaHelpers.Symbol.cpp](../src/Compiler/Sema/Helpers/SemaHelpers.Symbol.cpp).
-- Evidence: the old three-loop probe (`values`, `3`, `0 to 2`) gives `u64`, `u32`, `s32`, but
-  these are examples rather than three fixed per-form types. Existing
+- Evidence: a literal count is unsigned, while a count held by a variable and a range keep the type of
+  their expression: `for i in 3` gives `u32`, `for i in 0 to 2` gives `s32`, and `for i in n` with
+  an `s64` gives `s64`. The index of a collection is ordinarily `u64`, but an enum-indexed array supplies
+  its enum index type. Custom `opVisit` code defines its own bindings. The source is
+  [loop.swg](../bin/std/modules/compiler/src/semantic/loop.swg).
+- Evidence: these are examples rather than fixed per-form types. Existing
   [for.swg](../bin/unittests/sema/flow/for.swg) checks a runtime `s32` count, and
   [for_elements.swg](../bin/unittests/sema/flow/for_elements.swg) checks enum-indexed arrays.
   The reference explains the count/range distinction and includes executable assertions for it.
@@ -73,21 +69,17 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.029 — Make payload buffer nullability match the runtime contract
 
-- Evidence: `.buffer` of a `string` or `cstring` carries the source's `?`, but the `any` and
-  `interface` cases answer a non-null block pointer whatever the payload is.
-  `semaIntrinsicDataOf` ([Sema.Intrinsic.cpp](../src/Compiler/Sema/Ast/Sema.Intrinsic.cpp))
-  builds them with `TypeInfo::makeBlockPointer(typeVoid(), flags)`, where `flags` come from
-  the container. A non-null `any` built by `Swag.makeAny(null, type)`, or an interface whose
-  `obj` was never set, both hand back null. `encoder.swg` and `decoder.swg` test the raw
-  `itf.obj` field because `.buffer` cannot ask, and `convertAny` reads its `any` through
-  `[as any?]`. A raw inventory finds about 4,000 `.buffer` occurrences under `bin/`. That is
-  an upper bound, because receiver types are not yet classified.
+- Evidence: `.buffer` carries the `maybe` of its value, whether that is a text, an `any` or an interface
+  ([expression.swg](../bin/std/modules/compiler/src/semantic/expression.swg), `bufferOf`).
+  `Swag.makeAny` of a `maybe` pointer gives a `maybe const any`, so its buffer is `maybe` too. An interface
+  whose `obj` was never set is the case left: its type does not say it, and its buffer is null.
+  `encoder.swg` and `decoder.swg` test the raw `itf.obj` field because `.buffer` cannot ask. A raw
+  inventory finds about 4,000 `.buffer` occurrences under `bin/`. That is an upper bound, because receiver
+  types are not yet classified.
 - Elsewhere: Rust represents an optional borrowed reference with `Option<&T>`
   ([Rust Option](https://doc.rust-lang.org/std/option/)).
-- Next: decide whether the `any` and `interface` payload pointers are always
-  nullable-capable, as the runtime behaves, or whether a non-null `any` should promise a
-  payload, so that `Swag.makeAny(null, type)` needs `?`. Classify the inventory by receiver
-  type before estimating the migration.
+- Next: decide whether a non-null interface promises an object, or whether its payload pointer is always
+  `maybe`. Classify the inventory by receiver type before estimating the migration.
 - Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
   contract is documented, and the resulting migration plus compiler and module tests agree.
 
@@ -122,15 +114,15 @@ propose language declarations where they can express facts that the compiler can
 
 - Evidence: `release-safe` already enables runtime guards with release optimization. A
   `release` test enables `.Assert` by default even though a `release` program normally
-  disables it. [The effective safety mask](../src/Compiler/Sema/Core/Sema.cpp#L34) changes with
-  the command.
+  disables it. The assertions change with the command
+  ([sourceprogram.swg](../bin/std/modules/compiler/src/driver/sourceprogram.swg), `asserts`).
 - Next: make `release-safe` the default for new script and module starters. Add a native
   delivery check that can run targeted tests with the actual shipped safety and optimization
   settings, including assertion elision when the application ships that way. Keep test verdicts
   on `Swag.require` and `Swag.check` and report the effective artifact settings.
 - Done when: a new project starts guarded, the delivery check detects regressions hidden by
   a guard present only in tests, and explicit preset choices retain their defined behavior.
-- Related: language.design.048, compiler.command.help.001.
+- Related: language.design.048, std.compiler.069.
 
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 
@@ -143,20 +135,7 @@ propose language declarations where they can express facts that the compiler can
   then migrate existing calls without changing which member they select.
 - Done when: a newly competing receiver, `with` target or contextual type asks for a qualifier
   instead of silently rebinding an existing access.
-- Related: language.design.051, compiler.query.001, compiler.query.002.
-
-### language.design.051 — Keep a receiver method call in the receiver's overload family
-
-- Evidence: [call resolution](../src/Compiler/Sema/Match/Match.Func.cpp#L2450) can select a
-  free function from a lower-priority scope when its conversion ranks higher. An import can
-  therefore change the target of an untouched dot call.
-- Next: compare the current rule with a receiver-first rule on existing method and UFCS
-  calls. Reserve `value.method(...)` for the receiver's method family when that family
-  exists. Keep UFCS for names without a receiver method and allow qualified calls to a free
-  function. Produce a checked migration for calls whose target would change.
-- Done when: introducing a free function or import cannot redirect an existing receiver-method
-  call, and a caller can still choose the free function explicitly.
-- Related: language.design.050, compiler.query.002.
+- Related: std.compiler.054, std.compiler.056.
 
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
@@ -188,9 +167,8 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.054 — Produce values directly from a switch
 
 - Evidence: the [switch reference](../bin/reference/modules/language/src/005_005_switch.swg)
-  and [statement parser](../src/Compiler/Parser/Parser/Parser.Stmt.cpp) expose a statement;
-  [expression parsing](../src/Compiler/Parser/Parser/Parser.Expression.cpp) does not introduce
-  switch expressions. Ternaries and expression-bodied functions already produce values, so
+  and the [parser](../bin/std/modules/compiler/src/syntax/parser.swg) expose a statement, and no
+  switch expression. Ternaries and expression-bodied functions already produce values, so
   this request is specifically for multi-arm selection, not expression-oriented code in general.
 - Proposed contract: evaluate the subject once, select one arm using the existing case/pattern
   rules, and use that arm's value as the result. Conceptually, `let label = switch kind { ... }`
@@ -227,7 +205,7 @@ propose language declarations where they can express facts that the compiler can
 - Proposed contract: a tagged union's type info publishes its tag type and, for each member, the
   tag values that select it. TagBin writes the tag and only the active member, and refuses on
   decode a tag that no value of the tag type names.
-- Decisions: where the case sets live in `TypeInfoStruct` and its C++ mirror, and how the runtime
+- Decisions: where the case sets live in `TypeInfoStruct` and in the type table of the compiler, and how the runtime
   cache identity moves with that layout; whether TagBin's wire format grows a tagged-union record
   or writes the tag as an ordinary enum field. Separately, whether `?.` should also skip a payload
   access when another case is active; `if u is .Case` covers that need today.
@@ -235,8 +213,7 @@ propose language declarations where they can express facts that the compiler can
   encoder and decoder to write the tag and the active member, and migrate `Scc.MetadataValue`.
 - Done when: a tagged union round-trips through TagBin with only its active member, a forged tag
   is rejected on decode, and `Scc.MetadataValue` is a tagged union.
-- Related: std.gui.pdf.043, std.core.036. compiler.safety.010 tracks application validation
-  of closed enum deserialization.
+- Related: std.gui.pdf.043, std.core.036.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
 
@@ -295,7 +272,7 @@ propose language declarations where they can express facts that the compiler can
   to handle the entire closed set.
 - Done when: consumers can recover from absence, propagate access errors and distinguish
   invalid input without guessing payloads or treating every error as the same outcome.
-- Related: language.design.055, compiler.command.doc.011.
+- Related: language.design.055, std.compiler.069.
 
 ### language.design.060 — Mixins resolve their body in the caller's scope
 
@@ -374,7 +351,7 @@ propose language declarations where they can express facts that the compiler can
 - Done when: a custom collection needs no manual loop-keyword remapping, the existing
   consumer loop forms still behave correctly, and owning/borrowed/fallible providers have a
   tested lifetime and cost contract with a migration path for opVisit.
-- Related: language.design.061; compiler.safety.034.
+- Related: language.design.061; std.compiler.047.
 
 ### language.design.067 — A function cannot state what its arguments must satisfy
 
@@ -385,10 +362,10 @@ propose language declarations where they can express facts that the compiler can
   knowledge is lost. A struct cannot state a relation between its fields either.
 - Proposed contract: a value precondition on a function and an invariant on a struct, written as
   ordinary boolean expressions. A precondition is discharged at each call site by the existing
-  range and flow proofs; an unproven one is the caller's obligation (compiler.safety.036), so
+  range and flow proofs; an unproven one is the caller's obligation (std.compiler.046), so
   the test is written where the value is known. An invariant is assumed on entry to a method and
   owed at every public exit. A block that performs raw operations can state the same way what
-  it restores (compiler.safety.033).
+  it restores (std.compiler.046).
 - Decisions: the spelling (extending `where` to values, or a separate clause); whether a
   postcondition is in scope; what an unproven precondition costs in a build that has guards on.
   Because the compiler can execute Swag, decide whether it should also try a contract on small
@@ -398,7 +375,7 @@ propose language declarations where they can express facts that the compiler can
   current range analysis before adding any new proof power.
 - Done when: a bound, divisor or domain requirement is declared once on the callee, proven or
   owed at the caller, and the corresponding guard inside the callee is gone.
-- Related: compiler.safety.036, compiler.safety.038, compiler.safety.008, language.design.072.
+- Related: std.compiler.046, std.compiler.050, language.design.072.
 
 ### language.design.068 — A type cannot state the order its operations must be called in
 
@@ -460,7 +437,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Evidence: summaries of what a function stores, frees and invalidates are inferred and drive the
   borrow rules; `#[Swag.BorrowSummary]` writes one by hand for a foreign declaration
-  (compiler.safety.007). They are not part of a public signature, so a new version of a module
+  (std.compiler.044). They are not part of a public signature, so a new version of a module
   can start retaining a parameter and only its callers' diagnostics show it. Other effects that
   callers depend on — allocating, panicking, blocking, writing a global, calling foreign code,
   recursing — are not summarised at all.
@@ -475,7 +452,7 @@ propose language declarations where they can express facts that the compiler can
 - Done when: a function can require the absence of an effect and is rejected with the call chain
   that introduces it, and an exported function's effect change is reported against the
   previous build of its module.
-- Related: compiler.safety.007, compiler.safety.037, compiler.safety.040,
+- Related: std.compiler.044, std.compiler.049,
   language.parallelism.015, language.parallelism.016.
 
 ### language.design.072 — Integer arithmetic takes its operand type and guards the result
@@ -486,7 +463,7 @@ propose language declarations where they can express facts that the compiler can
 - Proposed contract: the range of an arithmetic result is computed statically from its operand
   ranges, and the only place an obligation arises is where a value is stored into a type its
   range does not fit. That narrowing is proven, written (`#wrap`, `try cast`, a test), or owed
-  (compiler.safety.036). The storage types do not change; intermediate expressions stop
+  (std.compiler.046). The storage types do not change; intermediate expressions stop
   overflowing by construction.
 - Decisions: whether intermediates are evaluated in a wider machine type when the range needs
   it, and the cost of that in hot loops; how loop-carried accumulators, whose range is unbounded
@@ -496,13 +473,13 @@ propose language declarations where they can express facts that the compiler can
   Do not change expression typing before that split is known.
 - Done when: an overflow obligation exists only at a narrowing store, and each one is proven,
   written or reported.
-- Related: compiler.safety.036, language.design.067, language.design.022.
+- Related: std.compiler.046, language.design.067, language.design.022.
 
 ### language.design.073 — Untrusted and secret data are typed like any other data
 
 - Evidence: a length read from a file and a length computed by the program are both `u64`, and
   both reach `Swag.makeSlice`, an allocation size or an index the same way; the raw-operation
-  inventory in compiler.safety.033 shows how many such sinks exist. A key or passphrase in Swag
+  inventory in std.compiler.046 shows how many such sinks exist. A key or passphrase in Swag
   Vault is a byte slice that can be logged, formatted, compared with an early-exit loop, or
   copied into storage that is never wiped.
 - Proposed contract: two qualifiers tracked by the type checker and erased at code generation.
@@ -516,7 +493,7 @@ propose language declarations where they can express facts that the compiler can
   language qualifier.
 - Done when: an unvalidated external length cannot reach an allocation size or a raw view, and
   a secret cannot reach a log or a format call, both as compile errors.
-- Related: compiler.safety.033, compiler.safety.010, language.design.053.
+- Related: std.compiler.046, language.design.053.
 
 ### language.design.074 — An allocation's lifetime is unrelated to the scope that owns its allocator
 
@@ -548,12 +525,12 @@ propose language declarations where they can express facts that the compiler can
 - Done when: adding a case requires the defining module to cover it, unchanged consumers with
   an explicit fallback still compile, and serialization rejects invalid values under the same
   closed-enum rules as before.
-- Related: language.design.015, language.design.054, compiler.command.doc.004.
+- Related: language.design.015, language.design.054, std.compiler.067.
 
 ### language.design.076 — Give digit separators and literal suffixes distinct marks
 
 - Evidence: `_` separates digits in `1_000` and starts a suffix in `10_u32`, so a lexer must look past
-  it to know which one it reads. `skipDigits` in `src/Compiler/Lexer/Lexer.cpp` and in
+  it to know which one it reads. `skipDigits` in
   `bin/std/modules/compiler/src/syntax/lexer.swg` compares the next characters with `f32` and `f64`,
   because both are also hexadecimal digits: `0x1_f32` has a suffix, while `0x1_f320` and `0x1_F32` are
   one number. User suffixes have no such exception. `10_deg` is an angle, but `0x10_deg` reports that
@@ -575,9 +552,9 @@ propose language declarations where they can express facts that the compiler can
   separator, so it also changes six times more code. Refusing a suffix after a hexadecimal number would
   need no new mark, but about 5200 numbers use one, mostly with integer types. Refusing only `f32` and
   `f64` there affects one test, and leaves the trap of the user suffixes.
-- Next: decide between these forms. For the first one, accept both separators in the two lexers, let
+- Next: decide between these forms. For the first one, accept both separators in the lexer, let
   `swc format` rewrite `_` to `'`, then report `_` between digits with a message that names the new form.
-- Done when: neither lexer looks past a `_` or names a type to end a number, `0x10_deg` has the suffix
+- Done when: the lexer neither looks past a `_` nor names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
 
 ### language.design.077 — Give the dot of a number and the dot of a member distinct readings
@@ -589,16 +566,16 @@ propose language declarations where they can express facts that the compiler can
   written `1.0` and `2.0e3`.
 - Impact: no `.swg` or `.swgs` source writes a float that ends with its dot, apart from the test of
   `lex_err_leading_num_sep`.
-- Next: reject `1.` and `2.e3` in the two lexers with a message that shows the added zero, and measure
+- Next: reject `1.` and `2.e3` in the lexer with a message that shows the added zero, and measure
   whether anything outside the repository's tests depends on them.
-- Done when: `1.max` reads as a member of `1`, and the two lexers never take a dot without a digit.
+- Done when: `1.max` reads as a member of `1`, and the lexer never takes a dot without a digit.
 - Related: language.design.076.
 
 ### language.design.078 — Read an array type without scanning to its closing bracket
 
 - Evidence: `[N] s32` is a type and `[a, b]` is a value, so in an expression the parser searches for the
-  closing `]`, then guesses from the next token of the same line (`looksLikeArrayTypeExpression` in
-  `src/Compiler/Parser/Parser/Parser.Expression.cpp`). The guess can be wrong: `[n] (4)` and `[n] * 3`
+  closing `]`, then guesses from the next token of the same line (`isArrayType` in
+  `bin/std/modules/compiler/src/syntax/parser.swg`). The guess can be wrong: `[n] (4)` and `[n] * 3`
   report `expected a type here`, which hides the real error. The same tokens on two lines are a value,
   so a line break changes the kind of the expression. `[..] T`, `[*] T` and `[?] T` have no such doubt.
 - Proposed contract: an expression that starts with `[` is always a value. A type at that place takes
@@ -612,7 +589,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Evidence: in `func|a, c = x | y|(z: s32)`, `|` opens the list, computes a value and closes the list.
   The parser decides that a `|` closes it by skipping the parentheses that follow and looking for
-  `->`, `fail`, `=>` or `{` (`isClosureCaptureEndPipe`). Captures with an initial value are common:
+  `->`, `fail`, `=>` or `{` (`isCaptureEnd`). Captures with an initial value are common:
   about 1600 of the 4700 capture lists have one. `#code(a, b) { ... }` needs a similar scan to
   tell its names from an expression between parentheses.
 - Proposed contract: `func[a, c = x | y](z: s32)`. Nothing else starts with `func[`, and `]` can only
@@ -620,7 +597,7 @@ propose language declarations where they can express facts that the compiler can
 - Alternatives: keep `|` and ask for parentheses around a `|` operator inside the list. It costs almost
   nothing to migrate and is enough to remove the scan.
 - Next: count the initial values that use `|`, then decide between the two forms.
-- Done when: neither parser looks past the token that follows a capture list or a `#code`.
+- Done when: the parser never looks past the token that follows a capture list or a `#code`.
 
 ### language.design.080 — Let a line break mean the same thing before every operator
 
@@ -644,7 +621,7 @@ propose language declarations where they can express facts that the compiler can
   conditional operator does not need it: at the start of an argument, a name followed by `:` cannot be
   one of its parts, since its `?` always comes first.
 - Proposed contract: a name followed by `:` at the start of an argument names it, whatever the blanks.
-- Next: remove the check in both parsers and let `swc format` write the usual form.
+- Next: remove the check in the parser and let `swc format` write the usual form.
 - Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
 
 ### language.design.082 — Decide whether a struct captured by value can change
@@ -652,11 +629,11 @@ propose language declarations where they can express facts that the compiler can
 - Evidence: the reference says that a copy captured without `var` is read-only. `swc` applies it to the
   name, but not to the fields of a struct nor to the elements of an array:
   `let f = func|s|() { s.count += 1 }` compiles, changes the copy that the closure holds, and the next
-  call sees the change. `s = {}` and an `x += 1` on an integer are refused. The self-hosted compiler does
-  the same, because `bin/unittests/jit/compiler/macro_closure_capture.swg` relies on it.
+  call sees the change. `s = {}` and an `x += 1` on an integer are refused.
+  `bin/unittests/jit/compiler/macro_closure_capture.swg` relies on it.
 - Proposed contract: the one of the reference. Without `var`, nothing of the copy can change, and
   `func|var s|` asks for a copy that keeps its changes from one call to the next.
 - Next: count the closures of `bin/` that change a field or an element captured without `var`, then add
-  `var` to them and refuse the others in both compilers.
+  `var` to them and refuse the others.
 - Done when: the two compilers refuse a write to any part of a read-only capture, with a message that
   proposes `var`, and a test covers a field, an element and a method that changes its receiver.

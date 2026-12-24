@@ -80,6 +80,20 @@ impl DeadCodeEliminator
             }
         }
 
+        // A variable whose place nothing writes was never there.
+        var count = 0_u64
+        for i in function.shown.count
+        {
+            let slot = .newSlot[function.shown[i].slot]
+            if slot != NoValue
+            {
+                function.shown[count]      = function.shown[i]
+                function.shown[count].slot = slot
+                count += 1
+            }
+        }
+
+        function.shown.resize(count)
         swap(ref function.values, ref .values)
         swap(ref function.slots, ref .slots)
         swap(ref function.arguments, ref .arguments)

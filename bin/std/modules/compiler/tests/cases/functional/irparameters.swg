@@ -212,6 +212,59 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
     }
 }
 
+// Writes functions that call each other at random, some of which are never copied, with constants for some
+// arguments. The first parameter counts the calls that can still nest.
+func buildCycles(seed: u64)->IrModule
+{
+    const Count = 6_u32
+    var module: IrModule
+    var dice = IrDice{seed}
+    for i in Count
+    {
+        var b     = IrWriter.start(ref module, Format.toString("f%", i).toString(), .I64, [.I64, .I64, .I64])
+        let ends  = b.addBlock()
+        let calls = b.addBlock()
+        b.branch(b.op(.Eq, .I64, 0, b.integer(.I64, 0)), ends, calls)
+        b.begin(ends)
+        b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, 1, b.integer(.I64, 7)), b.op(.Xor, .I64, 2, b.integer(.I64, i))))
+        b.begin(calls)
+        let left  = b.op(.Sub, .I64, 0, b.integer(.I64, 1))
+        var total = b.op(.Add, .I64, 1, b.op(.Mul, .I64, 2, b.integer(.I64, 3)))
+        for 1 + dice.below(3)
+        {
+            // A constant depends on the function called, for all its calls to give the same one now and then.
+            let callee = dice.below(Count)
+            let first  = dice.chance(80) ? b.integer(.I64, 10 + callee) : 1
+            let second = dice.chance(80) ? b.integer(.I64, 20 + dice.below(2)) : total
+            total = b.op(.Add, .I64, b.op(.Mul, .I64, total, b.integer(.I64, 31)), b.call(.Call, .I64, callee, [left, first, second]))
+        }
+
+        b.ret(total)
+        module.functions[i].isKept  = dice.chance(50)
+        module.functions[i].isLocal = i != 0
+    }
+
+    return module
+}
+
+#test
+{
+    for seed in seedCount(400)
+    {
+        let source = buildCycles(seed)
+        var module = source
+        Swag.require(verifyModule(ref source).isValid())
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        var before, after: Interpreter
+        requireLoaded(ref before, ref source)
+        requireLoaded(ref after, ref module)
+        let wanted = before.call(0, [5, seed, 3])
+        let found  = after.call(0, [5, seed, 3])
+        Swag.require(wanted.isFinished() and found.isFinished() and wanted.value == found.value, Format.toString("seed %", seed).toString())
+    }
+}
+
 // The constants of a call in a loop make a longer function worth a copy, when they shorten it enough.
 #test
 {

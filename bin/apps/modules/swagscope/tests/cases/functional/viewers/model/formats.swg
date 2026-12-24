@@ -6,7 +6,7 @@ using Core, Gui, Viewers
 #test
 {
     let registry = createViewerPluginRegistry()
-    for name in ["stl/tetrahedron.stl", "ply/tetrahedron.ply", "usda/tetrahedron.usda", "usdz/tetrahedron.usdz", "dae/tetrahedron.dae", "3ds/tetrahedron.3ds"]
+    for name in ["stl/tetrahedron.stl", "ply/tetrahedron.ply", "usda/tetrahedron.usda", "usdz/tetrahedron.usdz", "dae/tetrahedron.dae", "zae/tetrahedron.zae", "3ds/tetrahedron.3ds"]
     {
         let path    = scopeTestFixturePath(name)
         let choices = registry.choices(path)

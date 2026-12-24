@@ -78,12 +78,12 @@
     func set(addr: *u64, value: u64) => Swag.atomicStore(addr, value)
 
     // Reads the integer at `addr` as one atomic access.
-    func get(addr: *s8)->s8   => Swag.atomicLoad(addr)
-    func get(addr: *s16)->s16 => Swag.atomicLoad(addr)
-    func get(addr: *s32)->s32 => Swag.atomicLoad(addr)
-    func get(addr: *s64)->s64 => Swag.atomicLoad(addr)
-    func get(addr: *u8)->u8   => Swag.atomicLoad(addr)
-    func get(addr: *u16)->u16 => Swag.atomicLoad(addr)
-    func get(addr: *u32)->u32 => Swag.atomicLoad(addr)
-    func get(addr: *u64)->u64 => Swag.atomicLoad(addr)
+    func get(addr: *const s8)->s8   => Swag.atomicLoad(cast #unconst (*s8, addr))
+    func get(addr: *const s16)->s16 => Swag.atomicLoad(cast #unconst (*s16, addr))
+    func get(addr: *const s32)->s32 => Swag.atomicLoad(cast #unconst (*s32, addr))
+    func get(addr: *const s64)->s64 => Swag.atomicLoad(cast #unconst (*s64, addr))
+    func get(addr: *const u8)->u8   => Swag.atomicLoad(cast #unconst (*u8, addr))
+    func get(addr: *const u16)->u16 => Swag.atomicLoad(cast #unconst (*u16, addr))
+    func get(addr: *const u32)->u32 => Swag.atomicLoad(cast #unconst (*u32, addr))
+    func get(addr: *const u64)->u64 => Swag.atomicLoad(cast #unconst (*u64, addr))
 }

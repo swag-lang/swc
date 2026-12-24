@@ -16,8 +16,24 @@ private struct ValueRange
 // A pointer names what it points to. With a count, `ref array` names the elements of the array.
 private func rangeOf(body: *Body, what, count, node: NodeId, isWritten: bool)->ValueRange
 {
-    let tree   = body.tree()
-    let value  = isWritten ? evaluateTarget(body, what) : evaluate(body, what)
+    let tree  = body.tree()
+    let isRef = tree.kindOf(what) == .UnaryExpr and body.operatorOf(what) == .KwdRef
+
+    // `ref name` only says where the first value goes.
+    let subject = isWritten and isRef ? tree.child(what, Slot.UnaryExpr.Value) : 0_u32
+    let local   = tree.kindOf(subject) == .Identifier ? body.findLocal(body.nameOf(subject)) : 0_u32
+    let isUnset = local != 0 and body.locals[local - 1].isUnset
+    if isUnset
+    {
+        body.locals[local - 1].isUnset = false
+    }
+
+    let value = isWritten ? evaluateTarget(body, what) : evaluate(body, what)
+    if isUnset
+    {
+        body.locals[local - 1].isUnset = true
+    }
+
     let record = deref body.typeOf(value.type)
     if value.isError()
     {
@@ -43,7 +59,6 @@ private func rangeOf(body: *Body, what, count, node: NodeId, isWritten: bool)->V
         return {first: Operand.place(element, body.scalar(value), 0, .Mutable)}
     }
 
-    let isRef = tree.kindOf(what) == .UnaryExpr and body.operatorOf(what) == .KwdRef
     if isRef and body.kindOf(element) == .Array
     {
         element = body.typeOf(element).element
@@ -137,6 +152,11 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
 
     if not (lifetimeOf(body.program, type) & hook) or range.first.kind != .Place
     {
+        if hook == .Drop and range.first.kind == .Place
+        {
+            guardValues(body, ref range, node)
+        }
+
         return
     }
 
@@ -145,10 +165,25 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
     emitHook(body, hook, loop.value)
     if hook == .Drop
     {
+        markChange(body, .Drop, loop.value, "Swag.drop")
         spoil(body, loop.value)
     }
 
     loop.finish(body)
+    if hook == .Drop
+    {
+        // What a value holds can use a part of it until it ends.
+        guardValues(body, ref range, node)
+    }
+}
+
+// Asks the runtime whether these values can be written.
+private func guardValues(body: *Body, range: *const ValueRange, node: NodeId)
+{
+    if guardsBorrows(body)
+    {
+        guardRange(body, body.addressOf(range.first), range.count, body.sizeOf(range.first.type), node)
+    }
 }
 
 // Writes the code of `Swag.init(place, count)(values)`.
@@ -175,7 +210,7 @@ func lowerInit(body: *Body, node: NodeId)
         let type = range.first.type
         if needsValue(body, type)
         {
-            body.report(.SemaErrTypeRequiresInit, what, {"type", program.typeName(type)})
+            discard rejectDefault(body, type, what)
         }
         else if range.first.kind != .Place
         {
@@ -186,6 +221,7 @@ func lowerInit(body: *Body, node: NodeId)
         }
         else
         {
+            guardValues(body, ref range, node)
             var loop = RangeLoop.start(body, ref range)
             initialize(body, loop.value)
             loop.finish(body)
@@ -265,7 +301,7 @@ func lowerInit(body: *Body, node: NodeId)
         let field = deref ref program.types.fields[layout.firstField + i]
         if field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
-            body.report(.SemaErrTypeRequiresInit, what, {"type", program.typeName(type)})
+            discard rejectDefault(body, type, what)
             return
         }
     }
@@ -298,5 +334,7 @@ private func fieldTypeOf(body: *Body, type: TypeId, index: u64)->TypeId
 // Remembers that a variable declared without a value received one.
 private func markInitialized(body: *Body, node: NodeId)
 {
-    markAssigned(body, pathOf(body, node))
+    let tree  = body.tree()
+    let isRef = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .KwdRef
+    markAssigned(body, pathOf(body, isRef ? tree.child(node, Slot.UnaryExpr.Value) : node))
 }

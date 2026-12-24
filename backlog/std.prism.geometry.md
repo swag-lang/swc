@@ -503,7 +503,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: find the expressions whose result depends on fused multiply-add (`Swag.mulAdd`) and decide
   whether the cook output must be identical or the key must include the configuration.
 - Done when: both configurations cook identical bytes, or a cache cannot mix them.
-- Related: compiler.optimization.166, std.softgpu.007
+- Related: std.compiler.085, std.softgpu.007
 
 ### std.prism.geometry.006 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
 

@@ -19,7 +19,12 @@ func layOut(emitter: *const Emitter, pageSize: u64)->Layout fail
 {
     let pool = (emitter.asm.code.count + 15) & ~15_u64
     let end  = pool + emitter.pool.count * 8
-    let data = (end + pageSize - 1) & ~(pageSize - 1)
+
+    // The data starts on a page, for the alignment of its values, and the context ends there. It has its first pages for
+    // itself, because the code cannot be written.
+    let page = cast(u32, pageSize)
+    let open = Memory.align(end, page)
+    let data = Memory.align(open + #sizeof(Context), page) - #sizeof(Context)
     let size = data + #sizeof(Context) + emitter.module.data.count
     if size > cast(u64, Swag.S32.Max)
     {
@@ -29,16 +34,13 @@ func layOut(emitter: *const Emitter, pageSize: u64)->Layout fail
     return Layout{cast(u32, pool), cast(u32, pool), cast(u32, data), size}
 }
 
-// Writes the program in `memory`, which holds `layout.size` zero bytes.
-func link(emitter: *const Emitter, layout: Layout, memory: [*] u8)
+// Writes in the code how far its parts are from each other, which does not depend on where the program goes.
+func link(emitter: *Emitter, layout: Layout)
 {
-    let module = emitter.module
-    Memory.copy(memory, emitter.asm.code.storage(), emitter.asm.code.count)
-    Memory.copy(memory + layout.pool, emitter.pool.storage(), emitter.pool.count * 8)
-
+    let code = emitter.asm.code.storage()
     for ref fixup in emitter.asm.fixups
     {
-        let field = cast(*u32, memory + fixup.at)
+        let field = cast(*u32, code + fixup.at)
         if fixup.kind == .CodeSize
         {
             deref field = layout.code
@@ -49,22 +51,24 @@ func link(emitter: *const Emitter, layout: Layout, memory: [*] u8)
         let origin = fixup.at + 4 + fixup.trail
         deref field = deref field + #wrap targetOf(emitter, layout, fixup) - #wrap origin
     }
-
-    let data = memory + layout.data + #sizeof(Context)
-    if module.data.count
-    {
-        Memory.copy(data, module.data.storage(), module.data.count)
-    }
-
-    for ref relocation in module.relocations
-    {
-        let target = relocation.isFunction ? memory + emitter.stubOf(cast(u32, relocation.target)) : data + relocation.target
-        deref cast(*u64, data + relocation.offset) = cast(u64, target)
-    }
 }
 
 private func targetOf(emitter: *const Emitter, layout: Layout, fixup: *const Fixup)->u32
 {
+    let outer = emitter.outer
+    if outer != null
+    {
+        // The addresses count from this part, which comes after the other one.
+        switch fixup.kind
+        {
+        case .Stub where outer.entryOf(fixup.target) != NoValue: return outer.entryOf(fixup.target) - #wrap outer.start
+        case .Label where fixup.target == CodeStart: return 0 - #wrap outer.start
+        case .Context: return outer.data - #wrap outer.start
+        case .Data:    return outer.data + cast(u32, #sizeof(Context)) - #wrap outer.start
+        default:       break
+        }
+    }
+
     switch fixup.kind
     {
     case .Function: return emitter.functions[fixup.target]
@@ -73,6 +77,7 @@ private func targetOf(emitter: *const Emitter, layout: Layout, fixup: *const Fix
     case .Pool:     return layout.pool
     case .Context:  return layout.data
     case .Data:     return layout.data + cast(u32, #sizeof(Context))
-    case .None, .Host, .CodeSize: return 0
+    case .Host:     return layout.pool + (FirstHost + fixup.target) * 8
+    case .None, .Site, .CodeSize: return 0
     }
 }

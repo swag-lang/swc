@@ -137,9 +137,9 @@ private impl ImaChannel
 {
     // Reconstructs one sample from its nibble and adapts the step for the next one.
     //
-    // The difference is the reference implementation's sum of shifted step terms, not the
-    // product `(2n + 1) * step / 8` some decoders use: the two round differently in the last
-    // bit, and the sum is what the format's reference decoder and FFmpeg produce for WAVE.
+    // The difference is the sum of shifted step terms, not the product `(2n + 1) * step / 8`. The two round
+    // differently, and the predictor accumulates that. libsndfile and FFmpeg 8 give the samples of the sum,
+    // and FFmpeg 6.1 those of the product, up to 66 values away.
     mtd expand(nibble: u32)->s16
     {
         let step       = ImaSteps[.stepIndex]

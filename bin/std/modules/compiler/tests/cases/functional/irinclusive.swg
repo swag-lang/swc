@@ -9,15 +9,17 @@ private struct Bounds { first, last: u64 }
 
 private enum Inclusion
 {
-    Plain       // `for i in first to last { sum = sum * 31 + i }`
-    Less        // The test goes on when `i < last`
-    Direct      // The step is one instruction
-    Early       // The next number is computed before the test, and the loop reads it
-    Skipping    // Some turns skip a part of the loop
-    After       // The counter is read after the loop
-    Changed     // The loop changes the counter
-    Moving      // The loop changes the limit
-    Two         // The step is two
+    Plain        // `for i in first to last { sum = sum * 31 + i }`
+    Less         // The test goes on when `i < last`
+    Direct       // The step is one instruction
+    Early        // The next number is computed before the test, and the loop reads it
+    Skipping     // Some turns skip a part of the loop
+    After        // The counter is read after the loop
+    Changed      // The loop changes the counter
+    Moving       // The loop changes the limit
+    Two          // The step is two
+    Again        // The loop runs three times, and goes on from the number it left
+    Anew         // The same, but it starts from its first number
 }
 
 // Writes a loop from the first argument to the second one, whose test comes before the step.
@@ -32,12 +34,23 @@ private func buildInclusive(module: *IrModule, type: IrType, isSigned: bool, sha
     b.copy(sum, b.integer(.I64, 1))
     b.copy(index, first)
     b.copy(last, limit)
-    let one  = b.integer(type, shape == .Two ? 2 : 1)
-    let loop = b.addBlock()
-    let side = b.addBlock()
-    let test = b.addBlock()
-    let step = b.addBlock()
-    let end  = b.addBlock()
+    let one   = b.integer(type, shape == .Two ? 2 : 1)
+    let start = b.addBlock()
+    let loop  = b.addBlock()
+    let side  = b.addBlock()
+    let test  = b.addBlock()
+    let step  = b.addBlock()
+    let end   = b.addBlock()
+    let done  = b.addBlock()
+    let times = b.value(.I64)
+    b.copy(times, b.integer(.I64, 0))
+    b.jump(start)
+    b.begin(start)
+    if shape == .Anew
+    {
+        b.copy(index, first)
+    }
+
     b.jump(loop)
     b.begin(loop)
     let wide = type == .I64 ? index : b.op(.ExtendU, .I64, index)
@@ -85,6 +98,17 @@ private func buildInclusive(module: *IrModule, type: IrType, isSigned: bool, sha
 
     b.jump(loop)
     b.begin(end)
+    if shape == .Again or shape == .Anew
+    {
+        b.copy(times, b.op(.Add, .I64, times, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, times, b.integer(.I64, 3)), start, done)
+    }
+    else
+    {
+        b.jump(done)
+    }
+
+    b.begin(done)
     b.ret(shape == .After ? b.op(.Xor, .I64, sum, type == .I64 ? index : b.op(.ExtendU, .I64, index)) : sum)
 }
 
@@ -121,7 +145,7 @@ private func buildInclusive(module: *IrModule, type: IrType, isSigned: bool, sha
                 graph.findLoops()
                 var closer: LoopCloser
                 let isClosed = closer.run(function, ref graph)
-                Swag.require(isClosed == (shape <= .Skipping), name.toString())
+                Swag.require(isClosed == (shape <= .Skipping or shape == .Anew), name.toString())
                 let closed = expect JitProgram.compile(ref module)
                 optimizeModule(ref module)
                 let program = expect JitProgram.compile(ref module)

@@ -107,3 +107,32 @@ private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
         Swag.require(text == wanted)
     }
 }
+
+#test
+{
+    // `large` copies the first code of `back`, which calls it, so the calls of this code become its own. It comes
+    // after `leaf`, that only `back` calls, although it is the one with the most work.
+    var module: IrModule
+    var large = IrWriter.start(ref module, "large", .I64, [.I64])
+    var value = large.call(.Call, .I64, 1, [0])
+    for 100
+    {
+        value = large.op(.Xor, .I64, value, 0)
+    }
+
+    large.ret(value)
+    var back = IrWriter.start(ref module, "back", .I64, [.I64])
+    back.function().isInlined = true
+    back.ret(back.call(.Call, .I64, 0, [back.call(.Call, .I64, 2, [0])]))
+    var leaf = IrWriter.start(ref module, "leaf", .I64, [.I64])
+    leaf.ret(leaf.op(.Add, .I64, 0, 0))
+
+    var calls, links: CallOrder
+    var copies: CycleCopies
+    var queue:  FunctionQueue
+    calls.build(ref module)
+    links.build(ref module, hasAddresses: true)
+    copies.start(ref module, ref calls)
+    queue.start(ref module, ref calls, ref links, ref copies)
+    Swag.require(queue.next(NoValue) == 2)
+}

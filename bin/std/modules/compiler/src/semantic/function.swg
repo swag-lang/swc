@@ -27,37 +27,59 @@ func lowerProgram(program: *Program)
 
     resolveAll(program)
     discard checkAttributes(program)
+    if program.guardsTests
+    {
+        program.testGuard = addTestGuard(program)
+    }
 
+    if program.describesLinks
+    {
+        // The programs of the process share its state.
+        discard loadContext(program)
+    }
+
+    lowerNeeded(program)
+    checkEntryPoints(program)
+    runAtBuild(program)
+}
+
+// Writes the functions that the code written so far needs, except those that can wait.
+//
+// It can be called again when something new is needed.
+func lowerNeeded(program: *Program)
+{
     // A body can declare other functions, which are added at the end, and use other variables.
-    var i, next = 0_u64
-    while i < program.functions.count or
+    while program.lowered < program.functions.count or
+          program.loweredNeeded < program.needed.count or
           completeWaiting(program) or
           checkAttributes(program) or
-          dropGlobals(program)
+          judgeTests(program)
     {
-        if i < program.functions.count
+        if program.canStop and Swag.isCancelled()
         {
-            if program.functions[i].target != NoValue and program.functions[i].kind != .View
-            {
-                lowerFunction(program, cast(u32, i))
-            }
-
-            i += 1
+            return
         }
 
-        if i < program.functions.count
+        if program.lowered < program.functions.count
+        {
+            let index = cast(u32, program.lowered)
+            program.lowered += 1
+            if program.function(index).target != NoValue
+            {
+                lowerUnlessLater(program, index)
+            }
+        }
+
+        if program.lowered < program.functions.count
         {
             continue
         }
 
         // Those before it can have been called since.
-        while next < program.needed.count
+        while program.loweredNeeded < program.needed.count
         {
-            next += 1
-            if program.function(program.needed[next - 1]).kind != .View
-            {
-                lowerFunction(program, program.needed[next - 1])
-            }
+            program.loweredNeeded += 1
+            lowerUnlessLater(program, program.needed[program.loweredNeeded - 1])
         }
     }
 
@@ -74,8 +96,14 @@ func lowerProgram(program: *Program)
     {
         lowerTexts(program, program.texts - 1)
     }
+}
 
-    checkEntryPoints(program)
+private func lowerUnlessLater(program: *Program, index: u32)
+{
+    if program.function(index).kind != .View and not leaveForLater(program, index)
+    {
+        lowerFunction(program, index)
+    }
 }
 
 private func checkEntryPoints(program: *Program)
@@ -86,6 +114,7 @@ private func checkEntryPoints(program: *Program)
         if known != NoValue
         {
             program.report(info.unit, .SemaErrAlreadyDefined, info.node, {"tok", "#main"})
+            program.report(program.function(known).unit, .SemaNoteOtherDefinition, program.function(known).node, {"tok", "#main"})
         }
 
         known = cast(u32, i)
@@ -159,12 +188,6 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
-    if info.kind == .Globals
-    {
-        lowerGlobalDrops(program, index)
-        return
-    }
-
     if info.kind == .Equal
     {
         lowerEquality(program, index)
@@ -180,6 +203,18 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Preset
     {
         lowerPreset(program, index)
+        return
+    }
+
+    if info.kind == .Entry
+    {
+        lowerEntry(program, index)
+        return
+    }
+
+    if info.attributes.foreign != 0
+    {
+        lowerImported(program, index)
         return
     }
 
@@ -219,12 +254,6 @@ func lowerFunction(program: *Program, index: u32)
         isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
         before: info.before,
         startErrors: hadErrors}
-    if body.isWindows
-    {
-        discard body.unsupported(info.node, "a function with the convention of Windows in a program for another system")
-        return
-    }
-
     let expansion = program.expansion
     defer program.expansion = expansion
     program.expansion = 0
@@ -242,7 +271,6 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     findAddressed(ref body, info.before, node)
-    body.returnedName = isShort ? 0_u32 : findReturned(ref body, info.before, node)
     if info.isInferred and info.returnType == Native.Invalid
     {
         // The result decides the parameters of the machine code, so it is looked at first.
@@ -279,8 +307,8 @@ func lowerFunction(program: *Program, index: u32)
 
     if isNeverCalled(program, info)
     {
+        // The form that moves reports what the code does not use.
         openFunction(ref body, info, node)
-        body.dropLocals(body.captured)
         body.locals.clear()
         body.builder.trap(.Unreachable)
         body.builder.finish()
@@ -294,20 +322,40 @@ func lowerFunction(program: *Program, index: u32)
     body.hadErrors  = hadErrors
     let start = body
     lowerCode(ref body, info, node, isShort, program.errors != hadErrors)
-    if program.errors == hadErrors and (body.lendsLets or not body.boxed.isEmpty() or not body.written.isEmpty())
+    var failures = 0_u64
+    var isAgain: bool
+    while program.errors == hadErrors
     {
+        let isLent = body.lendsLets or
+                     not body.boxed.isEmpty() or
+                     not body.taken.isEmpty() or
+                     not body.written.isEmpty()
+        if body.failed.count == failures and (isAgain or not isLent)
+        {
+            break
+        }
+
         // An `any` refers to variables that were in registers, or something can write in an array
-        // that was taken for a constant.
+        // that was taken for a constant, or a turn of a loop does not prove what its start needs.
+        isAgain  = true
+        failures = body.failed.count
+        let addressed = body.addressed
+        let failed    = body.failed
         let names     = body.boxed
+        let taken     = body.taken
         let written   = body.written
         let lendsLets = body.lendsLets
         body.locals.clear()
-        body = start
+        body           = start
         body.lendsLets = lendsLets
         body.written   = written
+        body.taken     = taken
+        body.failed    = failed
+        body.addressed = addressed
         for name in names
         {
             body.addressed.add(name)
+            body.framed.add(name)
         }
 
         lowerCode(ref body, info, node, isShort, false)
@@ -315,20 +363,44 @@ func lowerFunction(program: *Program, index: u32)
 
     closeFunction(ref body, info)
     body.dropLocals(body.captured)
+    let isClean = program.errors == hadErrors and program.quiet == 0
+    body.reportUnused()
+    reportContracts(ref body, info)
+    let errors = program.errors
     body.builder.finish()
+    guardWrites(ref body)
     let target = targetOf(program, index)
-    body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
-    body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
+    body.builder.marks.returnsAddress = returnsPointer(program, info.returnType)
+    body.builder.marks.keepsViews     = info.kind == .Run or info.kind == .Compute
+    body.builder.target.isKept        = info.attributes.flags & .NoInline != .Zero or not body.builder.target.shown.isEmpty()
+    body.builder.target.isOpening     = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
+    body.builder.target.isInlined     = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {
         body.builder.target.isStrictFloat = true
     }
 
-    program.module.functions[target] = #move body.builder.target
+    if body.builder.target.name == "Swag.__threadWord"
+    {
+        writeThreadWord(ref body.builder.target)
+    }
+
+    // What runs at compile time takes its code from there too, and gives the same numbers.
+    if program.contractsFloats
+    {
+        contractFloats(ref body.builder.target)
+    }
+
+    deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 
-    // One that only uses what was refused elsewhere has no code and no error of its own.
-    let isWhole = program.errors == hadErrors and not program.module.functions[target].code.isEmpty()
+    if isClean and program.errors == errors and errors != hadErrors and isComplete(ref program.module.functions[target])
+    {
+        program.spare.add(target, ref body.unused)
+    }
+
+    // One that only uses what was refused elsewhere has no error of its own, and lacks some of its code.
+    let isWhole = program.errors == hadErrors and isComplete(ref program.module.functions[target])
     program.function(index).bodyState = isWhole ? .Done : .Failed
 }
 
@@ -340,12 +412,16 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
         program.marks.resize(program.module.functions.count)
     }
 
-    program.marks[target] = #move deref marks
+    deref ref program.marks[target] = #move deref marks
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.
 private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, isWrong: bool)
 {
+    let program = body.program
+    let before  = program.around
+    program.around = body
+    defer program.around = before
     openFunction(body, info, node)
     if isWrong and info.isInferred
     {
@@ -380,7 +456,7 @@ private func isNeverCalled(program: *Program, info: FunctionInfo)->bool
 }
 
 // Starts the machine function and declares its parameters, which `content` uses.
-private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
+func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 {
     let program  = body.program
     let result   = body.returnType
@@ -391,6 +467,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
                    : body.irType(result)
     let builder = ref body.builder
     builder.start(name.toString(), type)
+    body.shown         = {}
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
     builder.target.hasNewResult = inMemory
 
@@ -409,6 +486,10 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         {
             let address = builder.newValue(.I64)
             value = Operand.value(param.type, address, builder.newValue(.I64))
+            if not TypeTable.isDynamic(program.types.storageKind(param.type))
+            {
+                discard builder.markCount(value.second)
+            }
         }
         else if body.isAggregate(param.type)
         {
@@ -417,16 +498,22 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         else
         {
             value = Operand.value(param.type, builder.newValue(body.irType(param.type)))
+            if isNumber(program, param.type)
+            {
+                discard builder.markCount(value.first)
+            }
         }
 
         value.flags = param.isMove and value.kind == .Place ? .Mutable : .Parameter
         let local = body.declareLocal(param.name, param.token, value)
         local.isParam = true
+        local.isTaken = param.isMove and not param.isForward
         local.isUsed  = param.name == 0 or param.isMe or param.type == Native.Invalid
     }
 
     // It comes last, so that a function that cannot fail can be called as one that can.
-    body.errorAddress = info.isFallible or info.isClosure ? builder.newValue(.I64) : NoValue
+    body.errorAddress        = info.isFallible or info.isClosure ? builder.newValue(.I64) : NoValue
+    builder.marks.errorValue = body.errorAddress
     let captures = info.isClosure ? builder.newValue(.I64) : NoValue
     if not info.isFallible
     {
@@ -445,24 +532,37 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             place.flags = .Parameter
             place.local = local.value.local
             local.value = place
+            nameParam(body, local, true)
+        }
+        else
+        {
+            nameParam(body, local, false)
         }
 
         let isLent = local.value.kind == .Place and local.value.flags & .Parameter
         if isLent and body.written.contains(local.name)
         {
-            // The caller keeps the value that it gave.
+            // The caller keeps the value that it gave. Writing it meanwhile stays a mistake.
+            if guardsBorrows(body) and body.function != NoValue
+            {
+                program.keptParams.add((cast(u64, targetOf(program, body.function)) << 32) | local.value.first)
+            }
+
             var place = body.addStorage(local.value.type)
             body.store(place, local.value)
             place.flags = .Parameter
             place.local = local.value.local
             local.value = place
+            nameParam(body, local, true)
         }
         else if isLent and
-           content != 0 and
-           info.attributes.flags & .Inline and
-           local.name != 0 and
-           lifetimeOf(program, local.value.type) == .Zero and
-           actsBetween(body, firstNode(body.tree(), content) - 1, content)
+                content != 0 and
+                info.attributes.flags & .Inline and
+                not guardsBorrows(body) and
+                local.name != 0 and
+                not isLentStruct(program, local.value.type) and
+                lifetimeOf(program, local.value.type) == .Zero and
+                actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {
             // An inline function holds the value itself, whatever it or the caller then writes.
             var place = body.addStorage(local.value.type)
@@ -470,9 +570,11 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             place.flags = .Parameter
             place.local = local.value.local
             local.value = place
+            nameParam(body, local, true)
         }
     }
 
+    openShown(body, info, content, first)
     openCaptures(body, info, captures)
 }
 
@@ -617,4 +719,25 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
             add(body, tree.slot(i, 0))
         }
     }
+}
+
+// Tells whether every block that the code goes to was written.
+private func returnsPointer(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.storageKind(type)
+    return kind == .Pointer or kind == .BlockPointer
+}
+
+private func isComplete(function: *const IrFunction)->bool
+{
+    for ref block in function.blocks where block.count != 0
+    {
+        let next = successorsOf(ref function.code[block.first + block.count - 1])
+        if next.count > 0 and function.blocks[next.first].count == 0 or next.count > 1 and function.blocks[next.second].count == 0
+        {
+            return false
+        }
+    }
+
+    return not function.code.isEmpty()
 }

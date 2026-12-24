@@ -28,6 +28,8 @@ struct CastContext
     index:    u32          // Argument number, from one
     isNative: bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
     isAlone:  bool         // The functions of the structs take no part
+    isMoved:  bool         // The parameter is declared with `#move`
+    isPassed: bool         // In a literal without a type that is an argument, which takes what the argument would
 }
 
 // Names how a value is converted.
@@ -81,9 +83,24 @@ private func planStrict(program: *Program, value: Operand, target: TypeId, conte
     let plain  = types.plainOf(target)
     var opened = value
     opened.type = types.plainOf(value.type)
-    let isKept     = value.type == opened.type and value.type == plain
+    let isProven   = value.flags & .Checked and types.withoutFlags(value.type, .Maybe) == plain
+    let isKept     = value.type == opened.type and (value.type == plain or isProven)
     let isNullable = types.get(value.type).strict == types.get(target).strict
-    let isAllowed  = context.role == .Explicit or isKept or isNullable or value.type == Native.Null
+
+    // `maybe P` is `maybe *X` when `P` is a strict name of `*X`, so it takes a `P`.
+    let isPresent = TypeTable.acceptsMaybe(types.kindOf(target)) and
+                    target == plain and
+                    not types.allowsNull(opened.type) and
+                    types.withFlags(opened.type, .Maybe) == target
+
+    // As in `swc-cpp`, a strict name of `string` is still a `string` for who takes one.
+    let isText    = target == Native.String and opened.type == Native.String
+    let isAllowed = context.role == .Explicit or
+                    isKept or
+                    isNullable or
+                    isPresent or
+                    isText or
+                    value.type == Native.Null
     return isAllowed ? planCast(program, opened, plain, context) : refuse()
 }
 
@@ -119,6 +136,14 @@ func planCast(program: *Program, value: Operand, target: TypeId, context: CastCo
         if function != NoValue
         {
             return {step: .Cast, function: function}
+        }
+
+        // A variable starts with what another struct converts to, when its own function takes that.
+        let isStart = context.role == .Initial and program.types.storageKind(target) == .Struct
+        let taken   = isStart ? findSet(program, value, program.types.plainOf(target), context) : NoValue
+        if taken != NoValue
+        {
+            return {step: .Set, function: taken}
         }
     }
 
@@ -167,8 +192,8 @@ func openErased(program: *Program, type: TypeId)->TypeId
     for i in record.count
     {
         let given = types.paramOf(type, i)
-        params.add(openErased(program, given))
-        isChanged = isChanged or params.back() != given
+        params.add(openErased(program, given) | (types.movesParam(type, i) ? MovedParam : 0))
+        isChanged = isChanged or params.back() & ~MovedParam != given
     }
 
     if not isChanged
@@ -188,7 +213,8 @@ func fitErased(program: *Program, value: Operand, target: TypeId)->Operand
     let result = deref types.get(target)
     let isCode = from.kind == .Function or from.kind == .Closure and result.kind == .Closure
     if not isCode or
-       result.kind != .Function and result.kind != .Closure or
+       result.kind != .Function and
+       result.kind != .Closure or
        from.count != result.count or
        from.strict != 0 or
        result.strict != 0 or
@@ -210,7 +236,7 @@ func fitErased(program: *Program, value: Operand, target: TypeId)->Operand
                      left.flags == right.flags and
                      findBase(program, right.element, left.element, ref offset) and
                      offset == 0
-        params.add(isBase ? wanted : given)
+        params.add((isBase ? wanted : given) | (types.movesParam(value.type, i) ? MovedParam : 0))
     }
 
     let plain  = types.functionOf(params.toSlice(), from.element, from.flags & ~(TypeFlags.Named | .Default))
@@ -235,6 +261,22 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
     if program.hasErased and planErased(program, value, target, context, ref found)
     {
         return found
+    }
+
+    // An `any` with a type of its own is a value like any other, except in a list of arguments, which keeps it.
+    let isOpenAny = context.isOpen and source.kind == .Any and source.strict != 0 and target == Native.Any
+    if isOpenAny
+    {
+        return plan(.Retype)
+    }
+
+    let isNamedAny = source.kind == .Any and
+                     source.strict != 0 and
+                     target == Native.Any and
+                     context.role != .Explicit
+    if isNamedAny
+    {
+        return plan(.Box)
     }
 
     if result.kind == .Any and source.kind != .Any and (source.kind != .Null or context.isOpen)
@@ -315,7 +357,7 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
         let decided = planCast(program, value, result.element, context)
         let isKnown = value.isKnown()
         let layout  = types.enumOf(target)
-        return layout.isFlags or layout.isOpen or isKnown ? decided : refuse()
+        return layout.isFlags or layout.isOpen or isKnown or decided.step == .Fail ? decided : refuse()
     }
 
     switch result.kind
@@ -430,7 +472,8 @@ private func hasSameFields(program: *Program, first, second: TypeId)->bool
     return true
 }
 
-// A record becomes any struct or record with the same names, and a struct does when it is asked.
+// A record becomes any struct or record with the same names, and a struct becomes a record. A struct becomes another
+// struct when it is asked.
 private func planToFields(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let types  = ref program.types
@@ -447,7 +490,7 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
     }
 
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
-    let isOpen = source.kind == .Record or isCast
+    let isOpen = source.kind == .Record or result.kind == .Record or isCast
     if result.kind == .Struct and source.kind != .Struct and source.kind != .Record
     {
         // A pointer is never taken for a value here: it would hide a missing `deref`.
@@ -487,7 +530,10 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
 
         // What a variable holds is copied as it is.
         let piece  = Operand.value(types.fields[from].type, 0)
-        let isKept = value.kind == .Place and not (value.flags & .Temporary) and source.kind == .Record and result.kind == .Struct
+        let isKept = value.kind == .Place and
+                     not (value.flags & .Temporary) and
+                     source.kind == .Record and
+                     result.kind == .Struct
         if isKept and piece.type != field.type
         {
             return refuse()
@@ -608,7 +654,7 @@ private func planToFloat(program: *Program, value: Operand, target: TypeId, cont
     if TypeTable.isFloat(source) or source == .FloatLiteral
     {
         let narrows = source == .F64 and target == Native.F32
-        return explicit or not narrows or context.role == .Argument ? plan(.Float) : refuse()
+        return explicit or not narrows or context.role == .Argument or context.isPassed ? plan(.Float) : refuse()
     }
 
     return refuse()
@@ -643,15 +689,27 @@ private func planToString(program: *Program, source: TypeId, explicit: bool)->Ca
     return refuse()
 }
 
+// Returns whether `target` is `source` with null as one more value.
+private func addsNull(program: *Program, source, target: TypeId)->bool
+{
+    return target != Native.Invalid and
+           program.types.get(target).flags & .Maybe and
+           program.types.withoutFlags(target, .Maybe) == source
+}
+
+// A slice that is only read can show values that are never null as values that can be.
 private func planToSlice(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
+    let isWidened    = addsNull(program, program.types.get(value.type).element, program.types.get(target).element)
     let source       = program.types.get(value.type)
     let result       = program.types.get(target)
     let explicit     = context.role == .Explicit
     let isWritable   = not (result.flags & .Const) and not context.unconst
     let isSameLayout = program.types.leafOf(value.type) == result.element or
                        source.element == result.element or
-                       explicit
+                       explicit or
+                       not isWritable and
+                       isWidened
     switch source.kind
     {
     case .String:
@@ -685,13 +743,19 @@ private func planToSlice(program: *Program, value: Operand, target: TypeId, cont
             return refuse()
         }
 
-        if isWritable and (source.flags & .Const or not value.lendsElements())
+        if isWritable and (source.flags & .Const or not value.hasWritableElements())
         {
             return refuse(.SemaErrCannotCastConst)
         }
 
         let size = program.types.sizeOf(result.element)
-        return size != 0 and source.size % size == 0 ? plan(.ArrayToSlice) : refuse()
+        if size == 0
+        {
+            // Values without bytes are counted as they are.
+            return source.element == result.element ? plan(.ArrayToSlice) : refuse()
+        }
+
+        return source.size % size == 0 ? plan(.ArrayToSlice) : refuse()
 
     case .CString:
         if not explicit or result.element != Native.U8
@@ -723,7 +787,7 @@ private func planToCString(program: *const Program, value: Operand, target: Type
         return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
 
     case .Array:
-        let isReadOnly = source.flags & .Const or not value.lendsElements()
+        let isReadOnly = source.flags & .Const or not value.hasWritableElements()
         return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
 
     default:
@@ -746,10 +810,11 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
     let isWritable = not (result.flags & .Const) and not context.unconst
     if source.kind == .Pointer or source.kind == .BlockPointer
     {
-        let isView  = result.element == Native.Void or source.element == Native.Void
-        let pointed = program.types.get(source.element)
-        let isFirst = pointed.kind == .Array and
-                      (pointed.element == result.element or program.types.leafOf(source.element) == result.element)
+        let isView   = result.element == Native.Void or source.element == Native.Void
+        let isLocked = source.flags & .Const and not (value.flags & .Unlocked)
+        let pointed  = program.types.get(source.element)
+        let isFirst  = pointed.kind == .Array and
+                       (pointed.element == result.element or program.types.leafOf(source.element) == result.element)
         let isAsWide = source.kind == .BlockPointer or result.kind == .Pointer or explicit
         let isAlike  = source.element == result.element or
                        isAsWide and
@@ -761,7 +826,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
             var offset = 0_u64
             if findBase(program, source.element, result.element, ref offset)
             {
-                return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ToBase)
+                return isLocked and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ToBase)
             }
         }
 
@@ -785,7 +850,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
 
         // The elements of an array tell by themselves that they are read-only.
         let isArray = program.types.get(result.element).flags & .Const
-        return source.flags & .Const and isWritable and not isArray ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
+        return isLocked and isWritable and not isArray ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
     }
 
     if source.kind == .Interface
@@ -808,7 +873,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
             return refuse()
         }
 
-        let isReadOnly = source.flags & .Const or not value.lendsElements()
+        let isReadOnly = source.flags & .Const or not value.hasWritableElements()
         return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
     }
 
@@ -889,6 +954,11 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
     }
 
     let layout = program.types.structOf(type)
+    if not layout.isLending
+    {
+        return false
+    }
+
     for i in layout.firstField until layout.firstField + layout.fieldCount
     {
         let field = ref program.types.fields[i]
@@ -959,7 +1029,7 @@ func hasSameSignature(types: *const TypeTable, left, right: TypeId)->bool
 
     for i in from.count
     {
-        if not isAlike(types, types.paramOf(left, i), types.paramOf(right, i))
+        if types.movesParam(left, i) != types.movesParam(right, i) or not isAlike(types, types.paramOf(left, i), types.paramOf(right, i))
         {
             return false
         }
@@ -1068,6 +1138,14 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         stored.type = from.element
     }
 
+    if decided.step == .Retype and
+       value.kind == .Value and
+       TypeTable.isAddress(from.kind) and
+       isNumber(body.program, target)
+    {
+        body.builder.marks.encoded.add(value.first)
+    }
+
     if decided.step == .FromAddress
     {
         var place = value
@@ -1082,13 +1160,7 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
 
     if decided.step == .ToInterface
     {
-        let isKept = context.role != .Argument and context.role != .Explicit
-        if isKept and value.flags & .Owned and lifetimeOf(body.program, value.type) != .Zero
-        {
-            // The object ends with the statement.
-            return body.unsupported(node, "an interface to a temporary value that owns something")
-        }
-
+        // An object that owns something ends with the statement, and the analysis of the views tells when it is kept.
         return makeInterfaceOf(body, value, target, node)
     }
 
@@ -1138,7 +1210,7 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
     switch value.kind
     {
     case .Type:
-        return body.reject(.SemaErrNotValueExpr, node, {"sym", body.program.typeName(value.type)}, {"a-sym-fam", "a type"})
+        return body.reject(.SemaErrNotValueExpr, node, {"sym", body.program.typeName(value.type)}, {"a-sym-fam", describeType(body.program, value.type)})
 
     case .Generic:
         let name = body.program.names.get(body.program.symbols[value.first].name)
@@ -1149,7 +1221,8 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
         return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a namespace"})
 
     case .Functions:
-        return body.reject(.SemaErrFunctionNotCalled, node, {"sym", body.program.names.get(body.program.symbols[value.first].name)})
+        let name = body.program.names.get(body.program.symbols[value.first].name)
+        return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a function"}, {"value", name})
 
     default:
         return body.reject(.SemaErrNotValueExpr, node)
@@ -1186,7 +1259,7 @@ private func reportFields(body: *Body, source, target: TypeId, node: NodeId, con
     for i in from.fieldCount
     {
         let field = ref types.fields[into.firstField + i]
-        let named = types.kindOf(source) == .Record ? findField(types, from, field.name) : from.firstField + i
+        let named = types.kindOf(source) == .Record or types.kindOf(target) == .Record ? findField(types, from, field.name) : from.firstField + i
         if named == NoValue
         {
             return false
@@ -1216,11 +1289,108 @@ private func reportFields(body: *Body, source, target: TypeId, node: NodeId, con
     return false
 }
 
+// Returns whether a value is an address, or holds one, that cannot be null.
+private func isNeverNull(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.kindOf(type)
+    return not program.types.allowsNull(type) and
+           kind != .Variadic and
+           (TypeTable.isAddress(kind) or kind == .Closure or TypeTable.isPair(kind))
+}
+
+// Lists the dimensions of an array that are written together.
+private func dimensionsOf(types: *const TypeTable, type: TypeId, sizes: *Array!{u64})
+{
+    var record = types.get(type)
+    sizes.add(record.count)
+    while record.flags & .Joined
+    {
+        record = types.get(record.element)
+        sizes.add(record.count)
+    }
+}
+
+// Tells what keeps an array from becoming another one. Returns false when it is something else than their shape or
+// the type of their elements.
+private func reportArrays(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->bool
+{
+    let program = body.program
+    let types   = ref program.types
+    let record  = deref types.get(value.type)
+    if (record.flags | types.get(target).flags) & .Simd or
+       record.flags & .Unnamed or
+       record.index != types.get(target).index
+    {
+        return false
+    }
+
+    var from, into: Array!{u64}
+    dimensionsOf(types, value.type, ref from)
+    dimensionsOf(types, target, ref into)
+    let index = Format.toString("%", context.index)
+    let sym   = context.role == .Argument ? program.names.get(context.callee) : ""
+    let what  = Argument{sym.count != 0 ? "index" : "", index}     // A name that no template has is left out
+    let whose = Argument{sym.count != 0 ? "sym" : "", sym}
+    let left  = Argument{"type", program.typeName(value.type)}
+    let right = Argument{"requested-type", program.typeName(target)}
+    if from.count != into.count
+    {
+        let count  = Format.toString("%", from.count)
+        let wanted = Format.toString("%", into.count)
+        body.report(.SemaErrArrayCastNumDims, node, what, whose, left, right, {"count", count}, {"value", wanted})
+        return true
+    }
+
+    for size, i in from where size != into[i]
+    {
+        let count  = Format.toString("%", size)
+        let wanted = Format.toString("%", into[i])
+        body.report(.SemaErrArrayCastDimMismatch, node, what, whose, left, right, {"left", count}, {"right", wanted})
+        return true
+    }
+
+    let isRead = value.kind == .Data or value.kind == .Constant
+    body.report(isRead ? .SemaErrArrayCastExpectedAggregateConstant : .SemaErrArrayCastRequiresConstFolding, node, what, whose, left, right)
+    return true
+}
+
+// Returns the name of the type of a value for a message. The numbers of a tuple or of a record that is written
+// there have no type yet.
+private func givenName(body: *Body, value: Operand, node: NodeId)->String
+{
+    let program = body.program
+    let count   = body.openFields.count
+    if node == 0 or
+       insideParens(body.tree(), node) != body.openRecord or
+       program.types.kindOf(value.type) != .Record or
+       program.types.get(value.type).count * 2 != count
+    {
+        return program.typeName(value.type)
+    }
+
+    let isTuple = cast(bool, program.types.get(value.type).flags & .Tuple)
+    var result  = String.from(isTuple ? "(" : "{")
+    for i in count / 2
+    {
+        result.append(i == 0 ? "" : ", ")
+        if not isTuple
+        {
+            result.append(program.names.get(body.openFields[i * 2]))
+            result.append(": ")
+        }
+
+        result.append(program.typeName(body.openFields[i * 2 + 1]))
+    }
+
+    result.append(isTuple ? ")" : "}")
+    return result
+}
+
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
     let result  = program.typeName(target)
-    var source  = program.typeName(value.type)
+    var source  = givenName(body, value, node)
     if problem == .SemaErrCannotCastConst and
        program.types.kindOf(target) == .Interface and
        program.types.kindOf(value.type) == .Struct and
@@ -1244,11 +1414,38 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
                : body.reject(.SemaErrFallibleCastRequiresHandler, node)
     }
 
-    let given     = program.types.kindOf(value.type)
-    let isStructs = (given == .Struct or given == .Record) and program.types.kindOf(target) == .Struct
-    if problem == .SemaErrCannotCast and isStructs and reportFields(body, value.type, target, node, context)
+    if problem == .SemaErrCannotCast and
+       target == Native.Bool and
+       context.role == .Explicit and
+       isNeverNull(program, value.type)
+    {
+        return conditionOf(body, value, node)
+    }
+
+    let given = program.types.kindOf(value.type)
+    if problem == .SemaErrCannotCast and
+       given == .Array and
+       program.types.kindOf(target) == .Array and
+       reportArrays(body, value, target, node, context)
     {
         return Operand.error()
+    }
+
+    let goalKind  = program.types.kindOf(target)
+    let isStructs = given == .Struct and goalKind == .Record or (given == .Struct or given == .Record) and goalKind == .Struct
+    if problem == .SemaErrCannotCast and
+       isStructs and
+       reportFields(body, value.type, target, node, context)
+    {
+        return Operand.error()
+    }
+
+    var wanted = #move result
+    if source.toString() == wanted.toString() and value.type != target
+    {
+        // Two types with the same short name are told apart by where they are declared.
+        source = fullTypeName(program, value.type)
+        wanted = fullTypeName(program, target)
     }
 
     let name   = program.names.get(context.name)
@@ -1257,26 +1454,49 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     {
         let left  = Format.toString("%", program.types.bitsOf(value.type))
         let right = Format.toString("%", program.types.bitsOf(target))
-        return body.reject(problem, node, {"type", source}, {"requested-type", result}, {"left", left}, {"right", right})
+        return body.reject(problem, node, {"type", source}, {"requested-type", wanted}, {"left", left}, {"right", right})
     }
 
     switch context.role
     {
     case .Initial where name.count != 0:
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"init-sym", name})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"init-sym", name})
 
     case .Return where callee.count != 0:
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"return-fn", callee})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"return-fn", callee})
 
     case .Field:
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"value", name}, {"decl-sym", callee})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"value", name}, {"decl-sym", callee})
 
     case .Argument:
         let index = Format.toString("%", context.index)
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"index", index}, {"sym", callee}, {"param", name})
+        if context.isMoved and problem == .SemaErrCannotCast
+        {
+            wanted.insert(0, "#move ")
+        }
+
+        if name.count == 0 and problem == .SemaErrCannotCast
+        {
+            let what = Format.toString("has type '%', but the parameter needs '%'", source, wanted)
+            body.report(problem, node, {"index", index}, {"sym", callee}, {"what", what})
+        }
+        else
+        {
+            body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"index", index}, {"sym", callee}, {"param", name})
+        }
 
     default:
-        body.report(problem, node, {"type", source}, {"requested-type", result})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted})
+    }
+
+    let isHeld = value.flags & .Let and value.local != 0 and not (program.types.get(value.type).flags & .Const)
+    if problem == .SemaErrCannotCastConst and isHeld
+    {
+        let local = ref body.locals[value.local - 1]
+        if local.token != NoToken
+        {
+            program.reportToken(local.source, .SemaNoteLetVariableDeclaredHere, local.token, {"sym", program.names.get(local.name)})
+        }
     }
 
     // An explicit cast is worth suggesting only when it would work.
@@ -1284,6 +1504,7 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     retry.role = .Explicit
     if problem == .SemaErrCannotCast and
        context.role != .Explicit and
+       context.role != .Argument and
        planCast(program, value, target, retry).step != .Fail
     {
         body.report(.SemaNoteCastExplicit, node)
@@ -1408,7 +1629,18 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
     let kind    = integerTarget(program, target)
     let wide    = program.wideOf(value)
     let store   = program.types.storageKind(target)
-    if not wide.fits(kind) and not context.wraps and not (isAddressKind(store) and wide.fits(.S64))
+
+    // A negative number that has a type of its own gives its bits to one without a sign that has enough of them.
+    let given   = program.types.kindOf(value.type)
+    let isAsked = context.role == .Explicit and
+                  TypeTable.isInteger(given) and
+                  wide.isNegative and
+                  not TypeTable.isSigned(kind) and
+                  program.types.sizeOf(value.type) <= program.types.sizeOf(target)
+    if not wide.fits(kind) and
+       not context.wraps and
+       not isAsked and
+       not (isAddressKind(store) and wide.fits(.S64))
     {
         return rejectOverflow(body, value, target, node, context)
     }
@@ -1444,18 +1676,38 @@ private func isMember(program: *Program, type: TypeId, bits: u64)->bool
     return false
 }
 
+// Returns the name of what an expression only names, or nothing.
+private func nameOfValue(body: *Body, node: NodeId)->string
+{
+    let tree = body.tree()
+    let what = insideParens(tree, node)
+    switch tree.kindOf(what)
+    {
+    case .Identifier:       return body.program.names.get(body.nameOf(what))
+    case .MemberAccessExpr: return body.program.names.get(body.nameOf(tree.slot(what, 1)))
+    default: return ""
+    }
+}
+
 private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program  = body.program
     let text     = program.constantText(value)
     let result   = program.typeName(target)
-    let isSigned = program.isNegative(value) and not TypeTable.isSigned(integerTarget(program, target))
+    let given    = program.types.storageKind(value.type)
+    let isTyped  = TypeTable.isInteger(given) and not TypeTable.isSigned(given)
+    let isInto   = TypeTable.isSigned(integerTarget(program, target))
+    let isSigned = isInto ? isTyped : program.isNegative(value)
     let id       = isSigned ? DiagnosticId.SemaErrSignedUnsigned : DiagnosticId.SemaErrLiteralOverflow
     if context.role == .Argument
     {
         let index  = Format.toString("%", context.index)
         let callee = program.names.get(context.callee)
         body.report(id, node, {"value", text}, {"requested-type", result}, {"index", index}, {"sym", callee})
+    }
+    else if id == .SemaErrLiteralOverflow and nameOfValue(body, node).count != 0
+    {
+        body.report(id, node, {"value", text}, {"requested-type", result}, {"sym", nameOfValue(body, node)})
     }
     else
     {
@@ -1464,7 +1716,7 @@ private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: N
 
     if isSigned
     {
-        body.report(.SemaNoteSignedUnsigned, node)
+        program.explain(.SemaNoteSignedUnsigned)
     }
 
     return Operand.error()
@@ -1478,14 +1730,7 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
     switch step
     {
     case .Integer:
-        let result    = convertInteger(body, value, target, context)
-        let isPresent = TypeTable.isAddress(body.kindOf(target)) and not body.program.types.allowsNull(target)
-        if isPresent and body.has(.Null)
-        {
-            builder.trapWhen(builder.compare(.Eq, .I64, result, builder.constant(.I64, 0)), .NullAddress)
-        }
-
-        return Operand.value(target, result)
+        return Operand.value(target, convertInteger(body, value, target, context))
 
     case .IntegerToFloat:
         let op = TypeTable.isSigned(source) ? IrOp.IntToFloatS : IrOp.IntToFloatU
@@ -1516,7 +1761,8 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
 
     case .ArrayToSlice:
         let size  = Math.max(body.sizeOf(body.typeOf(target).kind == .String ? Native.U8 : body.typeOf(target).element), 1)
-        let count = body.sizeOf(value.type) / size
+        let whole = body.sizeOf(value.type)
+        let count = whole == 0 ? body.typeOf(value.type).count : whole / size
         if value.kind == .Data
         {
             return Operand.data(target, value.bits, count)
@@ -1777,6 +2023,8 @@ func irWidth(type: IrType)->u32
     case .I16:       return 16
     case .I32, .F32: return 32
     case .I64, .F64: return 64
+    case .V128:      return 128
+    case .V256:      return 256
     }
 }
 

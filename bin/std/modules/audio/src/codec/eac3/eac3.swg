@@ -1013,6 +1013,7 @@ internal impl Eac3Decoder
             return
         }
 
+        let ditherGain = frame.hybrid[HybridCoupling] ? HybridDitherGain : 1.0
         for channel in bsi.nfchans where block.channelCoupled[channel]
         {
             let destination = cast([*] f64, ref .coefficients[channel, cast(u32, block.couplingStart)])
@@ -1021,7 +1022,7 @@ internal impl Eac3Decoder
                 // Each channel has its own noise where the coupling channel has no bits.
                 let value = block.couplingBap[bin] or not block.dither[channel] ?
                             couplingMantissas[bin] :
-                            .dither.get(PreparedMantissaGain[block.couplingExponents[bin]])
+                            .dither.get(PreparedMantissaGain[block.couplingExponents[bin]] * ditherGain)
                 destination[bin] = value * block.couplingCoord[channel, bin / 12] * 8.0
             }
         }

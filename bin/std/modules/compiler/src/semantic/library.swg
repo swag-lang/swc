@@ -8,6 +8,12 @@ private const MathSources: [3] [..] const u8 = [
     #include("../../../../../runtime/math.swg"), #include("../../../../../runtime/math.single.swg"),
     #include("../../../../../runtime/math.tables.swg")]
 
+// The mathematical functions that are no intrinsic. They use the previous sources, and programs call them by name.
+private const ExtendedMathSources: [2] [..] const u8 = [
+    #include("../../../../../runtime/math.extended.swg"), #include("../../../../../runtime/math.hyperbolic.swg")]
+
+private const ExtendedMathNames: [?] string = ["acosh", "asinh", "atanh", "cbrt", "expm1", "hypot", "log1p"]
+
 private const CpuSource: [..] const u8 = #include("../../../../../runtime/cpu.swg")
 
 private const IterationSource: [..] const u8 = #include("../../../../../runtime/iteration.swg")
@@ -27,16 +33,20 @@ struct Library
     vectorScope: SymbolId             // Scope of what works on ranges of vectors, once it is read
     rangeScope:  SymbolId             // Scope of what runs a `parallel for`, once it is read
     threadScope: SymbolId             // Scope of what gives a thread its variables, once it is read
+    hasExtended: bool                 // The mathematical functions that are no intrinsic are read
     hasCpu:      bool                 // The declarations about the processor are read
     hasReversed: bool                 // The declarations of `reversed` are read
     hasBuild:    bool                 // The declarations of the build configuration are read
+    hasVerdict:  bool                 // What a failed `Swag.check` calls is read
     infoUnit:    u32                  // Source of the records that describe types, or zero before it is read
     infoType:    TypeId               // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     processUnit: u32                  // Source of the context and of what a program knows about its process, or zero before it is read
     contextUnit: u32                  // First source of the rest of the runtime, or zero before it is read
-    spaceName:   NameId               // Name `Swag`, once something asks for its scope
+    space:       SymbolId             // Namespace `Swag`, once a source declares it and something asks for it
+    spaceName:   NameId               // Its name, once something asks for it
     names:       HashSet!{string}     // What the rest of the runtime declares, once something asks
-    count:       u32                  // Number of sources read
+    runtime:     RuntimeFiles         // Those of the rest of the runtime
+    count:       u32                  // Number of other sources read
     isMerging:   bool                 // The source being read also declares types that are already known
     files:       [64] SourceFile      // Texts
     syntaxes:    [64] SyntaxUnit      // Tokens and trees
@@ -51,15 +61,26 @@ func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost =
     let i       = library.count
     library.count    += 1
     library.files[i] = SourceFile.fromText(name, text)
-    library.syntaxes[i].parse(ref library.files[i], {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, os: program.system, allowReserved: true})
+    library.syntaxes[i].parse(ref library.files[i], libraryOptions(program))
+    return addParsed(program, ref library.files[i], ref library.syntaxes[i], space, isHost)
+}
 
+// Returns how to parse the sources of the compiler.
+func libraryOptions(program: *const Program)->LexOptions
+{
+    return {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, os: program.system, allowReserved: true}
+}
+
+// Adds a source of the compiler that is parsed already.
+func addParsed(program: *Program, file: *const SourceFile, syntax: *SyntaxUnit, space: SymbolId, isHost = false)->u32
+{
     // The place of the array was reserved: what reads a source keeps its address.
     Swag.assert(program.units.count < program.units.capacity)
     let last = program.units.back()
     let base = Math.max(last.base, program.units[0].base)
     let from = base == last.base ? last.source.count() : program.units[0].source.count()
     let unit = cast(u32, program.units.count)
-    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, isHost, true, true})
+    program.units.add({file, syntax, base + cast(u32, from) + 1, isHost, true, true})
     collectUnit(program, unit, space)
     return unit
 }
@@ -88,6 +109,48 @@ private func mathScope(program: *Program)->SymbolId
     return space
 }
 
+// Reads the mathematical functions that are no intrinsic, unless they are already known. Returns whether it did.
+//
+// Their scope is that of the others, and the program only sees them.
+private func loadExtendedMath(program: *Program)->bool
+{
+    let library = ref program.library
+    if library.hasExtended or program.hasRuntime
+    {
+        return false
+    }
+
+    library.hasExtended = true
+    let outer = enterDeclaration(program, RootSymbol)
+    defer leaveDeclaration(program, outer)
+    let space = mathScope(program)
+    for text in ExtendedMathSources
+    {
+        discard addLibrary(program, "math", cast(string, text), space)
+    }
+
+    flushPostponed(program)
+
+    // These sources open the namespace of the runtime, here inside the hidden scope.
+    let shown = runtimeScope(program)
+    let inner = program.find(space, program.library.spaceName)
+    for name in ExtendedMathNames
+    {
+        var item = program.find(inner, program.names.intern(name))
+        while item != 0
+        {
+            var symbol = deref ref program.symbols[item]
+            item          = symbol.next
+            symbol.parent = shown
+            symbol.next   = 0
+            symbol.last   = 0
+            discard program.declare(symbol)
+        }
+    }
+
+    return true
+}
+
 // Reads the declarations that describe types, unless they are already known. Returns whether it did.
 //
 // They add names, whose texts must be read again after this.
@@ -105,7 +168,7 @@ func loadReflection(program: *Program)->bool
     library.infoUnit = addLibrary(program, "reflection", cast(string, ReflectionSource), RootSymbol)
     discard addLibrary(program, "types", InfoText, RootSymbol)
     library.isMerging = true
-    discard addLibrary(program, "attributes", cast(string, AttributeSource), RootSymbol)
+    discard addLibrary(program, "attributes.swg", cast(string, AttributeSource), RootSymbol)
     library.isMerging = false
     if program.isFlushing
     {
@@ -141,6 +204,11 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
         return false
     }
 
+    if name == "g_TestFailed"
+    {
+        return loadVerdict(program)
+    }
+
     if name == "Build" or name == "ICompiler"
     {
         return loadBuild(program)
@@ -149,6 +217,11 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
     if Slice.contains(ReversedNames, name)
     {
         return loadReversed(program)
+    }
+
+    if Slice.contains(ExtendedMathNames, name)
+    {
+        return loadExtendedMath(program)
     }
 
     if isRuntimeName(program, name)
@@ -162,7 +235,7 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
 }
 
 // What `iteration.swg` declares.
-private const ReversedNames: [?] string = ["reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
+private const ReversedNames: [?] string = ["range", "rangeTo", "IterationRange", "reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
                                            "ReversedRange", "ReversedCString"]
 
 // Returns whether the runtime has functions of a name, as far as it can be told without reading it.
@@ -186,7 +259,7 @@ func loadReversed(program: *Program)->bool
     let outer = enterDeclaration(program, RootSymbol)
     defer leaveDeclaration(program, outer)
     let first = program.postponed.count
-    discard addLibrary(program, "iteration", cast(string, IterationSource), runtimeScope(program))
+    discard addLibrary(program, "iteration.swg", cast(string, IterationSource), runtimeScope(program))
     if program.isFlushing
     {
         // The statement that is being applied can need the methods of these types.
@@ -216,13 +289,15 @@ private func loadCpu(program: *Program)->bool
 // Returns the namespace of the runtime, or zero.
 func runtimeScope(program: *Program)->SymbolId
 {
+    // It is asked for all the time, and stays the same once a source declares it.
     let library = ref program.library
-    if library.spaceName == 0
+    if library.space == 0
     {
         library.spaceName = program.names.intern("Swag")
+        library.space     = findVisible(program, 0, RootSymbol, library.spaceName)
     }
 
-    return findVisible(program, 0, RootSymbol, library.spaceName)
+    return library.space
 }
 
 // Returns whether a type is one of those that describe others.

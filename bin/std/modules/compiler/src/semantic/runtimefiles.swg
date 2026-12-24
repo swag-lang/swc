@@ -66,6 +66,8 @@ func __storageOf(key, size: u32)->maybe *void
     return cast(s64, made) == -1 ? null : made
 }
 
+func __closeStorage(address: *void, size: u64) { discard __LinuxRT.munmap(address, size) }
+
 func __closePageRegistry()
 {
     let known = Swag.atomicExchange(ref linuxPageRegistryCache, 0)
@@ -73,10 +75,39 @@ func __closePageRegistry()
 }
 """
 
+// The values that the calls hold are those of the program alone, for the same reason as its pages.
+private const BorrowStorageText = """
+
+func __closeBorrows()
+{
+    let registry = Swag.atomicExchange(ref g_ValueBorrowRegistryAddress, 0)
+    let extent   = Swag.atomicExchange(ref g_ValueBorrowExtentAddress, 0)
+    if registry != 0 { __closeStorage(cast(*void, registry), #sizeof(ValueBorrowRegistry)) }
+    if extent != 0 { __closeStorage(cast(*void, extent), #sizeof(ValueBorrowExtent)) }
+}
+
+func __valueBorrowForget() { __valueBorrowReset() }
+
+#[Swag.NoReturn]
+func __borrowPanic(message: string, loc: SourceCodeLocation)
+{
+    if __isInterpreted != 0 { __failWith(__heap.host, 5, message, loc) }
+    Swag.safetyPanic(message, loc)
+}
+
+func __reportHeld(address, size, start, held, place: u64, location: *const SourceCodeLocation)
+{
+    let found = ValueBorrowConflict{address: start, size: held, location: cast(maybe *const SourceCodeLocation, place)}
+    valueBorrowPanic(address, size, ref found, location)
+}
+"""
+
 // Windows keeps the registry of its pages itself. It finds each reservation without help.
 private const WindowsText = """
 
 func __closePageRegistry() {}
+func __closeStorage(address: *void, size: u64) {}
+func __storageOf(key, size: u32)->maybe *void => __hostProcessStorage(key, size)
 """
 
 private const PagesText = """
@@ -132,81 +163,180 @@ private const RuntimeTestSources: [4] [..] const u8 = [
 
 private const RuntimeTestNames: [4] string = ["allocator.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
 
-// Adds these sources to a program, inside the namespace of the runtime.
-func addRuntime(program: *Program)
+// Holds these sources for a program.
+#[Swag.NoCopy]
+struct RuntimeFiles
 {
-    let space = runtimeScope(program)
-    for source, i in RuntimeSources
+    count:     u32
+    files:     [40] SourceFile      // Texts
+    syntaxes:  [40] SyntaxUnit      // Tokens and trees
+    names:     HashSet!{string}     // What they declare, once something asks
+    isStarted: bool     // The tasks do the work, or did
+    reading:   Swag.TaskGroup       // Parses the sources
+    naming:    Swag.TaskGroup       // Finds the names
+}
+
+impl RuntimeFiles
+{
+    mtd opDrop()
     {
-        discard addLibrary(program, RuntimeNames[i], cast(string, source), space)
+        .reading.wait()
+        .naming.wait()
     }
 
-    let isWindows = program.system == .Windows
-    for source, i in LinuxSources where not isWindows
+    // Forgets the previous program.
+    mtd clear()
     {
-        discard addLibrary(program, LinuxNames[i], cast(string, source), space)
+        .reading.wait()
+        .naming.wait()
+        .names.clear()
+        .count     = 0
+        .isStarted = false
     }
 
-    if isWindows
+    // Starts to parse the sources and to find the names on other threads, for a program that needs them for sure.
+    mtd start(program: *const Program)
     {
-        addWithText(program, space, "os.win32.swg", WindowsSource, WindowsText)
-    }
-    else
-    {
-        addWithText(program, space, "os.linux.memory.swg", LinuxSource, RegistryText)
+        .list(program)
+        .isStarted = true
+        let options         = libraryOptions(program)
+        let system          = program.system
+        let files: func||() = func|me, options|() { me.parse(options) }
+        .reading.spawn(files)
+        let hasTests        = program.hasTests
+        let names: func||() = func|me, system, hasTests|() { me.note(system, hasTests) }
+        .naming.spawn(names)
     }
 
-    addWithText(program, space, "allocator.pages.swg", PagesSource, PagesText)
-    addWithText(program, space, "allocator.swg", AllocatorSource, AllocatorText)
-    addWithText(program, space, "scheduler.swg", SchedulerSource, SchedulerText)
-    for source, i in RuntimeTestSources where program.hasTests
+    // Waits for the sources, or parses them when nothing asked for them before.
+    mtd finish(program: *const Program)
     {
-        discard addLibrary(program, RuntimeTestNames[i], cast(string, source), space)
+        if .isStarted
+        {
+            .reading.wait()
+            return
+        }
+
+        .list(program)
+        .parse(libraryOptions(program))
+    }
+
+    private mtd note(system: Swag.TargetOs, hasTests: bool) { noteRuntimeNames(ref .names, system, hasTests) }
+
+    private mtd parse(options: LexOptions)
+    {
+        for i in .count
+        {
+            .syntaxes[i].parse(ref .files[i], options)
+        }
+    }
+
+    private mtd list(program: *const Program)
+    {
+        for source, i in RuntimeSources
+        {
+            .add(RuntimeNames[i], source, RuntimeNames[i] == "valueborrow.swg" ? BorrowStorageText : "")
+        }
+
+        let isWindows = program.system == .Windows
+        for source, i in LinuxSources where not isWindows
+        {
+            .add(LinuxNames[i], source)
+        }
+
+        if isWindows
+        {
+            .add("os.win32.swg", WindowsSource, WindowsText)
+        }
+        else
+        {
+            .add("os.linux.memory.swg", LinuxSource, RegistryText)
+        }
+
+        .add("allocator.pages.swg", PagesSource, PagesText)
+        .add("allocator.swg", AllocatorSource, AllocatorText)
+        .add("scheduler.swg", SchedulerSource, String.join(SchedulerText, "\nconst __isHosted = ", program.isFile ? "false\n" : "true\n").toString())
+        for source, i in RuntimeTestSources where program.hasTests
+        {
+            .add(RuntimeTestNames[i], source)
+        }
+    }
+
+    // Adds a source, with more functions at its end.
+    private mtd add(name: string, source: [..] const u8, last = "")
+    {
+        var text = String.from(cast(string, source))
+        if last.count
+        {
+            // The program can have a registry and a scheduler of its own.
+            text.replace("let registry = __hostProcessStorage(", "let registry = __storageOf(")
+            text.replace("cast(*Scheduler, __hostProcessSingleton(", "cast(*Scheduler, __schedulerOf(")
+            text.replace("let shared = __hostProcessStorage(", "let shared = __storageOf(")
+            text.replace("Swag.safetyPanic(cast(", "__borrowPanic(cast(")
+            text.append(last)
+        }
+
+        if name == "tests.swg"
+        {
+            // The variable that a failed check sets is already known.
+            text.replace("var g_TestFailed: ", "//var g_TestFailed: ")
+        }
+
+        .files[.count] = SourceFile.fromText(name, text.toString())
+        .count         += 1
     }
 }
 
-// Adds a source with more functions at its end.
-private func addWithText(program: *Program, space: SymbolId, name: string, source: [..] const u8, last: string)
+// Adds these sources to a program, inside the namespace of the runtime.
+func addRuntime(program: *Program)
 {
-    var text = String.from(cast(string, source))
-    if last == RegistryText
+    let space   = runtimeScope(program)
+    let runtime = ref program.library.runtime
+    runtime.finish(program)
+    for i in runtime.count
     {
-        text.replace("let registry = __hostProcessStorage(", "let registry = __storageOf(")
+        discard addParsed(program, ref runtime.files[i], ref runtime.syntaxes[i], space)
     }
-    else if last == SchedulerText
-    {
-        text.replace("__hostProcessSingleton(", "__schedulerOf(")
-        text.append(program.isFile ? "\nconst __isHosted = false\n" : "\nconst __isHosted = true\n")
-    }
-
-    text.append(last)
-    discard addLibrary(program, name, text.toString(), space)
 }
 
 // Returns whether the sources of the runtime declare a name that programs can use.
 func isRuntimeName(program: *Program, name: string)->bool
 {
-    let names = ref program.library.names
-    if names.count == 0
+    let runtime = ref program.library.runtime
+    if runtime.isStarted
     {
-        noteNames(names, ContextSource)
-        noteNames(names, BuildSource)
-        noteNames(names, program.system == .Windows ? WindowsSource : LinuxSource)
-        noteNames(names, PagesSource)
-        noteNames(names, AllocatorSource)
-        noteNames(names, SchedulerSource)
-        for source in RuntimeSources
-        {
-            noteNames(names, source)
-        }
-
-        for source in LinuxSources where program.system != .Windows
-        {
-            noteNames(names, source)
-        }
+        runtime.naming.wait()
+    }
+    else if runtime.names.count == 0
+    {
+        noteRuntimeNames(ref runtime.names, program.system, program.hasTests)
     }
 
-    return names.contains(name)
+    return runtime.names.contains(name)
+}
+
+private func noteRuntimeNames(names: *HashSet!{string}, system: Swag.TargetOs, hasTests: bool)
+{
+    noteNames(names, ContextSource)
+    noteNames(names, BuildSource)
+    noteNames(names, system == .Windows ? WindowsSource : LinuxSource)
+    noteNames(names, PagesSource)
+    noteNames(names, AllocatorSource)
+    noteNames(names, SchedulerSource)
+    for source in RuntimeSources
+    {
+        noteNames(names, source)
+    }
+
+    for source in LinuxSources where system != .Windows
+    {
+        noteNames(names, source)
+    }
+
+    for source in RuntimeTestSources where hasTests
+    {
+        noteNames(names, source)
+    }
 }
 
 // Adds the names that a source declares.
@@ -249,7 +379,7 @@ private func noteName(names: *HashSet!{string}, line: string)
         return
     }
 
-    for word in ["struct ", "enum ", "interface ", "func ", "alias ", "const ", "namespace "]
+    for word in ["struct ", "enum ", "interface ", "func ", "alias ", "const ", "var ", "namespace "]
     {
         if not Utf8.startsWith(line, word)
         {

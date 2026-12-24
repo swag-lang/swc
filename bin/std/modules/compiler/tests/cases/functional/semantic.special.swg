@@ -64,6 +64,61 @@
     expectOutput(source, "ppprp13 4 5\npp9\nr9\n")
 }
 
+// The index is computed once, also for the address of what is only read.
+#test
+{
+    let source =
+        """struct V { items: [4] s32 }
+           impl V {
+               mtd opIndexPtr(i: u64)->*s32 => ref .items[i]
+               mtd const opIndexPtr(i: u64)->*const s32 => ref .items[i]
+           }
+           var turns: u64
+           func next()->u64 { turns += 1; return turns; }
+           func see(v: *const V) {
+               let item = ref v[next()]
+               Swag.print(deref item, " ", turns, "\\n")
+           }
+           #main {
+               var v: V
+               v.items = [10, 20, 30, 40]
+               see(ref v)
+               see(ref v)
+           }"""
+    expectOutput(source, "20 1\n30 2\n")
+}
+
+// A loop over the result of a call rather reads it, and one over a part of that result can write there.
+#test
+{
+    let source =
+        """struct V { items: [2] s32 }
+           struct W { part: V }
+           impl V {
+               #[Swag.Macro]
+               mtd opVisit!{ptr: bool}(stmt: #code(item)) {
+                   Swag.print("w")
+                   #inject(stmt, item = .items[0])
+               }
+               #[Swag.Macro]
+               mtd const opVisit!{ptr: bool}(stmt: #code(item)) {
+                   Swag.print("r")
+                   #inject(stmt, item = .items[1])
+               }
+           }
+           func make()->V => V{[1, 2]}
+           func whole()->W => W{V{[3, 4]}}
+           #main {
+               var v = make()
+               let l = make()
+               for x in v { Swag.print(x, " ") }
+               for x in l { Swag.print(x, " ") }
+               for x in make() { Swag.print(x, " ") }
+               for x in whole().part { Swag.print(x, " ") }
+           }"""
+    expectOutput(source, "w1 r2 r2 w3 ")
+}
+
 #test
 {
     let source =
@@ -445,7 +500,8 @@
                Swag.print(a[1], "\\n")
            }"""
     let expected =
-        """9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first"""
+        """9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           9:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here"""
     expectMessages(source, expected)
 }
 
@@ -464,8 +520,10 @@
                Swag.print(a[1], a[2], "\\n")
            }"""
     let expected =
-        """8:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first
-           9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first"""
+        """8:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           8:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here
+           9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           9:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here"""
     expectMessages(source, expected)
 }
 
@@ -482,7 +540,8 @@
                Swag.print(row()[2], "\\n")
            }"""
     let expected =
-        """7:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first
+        """7:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           7:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here
            8:16 sema_err_cannot_cast_const: 'opIndexPtr' needs a receiver of type '*Row', but it is called on 'Row'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
@@ -916,7 +975,7 @@
            }"""
     let expected =
         """7:18 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'v' needs 'V'
-           7:18 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           5:8 sema_note_parameter_declared_here: parameter 'v' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1080,9 +1139,8 @@
                Swag.print(b.x, "\\n")
            }"""
     let expected =
-        """8:13 sema_err_function_where_failed: cannot use function 'opBinary' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
-           8:13 sema_note_generic_instantiated_with: generic arguments: op = 1
-           3:53 sema_note_generic_where_declared_here: the constraint 'where op == .Add' is declared here"""
+        """8:15 sema_err_binary_operand_type: binary operator '-' cannot be applied to types 'V' and 'V'
+           8:13 sema_note_operand_has_type: operand has type 'V'"""
     expectMessages(source, expected)
 }
 
@@ -1146,7 +1204,7 @@
            }"""
     let expected =
         """4:18 sema_err_compare_operand_type: cannot compare 'V' with 'V' using '<'
-           4:16 sema_note_operand_has_type: operand has type 'V'"""
+           1:8 sema_help_missing_spec_op: operator overload 'opCompare' is not implemented for current-module type 'V'"""
     expectMessages(source, expected)
 }
 
@@ -1159,7 +1217,7 @@
                discard a
            }"""
     let expected =
-        """3:18 sema_err_unknown_symbol: unknown name 'zz'"""
+        """3:18 sema_err_literal_suffix_needs_type: literal suffix 'zz' needs a target type; [help] declare the type that handles this suffix"""
     expectMessages(source, expected)
 }
 
@@ -1239,7 +1297,9 @@
                Swag.print((a + b).x, "\\n")
            }"""
     let expected =
-        """8:17 sema_err_ambiguous_symbol: ambiguous function name 'opBinary'"""
+        """8:17 sema_err_ambiguous_symbol: ambiguous function name 'opBinary'
+           3:20 sema_note_could_be: could refer to a function 'opBinary'
+           4:20 sema_note_could_be: could refer to a function 'opBinaryRight'"""
     expectMessages(source, expected)
 }
 
@@ -1439,7 +1499,7 @@
     expectOutput(source, "6.0\n")
 }
 
-// The result of a method is a receiver for a method that is not proven to write it, and the one of a function is not.
+// The result of a call is a receiver for a method that is not proven to write it.
 #test
 {
     const Types = """struct C { hits: s32 }
@@ -1448,13 +1508,259 @@
            impl D { mtd copy()->C => {.part.hits}; func start()->C => {5} }
            func make()->C => {4}
 """
-    let accepted = Format.toString("%#main { var d = D{{6}}; Swag.print(d.copy().look(), (d.copy()).look()) }", Types)
-    expectOutput(accepted.toString(), "66")
+    let accepted = Format.toString("%#main { var d = D{{6}}; Swag.print(d.copy().look(), (d.copy()).look(), make().look(), D.start().look()) }", Types)
+    expectOutput(accepted.toString(), "6645")
     const Refused = "6:36 sema_err_cannot_cast_const: '%' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"
     let written  = Format.toString("%#main { var d = D{{6}};    discard d.copy().bump() }", Types)
-    let function = Format.toString("%#main {                    discard make().look() }", Types)
+    let function = Format.toString("%#main {                    discard make().bump() }", Types)
     expectMessages(written.toString(), Format.toString(Refused, "bump").toString())
-    let ofType   = Format.toString("%#main {                    discard D.start().look() }", Types)
-    expectMessages(function.toString(), Format.toString(Refused, "look").toString())
-    expectMessages(ofType.toString(), Format.toString(Refused, "look").toString())
+    expectMessages(function.toString(), Format.toString(Refused, "bump").toString())
+}
+
+// An assignment through a pointer to a struct uses the operator of the struct.
+#test
+{
+    let source =
+        #raw """struct T { s: string = "", n: s32 }
+           impl T
+           {
+               mtd opAssign!{op: Swag.Operator}(v: string) { .s = v; .n += 1; }
+           }
+           #main
+           {
+               var u: T
+               var p = ref u
+               p += "more"
+               Swag.print(u.s, u.n, "\n")
+           }"""
+    expectOutput(source, "more1\n")
+}
+
+// A decimal literal beside an integer of 32 bits or less makes an `f32`, and an `f64` beside a wider one.
+#test
+{
+    let source =
+        #raw """struct G { w: s32 = 32; b: u8 = 1; q: s64 = 1 }
+           #main
+           {
+               var g: G
+               Swag.print(#stringof(#typeof(g.w * 0.6)), #stringof(#typeof(0.6 * g.b)), #stringof(#typeof(g.q * 0.6)), "\n")
+           }"""
+    expectOutput(source, "f32f32f64\n")
+}
+
+// A literal shifted by a constant takes the type of what is around.
+#test
+{
+    let source =
+        #raw """#main
+           {
+               let wide: u64 = 1 << 63
+               Swag.print(wide, "\n")
+           }"""
+    expectOutput(source, "9223372036854775808\n")
+}
+
+// An operator takes an array literal whose elements suit it.
+#test
+{
+    let source =
+        """struct S { n: s32 }
+           impl S
+           {
+               mtd opAssign!{op: Swag.Operator}(v: [..] const string) where op == .AddAssign { discard v; .n = 1; }
+               mtd opAssign!{op: Swag.Operator}(v: [..] const u8) where op == .AddAssign { discard v; .n = 3; }
+           }
+           #main { var s: S; s += [1, 2]; Swag.print(s.n); s += ["a"]; Swag.print(s.n) }"""
+    expectOutput(source, "31")
+}
+
+// An array can be compared with a slice of the same elements, but not with a string, and not in order.
+#test
+{
+    let source =
+        """#main {
+            let r = cast([..] const u8, "abc")
+            let m: maybe [..] const u8 = r
+            var a: [3] u8 = [97, 98, 99]
+            var z: [2] [2] s32
+            let q: [..] [2] s32 = z
+            let t: [..] const string = ["a", "b"]
+            var u: [2] string = ["a", "b"]
+            Swag.print(a == r, r == a, a != r, a == r[0 until 2], a == m, z == q, u == t)
+            a[2] = 0
+            Swag.print(a == r) }"""
+    expectOutput(source, "truetruefalsefalsetruetruetruefalse")
+    expectMessages("#main { var a: [3] u8 = [97, 98, 99]; let s = \"abc\"; Swag.print(a == s) }",
+                   "1:67 sema_err_compare_operand_type: cannot compare '[3] u8' with 'string' using '=='\n1:65 sema_note_operand_has_type: operand has type '[3] u8'")
+}
+
+// Braces around the only expression of a `catch` whose result is ignored change nothing.
+#test
+{
+    let source =
+        #raw """struct MyErr { n: s32 }
+           func f(k: s32) fail { if k == 1 { fail MyErr{k}; }; Swag.print("f", k, " ") }
+           func g(k: s32)->s32 fail { if k == 1 { fail MyErr{k}; }; return 7 }
+           #main
+           {
+               var failure: Swag.Error
+               discard catch {try f(1)} into failure
+               Swag.print(failure.value() is MyErr, "\n")
+               discard catch {try f(2)} into failure
+               discard catch {try g(2)} into failure
+           }"""
+    expectOutput(source, "true\nf2 ")
+}
+
+// A struct becomes an unnamed one with the same names, in any order.
+#test
+{
+    let source =
+        #raw """struct W { x, y: s32 }
+           struct V { y, x: s32 }
+           struct U { x: s32, y: s16 }
+           struct N { a, b: s32 }
+           struct Long { x, y, z: s32 }
+           struct Def { x: s32 = 3, y: s32 = 4 }
+           struct Txt { s: string, n: u8 }
+           func one(p: {x, y: s32})->s32 => p.x * 10 + p.y
+           func pos(p: (s32, s32))->s32 => p.item0 * 10 + p.item1
+           func txt(p: {s: string, n: u8})->string => p.s
+           #main
+           {
+               let w = W{1, 2}
+               Swag.print(one(w), " ")
+               Swag.print(one(Def{}), " ")
+               Swag.print(txt(Txt{"ab", 3}), " ")
+               var r: {x, y: s32} = w
+               r = Def{}
+               Swag.print(r.x, r.y, "\n")
+           }"""
+    expectOutput(source, "12 34 ab 34\n")
+    let wrong =
+        """struct A { x, z: s32 }
+           struct B { x, y, z: s32 }
+           func f(p: {x, y: s32})->s32 => p.x
+           #main { Swag.print(f(A{1, 2}), f(B{1, 2, 3})) }"""
+    expectMessages(wrong,
+                   """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'A', but parameter 'p' needs '{x: s32, y: s32}'
+           3:8 sema_note_parameter_declared_here: parameter 'p' of 'f' is declared here
+           4:34 sema_err_struct_cast_field_count: argument 1 for call to 'f' cannot cast from 'B' to '{x: s32, y: s32}'; source provides 3 fields, destination needs 2""")
+}
+
+// A value that moves into an element is given to the function that sets it, and reaches the overload that takes it.
+#test
+{
+    let source =
+        #raw """struct Res { n: s32 }
+           impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }; mtd opPostCopy() { Swag.print("c ") } }
+           struct Tab { v: Res, k: s32 }
+           impl Tab
+           {
+               mtd opIndexPtr(k: s32)->*Res { Swag.print("ptr", k, " "); return ref .v }
+               mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " "); .v = val; .k = k }
+           }
+           struct Box { t: Tab }
+           #main
+           {
+               var a = Res{1}
+               var b: Box
+               b.t[5] = #move a
+               Swag.print(b.t.v.n, "| ")
+               var c = Res{2}
+               b.t[6] = c
+               b.t[7] = Res{3}
+               Swag.print("\n")
+           }"""
+    expectOutput(source, "set5 c d1 1| set6 d1 c set7 d2 c \nd2 d3 ")
+    let taken =
+        """struct Res { n: s32 }
+           impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }; mtd opPostCopy() { Swag.print("c ") } }
+           struct Tab { v: Res, k: s32 }
+           impl Tab
+           {
+               mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " "); .v = val; .k = k }
+           }
+           struct Rab { v: Res, k: s32 }
+           impl Rab
+           {
+               mtd opIndexSet(k: s32, val: Res) { Swag.print("copy", k, " "); .v = val; .k = k }
+               mtd opIndexSet(k: s32, val: #move Res) { Swag.print("move", k, " "); .v = #move val; .k = k }
+           }
+           #main
+           {
+               var a = Res{1}
+               var b: Rab
+               b[5] = #move a
+               Swag.print(b.v.n, a.n, "| ")
+               b.opIndexSet(6, #move a)
+               Swag.print(b.v.n, a.n, "| ")
+           }"""
+    expectOutput(taken, "move5 10| move6 d1 00| ")
+}
+
+// A `...` receives what an address refers to when it can only be read and is never null. The receiver of a
+// method and an address that can be written stay addresses. What has no type stays without one.
+#test
+{
+    let source =
+        #raw """struct Str { n: s32 }
+           impl Str { mtd opDrop() {}; mtd opPostCopy() {} }
+           struct Pod { n: s32 }
+           #[Swag.NoInline] func show(v: ...) { for x in v { Swag.print(x is *const Str or x is *Str or x is *Pod ? "P" : "v", " ") } }
+           #[Swag.NoInline] func param(p: *const Str, m: *Str) { show(p, m) }
+           struct Own { s: Str }
+           #[Swag.NoInline] func value(s: Str, o: *const Own) { show(s, o.s, ref o.s) }
+           #main
+           {
+               var list = [Str{1}, Str{2}]
+               var pods = [Pod{1}]
+               let p = ref list[0]
+               var q = ref list[0]
+               let n = ref pods[0]
+               show(p, q, n)
+               param(p, p)
+               Swag.print("|")
+               for i in list { show(i); break }
+               for ref i in list { show(i); break }
+               for ref i in pods { show(i); break }
+               for ref i in pods { show(i, deref i, ref i); break }
+               for i in list { let j = i; show(j); break }
+               let o = Own{list[0]}
+               value(list[0], ref o)
+               with o { show(.s) }
+               Swag.print("\n")
+           }"""
+    expectOutput(source, "P P P v P |v P P P v P v v v v v \n")
+    let other =
+        #raw """struct Str { n: s32 }
+           impl Str { mtd const own() { show(me) } }
+           #[Swag.NoInline] func show(v: ...) { for x in v { Swag.print(x is *const void ? "V" : x is *const s32 ? "S" : x is [*] const Str ? "B" : x is *const Str ? "P" : x is Str ? "v" : x is s32 ? "s" : "?") }; Swag.print(" ") }
+           #[Swag.NoInline] func pick(s: *const Str)->maybe *const Str => s
+           #main
+           {
+               let s = Str{1}
+               let n = 4
+               let p: *const void = ref n
+               let q = pick(ref s)
+               s.own()
+               show(p, ref n, ref s, q, cast([*] const Str, ref s))
+               if q { show(q) }
+               let a = [ref s]
+               show(a[0])
+               Swag.print("\n")
+           }"""
+    expectOutput(other, "P ?svPB v v \n")
+}
+
+#test
+{
+    // The receiver of a generic operator is only checked once an operator asks for it, as `swc-cpp` does.
+    let source =
+        """struct Point { x: s32 }
+           impl Point { func opUnary!{op: Swag.Operator}(me)->Point => {-me.x} }
+           #main { let a = Point{4}
+            Swag.print(a.x) }"""
+    expectOutput(source, "4")
 }

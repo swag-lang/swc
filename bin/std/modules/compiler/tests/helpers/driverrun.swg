@@ -7,7 +7,8 @@ using Core
 struct DriverWorkspace
 {
     directory: String
-    root:      String     // Directory of `runtime` and `std`, from this one, or nothing
+    root:      String             // Directory of `runtime` and `std`, from this one, or nothing
+    options:   Driver.Options     // Those that no argument gives
 }
 
 impl DriverWorkspace
@@ -47,8 +48,8 @@ impl DriverWorkspace
     // Runs a command line, whose arguments hold no space, and returns its records and then its exit code.
     mtd run(command: string)->String
     {
-        var result:  String
-        var options: Driver.Options
+        var result: String
+        var options = .options
         options.directory = .directory
         let output: Driver.Output = func|ref result|(text) { result.append(text) }
         var writer    = Driver.RecordWriter{output: output}

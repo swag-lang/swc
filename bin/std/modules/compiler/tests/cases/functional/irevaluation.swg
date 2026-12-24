@@ -4,23 +4,22 @@ using Core
 
 enum PureShape: u8
 {
-    Recursion           // Calls itself twice
-    Slots               // Fills a stack variable that another function reads
-    LowestDivision      // Divides the lowest number by -1, which wraps
-    Rounded             // Multiplies and adds floats, rounded after each operation
-    Contracted          // The same, where the processor can round once
-    Trap                // Divides by zero
-    NotNumber           // Divides zero by zero, in floats
-    Host                // Calls the host
-    Global              // Reads the data of the module
-    Outside             // Reads after the end of a stack variable
-    Address             // Returns the address of a stack variable
-    Endless             // Always calls itself with the same argument
-    Long                // Runs too many instructions
-    Kept                // Asks not to be copied
+    Recursion          // Calls itself twice
+    Slots              // Fills a stack variable that another function reads
+    LowestDivision     // Divides the lowest number by -1, which wraps
+    Rounded            // Multiplies and adds floats, rounded after each operation
+    Trap               // Divides by zero
+    NotNumber          // Divides zero by zero, in floats
+    Host               // Calls the host
+    Global             // Reads the data of the module
+    Outside            // Reads after the end of a stack variable
+    Address            // Returns the address of a stack variable
+    Endless            // Always calls itself with the same argument
+    Long               // Runs too many instructions
+    Kept               // Asks not to be copied
 }
 
-const FirstKeptShape = PureShape.Contracted
+const FirstKeptShape = PureShape.Trap
 
 func addPureShape(module: *IrModule, shape: PureShape)
 {
@@ -30,7 +29,7 @@ func addPureShape(module: *IrModule, shape: PureShape)
         return
     }
 
-    let isFloat = shape == .Rounded or shape == .Contracted or shape == .NotNumber
+    let isFloat = shape == .Rounded or shape == .NotNumber
     var b       = IrWriter.start(module, "pure", isFloat ? IrType.F64 : .I64, [.I64])
     let zero    = b.integer(.I64, 0)
     switch shape
@@ -50,10 +49,9 @@ func addPureShape(module: *IrModule, shape: PureShape)
     case .LowestDivision:
         b.ret(b.op(.DivS, .I64, b.integer(.I64, Swag.S64.Min), b.op(.Sub, .I64, 0, b.integer(.I64, 7))))
 
-    case .Rounded, .Contracted:
+    case .Rounded:
         let x = b.op(.IntToFloatS, .F64, 0)
         b.ret(b.op(.AddF, .F64, b.op(.MulF, .F64, x, b.float(0.1)), b.float(0.7)))
-        b.function().isStrictFloat = shape == .Rounded
 
     case .Trap:
         b.ret(b.op(.DivS, .I64, 0, zero))
@@ -110,7 +108,7 @@ func addPureShape(module: *IrModule, shape: PureShape)
         var links: CallOrder
         links.build(ref module)
         var evaluator: CallEvaluator
-        evaluator.start(ref module, ref kept, ref links)
+        evaluator.start(ref kept, ref links)
         Swag.require(evaluator.run(ref module, caller.function()) == (shape < FirstKeptShape))
         Swag.require(not evaluator.run(ref module, other.function()))
         Swag.require(verifyModule(ref module).isValid())
@@ -154,7 +152,7 @@ func addPureShape(module: *IrModule, shape: PureShape)
         var links: CallOrder
         links.build(module)
         var evaluator: CallEvaluator
-        evaluator.start(module, ref kept, ref links)
+        evaluator.start(ref kept, ref links)
         for i in FuzzInputs.count
         {
             let args  = inputsOf(i)

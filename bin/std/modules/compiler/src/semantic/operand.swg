@@ -49,6 +49,10 @@ enum OperandFlags: u16
     // Part of a value that a dot without a name before it gives, which is only read here. It shares the bit of
     // `Loose`, which only marks what a call writes.
     Dotted = Loose
+
+    // Address of a part that is reached by its name alone, which can become one that writes there. It shares the bit
+    // of `Suffixed`, which only marks integers.
+    Unlocked = Suffixed
 }
 
 // Holds the result of an expression.
@@ -120,14 +124,6 @@ impl Operand
         mtd const hasWritableElements()->bool
         {
             return cast(bool, .flags & .Mutable) or cast(bool, .flags & .Parameter) and .local != 0
-        }
-
-        // Returns whether an array gives access to its elements to what can write them.
-        //
-        // A `let` protects the name alone: the slice made from it can be written.
-        mtd const lendsElements()->bool
-        {
-            return .hasWritableElements() or cast(bool, .flags & .Let)
         }
 
         // Returns the value of a float constant.

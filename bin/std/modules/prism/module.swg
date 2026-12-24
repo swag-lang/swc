@@ -57,8 +57,8 @@ no longer needs the answer.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`), Universal Scene Description (`.usd`, `.usda`, `.usdc`, `.usdz`), Wavefront OBJ
-(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`), Autodesk FBX (`.fbx`), COLLADA (`.dae`) and
-3D Studio (`.3ds`) are built in. [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel`
+(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`), Autodesk FBX (`.fbx`), COLLADA (`.dae`, `.zae`)
+and 3D Studio (`.3ds`) are built in. [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel`
 adds an image codec.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then

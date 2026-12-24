@@ -7,7 +7,8 @@ using Core
 struct ModuleSet
 {
     modules: Array!{ModuleSetup}
-    order:   Array!{u32}     // Indices of the modules to compile, each one after those that it imports
+    order:   Array!{u32}        // Indices of the modules to compile, each one after those that it imports
+    missing: Array!{String}     // Files that would have given another module to an import
 }
 
 impl ModuleSet
@@ -88,6 +89,78 @@ impl ModuleSet
         }
 
         result.add(index)
+    }
+
+    // Finds the interfaces that the options add to sources which are no module.
+    mtd loadInterfaces(options: *const Options, writer: *RecordWriter)->bool
+    {
+        let errors = writer.errorCount
+        var states: Array!{ModuleState}
+        .modules.add(ModuleSetup{isScript: true})
+        for other in .interfacesOf(options, writer)
+        {
+            .modules[0].dependencies.add(other)
+            if not .visit(other, ref states, options, writer)
+            {
+                return false
+            }
+        }
+
+        .order.add(0)
+        return writer.errorCount == errors
+    }
+
+    // Lists the interfaces that the options add to each module, by a name or by a file.
+    private mtd interfacesOf(options: *const Options, writer: *RecordWriter)->Array!{u32}
+    {
+        var result: #returntype
+        let outputs = Path.combine(options.root, "std", ".output")
+        for ref name in options.importModules
+        {
+            let place = interfacePlace(options, name.toString(), [outputs])
+            if place.isEmpty()
+            {
+                writer.error("cmd_err_invalid_folder", Format.toString("cannot use folder '%': it holds no interface of module '%'", displayPath(options.directory, Path.combine(outputs, name.toString())), name), "", "write it with '--export-api-dir'")
+                continue
+            }
+
+            appendOnce(ref result, .addInterface(place.toString(), name.toString()))
+        }
+
+        for ref file in options.importFiles
+        {
+            // The setup of the interface can be above the directory of the file.
+            let path  = absolutePath(options.directory, file.toString())
+            var place = String.from(Path.directoryName(path) orelse "")
+            while place.length and not isInterface(place)
+            {
+                let above = String.from(Path.directoryName(place) orelse "")
+                place = above.length < place.length ? above : String{}
+            }
+
+            if place.isEmpty() or not File.exists(path)
+            {
+                writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': %", displayPath(options.directory, path), place.isEmpty() ? "it belongs to no interface" : "path does not exist"))
+                continue
+            }
+
+            let index = .addInterface(place.toString(), Path.fileName(place) orelse "")
+            .modules[index].kept.add(path)
+            appendOnce(ref result, index)
+        }
+
+        return result
+    }
+
+    private mtd addInterface(directory, name: string)->u32
+    {
+        for ref known, i in .modules where Path.equals(known.directory, directory)
+        {
+            return cast(u32, i)
+        }
+
+        .modules.add(ModuleSetup{name: name, directory: directory, isExternal: true, isInterface: true})
+        return cast(u32, .modules.count - 1)
     }
 
     private mtd addModule(directory: string, isExternal: bool)
@@ -187,7 +260,7 @@ impl ModuleSet
         states[index] = .Open
         if .modules[index].isScript
         {
-            discard .modules[index].loadScript(options, writer)
+            .modules[index].loadScript(options, writer)
         }
         else
         {
@@ -210,6 +283,18 @@ impl ModuleSet
             }
         }
 
+        if not .modules[index].isExternal and not isReadOnly(options.command)
+        {
+            for other in .interfacesOf(options, writer)
+            {
+                .modules[index].dependencies.add(other)
+                if not .visit(other, states, options, writer)
+                {
+                    return false
+                }
+            }
+        }
+
         states[index] = .Done
         return true
     }
@@ -221,6 +306,12 @@ impl ModuleSet
     private mtd find(index: u32, at: u64, options: *const Options, writer: *RecordWriter)->u32
     {
         let name     = String.from(.modules[index].imports[at].name)
+        let place    = interfacePlace(options, name.toString(), options.importDirs.toSlice())
+        if place.length
+        {
+            return .addInterface(place.toString(), name.toString())
+        }
+
         let location = String.from(.modules[index].imports[at].location)
         let isStd    = location == "swag@std"
 
@@ -231,7 +322,11 @@ impl ModuleSet
         }
 
         var places: Array!{String}
-        if isStd
+        if .modules[index].isInterface and location.isEmpty()
+        {
+            // Its own library was made with the library of the import.
+        }
+        else if isStd
         {
             if options.root.length
             {
@@ -261,11 +356,14 @@ impl ModuleSet
                 return cast(u32, i)
             }
 
-            if File.exists(Path.combine(directory, "module.swg"))
+            let setup = Path.combine(directory, "module.swg")
+            if File.exists(setup)
             {
                 .addModule(directory, true)
                 return cast(u32, .modules.count - 1)
             }
+
+            .missing.add(setup)
         }
 
         if isReadOnly(options.command)
@@ -275,11 +373,19 @@ impl ModuleSet
 
         var text: String
         let setup   = ref .modules[index]
-        let because = isStd and not options.root.length ? "the directory of the standard library is not known" : "no 'module.swg' was found for it"
+        let because = setup.isInterface and location.isEmpty() ? "this interface needs the one of the import, which '--import-api-dir' finds" : isStd and not options.root.length ? "the directory of the standard library is not known" : "no 'module.swg' was found for it"
         appendError(ref text, options.directory, ref setup.file, setup.imports[at].start, setup.imports[at].length, "cmd_err_module_import_missing", Format.toString("cannot import module '%': %", name, because))
         writer.errorCount += 1
         writer.write(text)
         return NoModule
+    }
+}
+
+private func appendOnce(list: *Array!{u32}, value: u32)
+{
+    if Slice.findLinear(list.toSlice(), value) == Swag.U64.Max
+    {
+        list.add(value)
     }
 }
 
@@ -295,7 +401,7 @@ private enum ModuleState: u8
 }
 
 // Lists the directories of the modules of a workspace, in the order of their names.
-private func modulePaths(directory: string)->Array!{String}
+func modulePaths(directory: string)->Array!{String}
 {
     var result: #returntype
     let entries = catch Directory.enumerateDirectories(directory)
@@ -333,10 +439,12 @@ func isRuntimeSource(paths: [..] const String)->bool
 
 // Returns the directory that holds the runtime and the standard library, from the ones where a program and its user are.
 //
-// It is one of those directories, one above them, or the `bin` of one of these. It is empty when there is none.
+// It is one of those directories, one above them, or the `bin` of one of these. The directory of the variable
+// `SWAG_PATH` comes last. The result is empty when there is none.
 public func findRoot(program, current: string)->String
 {
-    for start in [program, current]
+    let named = Env.variable("SWAG_PATH")
+    for start in [program, current, named.toString()] where start.count
     {
         var place = absolutePath(current, start)
         while place.length

@@ -6,6 +6,11 @@ using Core
 struct NativeRuntime
 {
     public trap:    u32     // Value of [[Compiler.NativeOptions.trap]]
+    public fault:   u32     // Value of [[Compiler.NativeOptions.fault]]
+    public release: u32     // Function that gives the faults back to the system, or [[Compiler.NoValue]]
+    public begin:   u32     // Function that starts a test, whose name it takes, or [[Compiler.NoValue]]
+    public end:     u32     // Function that ends the test
+    public finish:  u32     // Function that ends all of them
     public imports: Array!{NativeImport}     // Origin of each host function, for [[Compiler.NativeOptions.imports]]
 }
 
@@ -16,14 +21,16 @@ struct NativeRuntime
 //
 // The trap function writes the place and the reason on the error output, as
 // `source.swg:12:5: error: integer overflow`, then ends the process with code 102. The places come from
-// `sources`, the ones given to [[Compiler.lowerSources]]; without them, only the reason is written.
+// `sources`, the ones given to [[Compiler.lowerSources]]; without them, only the reason is written. With
+// `isTest`, the program has what reports its tests, and on Linux an address that the process does not have stops
+// it in the same way.
 //
 // Call it before [[Compiler.optimizeModule]]. The functions of the module and their data keep their
 // index and their place, and the new ones follow. A host that supplies its own functions sets
 // [[Compiler.IrHostFunction.address]] instead, or gives its own imports, and does not call it.
-func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux)->NativeRuntime
+func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux, isTest = false)->NativeRuntime
 {
-    let runtime = lowerRuntime(system)
+    var runtime = lowerRuntime(system)
     var result: #returntype
     var linker  = Linker{module: module, runtime: ref runtime.module}
     linker.functions.resize(runtime.module.functions.count)
@@ -52,7 +59,25 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
         }
     }
 
-    let report = linker.require(linker.findFunction("Stop.report"))
+    let report        = linker.require(linker.findFunction("Stop.report"))
+    let stopsOnFaults = isTest and system == .Linux
+    result.begin   = isTest ? linker.require(linker.findFunction("Tests.begin")) : NoValue
+    result.end     = isTest ? linker.require(linker.findFunction("Tests.end")) : NoValue
+    result.finish  = isTest ? linker.require(linker.findFunction("Tests.finish")) : NoValue
+    result.fault   = stopsOnFaults ? linker.require(linker.findFunction("Fault.handle")) : NoValue
+    result.release = stopsOnFaults ? linker.require(linker.findFunction("Fault.release")) : NoValue
+    if not isTest
+    {
+        // Nothing to say of tests when the program stops.
+        let ending = ref runtime.module.functions[linker.findFunction("Tests.abandon")]
+        ending.code.clear()
+        ending.blocks.clear()
+        ending.arguments.clear()
+        let block = ending.addBlock()
+        ending.beginBlock(block)
+        ending.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
+    }
+
     linker.copyFunctions()
     for ref function in module.functions
     {
@@ -66,8 +91,8 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
         }
     }
 
-    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap` and `munmap`, in the order of the hosts.
-    for number in [1_u32, 231, 2, 0, 3, 9, 11] where system == .Linux
+    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap`, `munmap` and `rt_sigaction`, in the order of the hosts.
+    for number in [1_u32, 231, 2, 0, 3, 9, 11, 13] where system == .Linux
     {
         result.imports.add(NativeImport{systemCall: number})
     }
@@ -152,6 +177,15 @@ private impl Linker
         module.data.resize((module.data.count + 15) & ~15_u64)
         let data = module.data.count
         module.data.add(.runtime.data.toSlice())
+        for ref it in .runtime.variables where not module.variables.isEmpty()
+        {
+            module.variables.add(IrVariable{data + it.offset, it.size, it.align, it.isConstant})
+        }
+
+        for offset in .runtime.distances
+        {
+            module.distances.add(data + offset)
+        }
 
         var copies: Array!{IrFunction}
         for var i = 0_u32; i < .needed.count; i += 1
@@ -191,12 +225,16 @@ private impl Linker
 // Writes what `Stop.report` reads about the sources, and the function that calls it.
 private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const LoweringSource)->u32
 {
-    var table = module.sources
-    if table == 0
+    if module.sources == 0
     {
         module.data.resize((module.data.count + 15) & ~15_u64)
-        table = module.data.count + 1
+        module.sources = module.data.count + 1
         module.data.add(Semantic.packSources(sources).toSlice())
+        if not module.variables.isEmpty()
+        {
+            module.variables.add(IrVariable{module.sources - 1, module.data.count - module.sources + 2, 16})
+            module.data.add(0)
+        }
     }
 
     var function: IrFunction
@@ -206,13 +244,11 @@ private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const
     let position = function.addValue(.I32)
     discard function.addValue(.I32)
     let address = function.addValue(.I64)
-    let count   = function.addValue(.I32)
     let block   = function.addBlock()
-    function.arguments.add([address, count, trap, position])
+    function.arguments.add([address, trap, position])
     function.beginBlock(block)
-    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: table - 1})
-    function.emit(block, IrInst{op: .Const, type: .I32, dst: count, a: NoValue, b: NoValue, position: NoValue, imm: sources.count})
-    function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: report, b: 0, position: NoValue, imm: 4})
+    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: module.sources - 1})
+    function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: report, b: 0, position: NoValue, imm: 3})
     function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
     module.functions.add(#move function)
     return cast(u32, module.functions.count - 1)

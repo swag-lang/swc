@@ -80,6 +80,7 @@ struct Model
         items:   Array!{Item}     // Declarations, ordered by kind, category and name
         unread:  u64     // Statements whose condition only a compilation can evaluate
         inexact: u64     // Types that only a compilation can name
+        unknown: u64     // Names of the signatures whose declaration only a compilation can find
     }
 
     table: ScopeTable     // Declarations of the module, then those of the modules it imports
@@ -93,10 +94,10 @@ enum Answer: u8
     No
 }
 
-// Answers what the syntax of a module does not say by itself.
+// Answers what the syntax of a module does not say by itself, which is all it is asked.
 //
 // A source is known by its index in [[Input.sources]], and a node by its place in the tree of that source. What
-// stays [[Answer.Unknown]] is read from the syntax alone.
+// stays [[Answer.Unknown]] keeps the text of the source.
 interface ISemantics
 {
     // Appends the type of the variable `name` that `node` declares, with the complete name of each declaration.
@@ -283,7 +284,7 @@ private impl Model
         {
             var own = deref reader
             own.generics     = result.generics.toSlice()
-            result.signature = own.signatureOf(decl, ref result.references)
+            result.signature = own.signatureOf(decl, ref result.references, ref .unknown)
         }
 
         return result
@@ -381,17 +382,23 @@ private impl Model
         }
 
         member.isResolved = true
-        var answer: Answer
-        if .table.semantics
+        var writer = TypeWriter{ref member.typeName, ref reader, decl.parent, true, 0}
+        writer.writeTypeOf(decl)
+        if not writer.isExact
         {
-            answer = .table.semantics.appendType(ref member.typeName, decl.file, decl.node, lastName(name))
-        }
+            var known:  String
+            var answer: Answer
+            if .table.semantics
+            {
+                answer = .table.semantics.appendType(ref known, decl.file, decl.node, lastName(name))
+            }
 
-        if answer == .Unknown
-        {
-            var writer = TypeWriter{ref member.typeName, ref reader, decl.parent, true, 0}
-            writer.writeTypeOf(decl)
-            .inexact += writer.isExact ? 0 : 1
+            if answer == .Yes
+            {
+                member.typeName = known
+            }
+
+            .inexact += answer == .Unknown ? 1 : 0
         }
 
         item.members.add(#move member)
@@ -491,25 +498,28 @@ private func isDocumentedMember(table: *const ScopeTable, id: DeclId, isRuntime:
 private func appendGenerics(names: *Array!{string}, table: *const ScopeTable, id: DeclId)
 {
     let decl = ref table.decls[id]
+    for param in genericsOf(table, decl)
+    {
+        names.add(table.textOf(decl.file, table.tree(decl.file).node(param).token))
+    }
+}
+
+// Returns the generic parameters of a declaration.
+internal func genericsOf(table: *const ScopeTable, decl: *const Decl)->[..] const u32
+{
     if not decl.isGeneric
     {
-        return
+        return []
     }
 
     let tree = table.tree(decl.file)
-    var slot = 0_u32
     switch tree.kindOf(decl.node)
     {
-    case .FunctionDecl:  slot = cast(u32, Slot.FunctionDecl.GenericParams)
-    case .StructDecl:    slot = cast(u32, Slot.StructDecl.GenericParams)
-    case .UnionDecl:     slot = cast(u32, Slot.UnionDecl.GenericParams)
-    case .InterfaceDecl: slot = cast(u32, Slot.InterfaceDecl.GenericParams)
-    default:             return
-    }
-
-    for param in tree.listOf(decl.node, slot)
-    {
-        names.add(table.textOf(decl.file, tree.node(param).token))
+    case .FunctionDecl:  return Semantic.childList(tree, decl.node, Slot.FunctionDecl.GenericParams)
+    case .StructDecl:    return Semantic.childList(tree, decl.node, Slot.StructDecl.GenericParams)
+    case .UnionDecl:     return Semantic.childList(tree, decl.node, Slot.UnionDecl.GenericParams)
+    case .InterfaceDecl: return Semantic.childList(tree, decl.node, Slot.InterfaceDecl.GenericParams)
+    default:             return []
     }
 }
 

@@ -126,6 +126,12 @@ private const Integers: [..] const IrType = [.I8, .I16, .I32, .I64]
         let bits = cast #bit (u64, value)
         requireSameUnary(.NegF, .F64, .F64, bits, true)
         requireSameUnary(.SqrtF, .F64, .F64, bits, false)
+        for op in [IrOp.FloorF, .CeilF, .TruncF, .RoundF]
+        {
+            requireSameUnary(op, .F64, .F64, bits, true)
+            requireSameUnary(op, .F32, .F32, cast #bit (u32, cast(f32, value)), true)
+        }
+
         for target in Integers
         {
             requireSameUnary(.FloatToIntS, .F64, target, bits, false)

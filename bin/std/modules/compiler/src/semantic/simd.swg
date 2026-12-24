@@ -182,7 +182,7 @@ impl VectorCode
     mtd copy(a: IrValue)->IrValue
     {
         let result = .place()
-        .body.builder.copyMemory(result, 0, a, 0, .size())
+        .body.builder.copyVector(result, 0, a, 0, .size())
         return result
     }
 
@@ -196,7 +196,7 @@ impl VectorCode
             program.writeData(offset + i * size, size, lanes[i % lanes.count])
         }
 
-        return .body.builder.compute(.GlobalAddress, .I64, imm: offset)
+        return .body.builder.constantAddress(offset)
     }
 
     // Returns the vector whose lanes of type `type` all have the value `bits`.

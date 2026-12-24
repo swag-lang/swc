@@ -292,7 +292,14 @@ impl IrRandomizer
             .keep(b.op(.dice.pick(Shift), type, .operand(type), count))
 
         case 5:
-            .keep(b.op(.dice.pick(Unary), type, .operand(type)))
+            if type >= .I32 and .dice.chance(50)
+            {
+                .keep(b.op(.dice.pick([IrOp.CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes]), type, .operand(type)))
+            }
+            else
+            {
+                .keep(b.op(.dice.pick(Unary), type, .operand(type)))
+            }
 
         case 10, 11:
 
@@ -340,7 +347,7 @@ impl IrRandomizer
             }
             else
             {
-                .keep(b.op(.dice.chance(50) ? .NegF : .SqrtF, float, .operand(float)))
+                .keep(b.op(.dice.pick([IrOp.NegF, .NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]), float, .operand(float)))
             }
         }
     }

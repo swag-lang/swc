@@ -30,6 +30,13 @@ struct NativeImport
     public systemCall: u32 = NoValue
 }
 
+// Gives the bytes of a file to link with a program.
+struct NativeArchive
+{
+    public name:  string               // Name that the imports refer to: a path, or the name of a library
+    public bytes: [..] const u8
+}
+
 // Gives a source of the module to [[Compiler.buildNative]], for the debug information.
 struct NativeSource
 {
@@ -41,6 +48,32 @@ struct NativeExport
 {
     public function: u32     // Index in [[Compiler.IrModule.functions]]
     public symbol:   maybe string     // Name for the linker, or null for [[Compiler.IrFunction.name]]
+}
+
+// Describes a program to Windows, which shows these texts with the properties of its file.
+struct NativeResources
+{
+    public icon:        [..] const u8 = []     // Content of an `.ico` file, or nothing
+    public name:        string        = ""     // Name of the application
+    public description: string        = ""
+    public company:     string        = ""
+    public copyright:   string        = ""
+    public fileName:    string        = ""     // Name that the file has at first
+    public version:     u32
+    public revision:    u32
+    public build:       u32
+}
+
+impl NativeResources
+{
+    // Returns whether something other than the name of the file describes the program.
+    mtd const hasVersion()->bool
+    {
+        return .version != 0 or
+               .revision != 0 or
+               .build != 0 or
+               .name.count + .description.count + .company.count + .copyright.count != 0
+    }
 }
 
 // Selects how [[Compiler.buildNative]] turns a module into a file.
@@ -72,6 +105,15 @@ struct NativeOptions
     // instruction, which Linux reports as the signal `SIGILL` and Windows as the exception `0xC000001D`.
     public trap: u32 = NoValue
 
+    // Function that runs in the handler of a fault of the processor, or [[Compiler.NoValue]] to let the system end
+    // the process. Only a program with an entry and a trap function has one.
+    //
+    // It receives the `I32` number of the signal, the `I64` addresses of what the system tells about it, of the
+    // state of the thread and of a table, the `I32` number of its rows, and the `I64` address of the routine that
+    // calls the trap function, which is the start of the code. A row holds an offset in the code, with the
+    // [[Compiler.IrInst.position]] from there on in its upper half. The last one is the end of the code.
+    public fault: u32 = NoValue
+
     // Functions that run when a shared library is loaded and unloaded, or [[Compiler.NoValue]].
     //
     // They take no parameter, and what they return is ignored. Only a shared library accepts them. Windows runs
@@ -81,6 +123,21 @@ struct NativeOptions
 
     public imports: [..] const NativeImport = []     // Origin of each host function, in the order of [[Compiler.IrModule.hosts]]
     public exports: [..] const NativeExport = []     // Functions that other files can refer to; the others stay private
+
+    // Where the loader looks first for the libraries of a Linux file, or nothing; `$ORIGIN` is the directory of the file.
+    public runPath: string = ""
+
+    // Archives and objects of other languages, for an executable or a shared library.
+    //
+    // An import finds its function there when its [[Compiler.NativeImport.library]] is the name of an archive. Only
+    // the objects that the program needs are taken. Their constructors run when the program calls the import
+    // `Swag.startLinked`, which each archive offers. For Windows, their destructors run when it calls `Swag.stopLinked`
+    // or `Swag.exitLinked`, which ends the process with the code it receives.
+    public archives: [..] const NativeArchive = []
+
+    // Shared libraries that define what the archives need, and for Windows other archives. The program loads the libraries
+    // that define something.
+    public libraries: [..] const NativeArchive = []
 
     // Bytes at the start of the module data that the program never writes, a multiple of 16.
     //
@@ -100,15 +157,19 @@ struct NativeOptions
     public loader:    string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of a Linux executable
     public hasWindow: bool     // Windows gives no console to the executable
 
+    public resources: NativeResources     // What Windows shows about an executable
+
     // Sources of the module, for a debugger to show their lines, or none for no debug information.
     //
     // They are the ones that [[Compiler.IrInst.position]] counts from: the first byte of the first one
     // is zero, and one byte follows each of them. An instruction at position zero has no line of its own.
+    // Windows keeps this information in another file: [[Compiler.NativeOptions.debugName]] is needed too.
     public sources: [..] const NativeSource = []
 
-    // Lets a multiplication and the addition that follows round once instead of twice, except in the functions
-    // with [[Compiler.IrFunction.isStrictFloat]]. It is faster, but the result depends on it.
-    public contractFloats: bool
+    // Name of the file that receives the debug information of a Windows program or library, such as `scene.pdb`.
+    //
+    // A debugger looks for it beside the program. An object has no debug information.
+    public debugName: string = ""
 
     // Tell how to leave each function, for the exceptions of other languages, for `backtrace` and for a
     // debugger.
@@ -134,6 +195,8 @@ struct NativeOptions
 // symbols have the same name, when an executable has no entry or imports a function from no library,
 // or when the program does not fit in two gigabytes.
 //
+// With [[Compiler.NativeOptions.debugName]], `debugFile` receives the content of the file of this name.
+//
 // At most `workers` threads take part, or one per processor when it is zero. The bytes do not depend on
 // their number.
 //
@@ -142,7 +205,7 @@ struct NativeOptions
 // let bytes   = try buildNative(ref module, options)
 // discard try File.writeAllBytes("program", bytes.toSlice())
 // ```
-func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32)->Array!{u8} fail
+func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32, debugFile: maybe *Array!{u8} = null)->Array!{u8} fail
 {
     try checkOptions(module, options)
 
@@ -157,21 +220,65 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
         finalize: options.finalize,
         isRelocatable: isRelocatable,
         hasUnwind: options.hasUnwind,
-        sources: options.sources}
+        sources: options.sources,
+        debugName: options.debugName,
+        runPath: options.runPath,
+        debugFile: options.debugName.count and options.sources.count ? debugFile : null}
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
     let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)
-    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), options.contractFloats, workers)
+    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), workers, options.fault)
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     program.hasWindow    = options.hasWindow
+    program.resources    = ref options.resources
+    let fault = Pe.faultOfIcon(options.resources.icon)
+    if fault.count and options.resources.icon.count
+    {
+        try refuse(Format.toString("the icon cannot be used: %", fault))
+    }
+
     try collectSymbols(ref program, options)
+    var linked: Native.Linked
+    if options.output != .Object and options.archives.count
+    {
+        if isWindows
+        {
+            try Pe.linkObjects(ref program, options.archives, options.libraries, ref linked)
+        }
+        else
+        {
+            try Elf.linkObjects(ref program, options.archives, options.libraries, ref linked)
+        }
+    }
+
     if options.output == .Object
     {
-        return isWindows ? try Pe.writeObject(ref program) : Elf.writeObject(ref program)
+        return isWindows ? try Pe.writeObject(ref program) : try Elf.writeObject(ref program)
     }
 
     return isWindows ? try Pe.writeImage(ref program) : try Elf.writeImage(ref program)
+}
+
+// Writes the archive that lets a linker of Windows use a shared library, which [[buildNative]] wrote with these names.
+//
+// `library` is the name of the file of the library, and `symbols` lists the functions that it exports.
+func buildImportLibrary(library: string, symbols: [..] const string)->Array!{u8} => Pe.writeImportLibrary(library, symbols)
+
+// Writes a static library: an archive that holds an object, which [[buildNative]] wrote with these exported names.
+//
+// `name` is the name of the object in the archive.
+func buildArchive(name: string, object: [..] const u8, symbols: [..] const string, format: NativeFormat)->Array!{u8}
+{
+    var names: Array!{Native.ArchiveName}
+    for symbol in symbols
+    {
+        names.add(Native.ArchiveName{String.from(symbol), 0})
+    }
+
+    var member: Array!{u8}
+    member.add(object)
+    return Native.writeArchive(name, [member], ref names, format)
 }
 
 private func refuse(message: String) fail
@@ -254,6 +361,32 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
         if not isValid
         {
             try refuse(Format.toString("the trap function `%` does not take three `I32` and return nothing", function.name))
+        }
+    }
+
+    if options.fault != NoValue
+    {
+        if options.entry == NoValue or options.trap == NoValue
+        {
+            fail Errors.BadParameterError{"a fault function needs an entry function and a trap function"}
+        }
+
+        if options.fault >= module.functions.count
+        {
+            try refuse(Format.toString("the fault function % does not exist", options.fault))
+        }
+
+        const Types: [6] IrType = [.I32, .I64, .I64, .I64, .I32, .I64]
+        let function = ref module.functions[options.fault]
+        var isValid  = function.paramCount == Types.count and function.returnType == .Void
+        for type, i in Types where isValid
+        {
+            isValid = function.values[i] == type
+        }
+
+        if not isValid
+        {
+            try refuse(Format.toString("the fault function `%` does not take what the handler gives", function.name))
         }
     }
 
@@ -340,6 +473,16 @@ private func isSameLibrary(first, second: string)->bool
     return Latin1.compare(stem(first), stem(second), ignoreCase: true) == 0
 }
 
+private func isArchive(archives: [..] const NativeArchive, library: string)->bool
+{
+    for ref it in archives where it.name == library
+    {
+        return true
+    }
+
+    return false
+}
+
 // Names the imports and the exports of the program, and makes the code refer to its imports.
 private func collectSymbols(program: *Native.Program, options: NativeOptions) fail
 {
@@ -390,6 +533,25 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
         }
 
         try checkName(symbol)
+        let isLinked = options.output != .Object and isArchive(options.archives, library)
+        if isLinked
+        {
+            // The functions of an archive are not known outside of the program.
+            places[i] = NoValue
+            for ref it, k in program.imports where it.symbol == symbol and it.library == library
+            {
+                places[i] = cast(u32, k)
+            }
+
+            if places[i] == NoValue
+            {
+                places[i] = cast(u32, program.imports.count)
+                program.imports.add(Native.Import{symbol, library})
+            }
+
+            continue
+        }
+
         let known = names.tryFind(symbol)
         if known
         {
@@ -398,7 +560,8 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
                 try refuse(Format.toString("the symbol `%` is both imported and defined", symbol))
             }
 
-            if program.imports[known.value].library != library
+            let found = program.imports[known.value].library
+            if found != library and not (options.format == .Pe and isSameLibrary(found, library))
             {
                 try refuse(Format.toString("the symbol `%` is imported from two libraries", symbol))
             }

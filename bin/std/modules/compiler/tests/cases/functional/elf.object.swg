@@ -37,7 +37,7 @@ func buildSample()->IrModule
     Swag.require(elf.find(".text") == Text and elf.section(".text").flags == 6)
     Swag.require(elf.find(".rodata") == Constants and elf.section(".rodata").flags == 2)
     Swag.require(elf.find(".data") == Data and elf.section(".data").flags == 3)
-    Swag.require(elf.section(".data").align == 16 and elf.section(".data").size == 32)
+    Swag.require(elf.section(".data").align == 64 and elf.section(".data").size == 32)
     Swag.require(elf.section(".note.GNU-stack").flags == 0)
 
     let symbols = elf.symbols(".symtab")

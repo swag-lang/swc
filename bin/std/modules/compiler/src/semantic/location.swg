@@ -41,15 +41,17 @@ func declarationLocation(body: *Body, node: NodeId)->Operand
         if local != 0
         {
             body.locals[local - 1].isUsed = true
-            return tokenLocation(program, body.unit, body.locals[local - 1].token, "")
+            return tokenLocation(program, body.locals[local - 1].source, body.locals[local - 1].token, "")
         }
     }
 
     let mark  = body.builder.mark()
     let ends  = body.defers.count
+    let facts = saveFacts(body)
     let value = evaluate(body, node)
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     var id = 0_u32
     switch value.kind
     {
@@ -78,11 +80,13 @@ func declarationLocation(body: *Body, node: NodeId)->Operand
     }
     else if id == 0 and kind == .MemberAccessExpr
     {
+        let facts = saveFacts(body)
         let left  = evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
         let name  = body.nameOf(tree.child(node, Slot.MemberAccessExpr.Name))
         let types = ref program.types
         body.builder.rewind(mark)
         body.defers.resize(ends)
+        restoreFacts(body, ref facts)
         if left.kind == .Scope
         {
             id = findVisible(program, body.unit, left.first, name)
@@ -107,17 +111,47 @@ func declarationLocation(body: *Body, node: NodeId)->Operand
     }
 
     let symbol = deref ref program.symbols[id]
-    return tokenLocation(program, symbol.unit, symbol.token, symbol.kind == .Function ? program.fullName(id).toString() : "")
+    return tokenLocation(program, symbol.unit, symbol.token, symbol.kind == .Function ? shownName(program, id).toString() : "")
 }
 
 // ------------------------------------------------------------------------------------------------
 // Private
 
-private func tokenLocation(program: *Program, unit: u32, token: TokenId, function: string)->Operand
+func tokenLocation(program: *Program, unit: u32, token: TokenId, function: string)->Operand
 {
     let tokens = ref program.units[unit].syntax.tokens
     let first  = tokens.items[token].start
     return makeLocation(program, unit, {first, first + tokens.lengthOf(token)}, function)
+}
+
+// Returns the place of an instruction, which is in the source `unit` unless a macro brought it.
+func locationAt(program: *Program, unit, position: u32)->Operand
+{
+    var place = unit
+    for ref item, i in program.units where position >= item.base and position - item.base <= item.source.count()
+    {
+        place = cast(u32, i)
+        break
+    }
+
+    let items = ref program.units[place].syntax.tokens.items
+    let start = position - program.units[place].base
+    var low   = 0_u64
+    var high  = items.count
+    while low + 1 < high
+    {
+        let middle = (low + high) / 2
+        if items[middle].start <= start
+        {
+            low = middle
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    return tokenLocation(program, place, cast(u32, low), "")
 }
 
 // Writes a value of type `Swag.SourceCodeLocation` in the module data.
@@ -216,7 +250,7 @@ private func functionAround(body: *const Body)->String
             let info = deref program.function(index)
             if info.symbol != 0
             {
-                return program.fullName(info.symbol)
+                return shownName(program, info.symbol)
             }
 
             if info.kind != .Compute and info.kind != .Run

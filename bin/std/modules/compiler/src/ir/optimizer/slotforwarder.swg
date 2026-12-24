@@ -48,11 +48,11 @@ impl SlotForwarder
     // Rewrites `function`, and tells whether a copy was removed. `graph` must be built.
     //
     // The source can be another copy, that a next call can forward.
-    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)->bool
     {
         graph.describeValues(function, ref .definitions)
         .findRoots(function)
-        .findAccesses(function)
+        .findAccesses(module, function)
 
         var budget  = cast(s64, MaxVisits)
         var changed = false
@@ -101,12 +101,17 @@ private impl SlotForwarder
     }
 
     // Classes what each instruction does with the addresses of the slots.
-    mtd findAccesses(function: *IrFunction)
+    mtd findAccesses(module: *const IrModule, function: *IrFunction)
     {
         .states.clear()
         .states.resize(function.slots.count)
         .writes.clear()
         .reads.clear()
+        for ref slot, i in function.slots
+        {
+            .states[i].isExposed = slot.isShown
+        }
+
         for ref block, i in function.blocks
         {
             for at in block.first until block.first + block.count
@@ -156,7 +161,8 @@ private impl SlotForwarder
                         .expose(deref operand)
                     }
 
-                    if traitsOf(inst.op) & .Effect and not (traitsOf(inst.op) & .Ends) and inst.op != .Prefetch
+                    let isOpening = inst.op == .Call and module.functions[inst.a].isOpening
+                    if traitsOf(inst.op) & .Effect and not (traitsOf(inst.op) & .Ends) and inst.op != .Prefetch and not isOpening
                     {
                         .writes.add({at, cast(u32, i), NoValue})
                     }
@@ -248,7 +254,38 @@ private impl SlotForwarder
             }
         }
 
-        return .findNeeds(function, graph, slot, budget) and not .isSourceWritten(state, root)
+        return .findNeeds(function, graph, slot, budget) and
+               not .isSourceWritten(state, root, .isGiven(function, state.source))
+    }
+
+    // Tells whether `value` is an address the function received, which none of its slots can have.
+    mtd isGiven(function: *IrFunction, value: u32)->bool
+    {
+        const MaxSteps = 4
+        var address = value
+        for MaxSteps
+        {
+            if .definitions.isVariable[address]
+            {
+                return false
+            }
+
+            let at = .definitions.at[address]
+            if at == NoValue
+            {
+                return address < function.paramCount
+            }
+
+            let inst = function.code[at]
+            if inst.op != .Add or .definitions.at[inst.b] == NoValue or function.code[.definitions.at[inst.b]].op != .Const
+            {
+                return false
+            }
+
+            address = inst.a
+        }
+
+        return false
     }
 
     mtd isKnownAt(graph: *const FlowGraph, value, at, block: u32)->bool
@@ -340,7 +377,7 @@ private impl SlotForwarder
     }
 
     // Tells whether something can write to the source of the copy before the last read of the slot.
-    mtd isSourceWritten(state: ForwardedSlot, root: u32)->bool
+    mtd isSourceWritten(state: ForwardedSlot, root: u32, isGiven: bool)->bool
     {
         let isPrivate = root != NoValue and not .states[root].isExposed
         for ref write in .writes where write.at != state.copy
@@ -358,7 +395,7 @@ private impl SlotForwarder
 
             // Two slots never meet, and the address of a private one is only where it was found.
             let isApart = write.root != NoValue
-                          ? root != NoValue ? write.root != root : not .states[write.root].isExposed
+                          ? root != NoValue ? write.root != root : isGiven or not .states[write.root].isExposed
                           : isPrivate
             if not isApart
             {

@@ -30,16 +30,16 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         return callFunctions(body, known, 0, ref site)
     }
 
-    let isJudged = kind == .Assert or kind == .Require
     body.destination = {}
-    if kind == .Check
+    if kind == .Check or kind == .Assert or kind == .Require
     {
-        return lowerCheck(body, node, list)
-    }
+        var given: GivenAssertion
+        if not readAssertion(body, node, list, ref given)
+        {
+            return Operand.error()
+        }
 
-    if isJudged
-    {
-        return lowerAssert(body, node, list, kind == .Require)
+        return kind == .Check ? lowerCheck(body, node, ref given) : lowerAssert(body, node, ref given, kind == .Require)
     }
 
     if kind == .Print
@@ -213,6 +213,20 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
         return Operand.error()
     }
 
+    // Without anything to add, the two halves are operations of their own.
+    if arguments.count == 2
+    {
+        body.locate(node)
+        let builder = ref body.builder
+        let left    = body.scalar(arguments[0])
+        let right   = body.scalar(arguments[1])
+        let address = body.scalar(high)
+        let top     = builder.compute(.MulHigh, .I64, left, right)
+        let low     = builder.compute(.Mul, .I64, left, right)
+        builder.store(.I64, address, 0, top)
+        return Operand.value(Native.U64, low)
+    }
+
     while arguments.count < 4
     {
         arguments.add(Operand.constant(Native.U64, 0))
@@ -222,73 +236,153 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
     return callLibrary(body, "multiplyWide", arguments.toSlice(), node)
 }
 
-// Returns whether a source of the program names `catchPanic`, which receives the assertions that fail.
-private func catchesPanics(program: *Program)->bool
+// Returns whether a source of the program names `errorAllocator`, where the messages of the errors are made.
+func makesMessages(program: *Program)->bool
+{
+    scanSources(program)
+    return program.makesMessages
+}
+
+// Returns whether a source of the program states where the writes to the values that a call uses are looked for.
+func asksBorrows(program: *Program)->bool
+{
+    scanSources(program)
+    return program.asksBorrows or program.checks & .ValueBorrow
+}
+
+// Looks for these names in the sources added since the last time.
+private func scanSources(program: *Program)
 {
     while program.scanned < program.units.count
     {
         let unit = ref program.units[program.scanned]
-        program.scanned       += 1
-        program.catchesPanics = program.catchesPanics or not unit.isOwn and Utf8.contains(cast([..] const u8, unit.source.text()), "catchPanic")
-    }
+        program.scanned += 1
+        if unit.isOwn
+        {
+            continue
+        }
 
-    return program.catchesPanics
+        let text = cast([..] const u8, unit.source.text())
+        program.asksBorrows   = program.asksBorrows or not unit.isLazy and Utf8.contains(text, "ValueBorrow")
+        program.makesMessages = program.makesMessages or Utf8.contains(text, "errorAllocator")
+    }
 }
 
-// Lowers what follows the condition of an assertion, which only runs when it fails.
-private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKept: bool)
+// Returns whether an assertion that fails can only be a trap: what reports the other ones is not there.
+func stopsAlone(body: *const Body)->bool
+{
+    let program = body.program
+    return program.hasRuntime or program.units[body.unit].isOwn and program.library.processUnit == 0
+}
+
+// Holds what an assertion receives, or zero.
+struct GivenAssertion
+{
+    value: NodeId     // Condition
+    text:  NodeId     // Message
+    place: NodeId     // Location to report
+}
+
+// Finds what an assertion receives, by position or by name, or reports what is wrong.
+private func readAssertion(body: *Body, node: NodeId, list: [..] const u32, given: *GivenAssertion)->bool
+{
+    let tree    = body.tree()
+    let program = body.program
+    let called  = program.tokenText(body.unit, tree.node(node).token)
+    for child, i in list
+    {
+        let isNamed = tree.kindOf(child) == .NamedArgument
+        let name    = isNamed ? program.names.get(body.nameOf(child)) : i == 0 ? "value" : i == 1 ? "message" : "loc"
+        var place   = ref given.value
+        switch name
+        {
+        case "value":
+            break
+
+        case "message":
+            place = ref given.text
+
+        case "loc":
+            place = ref given.place
+
+        default:
+            discard body.reject(.SemaErrNamedArgumentUnknown, child, {"value", name}, {"sym", called})
+            return false
+        }
+
+        if deref place != 0
+        {
+            discard body.reject(.SemaErrNamedArgumentDuplicate, child, {"value", name}, {"sym", called})
+            return false
+        }
+
+        deref place = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
+    }
+
+    if given.value == 0
+    {
+        discard body.reject(.SemaErrTooFewArguments,
+                            node,
+                            {"sym", called},
+                            {"param", "value"},
+                            {"what", "1 argument"},
+                            {"value", Format.toString("%", list.count)})
+        return false
+    }
+
+    return true
+}
+
+// Lowers what follows the condition of an assertion or of a check, which only runs when it fails.
+//
+// An assertion without a text only needs the trap that follows: its place gives the condition.
+func lowerMessage(body: *Body, node: NodeId, given: *const GivenAssertion, kind: MessageKind)
 {
     let program = body.program
     let facts   = saveFacts(body)
     let mark    = body.defers.count
-    let isGiven = list.count > 1 and catchesPanics(program)
-    if isGiven
-    {
-        discard loadContext(program)
-    }
-
     let type    = program.types.withFlags(Native.String, .Maybe)
-    var message = Operand.constant(Native.Null, 0)
-    if list.count > 1
+    let isCheck = kind == .Check
+    var message = convert(body, Operand.constant(Native.Null, 0), type, node)
+    if given.text != 0
     {
-        message = evaluateValue(body, list[1], Native.String)
+        message = convert(body, evaluateValue(body, given.text, Native.String), type, given.text)
+    }
+    else if isCheck
+    {
+        let unit = ref program.units[body.unit]
+        message = convert(body, program.stringOperand(conditionOf(unit.source, ref unit.syntax.tokens, body.tree().node(node).token)), type, node)
     }
 
-    if list.count > 1 and not isGiven
-    {
-        let text = convert(body, message, Native.String, list[1])
-        body.locate(node)
-        if isKept and
-           not text.isError() and
-           not noteMessage(body, text) and
-           not program.units[body.unit].isOwn
-        {
-            panicWith(body, text, node)
-        }
-    }
-    else
-    {
-        message = convert(body, message, type, list.count > 1 ? list[1] : node)
-    }
-
-    var place = isGiven ? expressionLocation(body, node) : Operand.nothing()
-    for i in 2 until list.count
-    {
-        place = evaluateValue(body, list[i])
-    }
-
+    let isGiven = not stopsAlone(body) and (given.text != 0 or given.place != 0 or isCheck)
+    var place   = given.place != 0 ? evaluateValue(body, given.place) : Operand.nothing()
     if isGiven and not message.isError() and not place.isError()
     {
+        discard isCheck ? loadVerdict(program) : loadProcess(program)
+        let at = given.place != 0 ? given.place : node
+        place = convert(body, given.place != 0 ? place : expressionLocation(body, node), locationType(program), at)
         body.locate(node)
-        discard callLibrary(body, "__failAssertion", [message, place], node)
+        let host = Operand.value(Native.U64, hostContext(body))
+        let rank = Operand.constant(Native.U32, cast(u64, kind))
+        if not place.isError()
+        {
+            discard isCheck
+                    ? callLibrary(body, "__failCheck", [host, message, place], node)
+                    : callLibrary(body, "__failWith", [host, rank, message, place], node)
+        }
     }
 
-    // The program stops here: nothing is dropped.
+    if isGiven and isCheck
+    {
+        finishTemporaries(body, mark)
+    }
+
+    // Otherwise the program stops here: nothing is dropped.
     discard setAside(body, mark)
     restoreFacts(body, ref facts)
 }
 
-private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequired: bool)->Operand
+private func lowerAssert(body: *Body, node: NodeId, given: *const GivenAssertion, isRequired: bool)->Operand
 {
     if not isRequired
     {
@@ -300,22 +394,14 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
     let mark    = builder.mark()
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
-    if list.count != 0
-    {
-        discard lowerCondition(body, list[0], passed, failed)
-    }
-
+    discard lowerCondition(body, given.value, passed, failed)
     beginAfter(builder, failed)
-    lowerMessage(body, node, list, isKept)
+    lowerMessage(body, node, given, .Assertion)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.
         builder.rewind(mark)
-        if list.count != 0
-        {
-            applyFacts(body, list[0], true)
-        }
-
+        applyFacts(body, given.value, true)
         return Operand.nothing()
     }
 
@@ -325,40 +411,18 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         builder.trap(.Assert)
     }
 
-    beginAfter(builder, passed)
-    if list.count != 0
+    // As in `swc-cpp`, the code that follows is never said to be out of reach.
+    let isStopped = not builder.isReached(passed)
+    if isStopped
     {
-        applyFacts(body, list[0], true)
+        builder.beginFree(passed)
+    }
+    else
+    {
+        beginAfter(builder, passed)
     }
 
-    return Operand.nothing()
-}
-
-// Lowers `Swag.check`, whose condition tells nothing about the code that follows.
-//
-// A failed one stops the test at once, where `swc` goes on until the end of the test: it fails in both cases,
-// but what the rest of the test would report is not known.
-private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
-{
-    let builder = ref body.builder
-    let facts   = saveFacts(body)
-    let passed  = builder.addBlock()
-    let failed  = builder.addBlock()
-    if list.count != 0
-    {
-        discard lowerCondition(body, list[0], passed, failed)
-    }
-
-    beginAfter(builder, failed)
-    lowerMessage(body, node, list, true)
-    body.locate(node)
-    if not builder.isDead
-    {
-        builder.trap(.Assert)
-    }
-
-    beginAfter(builder, passed)
-    restoreFacts(body, ref facts)
+    applyFacts(body, given.value, true)
     return Operand.nothing()
 }
 
@@ -368,7 +432,12 @@ private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operan
 // Calls one of the native functions of the engine.
 private func callRuntime(body: *Body, call: RuntimeCall, returnType: IrType, params: [..] const IrType, arguments: [..] const IrValue)->IrValue
 {
-    let program = body.program
+    return body.builder.call(.CallHost, returnType, runtimeHost(body.program, call, returnType, params), arguments)
+}
+
+// Returns the place in the hosts of what the engine provides.
+private func runtimeHost(program: *Program, call: RuntimeCall, returnType: IrType, params: [..] const IrType)->u32
+{
     if program.runtimeHosts[call] == 0
     {
         var host: IrHostFunction
@@ -379,7 +448,23 @@ private func callRuntime(body: *Body, call: RuntimeCall, returnType: IrType, par
         program.runtimeHosts[call] = cast(u32, program.module.hosts.count)
     }
 
-    return body.builder.call(.CallHost, returnType, program.runtimeHosts[call] - 1, arguments)
+    return program.runtimeHosts[call] - 1
+}
+
+// Returns the first argument of the host functions, which is zero in a file.
+//
+// The code asks the engine for it, so that it holds no address of this process.
+func hostContext(body: *Body)->IrValue
+{
+    let program = body.program
+    if program.context == 0
+    {
+        return body.builder.constant(.I64, 0)
+    }
+
+    let host = runtimeHost(program, .Context, .Void, [])
+    program.module.hosts[host].address = cast(*const void, program.context)
+    return body.builder.compute(.HostAddress, .I64, host)
 }
 
 private func lowerPrint(body: *Body, node: NodeId, value: Operand)
@@ -391,6 +476,12 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
     }
 
     body.locate(node)
+    if not isInfoPointer(body.program, value.type) and isLentAddress(body, value)
+    {
+        lowerPrint(body, node, pointedBy(body, value, node))
+        return
+    }
+
     let family = body.kindOf(value.type)
     if family == .Any or isInfoPointer(body.program, value.type)
     {
@@ -407,14 +498,14 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
         return
     }
 
-    if family == .Enum or TypeTable.isAggregate(family) or family == .Slice
+    if family == .Enum or TypeTable.isAggregate(family) or family == .Slice or family == .Void
     {
         lowerPrint(body, node, body.program.stringOperand("?"))
         return
     }
 
     let kind    = body.program.types.storageKind(value.type)
-    let context = builder.constant(.I64, body.program.context)
+    let context = hostContext(body)
     if kind == .String
     {
         let parts = body.pair(value)
@@ -626,7 +717,7 @@ func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f
         result = Swag.ceil(x)
 
     case .Round:
-        result = Swag.round(x)
+        result = roundAway(x)
 
     case .Trunc:
         result = Swag.trunc(x)
@@ -801,14 +892,13 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 
     if kind == .MulAdd
     {
-        let product = builder.compute(.MulF, machine, registers[0], registers[1])
-        return Operand.value(type, builder.compute(.AddF, machine, product, registers[2]))
+        // Two roundings, whatever the build allows.
+        let product = builder.compute(.MulF, machine, registers[0], registers[1], imm: RoundedFloat)
+        return Operand.value(type, builder.compute(.AddF, machine, product, registers[2], imm: RoundedFloat))
     }
 
-    let call   = kind == .Floor ? RuntimeCall.Floor : kind == .Ceil ? RuntimeCall.Ceil : kind == .Round ? RuntimeCall.Round : RuntimeCall.Trunc
-    let source = machine == .F64 ? registers[0] : builder.compute(.FloatToFloat, .F64, registers[0])
-    let result = callRuntime(body, call, .F64, [.F64], [source])
-    return Operand.value(type, machine == .F64 ? result : builder.compute(.FloatToFloat, .F32, result))
+    let op: IrOp = kind == .Floor ? .FloorF : kind == .Ceil ? .CeilF : kind == .Round ? .RoundF : .TruncF
+    return Operand.value(type, builder.compute(op, machine, registers[0]))
 }
 
 // Computes an operation on the bits of a constant of `width` bits.
@@ -861,64 +951,40 @@ private func lowerBits(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return Operand.value(value.type, builder.compute(.Or, type, left, right))
     }
 
-    let wide = resize(body, bits, family, .I64)
+    // The machine counts in 32 bits at least.
+    let machine = type == .I64 ? IrType.I64 : .I32
+    let extra   = width < 32 ? 32 - width : 0
+    var wide    = resize(body, bits, family, machine)
+    var op      = IrOp.CountOnes
     switch kind
     {
     case .CountOnes:
-        let count = countOnes(body, wide)
-        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+        break
 
     case .TrailingZeros:
 
-        // The bits below the lowest one: `~x & (x - 1)`.
-        let below = builder.compute(.And, .I64, builder.compute(.Not, .I64, wide), builder.compute(.Sub, .I64, wide, builder.constant(.I64, 1)))
-        let mask  = builder.constant(.I64, Swag.U64.Max >> (64 - width))
-        let count = countOnes(body, builder.compute(.And, .I64, below, mask))
-        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+        // The bit after the last one stops the count.
+        op   = .TrailingZeros
+        wide = extra ? builder.compute(.Or, .I32, wide, builder.constant(.I32, 1_u64 << width)) : wide
 
     case .LeadingZeros:
-
-        // Every bit below the highest one is set, then the others are counted.
-        var filled = wide
-        for step in [1_u64, 2, 4, 8, 16, 32]
-        {
-            filled = builder.compute(.Or, .I64, filled, builder.compute(.ShrU, .I64, filled, builder.constant(.I64, step)))
-        }
-
-        let count = builder.compute(.Sub, .I64, builder.constant(.I64, width), countOnes(body, filled))
-        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+        op = .LeadingZeros
 
     default:
-        var result = builder.constant(.I64, 0)
-        for i in width / 8
-        {
-            let byte  = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, wide, builder.constant(.I64, i * 8)), builder.constant(.I64, 0xFF))
-            let moved = builder.compute(.Shl, .I64, byte, builder.constant(.I64, width - 8 - i * 8))
-            result = builder.compute(.Or, .I64, result, moved)
-        }
-
-        return Operand.value(value.type, type == .I64 ? result : builder.compute(.Truncate, type, result))
+        op = .SwapBytes
     }
-}
 
-// Counts the bits set in a 64-bit number, by groups of two, four, then eight.
-private func countOnes(body: *Body, value: IrValue)->IrValue
-{
-    let builder = ref body.builder
-    let pairs   = builder.constant(.I64, 0x5555_5555_5555_5555)
-    let nibbles = builder.constant(.I64, 0x3333_3333_3333_3333)
-    let bytes   = builder.constant(.I64, 0x0F0F_0F0F_0F0F_0F0F)
-    let ones    = builder.constant(.I64, 0x0101_0101_0101_0101)
-    let one     = builder.constant(.I64, 1)
-    let two     = builder.constant(.I64, 2)
-    let four    = builder.constant(.I64, 4)
-    let half    = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, value, one), pairs)
-    let first   = builder.compute(.Sub, .I64, value, half)
-    let low     = builder.compute(.And, .I64, first, nibbles)
-    let high    = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, first, two), nibbles)
-    let second  = builder.compute(.Add, .I64, low, high)
-    let third   = builder.compute(.And, .I64, builder.compute(.Add, .I64, second, builder.compute(.ShrU, .I64, second, four)), bytes)
-    return builder.compute(.ShrU, .I64, builder.compute(.Mul, .I64, third, ones), builder.constant(.I64, 56))
+    var result = builder.compute(op, machine, wide)
+    if extra and op == .LeadingZeros
+    {
+        result = builder.compute(.Sub, .I32, result, builder.constant(.I32, extra))
+    }
+    else if extra and op == .SwapBytes
+    {
+        result = builder.compute(.ShrU, .I32, result, builder.constant(.I32, extra))
+    }
+
+    return Operand.value(value.type, type == machine ? result : builder.compute(.Truncate, type, result))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -930,7 +996,7 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     let record = deref types.get(values[0].type)
     if not TypeTable.isAddress(record.kind) or record.kind == .Function
     {
-        return rejectArgument(body, values[0], node)
+        return body.reject(.SemaErrExpectedTypeFam, list[0], {"type", body.program.typeName(values[0].type)}, {"a-requested-type-fam", "a pointer"})
     }
 
     if kind == .MakeString and record.element != Native.U8

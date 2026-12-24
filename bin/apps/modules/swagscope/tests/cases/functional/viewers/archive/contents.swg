@@ -580,10 +580,14 @@ func requireObjects(path: string, names: [..] const string)
                  not cube.entries[0].converted and
                  Path.directoryName(cube.entries[0].path) == null)
 
-    let package = expect Archive.loadContents(scopeTestFixturePath("usdz/tetrahedron.usdz"))
-    for ref entry in package.entries
+    for name in ["usdz/tetrahedron.usdz", "zae/tetrahedron.zae"]
     {
-        Swag.require(not entry.converted)
+        let package = expect Archive.loadContents(scopeTestFixturePath(name))
+        Swag.require(not package.entries.isEmpty())
+        for ref entry in package.entries
+        {
+            Swag.require(not entry.converted)
+        }
     }
 
     Archive.releaseModelScene()

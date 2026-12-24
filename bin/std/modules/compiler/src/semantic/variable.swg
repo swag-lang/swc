@@ -44,6 +44,13 @@ func lowerVariables(body: *Body, node: NodeId)
 
     let isSingle = kind == .SingleVarDecl
     let single   = [tree.slot(node, 0)]
+    if isSingle and single[0] != NoToken
+    {
+        let name = body.program.nameOf(body.unit, single[0])
+        body.returnedName = isReturned(body, name, node) ? name : 0_u32
+    }
+
+    defer body.returnedName = 0
     let tokens   = isSingle ? cast([..] const u32, single) : tree.listOf(node, 0)
     let typeNode = tree.slot(node, 1)
     let init     = tree.slot(node, 2)
@@ -54,14 +61,14 @@ func lowerVariables(body: *Body, node: NodeId)
         return
     }
 
-    let outer    = body.locals.count
+    let outer = body.locals.count
     defer for i in outer until body.locals.count
     {
         body.locals[i].isTyped = typeNode != 0
     }
 
     body.openNode = init != 0 ? typeNode : 0
-    let type = typeNode == 0 ? Native.Invalid : resolveType(body, typeNode)
+    let type = typeNode == 0 ? Native.Invalid : resolveStorage(body, typeNode)
     completeType(body.program, type)
     if typeNode != 0 and type == Native.Invalid
     {
@@ -85,6 +92,7 @@ func lowerVariables(body: *Body, node: NodeId)
     }
 
     let name = tokens.count != 0 ? body.program.nameOf(body.unit, tokens[0]) : 0_u32
+    markVariable(body, tokens, init)
     if flags & NodeFlag.VarConst != 0
     {
         let given = evaluateConstant(body, init, type, name)
@@ -122,6 +130,11 @@ func lowerVariables(body: *Body, node: NodeId)
     {
         declareErrors(body, tokens)
         return
+    }
+
+    for token in tokens where typeNode != 0
+    {
+        followContract(body, token, type, init)
     }
 
     if tokens.count == 1
@@ -202,7 +215,7 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
     let record = deref program.types.get(type)
     for token in tokens
     {
-        let offset = program.addData(record.size, record.align)
+        let offset = program.addData(record.size, record.align, isVariable: true)
         if init != 0
         {
             body.storeData(offset, value)
@@ -246,11 +259,18 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
 
     if flags & (NodeFlag.VarLet | NodeFlag.VarConst) != 0 and not hasDefault
     {
+        // A name that is already taken is the only problem to report.
+        let hadErrors = body.program.errors
+        declareErrors(body, [token])
+        if body.program.errors != hadErrors
+        {
+            return
+        }
+
         let id = flags & NodeFlag.VarLet != 0
                  ? DiagnosticId.SemaErrLetMissingInit
                  : DiagnosticId.SemaErrConstMissingInit
         body.program.reportToken(body.unit, id, token, {"sym", body.program.names.get(name)})
-        declareErrors(body, [token])
         return
     }
 
@@ -300,7 +320,7 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     ownLocal(body)
 }
 
-// Returns the place of the result for the variable that every `return` names, which nothing then
+// Returns the place of the result for the variable that every `return` gives, which nothing then
 // moves.
 //
 // A small value that owns nothing is better in registers, then written once.
@@ -333,38 +353,45 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
 {
     if token != NoToken
     {
-        declareNamed(body, body.program.nameOf(body.unit, token), token, value, flags, place, node)
+        declareNamed(body, body.unit, body.program.nameOf(body.unit, token), token, value, flags, place, node)
     }
 }
 
-// Declares the variable `name`, whose token can belong to another source.
-func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
+// Declares the variable `name`, which the source `unit` writes.
+func declareNamed(body: *Body, unit: u32, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
 {
     let program = body.program
     let type    = value.type
     let isLet   = flags & NodeFlag.VarLet != 0
     if value.isError()
     {
-        body.declareLocal(name, token, value).isUsed = true
+        body.declareLocalOf(unit, name, token, value).isUsed = true
         return
     }
 
     // What never changes needs no storage when it is known.
     let lifetime = lifetimeOf(program, type)
     var known: Operand
-    if isLet and value.isKnown() and not body.addressed.contains(name) and not (lifetime & .Drop)
+    if isLet and value.isKnown() and not (lifetime & .Drop)
     {
         var held = value
-        held.flags |= .Let
+        held.flags = held.flags & ~OperandFlags.Constant | .Let
         held.local = 0
         known      = held
     }
 
     // Its elements can still be written through a slice.
-    if known.isKnown() and not (body.lendsLets and holdsArray(program, type))
+    if known.isKnown() and
+       not body.addressed.contains(name) and
+       not (body.lendsLets and holdsArray(program, type))
     {
         var held = known
-        discard body.declareLocal(name, token, held)
+        discard body.declareLocalOf(unit, name, token, held)
+        if value.flags & .Checked and program.types.allowsNull(type)
+        {
+            body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
+        }
+
         return
     }
 
@@ -373,7 +400,10 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     {
         let isOwned  = value.flags & .Owned or lifetime == .Zero
         let isResult = name == body.returnedName and place.kind != .Place
-        let isBuilt  = value.kind == .Place and value.flags & .Temporary and isOwned and not isResult
+        let isBuilt  = value.kind == .Place and
+                       value.flags & (.Temporary | .Let) == .Temporary and
+                       isOwned and
+                       not isResult
         held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
         if not isBuilt or value.flags & .Owned
         {
@@ -395,13 +425,25 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
            token != NoToken
         {
             let position = positionOf(program, body.unit, node)
-            body.builder.marks.views.add(ViewMark{held.first, position, program.names.get(name)})
+            body.builder.marks.views.add(ViewMark{held.first, position, name})
         }
     }
 
     held.flags = isLet ? .Let : held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
     held.local = 0
-    body.declareLocal(name, token, held).known = known
+    let source = isLet and body.kindOf(type) == .Slice and node != 0 and body.tree().kindOf(node) == .Identifier
+                 ? body.findLocal(body.nameOf(node))
+                 : 0
+    let isOfConstant = source != 0 and body.locals[source - 1].known.isKnown()
+    let local        = body.declareLocalOf(unit, name, token, held)
+    local.known      = known
+    local.isConstant = isOfConstant
+    if isLet and body.referred.isKnown() and value.kind == .Value and value.first == body.referredFrom
+    {
+        local.known = Operand.data(type, body.referred.bits)
+    }
+
+    body.referred = {}
     ownLocal(body)
     if body.program.types.allowsNull(type) and isPresent(body, value)
     {
@@ -457,10 +499,14 @@ func lowerPatternDeclaration(body: *Body, node: NodeId)
 
 // Gives each name of a pattern the field it stands for. `flags` tells how the names are declared,
 // and is zero when they are existing places.
-private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
+private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8)
 {
-    let program  = body.program
-    let tree     = body.tree()
+    let program = body.program
+    let tree    = body.tree()
+
+    // A loop shows the tuples of an array where they are.
+    let shown    = body.typeOf(given.type).kind == .Pointer ? body.typeOf(given.type).element : 0_u32
+    let value    = shown != 0 and body.typeOf(shown).flags & .Tuple != .Zero ? followPointer(body, given, pattern) : given
     let children = tree.childList(pattern, Slot.AssignList.Children)
     let names    = tree.childList(pattern, Slot.AssignList.FieldNames)
     let isNamed  = tree.node(pattern).flags & NodeFlag.PatternNamed != 0
@@ -506,6 +552,12 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
         if isNamed
         {
             let name = program.nameOf(body.unit, names[i])
+            for j in i where program.nameOf(body.unit, names[j]) == name
+            {
+                program.reportToken(body.unit, .SemaErrDecompositionDuplicateField, names[i], {"value", program.names.get(name)})
+                break
+            }
+
             piece = readLate(body, fieldOf(body, value, name, child), child)
             if piece.kind == .Nothing
             {
@@ -609,9 +661,14 @@ func lowerAssignment(body: *Body, node: NodeId)
     let modifiers = tree.node(node).modifiers
     let isPlain   = operator == .SymEqual
     let isDropped = modifiers & (NodeModifier.NoDrop | NodeModifier.Relocate) == 0
-
+    writeContract(body, left, isPlain ? right : 0)
     if tree.kindOf(left) == .AssignList
     {
+        for child in tree.childList(left, Slot.AssignList.Children)
+        {
+            writeContract(body, child, 0)
+        }
+
         if isPlain and tree.node(left).flags & NodeFlag.PatternDestructuring != 0
         {
             // A tuple of variables is read before any of them is written. One with a lifetime is copied once.
@@ -691,7 +748,7 @@ func lowerAssignment(body: *Body, node: NodeId)
 
         if value.flags & .Temporary and body.kindOf(value.type) == .Struct
         {
-            body.report(.SemaErrAssignToTemporary, left)
+            discard rejectTemporary(body, left)
             discard evaluateQuietly(body, right)
             return
         }
@@ -703,7 +760,9 @@ func lowerAssignment(body: *Body, node: NodeId)
             return
         }
 
-        if modifiers == 0 and assignSpecial(body, value, node, isPlain ? .Invalid : plainOperator(operator))
+        // A function that sets an element receives the value, and decides what it does with the previous one.
+        if (modifiers == 0 or isPlain and modifiers & ~(NodeModifier.Move | NodeModifier.Relocate | NodeModifier.NoDrop) == 0) and
+           assignSpecial(body, value, node, isPlain ? .Invalid : plainOperator(operator))
         {
             return
         }
@@ -726,6 +785,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         let made = isDropped ? setLiteral(body, target, right) : Operand.nothing()
         if made.kind != .Nothing
         {
+            markCase(body, target)
             return
         }
 
@@ -743,9 +803,9 @@ func lowerAssignment(body: *Body, node: NodeId)
         return
     }
 
-    let kind     = tree.kindOf(insideParens(tree, right))
-    let isLambda = kind == .FunctionExpr or kind == .ClosureExpr
-    if isLambda and
+    let kind   = tree.kindOf(insideParens(tree, right))
+    let isOpen = kind == .FunctionExpr or kind == .ClosureExpr or kind == .ArrayLiteral
+    if isOpen and
        modifiers == 0 and
        setSpecial(body, target, Operand.nothing(), plainOperator(operator), node, right)
     {
@@ -777,6 +837,21 @@ private func plainOperator(operator: TokenKind)->TokenKind
 // Applies `target operator= value`, computed in the type of the target.
 private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, target, value: Operand, node, left, right: NodeId)
 {
+    // The address of a struct stands for the struct, since nothing else can be added to it.
+    let owner = body.typeOf(target.type)
+    if owner.kind == .Pointer and
+       not (owner.flags & .Maybe) and
+       body.program.types.storageKind(owner.element) == .Struct and
+       modifiers == 0 and
+       value.isValue()
+    {
+        let place = followPointer(body, target, left)
+        if hasSpecial(body, place, "opAssign") and setSpecial(body, checkTarget(body, place, left), value, operator, node, right)
+        {
+            return
+        }
+    }
+
     let isShift   = operator == .SymLowerLower or operator == .SymGreaterGreater
     let isAddress = TypeTable.isAddress(body.kindOf(target.type))
     var other     = value
@@ -857,7 +932,9 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valu
 
 func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
-    if isDropped and value.isValue() and setSpecial(body, target, value, .Invalid, node, valueNode)
+    // What `#move` names replaces the target as it is.
+    let isTaken = value.flags & .Moved and value.type == target.type
+    if isDropped and value.isValue() and not isTaken and setSpecial(body, target, value, .Invalid, node, valueNode)
     {
         return
     }
@@ -868,6 +945,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
        lifetimeOf(body.program, target.type) != .Zero
     {
         assignOwned(body, target, result, node, valueNode, isDropped)
+        markCase(body, target)
         return
     }
 
@@ -879,6 +957,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
     {
         body.store(keepIdentity(body, target), result)
         leaveMoved(body, target, result, valueNode)
+        markCase(body, target)
     }
 }
 
@@ -909,7 +988,7 @@ private func rejectCapture(body: *Body, index: u32, node: NodeId)->Operand
     let local = body.locals[index - 1]
     let name  = body.program.names.get(local.name)
     body.report(.SemaErrAssignToCapture, node, {"sym", name})
-    body.program.reportToken(body.unit, .SemaNoteCaptureDeclaredHere, local.token, {"sym", name})
+    body.program.reportToken(local.source, .SemaNoteCaptureDeclaredHere, local.token, {"sym", name})
     return Operand.error()
 }
 
@@ -942,8 +1021,13 @@ private func lentStruct(body: *Body, node: NodeId)->u32
         return 0
     }
 
-    let kind = body.kindOf(body.locals[local - 1].value.type)
-    return kind == .Struct or kind == .Record ? local : 0_u32
+    // A function has its own copy of an array, but a macro only has the one of its caller.
+    let kind    = body.kindOf(body.locals[local - 1].value.type)
+    let isArray = kind == .Array and
+                  body.locals[local - 1].isExpanded and
+                  tree.kindOf(node) == .IndexExpr and
+                  tree.slot(node, 0) == root
+    return kind == .Struct or kind == .Record or isArray ? local : 0_u32
 }
 
 // Checks that a value can be written, and tells why it cannot.
@@ -977,7 +1061,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     {
         if target.flags & .Temporary
         {
-            return body.reject(.SemaErrAssignToTemporary, node)
+            return rejectTemporary(body, node)
         }
 
         return target
@@ -1005,12 +1089,13 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     let name  = program.names.get(id)
     let local = id != 0 ? body.findLocal(id) : 0_u32
     var token = local != 0 ? body.locals[local - 1].token : NoToken
-    if target.flags & .Let
+    let unit  = local != 0 ? body.locals[local - 1].source : body.unit
+    if target.flags & .Let and not (target.flags & .Temporary)
     {
         body.report(.SemaErrAssignToLet, node, {"sym", name})
         if token != NoToken
         {
-            program.reportToken(body.unit, .SemaNoteLetVariableDeclaredHere, token, {"sym", name})
+            program.reportToken(unit, .SemaNoteLetVariableDeclaredHere, token, {"sym", name})
         }
 
         return Operand.error()
@@ -1030,7 +1115,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
                 : token
         if token != NoToken
         {
-            program.reportToken(body.unit, .SemaNoteConstantDeclaredHere, token, {"sym", name})
+            program.reportToken(unit, .SemaNoteConstantDeclaredHere, token, {"sym", name})
         }
 
         return Operand.error()
@@ -1043,10 +1128,19 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 
     if target.flags & .Temporary
     {
-        return body.reject(.SemaErrAssignToTemporary, node)
+        return rejectTemporary(body, node)
     }
 
-    return target.kind == .Place
+    return target.kind == .Place or isConstElement(body, node)
            ? body.reject(.SemaErrAssignToConst, node)
            : body.reject(.SemaErrAssignNotLvalue, node)
+}
+
+// Returns whether an expression names an element of what a constant slice or pointer refers to.
+private func isConstElement(body: *Body, node: NodeId)->bool
+{
+    let tree  = body.tree()
+    let inner = insideParens(tree, node)
+    return tree.kindOf(inner) == .IndexExpr and
+           body.typeOf(lookQuietly(body, tree.slot(inner, 0)).type).flags & .Const != .Zero
 }

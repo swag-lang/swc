@@ -62,7 +62,7 @@ func readLargeAsSmall(large: *Large)->*Small
     return cast(*Small, large)     // swc-expected-error {{sema_err_fallible_cast_requires_handler}}
 }
 
-// GAP compiler.safety.033 - '*void' explicitly bypasses that relationship. Observe the
+// GAP std.compiler.046 - '*void' explicitly bypasses that relationship. Observe the
 // address only: dereferencing this result as Large would really overrun Small.
 func reinterpretSmallAddress()->bool
 {
@@ -76,7 +76,7 @@ func reinterpretSmallAddress()->bool
     Swag.require(reinterpretSmallAddress())
 }
 
-// GAP compiler.safety.033 - reading the union member that was not written turns an integer
+// GAP std.compiler.046 - reading the union member that was not written turns an integer
 // into a pointer with no cast at all: the widest route on the unsafe surface, and the one
 // that needs no ceremony whatsoever. See language.design.055 for the tagged form that would
 // remove it rather than gate it. Left commented because it really does forge a pointer.

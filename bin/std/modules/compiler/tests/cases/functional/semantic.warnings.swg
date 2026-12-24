@@ -63,6 +63,7 @@
            1:31 sema_err_cannot_cast: return value has type 's32', but function 'a' returns 'bool'
            1:31 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
            3:62 sema_err_cannot_cast: argument 1 for call to 'b' has type 'maybe *u8', but parameter 'p' needs '*u8'
+           2:8 sema_note_parameter_declared_here: parameter 'p' of 'b' is declared here
            4:18 sema_err_cannot_cast: cannot cast from 'string' to 'bool'
            7:30 sema_err_modifier_only_integer: modifier '#prom' needs an integer type, found 'f32'"""
     expectMessages(source, expected)

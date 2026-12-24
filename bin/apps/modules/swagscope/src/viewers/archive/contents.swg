@@ -56,7 +56,7 @@ private const ContentsFormats: [16] ContentsFormat = [
     {.Gltf,         ".glb;.gltf;.vrm"},
     {.Fbx,          ".fbx"},
     {.Scene,        ".obj;.stl;.usd;.usda;.usdc;.dae;.3ds"},
-    {.ScenePackage, ".usdz;.3mf"},
+    {.ScenePackage, ".usdz;.3mf;.zae"},
     {.Package,      ".docx;.docm;.dotx;.dotm;.xlsx;.xlsm;.xltx;.xltm;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.vsdx;.xps;.oxps"}]
 
 // Returns what `path` can hold, from its name alone: menus ask before any byte is read.

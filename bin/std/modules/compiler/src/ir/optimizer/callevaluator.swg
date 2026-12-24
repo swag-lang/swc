@@ -16,20 +16,17 @@ struct CallEvaluator
 {
     private
     {
-        budget:     s64                    // Instructions that can still run
+        budget:     s64     // Instructions that can still run
         kept:       maybe *const KeptFunctions
         links:      maybe *const CallOrder
-        function:   u32                    // Function whose calls are evaluated, or `NoValue`
-        cycle:      u32                    // Its cycle in `links`
-        definition: Array!{u32}            // Definition of each value of the caller, or `NoValue`
+        function:   u32             // Function whose calls are evaluated, or `NoValue`
+        cycle:      u32             // Its cycle in `links`
+        definition: Array!{u32}     // Definition of each value of the caller, or `NoValue`
         given:      Array!{u64}
-        contracts:  Array!{Answer}         // Tells which functions a processor can round in another way
-
-        answered:   Array!{u32}            // Functions with an answer there
 
         frames:    Array!{EvaluatedCall}
         registers: Array!{EvaluatedValue}
-        memory:    Array!{u8}              // Stack variables of the calls in progress
+        memory:    Array!{u8}     // Stack variables of the calls in progress
 
         results:   Array!{KnownResult}
         arguments: Array!{u64}
@@ -57,7 +54,7 @@ impl KeptFunctions
     mtd keep(function: *const IrFunction, index: u32)
     {
         let copy = Memory.new!{IrFunction}()
-        deref copy = deref function
+        deref copy        = deref function
         .functions[index] = copy
     }
 
@@ -106,33 +103,24 @@ private enum ResultState: u8
     Refused
 }
 
-private enum Answer: u8
-{
-    Unknown
-    Yes
-    No
-}
-
-private const Rewritten     = NoValue - 1     // Definition of a value that has several ones
+private const Rewritten      = NoValue - 1     // Definition of a value that has several ones
 private const FunctionBudget = 4_000_000_s64
-private const CallBudget    = 1_000_000_s64
-private const MaxMemory     = 1_u64 << 20
-private const MaxRegisters  = 1_u64 << 20
-private const MaxResults    = 1_u64 << 16
-private const MaxArguments  = 8
-private const BucketCount   = 4096_u64
+private const CallBudget     = 1_000_000_s64
+private const MaxMemory      = 1_u64 << 20
+private const MaxRegisters   = 1_u64 << 20
+private const MaxResults     = 1_u64 << 16
+private const MaxArguments   = 8
+private const BucketCount    = 4096_u64
 
 impl CallEvaluator
 {
     // Forgets the functions of the previous module. `kept` holds the ones of this module that were kept, and
     // `links` the functions that each one can reach.
-    mtd start(module: *const IrModule, kept: *const KeptFunctions, links: *const CallOrder)
+    mtd start(kept: *const KeptFunctions, links: *const CallOrder)
     {
         .kept  = kept
         .links = links
-        .answered.clear()
         reset(ref .buckets, BucketCount, NoValue)
-        reset(ref .contracts, module.functions.count, Answer.Unknown)
         .results.clear()
         .startFunction(NoValue)
     }
@@ -142,20 +130,13 @@ impl CallEvaluator
     {
         .function = index
         .cycle    = index == NoValue ? NoValue : .links!.cycleOf[index]
-        .budget = FunctionBudget
+        .budget   = FunctionBudget
         .arguments.clear()
         if .results.count != 0
         {
             .results.clear()
             .buckets.fill(NoValue)
         }
-
-        for index in .answered
-        {
-            .contracts[index] = .Unknown
-        }
-
-        .answered.clear()
     }
 
     // Replaces calls of `function` by their result, and tells whether there was one.
@@ -316,8 +297,7 @@ private impl CallEvaluator
         .budget -= cast(s64, (size + function.values.count) / 8)
         if function.isKept or
            start + size > MaxMemory or
-           first + function.values.count > MaxRegisters or
-           .canContract(function, index)
+           first + function.values.count > MaxRegisters
         {
             return false
         }
@@ -330,26 +310,6 @@ private impl CallEvaluator
         }
 
         return true
-    }
-
-    // Tells whether a multiplication and an addition of the function can be rounded once.
-    mtd canContract(function: *const IrFunction, index: u32)->bool
-    {
-        if .contracts[index] == .Unknown
-        {
-            .answered.add(index)
-            var multiplies = false
-            var adds       = false
-            for ref inst in function.code
-            {
-                multiplies = multiplies or inst.op == .MulF
-                adds       = adds or inst.op == .AddF or inst.op == .SubF
-            }
-
-            .contracts[index] = multiplies and adds and not function.isStrictFloat ? Answer.Yes : Answer.No
-        }
-
-        return .contracts[index] == .Yes
     }
 
     mtd leave(value: EvaluatedValue)
@@ -490,7 +450,7 @@ private impl CallEvaluator
         let place   = registers[inst.a]
         let size    = isBlock ? inst.imm : cast(u64, sizeOf(inst.type))
         let start   = isBlock ? place.bits : place.bits + #wrap inst.imm
-        if not place.isAddress or not .isInMemory(start, size)
+        if not place.isAddress or not .isInMemory(start, size) or (not isBlock and isVector(inst.type))
         {
             return false
         }
@@ -576,7 +536,7 @@ private impl CallEvaluator
             }
 
             .budget -= 1
-            at = known.next
+            at      = known.next
         }
 
         return NoValue

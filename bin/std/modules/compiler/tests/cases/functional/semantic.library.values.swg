@@ -149,8 +149,8 @@
            func go(k: s32) fail { switch k
             {
             case 1:
-             let b = try mf(2).p()
-             Swag.print("B", deref b, " ")
+             let b = deref (try mf(2).p())
+             Swag.print("B", b, " ")
             default: Swag.print("x")
             }
             Swag.print("E ") }
@@ -165,8 +165,8 @@
            impl D { mtd opDrop() { Swag.print("d", .v, " ") }
             mtd const p()->[..] const s32 => Swag.makeSlice(ref .v, 1) }
            func mf(v: s32)->D fail { return D{v, 1} }
-           #main { let b = expect mf(2).p()
-            Swag.print("B", b[0], " ") }"""
+           #main { let b = (expect mf(2).p())[0]
+            Swag.print("B", b, " ") }"""
     expectOutput(source, "d2 B2 ")
 }
 

@@ -191,8 +191,9 @@ private impl InlineState
     }
 }
 
+// Displays the text of one block of a [[Gui.Markdown.View]], which creates and owns it.
 #[Swag.Opaque]
-struct InlineView
+public struct InlineView
 {
     using wnd: Wnd
 

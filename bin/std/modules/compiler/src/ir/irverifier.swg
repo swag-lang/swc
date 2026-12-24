@@ -33,26 +33,24 @@ impl IrVerification
 //     Core.Console.println(check.message)
 // }
 // ```
-func verifyModule(module: *const IrModule)->IrVerification => verifyParts(module, module.data.count)
-
-// Checks a module as [[Compiler.verifyModule]] does, when its `dataCount` bytes of data are somewhere else.
-internal func verifyParts(module: *const IrModule, dataCount: u64)->IrVerification
+func verifyModule(module: *const IrModule)->IrVerification
 {
-    var result = IrVerification{message: moduleDefect(module, dataCount)}
+    var result = IrVerification{message: moduleDefect(module, module.data.count)}
     for i in module.functions.count where result.isValid()
     {
-        result = verifyCode(module, cast(u32, i), dataCount)
+        result = verifyFunction(module, cast(u32, i))
     }
 
     return result
 }
 
 // Checks function `index` of `module`: its blocks, its instructions, their operands and their types.
-func verifyFunction(module: *const IrModule, index: u32)->IrVerification => verifyCode(module, index, module.data.count)
+func verifyFunction(module: *const IrModule, index: u32)->IrVerification => verifyCode(module, ref module.functions[index], index, module.data.count)
 
-private func verifyCode(module: *const IrModule, index: u32, dataCount: u64)->IrVerification
+// Checks a function that calls those of `module`, for `dataCount` bytes of data. Messages name it `index`.
+internal func verifyCode(module: *const IrModule, function: *const IrFunction, index: u32, dataCount: u64)->IrVerification
 {
-    var verifier = IrVerifier{module, ref module.functions[index], index, dataCount}
+    var verifier = IrVerifier{module, function, index, dataCount}
     discard verifier.checkDeclarations() and verifier.checkLayout() and verifier.checkCode()
     return #move verifier.result
 }
@@ -331,6 +329,43 @@ private impl IrVerifier
                .fails("operation % does not work on lanes of type %", unwrap #typeof(IrVector).values[code].name, nameOf(inst.type))
     }
 
+    // Checks a `Packed`, whose operands are vectors but for the few that take a scalar.
+    mtd requirePacked(inst: *const IrInst)->bool
+    {
+        let detail = inst.detail
+        if (detail & 0xFF) >= #typeof(IrVector).values.count or (detail >> 20 & 0xF) >= #typeof(IrType).values.count
+        {
+            return .fails("vector operation % does not exist", detail)
+        }
+
+        let op   = vectorOpOf(detail)
+        let lane = packedLane(detail)
+        let type = packedType(detail)
+        let last = cast(u32, inst.imm)
+        if inst.type != packedResult(detail)
+        {
+            return .fails("gives %, not %", nameOf(packedResult(detail)), nameOf(inst.type))
+        }
+
+        if op == .Extract or op == .Insert
+        {
+            let size = sizeOf(lane)
+            if size == 0 or size >= sizeOf(type) or selectorOf(detail) >= sizeOf(type) / size
+            {
+                return .fails("vectors do not have lane % of type %", selectorOf(detail), nameOf(lane))
+            }
+        }
+        else if op == .CpuId or op == .ReadXcr0 or (op != .Constant and not acceptsLanes(op, lane))
+        {
+            return .fails("operation % does not work on lanes of type %", unwrap #typeof(IrVector).values[detail & 0xFF].name, nameOf(lane))
+        }
+
+        return .require("dst", inst.dst, inst.type) and
+               .require("a", inst.a, packedFirst(detail)) and
+               (isUnary(op) ? inst.b == inst.a or .fails("operand b is not a") : .require("b", inst.b, packedSecond(detail))) and
+               (not readsTarget(op) ? last == inst.a or .fails("operand imm is not a") : .require("imm", last, type))
+    }
+
     mtd requireInteger(type: IrType)->bool => isInteger(type) or .fails("works on integers, not on %", nameOf(type))
     mtd requireFloat(type: IrType)->bool   => isFloat(type) or .fails("works on floats, not on %", nameOf(type))
 
@@ -368,7 +403,16 @@ private impl IrVerifier
         case .Neg, .Not:
             return .requireInteger(type) and .require("dst", inst.dst, type) and .require("a", inst.a, type)
 
-        case .NegF, .SqrtF:
+        case .MulHigh:
+            return (type == .I64 or .fails("works on I64, not on %", nameOf(type))) and .checkBinary(inst, type)
+
+        case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
+            return .requireInteger(type) and
+                   (type == .I32 or type == .I64 or .fails("works on 32 or 64 bits, not on %", nameOf(type))) and
+                   .require("dst", inst.dst, type) and
+                   .require("a", inst.a, type)
+
+        case .NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF:
             return .requireFloat(type) and .require("dst", inst.dst, type) and .require("a", inst.a, type)
 
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
@@ -383,6 +427,11 @@ private impl IrVerifier
         case .ExtendS, .ExtendU, .Truncate, .IntToFloatS, .IntToFloatU,
              .FloatToIntS, .FloatToIntU, .FloatToFloat, .BitCast:
             return .require("dst", inst.dst, type) and .checkConversion(inst)
+
+        case .LoadThread:
+            return (type == .I64 or .fails("works on 64 bits, not on %", nameOf(type))) and
+                   .require("dst", inst.dst, type) and
+                   .require("a", inst.a, .I64)
 
         case .Load:
             return .require("dst", inst.dst, type) and .require("a", inst.a, .I64)
@@ -417,6 +466,9 @@ private impl IrVerifier
                    .require("b", inst.b, .I64) and
                    .require("imm", cast(u32, inst.imm), .I64) and
                    .requireVector(inst)
+
+        case .Packed:
+            return .requirePacked(inst)
 
         case .MemEqual:
             return .require("dst", inst.dst, .I8) and

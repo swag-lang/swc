@@ -13,8 +13,9 @@ private struct Loop
     doubted: Array!{u32}     // Facts that could be asserted again around the loop
 }
 
-private func openLoop(body: *Body, nodes: NodeId...)->Loop
+private func openLoop(body: *Body, node: NodeId, nodes: NodeId...)->Loop
 {
+    let before = saveFacts(body)
     forgetChanged(body, nodes)
     let doubted = body.doubted
     doubtFacts(body, nodes)
@@ -22,8 +23,56 @@ private func openLoop(body: *Body, nodes: NodeId...)->Loop
     var loop    = Loop{test: builder.addBlock(), step: builder.addBlock(), after: builder.addBlock()}
     loop.facts   = saveFacts(body)
     loop.doubted = doubted
-    body.jumps.add(JumpScope{kind: .Loop, onBreak: loop.after, onContinue: loop.step, defers: body.defers.count})
+    var jump = JumpScope{kind: .Loop, onBreak: loop.after, onContinue: loop.step, defers: body.defers.count, node: node}
+    for path in before where (body.isFunction or body.isInferring) and not body.checked.contains(path)
+    {
+        // Each turn can prove it again. The function is written once more without it when one does not.
+        let name    = body.paths[path - 1].name
+        let isPlain = not isValueMark(name) and (body.paths[path - 1].parent == 0 or name & CaseMark == 0)
+        if isPlain and not body.failed.contains(keyOfProof(body, node, path))
+        {
+            jump.assumed.add(path)
+            body.checked.add(path)
+            body.doubted.add(path)
+        }
+    }
+
+    body.jumps.add(#move jump)
     return loop
+}
+
+// Identifies a proof about a place that holds when a loop begins.
+private func keyOfProof(body: *const Body, node: NodeId, path: u32)->u64
+{
+    var result = cast(u64, node) << 32 | body.unit
+    var item   = path
+    while item != 0
+    {
+        let record = ref body.paths[item - 1]
+        let name   = record.parent != 0 ? record.name : body.locals[record.name - 1].name
+        result = (result ^ name) * #wrap 0x0000_0100_0000_01B3
+        item   = record.parent
+    }
+
+    return result
+}
+
+// Looks for the proofs a loop started with that do not hold where its next turn begins.
+func confirmProofs(body: *Body, jump: u64)
+{
+    if body.builder.isDead
+    {
+        return
+    }
+
+    for path in body.jumps[jump].assumed where not body.checked.contains(path)
+    {
+        let key = keyOfProof(body, body.jumps[jump].node, path)
+        if not body.failed.contains(key)
+        {
+            body.failed.add(key)
+        }
+    }
 }
 
 private func closeLoop(body: *Body, loop: *const Loop)
@@ -40,17 +89,22 @@ func lowerWhile(body: *Body, node: NodeId)
     let builder   = ref body.builder
     let condition = tree.child(node, Slot.WhileStmt.Condition)
     let inner     = tree.child(node, Slot.WhileStmt.Body)
-    var loop      = openLoop(body, condition, inner)
+    var loop      = openLoop(body, node, condition, inner)
     let enter     = builder.addBlock()
     builder.begin(loop.test)
     discard lowerCondition(body, condition, enter, loop.after)
+
+    // The condition was evaluated whatever ends the loop: what it asserts still holds, unless the body changes it.
+    loop.facts = saveFacts(body)
     builder.begin(enter)
     applyFacts(body, condition, true)
     lowerStatement(body, inner)
+    confirmProofs(body, body.jumps.count - 1)
     builder.jump(loop.step)
     beginStep(builder, loop.step)
     builder.jump(loop.test)
     closeLoop(body, ref loop)
+    forgetChanged(body, inner)
 }
 
 // Begins the block that ends an iteration, without a trap when no iteration ends.
@@ -63,9 +117,10 @@ func lowerForever(body: *Body, node: NodeId)
 {
     let builder = ref body.builder
     let inner   = body.tree().child(node, Slot.InfiniteLoopStmt.Body)
-    var loop    = openLoop(body, inner)
+    var loop    = openLoop(body, node, inner)
     builder.begin(loop.test)
     lowerStatement(body, inner)
+    confirmProofs(body, body.jumps.count - 1)
     beginStep(builder, loop.step)
     builder.jump(loop.test)
     closeLoop(body, ref loop)
@@ -80,16 +135,19 @@ func lowerForStyle(body: *Body, node: NodeId)
     let step      = tree.child(node, Slot.ForCStyleStmt.Step)
     let inner     = tree.child(node, Slot.ForCStyleStmt.Body)
     lowerVariables(body, tree.child(node, Slot.ForCStyleStmt.Var))
-    var loop  = openLoop(body, condition, step, inner)
+    var loop  = openLoop(body, node, condition, step, inner)
     let enter = builder.addBlock()
     builder.begin(loop.test)
     discard lowerCondition(body, condition, enter, loop.after)
     builder.begin(enter)
     applyFacts(body, condition, true)
     lowerStatement(body, inner)
+    confirmProofs(body, body.jumps.count - 1)
     restoreFacts(body, ref loop.facts)
+    body.checked.add(body.jumps.back().assumed.toSlice())
     beginStep(builder, loop.step)
     lowerStatement(body, step)
+    confirmProofs(body, body.jumps.count - 1)
     builder.jump(loop.test)
     closeLoop(body, ref loop)
     closeScope(body, mark)
@@ -146,7 +204,8 @@ func lowerFor(body: *Body, node: NodeId)
             return
         }
 
-        lowerElements(body, node, names, enumValues(body, value.type))
+        // The values have the type of the enum, whatever the alias that names it.
+        lowerElements(body, node, names, enumValues(body, body.program.types.plainOf(value.type)))
         return
     }
 
@@ -195,7 +254,8 @@ func lowerFor(body: *Body, node: NodeId)
 
     if kind == .Struct or kind == .Record
     {
-        body.report(.SemaErrTypeNotVisitable, what, {"type", body.program.typeName(value.type)})
+        let isTuple = body.typeOf(value.type).flags & .Tuple
+        body.report(isTuple ? .SemaErrTypeNotIndexable : .SemaErrTypeNotVisitable, what, {"type", body.program.typeName(value.type)})
         return
     }
 
@@ -254,8 +314,8 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
     let lowNode     = tree.child(range, Slot.RangeExpr.Low)
     let highNode    = tree.child(range, Slot.RangeExpr.High)
     let isInclusive = tree.node(range).flags & NodeFlag.RangeInclusive != 0
-    let left        = body.detach(evaluateValue(body, lowNode))
-    let right       = body.detach(evaluateValue(body, highNode))
+    var left        = body.detach(evaluateValue(body, lowNode))
+    var right       = body.detach(evaluateValue(body, highNode))
     if left.isError() or right.isError()
     {
         return
@@ -277,21 +337,21 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
         return
     }
 
-    var low  = settle(body, settleBeside(body, left, right, lowNode), lowNode)
-    var high = settle(body, settleBeside(body, right, low.isError() ? left : low, highNode), highNode)
+    let first  = adaptBound(body, left, right, lowNode)
+    let second = adaptBound(body, right, first, highNode)
+    if first.isError() or second.isError()
+    {
+        return
+    }
+
+    var low  = settle(body, settleBeside(body, first, second, lowNode), lowNode)
+    var high = settle(body, settleBeside(body, second, low.isError() ? first : low, highNode), highNode)
     if low.isError() or high.isError()
     {
         return
     }
 
-    var type = promote(program, low.type, high.type)
-    if type == Native.Invalid
-    {
-        // Only the widest type without a sign has none in common with the others, whose value can fit it.
-        let other = low.type == Native.U64 ? high : low
-        type = accepts(program, other, Native.U64, {}) ? Native.U64 : type
-    }
-
+    let type = promote(program, low.type, high.type)
     if type == Native.Invalid
     {
         discard rejectOperands(body, left, right, range, lowNode, highNode)
@@ -311,6 +371,27 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
     }
 
     lowerCounter(body, node, names, low, high, isInclusive)
+}
+
+// Gives a constant bound without a suffix, the first one before the other, the type of its peer when that holds it.
+private func adaptBound(body: *Body, value, peer: Operand, node: NodeId)->Operand
+{
+    let isBare  = value.kind == .Constant and not (value.flags & .Suffixed) and body.kindOf(value.type) != .Rune
+    let isTyped = TypeTable.isInteger(body.kindOf(peer.type)) and body.kindOf(peer.type) != .IntegerLiteral
+    if not isBare or not isTyped
+    {
+        return value
+    }
+
+    // A number without a type has no other one to take, so one that does not fit is an error.
+    if body.kindOf(value.type) == .IntegerLiteral
+    {
+        return convert(body, value, peer.type, node)
+    }
+
+    // Between types of the same sign, the widest one holds both.
+    let isOther = TypeTable.isSigned(body.kindOf(value.type)) != TypeTable.isSigned(body.kindOf(peer.type))
+    return isOther and accepts(body.program, value, peer.type, {}) ? convert(body, value, peer.type, node) : value
 }
 
 // Lowers a loop over the numbers from `low` to `high`, which have the same type.
@@ -341,7 +422,7 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
     body.store(held, low)
 
-    var loop  = openLoop(body, body.tree().slot(node, 2), inner)
+    var loop  = openLoop(body, node, body.tree().slot(node, 2), inner)
     let enter = builder.addBlock()
     let below = isSigned ? IrOp.LtS : IrOp.LtU
     let upTo  = isSigned ? IrOp.LeS : IrOp.LeU
@@ -353,8 +434,10 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     }
     else
     {
+        // The body of a loop over no number never runs, and leaves nothing.
+        let isEmpty = not hasNext and low.kind == .Constant and high.kind == .Constant and low.bits == high.bits
         builder.begin(loop.test)
-        builder.branch(builder.compare(below, type, body.scalar(held), last), enter, loop.after)
+        builder.branch(builder.compare(below, type, body.scalar(held), last), isEmpty ? loop.after : enter, loop.after)
         builder.begin(enter)
     }
 
@@ -363,7 +446,7 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
         discard body.declareLocal(name, names[0], held)
     }
 
-    lowerInside(body, node, ref loop)
+    lowerInside(body, node, ref loop, false)
     beginStep(builder, loop.step)
     if isInclusive
     {
@@ -420,7 +503,9 @@ private func declareCounter(body: *Body, names: [..] const u32, place: u64, coun
 }
 
 // Lowers the body of a `for`, and the condition that chooses its iterations.
-private func lowerInside(body: *Body, node: NodeId, loop: *const Loop)
+//
+// As in `swc-cpp`, the condition of a loop over numbers proves nothing to its body.
+private func lowerInside(body: *Body, node: NodeId, loop: *const Loop, provesBody: bool)
 {
     let tree       = body.tree()
     let constraint = tree.slot(node, 2)
@@ -429,10 +514,26 @@ private func lowerInside(body: *Body, node: NodeId, loop: *const Loop)
         let chosen = body.builder.addBlock()
         discard lowerCondition(body, constraint, chosen, loop.step)
         body.builder.begin(chosen)
-        applyFacts(body, constraint, true)
+        confirmProofs(body, body.jumps.count - 1)
+        if provesBody
+        {
+            applyFacts(body, constraint, true)
+        }
     }
 
     lowerStatement(body, tree.slot(node, 3))
+    confirmProofs(body, body.jumps.count - 1)
+}
+
+// Remembers what the `where` of a loop proves. `swc-cpp` does not know it, so the code can assert it again.
+func applyWhere(body: *Body, constraint: NodeId)
+{
+    let known = saveFacts(body)
+    applyFacts(body, constraint, true)
+    for path in body.checked where not known.contains(path) and not body.doubted.contains(path)
+    {
+        body.doubted.add(path)
+    }
 }
 
 // Returns an array with every value of an enum.
@@ -482,7 +583,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
 
     let index = builder.newValue(.I64)
     builder.copyTo(index, builder.constant(.I64, 0))
-    var loop  = openLoop(body, body.tree().slot(node, 2), inner)
+    var loop  = openLoop(body, node, body.tree().slot(node, 2), inner)
     let enter = builder.addBlock()
     builder.begin(loop.test)
     builder.branch(builder.compare(.LtU, .I64, index, count), enter, loop.after)
@@ -511,9 +612,14 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
             held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
             discard body.declareLocal(name, names[0], held)
         }
+
+        if body.locals.back().value.kind == .Value
+        {
+            nameLocal(body)
+        }
     }
 
-    var place = Operand.value(Native.U64, index)
+    var place   = Operand.value(Native.U64, index)
     let indexer = isArray ? types.get(value.type).index : 0_u32
     if indexer != 0
     {
@@ -523,7 +629,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
     }
 
     declareCounter(body, names, 1, place, inner)
-    lowerInside(body, node, ref loop)
+    lowerInside(body, node, ref loop, true)
     beginStep(builder, loop.step)
     advance(body, index, .I64)
     builder.jump(loop.test)

@@ -84,13 +84,24 @@ func nodeOfUse(program: *const Program, uses: u32, name: string)->NodeId
     return 0
 }
 
-// Returns whether a test runs with the tags that were asked for.
+// Returns whether a test runs with the sources and the tags that were asked for.
 //
 // A tag after `!` leaves its tests out, whatever the others are. A test whose tag starts with `integration.` needs
 // something that only a chosen run gives, such as a display, so that it is left out unless its tag is asked for.
-func isSelected(program: *const Program, uses: u32)->bool
+func isSelected(program: *const Program, info: *const FunctionInfo)->bool
 {
-    let tag         = tagOfTest(program, uses)
+    var isKept = program.testFiles.isEmpty()
+    for ref file in program.testFiles
+    {
+        isKept = isKept or Utf8.contains(cast([..] const u8, program.units[info.unit].source.path), file.toString())
+    }
+
+    if not isKept
+    {
+        return false
+    }
+
+    let tag         = tagOfTest(program, info.attributes.uses)
     var hasIncluded = false
     var isIncluded  = false
     for ref filter in program.testTags
@@ -248,7 +259,7 @@ func adoptUse(program: *Program, index: u32)->bool
 }
 
 // Finds the declaration of an attribute and the values of its parameters, or reports why there is none.
-private func resolveUse(program: *Program, index: u32)
+func resolveUse(program: *Program, index: u32)
 {
     discard adoptUse(program, index)
     let use = program.attributeUses[index]
@@ -282,7 +293,9 @@ private func resolveUse(program: *Program, index: u32)
             return
         }
 
+        program.namesAttribute = program.treeOf(use.unit).kindOf(use.name) == .Identifier
         let found = evaluate(ref body, use.name)
+        program.namesAttribute = false
         if found.isError()
         {
             return

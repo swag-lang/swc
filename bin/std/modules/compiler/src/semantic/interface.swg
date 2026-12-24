@@ -137,19 +137,20 @@ func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
     let program = body.program
     let place   = program.interfaces.items[implementationFor(program, type, goal) - 1].symbol
     let shape   = program.types.interfaceOf(goal).symbol
-    for i in program.functions.count
+    let count   = program.constrained.count
+    for i in count
     {
-        let info = deref program.function(cast(u32, i))
+        let index = program.constrained[i]
+        let info  = deref program.function(index)
         if info.container != place or
-           not info.hasConstraints or
            info.generic != 0 or
            program.find(shape, program.symbols[info.symbol].name) == 0
         {
             continue
         }
 
-        resolveSignature(program, cast(u32, i))
-        if not acceptsConstraints(body, cast(u32, i), node)
+        resolveSignature(program, index)
+        if not acceptsConstraints(body, index, node)
         {
             return false
         }
@@ -428,7 +429,9 @@ private func findNested(body: *Body, owner: SymbolId, name: NameId)->SymbolId
         if found != 0 and program.symbols[found].kind == .Function
         {
             let info = program.function(program.symbols[found].index)
-            if info.isMethod and program.types.kindOf(info.receiver) == .Struct and program.types.structOf(info.receiver).symbol == owner
+            if info.isMethod and
+               program.types.kindOf(info.receiver) == .Struct and
+               program.types.structOf(info.receiver).symbol == owner
             {
                 return found
             }
@@ -753,7 +756,24 @@ func implementedBy(program: *const Program, symbol: SymbolId)->Array!{TypeId}
 // ------------------------------------------------------------------------------------------------
 // Conversions
 
-// Decides how a value becomes an interface.
+// Returns whether no method of an interface can write its receiver.
+private func onlyReads(program: *const Program, goal: TypeId)->bool
+{
+    let layout = program.types.interfaceOf(goal)
+    for i in layout.firstMethod until layout.firstMethod + layout.methodCount
+    {
+        let info = ref program.functions[i]
+        if program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncConst == 0
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Decides how a value becomes an interface. A field of a receiver that is only read becomes one whose methods all
+// promise to read it.
 func planToInterface(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let types  = ref program.types
@@ -801,9 +821,13 @@ func planToInterface(program: *const Program, value: Operand, target: TypeId, co
         return {.Fail, .SemaErrCannotCastConst}
     }
 
-    const Writable = OperandFlags.Mutable | .Let | .Parameter | .Temporary
+    const Writable = OperandFlags.Mutable | .Parameter | .Temporary
     let isHidden = isPointer ? source.flags & .Const != .Zero : value.flags & Writable == .Zero
-    let isKept   = result.flags & .Const != .Zero or context.unconst
+    let isKept   = result.flags & .Const != .Zero or
+                   context.unconst or
+                   value.kind == .Place and
+                   value.flags & .Dotted and
+                   onlyReads(program, goal)
     return isHidden and not isKept ? {.Fail, .SemaErrCannotCastConst} : {.ToInterface, .SemaErrCannotCast}
 }
 
@@ -834,6 +858,11 @@ func makeInterfaceOf(body: *Body, value: Operand, target: TypeId, node: NodeId)-
     if held.kind == .Data and not found.isPointer
     {
         return Operand.data(target, held.bits + found.offset, table)
+    }
+
+    if not isPointer
+    {
+        keepInFrame(body, held)
     }
 
     let base    = isPointer ? body.scalar(held) : body.addressOf(held)

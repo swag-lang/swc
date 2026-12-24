@@ -13,6 +13,7 @@ namespace System
     func close(descriptor: s32)->s64;
     func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64;
     func unmap(address, size: u64)->s64;
+    func action(signal: s32, new, old, size: u64)->s64;
 }
 """
 
@@ -49,6 +50,53 @@ namespace Host
 
         discard System.close(cast(s32, file))
         return total
+    }
+}
+
+namespace Fault
+{
+    // Gives the faults back to the system, which ends the process by a signal.
+    func release()
+    {
+        var none: [4] u64
+        for signal in [11, 7, 8] { discard System.action(signal, cast(u64, ref none[0]), 0, 8) }
+    }
+
+    // Sends the thread to the routine that stops the program, with the place of the instruction that the
+    // processor refused. The kernel ends the signal first, so this stop is like any other.
+    //
+    // Each row holds an offset in the code, then the position from there on in its upper half. The code of the
+    // program starts at `base` with this routine, and the last row is its end. The code before the first row reads and
+    // writes bytes for a function, and leaves the stack as it is: the place is the one of its call.
+    func handle(signal: s32, info, context, rows: u64, count: u32, base: u64)
+    {
+        let registers = cast([*] u64, context + 40)
+        let known     = cast([*] const u64, rows)
+        var place     = registers[16] - #wrap base
+        var position  = 0xFFFF_FFFF_u64
+        if place < known[0] & 0xFFFF_FFFF { place = deref cast(*const u64, registers[15]) - #wrap base - #wrap 1 }
+        if count != 0 and place < known[count - 1] & 0xFFFF_FFFF
+        {
+            var low  = 0_u32
+            var high = count
+            while low < high
+            {
+                let middle = (low + high) / 2
+                if known[middle] & 0xFFFF_FFFF <= place { low = middle + 1 }
+                else { high = middle }
+            }
+
+            if low != 0 { position = known[low - 1] >> 32 }
+        }
+
+        // The system gives no address for one that the processor cannot have.
+        let hasAddress = cast([*] const s32, info)[2] != 0x80
+        let address    = cast([*] const u64, info)[2]
+        registers[8]  = signal == 8 ? 3 : hasAddress and address < 0x1_0000 ? 5 : 11
+        registers[9]  = position
+        registers[12] = 0
+        registers[15] = ((registers[15] - 128) & ~15_u64) - 8
+        registers[16] = base
     }
 }
 """
@@ -212,7 +260,26 @@ namespace Host
 const NativeText = #raw """
 namespace Host
 {
-    func __StopWithPanic(_: u64, text, count, file, fileCount: u64, line, column: u32)
+    func __StopWithPanic(_: u64, text, count, file, fileCount: u64, line, column, kind: u32)
+    {
+        describe(text, count, file, fileCount, line, column, kind)
+        Tests.abandon()
+        System.exit(Stop.ExitCode)
+    }
+
+    func __ReportCheck(_: u64, text, count, file, fileCount: u64, line, column: u32)->u64
+    {
+        if not Tests.isRunning { return 0 }
+        describe(text, count, file, fileCount, line, column, 4)
+        Swag.atomicStore(ref Tests.hasFailed, 1)
+        return 1
+    }
+
+    // The test can have expected those that it reported.
+    func __EndChecks(_: u64, isFailed: u64) { Swag.atomicStore(ref Tests.hasFailed, isFailed != 0 ? 1 : 0) }
+
+    // Writes why the program fails. The kinds are those of `Semantic.MessageKind`.
+    func describe(text, count, file, fileCount: u64, line, column, kind: u32)
     {
         if fileCount != 0
         {
@@ -224,10 +291,14 @@ namespace Host
             Text.write(2, buffer, at)
         }
 
-        Text.writeString(2, "error: panic: ")
-        if count != 0 { Text.write(2, Swag.makeSlice(cast([*] const u8, text), count), count) }
+        Text.writeString(2, kind == 3 ? "error: assertion does not hold" : kind == 4 ? "error: check does not hold" : "error: panic")
+        if count != 0 or kind == 0
+        {
+            Text.writeString(2, ": ")
+            Text.write(2, Swag.makeSlice(cast([*] const u8, text), count), count)
+        }
+
         Text.writeString(2, "\n")
-        System.exit(Stop.ExitCode)
     }
 
     func PrintText(_: u64, text: [*] const u8, count: u64, _: u8)
@@ -261,38 +332,6 @@ namespace Host
         var buffer: [64] u8
         let end = Text.appendFloat(buffer, value)
         Text.write(1, buffer, end)
-    }
-
-    // Clears the bits of the fraction. A whole number, an infinity or a NaN has none.
-    func Trunc(value: f64)->f64
-    {
-        let bits     = cast #bit (u64, value)
-        let exponent = (bits >> 52) & 0x7FF
-        if exponent >= 1075 { return value }
-        if exponent < 1023 { return cast #bit (f64, bits & 0x8000_0000_0000_0000_u64) }
-        let fraction = 0x000F_FFFF_FFFF_FFFF_u64 >> cast(u32, exponent - 1023)
-        return cast #bit (f64, bits & ~fraction)
-    }
-
-    func Floor(value: f64)->f64
-    {
-        let whole = Trunc(value)
-        return whole > value ? whole - 1.0 : whole
-    }
-
-    func Ceil(value: f64)->f64
-    {
-        let whole = Trunc(value)
-        return whole < value ? whole + 1.0 : whole
-    }
-
-    func Round(value: f64)->f64
-    {
-        let whole    = Trunc(value)
-        let fraction = value - whole
-        if fraction >= 0.5 { return whole + 1.0 }
-        if fraction <= -0.5 { return whole - 1.0 }
-        return whole
     }
 }
 
@@ -421,16 +460,16 @@ namespace Text
 
 namespace Stop
 {
-    // The exit code of a program that `swc` builds, after a panic.
+    // The exit code of a program that `swc-cpp` builds, after a panic.
     const ExitCode = 102_s32
 
-    // A source of the program, as `nativeruntime.swg` writes it. The places count from the first record.
+    // A source of the program, as `nativeruntime.swg` writes it. The places count from the start of the table.
     struct Source
     {
         first:     u32     // Position of its first byte in the program
         path:      u32     // Place of its path
         pathCount: u32
-        lines:     u32     // Place of the offset of each line
+        lines:     u32     // Place of the lines: what each one adds to the index and to the offset of the previous one
         lineCount: u32
     }
 
@@ -447,37 +486,66 @@ namespace Stop
         case 6:  return "dynamic cast does not match the concrete type"
         case 7:  return "argument is outside the accepted domain"
         case 8:  return "cannot access the payload because a different tagged-union case is active"
-        case 9:  return "uncaught runtime error"
+        case 9:  return "a breakpoint was reached without a debugger"
+        case 10: return "uncaught runtime error"
+        case 11: return "memory access violation"
         default: return "runtime error"
+        }
+    }
+
+    // What precedes the sources.
+    struct Sources
+    {
+        count: u32
+        end:   u32     // Position after the last source
+    }
+
+    // Reads a number of the lines, by groups of 7 bits, and returns where the next one starts.
+    func readNumber(from: [*] const u8, number: *u32)->[*] const u8
+    {
+        var at    = from
+        var shift = 0_u32
+        while true
+        {
+            let byte = at[0]
+            deref number |= (cast(u32, byte) & 127) << shift
+            shift += 7
+            at    += 1
+            if byte < 128 { return at }
         }
     }
 
     // Reports why the program stops, on the error output, and ends the process. A position without a
     // bit at zero is not in a source.
-    func report(sources: [*] const Source, sourceCount, trap, position: u32)
+    func report(sources: *const Sources, trap, position: u32)
     {
-        let bytes = cast([*] const u8, sources)
-        var index = 0_u32
-        while index + 1 < sourceCount and position >= sources[index + 1].first { index += 1 }
-
-        if position != 0xFFFF_FFFF and index < sourceCount
+        if position < sources.end
         {
-            let source = ref sources[index]
-            let lines  = cast([*] const u32, bytes + source.lines)
+            let bytes   = cast([*] const u8, sources)
+            let records = cast([*] const Source, bytes + #sizeof(Sources))
+            var index   = 0_u32
+            while index + 1 < sources.count and position >= records[index + 1].first { index += 1 }
+
+            let source = ref records[index]
             let offset = position - source.first
-            var low    = 0_u32
-            var high   = source.lineCount
-            while high - low > 1
+            var from   = bytes + source.lines
+            var line   = 0_u32
+            var start  = 0_u32
+            for source.lineCount
             {
-                let middle = (low + high) / 2
-                if lines[middle] <= offset { low = middle }
-                else { high = middle }
+                var number   = 0_u32
+                var distance = 0_u32
+                from = readNumber(from, ref number)
+                from = readNumber(from, ref distance)
+                if start + distance > offset { break }
+                line  += number
+                start += distance
             }
 
             var buffer: [48] u8
             var at = Text.append(buffer, 0, ":")
-            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, low + 1)), ":")
-            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, offset - lines[low] + 1)), ": ")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, line + 1)), ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, offset - start + 1)), ": ")
             let count = cast(u64, source.pathCount)
             Text.write(2, Swag.makeSlice(bytes + source.path, count), count)
             Text.write(2, buffer, at)
@@ -486,7 +554,74 @@ namespace Stop
         Text.writeString(2, "error: ")
         Text.writeString(2, reason(trap))
         Text.writeString(2, "\n")
+        Tests.abandon()
         System.exit(ExitCode)
+    }
+}
+
+// What a file of tests says of them, in the lines of `bin/runtime/tests.swg`: a change there is a change here.
+namespace Tests
+{
+    var executed:  u32
+    var failed:    u32
+    var hasFailed: u32     // A check of the test that runs did not hold
+    var isRunning: bool
+    var name:      string = ""
+
+    func begin(text: [*] const u8, count: u64)
+    {
+        name = Swag.makeString(text, count)
+        writeEvent("start")
+        hasFailed = 0
+        executed  += 1
+        isRunning = true
+    }
+
+    func end()
+    {
+        isRunning = false
+        let isPassed = Swag.atomicLoad(ref hasFailed) == 0
+        failed += isPassed ? 0 : 1
+        writeEvent(isPassed ? "pass" : "fail")
+    }
+
+    // Ends the test that runs, which stops the process: the next ones could wait for what it holds.
+    func abandon()
+    {
+        if not isRunning { return; }
+        hasFailed = 1
+        end()
+        writeTally()
+    }
+
+    func finish()
+    {
+        writeTally()
+        if failed != 0 { System.exit(Stop.ExitCode) }
+    }
+
+    func writeTally()
+    {
+        var line: [96] u8
+        let at = Text.append(line, writeCounts(line, Text.append(line, 0, "[swag.test] ")), "\n")
+        Text.write(1, line, at)
+    }
+
+    func writeCounts(line: [..] u8, from: u64)->u64
+    {
+        var at = Text.append(line, from, "executed=")
+        at = Text.append(line, Text.appendUnsigned(line, at, cast(u64, executed)), " failed=")
+        return Text.appendUnsigned(line, at, cast(u64, failed))
+    }
+
+    func writeEvent(event: string)
+    {
+        var line: [96] u8
+        var at = Text.append(line, Text.append(line, 0, "[swag.test] event="), event)
+        at = Text.append(line, writeCounts(line, Text.append(line, at, " ")), " name=")
+        Text.write(1, line, at)
+        Text.writeString(1, name)
+        Text.writeString(1, "\n")
     }
 }
 """

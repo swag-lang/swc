@@ -32,6 +32,8 @@ enum SectionType: u32
     Dynamic        = 6
     Zeros          = 8     // Nothing in the file
     DynamicSymbols = 11
+    VersionNeeds   = 0x6FFF_FFFE     // Versions that a library must have
+    SymbolVersions = 0x6FFF_FFFF     // Version of each symbol of the loader
 }
 
 // Tells what the program can do with a section.
@@ -52,6 +54,7 @@ enum SymbolType: u8
     LocalFunction  = 0x02
     LocalSection   = 0x03
     GlobalUnknown  = 0x10
+    GlobalData     = 0x11
     GlobalFunction = 0x12
 }
 
@@ -60,6 +63,7 @@ enum RelaType: u32
 {
     Address      = 1      // 64-bit address
     Distance     = 2      // 32-bit distance
+    Copy         = 5      // The variable of a library, copied by the loader
     GlobalSlot   = 6      // 64-bit address of a symbol, written by the loader
     Relative     = 8      // 64-bit address of a byte of the file, written by the loader
     Offset       = 10     // 32-bit address, for a place in a section that is not loaded
@@ -196,6 +200,11 @@ impl Writer
             .symbol(names.add("_trap"), .LocalFunction, section, address + code.trap.start, code.trap.size)
         }
 
+        if code.routines.size and program.hasSymbols
+        {
+            .symbol(names.add("_bytes"), .LocalFunction, section, address + code.routines.start, code.routines.size)
+        }
+
         for ref it in code.systemCalls where program.hasSymbols
         {
             .symbol(names.add(program.module.hosts[it.host].name.toString()), .LocalFunction, section, address + it.range.start, it.range.size)
@@ -227,24 +236,25 @@ impl Writer
         return firstImport
     }
 
-    // Writes the sections of the debug information. `text` is the address of the code.
-    mtd debugInfo(program: *const Native.Program, text: u64)->Dwarf.DebugInfo
+    // Writes the sections of the debug information. `text` is the address of the code, and `data` the one of the module data.
+    mtd debugInfo(program: *const Native.Program, text, data: u64)->Dwarf.DebugInfo
     {
-        func fill(bytes: *Array!{u8}, fields: *const Array!{Dwarf.DebugField}, text: u64)
+        func fill(bytes: *Array!{u8}, fields: *const Array!{Dwarf.DebugField}, text, data: u64)
         {
-            for ref it in deref fields where it.target == .Code
+            for ref it in deref fields where it.target == .Code or it.target == .Data
             {
-                Math.writeLittleEndian(bytes.storage() + it.offset, text + it.addend)
+                Math.writeLittleEndian(bytes.storage() + it.offset, (it.target == .Code ? text : data) + it.addend)
             }
         }
 
         var debug = Dwarf.buildDebugInfo(program)
-        fill(ref debug.info, ref debug.infoFields, text)
-        fill(ref debug.lines, ref debug.lineFields, text)
-        for i in 3
+        fill(ref debug.info, ref debug.infoFields, text, data)
+        fill(ref debug.lines, ref debug.lineFields, text, data)
+        for i in debug.ranges.isEmpty() ? 3_u64 : 4
         {
-            const Names: [3] string = [".debug_abbrev", ".debug_info", ".debug_line"]
-            let bytes = i == 0 ? ref debug.abbreviations : i == 1 ? ref debug.info : ref debug.lines
+            const Names: [4] string = [".debug_abbrev", ".debug_info", ".debug_line", ".debug_ranges"]
+            let parts = [ref debug.abbreviations, ref debug.info, ref debug.lines, ref debug.ranges]
+            let bytes = parts[i]
             let start = .size()
             .copy(bytes.storage(), bytes.count)
             discard .endSection(Section{name: Names[i], type: .Program}, start)

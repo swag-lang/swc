@@ -254,6 +254,57 @@ func parseInteger(text: string, result: *u64)->bool
     return true
 }
 
+// Returns an integer literal in base ten, whatever its size.
+func decimalOf(text: string)->String
+{
+    let base  = not isBased(text) ? 10_u32 : text[1] | 0x20 == 'x' ? 16 : 2
+    let start = base == 10 ? 0_u64 : 2
+    var digits: Array!{u8}     // The units first
+    for i in start until text.count where text[i] != '_'
+    {
+        let c     = text[i]
+        var carry = cast(u32, c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10)
+        for ref digit in digits
+        {
+            carry       += deref digit * base
+            deref digit = cast(u8, carry % 10)
+            carry       /= 10
+        }
+
+        while carry != 0
+        {
+            digits.add(cast(u8, carry % 10))
+            carry /= 10
+        }
+    }
+
+    var result: String
+    for digit in digits.toSlice().reversed()
+    {
+        result.append(cast(rune, digit + '0'))
+    }
+
+    return result
+}
+
+// Returns whether an integer literal takes more than the 128 bits that the compiler computes with.
+func isBeyondReach(text: string)->bool
+{
+    const Limit = "340282366920938463463374607431768211455"
+    let digits = decimalOf(text)
+    if digits.length != Limit.count
+    {
+        return digits.length > Limit.count
+    }
+
+    for c, i in digits.toString() where c != Limit[i]
+    {
+        return c > Limit[i]
+    }
+
+    return false
+}
+
 // Returns whether an integer literal states its base.
 func isBased(text: string)->bool
 {

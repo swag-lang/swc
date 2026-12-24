@@ -418,8 +418,11 @@ impl SceneBuilder
         }
 
         var result: #returntype
-        for symbol in header.symbols
+        for part in header.symbols
         {
+            // Some files leave the faces without a symbol when a single material is bound.
+            let isAlone  = not part.count and bound.count == 1 and header.symbols.count == 1
+            let symbol   = isAlone ? document.attribute(document.child(binding, "instance_material"), "symbol") : part
             var material = NoElement
             var bindings: Array!{TexCoordBinding}
             if let known = bound.tryFind(symbol)

@@ -33,6 +33,7 @@ private struct Clobber
 {
     at:   u32
     mask: u32
+    cost: f32     // Of the loops around it
 }
 
 // Records whether a block first reads or first writes a value.
@@ -93,6 +94,8 @@ struct Interval
     active:    u32 = NoValue     // Next value of the same register
     lastDef:   u32               // Last instruction that writes it, plus one
     merged:    u32 = NoValue     // Value whose place it shares
+    member:    u32 = NoValue     // Next value of those that share a place, from their owner on
+    saved:     u32 = NoValue     // Index of its copy around the calls
     hintReg:   Reg = NoReg
     atEntry:   bool     // A parameter read before it is written
     isShared:  bool     // Another value has the same place
@@ -110,6 +113,12 @@ struct Allocator
     locals:     Array!{LocalPlace}
     transfers:  Array!{Transfer}
     transferOf: Array!{u32}     // First transfer of each block, or `NoValue`, when there are transfers
+    leavings:   Array!{ExitStore}
+    leavingOf:  Array!{u32}     // First of them for each block, the same way
+
+    saved:  Array!{CallSaved}     // Values that the calls destroy
+    moves:  Array!{CallMove}
+    moveAt: Array!{u32}     // First move of each instruction, or `NoValue`, when there are moves
 
     private
     {
@@ -138,20 +147,21 @@ struct Allocator
 
 impl Allocator
 {
-    // Finds a place for the values of `body`.
-    mtd run(body: *Body, abi: *const Abi)
+    // Finds a place for the values of `body`, whose parameters are where `entry` puts them.
+    mtd run(body: *Body, abi, entry: *const Abi)
     {
         .reset(body)
         .findCrossing(body, abi)
         .solveLiveness(body)
         .buildRanges(body, abi)
-        .hintParameters(body, abi)
+        .hintParameters(body, entry)
         .mergeCopies(body)
         .scan(body, abi)
         .retrySpilled(body, abi)
+        .saveAroundCalls(body, abi)
         .splitAtLoops(body, abi)
         .recomputeSpilled(body)
-        .assignSlots(body, abi)
+        .assignSlots(body, entry)
         .placeMerged()
     }
 
@@ -255,7 +265,7 @@ private impl Allocator
                 let mask = clobbersOf(body, inst, abi)
                 if mask
                 {
-                    .clobbers.add(Clobber{i * 4 + 2, mask})
+                    .clobbers.add(Clobber{i * 4 + 2, mask, loopCost(block.depth)})
                     .used |= mask & abi.calleeSaved
                 }
             }
@@ -279,16 +289,24 @@ private impl Allocator
         switch inst.op
         {
         case .Nop:
-            return body.vectorLoops[inst.a].clobbers
+
+            // The loops forget the high half of every register when they end.
+            return body.vectorLoops[inst.a].clobbers | highClobbers(body)
+
+        case .Packed:
+            return vectorOpOf(cast(u32, inst.imm)) == .Sha256Rounds ? 1_u32 << Xmm0 : 0
 
         case .Call, .CallHost, .CallIndirect:
-            return abi.callerSaved
+            return abi.callerSaved | highClobbers(body)
 
         case .DivS, .DivU, .RemS, .RemU:
             if not (inst.flags & .ImmB) or dividesByWideProduct(body, inst)
             {
                 return (1_u32 << Rax) | (1_u32 << Rdx)
             }
+
+        case .MulHigh:
+            return 1_u32 << Rdx
 
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             return inst.dst == NoValue ? 0 : 1_u32 << Rax
@@ -300,12 +318,16 @@ private impl Allocator
             }
 
         case .MemEqual:
-            return (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi)
+            return (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi) | highClobbers(body)
 
         case .MemCopy, .MemZero:
             if inst.imm > MaxInlineBytes
             {
-                return (1_u32 << Rax) | (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi)
+                return (1_u32 << Rax) |
+                       (1_u32 << Rcx) |
+                       (1_u32 << Rsi) |
+                       (1_u32 << Rdi) |
+                       highClobbers(body)
             }
 
         default:
@@ -314,6 +336,9 @@ private impl Allocator
 
         return 0
     }
+
+    // Returns every vector register when some values need the high half, which no call keeps.
+    func highClobbers(body: *const Body)->u32 => body.hasWide ? 0xFFFF_0000 : 0
 
     // Computes the values alive at the limits of each block.
     //
@@ -596,7 +621,7 @@ private impl Allocator
 
         if inst.dst != NoValue
         {
-            .intervals[inst.dst].hintReg = isFloat(inst.type) ? Xmm0 : Rax
+            .intervals[inst.dst].hintReg = isInXmm(inst.type) ? Xmm0 : Rax
         }
     }
 
@@ -622,7 +647,7 @@ private impl Allocator
         case .Return:
             if inst.a != NoValue
             {
-                .intervals[inst.a].hintReg = isFloat(inst.type) ? Xmm0 : Rax
+                .intervals[inst.a].hintReg = isInXmm(inst.type) ? Xmm0 : Rax
             }
 
         case .Copy, .Truncate, .ExtendS, .ExtendU:
@@ -643,9 +668,17 @@ private impl Allocator
                 .intervals[inst.dst].hintValue = inst.a
             }
 
-        case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
-             .AddF, .SubF, .MulF, .DivF, .NegF, .Select:
+        case .MulHigh:
+            .intervals[inst.a].hintReg = Rdx
+
+        case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not, .AddF, .SubF, .MulF, .DivF,
+             .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
+
+        case .Packed:
+            let op = vectorOpOf(cast(u32, inst.imm))
+            let isSum = op >= .MulAdd and op <= .MulAdd52High and not (inst.flags & .MemB)
+            .intervals[inst.dst].hintValue = isSum ? inst.c : inst.a != NoValue ? inst.a : inst.b
 
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             if inst.dst != NoValue
@@ -733,9 +766,11 @@ private impl Allocator
             let at = cast(u32, i)
             if not .interferes(source, target, at) and not .interferes(target, source, at)
             {
-                // A parameter stays the owner: the caller may have left it on the stack.
-                let isParam = body.values[source].isParam
-                .merge(isParam ? source : target, isParam ? target : source)
+                // A parameter stays the owner: the caller may have left it on the stack. Of two parameters, it is
+                // the one whose first value is read.
+                let isOwner = body.values[source].isParam and
+                              (.intervals[source].atEntry or not body.values[target].isParam)
+                .merge(isOwner ? source : target, isOwner ? target : source)
             }
         }
     }
@@ -824,6 +859,14 @@ private impl Allocator
         let from = ref .intervals[other]
         from.merged   = owner
         into.isShared = true
+        var last = other
+        while .intervals[last].member != NoValue
+        {
+            last = .intervals[last].member
+        }
+
+        .intervals[last].member = into.member
+        into.member             = other
         into.cost   += from.cost
         into.end    = Math.max(into.end, from.end)
         if into.hintReg == NoReg
@@ -834,7 +877,7 @@ private impl Allocator
         // Interleave the ranges, joining the ones that touch.
         var a    = into.range
         var b    = from.range
-        var last = NoValue
+        last = NoValue
         while a != NoValue or b != NoValue
         {
             let isFirst = b == NoValue or (a != NoValue and .ranges[a].from <= .ranges[b].from)
@@ -906,8 +949,8 @@ private impl Allocator
             if interval.range != NoValue and interval.merged == NoValue
             {
                 let start = ref .starts[.ranges[interval.range].from / 4]
-                interval.next = deref start
-                deref start   = cast(u32, i)
+                interval.next  = deref start
+                deref start    = cast(u32, i)
                 interval.first = interval.range
                 .measure(interval)
             }
@@ -918,7 +961,7 @@ private impl Allocator
             var value = .starts[at]
             while value != NoValue
             {
-                .allocate(value, cast(u32, at) * 4, isFloat(body.values[value].type), abi)
+                .allocate(value, cast(u32, at) * 4, isInXmm(body.values[value].type), abi)
                 value = .intervals[value].next
             }
         }
@@ -1219,7 +1262,7 @@ private impl Allocator
             let value     = retry.value
             let interval  = ref .intervals[value]
             let forbidden = .forbiddenOf(interval) | abi.reserved
-            let order: [..] const Reg = isFloat(body.values[value].type) ? abi.floatOrder : abi.intOrder
+            let order: [..] const Reg = isInXmm(body.values[value].type) ? abi.floatOrder : abi.intOrder
             for reg in order where not (forbidden & (1_u32 << reg))
             {
                 if not .isUsable(reg, interval, abi)
@@ -1275,8 +1318,8 @@ private impl Allocator
             if not isLocal
             {
                 body.values[value].remat = true
-                .places[value]           = NoPlace
-                def.flags                |= .Fused
+                .places[value] = NoPlace
+                def.flags      |= .Fused
             }
         }
     }
@@ -1312,7 +1355,14 @@ private impl Allocator
             {
                 if .places[value] == SpillBase
                 {
-                    .places[value] = SpillBase + .takeSlot(cast(u32, at) * 4, .intervals[value].end)
+                    let count = Swag.max(1_u32 << sizeLog2(body.values[value].type), 8) / 8
+                    .places[value] = SpillBase + .takeSlot(cast(u32, at) * 4, .intervals[value].end, count)
+                }
+                else if .intervals[value].saved != NoValue
+                {
+                    let saved = ref .saved[.intervals[value].saved]
+                    let count = Swag.max(1_u32 << sizeLog2(saved.type), 8) / 8
+                    saved.home = SpillBase + .takeSlot(cast(u32, at) * 4, .intervals[value].end, count)
                 }
 
                 value = .intervals[value].next
@@ -1322,18 +1372,29 @@ private impl Allocator
         .spillCount = cast(u32, .slotEnds.count)
     }
 
-    mtd takeSlot(from, end: u32)->u32
+    // Reserves `count` slots in a row, and returns the first one.
+    mtd takeSlot(from, end, count: u32)->u32
     {
-        for i in Math.min(.slotEnds.count, 32)
+        var free = 0_u32
+        for i in cast(u32, Math.min(.slotEnds.count, 32))
         {
-            if .slotEnds[i] <= from
+            free = .slotEnds[i] <= from ? free + 1 : 0
+            if free == count
             {
-                .slotEnds[i] = end
-                return cast(u32, i)
+                for k in count
+                {
+                    .slotEnds[i - k] = end
+                }
+
+                return i + 1 - count
             }
         }
 
-        .slotEnds.add(end)
-        return cast(u32, .slotEnds.count - 1)
+        for count
+        {
+            .slotEnds.add(end)
+        }
+
+        return cast(u32, .slotEnds.count) - count
     }
 }

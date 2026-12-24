@@ -393,7 +393,7 @@ impl Track
         .channelCount = coded.coreChannels
         var result  = try .buildSoundPackets(source)
         let decoded = try aacFormat(.soundConfig.toSlice(), source, result.packets.toSlice())
-        let scale   = decoded.packetFrames / AacFrameSamples
+        let scale   = decoded.packetFrames / decoded.coreFrames
         .sampleRate   = decoded.sampleRate
         .channelCount = decoded.channels
         .isHeAac      = decoded.usesBandReplication
@@ -436,10 +436,12 @@ impl Track
             fail InvalidFormatError{"MP4 audio timing does not describe every packet"}
         }
 
+        let coded     = catch aacFormat(.soundConfig.toSlice(), source, []) orelse {}
+        let aacFrames = coded.coreFrames ? coded.coreFrames : AacFrameSamples
         var durations: PacketDurationProbe
         for frame, index in frames
         {
-            var frameSamples = AacFrameSamples
+            var frameSamples = aacFrames
             if .encoding != .AacLc
             {
                 try source.seek(frame.offset)

@@ -1,0 +1,96 @@
+// Checks the constants that hold a part of an address, the ones that an evaluation allocates, and the array literals
+// whose elements have different types.
+
+const Allocation =
+    """func alloc(size: u64)->[*] void
+       {
+           var request: Swag.AllocatorRequest
+           request.size = size
+           Swag.getContext().allocator!.alloc(ref request)
+           return unwrap request.address
+       }
+       struct Node { value: s32; next: maybe *Node }
+       """
+
+// A field of a union replaces bytes of an address: the others are the ones of the address.
+#test
+{
+    let source =
+        """const Text = "target"
+           union U { whole: u64; pointer: [*] const u8 = Text.buffer; byte: u8 = 0x55 }
+           union V { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
+           union W { pointer: [*] const u8 = Text.buffer; byte: u8 = 0x55; whole: u64 = 67 }
+           #[Swag.NoInline]
+           func address()->u64 => cast(u64, Text.buffer)
+           const A = U{}
+           const B: [2] V = [{low: 0x1234_5678}, {}]
+           #main
+           {
+               var local: U
+               let whole = W{}
+               Swag.print(A.whole == (address() & ~0xFF_u64 | 0x55), local.whole == A.whole, " ")
+               Swag.print(B[0].whole == (address() & ~0xFFFF_FFFF_u64 | 0x1234_5678), whole.whole)
+           }"""
+    expectOutput(source, "truetrue true67")
+}
+
+// What a `#run` returns is copied with what it points to, once each.
+#test
+{
+    var source = String.from(Allocation)
+    source.append("""func make()->*Node
+           {
+               let first  = cast(*Node, alloc(#sizeof(Node)))
+               let second = cast(*Node, alloc(#sizeof(Node)))
+               first.value  = 1
+               first.next   = second
+               second.value = 2
+               second.next  = first
+               return first
+           }
+           const Loop = #run make()
+           #main { Swag.print(Loop.value, Loop.next!.value, Loop.next!.next == Loop) }""")
+    expectOutput(source.toString(), "12true")
+}
+
+// A block pointer gives the whole allocation, small or large, and what is before it too.
+#test
+{
+    var source = String.from(Allocation)
+    source.append("""func make(count, start: u64)->[*] s32
+           {
+               let block = cast([*] s32, alloc(count * 4))
+               for i in count { block[i] = cast(s32, i) }
+               return block + start
+           }
+           const Small = #run make(20, 5)
+           const Large = #run make(50000, 40000)
+           #main
+           {
+               Swag.print(Small[0], " ", Small[14], " ", (Small - 5)[2], " ")
+               Swag.print(Large[0], " ", Large[9999], " ", (Large - 40000)[3])
+           }""")
+    expectOutput(source.toString(), "5 19 2 40000 49999 3")
+}
+
+// Each element of an array literal keeps its type when they have none together, and a constant tells which one.
+#test
+{
+    let source =
+        """#main
+           {
+               let x      = 3
+               let values = [[10], [20, 30]]
+               let mixed  = [1, "a"]
+               let deep   = [[[1]], [[x, 3], [4]]]
+               Swag.print(values[1, 0], values[1][1], values.count, values[1].count, " ")
+               Swag.print(mixed[1], deep[1, 0, 1], deep[1][1][0])
+           }"""
+    expectOutput(source, "203022 a34")
+}
+
+#test
+{
+    expectMessages("#main { let v = [[10], [20, 30]]; Swag.print(v[2, 0]) }", "1:48 sema_err_index_out_of_range: index 2 is out of range for a sequence of size 2")
+    expectMessages("#main { let v = [[10], [20, 30]]; var i = 1; i += 0; Swag.print(v[i][0]) }", "1:67 sema_err_expr_not_const: expression needs a compile-time value")
+}

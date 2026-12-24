@@ -190,6 +190,7 @@ private impl IndexSimplifier
         {
         case .Const:           return def.imm & limit
         case .Copy, .ExtendU:  return .mostOf(function, graph, def.a, steps - 1)
+        case .CountOnes, .LeadingZeros, .TrailingZeros: return cast(u64, sizeOf(def.type)) * 8
         case .And:             return .isConstant(function, def.b, ref bits) ? bits : limit
         case .RemU:            return .isConstant(function, def.b, ref bits) and bits ? bits - 1 : limit
         case .DivU:            return .isConstant(function, def.b, ref bits) and bits ? .mostOf(function, graph, def.a, steps - 1) / bits : limit

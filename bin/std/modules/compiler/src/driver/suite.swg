@@ -184,6 +184,45 @@ private func declares(text: [..] const u8, name: string)->bool
     return false
 }
 
+// Finds the source of the same directory that lends to the whole module the namespace in which one of `known` declares
+// a name.
+private func findLending(paths: [..] const String, index: u64, name: string, known: [..] const u64)->u64
+{
+    let directory = Path.directoryName(paths[index].toString())
+    var wanted: String
+    for item in known
+    {
+        var file = catch SourceFile.fromFile(paths[item])
+        {
+            continue
+        }
+
+        let line = namespaceLine(ref file)
+        if line.count != 0 and declares(cast([..] const u8, file.text()), name)
+        {
+            wanted = Format.toString("\nusing %", Latin1.trim(line["#global namespace ".count to]))
+        }
+    }
+
+    for ref path, i in paths where wanted.length != 0 and
+                                   i != index and
+                                   not Slice.contains(known, i) and
+                                   Path.directoryName(path.toString()) == directory
+    {
+        var file = catch SourceFile.fromFile(path.toString())
+        {
+            continue
+        }
+
+        if Utf8.contains(cast([..] const u8, file.text()), wanted.toString())
+        {
+            return i
+        }
+    }
+
+    return paths.count
+}
+
 // Finds the source that declares a name, in the directory of the one that uses it if possible.
 private func findDeclaring(paths: [..] const String, index: u64, name: string, known: [..] const u64)->u64
 {
@@ -232,7 +271,8 @@ private func measureSource(options: *const Options, paths: [..] const String, in
     var result = measureWith(options, paths, index, others.toSlice(), starting)
     while result.outcome == .Rejected and not result.missing.isEmpty() and others.count < MaxCompanions
     {
-        let other = findDeclaring(paths, index, result.missing.toString(), others.toSlice())
+        var other = findDeclaring(paths, index, result.missing.toString(), others.toSlice())
+        other = other == paths.count ? findLending(paths, index, result.missing.toString(), others.toSlice()) : other
         if other == paths.count
         {
             break
@@ -290,7 +330,18 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
             sources.add(LoweringSource{ref files[i], ref units[i]})
         }
 
-        lowered = lowerSources(sources.toSlice(), {safety: safetyOf(options.configuration, true), configuration: configurationName(options.configuration), needsStart: true, context: cast(u64, ref printed)})
+        let space   = spaceOf(options, paths[index].toString())
+        let modules = [LoweringModule{space: space.toString()}]
+        lowered = lowerSources(sources.toSlice(), {
+            safety: safetyOf(options.configuration, true),
+            isDevmode: options.configuration != .Release,
+            contractsFloats: contractsFloats(options.configuration),
+            showsVariables: options.hasDebugInfo,
+            configuration: configurationName(options.configuration),
+            needsStart: true,
+            modules: space.length ? cast([..] const LoweringModule, modules) : [],
+            context: cast(u64, ref printed),
+            workers: 1})
     }
 
     // What is not supported hides or causes the other errors, so it is looked for first.
@@ -305,6 +356,11 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         {
             return describe(.Refused, ref files[i], item)
         }
+    }
+
+    for ref other in units
+    {
+        expected.meetNotes(ref file, other.diagnostics.items.toSlice())
     }
 
     let list  = ref unit.diagnostics
@@ -350,14 +406,14 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         return {.Wrong, placed(ref file, item.start, item.length, cause), cause, 0}
     }
 
-    if hasStops and options.stage == .All and unit.diagnostics.hasErrors()
+    // The errors that are expected leave the tests that they do not reach.
+    let isPartRun = hasStops and unit.diagnostics.hasErrors()
+    if isPartRun
     {
-        return {.Refused, ": it has an error, so what stops it is not run", "a source with errors that also expects the program to stop", 0}
+        keepWholeTests(ref lowered)
     }
 
-    if unit.diagnostics.hasErrors() or
-       options.stage != .All or
-       isOnlyChecked(options, paths[index].toString())
+    if unit.diagnostics.hasErrors() and not isPartRun or options.stage != .All or isOnlyChecked(options, paths[index].toString())
     {
         return {}
     }
@@ -372,6 +428,29 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
     }
 
     return runSource(options, sources.toSlice(), ref lowered, ref printed, ref expected, index, starting)
+}
+
+// Returns the name of the module that `swc-cpp` makes of the sources of a directory given by the command.
+private func spaceOf(options: *const Options, path: string)->String
+{
+    if options.moduleNamespace.length
+    {
+        return options.moduleNamespace
+    }
+
+    let whole = absolutePath(options.directory, path)
+    for ref directory in options.directories
+    {
+        let base = absolutePath(options.directory, directory.toString())
+        if whole.length <= base.length or whole[0 until base.length] != base.toString()
+        {
+            continue
+        }
+
+        return spaceNamed(Path.fileName(base.toString()) orelse "")
+    }
+
+    return ""
 }
 
 // Returns whether a source is in a directory whose programs are checked, and never run.
@@ -434,15 +513,21 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 {
     var result:    SuiteResult
     var functions: Array!{u32}
+    var tests:     Array!{u32}
     var hasMain, hasContext: bool
     for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, EntryKind.Test, EntryKind.Main, EntryKind.Drop, EntryKind.Stop]
     {
         for entry in lowered.entries where entry.kind == kind
         {
             functions.add(entry.function)
-            result.tests += kind == .Test ? 1 : 0
-            hasMain      = hasMain or kind == .Main
-            hasContext   = hasContext or kind == .Stop
+            if kind == .Test
+            {
+                tests.add(entry.function)
+                result.tests += 1
+            }
+
+            hasMain    = hasMain or kind == .Main
+            hasContext = hasContext or kind == .Stop
         }
     }
 
@@ -465,7 +550,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 
         if engine == .Jit and not isOptimized
         {
-            optimizeModule(ref lowered.module, levelOf(options.configuration), 1)
+            optimizeModule(ref lowered.module, options.optimizationLevel(), 1)
             isOptimized = true
         }
 
@@ -481,7 +566,20 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
         var isPassedOn: bool
         for function in functions
         {
-            let stop    = runner.call(function)
+            var stop: ProgramStop
+            if Slice.contains(tests.toSlice(), function)
+            {
+                stop = runner.callTest(function)
+                if stop.message.isEmpty() and not printed.checks.isEmpty()
+                {
+                    stop = printed.checks[0]
+                }
+            }
+            else
+            {
+                stop = runner.call(function)
+            }
+
             let isLimit = stop.isLimit or hasContext and engine == .Interpreter and stop.message.length != 0
             if isLimit and options.engines.isEmpty()
             {
@@ -529,11 +627,16 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
 {
     // The sources already take every thread.
     let choices = ProgramOptions{
-        lowering: {safety: safetyOf(options.configuration, isTest), configuration: configurationName(options.configuration)},
-        level: levelOf(options.configuration),
+        lowering: {
+            safety: safetyOf(options.configuration, isTest),
+            configuration: configurationName(options.configuration),
+            contractsFloats: contractsFloats(options.configuration),
+            showsVariables: options.hasDebugInfo},
+        level: options.optimizationLevel(),
+        hasDebugInfo: options.hasDebugInfo,
         isTest: isTest,
         workers: 1,
-        native: {output: .Executable, contractFloats: contractsFloats(options.configuration)}}
+        native: {output: .Executable}}
     let program = catch compileProgram(sources, choices)
     {
         return "the program cannot be built"

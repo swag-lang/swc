@@ -13,7 +13,7 @@ struct CrowdWriter
     floats:   Array!{u32}
     fixed:    Array!{u32}     // Constants and addresses, which can be computed again
     truths:   Array!{u32}     // Comparisons with a constant that every path to here has made
-    failed:   u32     // Block that ends early
+    failed:   u32             // Block that ends early
 }
 
 impl CrowdWriter
@@ -21,6 +21,9 @@ impl CrowdWriter
     mtd write(seed: u64)
     {
         .dice = IrDice{seed}
+        let mix = .b.begin("mix", .I64, [.I64])
+        .b.ret(.I64, .b.binary(.Xor, .I64, 0, .b.constant(.I64, 0x5555)))
+        .b.module.functions[mix].isKept = true
         discard .b.begin("crowd", .I64, [.I64, .I64, .I64, .I64])
         let count = 10 + .dice.below(12)
         for i in cast(u64, count)
@@ -63,6 +66,11 @@ impl CrowdWriter
             .compare(.dice.below(4))
         }
 
+        if .dice.chance(50)
+        {
+            .spend()
+        }
+
         for 2 + .dice.below(3)
         {
             .loop(.dice.chance(40) ? 1 : 0)
@@ -79,6 +87,30 @@ impl CrowdWriter
         let variable = .b.value(type)
         .b.copy(variable, value)
         list.add(variable)
+    }
+
+    // Uses many times values that are of no use after, whose registers the loops can take.
+    mtd spend()
+    {
+        const Count = 8
+        var early: [Count] u32
+        for i in Count
+        {
+            early[i] = .b.value(.I64)
+            .b.copy(early[i], .b.binary(.Mul, .I64, .one(ref .integers), .b.constant(.I64, i * 2 + 3)))
+        }
+
+        for i in 12 * Count
+        {
+            .b.copy(early[i % Count], .b.binary(i & 1 ? .Add : .Xor, .I64, early[i % Count], early[(i * 5 + 3) % Count]))
+        }
+
+        // They need registers that a call keeps.
+        .b.copy(.integers[0], .b.call(.Call, .I64, 0, [.integers[0]]))
+        for i in Count
+        {
+            .b.copy(.integers[i], .b.binary(.Add, .I64, .integers[i], early[i]))
+        }
     }
 
     // Returns something that depends on every variable.
@@ -212,6 +244,12 @@ impl CrowdWriter
 
         if depth
         {
+            if .dice.chance(50)
+            {
+                let mixed = .b.call(.Call, .I64, 0, [.one(ref .integers)])
+                .b.copy(.one(ref .integers), mixed)
+            }
+
             .loop(depth - 1)
         }
 
@@ -244,7 +282,23 @@ impl CrowdWriter
         }
 
         .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, turn, turns), head, after)
+        if .dice.chance(20)
+        {
+            // Such a test takes two jumps, or one and a jump over it.
+            let left  = .b.emit(.IntToFloatS, .F64, .F64, turn)
+            let right = .b.emit(.IntToFloatS, .F64, .F64, turns)
+            let isEnd = .dice.chance(50)
+            let test  = .b.compare(isEnd ? .EqF : .NeF, .F64, left, right)
+            let most  = .b.newBlock()
+            .b.branch(.b.compare(.LtU, .I64, turn, turns), most, after)
+            .b.enter(most)
+            .b.branch(test, isEnd ? after : head, isEnd ? head : after)
+        }
+        else
+        {
+            .b.branch(.b.compare(.LtU, .I64, turn, turns), head, after)
+        }
+
         .b.enter(after)
         .steps(.dice.below(2))
         .b.jump(skip)
@@ -255,7 +309,7 @@ impl CrowdWriter
 #test
 {
     let seeds = seedCount(300)
-    var regions, stores, floats: u64
+    var regions, stores, floats, exits: u64
     for seed in seeds
     {
         var writer: CrowdWriter
@@ -270,9 +324,10 @@ impl CrowdWriter
         var body:      X64.Body
         var allocator: X64.Allocator
         let abi = X64.abiOf(.SystemV)
-        body.build(ref module, 0)
-        allocator.run(ref body, ref abi)
+        body.build(ref module, cast(u32, module.functions.count - 1))
+        allocator.run(ref body, ref abi, ref abi)
         regions += allocator.regions.count
+        exits   += allocator.leavings.count
         for ref transfer in allocator.transfers
         {
             stores += transfer.isLoad ? 0 : 1
@@ -284,5 +339,5 @@ impl CrowdWriter
         }
     }
 
-    Swag.require(regions > seeds / 8 and stores > seeds / 15 and floats > 0, Format.toString("% % %", regions, stores, floats).toString())
+    Swag.require(regions > seeds / 8 and stores > seeds / 15 and floats > 0 and exits > seeds / 30, Format.toString("% % % %", regions, stores, floats, exits).toString())
 }

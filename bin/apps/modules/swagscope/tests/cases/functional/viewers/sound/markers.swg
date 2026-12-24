@@ -365,3 +365,57 @@ func hasMarkRows(sound: *Sound.Panel)->bool
     Swag.require(marks.landmarks[0].id == Sound.MaxFileMarkers + 9 and marks.landmarks[0].id > marks.landmarks[1].id)
     Swag.require(marks.loops.count == 1 and marks.loops[0].end == 100_000)
 }
+
+// The chapters of an audio book are markers, with the length of each one.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+    for name in ["m4b/chapters.m4b", "mka/chapters.mka"]
+    {
+        var host: Testing.HeadlessHost
+        let {window, sound} = openMarkedWindow(ref host, scopeTestFixturePath(name))
+        expect host.app.setLanguage(ReferenceLanguage)
+        const Titles = ["Opening", "Crossing", "Landing"]
+        const Starts = [0_u64, 8_000, 20_000]
+        let report = readMarkers(sound)
+        Swag.require(report.markers.count == 3 and not report.hasOmitted and report.sampleRate == 8_000, name)
+        for title, index in Titles
+        {
+            let marker = ref report.markers[index]
+            Swag.require(marker.label == title and marker.source == .Embedded and marker.frame == Starts[index], name)
+            Swag.require(marker.frameCount == (index ? 12_000 : 8_000), name)
+        }
+
+        // They are reached like any marker, by key, by name and under the wave.
+        host.keyPress(.PageDown)
+        Swag.require(sound.playbackFrame() == Starts[1])
+        window.lens.open("Landing")
+        window.lens.runChosen()
+        Swag.require(sound.playbackFrame() == Starts[2])
+        host.settleAnimations(window, 4)
+        discard host.render(ref host.surfaceWnd)
+        Swag.require(sound.waveform.labels.count == 3)
+    }
+}
+
+// Chapters that start after the sound are left out, and the last one ends with it.
+#test
+{
+    var chapters: Film.ChapterMarks
+    chapters.editions.add({})
+    for start in [0.0_f64, 1.5, 9.0]
+    {
+        chapters.editions[0].add({startSeconds: start, endSeconds: start + 5})
+    }
+
+    var marks: Sound.FileMarks
+    marks.addChapters(ref chapters, 1_000, 2_000)
+    Swag.require(marks.landmarks.count == 2 and marks.hasOmitted)
+    Swag.require(marks.landmarks[1].seconds == 1.5 and marks.landmarks[1].frameCount == 500)
+
+    // A sound of no known rate has no place for them.
+    marks = {}
+    marks.addChapters(ref chapters, 0, 0)
+    Swag.require(marks.landmarks.isEmpty())
+}

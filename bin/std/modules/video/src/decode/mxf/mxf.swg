@@ -125,16 +125,37 @@ private func readAes3Element(source: *ByteSource, element: Element)->Audio.Aes3E
     return header.sampleFrames <= (element.size - HeaderSize) / FrameSize ? header : Audio.Aes3Element{}
 }
 
-// Whether the elements of `track` have a place of their own on the timeline. Sound of a whole clip follows the
-// one before it.
-private func isPlacedByUnit(track: *const EssenceTrack)->bool => track.elements.count > 1 and track.rate.isValid()
+// Whether the elements of `track`, which hold `sound`, have a place of their own on the timeline. Those that last
+// longer than an edit unit follow one another.
+private func isPlacedByUnit(track: *const EssenceTrack, sound: *const TimedSound)->bool
+{
+    if track.elements.count <= 1 or not track.rate.isValid()
+    {
+        return false
+    }
+
+    if sound.encoding == .PcmAes3
+    {
+        return true
+    }
+
+    var size = 0_u64
+    for element in track.elements
+    {
+        size += element.size
+    }
+
+    let frameSize = cast(u64, sound.channels) * Audio.pcmSampleBits(sound.encoding) / 8
+    let seconds   = cast(f64, size / frameSize) / cast(f64, sound.sampleRate)
+    return seconds * track.rate.framesPerSecond() < 1.5 * cast(f64, track.elements.count)
+}
 
 // Lists the sound that the elements of `track` hold.
 private func placeSound(source: *ByteSource, track: *const EssenceTrack, sound: *TimedSound) fail
 {
     const ChunkFrames = 65_536_u64
     let frameSize = cast(u64, sound.channels) * Audio.pcmSampleBits(sound.encoding) / 8
-    let isPlaced  = isPlacedByUnit(track)
+    let isPlaced  = isPlacedByUnit(track, sound)
     for element in track.elements
     {
         if isPlaced and element.unit < track.origin
@@ -200,10 +221,10 @@ private func isPair(left: *const EssenceTrack, leftSound: *const TimedSound, rig
 private func placePair(left, right: *const EssenceTrack, layout: *MpegPs.StreamLayout, sound: *TimedSound)
 {
     let sampleSize = cast(u64, Audio.pcmSampleBits(sound.encoding) / 8)
+    let isPlaced   = isPlacedByUnit(left, sound)
     sound.config.add(cast(u8, sound.encoding))
     sound.encoding = .PcmPlanar
     sound.channels = 2
-    let isPlaced = isPlacedByUnit(left)
     for element, index in left.elements
     {
         // A packet states its size in 32 bits.
@@ -243,7 +264,35 @@ impl StreamIndex
         try .openTracks(source, isPrefix)
     }
 
-    mtd const estimateEnd(_: *ByteSource)->f64 fail => .track and .track.duration > .track.origin ? cast(f64, .track.duration - .track.origin) / .rate.framesPerSecond() : 0
+    // The metadata describes the picture tracks, and those of this index have no decoder.
+    mtd const holdsSoundAlone()->bool
+    {
+        var described, found = 0_u32
+        for set in .packets.sets where set.isPicture()
+        {
+            described += 1
+        }
+
+        for track in .packets.tracks where track.isPicture()
+        {
+            found += 1
+        }
+
+        return not .track and described <= found and not .packets.sets.isEmpty()
+    }
+
+    mtd const estimateEnd(_: *ByteSource)->f64 fail
+    {
+        var end = 0.0_f64
+        for track in .packets.tracks where (.track ? track == .track : track.isSound()) and
+                                           track.rate.isValid() and
+                                           track.duration > track.origin
+        {
+            end = Math.max(end, cast(f64, track.duration - track.origin) / track.rate.framesPerSecond())
+        }
+
+        return end
+    }
 
     // Opens the first picture track that has a decoder. Returns the name of the codec of the first
     // one when there is none.
@@ -256,8 +305,14 @@ impl StreamIndex
             let isPlayable = not .track and found.unsupported.isEmpty()
             if isPlayable
             {
-                .coded.kind = found.kind
-                .rate       = track.rate.isValid() ? track.rate : try FrameRate.create(25, 1)
+                .coded.kind   = found.kind
+                .coded.isBare = found.isBare
+                if found.isBare and not wrapsUnits(track)
+                {
+                    try .packets.splitClip(source, track)
+                }
+
+                .rate = track.rate.isValid() ? track.rate : try FrameRate.create(25, 1)
                 try .coded.open(source, track, .rate, ref .stream, goesOn)
                 .track = track
             }
@@ -273,17 +328,19 @@ impl StreamIndex
         return name
     }
 
-    // Opens the sound tracks. One that cannot be read is left out, and two that hold the sides of one recording
-    // play together. Returns the name of a layout that has no decoder.
+    // Opens the sound tracks. One that cannot be read is left out. The two tracks of one channel of a file that has no
+    // other one hold the sides of one recording, and play together. Returns the name of a layout that has no decoder.
     private mtd openSounds(source: *ByteSource)->String
     {
         var name:      String
         var described: Array!{TimedSound}
         var tracks:    Array!{*const EssenceTrack}
+        var monos:     u32
         for track in .packets.tracks where track.isSound()
         {
             var sound: TimedSound
             var unsupported = catch describeSound(source, track, ref sound) orelse String.from("unreadable")
+            monos += sound.channels == 1 ? 1 : 0
             if name.isEmpty()
             {
                 name = unsupported
@@ -299,42 +356,51 @@ impl StreamIndex
             described.add(#move sound)
         }
 
-        var index = 0_u64
-        while index < tracks.count
+        // The second track of a pair, once the first one plays them both.
+        var partner   = Swag.U64.Max
+        var pairPlays = false
+        for track, index in tracks
         {
-            let track    = tracks[index]
-            let sound    = ref described[index]
-            let codec    = sound.encoding == .ALaw ? "G.711" : "PCM"
-            let isPaired = index + 1 < tracks.count and isPair(track, sound, tracks[index + 1], ref described[index + 1])
-            if isPaired
+            let sound  = ref described[index]
+            let codec  = String.from(sound.encoding == .ALaw ? "G.711" : "PCM")
+            var isOpen = pairPlays
+            if index != partner
             {
-                let layout = Memory.new!{MpegPs.StreamLayout}()
-                .pairs.add(layout)
-                placePair(track, tracks[index + 1], layout, sound)
-            }
-            else
-            {
-                catch placeSound(source, track, sound)
-            }
+                var isPaired = false
+                for other in index + 1 until tracks.count where monos == 2 and isPair(track, sound, tracks[other], ref described[other])
+                {
+                    partner  = other
+                    isPaired = true
+                    break
+                }
 
-            let isOpen = .openSound(source, sound)
-            for part in isPaired ? 2_u64 : 1
-            {
-                if isOpen and not part
+                if isPaired
+                {
+                    let layout = Memory.new!{MpegPs.StreamLayout}()
+                    .pairs.add(layout)
+                    placePair(track, tracks[partner], layout, sound)
+                }
+                else
+                {
+                    catch placeSound(source, track, sound)
+                }
+
+                isOpen = .openSound(source, sound)
+                if isOpen
                 {
                     .container.soundTracks.add(cast(u32, .container.tracks.count))
                 }
 
-                .container.tracks.add(TrackInfo{
-                    id: tracks[index + part].trackId,
-                    kind: .Sound,
-                    codecId: String.from(codec),
-                    isDefault: isOpen and .sounds.count == 1,
-                    isPlayable: isOpen,
-                    obstacle: isOpen ? .None : .Data})
+                pairPlays = isOpen
             }
 
-            index += isPaired ? 2 : 1
+            .container.tracks.add(TrackInfo{
+                id: track.trackId,
+                kind: .Sound,
+                codecId: codec,
+                isDefault: isOpen and .sounds.count == 1,
+                isPlayable: isOpen,
+                obstacle: isOpen ? .None : .Data})
         }
 
         return name
@@ -393,15 +459,17 @@ impl StreamIndex
     mtd readPart(source: *ByteSource, window: *StreamIndex, first, last: f64, cancel: maybe *u32)->bool fail
     {
         let track = window.track
-        if not track or wrapsFields(track)
+        if not track or (track.elements.count > 1 and not wrapsUnits(track))
         {
             return false
         }
 
+        // The part starts with the first unit of a picture, and ends with the last one.
         let rate      = window.rate
-        let base      = cast(f64, window.pictures.origin / rate.denominator() + cast(s64, track.origin))
-        let firstUnit = cast(u64, Math.max(Math.floor(first * rate.framesPerSecond() + base), 0))
-        let lastUnit  = cast(u64, Math.max(Math.ceil(last * rate.framesPerSecond() + base), 0))
+        let units     = unitsPerPicture(track)
+        let base      = cast(f64, window.pictures.origin) / cast(f64, window.pictures.clockRate) * rate.framesPerSecond() + cast(f64, track.origin)
+        let firstUnit = cast(u64, Math.max(Math.floor(first * rate.framesPerSecond() + base), 0)) / units * units
+        let lastUnit  = cast(u64, Math.max(Math.ceil(last * rate.framesPerSecond() + base), 0)) / units * units + units - 1
         if not window.tables.isRead
         {
             catch window.tables.read(source, window.packets.origin, track.bodySid, cancel)
@@ -421,9 +489,10 @@ impl StreamIndex
             return false
         }
 
-        .coded.kind = window.coded.kind
-        .rate       = rate
-        .track      = .packets.tracks[0]
+        .coded.kind   = window.coded.kind
+        .coded.isBare = window.coded.isBare
+        .rate         = rate
+        .track        = .packets.tracks[0]
         try .coded.open(source, .packets.tracks[0], rate, ref .stream, goesOn: not .reachesEnd)
         .pictures.origin = window.pictures.origin
         return true
@@ -509,6 +578,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameCount()->u64        => .index.whole.frameCount()
     mtd impl frameRate()->FrameRate   => .index.whole.frameRate()
     mtd impl durationInSeconds()->f64 => .index.whole.durationInSeconds()
+    mtd impl isIndexing()->bool       => .index.whole.isGrowing()
     mtd impl requestCancel() { .index.whole.requestCancel() }
 }
 

@@ -247,7 +247,7 @@ impl IPageSource for SourcePaper
     var reader = expect Pdf.Reader.open(target)
     Swag.require(reader.pageCount() == 2)
     Swag.require((expect reader.pageSize(0)) == size)
-    let page   = expect reader.loadPage(0)
+    var page   = expect reader.loadPage(0)
     let image  = expect page.render()
     var hasInk = false
     for y in image.height
@@ -346,10 +346,10 @@ impl IPageSource for SourcePaper
     var reader = expect Pdf.Reader.open(target)
     Swag.require(reader.pageCount() == 2)
 
-    let first       = expect reader.loadPage(0)
+    var first       = expect reader.loadPage(0)
     let firstPixels = expect first.render()
     Swag.require(firstPixels.pixelColor(80, 70).g == 128 and firstPixels.pixelColor(80, 70).b == 0)
-    let last       = expect reader.loadPage(1)
+    var last       = expect reader.loadPage(1)
     let lastPixels = expect last.render()
     Swag.require(lastPixels.pixelColor(80, 70).b == 255 and lastPixels.pixelColor(80, 70).r == 0)
 

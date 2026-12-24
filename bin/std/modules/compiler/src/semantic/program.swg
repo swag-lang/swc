@@ -6,15 +6,32 @@ using Core
 // Holds one source of the program.
 struct SourceUnit
 {
-    source: *const SourceFile         // Text
-    syntax: *SyntaxUnit               // Tokens, tree and diagnostics
-    base:   u32                       // Position of its first byte among the sources, which follow each other
-    isHost: bool                      // Declares the functions of the host, without their body
-    isOwn:  bool                      // Belongs to the compiler
-    isLazy: bool                      // Only what something uses is checked and written
-    module: u32      = NoModule       // Module it is a part of
-    place:  SymbolId = RootSymbol     // Scope that holds its declarations
-    usings: u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
+    source:   *const SourceFile         // Text
+    syntax:   *SyntaxUnit               // Tokens, tree and diagnostics
+    base:     u32                       // Position of its first byte among the sources, which follow each other
+    isHost:   bool                      // Declares the functions of the host, without their body
+    isOwn:    bool                      // Belongs to the compiler
+    isLazy:   bool                      // Only what something uses is checked and written
+    module:   u32      = NoModule       // Module it is a part of
+    place:    SymbolId = RootSymbol     // Scope that holds its declarations
+    usings:   u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
+    messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
+    isLoaded: bool                      // The setup of the module loads it, so it can import too
+}
+
+impl SourceUnit
+{
+    // Returns the list that receives the messages.
+    mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
+}
+
+// Holds the range of an error.
+struct ErrorPlace
+{
+    unit:   u32     // Source
+    start:  u32     // Byte offset
+    length: u32     // Byte length
+    id:     DiagnosticId     // Which error it is
 }
 
 // Fills one placeholder of a message.
@@ -35,14 +52,22 @@ struct Postponed
     state:  ResolveState     // Whether it was applied
 }
 
+// A library of this machine that is in use.
+struct LoadedLibrary
+{
+    name:   String
+    handle: NativeLibrary
+}
+
 // Lends the names of a scope to another one, for the code of a module or of one source.
 struct Using
 {
-    place:     SymbolId     // Scope that receives the names
-    unit:      u32          // Source that has the declaration
-    from:      SymbolId     // Namespace, struct or enum that has them
-    isPrivate: bool         // Only this source can use them there
-    next:      u32          // Next one of the same source plus one, or zero
+    place:      SymbolId     // Scope that receives the names
+    unit:       u32          // Source that has the declaration
+    from:       SymbolId     // Namespace, struct or enum that has them
+    isPrivate:  bool         // Only this source can use them there
+    next:       u32          // Next one of the same source plus one, or zero
+    nextShared: u32          // Next one that the module shares in the same scope plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -82,8 +107,11 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
-    scanned:         u64                                // Number of them that were searched for `catchPanic`
-    catchesPanics:   bool                               // One of them names it
+    scanned:         u64                                // Number of them that were searched for those names
+    makesMessages:   bool                               // One of the sources names `errorAllocator`
+    asksBorrows:     bool                               // One of them names `Swag.SafetyWhat.ValueBorrow`
+    keptParams:      Array!{u64}                        // Parameters copied at the start of a function, by function of the module and number
+    holdsValues:     bool                               // A call tells the runtime that it holds a value
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
     symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
@@ -92,28 +120,55 @@ struct Program
     functions:       Array!{FunctionInfo}               // Functions, in the order they were met
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered
+    askedMember:     NameId                             // The member asked of the name looked for, or zero
+    around:          maybe *Body                        // The function being lowered, whose variables the signatures inside can name
+    namesAttribute:  bool                               // The name looked for is the one of an attribute
     postponed:       Array!{Postponed}                  // Declarations that need the others to be known
     named:           Array!{NamedFunction}              // Functions, linked by name
     receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
     usings:          Array!{Using}                      // Scopes whose names can be used from another one
-    sharedUsings:    Array!{u32}                        // Those that the other sources of their module can use too, once each
+    firstShared:     Array!{u32}                        // For each scope, the first one that the other sources of its module can use too plus one, or zero
+    lastShared:      Array!{u32}                        // For each scope, the last of those
     waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
     isFile:          bool                               // The program does not run inside the compiler
+    canStop:         bool                               // Nobody wants the result once the task that makes it is cancelled
+    guardsTests:     bool                               // The program only runs its tests when its arguments ask for them
+    testGuard:       u32 = NoValue                      // Function that tells it
     hasTests:        bool                               // `#test` functions are checked and written
+    testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
     testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
+    config:          u64                                // Address of the `Swag.Build.Config` that `Swag.compiler` gives at the start, or zero
+    configPlace:     u64                                // Where it is in the data, or zero
+    tags:            Array!{CompilerTag}                // What `#hastag` and `#gettag` find
+    isSetup:         bool                               // It is the setup of a module, which can import others
+    target:          Swag.TargetOs                      // System that a setup asks about, while its own code runs on `system`
+    imports:         Array!{LoweredImport}              // Those that it imports
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
+    cpu:             String                             // Value of `#cpu`
+    warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
+    contractsFloats: bool                               // Its functions round once a product and the sum that uses it
+    describesLinks:  bool                               // Other programs can share its functions and its variables
+    showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
     runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
+    otherChecks:     SafetyChecks                       // The same for the imported modules
     marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
+    spare:           SpareNames                         // Names declared for nothing, whose report a wrong view takes back
     module:          IrModule                           // Result
-    messages:        Array!{TrapMessage}                // Texts of the assertions
+    printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
+    included:        Array!{String}                     // Paths of the files that `#include` read
+    linked:          Array!{String}                     // Names that `#foreignlib` gives
+    facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
+    evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
+    runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
+    variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
@@ -135,12 +190,17 @@ struct Program
     openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
+    unchecked:       Array!{UncheckedForm}              // Inline functions written again without checks that their callers do not make
+    lowered:         u64                                // Functions already looked at by [[Compiler.Semantic.lowerNeeded]]
+    loweredNeeded:   u64                                // The same in `needed`
+    later:           LaterFunctions                     // Functions left for later
     needed:          Array!{u32}                        // Functions that are only written because something calls them
     attributeUses:   Array!{AttributeUse}               // Attributes, in the order they were met
     attributeValues: Array!{AttributeValue}             // Values they give to their parameters
     checkedUses:     u64                                // Number of attributes already checked
     origins:         Array!{ForeignOrigin}              // Where the functions without a body come from
     foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
+    announced:       Array!{AnnouncedFunction}          // Functions without a body met until now
     generics:        Array!{GenericDecl}                // Generic declarations
     mixins:          Array!{MixinName}                  // Macros and mixins
     firstMixins:     HashTable!{NameId, u32}            // Place of the first one of each name
@@ -159,23 +219,30 @@ struct Program
     quiet:           u32                                // Number of attempts under way, whose errors only count
     hushed:          u32                                // Number of errors that were not shown
     lastHushed:      DiagnosticId                       // The last of them
+    kept:            Array!{KeptMessage}                // Messages of the attempt that keeps them
+    keptLevel:       u32                                // Value of `quiet` in this attempt, or zero
     wasReported:     bool                               // The last error was added to the messages
+    lastPlace:       ErrorPlace                         // Where the last error is
+    notedUnit:       u32                                // Source of the last error or warning, whose notes follow it
+    dropsNotes:      bool                               // This error or warning was already there, with its notes
     isFlushing:      bool                               // The statements that wait for every name are being handled
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
     lastExpansion:   u32                                // Number of the last one
     provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
     compared:        WrittenPlace                       // Storage of the last place compared with another one
+    constrained:     Array!{u32}                        // Functions that have a `where`
+    optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
-    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
-    droppedGlobals:  u32                                // Number of variables that it ends
+    judged:          Array!{JudgedTest}                 // Functions that run the tests, when one of the checks can fail
+    isJudged:        bool                               // They are written
 
     private
     {
         tokenNames:  Array!{Array!{NameId}}           // For each source, the name that each token spells once it was asked for, or zero
         nameScopes:  Array!{u64}                      // For each name, one bit for the scopes that declare it, by the end of their number
         lookup:      HashTable!{u64, SymbolId}        // First declaration of a scope and a name
-        relocated:   HashTable!{u64, u32}             // Relocation of each patched data offset, plus one
+        relocated:   Array!{u32}                      // For each 8 bytes of the data, the relocation of the address that starts there plus one, or zero
         literals:    NameTable                        // Texts of the string constants
         literalData: Array!{u64}                      // Data offset of each text, plus one
         lists:       Array!{Array!{u32}}              // Empty lists that nothing uses, which keep their storage for the next ones
@@ -216,14 +283,23 @@ impl Program
         .pending.clear()
         .postponed.clear()
         .usings.clear()
-        .sharedUsings.clear()
+        .lowered       = 0
+        .loweredNeeded = 0
+        .later         = {}
+        .firstShared.clear()
+        .lastShared.clear()
+        .constrained.clear()
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
         .provided.clear()
-        .messages.clear()
+        .linked.clear()
+        .evaluated.clear()
+        .included.clear()
+        .printed.clear()
         .lookup.clear()
         .nameHeads.clear()
+        .optimized.clear()
         .named.clear()
         .receivers.clear()
         .relocated.clear()
@@ -236,11 +312,13 @@ impl Program
         .hooks.clear()
         .implementers.clear()
         .needed.clear()
+        .unchecked.clear()
         .origins.clear()
         .attributeUses.clear()
         .attributeValues.clear()
         .checkedUses = 0
         .foreignHosts.clear()
+        .announced.clear()
         .generics.clear()
         .mixins.clear()
         .firstMixins.clear()
@@ -256,13 +334,16 @@ impl Program
         .instances.clear()
         .instanceKeys.clear()
         .conditions.clear()
-        .assumed             = Swag.U64.Max
-        .instance            = 0
-        .expansion           = 0
-        .lastExpansion       = 0
-        .quiet               = 0
-        .hushed              = 0
+        .assumed       = Swag.U64.Max
+        .instance      = 0
+        .expansion     = 0
+        .lastExpansion = 0
+        .quiet         = 0
+        .hushed        = 0
+        .kept.clear()
+        .keptLevel           = 0
         .texts               = 0
+        .library.space       = 0
         .library.spaceName   = 0
         .library.mathScope   = 0
         .library.memoryScope = 0
@@ -271,12 +352,15 @@ impl Program
         .library.threadScope = 0
         .library.hasCpu      = false
         .library.hasBuild    = false
+        .library.hasVerdict  = false
+        .judged.clear()
+        .isJudged            = false
         .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
         .library.processUnit = 0
         .library.contextUnit = 0
-        .library.names.clear()
+        .library.runtime.clear()
         .library.count = 0
         .literals.clear()
         .literalData.clear()
@@ -284,6 +368,7 @@ impl Program
         .steps  = TotalSteps
         .module = {}
         .dataMap.clear()
+        .variables.clear()
         .errors = 0
         .depth  = 0
         .withheld.clear()
@@ -299,6 +384,7 @@ impl Program
 
         // Offset zero is never used, so that no constant has the address of the module data.
         .module.data.resize(16)
+        .module.variables.add(IrVariable{0, 16, 16, true})
         .dataMap.starts.add(0)
     }
 
@@ -442,13 +528,18 @@ impl Program
             return value.bits != 0 ? "true" : "false"
 
         case .F32:
-            return Format.toString("%", cast(f32, value.toFloat()))
+            return floatText(value.toFloat(), true)
 
         case .F64, .FloatLiteral:
-            return Format.toString("%", value.toFloat())
+            return floatText(value.toFloat(), false)
 
         case .Null:
             return "null"
+
+        case .Rune, .CharacterLiteral:
+            var text: String
+            text.append(cast(rune, cast(u32, value.bits)))
+            return text
 
         case .S8, .S16, .S32, .S64, .IntegerLiteral:
             let wide = WideInteger.fromBits(value.bits, kind != .IntegerLiteral or .isNegative(value))
@@ -498,14 +589,30 @@ impl Program
     mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
     {
         .wasReported = false
+        let severity = severityOf(id)
+        if severity <= .Warning
+        {
+            .notedUnit = unit
+        }
+
+        if severity == .Error
+        {
+            .lastPlace = {unit, start, length, id}
+        }
+
         if .quiet != 0
         {
-            let count = isError(id) ? 1_u32 : 0_u32
+            let count = severity == .Error ? 1_u32 : 0_u32
             .errors += count
             .hushed += count
             if count != 0
             {
                 .lastHushed = id
+            }
+
+            if .keepsMessages()
+            {
+                .keepMessage(unit, id, start, length, args)
             }
 
             return
@@ -525,20 +632,26 @@ impl Program
 
         .isPartial = .isPartial or id == .SemaErrNotSupported
 
-        // The same code can be looked at more than once, such as the body of a `defer`.
-        let list    = ref .units[unit].syntax.diagnostics
-        var isKnown = false
-        var first   = 0_u64
-        for ref known, i in list.items where known.id == id and known.start == start and known.length == length
+        // A note stays with its error, even when it shows another source.
+        let isNote = severity > .Warning
+        let owner  = isNote ? .notedUnit : unit
+        let list   = .units[owner].diagnostics()
+        if isNote and .dropsNotes
         {
-            if known.severity != .Note
-            {
-                .errors += known.severity == .Error ? 1 : 0
-                return
-            }
+            return
+        }
 
-            isKnown = true
-            first   = i
+        // The same code can be looked at more than once, such as the body of a `defer`.
+        .dropsNotes = false
+        for ref known in list.items where not isNote and
+                                          known.id == id and
+                                          known.start == start and
+                                          known.length == length and
+                                          known.severity <= .Warning
+        {
+            .errors     += known.severity == .Error ? 1 : 0
+            .dropsNotes = true
+            return
         }
 
         var values: Array!{DiagnosticArgument}
@@ -550,9 +663,13 @@ impl Program
 
         let count = list.errorCount
         list.report(id, start, length, values.toSlice())
-        if isKnown and list.items.back().message == list.items[first].message
+        if owner != unit
         {
-            // A note is only repeated when it says something else.
+            list.placeLast(.units[unit].source)
+        }
+
+        if isNote and repeatsNote(list)
+        {
             discard list.items.popBack()
         }
 
@@ -568,6 +685,15 @@ impl Program
     // Adds a note to the error that was just reported, unless it was not shown.
     mtd note(unit: u32, id: DiagnosticId, first, last: TokenId, args: Argument...)
     {
+        let tokens = ref .units[unit].syntax.tokens
+        let start  = tokens.items[first].start
+        let length = tokens.items[last].start + tokens.lengthOf(last) - start
+        if .keepsMessages()
+        {
+            .keepMessage(unit, id, start, length, args)
+            return
+        }
+
         if not .wasReported
         {
             return
@@ -580,9 +706,65 @@ impl Program
             values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
         }
 
-        let tokens = ref .units[unit].syntax.tokens
-        let start  = tokens.items[first].start
-        .units[unit].syntax.diagnostics.report(id, start, tokens.items[last].start + tokens.lengthOf(last) - start, values.toSlice())
+        .addNote(unit, id, start, length, values.toSlice())
+    }
+
+    // Adds a note after the error or the warning that was just reported.
+    mtd addNote(unit: u32, id: DiagnosticId, start, length: u32, values: [..] const DiagnosticArgument)
+    {
+        let list = .units[.notedUnit].diagnostics()
+        list.report(id, start, length, values)
+        if unit != .notedUnit
+        {
+            list.placeLast(.units[unit].source)
+        }
+    }
+
+    // Adds a note that has no place of its own to the error that was just reported, unless it was not shown.
+    mtd explain(id: DiagnosticId, args: Argument...)
+    {
+        let place = .lastPlace
+        if .keepsMessages()
+        {
+            .keepMessage(place.unit, id, place.start, place.length, args)
+            return
+        }
+
+        if not .wasReported
+        {
+            return
+        }
+
+        var values: Array!{DiagnosticArgument}
+        values.add(DiagnosticArgument{"", ""})
+        for arg in args
+        {
+            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+        }
+
+        .addNote(place.unit, id, place.start, place.length, values.toSlice())
+        .units[.notedUnit].diagnostics().items.backPtr().isBare = true
+    }
+
+    // Shows a token of the same source beside the error that was just reported.
+    mtd label(unit: u32, token: TokenId, text: string)
+    {
+        if .wasReported
+        {
+            let tokens = ref .units[unit].syntax.tokens
+            .units[unit].diagnostics().labelError(tokens.items[token].start, tokens.lengthOf(token), text)
+        }
+    }
+
+    // Shows other tokens of the same source beside the error that was just reported.
+    mtd labelRange(unit: u32, first, last: TokenId, text: string)
+    {
+        if .wasReported
+        {
+            let tokens = ref .units[unit].syntax.tokens
+            let start  = tokens.items[first].start
+            .units[unit].diagnostics().labelError(start, tokens.items[last].start + tokens.lengthOf(last) - start, text)
+        }
     }
 
     // Reports a message at a token.
@@ -633,8 +815,9 @@ impl Program
             deref first = tree.slot(node, 0) == NoToken ? tree.node(node).token : tree.slot(node, 0)
             deref last  = deref first
 
-        case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr, .IndexListExpr, .ParenExpr,
-             .StructLiteral, .ArrayLiteral, .StructInitializerList, .CastExpr, .CompilerCallOne:
+        case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr,
+             .IndexListExpr, .ParenExpr, .StructLiteral, .ArrayLiteral,
+             .StructInitializerList, .CastExpr, .CompilerCallOne, .ConstraintBlock:
             var depth = 0
             for i in deref first until cast(u32, tokens.items.count)
             {
@@ -769,26 +952,20 @@ impl Program
     // --------------------------------------------------------------------------------------------
     // Module data
 
-    // Reserves zeroed bytes in the module data.
+    // Reserves zeroed bytes in the module data, for a constant unless `isVariable` is set.
     //
-    // A value of at least one cache line starts on one, as `swc` guarantees for the globals. It can move,
-    // so the bytes around it belong to no other: the address of an end stays apart from a start.
-    mtd addData(size: u64, align: u64)->u64
+    // A value of at least one cache line starts on one, as `swc-cpp` guarantees for the globals. It can move,
+    // so the byte after it belongs to no other: the address of an end stays apart from a start.
+    mtd addData(size: u64, align: u64, isVariable = false)->u64
     {
         const CacheLine = 64_u64
-        if size < CacheLine
-        {
-            let offset = Memory.align(.module.data.count, cast(u32, align))
-            .module.data.resize(offset + size)
-            .dataMap.starts.add(offset)
-            return offset
-        }
-
-        let start = Memory.align(.module.data.count + 1, cast(u32, Math.max(align, CacheLine)))
-        .module.data.resize(start + size + 1)
-        .module.variables.add(IrVariable{start, size + 1})
-        .dataMap.starts.add(start)
-        return start
+        let wanted = cast(u32, size < CacheLine ? Math.max(align, 1) : Math.max(align, CacheLine))
+        let offset = Memory.align(.module.data.count, wanted)
+        .module.data.resize(offset + size + 1)
+        .module.variables.add(IrVariable{offset, size + 1, wanted, not isVariable})
+        .module.dataAlign = Math.max(.module.dataAlign, wanted)
+        .dataMap.starts.add(offset)
+        return offset
     }
 
     // Writes the low `size` bytes of `bits` in zeroed data. A null string or slice is longer than them.
@@ -812,18 +989,19 @@ impl Program
         return result
     }
 
-    // Asks for the address of `target` to be written at `offset`.
-    mtd relocate(offset, target: u64, isFunction = false)
+    // Asks for the address of `target` to be written at `offset`, or only some of its bytes.
+    mtd relocate(offset, target: u64, isFunction = false, parts = 0xFF_u8)
     {
-        let known = .relocated.tryFind(offset)
-        if known != null
+        let known = .relocatedAt(offset)
+        if known != 0
         {
-            .module.relocations[known.value - 1] = {offset, isFunction, target}
+            .module.relocations[known - 1] = {offset, isFunction, target, parts}
             return
         }
 
-        .module.relocations.add({offset, isFunction, target})
-        .relocated.add(offset, cast(u32, .module.relocations.count))
+        .module.relocations.add({offset, isFunction, target, parts})
+        .relocated.growResize(offset / 8 + 1)
+        .relocated[offset / 8] = cast(u32, .module.relocations.count)
         .dataMap.noteAddress(offset)
     }
 
@@ -831,11 +1009,13 @@ impl Program
     // only replaces a part of one.
     mtd forgetAddresses(offset, size: u64)->bool
     {
-        var place = offset & ~7_u64
-        while place < offset + size
+        // The one of a packed value can start anywhere.
+        let end   = offset + size
+        var place = .nextAddress(offset - Math.min(offset, 7), end)
+        while place < end
         {
-            let known = .relocated.tryFind(place)
-            if known != null
+            let index = .relocatedAt(place)
+            if index != 0
             {
                 if place < offset or place + 8 > offset + size
                 {
@@ -843,18 +1023,47 @@ impl Program
                 }
 
                 // The last one takes its place in the list.
-                let index = known.value
-                let last  = .module.relocations.popBack()
+                let last = .module.relocations.popBack()
                 if last.offset != place
                 {
-                    .module.relocations[index - 1]     = last
-                    .relocated.find(last.offset).value = index
+                    .module.relocations[index - 1] = last
+                    .relocated[last.offset / 8]    = index
                 }
 
-                .relocated.remove(place)
+                .relocated[place / 8] = 0
             }
 
-            place += 8
+            place = .nextAddress(place + 1, end)
+        }
+
+        return true
+    }
+
+    // Gives `size` bytes at `offset` to a value that replaces the addresses, or the parts of them, that are there.
+    // Returns false when it holds an address too, and one that is there keeps a part.
+    mtd replaceAddresses(offset, size: u64, holdsAddress: bool)->bool
+    {
+        if holdsAddress
+        {
+            return .forgetAddresses(offset, size)
+        }
+
+        let end   = offset + size
+        var place = .nextAddress(offset - Math.min(offset, 7), end)
+        while place < end
+        {
+            let relocation = ref .module.relocations[.relocatedAt(place) - 1]
+            for i in 8_u32 where place + i >= offset and place + i < end
+            {
+                relocation.parts &= ~cast #wrap (u8, 1_u32 << i)
+            }
+
+            if relocation.parts == 0
+            {
+                discard .forgetAddresses(place, 8)
+            }
+
+            place = .nextAddress(place + 1, end)
         }
 
         return true
@@ -863,8 +1072,16 @@ impl Program
     // Returns the address to write at `offset`, or null when it holds a plain value.
     mtd const relocationAt(offset: u64)->maybe *const IrRelocation
     {
-        let known = .relocated.tryFind(offset)
-        return known == null ? null : ref .module.relocations[known.value - 1]
+        let known = .relocatedAt(offset)
+        return known == 0 ? null : ref .module.relocations[known - 1]
+    }
+
+    // Returns the place in the relocations plus one of the address at `offset`, or zero.
+    private mtd const relocatedAt(offset: u64)->u32
+    {
+        // Two addresses never start in the same 8 bytes.
+        let index = offset / 8 < .relocated.count ? .relocated[offset / 8] : 0_u32
+        return index != 0 and .module.relocations[index - 1].offset == offset ? index : 0_u32
     }
 
     // Returns the characters of a string constant.
@@ -882,16 +1099,12 @@ impl Program
     // Tells whether bytes of the module data are all zeros, and hold no address.
     mtd isZeroData(offset, size: u64)->bool
     {
-        // An address is always aligned.
-        for i in size
+        if not isZero(.module.data.toSlice()[offset until offset + size])
         {
-            if .module.data[offset + i] != 0 or i % 8 == 0 and .relocated.tryFind(offset + i) != null
-            {
-                return false
-            }
+            return false
         }
 
-        return true
+        return .nextAddress(offset, offset + size) == offset + size
     }
 
     // Copies bytes of the module data with the addresses they hold.
@@ -903,15 +1116,12 @@ impl Program
             .module.data[target + i] = byte
         }
 
-        // An address is always aligned.
-        for i in size / 8
+        var place = .nextAddress(source, source + size)
+        while place < source + size
         {
-            let known = .relocated.tryFind(source + i * 8)
-            if known != null
-            {
-                let relocation = deref ref .module.relocations[known.value - 1]
-                .relocate(target + i * 8, relocation.target, relocation.isFunction)
-            }
+            let relocation = deref unwrap .relocationAt(place)
+            .relocate(target + (place - source), relocation.target, relocation.isFunction, relocation.parts)
+            place = .nextAddress(place + 1, source + size)
         }
     }
 
@@ -956,15 +1166,38 @@ impl Program
     }
 }
 
-// Returns whether a message is an error, rather than a note about one.
-private func isError(id: DiagnosticId)->bool
+// Returns whether the last note says what another one of the same error does.
+private func repeatsNote(list: *const DiagnosticList)->bool
+{
+    let count = list.items.count - 1
+    let last  = ref list.items[count]
+    for known in list.items[0 until count].reversed()
+    {
+        if known.severity <= .Warning
+        {
+            break
+        }
+
+        if known.start == last.start and
+           known.origin.path == last.origin.path and
+           known.message == last.message
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns how much a message matters.
+private func severityOf(id: DiagnosticId)->DiagnosticSeverity
 {
     for ref template in DiagnosticTemplates where template.id == id
     {
-        return template.severity == .Error
+        return template.severity
     }
 
-    return true
+    return .Error
 }
 
 // Returns whether a message can come from a part of the program that was already refused.
@@ -986,4 +1219,22 @@ func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
 {
     let source = ref program.units[unit]
     return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
+}
+
+// Returns whether writing a constant in the module data writes an address too.
+func holdsAddress(program: *const Program, value: Operand)->bool
+{
+    if value.kind == .Function
+    {
+        return true
+    }
+
+    if value.kind != .Data
+    {
+        return false
+    }
+
+    let kind = program.types.storageKind(value.type)
+    let end  = value.bits + program.types.sizeOf(value.type)
+    return not TypeTable.isAggregate(kind) or program.nextAddress(value.bits, end) < end
 }

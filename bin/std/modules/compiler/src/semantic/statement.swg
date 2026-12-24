@@ -6,9 +6,16 @@ using Core
 // Checks a statement and writes its code.
 func lowerStatement(body: *Body, node: NodeId)
 {
-    let mark = body.defers.count
+    let mark          = body.defers.count
+    let extent        = body.builder.extent
+    let isDiscardable = body.isDiscardable
+    body.builder.openScope(false)
     lowerAlone(body, node)
     finishTemporaries(body, mark)
+    body.builder.extent = extent
+
+    // A call that fails runs the deferred statements, which say nothing about it.
+    body.isDiscardable = isDiscardable
 }
 
 private func lowerAlone(body: *Body, node: NodeId)
@@ -95,8 +102,10 @@ private func lowerAlone(body: *Body, node: NodeId)
             body.isDiscarding = tree.kindOf(child) == .ErrorManagementExpr
             let value = evaluate(body, child)
             body.isDiscarding = false
-            if not value.isValue() and value.kind != .Nothing
+            let isName = value.kind == .Type or value.kind == .Generic or value.kind == .Scope
+            if not value.isValue() and value.kind != .Nothing and not isName
             {
+                // A function that is only named was perhaps meant to be called.
                 discard rejectNonValue(body, value, child)
             }
         }
@@ -176,6 +185,7 @@ private func lowerExpression(body: *Body, node: NodeId)
 {
     let tree = body.tree()
     body.isDiscardable = false
+    let start = body.builder.target.code.count
     let value = evaluate(body, node)
     if value.isError()
     {
@@ -214,7 +224,10 @@ private func lowerExpression(body: *Body, node: NodeId)
             return
         }
 
-        discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
+        if not callsFailed(body, start)
+        {
+            discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
+        }
     }
 }
 
@@ -230,7 +243,9 @@ func lowerList(body: *Body, children: [..] const u32)
 {
     var isTaken = false
     let outer   = body.statements
+    let isEarly = body.isBeforeMore
     defer body.statements = outer
+    defer body.isBeforeMore = isEarly
     body.statements = children
     for child, i in children
     {
@@ -248,8 +263,9 @@ func lowerList(body: *Body, children: [..] const u32)
             body.trailing = children[i + 1]
         }
 
-        body.isFollowed = i + 1 < children.count
-        body.isPast     = false
+        body.isFollowed   = i + 1 < children.count
+        body.isBeforeMore = isEarly or body.isFollowed
+        body.isPast       = false
         lowerStatement(body, child)
         if isTaken and body.trailing != 0
         {
@@ -262,9 +278,12 @@ func lowerList(body: *Body, children: [..] const u32)
         body.before   = child
         let isPast = body.isPast or body.builder.isDead and not wasDead
         body.isPast = false
-        if isPast and i + 1 < children.count
+
+        // The code given to a call is a part of it.
+        let next = i + (isTaken ? 2 : 1)
+        if isPast and next < children.count
         {
-            warnUnreachable(body, child, children[i + 1])
+            warnUnreachable(body, child, children[next])
         }
     }
 }
@@ -317,6 +336,8 @@ struct ScopeMark
     scopeStart: u64          // First name of the block around
     parent:     SymbolId     // Scope of declarations around
     before:     NodeId       // Node that precedes the block
+    extent:     u32          // Scope around, for the analysis of the views
+    room:       u32          // Block around, for the same
 }
 
 // Starts a block.
@@ -328,7 +349,11 @@ func openScope(body: *Body)->ScopeMark
         subjects: body.subjects.count,
         scopeStart: body.scopeStart,
         parent: body.parent,
-        before: body.before}
+        before: body.before,
+        extent: body.builder.extent,
+        room: body.builder.room}
+
+    body.builder.openScope(true)
 
     // The names of the parameters stay in the block of the body, which cannot hide them.
     if body.locals.count != 0 and not body.locals.back().isParam
@@ -346,9 +371,11 @@ func closeScope(body: *Body, mark: ScopeMark)
     body.defers.resize(mark.defers)
     body.dropLocals(mark.locals)
     body.subjects.resize(mark.subjects)
-    body.scopeStart = mark.scopeStart
-    body.parent     = mark.parent
-    body.before     = mark.before
+    body.scopeStart     = mark.scopeStart
+    body.parent         = mark.parent
+    body.before         = mark.before
+    body.builder.extent = mark.extent
+    body.builder.room   = mark.room
 }
 
 // Checks what follows a list of attributes in a body.
@@ -481,7 +508,7 @@ private func collectRun(body: *Body, node: NodeId)
         container: parent,
         unit: body.unit,
         node: node,
-        before: node,
+        before: firstNode(body.tree(), node) - 1,
         returnType: Native.Void,
         attributes: {checks: body.checks, warnings: body.warnings}})
 }
@@ -496,6 +523,7 @@ private func lowerStaticIf(body: *Body, node: NodeId)
 // Lowers the statements that a compile-time condition selects, if there are some.
 private func lowerChosen(body: *Body, branch: NodeId)
 {
+    keepContracts(body)
     let tree = body.tree()
     if tree.kindOf(branch) == .EmbeddedBlock
     {
@@ -525,14 +553,39 @@ private func lowerIf(body: *Body, node: NodeId)
 {
     let tree      = body.tree()
     let condition = tree.child(node, Slot.IfStmt.Condition)
-    let yes       = body.builder.addBlock()
-    let no        = body.builder.addBlock()
+    if tree.kindOf(condition) == .BoolLiteral and body.program.tokenText(body.unit, tree.node(condition).token) == "false"
+    {
+        lowerHidden(body, tree.child(node, Slot.IfStmt.Then))
+        lowerStatement(body, tree.child(node, Slot.IfStmt.Else))
+        return
+    }
+
+    let yes = body.builder.addBlock()
+    let no  = body.builder.addBlock()
     body.keepsParts = true
     discard lowerCondition(body, condition, yes, no)
     let facts = saveFacts(body)
     body.builder.begin(yes)
     applyFacts(body, condition, true)
     lowerBranches(body, tree.child(node, Slot.IfStmt.Then), tree.child(node, Slot.IfStmt.Else), no, ref facts, condition)
+}
+
+// Lowers what `if false` never runs. The analysis of the views looks at this code like any other.
+private func lowerHidden(body: *Body, node: NodeId)
+{
+    let builder = ref body.builder
+    let hidden  = builder.addBlock()
+    let after   = builder.addBlock()
+    let facts   = saveFacts(body)
+    let known   = builder.firstHidden
+    builder.branch(builder.constant(.I8, 0), hidden, after)
+    builder.begin(hidden)
+    builder.firstHidden = after + 1
+    lowerStatement(body, node)
+    builder.jump(after)
+    builder.firstHidden = known
+    restoreFacts(body, ref facts)
+    builder.begin(after)
 }
 
 // Lowers both branches of an `if`, the first one being already open.
@@ -553,8 +606,10 @@ private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, fac
         applyFacts(body, condition, false)
     }
 
+    // A condition that is known at compile time proves no more than another one.
+    let isKnown = builder.isDead and elseNode == 0
     lowerStatement(body, elseNode)
-    if builder.isDead
+    if builder.isDead and not (isKnown and not isThenDead)
     {
         restoreFacts(body, ref thenFacts)
     }
@@ -653,9 +708,10 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         return
     }
 
-    let first = body.locals.count
-    let local = declareBinding(body, decl, constraint != 0, no)
-    var facts = saveFacts(body)
+    let before = saveFacts(body)
+    let first  = body.locals.count
+    let local  = declareBinding(body, decl, constraint != 0, no)
+    var facts  = saveFacts(body)
     if body.locals.count > first
     {
         facts.remove(addPath(body, 0, cast(u32, body.locals.count)))
@@ -670,7 +726,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         builder.jump(yes)
     }
 
-    // As in `swc`, a `where` proves nothing to the code it guards.
+    // As in `swc-cpp`, a `where` proves nothing to the code it guards.
     builder.begin(yes)
 
     let after = builder.addBlock()
@@ -705,6 +761,16 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     else if not isThenDead
     {
         mergeFacts(body, ref thenFacts)
+    }
+
+    // As in `swc-cpp`, what the branches prove ends with the name.
+    for i in reversed(body.checked.count)
+    {
+        let path = body.checked[i]
+        if not isValueMark(body.paths[path - 1].name) and not before.contains(path)
+        {
+            body.checked.removeAt(i)
+        }
     }
 
     beginAfter(builder, after)
@@ -780,6 +846,11 @@ private func lowerJump(body: *Body, node: NodeId)
             mergeSection(body, i)
         }
 
+        if kind == .ContinueStmt
+        {
+            confirmProofs(body, i)
+        }
+
         body.builder.jump(kind == .ContinueStmt ? target.onContinue : target.onBreak)
         return
     }
@@ -800,10 +871,12 @@ private func lowerJump(body: *Body, node: NodeId)
     else if isInScope and innermost.name != 0 and kind == .BreakStmt
     {
         body.report(.SemaErrBreakTargetsScope, node, {"sym", program.names.get(innermost.name)})
+        noteScope(body, ref innermost)
     }
     else if isInScope
     {
         body.report(kind == .BreakStmt ? .SemaErrBreakTargetsScope : .SemaErrContinueInScope, node)
+        noteScope(body, ref innermost)
     }
     else if kind == .BreakStmt
     {
@@ -831,7 +904,7 @@ private func lowerFallThrough(body: *Body, node: NodeId)
     }
 
     let target = body.jumps[i - 1]
-    if target.onNext == NoValue
+    if target.onNext == NoValue or body.isBeforeMore
     {
         body.report(.SemaErrFallthroughNotLastStmt, node)
         return
@@ -918,6 +991,10 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         {
             body.report(info.kind == .Run ? .SemaErrReturnValueInRunBlock : .SemaErrReturnValueInVoid, valueNode)
         }
+        else if value.isValue() and info.isLambda
+        {
+            body.report(.SemaErrReturnValueInVoid, valueNode)
+        }
         else if value.isValue()
         {
             body.report(.SemaErrReturnValueInVoid, valueNode, {"sym", name})
@@ -937,6 +1014,11 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         return
     }
 
+    if node != valueNode
+    {
+        returnContract(body, valueNode)
+    }
+
     let inMemory = body.resultAddress != NoValue
     let place    = Operand.place(type, body.resultAddress)
     if inMemory and body.isAggregate(type)
@@ -950,7 +1032,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     body.bareEnum    = previous
     body.destination = {}
     body.locate(node)
-    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 ? program.symbols[info.symbol].name : 0_u32})
+    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 and not info.isLambda ? program.symbols[info.symbol].name : 0_u32})
     if inMemory
     {
         // A variable leaves with the function rather than being copied, then ended.
@@ -976,6 +1058,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
 
         if not builder.isDead
         {
+            body.locate(node)
             builder.leave()
         }
 
@@ -993,6 +1076,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     runDefers(body, 0, false)
     if not builder.isDead
     {
+        body.locate(node)
         builder.leave(result)
     }
 }
@@ -1028,7 +1112,8 @@ private func lowerDefer(body: *Body, node: NodeId)
         parent: body.parent,
         modifiers: modifiers,
         expansion: body.expansion,
-        view: body.view})
+        view: body.view,
+        warnings: body.warnings})
 }
 
 // Runs the `defer` statements met since there were `count` of them, the last one first.
@@ -1109,10 +1194,13 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined
         }
 
         // One that does not run is only checked.
-        let mark    = body.builder.mark()
-        let wasDead = body.builder.isDead
+        let mark     = body.builder.mark()
+        let wasDead  = body.builder.isDead
+        let warnings = body.warnings
         body.builder.isDead = wasDead or isLeftOut
+        body.warnings       = item.warnings
         lowerStatement(body, item.body)
+        body.warnings = warnings
         if isMixin
         {
             swapParamNames(body, ref names)
@@ -1145,7 +1233,7 @@ private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
     for i in reversed(facts.count)
     {
         let path = facts[i]
-        if body.paths[path - 1].name == AssignedName
+        if isValueMark(body.paths[path - 1].name)
         {
             continue
         }
@@ -1168,13 +1256,14 @@ private func lowerScope(body: *Body, node: NodeId)
         kind: .Named,
         name: token == NoToken ? 0_u32 : body.program.nameOf(body.unit, token),
         onBreak: after,
-        defers: body.defers.count})
+        defers: body.defers.count,
+        node: node})
 
     let inner = tree.child(node, Slot.ScopeStmt.Body)
     lowerStatement(body, inner)
     body.jumps.removeBack()
 
-    // As in `swc`, what the block proves is not known after it.
+    // As in `swc-cpp`, what the block proves is not known after it.
     forgetProofs(body, ref facts)
     if body.builder.isReached(after)
     {
@@ -1251,6 +1340,10 @@ private func lowerWith(body: *Body, node: NodeId)
             let name = body.program.names.get(body.program.symbols[subject.first].name)
             subject = body.reject(.SemaErrWithScopeSubject, what, {"sym", name})
         }
+        else if subject.kind == .Type
+        {
+            subject = body.reject(.SemaErrWithScopeSubject, what, {"sym", body.program.typeName(subject.type)})
+        }
         else if not subject.isError() and not subject.isValue()
         {
             subject = rejectNonValue(body, subject, what)
@@ -1290,8 +1383,11 @@ private func lowerWith(body: *Body, node: NodeId)
             body.openEnums.add(subject.type)
         }
 
+        // As in `swc-cpp`, what the block proves about fields is not known after it.
+        let facts = saveFacts(body)
         body.subjects.add(subject)
         lowerStatement(body, inner)
+        forgetNewProofs(body, ref facts, true)
         body.openEnums.resize(opened)
     }
 

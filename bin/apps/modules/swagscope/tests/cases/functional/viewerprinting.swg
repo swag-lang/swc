@@ -235,7 +235,7 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     host.pump()
     Swag.require(host.autoHandled, host.autoFailure)
 
-    let pdf = expect Pdf.Reader.open(target)
+    var pdf = expect Pdf.Reader.open(target)
     for index in pdf.pageCount()
     {
         let size = expect pdf.pageSize(index)
@@ -524,9 +524,9 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
     Swag.require(host.autoHandled, host.autoFailure)
     Swag.require((expect File.readAllText(path)) == Replacement)
 
-    let pdf = expect Pdf.Reader.open(target)
+    var pdf = expect Pdf.Reader.open(target)
     Swag.require(pdf.pageCount() == 1)
-    let page         = expect pdf.loadPage(0)
+    var page         = expect pdf.loadPage(0)
     let image        = expect page.render()
     var hasStyledInk = false
     for y in image.height where not hasStyledInk

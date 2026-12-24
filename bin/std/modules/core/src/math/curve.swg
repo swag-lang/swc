@@ -372,9 +372,17 @@ impl Curve
 
     // Returns the process-wide instance of a classic curve, borrowed rather than owned.
     //
-    // The table is built once, before any application code runs, and never changes afterwards, so
-    // an evaluator that only reads a preset neither owns a curve nor rebuilds one.
-    func shared(preset: CurvePreset)->*const Curve => ref g_CurvePresets[preset]
+    // The table is built once, at the first call, and never changes afterwards, so an evaluator
+    // that only reads a preset neither owns a curve nor rebuilds one, and takes no lock.
+    func shared(preset: CurvePreset)->*const Curve
+    {
+        if Atomic.get(ref g_CurvePresetsFilled) == 0
+        {
+            fillCurvePresets()
+        }
+
+        return ref g_CurvePresets[preset]
+    }
 
     // Returns the curve of the `cubic-bezier(x1, y1, x2, y2)` form used by style sheets.
     //
@@ -772,14 +780,25 @@ impl Curve
 }
 
 // Every classic curve, built once so that reading one costs nothing.
-private var g_CurvePresets: [CurvePreset] Curve
+private var g_CurvePresets:       [CurvePreset] Curve
+private var g_CurvePresetsFilled: u32
+private var g_CurvePresetsMutex:  Swag.Mutex
 
-// Fills the shared preset table before any application code runs, so the first animation of a
-// program does not pay for it and no evaluation ever has to lock.
-#init
+// Fills the shared preset table, for the first thread that needs it. A program without curves does
+// not hold this code.
+private func fillCurvePresets()
 {
+    Sync.scopedLock(ref g_CurvePresetsMutex)
+    if Atomic.get(ref g_CurvePresetsFilled) != 0
+    {
+        return
+    }
+
     for preset in CurvePreset
     {
         g_CurvePresets[preset] = Curve.create(preset)
     }
+
+    // Another thread that sees it reads complete curves.
+    Atomic.set(ref g_CurvePresetsFilled, 1)
 }

@@ -5,20 +5,21 @@ using Core
 
 const DivisionOps: [4] IrOp = [.DivU, .RemU, .DivS, .RemS]
 
-// Odd and even numbers whose inverse has any length, and some next to a power of two.
-const Divisors: [36] u64 = [
+// Odd and even numbers whose inverse has any length, some next to a power of two, and some with
+// more low zeros than a short dividend has bits.
+const Divisors: [38] u64 = [
     3, 5, 6, 7, 9, 10, 11, 12, 14, 24, 25, 28, 60, 100, 125, 127, 129, 641, 1000, 10007, 65535, 65537, 460000,
     1_000_000_007, 0x7FFF_FFFF, 0x8000_0001, 0xFFFF_FFFB, 0xFFFF_FFFF, 0x1_0000_0001, 10_000_000_000, 6_700_417_000,
-    0x7FFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0001, 0xFFFF_FFFF_FFFF_FFF0, 0xFFFF_FFFF_FFFF_FFFE, 0xFFFF_FFFF_FFFF_FFFD]
+    0xFF00_0000, 0xC000_0000_0000_0000, 0x7FFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0001, 0xFFFF_FFFF_FFFF_FFF0, 0xFFFF_FFFF_FFFF_FFFE, 0xFFFF_FFFF_FFFF_FFFD]
 
 // What makes the dividend shorter than its type.
 enum Shortening
 {
     None
-    Shift       // Without its low bits
+    Shift     // Without its low bits
     LongShift
     Mask
-    Extend      // From the type that has half the bits
+    Extend     // From the type that has half the bits
 }
 
 func shorten(form: Shortening, type: IrType, value: u64)->u64

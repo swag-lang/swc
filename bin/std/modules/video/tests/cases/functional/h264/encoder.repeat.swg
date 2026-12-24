@@ -5,7 +5,7 @@ using Swag, Core, Core.Errors, Pixel
 // Repeated slots preserve the decoded picture across P slices and periodic IDR pictures.
 #test
 {
-    let image = Image.create(50, 34, .BGRA8)
+    var image = Image.create(50, 34, .BGRA8)
     for index in image.pixels.count
     {
         image.pixels[index] = cast(u8, (index * 37 + index / 13) & 255)

@@ -6,10 +6,10 @@ const Rate = 44_100_u32
 
 func render(synthesizer: *Midi.Synthesizer, seconds: f64)->Array!{s16}
 {
-    var result: #returntype
-    result.resize(cast(u64, seconds * Rate) * 2)
-    synthesizer.render(result.toSlice())
-    return result
+    var samples: Array!{f32}
+    samples.resize(cast(u64, seconds * Rate) * 2)
+    synthesizer.render(samples.toSlice())
+    return audioRoundToPcm16(samples.toSlice())
 }
 
 // Returns the power of one frequency in the left channel, by the Goertzel algorithm.
@@ -236,24 +236,26 @@ func requirePitch(samples: [..] const s16, hertz: f64, label: string)
     }
 
     Swag.require(synthesizer.activeVoiceCount() == Midi.Synthesizer.MaxVoices)
-    let crowd = render(ref synthesizer, 0.3)
-    var peak, previous, jump: s32
+    var crowd: Array!{f32}
+    crowd.resize(Rate * 6 / 10)
+    synthesizer.render(crowd.toSlice())
+    var peak, previous, jump: f32
     for frame in crowd.count / 2
     {
-        let sample = cast(s32, crowd[frame * 2])
+        let sample = crowd[frame * 2]
         peak     = Math.max(peak, Math.abs(sample))
         jump     = Math.max(jump, Math.abs(sample - previous))
         previous = sample
     }
 
-    // A sample past full scale would wrap to the other sign.
-    Swag.require(peak > 28_000 and peak <= 32_767 and jump < 20_000, Format.toString("peak %, jump %", peak, jump))
+    Swag.require(peak > 0.85 and peak <= 1 and jump < 0.6, Format.toString("peak %, jump %", peak, jump))
 }
 
 // The same messages give the same samples, however the time is cut into calls.
 #test
 {
-    var whole: Array!{s16}
+    var whole: Array!{f32}
+    whole.resize(Rate / 5 * 2)
     for pass in 2
     {
         var synthesizer = expect Midi.Synthesizer.create()
@@ -262,11 +264,11 @@ func requirePitch(samples: [..] const s16, hertz: f64, label: string)
         synthesizer.send(0x99, 38, 90)
         if not pass
         {
-            whole = render(ref synthesizer, 0.2)
+            synthesizer.render(whole.toSlice())
             continue
         }
 
-        var pieces: Array!{s16}
+        var pieces: Array!{f32}
         pieces.resize(whole.count)
         var at   = 0_u64
         var size = 2_u64

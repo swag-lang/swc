@@ -62,6 +62,7 @@ private func addOperator(program: *Program, type: TypeId, id: SymbolId, text: st
         if isCompared(program, field) and not isSupported(program, field.type, name, flag)
         {
             program.reportToken(owner.unit, .SemaErrOperatorGenerationFieldUnsupported, field.token, {"spec-op", text}, {"decl-sym", title}, {"sym", program.names.get(field.name)})
+            helpMissing(program, field.type, text)
             return
         }
     }
@@ -79,7 +80,7 @@ private func addOperator(program: *Program, type: TypeId, id: SymbolId, text: st
         paramCount: 2,
         returnType: flag == .Equals ? Native.Bool : Native.S32,
         attributes: {checks: owner.attributes.checks}})
-    program.params.add(Parameter{name: program.names.intern("me"), token: NoToken, type: program.types.pointerTo(type, .Const), isMe: true})
+    program.params.add(Parameter{name: ReceiverName, token: NoToken, type: program.types.pointerTo(type, .Const), isMe: true})
     program.params.add(Parameter{name: program.names.intern("other"), token: NoToken, type: type})
     let symbol = program.declare({
         kind: .Function,

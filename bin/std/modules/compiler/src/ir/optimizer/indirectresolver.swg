@@ -21,15 +21,15 @@ struct IndirectResolver
 {
     private
     {
-        writes:     Array!{u32}     // Number of definitions of each value
-        at:         Array!{u32}     // Index of the last one in the code
-        stores:     Array!{SlotStore}
-        targets:    Array!{SlotTarget}
-        arguments:  Array!{SlotArgument}
-        targetOf:   Array!{u32}      // For each value, the item of `targets` that loads it, or `NoValue`
-        isEscaped:  Array!{bool}     // Slots that something unknown can write
-        isDerived:  Array!{bool}     // Values of a callee that depend on the address that it receives
-        steps:      u32              // Instructions of callees that can still be read
+        writes:    Array!{u32}     // Number of definitions of each value
+        at:        Array!{u32}     // Index of the last one in the code
+        stores:    Array!{SlotStore}
+        targets:   Array!{SlotTarget}
+        arguments: Array!{SlotArgument}
+        targetOf:  Array!{u32}      // For each value, the item of `targets` that loads it, or `NoValue`
+        isEscaped: Array!{bool}     // Slots that something unknown can write
+        isDerived: Array!{bool}     // Values of a callee that depend on the address that it receives
+        steps:     u32              // Instructions of callees that can still be read
     }
 }
 
@@ -353,14 +353,14 @@ private impl IndirectResolver
                    not .onlyReads(ref module.functions[function], argument.index)
                 {
                     .isEscaped[argument.slot] = true
-                    isDone                    = false
+                    isDone = false
                 }
             }
 
             for ref target in .targets where target.function != NoValue and .isEscaped[target.place.slot]
             {
                 target.function = NoValue
-                isDone          = false
+                isDone = false
             }
         }
     }
@@ -369,6 +369,12 @@ private impl IndirectResolver
     mtd onlyReads(callee: *const IrFunction, index: u32)->bool
     {
         const MaxRounds = 3
+
+        // Its code can be another one when it runs.
+        if callee.isKept
+        {
+            return false
+        }
 
         // A callee can ignore the last arguments.
         if index >= callee.paramCount
@@ -428,7 +434,7 @@ private impl IndirectResolver
                 if not .isDerived[inst.dst]
                 {
                     .isDerived[inst.dst] = true
-                    isStable             = false
+                    isStable = false
                 }
             }
 

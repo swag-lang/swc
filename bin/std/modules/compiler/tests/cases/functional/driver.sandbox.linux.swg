@@ -34,6 +34,11 @@ private func rootOfSources()->String
     let file = Path.combine(Env.getSpecialDirectory(.Temp), "kept.txt")
     expect File.writeAllText(file, "x")
     Swag.print("test ", Env.isSandboxed(), " ", isRefused, " ", Env.isInsideSandbox(file), "\\n")
+
+    // The first version of the function that makes a condition refuses the clock of an event.
+    var event = Sync.Event.create()
+    event.signal()
+    event.wait()
     for argument in Swag.args()[1 to]
     {
         let equal = Utf8.indexOf(argument, "=")
@@ -43,16 +48,16 @@ private func rootOfSources()->String
 """))
 
     // This process can be isolated too, in a directory with the same number.
-    let kept = Path.combine(Env.getSpecialDirectory(.Temp), "swcs-kept.txt")
+    let kept = Path.combine(Env.getSpecialDirectory(.Temp), "swc-kept.txt")
     expect File.writeAllText(kept, "kept")
     defer expect File.delete(kept)
 
     work.root = rootOfSources()
-    for engine in ["interpreter", "jit"]
+    for engine in ["interpreter", "jit", "native"]
     {
-        let actual = work.run(Format.toString("test -w w --test-tag integration.x --engine %", engine))
+        let actual = work.run(Format.toString("test -w w -od out --test-tag integration.x --engine %", engine))
         let bytes  = cast([..] const u8, actual)
-        Swag.require(Utf8.contains(bytes, "test true true true\nargument swag.test\nargument swag.test-tag\nargument swag.sandbox\nargument swag.sandbox.corpus\n["), actual.toString())
+        Swag.require(Utf8.contains(bytes, "test true true true\nargument swag.test\nargument swag.test-tag\nargument swag.sandbox\nargument swag.sandbox.corpus\n"), actual.toString())
         Swag.require(Utf8.contains(bytes, "exit 0\n"), actual.toString())
         Swag.require(File.exists(kept) and not work.has("escaped"))
     }
@@ -77,4 +82,18 @@ private func rootOfSources()->String
         Swag.require(Utf8.contains(bytes, "error[cmd_err_program_not_loaded]: the tests do not run: the program is not isolated from the machine\n"), actual.toString())
         Swag.require(not Utf8.contains(bytes, "ran 3") and Utf8.contains(bytes, "exit 5\n"), actual.toString())
     }
+}
+
+// A file of tests that someone starts by hand runs its `#main`, as the program does.
+#test
+{
+    var work: DriverWorkspace
+    work.add("t.swg", "#test { Swag.print(\"tests\\n\") }\n#main { Swag.print(\"main\\n\") }\n")
+    let built = work.run("build -f t.swg -ak test -od out")
+    Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+    let path  = Path.combine(work.directory, "out/t.test")
+    let alone = expect Env.runProcess(path)
+    Swag.require(alone.exitCode() == 0 and alone.standardOutput() == "main\n", alone.standardOutput())
+    let asked = expect Env.runProcess(Env.StartInfo{fileName: path, arguments: ["swag.test"], standardOutput: .Pipe, standardError: .Pipe})
+    Swag.require(asked.exitCode() == 0 and asked.standardOutput() == "[swag.test] event=start executed=0 failed=0 name=t.swg:1\ntests\n[swag.test] event=pass executed=1 failed=0 name=t.swg:1\n[swag.test] executed=1 failed=0\n", asked.standardOutput())
 }

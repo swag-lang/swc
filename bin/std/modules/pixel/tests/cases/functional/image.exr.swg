@@ -177,6 +177,7 @@ func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] co
         exrAddU64(ref result, chunksStart + offset)
     }
 
+    chunks.makeLinear()
     result.addBytes(unwrap chunks.toSlice())
     return result
 }

@@ -26,7 +26,11 @@
 <main class="container single-page">
 <section class="right"><article class="right-page" id="content">
 <h1 id="Measured__not_claimed">Measured, not claimed</h1>
-<p>Swag is judged here on two things an agent loop depends on: how long the compiler takes to answer, and how fast the program it produces runs. Every figure below was measured on one machine, with the reference compilers installed beside <span class="code-inline">swc</span>, and the programs and the method are given so you can repeat it. Where Swag is slower, the table says so.</p>
+<p>Swag is judged here on two things an agent loop depends on: how long the compiler takes to answer, and how fast the program it produces runs. Every figure below was measured on one machine, with the reference compilers installed beside <span class="code-inline">swc-cpp</span>, and the programs and the method are given so you can repeat it. Where Swag is slower, the table says so.</p>
+<div class="blockquote blockquote-note">
+<div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
+<p>These figures are those of <span class="code-inline">swc-cpp</span>, the compiler in C++ that <span class="code-inline">swc</span> replaces. They are not measured again with <span class="code-inline">swc</span> yet.</p>
+</div>
 <h2 id="The_machine_and_the_method">The machine and the method</h2>
 <table class="table-markdown">
 <thead>
@@ -34,7 +38,7 @@
 </thead>
 <tbody>
 <tr><td>Host</td><td>Intel Xeon at 2.1 GHz, 4 virtual cores, 15 GB, Linux x86-64</td></tr>
-<tr><td><span class="code-inline">swc</span></td><td>0.1.1185, Release build with GCC 14.2</td></tr>
+<tr><td><span class="code-inline">swc-cpp</span></td><td>0.1.1185, Release build with GCC 14.2</td></tr>
 <tr><td>Reference compilers</td><td>gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.24.7</td></tr>
 <tr><td>Runs</td><td>Best of 3 for compile times, best of 5 for programs, one process at a time</td></tr>
 <tr><td>Correctness</td><td>Every program of a kernel prints the same checksum. Only the floating-point checksum of n-body differs in its last digits, between compilers and not only for Swag</td></tr>
@@ -49,18 +53,18 @@
 </thead>
 <tbody>
 <tr><td>Go 1.24 <span class="code-inline">go build</span></td><td class="align-right">1.32 s</td></tr>
-<tr><td><b><span class="code-inline">swc</span> devmode</b></td><td class="align-right"><b>1.95 s</b></td></tr>
+<tr><td><b><span class="code-inline">swc-cpp</span> devmode</b></td><td class="align-right"><b>1.95 s</b></td></tr>
 <tr><td>rustc <span class="code-inline">-C opt-level=0</span></td><td class="align-right">2.29 s</td></tr>
-<tr><td><b><span class="code-inline">swc</span> release</b></td><td class="align-right"><b>2.80 s</b></td></tr>
+<tr><td><b><span class="code-inline">swc-cpp</span> release</b></td><td class="align-right"><b>2.80 s</b></td></tr>
 <tr><td>gcc <span class="code-inline">-O0</span></td><td class="align-right">3.13 s</td></tr>
 <tr><td>rustc <span class="code-inline">-O</span></td><td class="align-right">4.72 s</td></tr>
 <tr><td>clang <span class="code-inline">-O2</span></td><td class="align-right">6.31 s</td></tr>
 <tr><td>gcc <span class="code-inline">-O2</span></td><td class="align-right">15.77 s</td></tr>
 </tbody>
 </table>
-<p>With its optimizer on, <span class="code-inline">swc</span> release is faster than rustc <span class="code-inline">-O</span>, clang <span class="code-inline">-O2</span> and gcc <span class="code-inline">-O2</span>, by a factor of 1.7, 2.3 and 5.6. Go builds the same file faster still, and the unoptimized builds of rustc and gcc sit between <span class="code-inline">swc</span> devmode and <span class="code-inline">swc</span> release.</p>
-<p>Small programs have a fixed cost. The n-body and Mandelbrot kernels below build in about 0.15 to 0.2 s with <span class="code-inline">swc</span>, where gcc needs 45 to 70 ms, clang 75 to 105 ms and rustc 120 to 150 ms. That cost includes the runtime that every Swag module compiles with. Once built, an unchanged module rebuilds in about 4 ms.</p>
-<p>Scripts skip the link step: <span class="code-inline">swc hello.swgs</span> compiles into memory and runs through the JIT in about 130 ms. The first script or module that imports <span class="code-inline">core</span> also builds the standard module, which took about 11 s here, and the result is cached for every later run.</p>
+<p>With its optimizer on, <span class="code-inline">swc-cpp</span> release is faster than rustc <span class="code-inline">-O</span>, clang <span class="code-inline">-O2</span> and gcc <span class="code-inline">-O2</span>, by a factor of 1.7, 2.3 and 5.6. Go builds the same file faster still, and the unoptimized builds of rustc and gcc sit between <span class="code-inline">swc-cpp</span> devmode and <span class="code-inline">swc-cpp</span> release.</p>
+<p>Small programs have a fixed cost. The n-body and Mandelbrot kernels below build in about 0.15 to 0.2 s with <span class="code-inline">swc-cpp</span>, where gcc needs 45 to 70 ms, clang 75 to 105 ms and rustc 120 to 150 ms. That cost includes the runtime that every Swag module compiles with. Once built, an unchanged module rebuilds in about 4 ms.</p>
+<p>Scripts skip the link step: <span class="code-inline">swc-cpp hello.swgs</span> compiles into memory and runs through the JIT in about 130 ms. The first script or module that imports <span class="code-inline">core</span> also builds the standard module, which took about 11 s here, and the result is cached for every later run.</p>
 <h2 id="Speed_of_the_generated_code">Speed of the generated code</h2>
 <p>Lower is better. Each cell is the wall time of the whole process, in milliseconds, pinned to one core. The fastest result of each row is in bold.</p>
 <table class="table-markdown">
@@ -99,7 +103,7 @@
 <li><b>Recursive Fibonacci</b> is 1.5 times slower than clang and 2.7 times slower than gcc. <b>Collatz</b> is about 1.5 times slower than clang and rustc, and <b>trial division</b> 1.6 times slower than clang and rustc.</li>
 <li><b>Scalar floating-point loops</b> such as N-body and the transposed matrix multiply are 13 to 20 percent behind the best compiler.</li>
 </ul>
-<p>None of these is a property of the language. Each is recorded with its evidence in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/compiler.optimization.md">optimization backlog</a>, entries 166 to 172.</p>
+<p>None of these is a property of the language. Each is recorded with its evidence in the <a href="https://github.com/swag-lang/swc/blob/master/src/backlog/compiler.optimization.md">optimization backlog</a>, entries 166 to 172.</p>
 <h2 id="Reproduce_it">Reproduce it</h2>
 <p>The kernels, in C, Rust, Go and Swag, the runner that builds and times them all, and the generator for the compile-time test are in <a href="https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark">`bench/codegen-benchmark`</a>. The build commands are the ordinary ones:</p>
 <div class="code-block"><span class="SCde">swc build -w bench -m nbody -bc release
@@ -111,7 +115,7 @@ go build -o nbody nbody.go</span></div>
 <p>The repository also carries harnesses that compare whole subsystems with established libraries: <a href="https://github.com/swag-lang/swc/tree/master/bench/pdf-benchmark">`bench/pdf-benchmark`</a> against PDFium, <a href="https://github.com/swag-lang/swc/tree/master/tools/crypto-benchmark">`tools/crypto-benchmark`</a> against OpenSSL and ISA-L, and <a href="https://github.com/swag-lang/swc/tree/master/bench/serialization-benchmark">`bench/serialization-benchmark`</a> against Protobuf and FlatBuffers.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

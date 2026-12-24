@@ -545,6 +545,19 @@ impl SoundFile
         }
 
         let nearest = .packetBefore(index)
+        if (.encoding == .AacLc or .encoding == .AacLatm) and Aac.isPredicted(.packetConfig(nearest))
+        {
+            // The influence of a frame on the ones after it decays, and nothing marks where it ends.
+            const PredictionPreroll = 64_u64
+            var first = nearest
+            for PredictionPreroll
+            {
+                first = .packetBefore(first)
+            }
+
+            return first
+        }
+
         if not .usesBandReplication
         {
             return nearest
@@ -835,7 +848,7 @@ impl SoundFile
 
     // Creates a sound whose samples `source` computes as a voice plays it.
     //
-    // The sound is `frameCount` frames of interleaved PCM16 long, over one through eight channels.
+    // The sound is `frameCount` frames of interleaved Float32 long, over one through eight channels.
     // It borrows `source`, which must outlive it and every voice made from it, and which one voice
     // reads at a time. Fails with [[Core.Errors.BadParameterError]] on a zero sample rate or a channel
     // count out of range, and with [[Core.Errors.OverflowError]] on a sound too long to address.
@@ -846,7 +859,7 @@ impl SoundFile
             fail BadParameterError{"a computed sound needs a sample rate and one to eight channels"}
         }
 
-        let bytesPerFrame = cast(u64, channels) * 2
+        let bytesPerFrame = cast(u64, channels) * #sizeof(f32)
         if frameCount > Swag.U64.Max / bytesPerFrame
         {
             fail OverflowError{"computed sound exceeds the supported size"}
@@ -855,11 +868,11 @@ impl SoundFile
         with var result: #returntype
         {
             .sampleSource       = source
-            .encoding           = .Pcm16
+            .encoding           = .Float32
             .sampleRate         = sampleRateHz
             .channelCount       = channels
-            .bitsPerSample      = 16
-            .validBitsPerSample = 16
+            .bitsPerSample      = 32
+            .validBitsPerSample = 32
             .waveSpeakerMask    = channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
             .frameCount         = frameCount
             .dataSize           = frameCount * bytesPerFrame
@@ -925,7 +938,7 @@ impl SoundFile
     // Opens the stream that the payload offsets of this sound address.
     internal mtd const openSource(share: File.FileShare)->ByteSource fail
     {
-        let layout: maybe IByteLayout = .reordered.count ? .reordered : .restored.count ? .restored : .layout
+        let layout: maybe const IByteLayout = .reordered.count ? .reordered : .restored.count ? .restored : .layout
         return try ByteSource.openFile(.path.toString(), share, layout)
     }
 
@@ -1011,6 +1024,9 @@ impl SoundFile
 
         let sourceSize = source.size()
 
+        var speakerMask       = options.speakerMask
+        var hasUnmappedLayout = options.hasUnmappedLayout
+
         // A codec that takes the same encoding in place of the built-in one sees what the container states.
         var frameScale = 1_u32
         var usesBandReplication = false
@@ -1025,8 +1041,8 @@ impl SoundFile
                     first += 1
                 }
 
-                let isCoded = first < packets.count and packets[first].decodedFrames() == Aac.FrameSamples
-                frameScale          = isCoded ? format.packetFrames / Aac.FrameSamples : 1
+                let isCoded = first < packets.count and packets[first].decodedFrames() == format.coreFrames
+                frameScale          = isCoded ? format.packetFrames / format.coreFrames : 1
                 sampleRateHz        = format.sampleRate
                 channels            = format.channels
                 usesBandReplication = true
@@ -1037,11 +1053,14 @@ impl SoundFile
 
                 frameCount *= frameScale
             }
+
+            let layout = Aac.programLayout(decoderConfig, channels)
+            speakerMask       = layout.speakerMask ? layout.speakerMask : speakerMask
+            hasUnmappedLayout = hasUnmappedLayout or layout.isUnmapped
         }
 
         // Dependent substreams add their channels to the ones of the independent frame. A container can count
         // channels that the packets do not have.
-        var speakerMask = options.speakerMask
         var losslessBits:  u32
         var layeredConfig: Array!{u8}
         if encoding == .Eac3
@@ -1114,7 +1133,7 @@ impl SoundFile
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
 
-        if not result.waveSpeakerMask and not options.hasUnmappedLayout
+        if not result.waveSpeakerMask and not hasUnmappedLayout
         {
             switch channels
             {
@@ -1131,7 +1150,7 @@ impl SoundFile
 
         result.restored       = #move restored
         result.reordered      = #move reordered
-        result.unmappedLayout = options.hasUnmappedLayout
+        result.unmappedLayout = hasUnmappedLayout
         result.leadingTrim    = Math.min(options.leadingTrimFrames, frameCount) * frameScale
         result.trailingTrim   = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)

@@ -11,6 +11,7 @@ struct CodePart
     code:     Array!{u8}
     fixups:   Array!{Fixup}
     requests: Array!{PoolRequest}
+    sites:    Array!{TrapSite}
     map:      Native.CodeMap
     pieces:   Array!{CodePiece}
 }
@@ -24,8 +25,10 @@ struct CodePiece
     start, end: u32
     fixups:     u32     // End of its own elements in each array
     requests:   u32
+    sites:      u32
     frames:     u32
     lines:      u32
+    places:     u32
 }
 
 // Loops start at multiples of this.
@@ -39,6 +42,7 @@ impl CodePart
         emitter.asm.clear()
         emitter.map.clear()
         emitter.requests.clear()
+        emitter.sites.clear()
 
         // No function starts at zero, as in a whole module.
         emitter.asm.need(LoopAlign)
@@ -62,6 +66,7 @@ impl CodePart
         .code     = emitter.asm.code
         .fixups   = #move emitter.asm.fixups
         .requests = #move emitter.requests
+        .sites    = #move emitter.sites
         .map      = #move emitter.map
     }
 
@@ -69,7 +74,7 @@ impl CodePart
     {
         let asm = ref emitter.asm
         asm.need(LoopAlign * 2)
-        while asm.size() % LoopAlign != (isOdd ? LoopAlign / 2 : 0)
+        while (asm.size() + emitter.leadSize()) % LoopAlign != (isOdd ? LoopAlign / 2 : 0)
         {
             asm.byte(0xCC)
         }
@@ -84,8 +89,10 @@ impl CodePart
             end: asm.size(),
             fixups: cast(u32, asm.fixups.count),
             requests: cast(u32, emitter.requests.count),
+            sites: cast(u32, emitter.sites.count),
             frames: cast(u32, emitter.map.frames.count),
-            lines: cast(u32, emitter.map.lines.count)})
+            lines: cast(u32, emitter.map.lines.count),
+            places: cast(u32, emitter.map.shownPlaces.count)})
     }
 
     // Adds the code at the end of the one of `emitter`, which holds the functions before.
@@ -98,8 +105,8 @@ impl CodePart
             // The two forms of a function follow each other, and one of them is added.
             if not piece.isOdd
             {
-                emitter.asm.alignCode()
-                isOdd = emitter.asm.size() % LoopAlign != 0
+                emitter.alignFunction()
+                isOdd = (emitter.asm.size() + emitter.leadSize()) % LoopAlign != 0
             }
 
             if piece.isOnly or piece.isOdd == isOdd
@@ -121,8 +128,8 @@ impl CodePart
         asm.need(size)
         Memory.copy(cast([*] u8, asm.at), .code.storage() + piece.start, size)
         asm.at += size
-        emitter.functions[piece.function] = start
-        emitter.sizes[piece.function]     = piece.end - piece.start
+        emitter.functions[piece.function] = start + emitter.leadSize()
+        emitter.sizes[piece.function]     = piece.end - piece.start - emitter.leadSize()
 
         // The pool keeps what it would hold if the functions were written one after the other.
         var offsets: Array!{s32}
@@ -133,11 +140,20 @@ impl CodePart
             offsets.add(item.count == 1 ? emitter.poolOffset(item.parts[0]) : emitter.poolOffset(item.parts))
         }
 
+        let firstSite = cast(u32, emitter.sites.count) - #wrap before.sites
+        emitter.sites.add(.sites.toSlice()[before.sites until piece.sites])
         asm.fixups.reserve(asm.fixups.count + piece.fixups - before.fixups)
         for i in before.fixups until piece.fixups
         {
             var fixup = .fixups[i]
             fixup.at += #wrap shift
+            if fixup.kind == .Site
+            {
+                let field = cast(*u32, asm.start() + fixup.at)
+                deref field = deref field + #wrap firstSite
+                continue
+            }
+
             asm.fixups.add(fixup)
             if fixup.kind != .Pool
             {
@@ -167,5 +183,71 @@ impl CodePart
             row.at += #wrap shift
             emitter.map.lines.add(row)
         }
+
+        for i in before.places until piece.places
+        {
+            emitter.map.shownPlaces.add(.map.shownPlaces[i])
+        }
+    }
+}
+
+// Writes every function in order.
+//
+// The code of a function is cut in parts that threads write, then joined.
+func emitFunctions(emitter: *Emitter, workers: u32)
+{
+    // Instructions of a part: enough to be worth a turn of a thread.
+    const PartSize = 2000_u64
+
+    let module = emitter.module
+    var bounds: Array!{u32}
+    var size   = PartSize
+    for ref function, i in module.functions
+    {
+        if size >= PartSize
+        {
+            bounds.add(cast(u32, i))
+            size = 0
+        }
+
+        size += function.code.count
+    }
+
+    let threads = workers ? workers : Hardware.processorCount()
+    if threads < 2 or bounds.count < 2
+    {
+        for i in cast(u32, module.functions.count)
+        {
+            emitter.emit(i)
+        }
+
+        return
+    }
+
+    bounds.add(cast(u32, module.functions.count))
+    var parts: Array!{CodePart}
+    parts.resize(bounds.count - 1)
+    var next: Swag.AtomicValue!{u64}
+    Driver.forEachIndex(threads, threads, func|ref parts, ref bounds, ref next, emitter|(_: u64)
+    {
+        var writer = Emitter{module: emitter.module, abi: emitter.abi, isNative: emitter.isNative, hasPlaces: emitter.hasPlaces, isPart: true, isOpen: emitter.isOpen,
+                             checkStack: emitter.checkStack, trap: emitter.trap, split: emitter.split}
+        writer.functions.resize(emitter.module.functions.count)
+        writer.sizes.resize(emitter.module.functions.count)
+        for
+        {
+            let index = next.add(1)
+            if index >= parts.count
+            {
+                break
+            }
+
+            parts[index].build(ref writer, bounds[index], bounds[index + 1])
+        }
+    })
+
+    for ref part in parts
+    {
+        part.join(emitter)
     }
 }

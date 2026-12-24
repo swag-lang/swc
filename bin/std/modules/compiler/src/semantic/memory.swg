@@ -7,6 +7,9 @@ using Core
 //
 // The first and the last bytes are read before any is written, so that the ranges can overlap.
 const MemoryText = #raw """
+alias Half = #simd [16] u8
+alias Wide = #simd [32] u8
+
 #[Swag.Inline]
 func read!{T}(address: [*] const u8, at: u64)->T => deref cast(*const T, address + at)
 
@@ -25,7 +28,8 @@ func moveEnds!{T}(target: [*] u8, source: [*] const u8, count, size: u64)
 
 func move(target: [*] u8, source: [*] const u8, count: u64)
 {
-    if count > 16 { moveLong(target, source, count) }
+    if count >= 32 { moveLong(target, source, count) }
+    else if count >= 16 { moveEnds!{Half}(target, source, count, 16) }
     else if count >= 8 { moveEnds!{u64}(target, source, count, 8) }
     else if count >= 4 { moveEnds!{u32}(target, source, count, 4) }
     else if count >= 2 { moveEnds!{u16}(target, source, count, 2) }
@@ -37,50 +41,86 @@ func moveLong(target: [*] u8, source: [*] const u8, count: u64)
     if cast(u64, target) - #wrap cast(u64, source) >= count
     {
         // The target does not start inside of the source.
-        let end    = count - 16
-        let first  = read!{u64}(source, end)
-        let second = read!{u64}(source, end + 8)
-        var at     = 0_u64
-        while at < end
+        let end  = count - 32
+        let last = read!{Wide}(source, end)
+        var at   = 0_u64
+        if count >= 128
         {
-            let low  = read!{u64}(source, at)
-            let high = read!{u64}(source, at + 8)
-            write!{u64}(target, at, low)
-            write!{u64}(target, at + 8, high)
-            at += 16
+            while at <= count - 128
+            {
+                let first  = read!{Wide}(source, at)
+                let second = read!{Wide}(source, at + 32)
+                let third  = read!{Wide}(source, at + 64)
+                let fourth = read!{Wide}(source, at + 96)
+                write!{Wide}(target, at, first)
+                write!{Wide}(target, at + 32, second)
+                write!{Wide}(target, at + 64, third)
+                write!{Wide}(target, at + 96, fourth)
+                at += 128
+            }
         }
 
-        write!{u64}(target, end, first)
-        write!{u64}(target, end + 8, second)
+        while at < end
+        {
+            write!{Wide}(target, at, read!{Wide}(source, at))
+            at += 32
+        }
+
+        write!{Wide}(target, end, last)
         return;
     }
 
-    let first  = read!{u64}(source, 0)
-    let second = read!{u64}(source, 8)
-    var at     = count
-    while at > 16
+    let first = read!{Wide}(source, 0)
+    var at    = count
+    while at >= 128
     {
-        at -= 16
-        let low  = read!{u64}(source, at)
-        let high = read!{u64}(source, at + 8)
-        write!{u64}(target, at, low)
-        write!{u64}(target, at + 8, high)
+        at -= 128
+        let one   = read!{Wide}(source, at)
+        let two   = read!{Wide}(source, at + 32)
+        let three = read!{Wide}(source, at + 64)
+        let four  = read!{Wide}(source, at + 96)
+        write!{Wide}(target, at, one)
+        write!{Wide}(target, at + 32, two)
+        write!{Wide}(target, at + 64, three)
+        write!{Wide}(target, at + 96, four)
     }
 
-    write!{u64}(target, 0, first)
-    write!{u64}(target, 8, second)
+    while at > 32
+    {
+        at -= 32
+        write!{Wide}(target, at, read!{Wide}(source, at))
+    }
+
+    write!{Wide}(target, 0, first)
 }
 
 func fill(target: [*] u8, value: u8, count: u64)
 {
+    if count >= 32
+    {
+        let pattern: Half = Swag.vecSplat(value)
+        let end           = count - 32
+        var at            = 0_u64
+        while at < end
+        {
+            write!{Half}(target, at, pattern)
+            write!{Half}(target, at + 16, pattern)
+            at += 32
+        }
+
+        write!{Half}(target, end, pattern)
+        write!{Half}(target, end + 16, pattern)
+        return;
+    }
+
     let pattern = cast(u64, value) * 0x0101_0101_0101_0101_u64
     if count >= 8
     {
-        var at = 0_u64
-        while at < count - 8
+        write!{u64}(target, 0, pattern)
+        if count > 16
         {
-            write!{u64}(target, at, pattern)
-            at += 8
+            write!{u64}(target, 8, pattern)
+            write!{u64}(target, count - 16, pattern)
         }
 
         write!{u64}(target, count - 8, pattern)
@@ -179,7 +219,9 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
     let builder = ref body.builder
     for i in kind == .MemSet ? 1 : 2 where not isMemory(body, values[i], i == 0 and kind != .MemCmp)
     {
-        return rejectArgument(body, values[i], node)
+        let isWritten = i == 0 and kind != .MemCmp
+        let given     = convert(body, values[i], body.program.types.blockPointerTo(Native.Void, isWritten ? .Zero : .Const), list[i])
+        return given.isError() ? given : rejectArgument(body, values[i], node)
     }
 
     let size = convert(body, values[2], Native.U64, list[2])
@@ -198,6 +240,8 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         {
             checkElementRange(body, second, size, 1)
         }
+
+        guardRange(body, first, body.scalar(size), 1, node)
     }
 
     if size.kind == .Constant and kind == .MemCpy

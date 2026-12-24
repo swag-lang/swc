@@ -176,7 +176,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
 // Gray and BGR inputs are normalized into the same masked TrueColor layout.
 #test
 {
-    let gray = Image.create(2, 1, .Gray8)
+    var gray = Image.create(2, 1, .Gray8)
     gray.pixels[0] = 17
     gray.pixels[1] = 201
     let grayBytes   = expect gray.encodeToBytes("gray.xwd")
@@ -185,7 +185,7 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     Swag.require(decodedGray.pixels[0] == 17 and decodedGray.pixels[1] == 17 and decodedGray.pixels[2] == 17)
     Swag.require(decodedGray.pixels[3] == 201 and decodedGray.pixels[4] == 201 and decodedGray.pixels[5] == 201)
 
-    let bgr = Image.create(2, 1, .BGR8)
+    var bgr = Image.create(2, 1, .BGR8)
     bgr.pixels[0] = 30
     bgr.pixels[1] = 20
     bgr.pixels[2] = 10

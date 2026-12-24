@@ -69,7 +69,8 @@ const Lossy: [..] const string = [
     "vorbis-mono-48000.ogg", "vorbis-stereo-44100.ogg", "vorbis-transient-44100.ogg", "vorbis-3ch-remap-48000.ogg", "vorbis-5.1-48000.ogg",
     "vorbis-6.1-continued-48000.ogg", "vorbis-8ch-48000.ogg", "opus-mono-celt-48000.opus", "opus-stereo-48000.opus", "opus-stereo-hybrid.opus",
     "opus-5.1-mapping-family1.opus", "aac-lc-mono-44100-fdk.aac", "aac-lc-stereo-44100.aac", "aac-lc-5.1-48000.aac", "aac-7.1-48000.aac",
-    "he-aac-v1-stereo-44100.aac", "he-aac-v2-34-48000.aac",
+    "he-aac-v1-stereo-44100.aac", "he-aac-v2-34-48000.aac", "aac-program-7.1-48000.aac", "aac-960-stereo-44100.latm",
+    "he-aac-960-v1-48000.latm", "aac-main-stereo-48000.aac", "aac-ltp-stereo-44100.aac", "aac-lc-stereo-7350.aac",
     "ac3-mono-24000.ac3", "ac3-stereo-22050.ac3", "ac3-3.0-48000.ac3", "ac3-quad-48000.ac3", "ac3-5.0-48000.ac3", "ac3-5.1-48000.ac3",
     "ac3-switched-48000.ac3", "eac3-mono-24000.eac3", "eac3-stereo-48000.eac3", "eac3-5.0-48000.eac3", "eac3-5.1-48000.eac3",
     "eac3-7.1-48000.eac3", "eac3-spectral-48000.eac3"]
@@ -259,5 +260,66 @@ const Voices: [..] const VoiceCase = [
         }
 
         Swag.require(Slice.equals(played.toSlice(), whole.toSlice()[first * sound.numChannels() until]), item.name)
+    }
+}
+
+// Elementary streams that the file decoder shares between threads when they are long.
+const Shared: [..] const {name: string, copies: u32} = [
+    {name: "ac3-phase-48000.ac3",     copies: 60},
+    {name: "ac3-5.1-48000.ac3",       copies: 8},
+    {name: "mp3-stereo-44100.mp3",    copies: 8},
+    {name: "aac-lc-stereo-44100.aac", copies: 6},
+    {name: "aac-lc-5.1-48000.aac",    copies: 20}]
+
+// Several threads give the samples that a voice decodes one packet after the other.
+#test
+{
+    discard expect createNoSoundEngine()
+    defer destroyEngine()
+    for item in Shared
+    {
+        let path = audioTempPath("precise-shared", (unwrap Path.extension(item.name))[1 to])
+        defer discard catch File.delete(path)
+        let part = expect File.readAllBytes(audioGetTestFixturePath(item.name))
+        var bytes: Array!{u8}
+        for item.copies
+        {
+            bytes.add(part.toSlice())
+        }
+
+        expect File.writeAllBytes(path, bytes.toSlice())
+        var sound = expect SoundFile.load(path.toString(), preloadData: false)
+        let voice = expect Voice.create(ref sound)
+        defer voice.destroy()
+        var played: Array!{f32}
+        for
+        {
+            let {buffer, size} = expect voice.readBuffer()
+            if not size
+            {
+                break
+            }
+
+            played.add(audioVoiceSamples(voice, buffer, size).toSlice())
+        }
+
+        let channels = cast(u64, sound.numChannels())
+        let whole    = expect audioDecodeSoundFloat32(sound)
+        Swag.require(whole.count == sound.sampleFrameCount() * channels and whole.count / channels > 100_000, item.name)
+        Swag.require(Slice.equals(whole.toSlice(), played.toSlice()), item.name)
+
+        let first = sound.sampleFrameCount() / 5
+        var middle: Array!{f32}
+        middle.resize((sound.sampleFrameCount() / 2) * channels)
+        expect sound.decodeFloat32(first, middle.toSlice())
+        Swag.require(Slice.equals(middle.toSlice(), whole.toSlice()[first * channels until first * channels + middle.count]), item.name)
+
+        var parts = 0_u32
+        expect sound.decodeFloat32(func|ref parts|(_)
+        {
+            parts += 1
+            return parts < 3
+        })
+        Swag.require(parts == 3, item.name)
     }
 }

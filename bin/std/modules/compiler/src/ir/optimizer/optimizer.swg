@@ -28,7 +28,10 @@ enum OptimizationLevel: u8
 //
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
-func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32)
+//
+// `isDone` tells the functions that were optimized before and stay as they are, or is empty. What they can
+// call must be among them.
+func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -38,13 +41,14 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
     }
 
     var size = 0_u64
-    for ref function in module.functions
+    for ref function, i in module.functions where isDone.count == 0 or not isDone[i]
     {
         size += function.code.count
     }
 
     var plan: OptimizationPlan
     plan.start(module, level)
+    plan.isDone = isDone
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
     {
@@ -56,11 +60,13 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
 // Holds what the threads that optimize a module share.
 internal struct OptimizationPlan
 {
-    calls:      CallOrder     // Calls of the module before any is replaced
-    links:      CallOrder     // The same, with the functions whose address is taken
+    calls:      CallOrder       // Calls of the module before any is replaced
+    links:      CallOrder       // The same, with the functions whose address is taken
+    copies:     CycleCopies     // First code of functions that call each other
     kept:       KeptFunctions
     signatures: Signatures
     queue:      FunctionQueue
+    isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
 }
 
 internal impl OptimizationPlan
@@ -75,43 +81,46 @@ internal impl OptimizationPlan
         }
 
         .links.build(module, hasAddresses: true)
+        .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
-        .queue.start(module, ref .calls, ref .links)
+        .queue.start(module, ref .calls, ref .links, ref .copies)
     }
 }
 
 // Runs the passes on one function after the other, and keeps their memory in between.
 internal struct Optimizer
 {
-    plan:       maybe *OptimizationPlan
-    alone:      OptimizationPlan     // Used when no other thread takes part
-    evaluator:  CallEvaluator
-    inliner:    Inliner
-    indirects:  IndirectResolver
-    graph:      FlowGraph
-    cfg:        CfgSimplifier
-    slots:      SlotPromoter
-    forwarder:  SlotForwarder
-    webs:       WebRenamer
-    numbers:    ValueNumbering
-    deadCode:   DeadCodeEliminator
-    recursion:  RecursionRemover
-    tests:      ConditionMerger
-    ifs:        IfConverter
-    closer:     LoopCloser
-    rotator:    LoopRotator
-    unroller:   LoopUnroller
-    indices:    IndexSimplifier
-    mover:      LoopInvariantMover
-    carrier:    LoadForwarder
-    copies:     CopyCoalescer
-    storer:     StoreCarrier
-    sinker:     AddressSinker
-    ranges:     RangeSplitter
-    threader:   JumpThreader
-    divisions:  DivisionMerger
-    reducer:    StrengthReducer
+    plan:      maybe *OptimizationPlan
+    alone:     OptimizationPlan     // Used when no other thread takes part
+    lifter:    VectorLifter
+    evaluator: CallEvaluator
+    inliner:   Inliner
+    indirects: IndirectResolver
+    graph:     FlowGraph
+    cfg:       CfgSimplifier
+    slots:     SlotPromoter
+    forwarder: SlotForwarder
+    zeros:     ZeroTrimmer
+    webs:      WebRenamer
+    numbers:   ValueNumbering
+    deadCode:  DeadCodeEliminator
+    recursion: RecursionRemover
+    tests:     ConditionMerger
+    ifs:       IfConverter
+    closer:    LoopCloser
+    rotator:   LoopRotator
+    unroller:  LoopUnroller
+    indices:   IndexSimplifier
+    mover:     LoopInvariantMover
+    carrier:   LoadForwarder
+    copies:    CopyCoalescer
+    storer:    StoreCarrier
+    sinker:    AddressSinker
+    ranges:    RangeSplitter
+    threader:  JumpThreader
+    divisions: DivisionMerger
+    reducer:   StrengthReducer
 
     arguments: Array!{IrValue}
 }
@@ -129,11 +138,15 @@ internal impl Optimizer
     mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
     {
         .plan = plan
-        .evaluator.start(module, ref plan.kept, ref plan.links)
+        .evaluator.start(ref plan.kept, ref plan.links)
         var function = plan.queue.next(NoValue)
         while function != NoValue
         {
-            .optimizeFunction(module, function, level)
+            if plan.isDone.count == 0 or not plan.isDone[function]
+            {
+                .optimizeFunction(module, function, level)
+            }
+
             function = plan.queue.next(function)
         }
     }
@@ -148,14 +161,16 @@ internal impl Optimizer
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links)
+            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links, ref .plan.copies)
         }
+
+        discard .lifter.run(module, function)
 
         discard .cfg.run(function)
         discard .slots.run(function)
         if level == .Full
         {
-            .forwardSlots(function)
+            discard .forwardSlots(module, function)
         }
 
         .numberValues(module, function)
@@ -195,7 +210,9 @@ internal impl Optimizer
 
         if level == .Full and .threadJumps(module, function)
         {
+            // The paths that write to the source of a copy can be apart from the ones that read the copy now.
             changed = true
+            discard .forwardSlots(module, function)
         }
 
         if level == .Full and .rotateLoops(function)
@@ -220,6 +237,12 @@ internal impl Optimizer
         }
 
         .graph.build(function)
+        if level == .Full and hasZeroToTrim(function) and .zeros.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            .graph.build(function)
+        }
+
         .copies.run(function, ref .graph)
         if level == .Full
         {
@@ -251,14 +274,14 @@ internal impl Optimizer
             // The numbering before can have left blocks that nothing reaches.
             discard .cfg.run(function)
             .numberValues(module, function)
-            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links)
+            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links, ref .plan.copies)
             {
                 return
             }
 
             discard .cfg.run(function)
             discard .slots.run(function)
-            .forwardSlots(function)
+            discard .forwardSlots(module, function)
             .numberValues(module, function)
         }
     }
@@ -290,23 +313,28 @@ internal impl Optimizer
     }
 
     // A copy can be read by another one.
-    mtd forwardSlots(function: *IrFunction)
+    mtd forwardSlots(module: *const IrModule, function: *IrFunction)->bool
     {
         const MaxRounds = 3
+        var changed = false
         for MaxRounds
         {
-            .graph.forgetValues()
             if not hasSlotCopy(function)
             {
-                return
+                break
             }
 
             .graph.build(function)
-            if not .forwarder.run(function, ref .graph)
+            if not .forwarder.run(module, function, ref .graph)
             {
-                return
+                break
             }
+
+            .graph.forgetValues()
+            changed = true
         }
+
+        return changed
     }
 
     mtd mergeConditions(module: *IrModule, function: *IrFunction)->bool

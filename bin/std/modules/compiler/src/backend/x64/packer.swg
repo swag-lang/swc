@@ -722,11 +722,16 @@ private impl Packer
         {
         case .AddF, .SubF, .MulF, .DivF, .Add, .Sub, .And, .Or, .Xor, .Mul:
             op.shape = kind.form == .None ? .Binary : .MulAdd
-            op.code  = kind.form == .None ? vectorCodeOf(kind.op, type) : VectorCode{.P66, .Op0F38, mulAddCodeOf(kind.form)}
+            op.code  = kind.form == .None ? vectorCodeOf(kind.op, type) : VectorCode{.P66, .Op0F38, MulAddCode}
 
         case .SqrtF:
             op.shape = .Unary
             op.code  = VectorCode{type == .F64 ? .P66 : .None, .Op0F, 0x51}
+
+        case .FloorF, .CeilF, .TruncF:
+            op.shape = .Unary
+            op.code  = roundCodeOf(type)
+            op.imm   = roundModeOf(kind.op)
 
         default:
             return NoValue
@@ -1398,6 +1403,10 @@ impl Emitter
 
         case .Unary:
             asm.vex(false, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(ops[op.a].reg))
+            if op.code.map == .Op0F3A
+            {
+                asm.byte(cast(u8, op.imm))
+            }
 
         case .Binary:
             asm.vex(false, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, ops[op.a].reg, .packOperand(op.b))

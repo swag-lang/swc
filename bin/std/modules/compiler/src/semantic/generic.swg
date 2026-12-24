@@ -228,12 +228,46 @@ func addGeneric(program: *Program, item: Symbol, before: NodeId, traits: Traits,
 func addGenericImpl(program: *Program, symbol: SymbolId, item: Postponed)
 {
     let index = program.symbols[symbol].index
+    let tree  = program.treeOf(item.unit)
     program.generics[index].impls.add(item)
+    if tree.child(item.node, Slot.Impl.For) == 0
+    {
+        // A generic function that needs no value is called on the name of the struct, without arguments.
+        for child in tree.childList(item.node, Slot.Impl.Children)
+        {
+            let isOwn = tree.kindOf(child) == .FunctionDecl and tree.child(child, Slot.FunctionDecl.GenericParams) != 0
+            if isOwn and not takesReceiver(tree, child)
+            {
+                var only: [1] u32
+                only[0] = child
+                collectAll(program, item.unit, symbol, only, item.before, item.traits)
+            }
+        }
+    }
+
     for i in program.generics[index].instances.count
     {
         let instance = program.instances[program.generics[index].instances[i]]
         collectInto(program, program.types.structOf(instance.type).symbol, item)
     }
+}
+
+// Returns whether a function is called on a value.
+private func takesReceiver(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    if tree.node(node).flags & NodeFlag.FuncMethod
+    {
+        return true
+    }
+
+    let list = tree.child(node, Slot.FunctionDecl.Params)
+    if list == 0
+    {
+        return false
+    }
+
+    let params = tree.listOf(list, 0)
+    return params.count != 0 and tree.kindOf(params[0]) == .FunctionParamMe
 }
 
 private func collectInto(program: *Program, owner: SymbolId, item: Postponed)
@@ -273,7 +307,7 @@ func typeOfSpecialized(body: *Body, node: NodeId)->Operand
     var symbol  = deref ref program.symbols[choices.isEmpty() ? root.first : choices[0]]
     if choices.count > 1
     {
-        return body.reject(.SemaErrAmbiguousSymbol, what, {"what", "function"}, {"sym", program.names.get(symbol.name)})
+        return rejectAmbiguous(body, what, symbol.name, choices.toSlice())
     }
 
     var request = GenericRequest{node: node, explicit: body.tree().childList(node, Slot.GenericArgListExpr.Arguments)}
@@ -502,18 +536,25 @@ private func openBinding(program: *const Program, index: u32)->Binding
 // Evaluates the arguments written between braces. Returns false after an error.
 private func bindExplicit(body: *Body, index: u32, binding: *Binding, list: [..] const u32, node: NodeId)->bool
 {
+    // Those of an alias are the first ones.
+    var known = 0_u64
+    while known < binding.values.count and binding.values[known].kind != .Nothing
+    {
+        known += 1
+    }
+
     let program = body.program
     let first   = program.generics[index].firstParam
     let name    = program.names.get(program.generics[index].name)
     var isRight = true
-    if list.count > binding.values.count
+    if known + list.count > binding.values.count and list.count != 0
     {
         let limit = binding.values.count
         let what  = Format.toString("% generic %", limit, limit == 1 ? "argument" : "arguments")
-        let given = Format.toString("%", list.count)
+        let given = Format.toString("%", known + list.count)
         if program.generics[index].symbol != 0
         {
-            body.report(.SemaErrGenericStructTooManyArgs, list[limit], {"sym", name}, {"what", what}, {"value", given})
+            body.report(.SemaErrGenericStructTooManyArgs, list[limit - known], {"sym", name}, {"what", what}, {"value", given})
         }
         else
         {
@@ -526,14 +567,15 @@ private func bindExplicit(body: *Body, index: u32, binding: *Binding, list: [..]
 
     for child, i in list
     {
-        let param = program.genericParams[first + i]
+        let place = known + i
+        let param = program.genericParams[first + place]
         if body.tree().kindOf(child) == .NamedArgument
         {
             isRight = not body.unsupported(child, "a named generic argument").isError() and isRight
             continue
         }
 
-        binding.nodes[i] = child
+        binding.nodes[place] = child
         if param.isValue
         {
             var expected = Native.Invalid
@@ -543,18 +585,45 @@ private func bindExplicit(body: *Body, index: u32, binding: *Binding, list: [..]
                 expected = resolveType(ref inner, param.type)
             }
 
-            binding.values[i] = evaluateConstant(body, child, expected, 0)
+            binding.values[place] = evaluateConstant(body, child, expected, 0)
         }
         else
         {
             let type = resolveType(body, child)
-            binding.values[i] = type == Native.Invalid ? Operand.error() : Operand.typeName(type)
+            binding.values[place] = type == Native.Invalid ? Operand.error() : Operand.typeName(type)
         }
 
-        isRight = isRight and not binding.values[i].isError()
+        isRight = isRight and not binding.values[place].isError()
     }
 
     return isRight
+}
+
+// Gives a generic function the arguments that an alias holds, after those of the alias that this one names.
+private func bindAlias(program: *Program, index: u32, binding: *Binding, lender: SymbolId)->bool
+{
+    if lender == 0
+    {
+        return true
+    }
+
+    let symbol = deref ref program.symbols[lender]
+    if not bindAlias(program, index, binding, cast(u32, symbol.value.count))
+    {
+        return false
+    }
+
+    let tree = program.treeOf(symbol.unit)
+    let node = genericList(tree, tree.child(symbol.node, Slot.AliasDecl.Target))
+    var body = Body.forConstants(program, symbol.unit, symbol.parent)
+    if not bindExplicit(ref body, index, binding, tree.childList(node, Slot.GenericArgListExpr.Arguments), node)
+    {
+        return false
+    }
+
+    // They are not in the source of the call.
+    binding.nodes.fill(0)
+    return true
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -696,7 +765,9 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
             return 0
         }
 
-        if not param.isValue and param.type != 0 and not isBound(body, ref inner, ref decl, decl.firstParam + i, value.type, origin)
+        if not param.isValue and
+           param.type != 0 and
+           not isBound(body, ref inner, ref decl, decl.firstParam + i, value.type, origin)
         {
             return 0
         }
@@ -781,7 +852,7 @@ private func isBound(body, inner: *Body, decl: *const GenericDecl, index: u32, t
         let id    = program.declare({kind: .Alias, state: .Done, name: param.name, parent: outer, unit: decl.unit, token: param.token})
         program.erased.add(id)
         program.genericParams[index].shared = program.types.strictOf(bound, id, param.name)
-        program.symbols[id].type            = program.genericParams[index].shared
+        program.symbols[id].type = program.genericParams[index].shared
     }
 
     var offset = 0_u64
@@ -816,7 +887,7 @@ private func appendKey(program: *const Program, key: *String, value: Operand)
         if i % 8 == 0
         {
             let relocation = program.relocationAt(offset)
-            appendWord(key, relocation == null ? 0 : relocation.isFunction ? 1 : 2)
+            appendWord(key, relocation == null ? 0 : (relocation.isFunction ? 1_u64 : 2) | cast(u64, relocation.parts) << 8)
             appendWord(key, relocation == null ? 0 : relocation.target)
         }
     }
@@ -957,30 +1028,31 @@ private func reportConstraint(body: *Body, decl: GenericDecl, text: NameId, verd
     }
 
     body.report(id, isStruct ? node : nameNode(body, node), {"sym", program.names.get(decl.name)}, {"type", type})
-    if program.quiet != 0
+    if program.quiet != 0 and not program.keepsMessages()
     {
         return
     }
 
     if text != 0
     {
-        var first, last = 0_u32
-        program.extentOf(body.unit, nameNode(body, node), ref first, ref last)
-        program.note(body.unit, .SemaNoteGenericInstantiatedWith, first, last, {"values", program.names.get(text)})
+        program.explain(.SemaNoteGenericInstantiatedWith, {"values", program.names.get(text)})
     }
 
-    if decl.unit == body.unit
+    let token       = program.treeOf(decl.unit).node(constraint).token
+    var first, last = 0_u32
+    program.extentOf(decl.unit, constraint, ref first, ref last)
+    let tokens = ref program.units[decl.unit].syntax.tokens
+    let start  = tokens.items[token].start
+    let end    = tokens.items[last].start + tokens.lengthOf(last)
+    let source = program.units[decl.unit].source.slice(start, end - start)
+    var line: String
+    for word in Tokenize.splitAny(source, [' ', '\t', '\r', '\n'])
     {
-        let token       = program.treeOf(decl.unit).node(constraint).token
-        var first, last = 0_u32
-        program.extentOf(decl.unit, constraint, ref first, ref last)
-        let tokens         = ref program.units[decl.unit].syntax.tokens
-        let start          = tokens.items[token].start
-        let end            = tokens.items[last].start + tokens.lengthOf(last)
-        var source: String = program.units[decl.unit].source.slice(start, end - start)
-        source.replace("\n", " ")
-        program.note(decl.unit, .SemaNoteGenericWhereDeclaredHere, token, token, {"value", source})
+        line.append(line.length != 0 ? " " : "")
+        line.append(word)
     }
+
+    program.note(decl.unit, .SemaNoteGenericWhereDeclaredHere, token, token, {"value", line})
 }
 
 // Returns the name in what a call calls.
@@ -1007,14 +1079,15 @@ private func nameNode(body: *Body, node: NodeId)->NodeId
 // Holds what a call gives to a generic function.
 struct GenericRequest
 {
-    node:     NodeId                   // The whole call
-    explicit: maybe [..] const u32     // Arguments between braces, or null
-    values:   Array!{Operand}          // Values of the arguments, `Nothing` for those that have no type of their own
-    nodes:    Array!{NodeId}           // Their expressions, or zero for the receiver
-    order:    Array!{u32}              // Argument of each parameter, or `NoValue`
-    hasMe:    bool                     // The first argument is written before the dot
-    given:    Operand                  // The only argument when an operator gives it
-    sharedValues: Array!{Operand}      // All of the generic arguments, when they are known
+    node:         NodeId                   // The whole call
+    explicit:     maybe [..] const u32     // Arguments between braces, or null
+    lender:       SymbolId                 // The alias that gives those before them, or zero
+    values:       Array!{Operand}          // Values of the arguments, `Nothing` for those that have no type of their own
+    nodes:        Array!{NodeId}           // Their expressions, or zero for the receiver
+    order:        Array!{u32}              // Argument of each parameter, or `NoValue`
+    hasMe:        bool                     // The first argument is written before the dot
+    given:        Operand                  // The only argument when an operator gives it
+    sharedValues: Array!{Operand}          // All of the generic arguments, when they are known
 }
 
 // Returns the function that a call reaches in `index`, which is another one when it is generic.
@@ -1040,8 +1113,9 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
     {
         binding.values = request.sharedValues
     }
-    else if not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
-       not deduceAll(body, index, ref binding, request)
+    else if not bindAlias(program, place, ref binding, request.lender) or
+            not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
+            not deduceAll(body, index, ref binding, request)
     {
         return NoValue
     }
@@ -1062,7 +1136,7 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
         added.bodyState      = .Waiting
         added.bindings       = number
         added.isLazy         = true
-        added.shared = sharedInstance(body, index, place, binding, request)
+        added.shared         = sharedInstance(body, index, place, binding, request)
         program.instances[number - 1].function = addFunction(program, added)
     }
 
@@ -1072,7 +1146,7 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
     if program.function(function).signatureState == .Failed
     {
         // What is wrong in the signature is told again to the one that asks for it alone.
-        if program.quiet == 0 and program.errors == errors
+        if (program.quiet == 0 or program.keepsMessages()) and program.errors == errors
         {
             body.report(.SemaErrGenericFunctionInstantiationFailed, nameNode(body, request.node), {"sym", program.names.get(program.generics[place].name)})
         }
@@ -1158,7 +1232,7 @@ func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
         return true
     }
 
-    if info.verdict == .Failed and program.quiet != 0
+    if info.verdict == .Failed and program.quiet != 0 and not program.keepsMessages()
     {
         return false
     }
@@ -1442,9 +1516,13 @@ func lookAt(body: *Body, node: NodeId)->Operand
     let tried  = isName ? beginAttempt(body.program) : 0_u32
     let mark   = body.builder.mark()
     let ends   = body.defers.count
+    let facts  = saveFacts(body)
+    body.untyped = insideParens(body.tree(), node)
     let result = evaluate(body, node)
+    body.untyped = 0
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     if not isName
     {
         return result
@@ -1815,7 +1893,9 @@ private func bind(program: *Program, deduction: *Deduction, place: u32, value: O
         return true
     }
 
-    if known.kind != .Nothing and program.genericParams[program.generics[deduction.decl].firstParam + place].type != 0 and not isValue
+    if known.kind != .Nothing and
+       program.genericParams[program.generics[deduction.decl].firstParam + place].type != 0 and
+       not isValue
     {
         // The argument is converted, which tells what is wrong. The bound itself accepts every argument.
         return true
@@ -1901,7 +1981,9 @@ private func reportConflict(body: *Body, deduction: *const Deduction, request: *
                     {"prev-index", before})
     }
 
-    if program.quiet == 0 and previous != 0 and request.nodes[previous - 1] != 0
+    if (program.quiet == 0 or program.keepsMessages()) and
+       previous != 0 and
+       request.nodes[previous - 1] != 0
     {
         var first, last = 0_u32
         program.extentOf(body.unit, request.nodes[previous - 1], ref first, ref last)

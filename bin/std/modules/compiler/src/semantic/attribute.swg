@@ -29,9 +29,6 @@ enum SafetyChecks: u32
     All         = 0xFFFF
 }
 
-// The checks this compiler never generates, which a source cannot ask for.
-private const MissingChecks: SafetyChecks = .ValueBorrow
-
 // Returns the static checks that `checks` holds, or places them where it does.
 #[Swag.Inline]
 {
@@ -70,6 +67,8 @@ enum AttributeFlags: u32
     Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
     Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
     Compiler     = 0x2000000     // `Swag.Compiler`
+    ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
+    FullInit     = 0x8000000     // `Swag.FullInit`
 }
 
 // Names a calling convention.
@@ -86,6 +85,7 @@ struct ForeignOrigin
 {
     library:    NameId         // Shared library that holds it, or zero
     symbol:     NameId         // Name in the library, or zero for the name of the function
+    archive:    NameId         // Archive that holds it for a file, or zero
     convention: Convention     // How it is called
 }
 
@@ -94,6 +94,7 @@ struct Attributes
 {
     flags:    AttributeFlags      // What the declaration alone receives
     checks:   SafetyChecks        // Checks of its code, which the declarations inside inherit
+    asked:    SafetyChecks        // Those of them that an attribute asks for
     align:    u32                 // Least alignment, or zero
     pack:     u32                 // Largest alignment of the fields, or zero
     shares:   NameId              // Field whose place a field takes, or zero
@@ -144,6 +145,7 @@ private enum AttributeEffect: u8
     Operators       // Tells which operators the compiler writes
     Usage           // Tells what an attribute can be written in front of
     Foreign         // Tells where a function without a body comes from
+    Text            // Takes texts, and changes nothing in the program
     Unsupported     // Has a meaning that this compiler does not implement
 }
 
@@ -168,11 +170,11 @@ const KnownAttributes: [?] KnownAttribute =
         {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block, .Convention},
         {"Inline", .Function, .Flag, .Inline},
         {"NoInline", .Function, .Flag, .NoInline},
-        {"ConstExpr", .Function | .Struct, .None},
+        {"ConstExpr", .Function | .Struct, .Flag, .ConstExpr},
         {"ReadOnly", .Function, .None},
         {"Implicit", .Function, .Flag, .Implicit},
         {"Commutative", .Function, .Commutes, .Commutative},
-        {"FullInit", .Function, .None},
+        {"FullInit", .Function, .Flag, .FullInit},
         {"TestTag", .Function, .None},
         {"Incomplete", .Enum | .File, .Flag, .Open},
         {"Optimize", .Function | .File | .Block, .Switch},
@@ -183,10 +185,9 @@ const KnownAttributes: [?] KnownAttribute =
         {"Opaque", .Struct, .None},
         {"ExportType", .Struct, .Export},
         {"ReflectPublic", .Struct, .Flag, .Reflect},
-        {"Compiler", .Function | .Constant, .Flag, .Compiler},
+        {"Compiler", .Function | .Constant | .Global, .Flag, .Compiler},
         {"Named", .Parameter, .None},
         {"Using", .All, .None},
-        {"Compiler", .Global, .Unsupported},
         {"Macro", .Function, .Flag, .Macro},
         {"Mixin", .Function, .Flag, .Mixin},
         {"CalleeReturn", .Function, .Flag, .CalleeReturn},
@@ -194,15 +195,15 @@ const KnownAttributes: [?] KnownAttribute =
         {"Foreign", .Function, .Foreign},
         {"BorrowSummary", .Function, .None},
         {"Propagate", .Function, .Flag, .Propagate},
-        {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Unsupported},
+        {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Text},
         {"NoCopy", .Struct, .Flag, .NoCopy},
         {"Signal", .Struct, .Flag, .NoCopy | .Signal},
         {"DynCast", .Struct, .Flag, .DynCast},
         {"Operators", .Struct, .Operators},
         {"OperatorIgnore", .Field, .None},
         {"Owns", .Field, .None},
-        {"PrintMicro", .Function | .Struct | .File, .Unsupported},
-        {"PrintAst", .Function | .Struct | .File, .Unsupported},
+        {"PrintMicro", .Function | .Struct | .File, .Text},
+        {"PrintAst", .Function | .Struct | .File, .Text},
         {"AttrUsage", .Other, .Usage},
         {"AttrMulti", .Other, .Flag, .Multi}]
 
@@ -229,6 +230,7 @@ func checksOf(options: SafetyOptions)->SafetyChecks
     result |= options.nullness ? SafetyChecks.Null | .Expect | .Assume : .Zero
     result |= options.asserts ? .Assert : .Zero
     result |= options.cases ? .Switch : .Zero
+    result |= options.borrows ? .ValueBorrow : .Zero
     return result
 }
 
@@ -333,6 +335,13 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     if known.targets & target == .Zero and target != .List
     {
+        if not isPrefixed
+        {
+            // The program can have one of the same name.
+            recordUse(program, use, true, result)
+            return
+        }
+
         program.report(unit, .SemaErrAttributeUsage, item, {"sym", full}, {"what", nameOfTarget(target)})
         return
     }
@@ -376,6 +385,16 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
             let value   = evaluateValue(ref body, list[0], Native.Bool)
             let context = CastContext{role: .Argument, name: program.names.intern("level"), callee: program.names.intern(text), index: 1}
             discard convert(ref body, value, Native.Bool, list[0], context)
+        }
+
+    case .Text:
+        var body = Body.forConstants(program, unit, program.units[unit].place)
+        for argument, i in list
+        {
+            let isNull  = tree.kindOf(argument) == .NullLiteral and text == "Deprecated"
+            let value   = isNull ? Operand.error() : evaluateValue(ref body, argument, Native.String)
+            let context = CastContext{role: .Argument, name: program.names.intern(text == "Deprecated" ? "msg" : "stages"), callee: program.names.intern(text), index: cast(u32, i) + 1}
+            discard value.isError() ? value : convert(ref body, value, Native.String, argument, context)
         }
 
     case .Safety:
@@ -428,13 +447,22 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         {
             let word   = program.tokenText(unit, lastToken(program, unit, argument))
             let number = operatorNamed(word)
-            isRead = isRead and number != NoValue
-            result.commutes |= number != NoValue ? 1_u32 << number : 0_u32
+            if number == NoValue or tree.kindOf(argument) != .AutoMemberAccessExpr and tree.kindOf(argument) != .MemberAccessExpr
+            {
+                var body    = Body.forConstants(program, unit, program.units[unit].place)
+                let type    = runtimeType(program, "Operator")
+                let value   = evaluateValue(ref body, argument, type)
+                let context = CastContext{role: .Argument, name: program.names.intern("operators"), callee: program.names.intern(text), index: 1}
+                discard value.isError() ? value : convert(ref body, value, type, argument, context)
+                continue
+            }
+
+            result.commutes |= 1_u32 << number
         }
 
     case .Align, .Pack:
         let value = list.count == 1 ? readNumber(program, unit, list[0]) : 0_u32
-        isRead = value != 0 and value <= 64 and value & (value - 1) == 0
+        isRead = value != 0 and value <= (known.effect == .Align ? 4096 : 64) and value & (value - 1) == 0
         if known.effect == .Align
         {
             result.align = value
@@ -478,6 +506,17 @@ private func readConvention(program: *Program, unit: u32, node: NodeId)->Convent
     }
 }
 
+// Returns whether a name to link is that of an archive or of an object.
+func isLinkedFile(name: string)->bool
+{
+    for extension in [".a", ".o", ".lib", ".obj"] where Utf8.endsWith(cast([..] const u8, name), extension, .Latin1NoCase)
+    {
+        return true
+    }
+
+    return false
+}
+
 // Reads the arguments of `Swag.Foreign`, and returns whether this compiler understands them.
 private func readForeign(program: *Program, unit: u32, list: [..] const u32, result: *Attributes)->bool
 {
@@ -518,10 +557,16 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
         case "module":   origin.library = text.count ? program.names.intern(text) : 0
         case "function": origin.symbol = text.count ? program.names.intern(text) : 0
 
-        // Nothing here gives a program to a linker, which alone uses the name of an import library.
-        case "link": break
+        // The name of an import library means nothing: the program finds its libraries by itself.
+        case "link": origin.archive = isLinkedFile(text) ? program.names.intern(text) : 0
         default:     return false
         }
+    }
+
+    // Both names mean the same thing for a program that runs on this system.
+    if origin.convention == .Windows and program.system == .Windows
+    {
+        origin.convention = .C
     }
 
     program.origins.add(origin)
@@ -627,17 +672,8 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, isSt
         what = asSanity(what)
     }
 
-    if isEnabled and what & MissingChecks != .Zero
-    {
-        if not program.units[unit].isOwn
-        {
-            return false
-        }
-
-        what &= ~MissingChecks
-    }
-
     result.checks = isEnabled ? result.checks | what : result.checks & ~what
+    result.asked  = isEnabled ? result.asked | what : result.asked & ~what
     return true
 }
 

@@ -167,10 +167,17 @@ private impl LoopInvariantMover
             return NoValue
         }
 
-        var best = NoValue
-        var loop = graph.loopOf[block]
+        let hasGuard = isOptional(inst)
+        var best     = NoValue
+        var loop     = graph.loopOf[block]
         while loop != NoValue
         {
+            // What tells that the processor has the operation can be in the loop.
+            if hasGuard and graph.loops[loop].header != block
+            {
+                break
+            }
+
             if traits & .LoadsMemory
             {
                 // The first block of a loop runs whenever the loop is reached.

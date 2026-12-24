@@ -47,7 +47,7 @@ struct Expansion
     receiver:     TypeId          // Type whose `impl` holds it
     returnType:   TypeId          // Type of the result
     looseFloat:   TypeId          // Type of a choice between float literals
-    returnedName: NameId          // Variable that every `return` names
+    returnedName: NameId          // Variable being declared that every `return` gives
     propagates:   bool            // Every failure goes to the caller
     instance:     u32             // Generic instance that holds the code
     number:       u32             // Tells `#uniq0` from the one of the other expansions
@@ -60,6 +60,7 @@ struct Expansion
     result:       Operand         // Where `return` writes the value
     firstParam:   u64             // Index of its first parameter among the names
     defers:       u64             // Number of `defer` statements active outside
+    jumps:        u64             // Number of statements that can be left outside
     facts:        Array!{u32}     // What is known at every `return`
 }
 
@@ -164,6 +165,7 @@ func enterExpansion(body: *Body, index: u32)
     body.propagates        = next.propagates
     body.program.instance  = next.instance
     body.program.expansion = next.number
+    body.builder.markExpansion(next.number)
 }
 
 // Makes the names declared from now on hide those met since there were `resume` of them.
@@ -265,6 +267,22 @@ private func paramsOfCode(body: *Body, code: *const CodeValue)->[..] const u32
     return tree.childList(item, Slot.CodeType.Params)
 }
 
+// Tells whether the code of a macro being written is in a loop of this macro.
+private func isTurning(body: *const Body)->bool
+{
+    if body.expansion == 0
+    {
+        return false
+    }
+
+    for i in body.expansions[body.expansion].jumps until body.jumps.count where body.jumps[i].kind == .Loop
+    {
+        return true
+    }
+
+    return false
+}
+
 // Writes the code given to the macro around, and returns its value when it has one.
 func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
@@ -272,7 +290,9 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     let program = body.program
     let tree    = body.tree()
     let isShort = tree.kindOf(node) == .CompilerCallOne
-    let target  = evaluate(body, tree.slot(node, 0))
+    let what    = tree.slot(node, 0)
+    let model   = Parameter{type: program.types.codeOf(Native.Void)}
+    let target  = tree.kindOf(what) == .CompilerCodeBlock ? captureCode(body, what, ref model) : evaluate(body, what)
     if target.isError()
     {
         return target
@@ -290,6 +310,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     // The names it gives are declared here, with values that only this side sees.
     let code                    = body.codes[target.first]
     let site                    = siteOf(body)
+    let isInLoop                = isTurning(body)
     let none:    [..] const u32 = []
     let names                   = isShort ? none : tree.childList(node, Slot.CompilerInject.BindingNames)
     let values                  = isShort ? none : tree.childList(node, Slot.CompilerInject.Bindings)
@@ -331,9 +352,16 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         slots.add(slot)
     }
 
+    if slots.contains(params.count)
+    {
+        // The code would only miss what was meant.
+        return Operand.error()
+    }
+
     let sharesNames = body.expansions[body.expansion].isMixin and code.site.expansion == body.expansions[body.expansion].caller
     let mark        = openScope(body)
     let views       = body.views.count
+    let first       = body.builder.target.code.count
     if not sharesNames
     {
         openView(body, code.site.resume, code.site.view)
@@ -367,15 +395,17 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
             continue
         }
 
-        declareNamed(body, name, binder != 0 ? binder : names[i], given[i], flags, Operand.nothing(), values[i])
+        let unit = binder != 0 ? body.expansions[code.site.expansion].unit : body.unit
+        declareNamed(body, unit, name, binder != 0 ? binder : names[i], given[i], flags, Operand.nothing(), values[i])
         if binder == 0 and body.locals.count > count
         {
             body.locals.backPtr().isUsed = true
         }
         else if binder != 0 and body.locals.count > count
         {
-            // The caller writes this name.
+            // The caller writes this name. As in `swc-cpp`, a loop of the macro can have no use for it.
             body.locals.backPtr().isMixed = code.site.expansion != 0
+            body.locals.backPtr().isUsed  = body.locals.backPtr().isUsed or isInLoop and not code.isLoop
         }
     }
 
@@ -413,7 +443,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         discard lowerCondition(body, code.condition, chosen, after)
         let facts = saveFacts(body)
         body.builder.begin(chosen)
-        applyFacts(body, code.condition, true)
+        applyWhere(body, code.condition)
         lowerStatement(body, code.node)
         if body.builder.isDead
         {
@@ -434,6 +464,11 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     {
         result = evaluateGiven(body, code.node, code.result)
         result = body.detach(convert(body, result, code.result, code.node))
+    }
+
+    if code.isLoop
+    {
+        markTurn(body, ref code, first)
     }
 
     if words.count != 0
@@ -549,7 +584,8 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
         site: site,
         isMixin: isMixin,
         firstParam: body.locals.count,
-        defers: body.defers.count}
+        defers: body.defers.count,
+        jumps: body.jumps.count}
     body.expansions.add(added)
 
     let tree      = program.treeOf(info.unit)
@@ -563,7 +599,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     if not isMixin
     {
         // One declared in a function sees the names of the function.
-        let isInside = program.symbols[info.container].kind == .Block
+        let isInside = isInsideBlock(program, info.container)
         openView(body, isInside ? first : 0_u64, isInside ? body.view : 0_u32)
     }
 
@@ -577,9 +613,18 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     body.parent         = isMixin ? site.parent : info.container
     body.before         = info.before
     findAddressed(body, info.before, content)
+    var given: Array!{Operand}
     for i in info.paramCount
     {
-        bindParam(body, deref ref program.params[info.firstParam + i], values[i], isMixin)
+        // The code that a parameter has when the call gives none sees what the macro sees.
+        let param     = deref ref program.params[info.firstParam + i]
+        let isMissing = values[i].kind == .Nothing and body.kindOf(param.type) == .Code
+        given.add(isMissing ? captureCode(body, param.init, ref param) : values[i])
+    }
+
+    for i in info.paramCount
+    {
+        bindParam(body, deref ref program.params[info.firstParam + i], given[i], isMixin)
     }
 
     body.scopeStart = isMixin ? mark.scopeStart : first
@@ -625,6 +670,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
 private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: bool)
 {
     var held = value
+    held.flags &= ~OperandFlags.Late
     if value.kind != .Code and value.isValue()
     {
         let flags = value.flags
@@ -635,7 +681,10 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
         }
 
         let isShared = held.kind == .Place and not body.isAggregate(held.type) and not isMixin
-        if (held.kind == .Value or isShared) and body.addressed.contains(param.name)
+        let isTaken  = body.taken.contains(param.name) and
+                       not isMixin and
+                       lifetimeOf(body.program, held.type) == .Zero
+        if (held.kind == .Value or isShared) and body.addressed.contains(param.name) or isTaken
         {
             held = body.addStorage(value.type)
             body.store(held, value)
@@ -649,6 +698,8 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
     let local = body.declareLocal(param.name, param.token, held)
     local.isParam    = not isMixin
     local.isExpanded = true
+    local.isTestable = body.program.types.allowsNull(param.type)
+    local.isDefault  = value.isKnown() and value.flags & .Late != .Zero
     local.isMixed    = false
     local.isUsed     = true
     if value.isValue() and value.flags & .Checked
@@ -716,6 +767,11 @@ private func placeOfResult(body: *Body, type: TypeId, destination: Operand)->Ope
     let isGiven = destination.kind == .Place and destination.type == type and destination.flags & .Loose
     var result  = isGiven ? destination : body.addStorage(type)
     result.flags = .Temporary | .Loose
+    if not isGiven
+    {
+        nameResult(body, result)
+    }
+
     return result
 }
 
@@ -896,6 +952,18 @@ func genericOfMixin(body: *Body, name: NameId)->SymbolId
     let place   = program.function(body.expansions[body.expansion].function).container
     let symbol  = ref program.symbols[place]
     return symbol.kind == .Block and symbol.index != 0 ? findVisible(program, body.unit, place, name) : 0_u32
+}
+
+// Returns whether a declaration is in the code of a function. The generic arguments of a function are in a block too.
+private func isInsideBlock(program: *const Program, container: SymbolId)->bool
+{
+    var place = container
+    while program.symbols[place].kind == .Block and program.symbols[place].index != 0
+    {
+        place = program.symbols[place].parent
+    }
+
+    return program.symbols[place].kind == .Block
 }
 
 // Evaluates a name that the code of an expansion does not find around its declaration.
@@ -1146,7 +1214,8 @@ func openCapture(body: *Body, info: FunctionInfo)
     }
 
     // An error in the code of a macro tells where the macro was called.
-    program.expansion  = known.number
+    program.expansion = known.number
+    body.builder.markExpansion(known.number)
     body.expansions[0] = Expansion{
         function: body.function,
         unit: body.unit,
@@ -1167,7 +1236,23 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
     let isMacro = id == .SemaErrLocalFunctionExpansionParameter
     let info    = deref body.program.function(body.function)
     let token   = local.token
-    body.report(info.canCapture and not isMacro ? .SemaErrClosureCaptureMissing : id, node, {"sym", name})
+    let unit    = local.source
+    if id == .SemaErrLocalFunctionOuterScopeVariable and not info.canCapture and not local.isCapture
+    {
+        // The next ones would be the same mistake.
+        if body.hasOuter
+        {
+            return Operand.error()
+        }
+
+        body.hasOuter = body.program.quiet == 0
+    }
+
+    // The code that a macro was given can be in a function that the macro declares.
+    let around = body.program.expansion
+    body.program.expansion = around != 0 ? around : expansionAround(body.program, info)
+    defer body.program.expansion = around
+    body.report((info.canCapture or local.isCapture) and not isMacro ? .SemaErrClosureCaptureMissing : id, node, {"sym", name})
     if not isMacro and token != NoToken
     {
         if not info.canCapture
@@ -1175,7 +1260,7 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
             noteFunction(body, info)
         }
 
-        body.program.reportToken(body.unit, .SemaNoteCaptureSourceDeclaredHere, token, {"sym", name})
+        body.program.reportToken(unit, .SemaNoteCaptureSourceDeclaredHere, token, {"sym", name})
     }
 
     return Operand.error()

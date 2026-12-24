@@ -141,7 +141,7 @@ impl FrameWnd
     // Replaces and destroys the current view, then attaches `what` to this frame.
     mtd setView(what: *Wnd)
     {
-        if .view == what
+        if .view != null and .view == what
         {
             return
         }

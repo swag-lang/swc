@@ -124,15 +124,8 @@ private func hasRightShape(program: *Program, info: FunctionInfo, known: *const 
 
     if info.generic != 0
     {
-        // The types of its parameters are not known yet, except that of the value.
-        let isRead = known.name == "opUnary" or known.name == "opBinary" or known.name == "opBinaryRight"
-        let taken  = types.get(program.params[info.firstParam].type)
-        if known.name == "opIndexAssign" and not hasOneIndexType(program, info)
-        {
-            return false
-        }
-
-        return not isRead or taken.kind != .Pointer or cast(bool, taken.flags & .Const)
+        // The types of its parameters are not known yet, and those of an instance are checked with it.
+        return known.name != "opIndexAssign" or hasOneIndexType(program, info)
     }
 
     for param in program.paramsOf(program.symbols[info.symbol].index)
@@ -424,17 +417,16 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
             continue
         }
 
-        let known = program.functions.count
         let tried = beginAttempt(program)
         let index = specializeFor(body, item.index, site)
         endAttempt(program, tried)
-        if index != NoValue and index >= known
+        if index == NoValue
         {
-            // The types of a generic one are only known now.
-            checkSpecialFunction(program, index)
+            site.rejected.add({item.index, program.lastHushed})
+            continue
         }
 
-        if index == NoValue or not acceptsArguments(body, site, index)
+        if not acceptsArguments(body, site, index)
         {
             continue
         }
@@ -477,6 +469,14 @@ func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoi
 
     if choice.function != NoValue
     {
+        let isNew = program.function(choice.function).bindings != 0 and not program.function(choice.function).isRightShape
+        if isNew and program.quiet == 0
+        {
+            // The types of a generic one are only known now.
+            program.function(choice.function).isRightShape = true
+            checkSpecialFunction(program, choice.function)
+        }
+
         body.locate(site.node)
         return callFunction(body, choice.function, site)
     }
@@ -503,9 +503,7 @@ func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoi
         symbol = program.symbols[symbol].next
     }
 
-    body.report(.SemaErrNoOverloadMatch, site.node, {"sym", name})
-    noteCandidates(body, site, candidates.toSlice())
-    return Operand.error()
+    return rejectOverloads(body, site, name, site.node, candidates.toSlice())
 }
 
 // Calls the function of an operator, or returns `Nothing` when the type has none that accepts it.
@@ -607,7 +605,14 @@ func applySpecialBinary(body: *Body, operator: TokenKind, left, right: Operand, 
         let isRightExact = takesExactly(body, ref onRight, other)
         if isLeftExact == isRightExact and first.function != other
         {
-            return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            body.report(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            for index in [first.function, other]
+            {
+                let symbol = deref ref program.symbols[program.function(index).symbol]
+                program.reportToken(symbol.unit, .SemaNoteCouldBe, symbol.token, {"sym", program.names.get(symbol.name)}, {"a-sym-fam", "a function"})
+            }
+
+            return Operand.error()
         }
 
         isRight = isRightExact and not isLeftExact
@@ -621,6 +626,15 @@ func applySpecialBinary(body: *Body, operator: TokenKind, left, right: Operand, 
     if isRight
     {
         return callSpecial(body, ref reversed, "opBinary", third)
+    }
+
+    if first.function == NoValue
+    {
+        for item in onLeft.rejected where item.reason == .SemaErrFunctionWhereFailed
+        {
+            // The type has this operator for other cases.
+            return rejectOperands(body, left, right, node, leftNode, rightNode)
+        }
     }
 
     if first.hasAny
@@ -821,9 +835,11 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
             return item.index
         }
 
+        // A struct can only convert itself to something else than a struct.
+        let isPart = program.types.storageKind(value.type) == .Struct and program.types.storageKind(type) != .Struct
         if best == NoValue and
            type != target and
-           planCast(program, value, type, {role: .Argument, isAlone: true}).step != .Fail
+           planCast(program, value, type, {role: .Argument, isAlone: not isPart}).step != .Fail
         {
             best = item.index
         }
@@ -858,8 +874,9 @@ func findCast(program: *Program, value: Operand, target: TypeId, context: CastCo
             continue
         }
 
-        // Only an explicit cast leaves a strict alias.
-        let isOther = program.types.plainOf(info.returnType) != program.types.withoutFlags(info.returnType, .Maybe)
+        // Only an explicit cast leaves a strict alias. The type that accepts null as well does not have it.
+        let isLeft  = program.types.allowsNull(target) and not program.types.allowsNull(info.returnType)
+        let isOther = not isLeft and program.types.plainOf(info.returnType) != program.types.withoutFlags(info.returnType, .Maybe)
         if context.role != .Explicit and
            isOther and
            program.types.withoutFlags(info.returnType, .Maybe) != program.types.withoutFlags(target, .Maybe)
@@ -902,6 +919,11 @@ func convertSpecial(body: *Body, value: Operand, target: TypeId, decided: CastPl
         var site   = openSpecial(value, node)
         let result = callFunction(body, decided.function, ref site)
         return result.isError() ? result : convert(body, result, target, node, {role: .Explicit})
+    }
+
+    if needsValue(body, target) and leavesUnset(body.program, decided.function)
+    {
+        return rejectDefault(body, target, node)
     }
 
     let place    = body.addStorage(target)
@@ -1031,7 +1053,7 @@ func literalStruct(body: *Body, type: TypeId, node: NodeId)->Operand
 // ------------------------------------------------------------------------------------------------
 // Elements
 
-// Gives a struct in a `let` the functions that write through it, as `swc` does for its elements.
+// Gives a struct in a `let` the functions that write through it, as `swc-cpp` does for its elements.
 private func asWritable(value: Operand)->Operand
 {
     var result = value
@@ -1156,9 +1178,10 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
     // The only function there is tells which value it takes.
     var argument = CallArgument{node: valueNode}
     let wanted   = isPlain ? soleParameter(body, value, name, cast(u32, site.arguments.count)) : Native.Invalid
-    if wanted != Native.Invalid
+    let isMoved  = tree.node(node).modifiers & NodeModifier.Move != 0
+    if wanted != Native.Invalid or isMoved
     {
-        argument.value       = evaluateGiven(body, valueNode, wanted)
+        argument.value       = isMoved ? evaluateWith(body, valueNode, wanted, NodeModifier.Move) : evaluateGiven(body, valueNode, wanted)
         argument.isEvaluated = true
         if argument.value.isError()
         {
@@ -1168,6 +1191,13 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
 
     site.arguments.add(argument)
     let choice = chooseSpecial(body, ref site, name)
+    if value.flags & .Constant and
+       (choice.function == NoValue or not (body.typeOf(body.program.paramsOf(choice.function)[0].type).flags & .Const))
+    {
+        discard checkTarget(body, value, tree.slot(left, 0))
+        return true
+    }
+
     if choice.function != NoValue or
        choice.isWrong or
        not isPlain or
@@ -1190,8 +1220,9 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
     let target = checkTarget(body, pointedBy(body, found, left), left)
     if not target.isError()
     {
-        let written = given.isEvaluated ? given.value : evaluateGiven(body, valueNode, target.type)
-        write(body, target, written, left, valueNode)
+        let modifiers = tree.node(node).modifiers
+        let written   = given.isEvaluated ? given.value : evaluateWith(body, valueNode, target.type, modifiers)
+        write(body, target, written, left, valueNode, modifiers & (NodeModifier.NoDrop | NodeModifier.Relocate) == 0)
     }
 
     return true
@@ -1270,7 +1301,14 @@ func tellSpecial(body: *Body, value: Operand, name: string, node: NodeId)->Opera
         return Operand.nothing()
     }
 
-    var site = openSpecial(value, node)
+    // One that is not `const` is accepted when nothing proves that it writes, as for a `let`.
+    var subject = value
+    if not (value.flags & .Mutable)
+    {
+        subject.flags |= .Dotted
+    }
+
+    var site = openSpecial(subject, node)
     return callSpecial(body, ref site, name, chooseSpecial(body, ref site, name))
 }
 
@@ -1284,11 +1322,15 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
 
     let tree  = body.tree()
     let byRef = tree.node(node).flags & NodeFlag.LoopByAddress != 0
+
     var given = value
-    if value.flags & .Temporary
+    if isFresh(value) or value.flags & .Temporary
     {
-        // The loop is the only one that has it.
-        given.flags |= .Mutable
+        // As in `swc-cpp`, a part of a value without a name can be written, and the whole value is only read.
+        let form   = tree.kindOf(insideParens(tree, tree.slot(node, 1)))
+        let isPart = form == .MemberAccessExpr or form == .IndexExpr
+        given.flags &= ~OperandFlags.Mutable
+        given.flags |= isPart ? .Mutable : .Dotted
     }
 
     var site = openSpecial(given, node, Operand.boolean(byRef))
@@ -1303,6 +1345,12 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     let type = body.program.types.codeOf(Native.Void)
     let code = Operand{kind: .Code, type: type, first: cast(u32, body.codes.count - 1)}
     site.arguments.add(CallArgument{node: node, value: code, isEvaluated: true, isCode: true})
-    discard callSpecial(body, ref site, "opVisit", chooseSpecial(body, ref site, "opVisit"))
+    let choice = chooseSpecial(body, ref site, "opVisit")
+    let source = site.arguments[0].value
+    let first  = body.builder.target.code.count
+    body.builder.marks.changes.open += 1
+    discard callSpecial(body, ref site, "opVisit", choice)
+    body.builder.marks.changes.open -= 1
+    markVisit(body, source, first, tree.slot(node, 1), tree.slot(node, 3))
     return true
 }

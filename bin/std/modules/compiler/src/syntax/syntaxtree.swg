@@ -100,9 +100,9 @@ namespace NodeModifier
 // dropped as two arrays. Children come before their parent.
 struct SyntaxTree
 {
-    public nodes: Array!{SyntaxNode}     // Every node; the first one is [[Compiler.AstKind.Invalid]]
-    public root:  NodeId                 // The [[Compiler.AstKind.File]] node
-    private pool: Array!{u32}            // Slots past two, and lists as a count followed by the items
+    public nodes:  Array!{SyntaxNode}     // Every node; the first one is [[Compiler.AstKind.Invalid]]
+    public root:   NodeId                 // The [[Compiler.AstKind.File]] node
+    internal pool: Array!{u32}            // Slots past two, and lists as a count followed by the items
 }
 
 impl SyntaxTree

@@ -1,57 +1,36 @@
 # Build Swag from source
 
-`swc` is a C++ application with no LLVM inside, and it builds on
-either supported host: Windows first, then Linux below. On Windows, MSBuild and `swc.sln` are the maintained path. On
-Linux, a script generates a GNU Make build from the same source list. Once built, the
-compiler needs nothing from the toolchain that produced it.
+`swc`, the Swag compiler, is written in Swag, with no LLVM inside. Its last published release builds the
+current sources, so you need no C or C++ compiler. The same commands work on Windows and Linux, on x86-64.
+You need [Git](https://git-scm.com) and Python 3.9 or later. Use `python` on Windows and `python3` on Linux.
 
-## Windows
+## Build `swc`
 
-### Prerequisites
-
-Install Visual Studio 2026 or its standalone Build Tools with:
-
-- the Desktop development with C++ workload;
-- the MSVC `v145` x64/x86 toolset;
-- Windows SDK `10.0.26100.0`.
-
-The exact toolset and SDK are pinned in `swc.vcxproj`. If MSBuild reports that
-either component is missing, install that component through Visual Studio
-Installer before changing the project target.
-
-### Build the compiler
-
-Open a Developer PowerShell for Visual Studio, change to the repository root,
-and build the release configuration:
+Clone the repository, then run this from its root, and again after a change of the compiler:
 
 ```text
-msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
+python tools/tool.py swc
 ```
 
-The solution also opens directly in Visual Studio. Select `x64` and the desired
-configuration, then build the `swc` project.
+The first run downloads the release and checks its content. The release builds the sources, then the result
+builds them again until two results in a row are identical. The last one is installed in
+`tools/compiler/swc/.output/release`, and one with internal validation in `tools/compiler/swc/.output/devmode`.
 
-| Configuration | Output | Purpose |
-|---|---|---|
-| `Release` | `bin/swc.exe` | Compiler used by applications and normal repository tools |
-| `DevMode` | `bin/swc.dm.exe` | Compiler with internal validation and C++ unit tests enabled |
+## Register the checkout
 
-All intermediate C++ files stay under the repository's `.tmp/x64` tree.
-
-### Register the checkout
-
-Run this once from the repository root:
+Run this once on Windows:
 
 ```text
 python tools/tool.py setup
 ```
 
-Open a new terminal afterward. The script adds `bin` to the user `PATH` and sets
-`SWAG_PATH`. `swc.exe` finds
-its runtime and standard workspace beside itself; with more than one checkout,
-run each one's tools with its own `bin\swc.exe` so both come from that tree.
+On Linux, this command changes your Bash or Zsh profile:
 
-Verify both the compiler and native toolchain:
+```text
+python3 tools/tool.py setup --install
+```
+
+Open a new terminal afterward, then verify the result:
 
 ```text
 swc help
@@ -59,51 +38,25 @@ swc new module hello
 swc run -w hello -m hello
 ```
 
-## Linux
-
-The Linux build needs a Linux x86-64 host with GCC 14 or later (C++23), glibc 2.36 or
-later, and Linux 5.9 or later. Build the release compiler outside the checkout, copy the
-runtime beside it, and register it in your Bash or Zsh profile:
-
-```text
-python3 tools/tool.py compiler --build-dir "$HOME/swc-build/release" --configuration release
-cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"
-```
-
-Use `--configuration devmode` for the compiler with internal validation, which produces
-`swc.dm`. The script is incremental, so repeating it rebuilds only what changed, and
-`--jobs` sets the parallelism. GCC is needed to build `swc` and not to use it: ELF
-executables, shared libraries and static archives are linked inside the compiler.
-
-Open a new shell and verify the result:
-
-```text
-swc help
-swc new module hello
-swc run -w hello -m hello
-```
-
-The repository runner is `tools/tool.py`. Use `python` on Windows and `python3` on Linux
-with the same arguments. For the Windows toolchain from Linux, WSL, and cross-compilation, see
-`tools/README.md` in the repository.
+`swc` finds the runtime and the standard library of the checkout that holds it. With more than one checkout,
+run each one's tools with its own compiler. For WSL and packaging, see `tools/README.md` in the repository.
 
 ## Validate your build
 
-`python tools/tool.py unittests dm cpp` runs the compiler's internal tests and `python tools/tool.py tests dm` runs the
+`python tools/tool.py swc check` runs the internal tests of `swc`, and `python tools/tool.py tests` runs the
 default campaign. The repository's
 [agent guide](https://github.com/swag-lang/swc/blob/master/AGENTS.md) states which validation fits
 which kind of change.
 
 ## Regenerate the website
 
-After a DevMode build, regenerate the complete documentation site with:
+Regenerate the complete documentation site with:
 
 ```text
-python tools/tool.py docs dm
+python tools/tool.py docs
 ```
 
-Use `python3 tools/tool.py docs dm` on Linux. Open `bin/help/index.html` to browse the
+Open `bin/help/index.html` to browse the
 generated standard-library and runtime APIs, language reference, and editorial pages.
 Edit the sources under `bin/reference`, `bin/runtime`, `bin/std`, or `bin/examples`.
 For a focused rebuild, pass `--workspace std` or `--workspace reference`, optionally

@@ -1811,7 +1811,7 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // mapOver keeps one gradient continuous across separately painted shapes.
 #test
 {
-    let brush = Brush.createLinearGradient(0, 0, 16, 0, Color.fromArgb(Argb.Red), Color.fromArgb(Argb.Blue))
+    var brush = Brush.createLinearGradient(0, 0, 16, 0, Color.fromArgb(Argb.Red), Color.fromArgb(Argb.Blue))
     brush.mapOver({0, 0, 16, 8})
 
     var joinedPainter: Painter

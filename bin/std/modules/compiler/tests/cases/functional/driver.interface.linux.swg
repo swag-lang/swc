@@ -1,0 +1,175 @@
+#global if #os == Swag.TargetOs.Linux
+#global private
+
+using Core
+
+// Shows what crosses a library: globals, functions that can fail, errors, interfaces, closures and generic code.
+const Provider = """
+    #global public
+
+    struct Refused
+    {
+        public
+        {
+            using base: Swag.BaseError
+            code: s32
+        }
+    }
+
+    interface Shape { mtd const area()->s32 }
+    struct Square { public side: s32 }
+    impl Shape for Square { mtd const impl area()->s32 => .side * .side }
+
+    var Count: s32
+    var Place: maybe *s32
+    private var hidden = 5_s32
+
+    func bump(by = 1_s32)->s32 { Count += by; return Count }
+    func secret()->s32 => hidden
+    func refuse(code: s32)->s32 fail
+    {
+        if code == 0 { return 7; }
+        fail Refused{"refused", code}
+    }
+    func areaOf(value: const any)->s32
+    {
+        if let shape = value is Shape { return shape.area(); }
+        return -1
+    }
+    func each!{T}(values: [..] const T, call: func||(T)) { for value in values { call(value) }; Count += hidden }
+    func apply(call: func||(s32)->s32)->s32 => call(20)
+    {
+        func grouped()->s32 => 3
+    }
+
+    #init { Count = 1; Place = ref Count; Swag.print("provider starts\\n") }
+    #drop { Swag.print("provider stops ", Count, "\\n") }
+    #test { Swag.require(false) }
+    """
+
+const ProviderSetup = "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Provider\" }\n"
+
+const Consumer = """
+    using Provider
+
+    struct Pair { x, y: s32 }
+    impl Shape for Pair { mtd const impl area()->s32 => .x * .y }
+
+    #init { Count += 1 }
+    func check()->s32
+    {
+        discard bump(4)
+        deref unwrap Place += 10
+        var code: s32
+        discard catch refuse(3) as error { if let refused = error is Refused { code = refused.code } }
+        code = code * 10 + (catch refuse(0) orelse 0)
+        var sum: s32
+        each([1_s32, 2, 3], func|ref sum|(value: s32) { sum += value })
+        Swag.print(Count, " ", code, " ", secret() + grouped(), " ", areaOf(Pair{2, 3}), " ", areaOf(Square{4}), " ", areaOf(5), " ", apply(func|sum|(value: s32)->s32 => value + sum), "\\n")
+        return Count
+    }
+
+    #main { discard check() }
+    #test { Swag.require(check() == 21) }
+    """
+
+const Expected = "provider starts\n21 37 8 6 16 -1 26\nprovider stops 21\nexit 0\n"
+
+private func makeWorkspace()->DriverWorkspace
+{
+    var work: #returntype
+    work.add("source/provider/module.swg", ProviderSetup)
+    work.add("source/provider/src/provider.swg", Provider)
+    work.add("consumer/module.swg", "#import(\"provider\")\n")
+    work.add("consumer/src/consumer.swg", Consumer)
+    return work
+}
+
+// Exports the module as a library with its interface, and returns the directory of both.
+private func exportProvider(work: *DriverWorkspace, kind, configuration: string)->String
+{
+    let place = Format.toString("api/provider/%/%/x86_64", kind, configuration)
+    work.require(Format.toString("build --module source/provider -ak % -bc % -od % --export-api-dir % -s", kind, configuration, place, place), "exit 0\n")
+    return place
+}
+
+// A program uses a module through its library, without its sources, and shares its variables.
+#test
+{
+    var work = makeWorkspace()
+    for configuration in ["devmode", "release"]
+    {
+        for kind in ["shared-library", "static-library"]
+        {
+            discard exportProvider(ref work, kind, configuration)
+            let options = Format.toString("--module consumer -bc % -od out --import-api-dir api -s", configuration)
+            work.require(Format.toString("run %", options), Expected)
+            let tested = work.run(Format.toString("test %", options))
+            Swag.require(Utf8.contains(cast([..] const u8, tested), "executed=1 failed=0\n"), tested.toString())
+
+            // The library comes with the program.
+            let library = Path.combine(work.directory, "out/provider.so")
+            Swag.require(File.exists(library) == (kind == "shared-library"))
+            if kind == "shared-library"
+            {
+                expect File.delete(library)
+                expect Directory.delete(Path.combine(work.directory, "api", "provider", kind), recurse: true)
+            }
+        }
+    }
+}
+
+// The interface has no code of a function that the library gives, nor what runs by itself.
+#test
+{
+    var work  = makeWorkspace()
+    let place = exportProvider(ref work, "shared-library", "release")
+    let text  = expect File.readAllText(Path.combine(work.directory, place, "src/provider.swg"))
+    for gone in ["Count += by", "#init", "#drop", "#test"]
+    {
+        Swag.require(not Utf8.contains(cast([..] const u8, text), gone), gone)
+    }
+
+    for kept in ["#[Swag.Foreign(\"provider\", \"Provider.bump\")] func bump(by = 1_s32)->s32", "Count += hidden", "private var hidden"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, text), kept), kept)
+    }
+}
+
+// Sources that are no module take the interface by its files.
+#test
+{
+    var work  = makeWorkspace()
+    let place = exportProvider(ref work, "shared-library", "release")
+    work.require(Format.toString("run -f consumer/src/consumer.swg -bc release -od out --import-api-file %/src/provider.swg -s", place), Expected)
+    work.add("folder.swg", "const A = #run Provider.bump()\n#main {}\n")
+    let folded = work.run(Format.toString("build -f folder.swg -bc release -od out --import-api-file %/src/provider.swg", place))
+    Swag.require(Utf8.contains(cast([..] const u8, folded), "only the library 'provider' holds the code of 'Provider.bump'"), folded.toString())
+}
+
+// What names no interface is refused.
+#test
+{
+    var work = makeWorkspace()
+    const Cases: [..] const {options, message: string} = [
+        {options: "--module consumer --import-api-dir none", message: "cannot import module 'provider'"},
+        {options: "-f consumer/src/consumer.swg --import-api-file consumer/src/consumer.swg", message: "it belongs to no interface"},
+        {options: "-f source/provider/src/provider.swg --import-api-file none.swg", message: "it belongs to no interface"},
+        {options: "-w source --export-api-dir api", message: "argument '--workspace' cannot be combined with '--export-api-dir'"}]
+    for ref it in Cases
+    {
+        let actual = work.run(Format.toString("build %", it.options))
+        Swag.require(Utf8.contains(cast([..] const u8, actual), it.message), actual.toString())
+    }
+}
+
+// A foreign function follows the convention of Swag unless it names another one. Both agree on simple values.
+#test
+{
+    var work: DriverWorkspace
+    work.add("use.swg", "#[Swag.Foreign(\"libc.so.6\")]\nfunc abs(value: s32)->s32\n#main { Swag.print(abs(-3), \"\\n\") }\n")
+    for engine in ["jit", "native"]
+    {
+        work.require(Format.toString("run -f use.swg -e % -od out -s", engine), "3\nexit 0\n")
+    }
+}

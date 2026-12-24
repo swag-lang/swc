@@ -77,9 +77,9 @@ func resolveType(body: *Body, node: NodeId)->TypeId
 
     case .SliceType:
         let element = resolveType(body, tree.slot(node, 0))
-        if element == Native.Void
+        if isVoid(types, element)
         {
-            body.report(.SemaErrBadSliceElementType, tree.slot(node, 0), {"type", "void"})
+            body.report(.SemaErrBadSliceElementType, tree.slot(node, 0), {"type", body.program.typeName(element)})
             return Native.Invalid
         }
 
@@ -88,6 +88,12 @@ func resolveType(body: *Body, node: NodeId)->TypeId
     case .TypedVariadicType:
         let element = resolveType(body, tree.child(node, Slot.TypedVariadicType.Type))
         completeType(body.program, element)
+        if isVoid(types, element)
+        {
+            body.report(.SemaErrBadVariadicElementType, tree.child(node, Slot.TypedVariadicType.Type), {"type", body.program.typeName(element)})
+            return Native.Invalid
+        }
+
         return element == Native.Invalid ? element : types.variadicOf(element)
 
     case .VariadicType:
@@ -99,13 +105,16 @@ func resolveType(body: *Body, node: NodeId)->TypeId
             return body.returnType
         }
 
-        if body.function != NoValue and not body.isInferring
+        if body.function == NoValue
         {
-            // The type of the result was refused where it is written.
-            return Native.Invalid
+            body.report(.SemaErrReturntypeOutsideFunction, node)
+        }
+        else if body.isInferring or body.program.function(body.function).isInferred
+        {
+            body.report(.SemaErrReturntypeUnknownReturnType, node)
         }
 
-        discard body.unsupported(node, "'#returntype' here")
+        // Otherwise the type of the result was refused where it is written.
         return Native.Invalid
 
     case .ArrayType:
@@ -140,7 +149,7 @@ func resolveType(body: *Body, node: NodeId)->TypeId
 
         if not value.isError()
         {
-            body.report(.SemaErrNotType, node)
+            discard rejectFamily(body, .SemaErrNotType, value, node)
         }
 
         return Native.Invalid
@@ -197,12 +206,30 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
         // The type that a strict alias stands for changes, and it is no longer this alias.
-        let isPlain = isConst and types.get(inner).strict != 0 and (kind == .Pointer or kind == .BlockPointer or kind == .Slice)
+        let isPlain = types.get(inner).strict != 0 and (not isConst or kind == .Array or kind == .Pointer or kind == .BlockPointer or kind == .Slice)
         return types.withFlags(isPlain ? types.plainOf(inner) : inner, isConst ? .Const : .Maybe)
     }
 
     let word = isConst ? "const" : "maybe"
     body.report(.SemaErrBadTypeQualifier, node, {"tok", word}, {"type", body.program.typeName(inner)})
+    return Native.Invalid
+}
+
+private func isVoid(types: *const TypeTable, type: TypeId)->bool
+{
+    return types.plainOf(type) == Native.Void
+}
+
+// Resolves the type of what is kept in memory, which `void` cannot be.
+func resolveStorage(body: *Body, node: NodeId)->TypeId
+{
+    let type = resolveType(body, node)
+    if not isVoid(ref body.program.types, type)
+    {
+        return type
+    }
+
+    body.report(.SemaErrBadStorageType, node, {"type", body.program.typeName(type)})
     return Native.Invalid
 }
 
@@ -217,9 +244,9 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
         return element
     }
 
-    if element == Native.Void
+    if isVoid(types, element)
     {
-        body.report(.SemaErrBadArrayElementType, tree.child(node, Slot.ArrayType.Element), {"type", "void"})
+        body.report(.SemaErrBadArrayElementType, tree.child(node, Slot.ArrayType.Element), {"type", body.program.typeName(element)})
         return Native.Invalid
     }
 
@@ -228,7 +255,7 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
     {
         if node != body.openNode
         {
-            return body.unsupported(node, "an array without a size here").type
+            return types.arrayOf(element, 1, .Unsized)
         }
 
         return types.arrayOf(element, OpenCount)
@@ -260,7 +287,14 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
 // Returns the number of elements a dimension asks for, or zero after an error.
 private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u64
 {
-    let program  = outer.program
+    let program = outer.program
+    if isTooLarge(outer, node)
+    {
+        let text = program.tokenText(outer.unit, outer.tree().node(node).token)
+        outer.report(.SemaErrLiteralTooBig, node, {"value", decimalOf(text)})
+        return 0
+    }
+
     let hasNames = not isLiteral(outer.tree().kindOf(node))
     var inner    = hasNames ? openConstant(outer) : Body.forConstants(program, outer.unit, outer.parent)
     let body     = ref inner
@@ -363,8 +397,8 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
         return resolveTagged(body, node)
     }
 
-    var fields: Array!{u32}
-    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields, null)
+    var fields, starts: Array!{u32}
+    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields, ref starts)
     {
         return Native.Invalid
     }
@@ -381,20 +415,20 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
         }
     }
 
-    return body.program.types.recordOf(fields.toSlice(), .Union)
+    return body.program.types.recordOf(fields.toSlice(), .Union, starts.toSlice())
 }
 
 // Adds the name and the type of each member of an unnamed struct. Returns false after an error.
 //
 // `starts` receives where the module data holds the default value of each one, and stays empty when none has any.
-private func collectMembers(body: *Body, children: [..] const u32, fields: *Array!{u32}, starts: maybe *Array!{u32})->bool
+private func collectMembers(body: *Body, children: [..] const u32, fields, starts: *Array!{u32})->bool
 {
     let tree    = body.tree()
     let program = body.program
     for child in children
     {
         let kind = tree.kindOf(child)
-        if kind == .VarDeclList
+        if kind == .VarDeclList or kind == .TopLevelBlock or kind == .AggregateBody
         {
             if not collectMembers(body, tree.listOf(child, 0), fields, starts)
             {
@@ -404,8 +438,21 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
             continue
         }
 
+        // Every module can use the members of an unnamed type, which `public` only says.
+        if kind == .AccessModifier and
+           body.operatorOf(child) == .KwdPublic and
+           not (tree.node(child).flags & NodeFlag.AccessReadOnly)
+        {
+            if not collectMembers(body, [tree.child(child, Slot.AccessModifier.What)], fields, starts)
+            {
+                return false
+            }
+
+            continue
+        }
+
         let init = kind == .SingleVarDecl or kind == .MultiVarDecl ? tree.slot(child, 2) : 0_u32
-        if (kind != .SingleVarDecl and kind != .MultiVarDecl) or init != 0 and starts == null
+        if kind != .SingleVarDecl and kind != .MultiVarDecl
         {
             discard body.unsupported(child, "this member of an unnamed struct")
             return false
@@ -418,24 +465,28 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
         }
 
         completeType(program, type)
-        let known = fields.count / 2
+        let isUsing = tree.node(child).flags & NodeFlag.VarUsing != 0
+        if isUsing and not lendsFields(program, type)
+        {
+            let token = kind == .SingleVarDecl ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
+            program.reportToken(body.unit, .SemaErrUsingMemberType, token, {"type", program.typeName(type)})
+            return false
+        }
+
+        let lending = isUsing ? LendingName : 0_u32
+        let known   = fields.count / 2
         if kind == .SingleVarDecl
         {
-            fields.add(program.nameOf(body.unit, tree.slot(child, 0)))
+            fields.add(program.nameOf(body.unit, tree.slot(child, 0)) | lending)
             fields.add(type)
         }
         else
         {
             for token in tree.listOf(child, 0)
             {
-                fields.add(program.nameOf(body.unit, token))
+                fields.add(program.nameOf(body.unit, token) | lending)
                 fields.add(type)
             }
-        }
-
-        if starts == null
-        {
-            continue
         }
 
         var start = NoValue
@@ -488,17 +539,40 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
     var params:   Array!{TypeId}
     var names:    Array!{NameId}
     var defaults: Array!{u32}
-    var hasNames, hasDefaults: bool
+    var hasNames, hasDefaults, isWrong: bool
     for child in tree.childList(node, Slot.LambdaType.Params)
     {
         let isParam  = tree.kindOf(child) == .LambdaParam
-        let typeNode = isParam ? tree.child(child, Slot.LambdaParam.Type) : child
+        let stated   = isParam ? tree.child(child, Slot.LambdaParam.Type) : child
+        let isMove   = tree.kindOf(stated) == .MoveRefType
+        let typeNode = isMove ? tree.slot(stated, 0) : stated
         let init     = isParam ? tree.child(child, Slot.LambdaParam.Default) : 0_u32
         let isNamed  = isParam and tree.node(child).flags & NodeFlag.LambdaParamNamed != 0
-        params.add(typeNode != 0 ? resolveType(body, typeNode) : settle(body, valueOfType(body, evaluate(body, init)), init).type)
+        if typeNode != 0
+        {
+            params.add(resolveType(body, typeNode))
+            if init != 0 and
+               params.back() != Native.Invalid and
+               not isCallerLocation(body.program, body.unit, init) and
+               body.kindOf(params.back()) != .Code
+            {
+                isWrong = evaluateConstant(body, init, params.back(), 0).isError() or isWrong
+            }
+        }
+        else if isCallerLocation(body.program, body.unit, init)
+        {
+            params.add(locationType(body.program))
+        }
+        else
+        {
+            params.add(settle(body, valueOfType(body, evaluate(body, init)), init).type)
+        }
+
+        isWrong = isWrong or params.back() == Native.Invalid
         completeSignature(body.program, params.back())
         names.add(isNamed ? parameterName(body, tree.node(child).token) : 0)
         defaults.add(init)
+        params[params.count - 1] |= isMove ? MovedParam : 0
         hasNames    = hasNames or names.back() != 0
         hasDefaults = hasDefaults or init != 0
     }
@@ -512,6 +586,12 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
     let resultNode = tree.child(node, Slot.LambdaType.ReturnType)
     let result     = resultNode == 0 ? Native.Void : resolveType(body, resultNode)
     completeSignature(body.program, result)
+    if isWrong or result == Native.Invalid
+    {
+        // It was reported, and nothing else is told about this type.
+        return Native.Invalid
+    }
+
     var flags: TypeFlags = tree.node(node).flags & NodeFlag.FuncFallible ? .Fail : .Zero
     let isClosure        = tree.node(node).flags & NodeFlag.FuncClosure != 0
     if body.isNative and not isClosure and flags & .Fail
@@ -567,6 +647,11 @@ func evaluateStaticCondition(body: *Body, node: NodeId)->bool
 {
     let value  = evaluateConstant(body, node, Native.Invalid, 0)
     let result = convert(body, value, Native.Bool, node, {role: .Explicit})
+    if not result.isError()
+    {
+        noteCondition(body, node, result.bits != 0)
+    }
+
     return not result.isError() and result.bits != 0
 }
 
@@ -575,11 +660,18 @@ func checkCompilerDiagnostic(body: *Body, node: NodeId)
 {
     let list = body.tree().childList(node, Slot.CompilerDiagnostic.Children)
     let word = body.operatorOf(node)
-    if (word == .CompilerWarning or word == .CompilerError) and list.count != 0
+    if word != .CompilerAssert and list.count != 0
     {
         var text: String
         if not joinText(body, list, ref text)
         {
+            return
+        }
+
+        if word == .CompilerPrint
+        {
+            body.program.printed.append(text)
+            body.program.printed.append("\n")
             return
         }
 

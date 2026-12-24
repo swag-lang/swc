@@ -71,3 +71,30 @@ const Program = """
 }
 
 func address(value: *const void)->String => Format.toString("%_u64", cast(u64, value))
+
+// A program for Windows gives to C functions that take one register for each structure, with the address of a large one
+// that they return as the first parameter.
+#test
+{
+    let source =
+        """struct Two { x, y: s32 }
+           struct Big { a, b, c: s64 }
+           #[Swag.CallingConvention(.C)]
+           {
+               func area(k: s32, p: Two, t: string)->Two => {k, p.y + cast(s32, t.count)}
+               func large(x: Big)->Big => x
+           }
+           #main { var a = ref area; var b = ref large; discard a; discard b }"""
+    let file = SourceFile.fromText("test.swg", source)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    let program = lowerSources([LoweringSource{ref file, ref unit}], {system: .Windows})
+    Swag.require(program.errorCount == 0, program.errorCount == 0 ? "" : unit.diagnostics.items[0].message.toString())
+    var found: String
+    for ref item in program.module.functions where item.name == "area.entry" or item.name == "large.entry"
+    {
+        found.appendFormat("% % %;", item.name, item.paramCount, item.returnType)
+    }
+
+    Swag.require(found == "area.entry 3 IrType.I64;large.entry 2 IrType.I64;", found.toString())
+}

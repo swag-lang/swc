@@ -356,3 +356,45 @@
            }"""
     expectOutput(source, "bool S string T other other truefalsetrue")
 }
+
+// The type of a value that can be null is compared without a check.
+#test
+{
+    let source =
+        """struct A { x: s32 }
+           interface I { mtd g()->s32 }
+           impl I for A { mtd impl g()->s32 => 1 }
+           #[Swag.NoInline]
+           func ofAny(o: maybe any)->bool => Swag.kindOf(o) == A
+           #[Swag.NoInline]
+           func ofInterface(o: maybe I)->bool => A != (Swag.kindOf(o))
+           #[Swag.NoInline]
+           func ofBoth(o, p: maybe any)->bool => Swag.kindOf(o) == Swag.kindOf(p)
+
+           #main
+           {
+               let a = A{1}
+               Swag.print(ofAny(a), ofAny(null), ofInterface(null), ofBoth(a, null), ofBoth(null, null), ofBoth(a, a), "\\n")
+           }"""
+    expectOutput(source, "truefalsetruefalsetruetrue\n")
+}
+
+// A struct without fields has one byte, so that two of them have two addresses.
+#test
+{
+    let source =
+        #raw """struct Empty {}
+           struct Holder { a: Empty, b: u8 }
+           struct Middle { a: u32, b: Empty, c: Empty }
+           struct Lent { using a: Empty }
+           struct Generic!{T} {}
+           func size!{T}()->u64 => #sizeof(T)
+           #main
+           {
+               let info = cast(*const Swag.TypeInfoStruct, #typeof(Empty))
+               Swag.print(#sizeof(Empty), size!{Empty}(), info.sizeof, #alignof(Empty), " ")
+               Swag.print(#sizeof(Holder), #offsetof(Holder.b), #sizeof([3] Empty), " ")
+               Swag.print(#sizeof(Middle), #offsetof(Middle.b), #offsetof(Middle.c), " ", #sizeof(Lent), #sizeof(Generic!{u32}))
+           }"""
+    expectOutput(source, "1111 213 845 11")
+}

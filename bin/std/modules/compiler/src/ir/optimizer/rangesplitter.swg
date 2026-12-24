@@ -2,7 +2,7 @@
 
 using Core
 
-// Gives the loops that call nothing their own copy of the floats they update.
+// Gives the loops that call nothing their own copy of the floats and vectors they update.
 //
 // A call can destroy every float register, so a float needed after one call anywhere in a function lives
 // in memory, and a loop that adds to it waits for that memory at each turn. The loop works on another
@@ -72,7 +72,7 @@ impl RangeSplitter
     }
 }
 
-// Tells whether `function` can have a float to copy, before anything is built.
+// Tells whether `function` can have a float or a vector to copy, before anything is built.
 func hasFloatAcrossCall(function: *IrFunction)->bool
 {
     var isCalling  = false
@@ -80,7 +80,7 @@ func hasFloatAcrossCall(function: *IrFunction)->bool
     for ref inst in function.code
     {
         isCalling  = isCalling or isCall(inst.op)
-        isUpdating = isUpdating or writesValue(inst) and isFloat(function.values[inst.dst])
+        isUpdating = isUpdating or writesValue(inst) and not isInteger(function.values[inst.dst])
     }
 
     return isCalling and isUpdating

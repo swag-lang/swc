@@ -101,7 +101,7 @@ impl FormatLayouts
 }
 
 // Tells what happened to a source.
-private enum FormatResult: u8
+private enum FormatOutcome: u8
 {
     Unchanged
     Rewritten
@@ -110,9 +110,15 @@ private enum FormatResult: u8
     WriteError
 }
 
+private struct FormatResult
+{
+    outcome: FormatOutcome
+    place:   SourceLocation     // First syntax error
+}
+
 // Writes the canonical layout of the sources back to their files.
 //
-// A source that does not parse stays as it is. An error in a `.swc-format` file is found before any source is
+// A source that does not parse stays as it is, which is an error unless its options keep every source. An error in a `.swc-format` file is found before any source is
 // written.
 func formatSources(options: *const Options, paths: [..] const String, writer: *RecordWriter)
 {
@@ -148,11 +154,18 @@ func formatSources(options: *const Options, paths: [..] const String, writer: *R
     var rewritten, invalid = 0_u64
     for result, i in results
     {
-        switch result
+        switch result.outcome
         {
         case .Unchanged:   break
         case .Rewritten:   rewritten += 1
-        case .SyntaxError: invalid += 1
+        case .SyntaxError:
+            invalid += 1
+            if not layouts.options(places[i]).keepsSource()
+            {
+                let place = Format.toString("%:%:%", displayPath(root, selected[i]), result.place.line, result.place.column)
+                writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the source does not parse", place))
+            }
+
         case .ReadError:   writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the file cannot be read", displayPath(root, selected[i])))
         case .WriteError:  writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the file cannot be written", displayPath(root, selected[i])))
         }
@@ -180,32 +193,37 @@ func formatSources(options: *const Options, paths: [..] const String, writer: *R
 
 private func formatSource(path: string, options: *const Formatting.Options, isDryRun: bool)->FormatResult
 {
-    let file = catch SourceFile.fromFile(path)
+    var file = catch SourceFile.fromFile(path)
     {
-        return .ReadError
+        return {outcome: .ReadError}
     }
 
     var formatter: Formatting.Formatter
     let text = formatter.format(ref file, options)
     if not text
     {
-        return .SyntaxError
+        for ref item in formatter.unit.diagnostics.items where item.severity == .Error
+        {
+            return {.SyntaxError, file.locationOf(item.start)}
+        }
+
+        return {outcome: .SyntaxError}
     }
 
     if text == file.text()
     {
-        return .Unchanged
+        return {outcome: .Unchanged}
     }
 
     if not isDryRun
     {
         discard catch File.writeAllText(path, text)
         {
-            return .WriteError
+            return {outcome: .WriteError}
         }
     }
 
-    return .Rewritten
+    return {outcome: .Rewritten}
 }
 
 // Returns whether a source is named by itself, or is outside the hidden directories of the others.
@@ -237,4 +255,32 @@ private func isVisible(options: *const Options, path: string)->bool
     }
 
     return true
+}
+
+// Shows the layout of the first directory that the options name, as a complete configuration file.
+internal func showLayout(options: *const Options, writer: *RecordWriter)->s32
+{
+    var place = String.from(options.directory)
+    if options.files.count
+    {
+        place = Path.directoryName(absolutePath(options.directory, options.files[0])) orelse ""
+    }
+    else if options.directories.count
+    {
+        place = absolutePath(options.directory, options.directories[0])
+    }
+    else if options.module.length
+    {
+        place = absolutePath(options.directory, options.module)
+    }
+
+    var layouts = FormatLayouts{directory: options.directory, base: options.formatStyle}
+    let found   = layouts.find(place, writer)
+    if found == Swag.U64.Max
+    {
+        return ExitCode.CommandLine
+    }
+
+    writer.write(layouts.options(found).toText())
+    return ExitCode.Success
 }

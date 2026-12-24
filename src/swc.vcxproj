@@ -1,0 +1,1077 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <ItemGroup Label="ProjectConfigurations">
+        <ProjectConfiguration Include="DevMode|x64">
+            <Configuration>DevMode</Configuration>
+            <Platform>x64</Platform>
+        </ProjectConfiguration>
+        <ProjectConfiguration Include="Release|x64">
+            <Configuration>Release</Configuration>
+            <Platform>x64</Platform>
+        </ProjectConfiguration>
+    </ItemGroup>
+    <PropertyGroup Label="Globals">
+        <VCProjectVersion>15.0</VCProjectVersion>
+        <ProjectGuid>{FB096896-04AA-481F-A504-C2145B5C9043}</ProjectGuid>
+        <Keyword>Win32Proj</Keyword>
+        <RootNamespace>swc</RootNamespace>
+        <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    </PropertyGroup>
+    <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props"/>
+    <PropertyGroup>
+        <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+        <ConfigurationType>Application</ConfigurationType>
+        <UseDebugLibraries>false</UseDebugLibraries>
+        <PlatformToolset>v145</PlatformToolset>
+        <WholeProgramOptimization>false</WholeProgramOptimization>
+        <CharacterSet>Unicode</CharacterSet>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='DevMode|x64'" Label="Configuration">
+        <ConfigurationType>Application</ConfigurationType>
+        <UseDebugLibraries>false</UseDebugLibraries>
+        <PlatformToolset>v145</PlatformToolset>
+        <WholeProgramOptimization>false</WholeProgramOptimization>
+        <CharacterSet>Unicode</CharacterSet>
+    </PropertyGroup>
+    <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props"/>
+    <ImportGroup Label="ExtensionSettings">
+    </ImportGroup>
+    <ImportGroup Label="Shared">
+    </ImportGroup>
+    <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+        <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform"/>
+    </ImportGroup>
+    <ImportGroup Condition="'$(Configuration)|$(Platform)'=='DevMode|x64'" Label="PropertySheets">
+        <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform"/>
+    </ImportGroup>
+    <PropertyGroup Label="UserMacros"/>
+    <PropertyGroup>
+        <SwcOutputDir>../bin/</SwcOutputDir>
+        <!-- Use every available processor by default; callers can override the count. -->
+        <SwcCompileJobs Condition="'$(SwcCompileJobs)' == ''">$(SWC_COMPILE_JOBS)</SwcCompileJobs>
+        <SwcCompileJobs Condition="'$(SwcCompileJobs)' == ''">$(NUMBER_OF_PROCESSORS)</SwcCompileJobs>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+        <LinkIncremental>false</LinkIncremental>
+        <OutDir>$(SwcOutputDir)</OutDir>
+        <IntDir>../.tmp/x64/release/</IntDir>
+        <TargetName>swc-cpp</TargetName>
+        <IncludePath>./;support/memory/mimalloc/include</IncludePath>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='DevMode|x64'">
+        <LinkIncremental>true</LinkIncremental>
+        <OutDir>$(SwcOutputDir)</OutDir>
+        <IntDir>../.tmp/x64/devmode/</IntDir>
+        <TargetName>swc-cpp.dm</TargetName>
+        <IncludePath>./;support/memory/mimalloc/include</IncludePath>
+    </PropertyGroup>
+    <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+        <ClCompile>
+            <PrecompiledHeader>Use</PrecompiledHeader>
+            <WarningLevel>Level3</WarningLevel>
+            <Optimization>MaxSpeed</Optimization>
+            <FunctionLevelLinking>true</FunctionLevelLinking>
+            <IntrinsicFunctions>true</IntrinsicFunctions>
+            <RuntimeTypeInfo>false</RuntimeTypeInfo>
+            <SDLCheck>true</SDLCheck>
+            <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+            <ConformanceMode>true</ConformanceMode>
+            <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
+            <DebugInformationFormat>None</DebugInformationFormat>
+            <LanguageStandard>stdcpplatest</LanguageStandard>
+            <MultiProcessorCompilation>true</MultiProcessorCompilation>
+            <ProcessorNumber>$(SwcCompileJobs)</ProcessorNumber>
+            <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+            <AdditionalOptions>/Ob3 /Gw %(AdditionalOptions)</AdditionalOptions>
+        </ClCompile>
+        <Link>
+            <SubSystem>Console</SubSystem>
+            <EnableCOMDATFolding>true</EnableCOMDATFolding>
+            <OptimizeReferences>true</OptimizeReferences>
+            <GenerateDebugInformation>false</GenerateDebugInformation>
+            <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+            <StackReserveSize>8388608</StackReserveSize>
+        </Link>
+        <Manifest>
+            <AdditionalManifestFiles>swc.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+        </Manifest>
+    </ItemDefinitionGroup>
+    <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='DevMode|x64'">
+        <ClCompile>
+            <PrecompiledHeader>Use</PrecompiledHeader>
+            <WarningLevel>Level3</WarningLevel>
+            <Optimization>MaxSpeed</Optimization>
+            <FunctionLevelLinking>true</FunctionLevelLinking>
+            <IntrinsicFunctions>true</IntrinsicFunctions>
+            <SDLCheck>true</SDLCheck>
+            <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions);SWC_DEV_MODE</PreprocessorDefinitions>
+            <ConformanceMode>true</ConformanceMode>
+            <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
+            <DebugInformationFormat>None</DebugInformationFormat>
+            <LanguageStandard>stdcpplatest</LanguageStandard>
+            <MultiProcessorCompilation>true</MultiProcessorCompilation>
+            <ProcessorNumber>$(SwcCompileJobs)</ProcessorNumber>
+        </ClCompile>
+        <Link>
+            <SubSystem>Console</SubSystem>
+            <EnableCOMDATFolding>false</EnableCOMDATFolding>
+            <OptimizeReferences>false</OptimizeReferences>
+            <GenerateDebugInformation>false</GenerateDebugInformation>
+            <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+            <StackReserveSize>8388608</StackReserveSize>
+        </Link>
+        <Manifest>
+            <AdditionalManifestFiles>swc.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+        </Manifest>
+    </ItemDefinitionGroup>
+    <ItemGroup>
+        <ClCompile Include="Backend\BinaryPatch.cpp"/>
+        <ClCompile Include="Main\Command\Command.Info.cpp"/>
+        <ClCompile Include="Support\Math\Sha256.cpp"/>
+        <ClCompile Include="Unittest\ABI\Test.ABI.FFI.cpp"/>
+        <ClCompile Include="Unittest\ABI\Test.ABI.SystemV.cpp"/>
+        <ClCompile Include="Unittest\ABI\AbiTestTypes.cpp"/>
+        <ClCompile Include="Unittest\ABI\Test.ABI.Classification.SystemV.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.CacheStore.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.ConstantManager.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.CommandFormat.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.CommandNew.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.Doc.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.GeneratedSpecOp.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.GuardReport.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.InMemorySource.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.LangSpec.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.SymbolMap.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.ModuleApiPublication.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.Failure.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.NodePayload.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.OptimizerRemarks.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.PrintMicro.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.Tags.cpp"/>
+        <ClCompile Include="Unittest\Compiler\Test.Compiler.Target.cpp"/>
+        <ClCompile Include="Unittest\Debug\Test.Debug.DebugInfo.cpp"/>
+        <ClCompile Include="Unittest\Encoder\Test.Encoder.Encode.X64.cpp"/>
+        <ClCompile Include="Unittest\Encoder\Test.Encoder.Unwind.Linux.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Align.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Attributes.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Blanks.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Braces.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Comments.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.File.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Literal.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Off.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Spacing.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Style.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Uniform.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Using.cpp"/>
+        <ClCompile Include="Unittest\Format\Test.Format.Wrap.cpp"/>
+        <ClCompile Include="Unittest\JIT\Test.JIT.Execution.cpp"/>
+        <ClCompile Include="Unittest\JIT\Test.JIT.Memory.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.BranchSimplify.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.BranchSimplify.FloatStore.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.ColdBlockLayout.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.ConstantFolding.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.CopyElimination.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.DeadCodeElimination.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.Emit.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.InductionVariable.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.InstructionCombine.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.LoopInvariantCodeMotion.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.LoopLoadForward.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.LoopUnroll.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.AccumulateRecursion.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.FrameCompact.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.MemToReg.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.PassManager.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.PostRADeadCodeElim.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.PostRALoopHoist.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.PostRALoopRotate.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.PostRAPeephole.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.PreRAPeephole.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.PrologEpilogSanitize.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.RegAlloc.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.Sanity.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.SinkToUse.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.SlpVectorize.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.WebRename.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.Ssa.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.StackAdjustNormalize.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.StoreForwardSplit.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.StrengthReduction.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.ValueNumbering.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.VecLoopPromote.cpp"/>
+        <ClCompile Include="Unittest\Native\Test.Native.Reader.COFF.cpp"/>
+        <ClCompile Include="Unittest\Native\Test.Native.NativeArtifact.cpp"/>
+        <ClCompile Include="Unittest\Native\Test.Native.Linker.cpp"/>
+        <ClCompile Include="Unittest\Native\Test.Native.SymbolTable.ELF.cpp"/>
+        <ClCompile Include="Unittest\Native\Test.Native.FunctionCache.ELF.cpp"/>
+        <ClCompile Include="Unittest\Native\Test.Native.ImageWriter.PE.cpp"/>
+        <ClCompile Include="Unittest\Native\Test.Native.PDB.cpp"/>
+        <ClCompile Include="Unittest\Sema\Test.Sema.DecisionProcedures.cpp"/>
+        <ClCompile Include="Unittest\Sema\Test.Sema.Purity.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.JobManager.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.AppendOnlyLookupTable.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.ApInt.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.ApFloat.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.ByteArray.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.Sha256.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.FlatTables.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.PagedStore.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.Allocator.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.Arena.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.SmallVector.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.StringMap.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.Logger.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.Os.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.Utf8.cpp"/>
+        <ClCompile Include="Unittest\Support\Test.Support.WarningPolicy.cpp"/>
+        <ClCompile Include="Unittest\UnittestHelpers.cpp"/>
+        <ClCompile Include="Support\Thread\Job.cpp"/>
+        <ClCompile Include="Unittest\JIT\Test.JIT.ThreadStorage.Linux.cpp"/>
+        <ClCompile Include="Unittest\Unittest.cpp"/>
+        <ClCompile Include="Unittest\UnittestSource.cpp"/>
+        <ClCompile Include="Backend\JIT\JIT.cpp"/>
+        <ClCompile Include="Backend\JIT\JIT.HostTls.Linux.cpp"/>
+        <ClCompile Include="Backend\JIT\JITThreadStorage.Linux.cpp"/>
+        <ClCompile Include="Backend\JIT\JITExecManager.cpp"/>
+        <ClCompile Include="Backend\JIT\JITMemoryManager.cpp"/>
+        <ClCompile Include="Backend\JIT\JITMemory.cpp"/>
+        <ClCompile Include="Backend\JIT\JITPatchJob.cpp"/>
+        <ClCompile Include="Backend\Debug\DebugInfo.cpp"/>
+        <ClCompile Include="Backend\Debug\DebugInfo.CodeView.cpp"/>
+        <ClCompile Include="Backend\Debug\DebugInfo.DWARF.cpp"/>
+        <ClCompile Include="Backend\Debug\DebugRecordCollector.cpp"/>
+        <ClCompile Include="Backend\Native\NativeArtifactBuilder.cpp"/>
+        <ClCompile Include="Backend\Native\NativeImageBuilder.cpp"/>
+        <ClCompile Include="Backend\Native\NativeGlobalLayout.cpp"/>
+        <ClCompile Include="Backend\Native\NativeRDataCollector.cpp"/>
+        <ClCompile Include="Backend\Native\NativeValidate.cpp"/>
+        <ClCompile Include="Backend\Native\NativeBackendBuilder.cpp"/>
+        <ClCompile Include="Backend\Native\NativeFunctionCache.ELF.cpp"/>
+        <ClCompile Include="Backend\Linker\Linker.cpp"/>
+        <ClCompile Include="Backend\Linker\Linker.PE.cpp"/>
+        <ClCompile Include="Backend\Linker\OsPatcher.Win32.cpp"/>
+        <ClCompile Include="Backend\Linker\Reader.COFF.cpp"/>
+        <ClCompile Include="Backend\Linker\ObjectWriter.ELF.cpp"/>
+        <ClCompile Include="Backend\Linker\SymbolTable.ELF.cpp"/>
+        <ClCompile Include="Backend\Linker\Linker.ELF.cpp"/>
+        <ClCompile Include="Backend\Linker\Reader.ELF.cpp"/>
+        <ClCompile Include="Backend\Linker\ImageWriter.ELF.cpp"/>
+        <ClCompile Include="Backend\Linker\Archive.cpp"/>
+        <ClCompile Include="Backend\Linker\Archive.COFF.cpp"/>
+        <ClCompile Include="Backend\Linker\ImageWriter.PE.cpp"/>
+        <ClCompile Include="Backend\Linker\Writer.PDB.cpp"/>
+        <ClCompile Include="Backend\Linker\LinkDebugMerge.CodeView.cpp"/>
+        <ClCompile Include="Backend\Debug\SymbolTable.cpp"/>
+        <ClCompile Include="Backend\Native\NativeObjFileWriter.cpp"/>
+        <ClCompile Include="Backend\Native\NativeObjFileWriter.COFF.cpp"/>
+        <ClCompile Include="Backend\Native\NativeObjFileWriter.ELF.cpp"/>
+        <ClCompile Include="Backend\ABI\CallConv.cpp"/>
+        <ClCompile Include="Backend\ABI\Abi.SystemV.cpp"/>
+        <ClCompile Include="Backend\Encoder\Encoder.cpp"/>
+        <ClCompile Include="Backend\ABI\ABICall.cpp"/>
+        <ClCompile Include="Backend\ABI\ABICall.SystemV.cpp"/>
+        <ClCompile Include="Backend\ABI\ABITypeNormalize.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroPrinter.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroStorage.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroControlFlowGraph.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroBuilder.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroReg.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroInstr.cpp"/>
+        <ClCompile Include="Backend\Micro\MachineCode.cpp"/>
+        <ClCompile Include="Backend\Micro\MachineCodeCache.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.MachineCodeCache.cpp"/>
+        <ClCompile Include="Unittest\Micro\Test.Micro.CallClobbers.cpp"/>
+        <ClCompile Include="Backend\RuntimeBackendConfig.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.AccumulateRecursion.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.BranchSimplify.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.BranchSimplify.FloatStoreSelect.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.ColdBlockLayout.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.ConstantFolding.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.CopyElimination.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.DeadCodeElimination.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.Emit.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.Common.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.RegImm.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.RegReg.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.MemoryFold.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.LoadFold.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.VecLoadFold.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.BooleanAccumulate.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.BuildVector.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.AddressMode.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.NarrowExtend.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.ZeroExtend.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.FloatOrderedCompare.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.CommuteConst.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.StoreToLoad.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.Compare.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.ConstProp.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InstructionCombine.Guard.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.Legalize.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.ConstForward.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.CopyForward.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.FloatThreeOperand.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.IntegerWidth.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.Common.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.Flags.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRAPeephole.Trivial.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRADeadCodeElim.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRALoopHoist.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PostRALoopRotate.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PreRAPeephole.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PreRAPeephole.AddressForward.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PreRAPeephole.Common.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PreRAPeephole.ConstForward.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PreRAPeephole.CopyForward.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PreRAPeephole.RegImm.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PrologEpilog.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.PrologEpilogSanitize.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.RegisterAllocation.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.RegisterAllocation.Interval.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.FrameCompact.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.ValueBorrowFastPath.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.MemToReg.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.LoopInvariantCodeMotion.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.LoopUnroll.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.LoopUnroll.ExtremumIndex.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.LoopLoadForward.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.SinkToUse.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.SlpVectorize.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.SlpVectorize.Scalar.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.VecLoopPromote.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.StackAdjustNormalize.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.StoreForwardSplit.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.InductionVariable.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.StrengthReduction.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.ValueNumbering.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.WebRename.cpp"/>
+        <ClCompile Include="Backend\Micro\Passes\Pass.Sanity.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Sanitizer.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.NullDeref.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.DivByZero.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.FloatDomain.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.IntOverflow.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.StackEscape.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.BoundCheck.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.UseAfterFree.cpp"/>
+        <ClCompile Include="Backend\Sanitizer\Checks\Check.UseAfterMove.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenMoveElision.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroPassHelpers.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroSsaState.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroPassManager.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroGuardReport.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroOptimizerStats.cpp"/>
+        <ClCompile Include="Backend\Micro\MicroVerify.cpp"/>
+        <ClCompile Include="Backend\Encoder\Encoder.X64.cpp"/>
+        <ClCompile Include="Backend\Encoder\Frame.DWARF.X64.cpp"/>
+        <ClCompile Include="Backend\Encoder\Unwind.X64.cpp"/>
+        <ClCompile Include="Backend\Encoder\Unwind.X64.Windows.cpp"/>
+        <ClCompile Include="Backend\Encoder\Unwind.X64.Linux.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Block.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.For.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Foreach.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.If.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Loop.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Switch.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Binary.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Assign.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Cast.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Conditional.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Constant.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Intrinsic.Call.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Intrinsic.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Function.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Function.Post.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Identifier.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Index.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Logical.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Member.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Relational.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Compiler.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Ast\CodeGen.Unary.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenJob.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenCallHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenCallHelpers.Call.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenConstantHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenVectorHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenFunctionHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenInterfaceHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenMemoryHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenStructHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenTaggedHelpers.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGenSafety.cpp"/>
+        <ClCompile Include="Compiler\CodeGen\Core\CodeGen.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Range.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaError.Specific.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaClone.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaInline.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaEscape.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaInitFlow.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaPurity.cpp"/>
+        <ClCompile Include="Compiler\Sema\Constant\ConstantIntrinsic.cpp"/>
+        <ClCompile Include="Support\Core\DenseBits.cpp"/>
+        <ClCompile Include="Support\Core\ByteArray.cpp"/>
+        <ClCompile Include="Support\Core\DataSegment.cpp"/>
+        <ClCompile Include="Support\Core\PagedStore.cpp"/>
+        <ClCompile Include="Support\Core\Utf8.cpp"/>
+        <ClCompile Include="Support\Core\Utf8Helper.cpp"/>
+        <ClCompile Include="Compiler\Lexer\LangSpec.cpp"/>
+        <ClCompile Include="Doc\DocApi.cpp"/>
+        <ClCompile Include="Doc\DocApi.Collect.cpp"/>
+        <ClCompile Include="Doc\DocApi.Render.cpp"/>
+        <ClCompile Include="Doc\DocFile.cpp"/>
+        <ClCompile Include="Doc\DocGenerator.cpp"/>
+        <ClCompile Include="Doc\DocMarkdown.cpp"/>
+        <ClCompile Include="Doc\DocPage.cpp"/>
+        <ClCompile Include="Doc\DocSearch.cpp"/>
+        <ClCompile Include="Compiler\Lexer\Lexer.cpp"/>
+        <ClCompile Include="Compiler\Lexer\SourceCodeRange.cpp"/>
+        <ClCompile Include="Compiler\Lexer\SourceView.cpp"/>
+        <ClCompile Include="Support\Report\SyntaxColor.cpp"/>
+        <ClCompile Include="Compiler\Lexer\Token.cpp"/>
+        <ClCompile Include="Format\AstSourceWriter.cpp"/>
+        <ClCompile Include="Format\FormatClassifier.cpp"/>
+        <ClCompile Include="Format\FormatSiblings.cpp"/>
+        <ClCompile Include="Format\FormatModel.cpp"/>
+        <ClCompile Include="Format\FormatPasses.cpp"/>
+        <ClCompile Include="Format\Pass.Align.cpp"/>
+        <ClCompile Include="Format\Pass.Attributes.cpp"/>
+        <ClCompile Include="Format\Pass.Blanks.cpp"/>
+        <ClCompile Include="Format\Pass.Braces.cpp"/>
+        <ClCompile Include="Format\Pass.Comments.cpp"/>
+        <ClCompile Include="Format\Pass.Indent.cpp"/>
+        <ClCompile Include="Format\Pass.Spacing.cpp"/>
+        <ClCompile Include="Format\Pass.Using.cpp"/>
+        <ClCompile Include="Format\Pass.Uniform.cpp"/>
+        <ClCompile Include="Format\Pass.Wrap.cpp"/>
+        <ClCompile Include="Format\FormatJob.cpp"/>
+        <ClCompile Include="Format\FormatOptionsLoader.cpp"/>
+        <ClCompile Include="Format\FormatStyle.cpp"/>
+        <ClCompile Include="Format\Formatter.cpp"/>
+        <ClCompile Include="main.cpp"/>
+        <ClCompile Include="Main\HostCpuGuard.cpp">
+            <PrecompiledHeader>NotUsing</PrecompiledHeader>
+            <EnableEnhancedInstructionSet>NotSet</EnableEnhancedInstructionSet>
+            <WholeProgramOptimization>false</WholeProgramOptimization>
+        </ClCompile>
+        <ClCompile Include="Main\Command\Command.New.cpp"/>
+        <ClCompile Include="Main\Command\Command.Clean.cpp"/>
+        <ClCompile Include="Main\Command\Command.Fix.cpp"/>
+        <ClCompile Include="Main\Command\Command.Format.cpp"/>
+        <ClCompile Include="Main\Command\Command.DryRun.cpp"/>
+        <ClCompile Include="Main\Command\Command.Sema.cpp"/>
+        <ClCompile Include="Main\Command\Command.Doc.cpp"/>
+        <ClCompile Include="Main\Command\Command.ShowConfig.cpp"/>
+        <ClCompile Include="Main\Command\Command.Syntax.cpp"/>
+        <ClCompile Include="Main\Command\Command.Test.cpp"/>
+        <ClCompile Include="Main\Command\Command.Build.cpp"/>
+        <ClCompile Include="Main\Command\CommandLineParser.cpp"/>
+        <ClCompile Include="Main\CompilerCli.cpp"/>
+        <ClCompile Include="Main\Command\CommandLineParser.Commands.cpp"/>
+        <ClCompile Include="Main\Command\CommandLineParser.Help.cpp"/>
+        <ClCompile Include="Main\FileSystem.cpp"/>
+        <ClCompile Include="Main\FileSystem.IO.cpp"/>
+        <ClCompile Include="Main\Global.cpp"/>
+        <ClCompile Include="Main\CompilerTagRegistry.cpp"/>
+        <ClCompile Include="Support\Os\ReadOnlyFileMapping.Windows.cpp"/>
+        <ClCompile Include="Main\CompilerCacheStore.cpp"/>
+        <ClCompile Include="Main\CompilerInstance.cpp"/>
+        <ClCompile Include="Main\CompilerInstance.Module.cpp"/>
+        <ClCompile Include="Main\ExternalModuleManager.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApi.Decl.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApi.Source.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApi.Symbol.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApiExport.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApiExport.Content.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApiExport.Generate.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApiExport.Roots.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApiExport.Supporting.cpp"/>
+        <ClCompile Include="Compiler\ModuleApi\ModuleApiExport.Validate.cpp"/>
+        <ClCompile Include="Main\OptimizerRemarks.cpp"/>
+        <ClCompile Include="Main\Stats.cpp"/>
+        <ClCompile Include="Main\StructConfig.cpp"/>
+        <ClCompile Include="Main\TakeContext.cpp"/>
+        <ClCompile Include="Main\TaskState.cpp"/>
+        <ClCompile Include="Support\Math\ApFloat.cpp"/>
+        <ClCompile Include="Support\Math\ApInt.cpp"/>
+        <ClCompile Include="Support\Math\ApsInt.cpp"/>
+        <ClCompile Include="Support\Math\Fold.cpp"/>
+        <ClCompile Include="Support\Math\Hash.cpp"/>
+        <ClCompile Include="Support\Math\Helpers.cpp"/>
+        <ClCompile Include="Support\Memory\Allocator.cpp"/>
+        <ClCompile Include="Support\Memory\Arena.cpp"/>
+        <ClCompile Include="Support\Memory\Heap.cpp"/>
+        <ClCompile Include="Support\Memory\Mimalloc.cpp">
+            <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+            <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='DevMode|x64'">NotUsing</PrecompiledHeader>
+        </ClCompile>
+        <ClCompile Include="Support\Os\Os.Windows.cpp"/>
+        <ClCompile Include="Support\Os\ProcessOutput.cpp"/>
+        <ClCompile Include="Compiler\Parser\Ast\Ast.cpp"/>
+        <ClCompile Include="Compiler\Parser\Ast\AstPrinter.cpp"/>
+        <ClCompile Include="Compiler\Parser\Ast\AstNode.cpp"/>
+        <ClCompile Include="Compiler\Parser\Ast\AstVisit.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Aggregate.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Call.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Compiler.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Compound.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Enum.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Expression.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Func.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Literal.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Stmt.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Type.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\Parser.Var.cpp"/>
+        <ClCompile Include="Compiler\Parser\Parser\ParserJob.cpp"/>
+        <ClCompile Include="pch.cpp">
+            <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
+            <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='DevMode|x64'">Create</PrecompiledHeader>
+        </ClCompile>
+        <ClCompile Include="Support\Report\Assert.cpp"/>
+        <ClCompile Include="Support\Report\DiagnosticBuilder.cpp"/>
+        <ClCompile Include="Support\Report\HardwareException.cpp"/>
+        <ClCompile Include="Support\Report\HardwareException.Fields.cpp"/>
+        <ClCompile Include="Support\Report\Diagnostic.cpp"/>
+        <ClCompile Include="Support\Report\DiagnosticElement.cpp"/>
+        <ClCompile Include="Support\Report\Logger.cpp"/>
+        <ClCompile Include="Support\Report\ScopedTimedLog.cpp"/>
+        <ClCompile Include="Support\Report\WarningPolicy.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Attributes.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Block.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Cast.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Compiler.Body.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Compiler.Call.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Compiler.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Enum.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Identifier.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Binary.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Conditional.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Index.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Logical.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Assign.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Member.Auto.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Member.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Relational.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Switch.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Unary.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Function.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Function.Flow.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.If.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Impl.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Interface.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Intrinsic.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Literal.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Struct.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Type.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Var.cpp"/>
+        <ClCompile Include="Compiler\Sema\Ast\Sema.Loop.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\Cast.Array.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\Cast.Cast.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\Cast.Const.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\Cast.Convert.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\Cast.Runtime.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\CastRequest.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\CastFailure.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\Cast.Struct.cpp"/>
+        <ClCompile Include="Compiler\Sema\Cast\Cast.cpp"/>
+        <ClCompile Include="Compiler\Sema\Constant\ConstantManager.cpp"/>
+        <ClCompile Include="Compiler\Sema\Constant\ConstantValue.cpp"/>
+        <ClCompile Include="Compiler\Sema\Constant\ConstantHelpers.cpp"/>
+        <ClCompile Include="Compiler\Sema\Constant\ConstantLower.cpp"/>
+        <ClCompile Include="Compiler\Sema\Constant\ConstantExtract.cpp"/>
+        <ClCompile Include="Compiler\Sema\Core\Sema.cpp"/>
+        <ClCompile Include="Compiler\Sema\Core\SemaFrame.cpp"/>
+        <ClCompile Include="Compiler\Sema\Core\NodePayload.cpp"/>
+        <ClCompile Include="Compiler\Sema\Core\SemaJob.cpp"/>
+        <ClCompile Include="Compiler\Sema\Core\SemaNodeView.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaAccess.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaCheck.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaCycle.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaError.cpp"/>
+        <ClCompile Include="Compiler\Sema\Generic\SemaGeneric.Deduce.cpp"/>
+        <ClCompile Include="Compiler\Sema\Generic\SemaGeneric.Instance.cpp"/>
+        <ClCompile Include="Compiler\Sema\Generic\SemaGeneric.Instantiate.cpp"/>
+        <ClCompile Include="Compiler\Sema\Generic\SemaGeneric.Where.cpp"/>
+        <ClCompile Include="Compiler\Sema\Generic\SemaGeneric.Resolve.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaHelpers.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaHelpers.Runtime.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaHelpers.Symbol.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaHelpers.Type.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaJIT.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaSpecOp.Generated.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaSpecOp.Resolve.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaSpecOp.cpp"/>
+        <ClCompile Include="Compiler\Sema\Helpers\SemaTagged.cpp"/>
+        <ClCompile Include="Compiler\Sema\Match\Match.cpp"/>
+        <ClCompile Include="Compiler\Sema\Match\Match.Func.cpp"/>
+        <ClCompile Include="Compiler\Sema\Match\MatchContext.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\IdentifierManager.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.Enum.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.Function.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.Function.Jit.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.Impl.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.Interface.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.Struct.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.Variable.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\SymbolMap.cpp"/>
+        <ClCompile Include="Compiler\Sema\Symbol\Symbol.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\IntrinsicInitType.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\TypeGen.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\TypeGen.Layout.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\TypeGen.Payload.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\TypeGen.Process.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\TypeInfo.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\TypeManager.cpp"/>
+        <ClCompile Include="Compiler\Sema\Type\TypeRuntimeHash.cpp"/>
+        <ClCompile Include="Support\Thread\JobManager.cpp"/>
+        <ClCompile Include="Support\Thread\RaceCondition.cpp"/>
+        <ClCompile Include="Compiler\SourceFile.cpp"/>
+        <ClCompile Include="Compiler\Verify.cpp"/>
+    </ItemGroup>
+    <ItemGroup>
+        <ClInclude Include="Backend\Micro\MicroDenseRegIndex.h"/>
+        <ClInclude Include="Backend\Micro\MicroLivenessMatrix.h"/>
+        <ClInclude Include="Backend\Micro\MicroPass.h"/>
+        <ClInclude Include="Backend\Micro\MicroPassContext.h"/>
+        <ClInclude Include="Backend\Micro\MicroVerify.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.SsaValuePropagation.Internal.h"/>
+        <ClInclude Include="Compiler\Sema\Ast\Sema.Index.h"/>
+        <ClInclude Include="Compiler\Sema\Ast\Sema.Loop.h"/>
+        <ClInclude Include="Compiler\Sema\Ast\Sema.Switch.h"/>
+        <ClInclude Include="Compiler\Sema\Ast\SemaSwitchScope.h"/>
+        <ClInclude Include="Compiler\Sema\Core\CodeGenLoweringPayload.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\GenericCloneFlags.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\GenericInstanceKey.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\GenericInstanceOrigin.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\GenericInstanceStorage.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaDeclHelpers.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaRuntime.h"/>
+        <ClInclude Include="Main\Command\CommandRun.h"/>
+        <ClInclude Include="Support\Math\Sha256.h"/>
+        <ClInclude Include="Support\Report\ScopedTimedLog.h"/>
+        <ClInclude Include="Backend\Micro\MicroInstrInfo.h"/>
+        <ClInclude Include="Backend\Micro\MicroLabelHelpers.h"/>
+        <ClInclude Include="Backend\Micro\MicroMatch.h"/>
+        <ClInclude Include="Backend\Micro\MicroOperands.h"/>
+        <ClInclude Include="Backend\Micro\MicroOptimizationLimits.h"/>
+        <ClInclude Include="Backend\Micro\MicroPassHelpers.h"/>
+        <ClInclude Include="Backend\Micro\MicroSsaState.h"/>
+        <ClInclude Include="Backend\Micro\MicroStorage.h"/>
+        <ClInclude Include="Backend\Micro\MicroCompare.h"/>
+        <ClInclude Include="Backend\Micro\MicroControlFlowGraph.h"/>
+        <ClInclude Include="Unittest\UnittestHelpers.h"/>
+        <ClInclude Include="Unittest\UnittestHeap.h"/>
+        <ClInclude Include="Unittest\Unittest.h"/>
+        <ClInclude Include="Unittest\UnittestSource.h"/>
+        <ClInclude Include="Backend\ABI\CallConv.h"/>
+        <ClInclude Include="Backend\ABI\Abi.SystemV.h"/>
+        <ClInclude Include="Backend\ABI\CallConvKind.h"/>
+        <ClInclude Include="Backend\Micro\MicroInstr.Def.inc"/>
+        <ClInclude Include="Backend\ABI\ABICall.h"/>
+        <ClInclude Include="Backend\ABI\ABICall.SystemV.h"/>
+        <ClInclude Include="Unittest\ABI\AbiTestTypes.h"/>
+        <ClInclude Include="Backend\ABI\ABITypeNormalize.h"/>
+        <ClInclude Include="Backend\Micro\MicroTypes.h"/>
+        <ClInclude Include="Backend\Micro\MicroInstr.h"/>
+        <ClInclude Include="Backend\Micro\MicroPrinter.h"/>
+        <ClInclude Include="Backend\Micro\MicroRegPrintMode.h"/>
+        <ClInclude Include="Backend\Micro\MicroBuilder.h"/>
+        <ClInclude Include="Backend\Micro\MachineCode.h"/>
+        <ClInclude Include="Backend\Micro\MachineCodeCache.h"/>
+        <ClInclude Include="Main\CompilerCache.h"/>
+        <ClInclude Include="Main\CompilerCacheStore.h"/>
+        <ClInclude Include="Support\Core\ByteView.h"/>
+        <ClInclude Include="Support\Os\ReadOnlyFileMapping.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.AccumulateRecursion.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.BranchSimplify.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.BranchSimplify.Internal.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.ColdBlockLayout.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.ConstantFolding.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.CopyElimination.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.DeadCodeElimination.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.Emit.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.InstructionCombine.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.InstructionCombine.Internal.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.Legalize.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.Peephole.Core.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PreRAPeephole.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PreRAPeephole.Internal.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PostRAPeephole.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PostRAPeephole.ForwardRegTouch.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PostRAPeephole.DemandAnalysis.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PostRAPeephole.Internal.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PostRADeadCodeElim.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PostRALoopHoist.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PostRALoopRotate.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PrologEpilog.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.FrameCompact.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.ValueBorrowFastPath.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.MemToReg.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.LoopInvariantCodeMotion.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.LoopUnroll.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.LoopUnroll.Internal.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.PrologEpilogSanitize.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.RegisterAllocation.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.LoopLoadForward.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.SinkToUse.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.SlpVectorize.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.SlpVectorize.Internal.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.VecLoopPromote.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.StackAdjustNormalize.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.StoreForwardSplit.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.InductionVariable.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.StrengthReduction.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.ValueNumbering.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.WebRename.h"/>
+        <ClInclude Include="Backend\Micro\Passes\Pass.Sanity.h"/>
+        <ClInclude Include="Backend\Sanitizer\Sanitizer.h"/>
+        <ClInclude Include="Backend\Sanitizer\SanitizerCheck.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.NullDeref.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.DivByZero.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.FloatDomain.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.IntOverflow.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.StackEscape.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.BoundCheck.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.UseAfterFree.h"/>
+        <ClInclude Include="Backend\Sanitizer\Checks\Check.UseAfterMove.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenMoveElision.h"/>
+        <ClInclude Include="Backend\Sanitizer\SanitizerState.h"/>
+        <ClInclude Include="Backend\Sanitizer\SanitizerValue.h"/>
+        <ClInclude Include="Backend\Micro\MicroPassManager.h"/>
+        <ClInclude Include="Backend\Micro\MicroGuardReport.h"/>
+        <ClInclude Include="Backend\Micro\MicroOptimizerStats.h"/>
+        <ClInclude Include="Backend\JIT\JIT.h"/>
+        <ClInclude Include="Backend\JIT\JITThreadStorage.Linux.h"/>
+        <ClInclude Include="Backend\JIT\JITExecManager.h"/>
+        <ClInclude Include="Backend\JIT\JITMemory.h"/>
+        <ClInclude Include="Backend\JIT\JITMemoryManager.h"/>
+        <ClInclude Include="Backend\JIT\JITPatchJob.h"/>
+        <ClInclude Include="Backend\Debug\DebugInfo.h"/>
+        <ClInclude Include="Backend\Debug\DebugInfoRecords.h"/>
+        <ClInclude Include="Backend\Debug\DebugPath.h"/>
+        <ClInclude Include="Backend\Debug\DebugInfo.CodeView.h"/>
+        <ClInclude Include="Backend\Debug\DebugInfo.DWARF.h"/>
+        <ClInclude Include="Backend\Debug\DebugPdbLocal.h"/>
+        <ClInclude Include="Backend\DwarfEncoding.h"/>
+        <ClInclude Include="Backend\Debug\DebugRecordCollector.h"/>
+        <ClInclude Include="Backend\Encoder\Encoder.h"/>
+        <ClInclude Include="Backend\Encoder\Encoder.X64.h"/>
+        <ClInclude Include="Backend\Encoder\TlsAccess.X64.h"/>
+        <ClInclude Include="Backend\Encoder\Immediate.X64.h"/>
+        <ClInclude Include="Backend\Encoder\Frame.DWARF.X64.h"/>
+        <ClInclude Include="Backend\Encoder\Unwind.X64.h"/>
+        <ClInclude Include="Backend\Encoder\Unwind.X64.Windows.h"/>
+        <ClInclude Include="Backend\Encoder\Unwind.X64.Linux.h"/>
+        <ClInclude Include="Backend\Encoder\EncoderDebugInfo.h"/>
+        <ClInclude Include="Backend\Micro\MicroReg.h"/>
+        <ClInclude Include="Backend\Micro\MicroRelocation.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGen.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenCallHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenConstantHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenExprView.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantEnumType.h"/>
+        <ClInclude Include="Unittest\Format\FormatRewriteCheck.h"/>
+        <ClInclude Include="Unittest\Compiler\CompilerTestFile.h"/>
+        <ClInclude Include="Unittest\Native\NativeTestBytes.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenParameterReg.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenPointerConstant.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenPointerIndex.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenVectorHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenFunctionHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenFloatConstant.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenArrayTraversal.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenLoopFrame.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenGlobalVariablePayload.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenScalarConversion.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenBinaryValueCall.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenStoredExprPayload.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenInterfaceHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenMemoryHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenStructHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenTaggedHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenSafety.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenJob.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenCompareHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenNodePayload.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenReferenceHelpers.h"/>
+        <ClInclude Include="Compiler\CodeGen\Core\CodeGenTypeHelpers.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantIntrinsic.h"/>
+        <ClInclude Include="Main\ExitCodes.h"/>
+        <ClInclude Include="Support\Core\LookupTable.Forward.h"/>
+        <ClInclude Include="Support\Core\LookupTable.h"/>
+        <ClInclude Include="Support\Core\ByteArray.h"/>
+        <ClInclude Include="Support\Core\DenseBits.h"/>
+        <ClInclude Include="Support\Core\DataSegment.h"/>
+        <ClInclude Include="Support\Core\FlatTable.h"/>
+        <ClInclude Include="Support\Core\Flags.h"/>
+        <ClInclude Include="Support\Core\KindCast.h"/>
+        <ClInclude Include="Support\Core\Result.h"/>
+        <ClInclude Include="Support\Core\PagedStore.h"/>
+        <ClInclude Include="Support\Core\PointerSet.h"/>
+        <ClInclude Include="Support\Core\SmallVector.h"/>
+        <ClInclude Include="Support\Core\StringMap.h"/>
+        <ClInclude Include="Support\Core\Timer.h"/>
+        <ClInclude Include="Support\Core\StrongRef.h"/>
+        <ClInclude Include="Support\Core\Utf8.h"/>
+        <ClInclude Include="Support\Core\Utf8Helper.h"/>
+        <ClInclude Include="Compiler\Lexer\LangSpec.h"/>
+        <ClInclude Include="Doc\DocApi.h"/>
+        <ClInclude Include="Doc\DocApiSort.h"/>
+        <ClInclude Include="Doc\DocFile.h"/>
+        <ClInclude Include="Doc\DocGenerator.h"/>
+        <ClInclude Include="Doc\DocMarkdown.h"/>
+        <ClInclude Include="Doc\DocPage.h"/>
+        <ClInclude Include="Doc\DocSearch.h"/>
+        <ClInclude Include="Doc\DocTypes.h"/>
+        <ClInclude Include="Compiler\Lexer\Lexer.h"/>
+        <ClInclude Include="Compiler\Lexer\SourceCodeRange.h"/>
+        <ClInclude Include="Compiler\Lexer\SourceView.h"/>
+        <ClInclude Include="Support\Report\SyntaxColor.h"/>
+        <ClInclude Include="Compiler\Lexer\Token.h"/>
+        <ClInclude Include="Format\AstSourceWriter.h"/>
+        <ClInclude Include="Format\FormatClassifier.h"/>
+        <ClInclude Include="Format\FormatSiblings.h"/>
+        <ClInclude Include="Format\FormatModel.h"/>
+        <ClInclude Include="Format\FormatPasses.h"/>
+        <ClInclude Include="Format\FormatPassUtil.h"/>
+        <ClInclude Include="Format\FormatJob.h"/>
+        <ClInclude Include="Format\Formatter.h"/>
+        <ClInclude Include="Format\FormatNamedStyle.h"/>
+        <ClInclude Include="Format\FormatOptions.h"/>
+        <ClInclude Include="Format\FormatOptionsLoader.h"/>
+        <ClInclude Include="Compiler\Lexer\Tokens.Def.inc"/>
+        <ClInclude Include="Support\Core\RefTypes.h"/>
+        <ClInclude Include="Main\Command\CommandLine.h"/>
+        <ClInclude Include="Main\Command\CommandLineParser.h"/>
+        <ClInclude Include="Main\CompilerCli.h"/>
+        <ClInclude Include="Main\Command\CommandPrint.h"/>
+        <ClInclude Include="Main\Command\Command.h"/>
+        <ClInclude Include="Main\OptimizerRemarks.h"/>
+        <ClInclude Include="Main\Stats.h"/>
+        <ClInclude Include="Main\StructConfig.h"/>
+        <ClInclude Include="Main\TaskContext.h"/>
+        <ClInclude Include="Main\TaskState.h"/>
+        <ClInclude Include="Main\FileSystem.h"/>
+        <ClInclude Include="Main\Global.h"/>
+        <ClInclude Include="Main\CompilerTagRegistry.h"/>
+        <ClInclude Include="Main\CompilerInstance.h"/>
+        <ClInclude Include="Main\ExternalModuleManager.h"/>
+        <ClInclude Include="Compiler\ModuleApi\ModuleApi.h"/>
+        <ClInclude Include="Compiler\ModuleApi\ModuleApi.Types.h"/>
+        <ClInclude Include="Compiler\ModuleApi\ModuleApi.Internal.h"/>
+        <ClInclude Include="Compiler\ModuleApi\ModuleApi.Source.h"/>
+        <ClInclude Include="Compiler\ModuleApi\ModuleApiExport.Internal.h"/>
+        <ClInclude Include="Main\Version.h"/>
+        <ClInclude Include="Main\WorkspaceLayout.h"/>
+        <ClInclude Include="Support\Math\ApFloat.h"/>
+        <ClInclude Include="Support\Math\ApInt.h"/>
+        <ClInclude Include="Support\Math\ApsInt.h"/>
+        <ClInclude Include="Support\Math\Fold.h"/>
+        <ClInclude Include="Support\Math\Hash.h"/>
+        <ClInclude Include="Support\Math\Helpers.h"/>
+        <ClInclude Include="Support\Math\DivisionMagic.h"/>
+        <ClInclude Include="Support\Memory\Allocator.h"/>
+        <ClInclude Include="Support\Memory\Arena.h"/>
+        <ClInclude Include="Support\Memory\Heap.h"/>
+        <ClInclude Include="Support\Os\DirectoryLock.h"/>
+        <ClInclude Include="Support\Os\Os.h"/>
+        <ClInclude Include="Support\Os\Os.Exception.Linux.h"/>
+        <ClInclude Include="Compiler\Parser\Ast\Ast.h"/>
+        <ClInclude Include="Compiler\Parser\Ast\AstNode.h"/>
+        <ClInclude Include="Compiler\Parser\Ast\AstNodeId.h"/>
+        <ClInclude Include="Compiler\Parser\Ast\AstNodes.Def.inc"/>
+        <ClInclude Include="Compiler\Parser\Ast\AstNodes.h"/>
+        <ClInclude Include="Compiler\Parser\Ast\AstPrinter.h"/>
+        <ClInclude Include="Compiler\Parser\Ast\AstNodes.Struct.inc"/>
+        <ClInclude Include="Compiler\Parser\Ast\AstVisit.h"/>
+        <ClInclude Include="Compiler\Parser\Parser\Parser.h"/>
+        <ClInclude Include="Compiler\Parser\Parser\ParserJob.h"/>
+        <ClInclude Include="pch.h"/>
+        <ClInclude Include="Support\Report\Assert.h"/>
+        <ClInclude Include="Support\Report\DiagnosticBuilder.h"/>
+        <ClInclude Include="Support\Report\DiagnosticDef.h"/>
+        <ClInclude Include="Support\Report\DiagnosticTypes.h"/>
+        <ClInclude Include="Support\Report\HardwareException.h"/>
+        <ClInclude Include="Support\Report\Diagnostic.h"/>
+        <ClInclude Include="Support\Report\DiagnosticElement.h"/>
+        <ClInclude Include="Support\Report\Logger.h"/>
+        <ClInclude Include="Support\Report\Msg\Errors.Cmd.inc"/>
+        <ClInclude Include="Support\Report\Msg\Errors.inc"/>
+        <ClInclude Include="Support\Report\Msg\Errors.Lex.inc"/>
+        <ClInclude Include="Support\Report\Msg\Notes.inc"/>
+        <ClInclude Include="Support\Report\Msg\Errors.Parser.inc"/>
+        <ClInclude Include="Support\Report\Msg\Errors.Sema.inc"/>
+        <ClInclude Include="Support\Report\Msg\Errors.Safety.inc"/>
+        <ClInclude Include="Support\Report\Msg\Errors.Misc.inc"/>
+        <ClInclude Include="Support\Report\Msg\Notes.Parser.inc"/>
+        <ClInclude Include="Support\Report\Msg\Notes.Sema.inc"/>
+        <ClInclude Include="Support\Report\Msg\Errors.Sanity.inc"/>
+        <ClInclude Include="Support\Report\Msg\Notes.Cmd.inc"/>
+        <ClInclude Include="Support\Report\Msg\Notes.Sanity.inc"/>
+        <ClInclude Include="Support\Report\WarningPolicy.h"/>
+        <ClInclude Include="Backend\Runtime.h"/>
+        <ClInclude Include="Backend\BinaryPatch.h"/>
+        <ClInclude Include="Backend\RuntimeAllocator.h"/>
+        <ClInclude Include="Backend\RuntimeAttribute.h"/>
+        <ClInclude Include="Backend\RuntimeBackendConfig.h"/>
+        <ClInclude Include="Backend\RuntimeBase.h"/>
+        <ClInclude Include="Backend\RuntimeBuildConfig.h"/>
+        <ClInclude Include="Backend\RuntimeCompiler.h"/>
+        <ClInclude Include="Backend\RuntimeDocConfig.h"/>
+        <ClInclude Include="Backend\RuntimeName.h"/>
+        <ClInclude Include="Backend\RuntimeSafety.h"/>
+        <ClInclude Include="Backend\RuntimeTypeInfo.h"/>
+        <ClInclude Include="Backend\Native\NativeArtifactBuilder.h"/>
+        <ClInclude Include="Backend\Native\NativeImageBuilder.h"/>
+        <ClInclude Include="Backend\Native\NativeGlobalLayout.h"/>
+        <ClInclude Include="Backend\Native\NativeRDataCollector.h"/>
+        <ClInclude Include="Backend\Native\NativeValidate.h"/>
+        <ClInclude Include="Backend\Native\NativeBackendBuilder.h"/>
+        <ClInclude Include="Backend\Native\NativeFunctionCache.ELF.h"/>
+        <ClInclude Include="Backend\Linker\Linker.h"/>
+        <ClInclude Include="Backend\Linker\IdenticalContentFold.h"/>
+        <ClInclude Include="Backend\Linker\Linker.PE.h"/>
+        <ClInclude Include="Backend\Linker\LinkJob.h"/>
+        <ClInclude Include="Backend\Linker\LinkImage.h"/>
+        <ClInclude Include="Backend\Linker\LinkDebugInfo.CodeView.h"/>
+        <ClInclude Include="Backend\Linker\LinkDebugMerge.CodeView.h"/>
+        <ClInclude Include="Backend\Debug\Leaf.CodeView.h"/>
+        <ClInclude Include="Backend\Debug\Records.CodeView.h"/>
+        <ClInclude Include="Backend\Debug\SymbolTable.h"/>
+        <ClInclude Include="Backend\Linker\Writer.PDB.h"/>
+        <ClInclude Include="Backend\Linker\ImageWriter.h"/>
+        <ClInclude Include="Backend\Linker\OsPatcher.Win32.h"/>
+        <ClInclude Include="Backend\Linker\Reader.COFF.h"/>
+        <ClInclude Include="Backend\Linker\ObjectWriter.ELF.h"/>
+        <ClInclude Include="Backend\Linker\SymbolTable.ELF.h"/>
+        <ClInclude Include="Backend\Linker\Linker.ELF.h"/>
+        <ClInclude Include="Backend\Linker\Reader.ELF.h"/>
+        <ClInclude Include="Backend\Linker\ImageWriter.ELF.h"/>
+        <ClInclude Include="Backend\Linker\Archive.h"/>
+        <ClInclude Include="Backend\Linker\Archive.COFF.h"/>
+        <ClInclude Include="Backend\Linker\ImageWriter.PE.h"/>
+        <ClInclude Include="Backend\Linker\Format.PE.h"/>
+        <ClInclude Include="Backend\Linker\Format.COFF.h"/>
+        <ClInclude Include="Backend\Native\NativeObjFileWriter.h"/>
+        <ClInclude Include="Backend\Native\NativeObjFileWriter.COFF.h"/>
+        <ClInclude Include="Backend\Native\NativeObjFileWriter.ELF.h"/>
+        <ClInclude Include="Backend\Native\NativeNames.h"/>
+        <ClInclude Include="Backend\Native\NativeObjectFormat.h"/>
+        <ClInclude Include="Backend\Native\NativeSection.h"/>
+        <ClInclude Include="Backend\Native\SectionProperties.COFF.h"/>
+        <ClInclude Include="Backend\Native\SymbolSort.h"/>
+        <ClInclude Include="Backend\RuntimeContext.h"/>
+        <ClInclude Include="Compiler\Sema\Cast\Cast.h"/>
+        <ClInclude Include="Compiler\Sema\Cast\CastAggregateArgs.h"/>
+        <ClInclude Include="Compiler\Sema\Cast\CastElementHelpers.h"/>
+        <ClInclude Include="Compiler\Sema\Cast\CastConstant.h"/>
+        <ClInclude Include="Compiler\Sema\Cast\CastRequest.h"/>
+        <ClInclude Include="Compiler\Sema\Cast\CastFailure.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantManager.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantStorageLayout.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantValue.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantHelpers.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantLower.h"/>
+        <ClInclude Include="Compiler\Sema\Constant\ConstantExtract.h"/>
+        <ClInclude Include="Compiler\Sema\Core\AttributeList.h"/>
+        <ClInclude Include="Compiler\Sema\Core\Sema.h"/>
+        <ClInclude Include="Compiler\Sema\Core\SemaFrame.h"/>
+        <ClInclude Include="Compiler\Sema\Core\NodePayload.h"/>
+        <ClInclude Include="Compiler\Sema\Core\SemaJob.h"/>
+        <ClInclude Include="Compiler\Sema\Core\SemaNodeView.h"/>
+        <ClInclude Include="Compiler\Sema\Core\SemaScope.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaAccess.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaAstLookup.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaCallArgument.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaCheck.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaCheck.Modifier.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaCycle.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaDeclGhost.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaError.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaFileError.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\SemaGeneric.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\SemaGenericRootAlias.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\SemaGenericStoredType.h"/>
+        <ClInclude Include="Compiler\Sema\Generic\SemaGeneric.ArgNodes.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaHelpers.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaVarDeclHelpers.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaJIT.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaSymbolLookup.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaSpecOpKind.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaSpecOp.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaTagged.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaCloneTypes.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaClone.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaInline.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaInlineFrames.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaReexpandExpr.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaEscapeTypes.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaEscape.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaInitFlow.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaPurity.h"/>
+        <ClInclude Include="Compiler\Sema\Helpers\SemaSafety.h"/>
+        <ClInclude Include="Compiler\Sema\Match\Match.h"/>
+        <ClInclude Include="Compiler\Sema\Match\MatchContext.h"/>
+        <ClInclude Include="Compiler\Sema\Match\NamedArgumentLookup.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\IdentifierManager.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Alias.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Constant.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Enum.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Function.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\SymbolGenericData.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Impl.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Interface.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Module.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\SymbolOwnerFunction.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Struct.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.Variable.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\SymbolMap.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbol.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\SymbolOrder.h"/>
+        <ClInclude Include="Compiler\Sema\Symbol\Symbols.h"/>
+        <ClInclude Include="Compiler\Sema\Type\TypeGen.h"/>
+        <ClInclude Include="Compiler\Sema\Type\TypeGen.Internal.h"/>
+        <ClInclude Include="Compiler\Sema\Type\TypeGenGenericArg.h"/>
+        <ClInclude Include="Compiler\Sema\Type\IntrinsicInitType.h"/>
+        <ClInclude Include="Compiler\Sema\Type\TypeInfo.h"/>
+        <ClInclude Include="Compiler\Sema\Type\TypeManager.h"/>
+        <ClInclude Include="Compiler\Sema\Type\TypeRuntimeHash.h"/>
+        <ClInclude Include="Support\Thread\Job.h"/>
+        <ClInclude Include="Support\Thread\JobManager.h"/>
+        <ClInclude Include="Support\Thread\RaceCondition.h"/>
+        <ClInclude Include="Support\Thread\ThreadIndex.h"/>
+        <ClInclude Include="Compiler\SourceContent.h"/>
+        <ClInclude Include="Compiler\SourceFile.h"/>
+        <ClInclude Include="Compiler\Verify.h"/>
+    </ItemGroup>
+    <ItemGroup>
+        <Folder Include="Compiler\"/>
+        <Folder Include="Format\"/>
+        <Folder Include="Support\Memory\mimalloc\"/>
+        <Folder Include="Support\"/>
+    </ItemGroup>
+    <ItemGroup>
+        <Content Include="Support\Report\Msg\Errors.Cmd.msg"/>
+        <Content Include="Support\Report\Msg\Errors.Lex.msg"/>
+        <Content Include="Support\Report\Msg\Errors.Misc.msg"/>
+        <Content Include="Support\Report\Msg\Errors.msg"/>
+        <Content Include="Support\Report\Msg\Errors.Parser.msg"/>
+        <Content Include="Support\Report\Msg\Errors.Safety.msg"/>
+        <Content Include="Support\Report\Msg\Errors.Sema.msg"/>
+        <Content Include="Support\Report\Msg\Notes.msg"/>
+        <Content Include="Support\Report\Msg\Notes.Parser.msg"/>
+        <Content Include="Support\Report\Msg\Notes.Sema.msg"/>
+        <Content Include="Support\Report\Msg\Errors.Sanity.msg"/>
+        <Content Include="Support\Report\Msg\Notes.Cmd.msg"/>
+        <Content Include="Support\Report\Msg\Notes.Sanity.msg"/>
+    </ItemGroup>
+    <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets"/>
+    <ImportGroup Label="ExtensionTargets">
+    </ImportGroup>
+</Project>

@@ -1,0 +1,697 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// A value given by address stays the one of the caller while the call runs. `Swag.SafetyWhat.ValueBorrow` asks the
+// program to find what writes in it meanwhile: the runtime knows the values that the calls hold, and each write
+// asks it first.
+
+// What the program adds over the functions of the runtime, for [[Compiler.Semantic.loadContext]].
+const BorrowText = """
+namespace Swag
+{
+    // Holds what the runtime keeps of a value that a call uses. Its end gives the value back.
+    struct __BorrowRecord { words: [7] u64 }
+    impl __BorrowRecord
+    {
+        mtd opDrop()
+        {
+            if __isInterpreted != 0 { __leaveHeld(me) } else { __valueBorrowLeave(me) }
+        }
+    }
+
+    // The registry of the runtime needs the process. The code that the compiler runs has a single thread, and a list
+    // of what its calls hold: the record before, the address, the size and the location.
+    var __held: u64
+    func __holdValue(record: *__BorrowRecord, address: *void, size: u64, location: *const SourceCodeLocation)
+    {
+        record.words[0] = __held
+        record.words[1] = cast(u64, address)
+        record.words[2] = size
+        record.words[3] = cast(u64, location)
+        __held          = cast(u64, record)
+        __freeGuard     = ref __guardFree
+        __forgetBorrows = ref __forgetHeld
+    }
+
+    func __forgetHeld() { __held = 0 }
+
+    func __leaveHeld(record: *__BorrowRecord)
+    {
+        var place = ref __held
+        while deref place != 0 and deref place != cast(u64, record)
+        {
+            place = ref (cast(*__BorrowRecord, deref place)).words[0]
+        }
+
+        if deref place != 0 { deref place = record.words[0] }
+    }
+
+    func __guardHeld(address, size: u64, location: *const SourceCodeLocation)
+    {
+        var item = __held
+        while item != 0 and size != 0
+        {
+            let record = cast(*const __BorrowRecord, item)
+            let start  = record.words[1]
+            if address < start ? start - address < size : address - start < record.words[2]
+            {
+                __reportHeld(address, size, start, record.words[2], record.words[3], location)
+            }
+
+            item = record.words[0]
+        }
+    }
+
+    func __guardFree(address, size: u64, location: SourceCodeLocation) { __guardHeld(address, size, ref location) }
+    func __guardRelease(address, size: u64, location: SourceCodeLocation) { __valueBorrowWrite(cast(*void, address), size, ref location) }
+    func __openBorrow(record: *__BorrowRecord, address: *void, size: u64, location: *const SourceCodeLocation)
+    {
+        if __isInterpreted != 0 { __holdValue(record, address, size, location) }
+        else
+        {
+            __freeGuard     = ref __guardRelease
+            __forgetBorrows = ref __valueBorrowForget
+            __valueBorrowEnter(record, address, size, location)
+        }
+    }
+
+    func __guardWrite(address: *void, size: u64, location: *const SourceCodeLocation)
+    {
+        if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
+        else { __valueBorrowWrite(address, size, location) }
+    }
+
+    func __guardRange(address: *void, size: u64, location: *const SourceCodeLocation)
+    {
+        if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
+        else { __valueBorrowWrite(address, size, location) }
+    }
+
+}
+"""
+
+// Tells which instructions of a function write what a call can hold.
+struct GuardRange
+{
+    at:       u32      // First instruction
+    isActive: bool     // They ask the runtime first
+}
+
+// Returns whether the code being written makes these checks.
+func guardsBorrows(body: *Body)->bool
+{
+    return body.checks & .ValueBorrow != .Zero and
+           asksBorrows(body.program) and
+           not body.program.hasRuntime and
+           not body.program.units[body.unit].isOwn
+}
+
+// Returns a function that the checks need, once the runtime is read.
+private func borrowFunction(program: *Program, name: string)->u32
+{
+    discard loadContext(program)
+    let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
+    resolveSignature(program, index)
+    return targetOf(program, index)
+}
+
+// Tells the runtime that a call holds `value`, which the parameter `param` of the function `index` receives by address.
+//
+// Returns the value at an address of its own register, which [[Compiler.Semantic.settleBorrows]] looks for.
+func openBorrow(body: *Body, value: Operand, param: *const Parameter, index: u32, node: NodeId, opened: *Array!{Operand})->Operand
+{
+    let kind = body.kindOf(value.type)
+    if value.kind != .Place or
+       kind != .Struct and kind != .Record and kind != .Closure or
+       param.isMove or
+       body.builder.isDead or
+       body.sizeOf(value.type) == 0
+    {
+        return value
+    }
+
+    let program = body.program
+    let enter   = borrowFunction(program, "__openBorrow")
+    program.holdsValues = true
+    let type    = libraryType(program, "__BorrowRecord")
+    let token   = body.tree().node(node).token
+    let owner   = program.function(index).symbol
+    var name    = String.from("a value argument")
+    if param.name != 0
+    {
+        name = Format.toString("parameter '%' of '%'", program.names.get(param.name), owner == 0 ? "?" : program.fullName(owner).toString())
+    }
+
+    let builder = ref body.builder
+    let place   = tokenLocation(program, body.unit, token, name.toString())
+    let address = builder.compute(.Copy, .I64, body.addressOf(value))
+    let record  = body.addStorage(type)
+    body.locate(node)
+    discard builder.call(.Call,
+                         .Void,
+                         enter,
+                         [body.addressOf(record), address, builder.constant(.I64, body.sizeOf(value.type)), body.addressOf(place)])
+    opened.add(own(body, record))
+    var result = value
+    result.first = address
+    result.bits  = 0
+    return result
+}
+
+// Gives back the values that a call held, the last one first.
+func closeBorrows(body: *Body, opened: *const Array!{Operand})
+{
+    for i in reversed(opened.count)
+    {
+        endNow(body, opened[i])
+    }
+}
+
+// Asks the runtime whether `count` values of `unit` bytes at `address` can be written.
+//
+// A size that no memory has stays larger than any other. Unlike the calls of [[Compiler.Semantic.guardWrites]], this one
+// counts as a write, which the code can leave out.
+func guardRange(body: *Body, address, count: IrValue, unit: u64, node: NodeId)
+{
+    if not guardsBorrows(body) or body.builder.isDead or unit == 0
+    {
+        return
+    }
+
+    let builder = ref body.builder
+    let place   = tokenLocation(body.program, body.unit, body.tree().node(node).token, "")
+    var size    = builder.constant(.I64, unit)
+    if count != NoValue
+    {
+        let limit  = builder.constant(.I64, Swag.U64.Max / unit)
+        let isLong = builder.compare(.LtU, .I64, limit, count)
+        let whole  = builder.compute(.Mul, .I64, count, size)
+        size = builder.compute(.Select, .I64, builder.constant(.I64, Swag.U64.Max), whole, isLong)
+    }
+
+    discard builder.call(.Call, .Void, borrowFunction(body.program, "__guardRange"), [address, size, body.addressOf(place)])
+}
+
+// ------------------------------------------------------------------------------------------------
+// Writes
+
+// Tells where the addresses of a function come from.
+struct AddressRoots
+{
+    roots: Array!{u32}     // For each value, the stack variable or the parameter that it is an address in, or one of the next ones
+}
+
+// The value is not known yet.
+private const UnknownRoot = Swag.U32.Max
+
+// The value can be any address.
+private const AnyRoot = Swag.U32.Max - 1
+
+// First number of the parameters, after those of the stack variables.
+private const ParamRoots = 0x4000_0000_u32
+
+impl AddressRoots
+{
+    // Finds them, for a value that an instruction moves as for one that it takes as it is.
+    mtd find(code: *const IrFunction)
+    {
+        .roots.resize(code.values.count)
+        for ref root, i in .roots
+        {
+            deref root = i < code.paramCount ? ParamRoots + cast(u32, i) : UnknownRoot
+        }
+
+        var hasChanged = true
+        while hasChanged
+        {
+            hasChanged = false
+            for ref inst in code.code where inst.dst != NoValue and inst.op != .Branch
+            {
+                var found = AnyRoot
+                switch inst.op
+                {
+                case .SlotAddress: found = inst.a
+                case .Copy, .And:  found = .roots[inst.a]
+                case .Add, .Sub:
+
+                    // The other operand is a distance.
+                    let left  = .roots[inst.a]
+                    let right = .roots[inst.b]
+                    found = left == UnknownRoot or right == UnknownRoot
+                            ? UnknownRoot
+                            : left == AnyRoot ? (right < ParamRoots ? right : AnyRoot) : right == AnyRoot or inst.op == .Sub ? left : AnyRoot
+
+                case .Select:
+                    let left = .roots[inst.a]
+                    found = left == .roots[inst.b] ? left : left == UnknownRoot or .roots[inst.b] == UnknownRoot ? UnknownRoot : AnyRoot
+
+                default:
+                    break
+                }
+
+                let before = .roots[inst.dst]
+                let after  = before == UnknownRoot ? found : found == UnknownRoot or found == before ? before : AnyRoot
+                if after != before
+                {
+                    .roots[inst.dst] = after
+                    hasChanged       = true
+                }
+            }
+        }
+    }
+
+    // Returns the stack variable that a value is an address in, or `NoValue`.
+    mtd const slotOf(value: IrValue)->u32 => .roots[value] < ParamRoots ? .roots[value] : NoValue
+
+    // Returns the parameter that a value is an address in, or `NoValue`.
+    mtd const paramOf(value: IrValue)->u32
+    {
+        let root = .roots[value]
+        return root >= ParamRoots and root < AnyRoot ? root - ParamRoots : NoValue
+    }
+}
+
+// Returns whether an instruction writes memory at its first operand.
+private func writesMemory(op: IrOp)->bool
+{
+    switch op
+    {
+    case .Store, .MemCopy, .MemZero, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare, .Vector:
+        return true
+
+    default:
+        return false
+    }
+}
+
+private func sizeOfWrite(inst: IrInst)->u64
+{
+    switch inst.op
+    {
+    case .MemCopy, .MemZero: return inst.imm
+    case .Vector:            return 0
+    default:
+        switch inst.type
+        {
+        case .I8:       return 1
+        case .I16:      return 2
+        case .I32, .F32: return 4
+        case .V128:     return 16
+        case .V256:     return 32
+        default:        return 8
+        }
+    }
+}
+
+// Puts, before each write of a function that asks for it, a call that finds whether a call holds what it writes.
+//
+// What is on the stack of the function is known to be free, unless one of its own calls holds it.
+func guardWrites(body: *Body)
+{
+    let builder = ref body.builder
+    if builder.guards.isEmpty() or body.program.hasRuntime
+    {
+        return
+    }
+
+    let program = body.program
+    let guard   = borrowFunction(program, "__guardWrite")
+    let enter   = borrowFunction(program, "__openBorrow")
+    let target  = ref builder.target
+    var origins: AddressRoots
+    origins.find(target)
+
+    var lent: Array!{bool}
+    lent.resize(target.slots.count)
+    for ref inst in target.code where inst.op == .Call and inst.a == enter
+    {
+        let slot = origins.slotOf(target.arguments[inst.b + 1])
+        if slot != NoValue
+        {
+            lent[slot] = true
+        }
+    }
+
+    var written: Array!{IrInst}
+    var places:  Array!{u32}
+    var next     = 0_u64
+    var isActive = false
+    var position = NoValue
+    var location = Operand.nothing()
+    written.reserve(target.code.count * 2)
+    places.reserve(target.code.count + 1)
+    let count = target.code.count
+    for i in count
+    {
+        places.add(cast(u32, written.count))
+        while next < builder.guards.count and builder.guards[next].at <= i
+        {
+            isActive = builder.guards[next].isActive
+            next     += 1
+        }
+
+        let inst = target.code[i]
+        let size = isActive and writesMemory(inst.op) ? sizeOfWrite(inst) : 0_u64
+        let slot = size != 0 ? origins.slotOf(inst.a) : NoValue
+        if size == 0 or
+           slot != NoValue and not lent[slot] or
+           target.hasNewResult and origins.paramOf(inst.a) == 0
+        {
+            written.add(inst)
+            continue
+        }
+
+        if inst.position != position
+        {
+            position = inst.position
+            location = locationAt(program, body.unit, position)
+        }
+
+        let first   = cast(u32, target.arguments.count)
+        var address = inst.a
+        let isMoved = inst.op == .Store and inst.imm != 0
+        if isMoved
+        {
+            let offset = target.addValue(.I64)
+            address = target.addValue(.I64)
+            written.add(IrInst{op: .Const, type: .I64, dst: offset, a: NoValue, b: NoValue, position: position, imm: inst.imm})
+            written.add(IrInst{op: .Add, type: .I64, dst: address, a: inst.a, b: offset, position: position})
+        }
+
+        var bytes  = target.addValue(.I64)
+        let source = target.addValue(.I64)
+        written.add(IrInst{op: .Const, type: .I64, dst: bytes, a: NoValue, b: NoValue, position: position, imm: size})
+        if inst.op == .AtomicCompare
+        {
+            // It only writes where it finds the value that it expects.
+            let found  = target.addValue(inst.type)
+            let isSame = target.addValue(.I8)
+            let none   = target.addValue(.I64)
+            let chosen = target.addValue(.I64)
+            written.add(IrInst{op: .AtomicLoad, type: inst.type, dst: found, a: inst.a, b: NoValue, position: position})
+            written.add(IrInst{op: .Eq, type: inst.type, dst: isSame, a: found, b: cast(u32, inst.imm), position: position})
+            written.add(IrInst{op: .Const, type: .I64, dst: none, a: NoValue, b: NoValue, position: position})
+            written.add(IrInst{op: .Select, type: .I64, dst: chosen, a: bytes, b: none, position: position, imm: isSame})
+            bytes = chosen
+        }
+
+        written.add(IrInst{op: .GlobalAddress, type: .I64, dst: source, a: NoValue, b: NoValue, position: position, imm: location.bits})
+        target.arguments.add(address)
+        target.arguments.add(bytes)
+        target.arguments.add(source)
+        written.add(IrInst{op: .Call, type: .Void, dst: NoValue, a: guard, b: first, position: position, imm: 3})
+        written.add(inst)
+    }
+
+    places.add(cast(u32, written.count))
+    target.code = #move written
+    for ref block in target.blocks
+    {
+        let last = block.first + block.count
+        block.first = places[block.first]
+        block.count = places[last] - block.first
+    }
+
+    builder.marks.moveTo(places.toSlice())
+}
+
+// ------------------------------------------------------------------------------------------------
+// Values that nothing can write
+
+// Longest chain of functions that give each other a parameter, for the calls that hold it.
+private const DeepestForward = 64_u32
+
+// Tells what the functions of a program write, to know the values that a call holds for nothing.
+private struct BorrowReview
+{
+    program: *Program
+    writes:  Array!{bool}     // For each function of the module, whether it can write what its caller sees
+    early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
+    depth:   u32              // Number of functions being looked at
+    enter:   u32              // The function that tells the runtime that a call holds a value
+    guard:   u32              // The one that asks whether a write is free
+    leave:   u32              // The one that gives a value back
+}
+
+private impl BorrowReview
+{
+    // Returns whether a call only concerns these checks.
+    mtd const isCheck(inst: IrInst)->bool => inst.op == .Call and (inst.a == .enter or inst.a == .guard or inst.a == .leave)
+
+    // Returns whether an instruction can write what the caller of its function sees.
+    mtd const writesOutside(code: *const IrFunction, origins: *const AddressRoots, inst: IrInst)->bool
+    {
+        if writesMemory(inst.op)
+        {
+            return origins.slotOf(inst.a) == NoValue and not (code.hasNewResult and origins.paramOf(inst.a) == 0)
+        }
+
+        switch inst.op
+        {
+        case .CallHost, .CallIndirect:
+            return true
+
+        case .Call where not .isCheck(inst):
+            if .writes[inst.a]
+            {
+                return true
+            }
+
+            // Its result can go anywhere.
+            let called = ref .program.module.functions[inst.a]
+            return called.hasNewResult and origins.slotOf(code.arguments[inst.b]) == NoValue and origins.paramOf(code.arguments[inst.b]) != 0
+
+        default:
+            return false
+        }
+    }
+
+    // Finds which functions write, from the ones they call.
+    mtd findWrites()
+    {
+        let functions = ref .program.module.functions
+        var origins: Array!{AddressRoots}
+        origins.resize(functions.count)
+        .writes.resize(functions.count)
+        for ref code, i in functions
+        {
+            // One without code is not known.
+            .writes[i] = code.code.isEmpty()
+            origins[i].find(code)
+        }
+
+        var hasChanged = true
+        while hasChanged
+        {
+            hasChanged = false
+            for ref code, i in functions where not .writes[i]
+            {
+                for ref inst in code.code where .writesOutside(code, ref origins[i], inst)
+                {
+                    .writes[i] = true
+                    hasChanged = true
+                    break
+                }
+            }
+        }
+    }
+
+    // Returns whether a function of the module reads its parameter `param` only before anything that it runs can write.
+    mtd readsEarly(target, param: u32)->bool
+    {
+        let key   = (cast(u64, target) << 32) | param
+        let known = .early.tryFind(key)
+        if known
+        {
+            return known.value
+        }
+
+        if .program.keptParams.contains(key)
+        {
+            return false
+        }
+
+        // One that calls itself is not followed, nor a chain that is too long.
+        .early.add(key, false)
+        .depth += 1
+        let result = .depth <= DeepestForward and .looksEarly(ref .program.module.functions[target], param)
+        .depth -= 1
+        .early.add(key, result)
+        return result
+    }
+
+    mtd looksEarly(code: *const IrFunction, param: u32)->bool
+    {
+        var origins: AddressRoots
+        var after:   Array!{bool}
+        origins.find(code)
+        after.resize(code.blocks.count)
+        var hasChanged = true
+        while hasChanged
+        {
+            hasChanged = false
+            for ref block, i in code.blocks
+            {
+                var isLate = after[i]
+                for j in block.first until block.first + block.count
+                {
+                    let inst = code.code[j]
+                    let isWriting = .writesOutside(code, ref origins, inst)
+                    if (isLate or isWriting or inst.op != .Load and inst.op != .MemCopy and inst.op != .Call) and .uses(code, ref origins, inst, param, isLate)
+                    {
+                        return false
+                    }
+
+                    isLate = isLate or isWriting
+                }
+
+                if block.count == 0 or not isLate
+                {
+                    continue
+                }
+
+                let last = code.code[block.first + block.count - 1]
+                for next in [last.op == .Jump or last.op == .Branch ? last.a : NoValue, last.op == .Branch ? last.b : NoValue]
+                {
+                    if next != NoValue and not after[next]
+                    {
+                        after[next] = true
+                        hasChanged  = true
+                    }
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether an instruction does something with the value of a parameter, other than computing an address in it.
+    mtd uses(code: *const IrFunction, origins: *const AddressRoots, inst: IrInst, param: u32, isLate: bool)->bool
+    {
+        switch inst.op
+        {
+        case .Copy, .Add, .Sub, .Select:
+            return origins.paramOf(inst.dst) != param and
+                   (origins.paramOf(inst.a) == param or inst.b != NoValue and inst.op != .Copy and origins.paramOf(inst.b) == param)
+
+        case .Load, .MemZero, .AtomicLoad, .Return:
+            return inst.a != NoValue and origins.paramOf(inst.a) == param
+
+        case .Call:
+            if .isCheck(inst)
+            {
+                return false
+            }
+
+            // Another function can read it early too.
+            for i in cast(u32, inst.imm) where origins.paramOf(code.arguments[inst.b + i]) == param
+            {
+                if isLate or not .readsEarly(inst.a, i)
+                {
+                    return true
+                }
+            }
+
+            return false
+
+        case .CallHost, .CallIndirect:
+            for i in cast(u32, inst.imm) where origins.paramOf(code.arguments[inst.b + i]) == param
+            {
+                return true
+            }
+
+            return inst.op == .CallIndirect and origins.paramOf(inst.a) == param
+
+        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Branch, .Trap, .Breakpoint, .LoadThread:
+            return false
+
+        case .Store where origins.slotOf(inst.a) != NoValue and code.slots[origins.slotOf(inst.a)].isShown and inst.type == .I64:
+
+            // It tells a debugger where the parameter is.
+            return false
+
+        default:
+            return origins.paramOf(inst.a) == param or inst.b != NoValue and origins.paramOf(inst.b) == param
+        }
+    }
+
+    // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
+    mtd review(code: *IrFunction)
+    {
+        var origins: AddressRoots
+        var free:    Array!{u32}
+        for i in code.code.count where code.code[i].op == .Call and code.code[i].a == .enter
+        {
+            if origins.roots.isEmpty()
+            {
+                origins.find(code)
+            }
+
+            let opening = code.code[i]
+            let address = code.arguments[opening.b + 1]
+            var place   = NoValue
+            var j       = i + 1
+            while j < code.code.count
+            {
+                let inst = code.code[j]
+                if inst.op == .Call or inst.op == .CallIndirect
+                {
+                    for k in cast(u32, inst.imm) where code.arguments[inst.b + k] == address
+                    {
+                        place = k
+                        break
+                    }
+                }
+
+                if place != NoValue or .writesOutside(code, ref origins, inst)
+                {
+                    break
+                }
+
+                j += 1
+            }
+
+            // What is run meanwhile writes nothing: the function called is the only one that can.
+            if place == NoValue or code.code[j].op != .Call
+            {
+                continue
+            }
+
+            let target = code.code[j].a
+            if not .writes[target] or .readsEarly(target, place)
+            {
+                free.add(origins.slotOf(code.arguments[opening.b]))
+                code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
+            }
+        }
+
+        for ref inst in code.code where not free.isEmpty() and inst.op == .Call and inst.a == .leave
+        {
+            if free.contains(origins.slotOf(code.arguments[inst.b]))
+            {
+                deref inst = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: inst.position}
+            }
+        }
+    }
+}
+
+// Forgets the values that a call holds while nothing can write them, once all the functions are known.
+func settleBorrows(program: *Program)
+{
+    if not program.holdsValues
+    {
+        return
+    }
+
+    var judge = BorrowReview{program: program}
+    judge.enter = borrowFunction(program, "__openBorrow")
+    judge.guard = borrowFunction(program, "__guardWrite")
+    judge.leave = hookTarget(program, libraryType(program, "__BorrowRecord"), .Drop)
+    judge.findWrites()
+    for ref code in program.module.functions
+    {
+        judge.review(code)
+    }
+}

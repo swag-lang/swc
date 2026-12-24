@@ -66,7 +66,7 @@ func keySha2Hmac!{Hmac, BlockSize: u64}(hmac: *Hmac, key: [..] const u8)
     if key.count > BlockSize
     {
         hmac.inner.update(key)
-        let hashed = sha2DigestBytes(hmac.inner.finalize())
+        var hashed = sha2DigestBytes(hmac.inner.finalize())
         Swag.memcpy(pad.buffer, hashed.buffer, hashed.count)
         secureClear(hashed)
         hmac.inner.reset()

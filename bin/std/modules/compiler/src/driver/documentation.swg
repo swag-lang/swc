@@ -55,21 +55,23 @@ private impl DocumentedSources
 #[Swag.NoCopy]
 struct DocumentationWriter
 {
-    options: *const Options
-    writer:  *RecordWriter
-    set:     *const ModuleSet
+    options:  *const Options
+    writer:   *RecordWriter
+    set:      *const ModuleSet
+    imported: ImportedSources     // Sources for the modules that have to be compiled
 
     private
     {
         runtime: DocumentedSources
         read:    Array!{DocumentedSources}     // One for each module of the set
         results: Array!{DocumentedModule}      // One for each module of the order
+        sharing: Swag.Mutex     // Held to read the sources in `imported`
     }
 }
 
 impl DocumentationWriter
 {
-    // Makes and writes the pages of every module, with the records of `swc`, and returns how many modules have theirs.
+    // Makes and writes the pages of every module, with the records of `swc-cpp`, and returns how many modules have theirs.
     mtd run()->u64
     {
         var watch: Time.Stopwatch
@@ -87,7 +89,7 @@ impl DocumentationWriter
             owner.makePages(index)
         })
 
-        // The last lines of `swc` give the details of a command that has only one module.
+        // The last lines of `swc-cpp` give the details of a command that has only one module.
         let isAlone = .set.order.count == 1
         var done    = 0_u64
         for ref result, i in .results
@@ -107,7 +109,7 @@ impl DocumentationWriter
             }
             else
             {
-                .writePages(ref setup.pages, result)
+                .writePages(ref setup.config.genDoc, result)
             }
 
             let isDone = .writer.errorCount == errors
@@ -120,7 +122,7 @@ impl DocumentationWriter
 
             if .options.workspace.length
             {
-                let first = isDone and result.pages.count and setup.pages.kind != .None ? result.pages[0].name.toString() : ""
+                let first = isDone and result.pages.count and setup.config.genDoc.kind != .None ? result.pages[0].name.toString() : ""
                 .writer.stage("module", isDone ? .Ok : .Error, [setup.name.toString(), files.toString(), first], result.elapsed)
             }
         }
@@ -223,7 +225,7 @@ impl DocumentationWriter
         let result  = ref .results[index]
         let setup   = ref .set.modules[.set.order[index]]
         let sources = ref .read[.set.order[index]]
-        var options = Doc.Options{settings: setup.pages, artifactName: setup.name}
+        var options = Doc.Options{settings: setup.config.genDoc, artifactName: setup.name}
         if .options.styleSheet.length
         {
             options.settings.css = .options.styleSheet.toString()
@@ -242,10 +244,10 @@ impl DocumentationWriter
             return
         }
 
-        switch setup.pages.kind
+        switch setup.config.genDoc.kind
         {
         case .None:     break
-        case .Api:      .makeApi(result, setup, sources, ref options)
+        case .Api:      .makeApi(result, setup, sources, ref options, .set.order[index])
         case .Examples: .makeExamples(result, sources, options)
         case .Pages:    .makeSources(result, setup, ref options)
         }
@@ -256,7 +258,7 @@ impl DocumentationWriter
         }
     }
 
-    private mtd makeApi(result: *DocumentedModule, setup: *const ModuleSetup, sources: *const DocumentedSources, options: *const Doc.Options)
+    private mtd makeApi(result: *DocumentedModule, setup: *const ModuleSetup, sources: *const DocumentedSources, options: *const Doc.Options, module: u32)
     {
         var guides: Array!{*const SourceFile}
         .readGuides(result, setup)
@@ -266,14 +268,53 @@ impl DocumentationWriter
         }
 
         result.imports.add({name: "Swag", sources: .runtime.sources.toSlice()})
+        var facts: DocumentedFacts
         var input = Doc.Input{sources: sources.sources.toSlice(), space: setup.space, directory: setup.directory}
         input.imports = result.imports.toSlice()
         input.guides  = guides.toSlice()
         input.header  = ref setup.file
-        input.address = setup.address
+        input.address = setup.config.repoPath orelse ""
         input.os      = .options.os
-        let model = Doc.makeModel(ref input)
+        var model = Doc.makeModel(ref input)
+        if model.unread + model.inexact + model.unknown != 0
+        {
+            // Compiling takes much longer than reading, so only a module that asks something is.
+            .readFacts(ref facts, setup, sources, module)
+            input.semantics = cast(Doc.ISemantics, ref facts)
+            model = Doc.makeModel(ref input)
+        }
+
         result.pages.add(Doc.makeApiPage(ref model, ref input, options))
+    }
+
+    // Compiles a module, whose errors leave what they touch without an answer.
+    private mtd readFacts(facts: *DocumentedFacts, setup: *const ModuleSetup, sources: *const DocumentedSources, module: u32)
+    {
+        var silent = RecordWriter{output: func(text: string) { discard text }, isSilent: true}
+        var paths: Array!{String}
+        for ref file in sources.set.files
+        {
+            paths.add(file.path)
+        }
+
+        var program = SourceProgram{
+            options: .options,
+            writer: ref silent,
+            name: setup.name,
+            space: setup.space,
+            config: ref setup.config,
+            home: setup.directory,
+            loaded: setup.loaded.toSlice(),
+            facts: ref facts.facts}
+        scope
+        {
+            .sharing.lock()
+            defer .sharing.unlock()
+            program.imports = .imported.importsOf(module, ref silent)
+        }
+
+        facts.sources = sources.sources.toSlice()
+        facts.first   = program.readFacts(paths.toSlice())
     }
 
     private mtd makeRuntime(result: *DocumentedModule, options: Doc.Options)
@@ -320,7 +361,7 @@ impl DocumentationWriter
         }
 
         paths.sort(func(a, b) => Utf8.compare(a, b))
-        for part in Tokenize.split(setup.pages.morePages orelse "", ';'_u8) where Latin1.trim(part).count
+        for part in Tokenize.split(setup.config.genDoc.morePages orelse "", ';'_u8) where Latin1.trim(part).count
         {
             paths.add(absolutePath(setup.directory, Latin1.trim(part)))
         }

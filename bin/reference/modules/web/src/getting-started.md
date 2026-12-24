@@ -7,47 +7,22 @@ grow it into a project when you need one.
 `Swag` is the language and `swc` is the compiler. Both Windows and Linux on x86-64
 are supported, as hosts and as targets.
 
-> NOTE:
-> The repository publishes no binary release yet. You build `swc` once from source,
-> and it then lives beside its runtime and standard library in the repository's `bin`
-> folder.
-
 ## 1. Get the compiler
 
-Clone [swag-lang/swc](https://github.com/swag-lang/swc), then build the compiler for
-your system.
+Download the `swag` archive of your system from the [latest release](https://github.com/swag-lang/swc/releases/latest),
+and extract it where you want to keep it. It holds `swc`, the runtime, the standard modules, the examples and
+these pages. `swc` contains its own linker, so there is nothing else to install.
 
-**On Windows**, install Visual Studio 2026 or its Build Tools with the C++ desktop
-workload, then build the release configuration and register the checkout:
-
-```text
-msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
-python tools/tool.py setup
-```
-
-`python tools/tool.py setup` adds the repository's `bin` directory to your `PATH` and points
-`SWAG_PATH` at it. Open a new terminal afterward.
-
-**On Linux**, install GCC 14 or later, build the compiler with the supplied script,
-and register it in your shell profile. Run these from the repository root:
-
-```text
-python3 tools/tool.py compiler --build-dir "$HOME/swc-build/release" --configuration release
-cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"
-```
-
-Open a new shell, then check the result:
+Add the folder to your `PATH`, open a new terminal, then check the result:
 
 ```text
 swc help
 ```
 
-GCC and MSVC are needed to build `swc`, not to use it. `swc` contains its own PE and ELF linkers, so on Linux
-an installed compiler needs no `cc`, assembler or external linker. On Windows it still reads the Windows SDK
-import libraries, so keep the SDK installed. The
-step-by-step build, including the pinned toolchain versions, is in
-[Build Swag from source](how-to-build-swag.html).
+Keep `swc` in that folder: it finds `runtime` and `std` beside itself. On Linux, a program with a window also needs
+X11 or XWayland, and the packages `libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`. Sound needs `libfaudio0`.
+
+To work on the compiler itself, see [Build Swag from source](how-to-build-swag.html).
 
 ## 2. Run a script
 

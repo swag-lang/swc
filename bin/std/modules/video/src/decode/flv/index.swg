@@ -138,7 +138,8 @@ struct Index
     keyframes:   Array!{Keyframe}     // Where the file says its key pictures are.
     shift:       s64     // Added to the times of a recording joined to the first.
     newest:      s64
-    position:    u64     // Of the first tag that was not read.
+    isSoundOnly: bool     // The header declares sound and no pictures.
+    position:    u64      // Of the first tag that was not read.
 }
 
 // Reads a tag header, or gives a zero type for bytes that are not one.
@@ -204,6 +205,11 @@ impl Index
         {
             fail InvalidFormatError{"file has no FLV header"}
         }
+
+        const FlagsAt    = 4_u64
+        const PicturesOn = 1_u8
+        const SoundsOn   = 4_u8
+        .isSoundOnly = header[FlagsAt] & (PicturesOn | SoundsOn) == SoundsOn
 
         // The size of the tag before the first one, which is zero, follows the header.
         .position = Math.max(cast(u64, Math.make32(header[5], header[6], header[7], header[8])), FileHeaderSize) + TrailerSize
@@ -286,9 +292,20 @@ impl Index
         }
 
         .pictures.packets.finish()
-        if .pictures.kind == .Avc and not .pictures.hasOffsets
+        if .pictures.hasOffsets
         {
-            .pictures.orderFrames(source)
+            return
+        }
+
+        if .pictures.kind == .Avc
+        {
+            var pairing: H264.FieldPairing
+            .pictures.orderFrames(source, ref pairing)
+        }
+        else if .pictures.kind == .Hevc
+        {
+            var reader: Hevc.OrderReader
+            .pictures.orderFrames(source, ref reader)
         }
     }
 
@@ -802,19 +819,22 @@ impl PictureIndex
         let frames = ref .packets.frames
         for index in frames.count where not index or frames[index].presentationTime > frames[0].presentationTime
         {
-            frames[kept] = frames[index]
-            kept         += 1
+            if kept != index
+            {
+                frames[kept] = frames[index]
+            }
+
+            kept += 1
         }
 
         frames.resize(kept)
     }
 
-    // Places H.264 pictures whose tags state no offset at all: they share the times of the tags out in
-    // the order their slices give, group by group.
-    private mtd orderFrames(source: *ByteSource)
+    // Places pictures whose tags state no offset at all: they share the times of the tags out in the order that
+    // `reader` finds in their slices, group by group.
+    private mtd orderFrames(source: *ByteSource, reader: ISampleOrder)
     {
-        var pairing: H264.FieldPairing
-        var orders:  Array!{s64}
+        var orders: Array!{s64}
         var current = 0_u32
         var first   = 0_u64
         let frames  = ref .packets.frames
@@ -824,10 +844,10 @@ impl PictureIndex
             if entry.parameterSets != current
             {
                 current = entry.parameterSets
-                catch pairing.configure(.configs[current - 1].toSlice())
+                catch reader.takeConfiguration(.configs[current - 1].toSlice())
             }
 
-            let order = pairing.canReorder() ? pairing.readOrder(source, entry) : H264.SampleOrder{}
+            let order = reader.canReorder() ? reader.readOrder(source, entry) : SampleOrder{}
             if order.startsGroup
             {
                 .shareTimes(first, orders.toSlice())

@@ -277,14 +277,13 @@ private impl ValueSet
                 continue
             }
 
-            // The upper range is the lower one with one more bit.
+            // The upper range is the lower one with one more bit. It starts after the lower one ends.
             let low = set.ranges[0]
             let bit = set.ranges[1].first - low.first
             if Math.isPowerOf2(bit) and
                not (low.first & bit) and
                not (low.last & bit) and
-               set.ranges[1].last == low.last + bit and
-               low.last - low.first < bit
+               set.ranges[1].last == low.last + bit
             {
                 return SetTest{.Masked, isInverted, low.first, low.last, maskOf(.type) & ~bit}
             }
@@ -699,7 +698,7 @@ private impl ConditionMerger
                 continue
             }
 
-            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or .definitions.isVariable[inst.dst]
+            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or .definitions.isVariable[inst.dst] or isOptional(inst)
             {
                 return false
             }

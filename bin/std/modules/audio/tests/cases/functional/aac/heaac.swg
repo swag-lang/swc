@@ -117,3 +117,47 @@ func requireFormat(config: [..] const u8, expected: AacFormat)
         }
     }
 }
+
+// Access units of 960 coded samples have 15 time slots in place of 16, in every container that can carry them.
+#test
+{
+    const FirstFrame = 5 * 1920_u64
+    for name in ["he-aac-960-v1-48000.latm", "he-aac-960-v2-48000.latm", "he-aac-960-v2-48000.caf", "he-aac-960-v2-48000.m4a", "he-aac-960-v2-48000.mka"]
+    {
+        let sound = expect SoundFile.load(audioGetTestFixturePath(name))
+        Swag.require(sound.numChannels() == 2 and sound.sampleRateHz() == 48_000, name)
+        Swag.require(sound.sampleFrameCount() == 14 * 1920, name)
+
+        let window = reference(Utf8.contains(name, "v1") ? "he-aac-960-v1-48000.pcm" : "he-aac-960-v2-48000.pcm")
+        let whole  = expect audioDecodeSoundPcm16(ref sound)
+        for sample, index in window
+        {
+            Swag.require(Math.abs(cast(s32, whole[FirstFrame * 2 + index]) - cast(s32, sample)) <= Tolerance, name)
+        }
+
+        var played: Array!{s16}
+        played.resize(4096)
+        expect sound.decodePcm16(12_000, played.toSlice())
+        Swag.require(Slice.equals(played.toSlice(), whole.toSlice()[24_000 until 28_096]), name)
+    }
+
+    requireFormat([0xEB, 0x09, 0x8A, 0x00], {24_000, 1, 48_000, 2, 1920, true})
+}
+
+func requireBorders(bits: u8, timeSlots: s32, expected: [..] const s32)
+{
+    var reader = Aac.BitReader.create(ref bits, 1)
+    let grid   = expect Aac.SbrGrid.read(ref reader, timeSlots)
+    Swag.require(cast(u64, grid.envelopes + 1) == expected.count)
+    Swag.require(Slice.equals(grid.borders[until expected.count], expected))
+}
+
+// Envelopes of equal length round their length to whole time slots, and the last one takes what is left.
+#test
+{
+    requireBorders(0b0001_1000, 16, [0, 8, 16])
+    requireBorders(0b0010_1000, 16, [0, 4, 8, 12, 16])
+    requireBorders(0b0000_1000, 15, [0, 15])
+    requireBorders(0b0001_1000, 15, [0, 8, 15])
+    requireBorders(0b0010_1000, 15, [0, 4, 8, 12, 15])
+}

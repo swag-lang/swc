@@ -163,3 +163,16 @@ func audioRequireTone(samples: [..] const s16, firstFrame, channels, channel: u6
     let actual = 2 * Math.sqrt(power) / cast(f64, Frames) / 32_768
     Swag.require(Math.abs(actual - amplitude) < tolerance * amplitude)
 }
+
+// Returns `samples` as the nearest PCM16 values.
+func audioRoundToPcm16(samples: [..] const f32)->Array!{s16}
+{
+    var result: #returntype
+    result.reserve(samples.count)
+    for sample in samples
+    {
+        result.add(cast(s16, quantizeSample(sample, 32_768)))
+    }
+
+    return result
+}

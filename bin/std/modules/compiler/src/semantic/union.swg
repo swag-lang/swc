@@ -504,7 +504,9 @@ func proveCompared(body: *Body, left, right: NodeId, isTrue: bool)
     let tag     = program.types.structOf(test.type).tag
     let mark    = body.builder.mark()
     let tried   = beginAttempt(program)
+    let facts   = saveFacts(body)
     let value   = evaluateValue(body, first != 0 ? right : left, tag)
+    restoreFacts(body, ref facts)
     endAttempt(program, tried)
     body.builder.rewind(mark)
     if value.kind == .Constant

@@ -17,10 +17,10 @@ func joined(parts: string...)->String
 
 // Loads the material whose effect has the common profile `profile`, on a triangle with two sets.
 func loadMaterial(profile: string, images: string = "", bind: string = "", directory: maybe string = null)->Scene fail
-{
-    let text = Format.toString("<COLLADA>%<library_images>%</library_images><library_effects><effect id=\"e\"><profile_COMMON>%</profile_COMMON></effect></library_effects><library_materials><material id=\"m\" name=\"Paint\"><instance_effect url=\"#e\"/></material></library_materials><library_visual_scenes><visual_scene><node><instance_geometry url=\"#g\"><bind_material><technique_common><instance_material symbol=\"skin\" target=\"#m\">%</instance_material></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes></COLLADA>", Mesh, images, profile, bind)
-    return try Scene.decode(text, "scene.dae", directory)
-}
+    => try Scene.decode(materialText(profile, images, bind), "scene.dae", directory)
+
+func materialText(profile: string, images: string = "", bind: string = "")->String
+    => Format.toString("<COLLADA>%<library_images>%</library_images><library_effects><effect id=\"e\"><profile_COMMON>%</profile_COMMON></effect></library_effects><library_materials><material id=\"m\" name=\"Paint\"><instance_effect url=\"#e\"/></material></library_materials><library_visual_scenes><visual_scene><node><instance_geometry url=\"#g\"><bind_material><technique_common><instance_material symbol=\"skin\" target=\"#m\">%</instance_material></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes></COLLADA>", Mesh, images, profile, bind)
 
 func technique(surface: string)->String => Format.toString("<technique sid=\"common\">%</technique>", surface)
 
@@ -105,4 +105,88 @@ func isNear(a, b: f32)->bool => Math.abs(a - b) < 1e-4
     // Without the directory, the material keeps its colors.
     let lost = expect loadMaterial(profile, "<image id=\"i\"><init_from>a%20b.png</init_from></image>", Bind)
     Swag.require(lost.materials[0].textureMask() == 0 and lost.materials[0].alphaMode == .Opaque)
+}
+
+// Faces without a symbol show the material of the instance when it binds a single one.
+#test
+{
+    var text = materialText(technique("<lambert><diffuse><color>1 0 0 1</color></diffuse></lambert>"))
+    text.replace("<triangles material=\"skin\">", "<triangles>")
+    let scene = expect Scene.decode(text, "scene.dae")
+    Swag.require(scene.materials.count == 1 and scene.meshes[0].primitives[0].material == 0)
+}
+
+const PackagedImage   = "<image id=\"i\"><init_from>../textures/a%20b.png</init_from></image>"
+const PackagedProfile = "<newparam sid=\"surf\"><surface type=\"2D\"><init_from>i</init_from></surface></newparam><newparam sid=\"samp\"><sampler2D><source>surf</source></sampler2D></newparam><technique sid=\"common\"><phong><diffuse><texture texture=\"samp\" texcoord=\"UVMap\"/></diffuse><transparent opaque=\"RGB_ONE\"><texture texture=\"samp\" texcoord=\"UVMap\"/></transparent></phong></technique>"
+
+// A package holding a document, an image beside it and, unless it is empty, a manifest.
+func packageOf(manifest: string, deflate: bool = false)->Array!{u8}
+{
+    let image = Pixel.Image.create(1, 1, .RGB8, [40_u8, 40, 40])
+    let bytes = (expect image.encode(".png")).toArray()
+    var package: TestPackage
+    package.addPart("textures/A b.png", bytes.toSlice())
+    package.addPart("models/scene one.dae", materialText(PackagedProfile, PackagedImage), deflate)
+    if manifest.count
+    {
+        package.addPart("manifest.xml", manifest, deflate)
+    }
+
+    return package.finish()
+}
+
+func requirePackageFailure!{T}(bytes: Array!{u8}, reason: string, location = #callerlocation)
+{
+    var error: Swag.Error
+    discard catch Scene.decode(bytes.toSlice(), "scene.zae") into error
+    Swag.require(error.value() is T, reason, location)
+    let message = Errors.message(error.value())
+    Swag.require(Utf8.contains(message, reason), message, location)
+}
+
+// A package shows the document its manifest names, or its first one, with the textures it holds.
+#test
+{
+    for manifest in ["<?xml version=\"1.0\"?><dae_root>./models/scene%20one.dae#scene</dae_root>",
+                     "<dae_root xmlns=\"http://www.collada.org/2008/03/COLLADASchema\">\n models/scene&#x20;one.dae </dae_root>",
+                     ""]
+    {
+        for deferred in [false, true]
+        {
+            let scene = expect Scene.decode(packageOf(manifest, deferred).toSlice(), "scene.zae", options: {deferImageFiles: deferred})
+            let paint = ref scene.materials[0]
+            let base  = paint.texture(.BaseColor)
+            let cover = paint.texture(.Opacity)
+            Swag.require(base.isPresent() and cover.isPresent() and scene.images.count == 2)
+            Swag.require(scene.images[scene.imageOf(base)].pixelColor(0, 0) == Pixel.Color.fromArgb(255, 40, 40, 40))
+            Swag.require(scene.imageFiles.count == (deferred ? 2 : 0))
+        }
+    }
+
+    requirePackageFailure!{Errors.InvalidFormatError}(packageOf("<dae_root>other.dae</dae_root>"), "no document \"other.dae\"")
+    requirePackageFailure!{Errors.InvalidFormatError}(packageOf("<dae_root>../../scene.dae#x"), "manifest.xml")
+    requirePackageFailure!{Errors.InvalidFormatError}(packageOf("<root>models/scene%20one.dae</root>"), "no document \"\"")
+
+    var empty, nested: TestPackage
+    empty.addPart("readme.txt", "hello")
+    requirePackageFailure!{Errors.InvalidFormatError}(empty.finish(), "no .dae document")
+    nested.addPart("inner.zae", packageOf("").toSlice())
+    nested.addPart("manifest.xml", "<dae_root>inner.zae</dae_root>")
+    requirePackageFailure!{Errors.UnsupportedFormatError}(nested.finish(), "inner.zae")
+}
+
+// Wherever a package is damaged or cut, the import ends with a scene or a failure.
+#test
+{
+    let bytes = packageOf("<dae_root>models/scene%20one.dae</dae_root>", deflate: true)
+    for index in bytes.count
+    {
+        discard catch Scene.decode(bytes.toSlice()[until index], "scene.zae")
+        for mask in [0xFF_u8, 0x01]
+        {
+            var damaged = bytes
+            damaged[index] ^= mask
+            discard catch Scene.decode(damaged.toSlice(), "scene.zae")
+        }
+    }
 }

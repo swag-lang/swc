@@ -137,7 +137,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
 - Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
   only read with stand-ins for these names.
-- Next: the variants of the cases that the checkers judge. Then the generator, and the interpreter that watches
-  who owns each byte.
+- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random. Of 4000 functions, 368 can stop
+  in a deadlock or take two locks in two orders, and the checkers refuse all of them. The views and the lent storage are not judged
+  yet: 272 accepted functions use an ended view, and 869 have a race.
+- Next: the variants of the cases that the checkers judge, then more forms in the generator: closures, handles, interfaces.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

@@ -55,3 +55,17 @@ The checkers and the cases share these names. A case that needs another one adds
 | `strict_err_unproven_condition` | A condition of the callee is not shown at the call |
 | `strict_err_effect` | A function does what it says that it never does |
 | `strict_err_untrusted_operation` | An operation that only a trusted block can make |
+
+## Programs written at random
+
+`strictwatch.swg`, in the functional tests of the compiler, writes strict functions at random with `StrictWriter`, asks the checkers
+about them, and runs them in `StrictWatcher`: an interpreter for tests, which knows which event ended each byte and which task
+used it last. A function that the checkers accept and that the watcher stops is a hole. The test fails for the faults that its list
+`Judged` says that the checkers find; whoever makes them find another one changes this list.
+
+```text
+SWAG_TEST_SEEDS=25 swc test --module std/modules/compiler -bc release -e jit --test-file strictwatch.swg
+```
+
+This tries 25 times more programs, and prints the first accepted one of each fault. The watcher learns from `watchView` and
+`watchEnd`, in `support`, where a view starts and where an event is.

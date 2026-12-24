@@ -206,6 +206,16 @@ other function value is refused, and so is giving one to a parameter `func||`.
 An override cannot do more than what its interface states. A closure can change what it
 captured: the type of the parameter says it, and the call that receives the closure is then the event.
 
+A closure shows what it captured by `ref` or `const`, and what the views that it captured show, whatever holds it: a variable, a field,
+a list or another closure. Each call through this holder does what its body does to these captures. When the code is not known, as for a
+closure that a function returned, the call ends all that the captures show. In the body, the parameters and the captures are apart, as
+the parameters of a function are. The call shows it: nothing that it gives, and no other capture, shows what the closure ends. A captured
+owner is read again at each call, so that what it owns can change between two calls; what a captured view shows cannot. A function that
+calls a closure that it received says nothing of what this one ends, since who gave the closure answers for it.
+
+A closure can be called again. It can move what it owns when the value is then empty, as a `String` or an `Array`, and the next call
+finds it empty. It cannot move an `Own`: the next call would find no object there.
+
 ### What a drop does
 
 The end of a value runs code that no line of the source shows. `Array!{Own!{Wnd}}.clear` releases windows, and the end
@@ -514,6 +524,16 @@ Joining costs precision: `a = b` gives both the origins of the two. A variable t
 pay it: its writes are first told apart, and only those that a same read can find share their origins. The work has a
 limit that follows the number of instructions. Past it, the function is refused with the advice to cut it, and nothing
 else is told of it: the checker never goes on without an end, whatever the types lead to.
+
+A call costs what its signature says: one that ends nothing, keeps nothing and shows nothing opens none of its arguments. For
+the others, the checker has to know what is behind an argument that can be an object of the type searched. Three rules keep
+this work out of the size of the types:
+
+- For each pair of a type and a type searched, the fields that lead from one to the other are listed once for the program.
+  A pair is made at the first question, so the table has as many entries as the strict code asks for.
+- What a search found behind a place serves the next call of the function that receives the same place.
+- From the second address on, the regions of one type share the list of their fields until the code names one of them. An
+  address without a type of its own, as the state of a closure, stays apart in each region.
 
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the

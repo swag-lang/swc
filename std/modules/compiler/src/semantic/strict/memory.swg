@@ -44,6 +44,12 @@ struct MemoryEvent
     isGiven:     bool              // The caller of the function does not see it: a value that goes away at its end
     callee:      u32 = NoValue     // Function of the program that does it
     param:       u32 = NoValue     // Its parameter that the place is a part of
+    given:       u32 = NoValue     // Parameter of the called function that receives the closure that does it
+    closure:     u32 = NoValue     // Region that has the closure that does it
+    closureAt:   u64               // Where in this region
+    capture:     u64 = AnyOffset   // The capture that it ends a part of, as an offset in what the closure captured
+    captureSize: u64
+    isUnknown:   bool              // The code that runs is not known, only what it captured
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
@@ -65,8 +71,15 @@ struct MemoryStore
 // Holds a closure that a place has.
 struct MemoryClosure
 {
-    region:   u32
-    function: u32     // In the program
+    region: u32
+    first:  u64     // Where its code is in this region
+}
+
+// Holds a closure that a call put behind an address.
+struct KeptClosure
+{
+    shown:   u32     // Region of this address
+    closure: MemoryClosure
 }
 
 // Holds a value that goes in an object, which it can have inside.
@@ -96,7 +109,6 @@ struct MemoryRoot
     hops:   u32     // Regions between this one and the root
     from:   u64     // Which part of it
     length: u64
-    next:   u32 = NoValue     // Another place of the same region, in [[Compiler.Semantic.MemoryChecker.roots]]
 }
 
 // Work that a function can ask for: the time of the checker follows its size.
@@ -130,12 +142,12 @@ struct MemoryChecker
     paramPlace: Array!{MemoryPlace}     // By number of the parameter
     result:     u32     // Region of the result, or `NoValue`
     error:      u32     // Region of the error, or `NoValue`
-    globals:    HashTable!{u32, u32}
-    loose:      HashTable!{u64, u32}
-    many:       HashTable!{u64, u32}     // By what a list of places is: the region that is any of them
+    globals:    MarkTable
+    loose:      MarkTable
+    many:       MarkTable     // By what a list of places is: the region that is any of them
     events:     Array!{MemoryEvent}
     stores:     Array!{MemoryStore}
-    judged:     HashTable!{u64, u32}     // Stores already judged, by what they do
+    judged:     MarkTable     // Stores already judged, by what they do
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one
     ended:      Array!{u32}
@@ -147,7 +159,10 @@ struct MemoryChecker
     classes:      Array!{StrictPlace}
     isJudging:    bool     // A place that the clauses name is no way out
     facts:        Array!{StrictFact}     // What a function without clause does
-    closures:     Array!{MemoryClosure}
+    kept:         Array!{KeptClosure}     // Closures that calls put somewhere
+    captured:     Array!{u32}             // Regions that the captures of this closure show, as its parameters do
+    captures:     u32 = NoValue           // Region of what this closure captured
+    called:       HashTable!{u32, u32}     // By instruction: a closure that it calls
     circles:      Array!{MemoryCircle}
     callees:      Array!{u32}     // By instruction: function of the program that it calls, or `NoValue`
     loads:        Array!{u32}     // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
@@ -155,12 +170,18 @@ struct MemoryChecker
     drops:        Array!{MemoryDrop}
     shownTypes:   Array!{ShownType}     // For one call
     steps:        Array!{ShownStep}
-    stepped:      HashSet!{u32}
-    shared:       HashSet!{u32}     // Outlines that another region took during the same search
-    far:          HashTable!{TypeId, u32}     // By type: region of the objects that no name leads to
+    stepped:      RegionVisits
+    shownLists:   MarkTable              // By what a search asked: its place in `lists`
+    lists:        Array!{ShownList}
+    listed:       Array!{ShownPart}
+    isListed:     bool                   // The search only read types, so that its answer stays the same
+    shared:       RegionVisits     // Outlines that another region took during the same search
+    far:          MarkTable     // By type: region of the objects that no name leads to
     visits:       RegionVisits
     climbs:       RegionVisits
-    climbStart:   Array!{u32}            // By region: its first place in the search of where a place comes from
+    followed:     RegionVisits           // By region, twice, with one more behind a view: those whose links the search followed
+    climbCount:   Array!{u32}            // By region: how many of its parts the search of where a place comes from has
+    climbParts:   MarkTable              // These parts
     current:      u32                    // Instruction that the first walk reads
     effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
@@ -178,6 +199,16 @@ struct MemoryChecker
     outside:   Array!{u8}     // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
     leadingStart: Array!{u32}
     leading:      Array!{u32}
+
+    // Used by one function at a time, for the time of a walk.
+    slotOf: Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
+    sames:  Array!{u32}
+    nextOf: Array!{u32}     // By region: where its next link goes
+
+    looseTypes:  MarkTable       // Types with a region that can be any part of something
+    wordTargets: MarkTable       // By region and offset: an address at this offset shows it
+    shownFirst:  MarkTable       // By type and offset: the first region that such an address shows
+    joined:      Array!{u64}     // Two regions to make one
 
     flow:  MemoryFlow
     split: MemorySplit
@@ -212,7 +243,7 @@ impl MemoryChecker
         .readParams()
         .readMarks()
         .copyMarks()
-        .readCode()
+        .readAll()
         .readScopes()
         .finish()
         if not .graph.isOver()
@@ -268,13 +299,19 @@ impl MemoryChecker
         .loose.clear()
         .many.clear()
         .far.clear()
+        .shownLists.clear()
+        .lists.clear()
+        .listed.clear()
         .events.clear()
         .stores.clear()
         .moved.clear()
         .moveAts.clear()
         .facts.clear()
         .uses.clear()
-        .closures.clear()
+        .kept.clear()
+        .captured.clear()
+        .captures = NoValue
+        .called.clear()
         .circles.clear()
         .drops.clear()
         reset(ref .given, count, NoValue)
@@ -394,6 +431,7 @@ impl MemoryChecker
             .graph.regions[place.region].isShowing = true
             .bind(at, place.region, 0)
             .paramPlace.add(place)
+            .captures = place.region
             .readCaptures(place.region)
         }
 
@@ -470,14 +508,14 @@ impl MemoryChecker
     mtd globalRegion(symbol: SymbolId)->u32
         where ends .graph.regions
     {
-        let known = .globals.tryFind(symbol)
-        if known != null
+        let known = .globals.find(symbol)
+        if known != Swag.U64.Max
         {
-            return known.value
+            return cast(u32, known)
         }
 
         let region = .graph.add(.Global, symbol, .program!.types.plainOf(.program.symbols[symbol].type))
-        .globals.add(symbol, region)
+        .globals.set(symbol, region)
         return region
     }
 
@@ -486,11 +524,11 @@ impl MemoryChecker
     {
         let code  = unwrap .code
         let types = ref .program!.types
-        var slotOf: Array!{u32}
-        reset(ref slotOf, code.values.count, NoValue)
+        let slotOf = ref .slotOf
+        reset(slotOf, code.values.count, NoValue)
         // Each arm of a choice takes again the address of the variable that has the result.
-        var sames: Array!{u32}
-        reset(ref sames, code.values.count, 0_u32)
+        let sames = ref .sames
+        reset(sames, code.values.count, 0_u32)
         for ref inst in code.code where inst.op == .SlotAddress and inst.imm == 0 and inst.dst != NoValue
         {
             if sames[inst.dst] == 0
@@ -604,7 +642,8 @@ impl MemoryChecker
             let capture = ref program.closureCaptures[i]
             if capture.isAddress
             {
-                discard .graph.addWord(region, capture.offset, {offset: capture.offset, size: 8, target: capture.type, use: .View})
+                let word = .graph.addWord(region, capture.offset, {offset: capture.offset, size: 8, target: capture.type, use: .View})
+                .captured.add(.graph.words[word].target)
                 continue
             }
 
@@ -614,7 +653,11 @@ impl MemoryChecker
             {
                 var fact = deref word
                 fact.use = capture.isOwned ? word.use : AddressUse.View
-                discard .graph.addWord(region, word.offset, fact)
+                let index = .graph.addWord(region, word.offset, fact)
+                if .program.types.plainOf(word.type) == .program.types.plainOf(capture.type)
+                {
+                    .captured.add(.graph.words[index].target)
+                }
             }
         }
     }

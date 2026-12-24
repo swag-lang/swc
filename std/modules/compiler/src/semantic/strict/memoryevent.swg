@@ -33,8 +33,8 @@ impl MemoryChecker
             .backStart[i + 1] += .backStart[i]
         }
 
-        var next: Array!{u32}
-        next = .backStart
+        let next = ref .nextOf
+        next.opSet(.backStart.toSlice())
         .backLinks.resize(.backStart[count])
         for ref region, i in .graph.regions where region.up == i
         {
@@ -48,7 +48,7 @@ impl MemoryChecker
                     var back = link
                     back.region = cast(u32, i)
                     .backLinks[next[goal]] = back
-                    next[goal] += 1
+                    next[goal]  += 1
                 }
 
                 at = link.next
@@ -58,7 +58,14 @@ impl MemoryChecker
         .readOutside()
         for i in .events.count where not .graph.isOver()
         {
-            .spread(.events.opIndexPtr(i))
+            let event = .events.opIndexPtr(i)
+            if .isOfCaller(event)
+            {
+                event.isGiven = true
+                continue
+            }
+
+            .spread(event)
         }
     }
 
@@ -66,52 +73,60 @@ impl MemoryChecker
     // the same too.
     private mtd joinLoose()
     {
-        var first:    HashTable!{u64, u32}
-        var hasLoose: HashSet!{TypeId}
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.firstWordOf(cast(u32, i)) != NoValue
+        .looseTypes.clear()
+        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.hasWords(cast(u32, i))
         {
-            discard hasLoose.add(region.type)
+            .looseTypes.set(region.type, 1)
         }
 
-        if hasLoose.isEmpty()
+        if .looseTypes.count == 0
         {
             return
         }
 
-        for i in .graph.words.count
+        .graph.steps += .graph.words.count + .graph.links.count
+        .wordTargets.clear()
+        for ref word in .graph.words where word.use != .Owned and word.use != .None
         {
-            let word = .graph.words[i]
-            if word.use == .Owned or word.use == .None
-            {
-                continue
-            }
+            .wordTargets.set(mixed(.graph.find(word.target), word.offset), 1)
+        }
 
-            // The holder of a word is not written in it: the target knows it.
-            let target = .graph.find(word.target)
-            var at     = .graph.regions[target].firstLink
+        .shownFirst.clear()
+        .joined.clear()
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var at = region.firstLink
             while at != NoValue
             {
-                let link   = .graph.links[at]
-                let holder = .graph.find(link.region)
-                if link.kind == .Shown and
-                   link.first == word.offset and
-                   hasLoose.contains(.graph.regions[holder].type) and
-                   not (.graph.regions[holder].flags & .Local)
+                let link = ref .graph.links[at]
+                at = link.next
+                if link.kind != .Shown
                 {
-                    let key   = cast(u64, .graph.regions[holder].type) << 32 | word.offset & 0xFFFFFFFF
-                    let known = first.tryFind(key)
-                    if known != null
-                    {
-                        .graph.unite(known.value, target)
-                    }
-                    else
-                    {
-                        first.add(key, target)
-                    }
+                    continue
                 }
 
-                at = link.next
+                let holder = ref .graph.regions[.graph.find(link.region)]
+                if holder.flags & .Local or not .looseTypes.contains(holder.type) or not .wordTargets.contains(mixed(i, link.first))
+                {
+                    continue
+                }
+
+                let key   = mixed(holder.type, link.first)
+                let known = .shownFirst.find(key)
+                if known == Swag.U64.Max
+                {
+                    .shownFirst.set(key, i)
+                }
+                else if known != i
+                {
+                    .joined.add(known << 32 | i)
+                }
             }
+        }
+
+        for pair in .joined
+        {
+            .graph.unite(cast(u32, pair >> 32), cast #wrap (u32, pair))
         }
     }
 
@@ -124,7 +139,7 @@ impl MemoryChecker
     {
         .climbed.clear()
         .roots.clear()
-        let start = MemoryRoot{region: .graph.find(region), first: first, size: size}
+        var start = MemoryRoot{region: .graph.find(region), first: first, size: size}
         for ref param, i in .paramPlace where base != NoValue and param.base == base and .writes[base] == 0
         {
             // The parameter itself, whatever another variable that shows it can also show.
@@ -137,11 +152,11 @@ impl MemoryChecker
         }
 
         .roots.add(start)
-        const MaxPlaces = 8
         .climbs.start(.graph.regions.count)
-        .climbStart.resize(.graph.regions.count)
-        discard .climbs.add(.roots[0].region)
-        .climbStart[.roots[0].region] = 0
+        .climbCount.resize(.graph.regions.count)
+        .climbParts.clear()
+        .followed.start(2 * .graph.regions.count)
+        discard .addPlace(ref start)
         var at = 0_u64
         while at < .roots.count and not .graph.isOver()
         {
@@ -166,7 +181,11 @@ impl MemoryChecker
                 }
             }
 
-            var link = item.firstLink
+            // Where a region is does not depend on which part of it is asked, unless the way itself is.
+            let isFollowed = allowed.count == 0 and
+                             not item.isOutline and
+                             not .followed.add(2 * step.region + (step.shown != NoValue ? 1_u32 : 0))
+            var link = isFollowed ? NoValue : item.firstLink
             while link != NoValue
             {
                 let part = .graph.links[link]
@@ -192,38 +211,44 @@ impl MemoryChecker
                     next.length = step.size
                 }
 
-                var other = .climbs.add(next.region) ? NoValue : .climbStart[next.region]
-                var count = 0_u32
-                next.next = other
-                while other != NoValue
+                .graph.steps += 1
+                if .addPlace(ref next)
                 {
-                    let known = ref .roots[other]
-                    .graph.steps += 1
-                    count        += 1
-                    let isIn = known.size == WholeSize and known.first == 0 or known.first == next.first and known.size == next.size
-                    if isIn and (known.shown == NoValue) == (next.shown == NoValue)
-                    {
-                        break
-                    }
-
-                    other = known.next
-                    if other == NoValue and count > MaxPlaces
-                    {
-                        // Too many parts of it to tell apart: all of it.
-                        next.first = 0
-                        next.size  = WholeSize
-                    }
-                }
-
-                if other == NoValue
-                {
-                    .climbStart[next.region] = cast(u32, .roots.count)
                     .roots.add(next)
                 }
 
                 link = part.next
             }
         }
+    }
+
+    // Remembers a place that the search found, which becomes all of its region past a few parts. Returns false when it was there.
+    private mtd addPlace(place: *MemoryRoot)->bool
+    {
+        const MaxPlaces = 8
+        if .climbs.add(place.region)
+        {
+            .climbCount[place.region] = 0
+        }
+
+        let start = 2 * cast(u64, place.region) + (place.shown != NoValue ? 1_u64 : 0)
+        let whole = mixed(start, WholeSize)
+        let part  = mixed(mixed(mixed(start, 1), place.first), place.size)
+        if .climbParts.contains(whole) or .climbParts.contains(part)
+        {
+            return false
+        }
+
+        if .climbCount[place.region] > MaxPlaces
+        {
+            // Too many parts of it to tell apart: all of it.
+            place.first = 0
+            place.size  = WholeSize
+        }
+
+        .climbCount[place.region] += 1
+        .climbParts.set(place.first == 0 and place.size == WholeSize ? whole : part, 1)
+        return true
     }
 
     // Adds a root of a region, unless one of the `allowed` places is in it and covers the step.
@@ -431,7 +456,7 @@ impl MemoryChecker
 
     private mtd pushWords(region: u32, first, size: u64)
     {
-        var at = .graph.firstWordOf(region)
+        var at = .graph.regions[region].firstWord
         while at != NoValue
         {
             let word = .graph.words[at]
@@ -547,7 +572,9 @@ impl MemoryChecker
             at += 1
             .graph.steps += .backStart[region + 1] - .backStart[region] + 1
             let isEvent = region == event and not isAny and not .graph.regions[region].isLoose
-            if not isEvent and not .graph.regions[region].isOutline and .types.ownsInside(type, .graph.regions[region].type)
+            if not isEvent and
+               not .graph.regions[region].isOutline and
+               .types.ownsInside(type, .graph.regions[region].type)
             {
                 .push(region)
             }
@@ -758,11 +785,16 @@ impl MemoryChecker
                 return false
             }
 
-            var word = .graph.firstWordOf(region)
+            var word = .graph.regions[region].firstWord
             while word != NoValue
             {
-                .push(.graph.words[word].target)
-                word = .graph.words[word].next
+                let item = .graph.words[word]
+                if item.offset != HeadOffset
+                {
+                    .push(item.target)
+                }
+
+                word = item.next
             }
         }
 
@@ -895,10 +927,10 @@ impl MemoryChecker
             key = mixed(key, part)
         }
 
-        let known = .judged.tryFind(key)
-        if known != null
+        let known = .judged.find(key)
+        if known != Swag.U64.Max
         {
-            let other = ref .stores[known.value]
+            let other = ref .stores[known]
             if other.at == store.at and
                other.source == store.source and
                other.first == store.first and
@@ -913,7 +945,7 @@ impl MemoryChecker
             }
         }
 
-        .judged.add(key, index)
+        .judged.set(key, index)
         return false
     }
 
@@ -1015,13 +1047,13 @@ impl MemoryChecker
         var result = place.root == .Param ? .paramPlace[place.index] : MemoryPlace{}
         if place.root == .Global
         {
-            let known = .globals.tryFind(place.index)
-            if known == null
+            let known = .globals.find(place.index)
+            if known == Swag.U64.Max
             {
                 return {}
             }
 
-            result.region = known.value
+            result.region = cast(u32, known)
             result.flags  = .Global
             result.root   = place.index
         }
@@ -1057,6 +1089,17 @@ impl MemoryChecker
         for ref root in .climbed where root.flags & .Param
         {
             let isSame = goal.flags & .Param and goal.index == root.index
+            if info.isClosure and (goal.flags & .Param and goal.index == info.paramCount or root.index == info.paramCount)
+            {
+                // Two captures are two things, as two parameters are.
+                if signature.isInferred and (not isSame or goal.first != root.first or goal.first == AnyOffset)
+                {
+                    .addFound(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
+                }
+
+                continue
+            }
+
             if isSame
             {
                 if root.shown == NoValue
@@ -1116,6 +1159,23 @@ impl MemoryChecker
         }
     }
 
+    // Returns a place as the callers of a closure see it: what a capture shows, and not where the closure has it.
+    private mtd behindOf(root: *const MemoryRoot)->StrictPlace
+    {
+        let info   = unwrap .info
+        var result = .factOf(root, false)
+        if not info.isClosure or not (root.flags & .Param) or root.index != info.paramCount or root.shown == NoValue or result.count == 0
+        {
+            return result
+        }
+
+        let isKnown = root.hops == 0 and root.from != AnyOffset and root.length != WholeSize
+        result.count    = 2
+        result.steps[1] = {isKnown ? root.from : 0_u64, isKnown ? root.length : WholeSize}
+        result.type     = isKnown ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
+        return result
+    }
+
     // Refuses the address of a function whose clauses a call through this address would not follow.
     mtd judgeGiven(at, function: u32)
     {
@@ -1152,16 +1212,23 @@ impl MemoryChecker
         {
             let event = .events[e]
             if event.callee == NoValue or
-               event.param == NoValue or
+               event.param == NoValue and event.given == NoValue or
                .isTrusted[event.at] or
                .isEnd[event.at]
             {
                 continue
             }
 
-            let info = ref .program!.functions[event.callee]
-            let inst = ref code.code[event.at]
-            let args = rangeOf(ref code.arguments, inst.b, inst.imm)
+            let info  = ref .program!.functions[event.given != NoValue ? .callees[event.at] : event.callee]
+            let param = event.given != NoValue ? event.given : event.param
+            let inst  = ref code.code[event.at]
+            let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
+            if event.closure != NoValue and .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
+            {
+                .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
+                continue
+            }
+
             var at   = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
             for i in info.paramCount
             {
@@ -1169,7 +1236,7 @@ impl MemoryChecker
                 let kind   = .program.types.storageKind(type)
                 let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
                 let isOne  = TypeTable.isAggregate(kind) or kind == .Pointer
-                if i != event.param and
+                if (i != param or event.given != NoValue) and
                    at < args.count and
                    .isAddress(args[at]) and
                    not .isTreeOwner(info, i)
@@ -1202,31 +1269,58 @@ impl MemoryChecker
     // Returns the regions that an event ends.
     mtd const endedBy(event: *const MemoryEvent)->[..] const u32 => rangeOf(ref .ended, event.firstRegion, event.regionCount)
 
+    // Returns whether a part of a region leads to what an event ends.
+    //
+    // A closure reads its captures again at each call: what a captured owner has can end between two calls, and what a captured view
+    // shows cannot. The capture that the event itself ends does not count.
     private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
     {
         let ended = .endedBy(event)
-        var seen: Array!{u32}
-        seen.add(start)
+        var seen: Array!{u32}     // Regions, twice their number, with one more when a closure leads there
+        seen.add(2 * start)
         var at = 0_u64
         while at < seen.count
         {
-            let region  = seen[at]
-            let isPlace = region == .graph.find(event.place.region) and (at != 0 or meets(first, size, event.place.first, event.place.size))
-            if isPlace or Slice.contains(ended, region)
+            let region   = seen[at] / 2
+            let isInside = seen[at] % 2 != 0
+            let isOwn    = event.closure != NoValue and
+                           event.capture != AnyOffset and
+                           region == .graph.find(event.closure) and
+                           .isCapture(event.place.first, event.closureAt)
+            let isPlace  = not isOwn and
+                           region == .graph.find(event.place.region) and
+                           (at != 0 or meets(first, size, event.place.first, event.place.size))
+            if not isInside and (isPlace or Slice.contains(ended, region))
             {
                 return true
             }
 
-            var word = .graph.firstWordOf(region)
+            var word = .graph.regions[region].firstWord
             while word != NoValue
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                if item.use != .None and
-                   (at != 0 or meets(item.offset, item.size, first, size)) and
-                   not Slice.contains(seen.toSlice(), next)
+                let holder = .closureOf(region, item.offset)
+                let isIts  = event.closure != NoValue and
+                             event.capture != AnyOffset and
+                             region == .graph.find(event.closure) and
+                             item.offset != AnyOffset and
+                             event.closureAt != AnyOffset and
+                             item.offset >= event.closureAt + event.capture + 8 and
+                             item.offset < event.closureAt + event.capture + 8 + event.captureSize
+                if item.use != .None and not isIts and (at != 0 or meets(item.offset, item.size, first, size))
                 {
-                    seen.add(next)
+                    let isCaptured = isInside or holder != NoValue
+                    if isCaptured and item.use != .Owned and Slice.contains(ended, next)
+                    {
+                        return true
+                    }
+
+                    let way = 2 * next + (isCaptured ? 1_u32 : 0)
+                    if not Slice.contains(seen.toSlice(), way)
+                    {
+                        seen.add(way)
+                    }
                 }
 
                 word = item.next

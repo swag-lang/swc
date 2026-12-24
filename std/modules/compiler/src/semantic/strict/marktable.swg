@@ -1,0 +1,96 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// A table that forgets all its entries at once: the checkers clear theirs for each function, and a large one would make every
+// function after it pay for its size.
+
+// Gives a number for a key.
+struct MarkTable
+{
+    readonly count: u64     // Of the entries since the last time that it was cleared
+
+    private
+    {
+        slots: Array!{MarkSlot}
+        stamp: u32 = 1
+    }
+}
+
+private struct MarkSlot
+{
+    key:   u64
+    value: u64
+    stamp: u32
+}
+
+impl MarkTable
+{
+    mtd clear()
+    {
+        .count = 0
+        if .stamp == Swag.U32.Max
+        {
+            .slots.clear()
+            .stamp = 0
+        }
+
+        .stamp += 1
+    }
+
+    // Returns the number of a key, or `Swag.U64.Max` when it has none.
+    mtd const find(key: u64)->u64
+    {
+        if .count == 0
+        {
+            return Swag.U64.Max
+        }
+
+        let slot = ref .slots[.slotOf(key)]
+        return slot.stamp == .stamp ? slot.value : Swag.U64.Max
+    }
+
+    #[Swag.Inline]
+    mtd const contains(key: u64)->bool => .find(key) != Swag.U64.Max
+
+    // Sets the number of a key, which replaces the one that it had.
+    mtd set(key, value: u64)
+        where ends .slots
+    {
+        if 2 * (.count + 1) > .slots.count
+        {
+            .grow()
+        }
+
+        let slot = ref .slots[.slotOf(key)]
+        .count     += slot.stamp == .stamp ? 0_u64 : 1
+        deref slot = MarkSlot{key, value, .stamp}
+    }
+
+    // Finds the place of a key, which is free when the table does not have it.
+    private mtd const slotOf(key: u64)->u64
+    {
+        let mask = .slots.count - 1
+        var at   = mixed(key, 0) & mask
+        while .slots[at].stamp == .stamp and .slots[at].key != key
+        {
+            at = (at + 1) & mask
+        }
+
+        return at
+    }
+
+    private mtd grow()
+        where ends .slots
+    {
+        let old   = .slots
+        let stamp = .stamp
+        reset(ref .slots, Math.max(2 * old.count, 64), MarkSlot{})
+        .stamp = 1
+        for ref slot in old where slot.stamp == stamp
+        {
+            deref .slots.opIndexPtr(.slotOf(slot.key)) = MarkSlot{slot.key, slot.value, 1}
+        }
+    }
+}

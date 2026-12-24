@@ -69,6 +69,7 @@ struct StrictSignatures
         targets: Array!{u32}              // Function of the program of each one of the code, or `NoValue`
         hosts:   Array!{u32}              // The same for those of a library
         globals: Array!{StrictGlobal}     // In the order of their places
+        closed:  HashTable!{u64, u32}     // By place of a constant closure without captures: its function of the program
         methods: HashTable!{u32, u32}     // By function that implements a method of an interface: this method
         ending:  Array!{u32}              // Functions `opDrop` that end what their type only shows
         circles: CallCircles              // Circles of calls of the module
@@ -107,7 +108,15 @@ impl StrictSignatures
     }
 
     // Returns the function of the program that an instruction calls or gives, or `NoValue`.
-    mtd const namedBy(inst: *const IrInst)->u32 => inst.op == .FuncAddress ? .targets[inst.a] : .calledBy(inst)
+    mtd const namedBy(inst: *const IrInst)->u32
+    {
+        if inst.op == .GlobalAddress
+        {
+            return .closedAt(inst.imm)
+        }
+
+        return inst.op == .FuncAddress ? .targets[inst.a] : .calledBy(inst)
+    }
 
     // Returns the variable of the module at an offset of its data, or null for a constant.
     mtd const globalAt(offset: u64)->maybe *const StrictGlobal
@@ -140,6 +149,7 @@ impl StrictSignatures
     mtd read(program: *Program)
     {
         resolveEnds(program)
+        .readMethods(program)
         for ref layout in program.types.structs
         {
             .owners.add(layout.symbol != 0 and
@@ -176,17 +186,9 @@ impl StrictSignatures
                               not saysMemory(item.clauses)
 
             readResult(ref types, program, info, item, .structs.allocator)
-            let isMethod = info.container != 0 and
-                           info.symbol != 0 and
-                           info.isMethod and
-                           program.units[info.unit].isStrict and
-                           program.symbols[info.container].kind == .Implementation and
-                           program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncImpl != 0
-            let method = isMethod ? interfaceMethod(program, cast(u32, i)) : NoValue
-            if method != NoValue
+            if .methods.contains(cast(u32, i))
             {
                 // A call finds the clauses of the interface, and not what this body does.
-                .methods.add(cast(u32, i), method)
                 item.isInferred = false
             }
         }
@@ -198,6 +200,31 @@ impl StrictSignatures
         }
 
         .readEnders(program)
+    }
+
+    // Finds the interface method that each strict one gives a body to.
+    //
+    // It comes first: the signature of a method that nothing calls is only read here, and adds types and functions to the program.
+    private mtd readMethods(program: *Program)
+    {
+        var index = 0_u32
+        while index < program.functions.count
+        {
+            let info     = ref program.functions[index]
+            let isMethod = info.container != 0 and
+                           info.symbol != 0 and
+                           info.isMethod and
+                           program.units[info.unit].isStrict and
+                           program.symbols[info.container].kind == .Implementation and
+                           program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncImpl != 0
+            let method   = isMethod ? interfaceMethod(program, index) : NoValue
+            if method != NoValue
+            {
+                .methods.add(index, method)
+            }
+
+            index += 1
+        }
     }
 
     private mtd readEnders(program: *Program)
@@ -245,6 +272,17 @@ impl StrictSignatures
         }
 
         .globals.sort(func(left, right) => left.first <=> right.first)
+        for key, value in program.closureData where key < .targets.count
+        {
+            .closed.add(value - 1, .targets[key])
+        }
+    }
+
+    // Returns the function of a constant closure at a place of the data, or `NoValue`.
+    mtd const closedAt(offset: u64)->u32
+    {
+        let found = .closed.tryFind(offset)
+        return found != null ? found.value : NoValue
     }
 
     // Returns whether a value of a type can show something that it does not own.

@@ -780,12 +780,12 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
 
-### std.compiler.087 — Refuse a constant number made from an address
+### std.compiler.087 — Refuse a constant computed from the digits of an address
 
-- Evidence: `const P = cast(u64, "abc".buffer)` is accepted, and so is `const Q = B.whole`, where `B` is a constant union
-  whose other field is a pointer. The number is the address that the compiler had. With `run`, `Q` is not equal to the
-  number that the program reads in `B.whole`. `swc-cpp` refuses `P` with `sema_err_expr_not_const`, and accepts `Q`.
-- Next: refuse a number that comes from an address when it leaves an evaluation. `cast(u64, p) % 8` and a comparison
-  with null can stay.
-- Done when: both constants are errors, and `std` and the applications still build.
+- Evidence: a constant that holds a whole address as a number is refused. One computed from it is not when it has other
+  bits: `const A = cast(u64, "abc".buffer) >> 4`, or the low half of an address that a `#run` returns, depend on where the
+  compiler put the text, without a message.
+- Next: when a short evaluation converts an address to a number, run it again with its data elsewhere, and refuse a result
+  that changes. A remainder by the alignment and a comparison with null then stay constants.
+- Done when: both constants are errors, and the semantic pass of `std` costs no more time.
 - Related: std.compiler.036

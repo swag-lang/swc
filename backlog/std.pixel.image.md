@@ -239,19 +239,15 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.068 — Preserve Photoshop spot channels and effect settings
+### std.pixel.image.068 — Remove the white matte of translucent CMYK Photoshop composites
 
-- Evidence: `Psd.Decoder` exposes layers, masks and their blend state, and matches psd-tools on its test
-  documents. [[Pixel.ImageLayerState]] only tells that a layer has effects, or a mask density or
-  feather, without their settings. Saved selections and spot channels of the composite are dropped
-  without a descriptor, and multichannel documents are refused. Merged transparency of 32-bit and
-  CMYK composites keeps any white matte, because no reference document showed how it is stored.
-  [psd-tools](https://github.com/psd-tools/psd-tools)
-- Next: expose each extra composite channel as a named frame, with the color and opacity that
-  resource 1007 or 1077 gives to a spot ink.
-- Done when: an inspector can select a saved selection or a spot channel by name, and a multichannel
-  document opens as its inks.
-- Related: std.pixel.image.019
+- Evidence: gray and RGB composites lose the white that Photoshop mixes into translucent pixels, at every
+  depth. A CMYK composite keeps it: the only reference with merged transparency,
+  `cmyk-blend-modes.psd` of [psd-tools](https://github.com/psd-tools/psd-tools), stores bare paper
+  under clear pixels and has no translucent one, so it does not show how the inks are mixed.
+- Next: get a CMYK document with a soft edge over transparency, saved by Photoshop, and compare its
+  composite with its layer.
+- Done when: that composite decodes to the colors of its layer, or the file shows that it has no matte.
 
 ### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 

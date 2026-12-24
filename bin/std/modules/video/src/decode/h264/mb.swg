@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -1539,7 +1539,7 @@ impl Slice
     {
         let sps     = unwrap .dec!.sps
         let map     = unwrap .groupMap
-        let mbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let mbCount = cast(u32, (sps.mbWidth * .dec.current!.mbHeight))
         let group   = map[.mbAddr]
         .mbAddr += 1
         while .mbAddr < mbCount and map[.mbAddr] != group
@@ -1892,9 +1892,21 @@ impl Slice
     // Reads the raw samples of an I_PCM macroblock.
     mtd parsePcm(mb: *Mb) fail
     {
-        if .partitions.isUsed
+        // The samples lie with the residual of intra macroblocks.
+        let isPartitioned = .partitions.isUsed
+        if isPartitioned
         {
-            fail UnsupportedFormatError{"video decoder does not support raw macroblocks in H.264 data partitions"}
+            if not .partitions.present[0]
+            {
+                fail InvalidFormatError{"H.264 raw macroblock lost the data partition of its samples"}
+            }
+
+            Core.swap(ref .bits, ref .partitions.bits[0])
+        }
+
+        defer if isPartitioned
+        {
+            Core.swap(ref .bits, ref .partitions.bits[0])
         }
 
         let dec   = unwrap .dec
@@ -2554,8 +2566,9 @@ impl Slice
         info.deblockIdc   = cast(u8, .header.deblockIdc)
         info.alphaOffset  = cast(s8, .header.alphaOffset)
         info.betaOffset   = cast(s8, .header.betaOffset)
-        info.uniform      = mb.class == MbClassInter and mb.jobCount == 1 and mb.cbpLuma == 0
-        info.innerMotion  = .innerMotionOf(mb)
+        info.switching    = .header.switching.isUsed and mb.class == MbClassInter
+        info.uniform      = mb.class == MbClassInter and mb.jobCount == 1 and mb.cbpLuma == 0 and not info.switching
+        info.innerMotion  = info.switching ? InnerMotionBlock : .innerMotionOf(mb)
         info.compact      = mb.skipped and .header.type == SliceTypeP and not dec.interlaced
 
         if info.compact
@@ -2936,7 +2949,8 @@ impl Slice
     // Returns the 4x4 dequantization factors of one colour plane of `mb`, in raster order.
     mtd dequantRow4(mb: *Mb, plane: u32)->[*] const u32
     {
-        if .usesTransformBypass(mb)
+        // A switching slice adds its levels to the transform of the prediction before scaling them.
+        if .usesTransformBypass(mb) or (.header.switching.isUsed and mb.class == MbClassInter)
         {
             return BypassScale4.buffer
         }

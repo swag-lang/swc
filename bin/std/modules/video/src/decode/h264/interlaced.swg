@@ -222,14 +222,41 @@ impl Decoder
     {
         let frame = picture.frame()
         .current = picture
+        if .sps!.separateColourPlanes
+        {
+            // Each colour plane is a picture of its own, down to the kinds of its macroblock pairs.
+            defer frame.selectPlane(0)
+            for plane in 3_u32
+            {
+                frame.selectPlane(plane)
+                try .decodeInterlacedPlane(picture, isLast: isLast and plane == 2, colourPlane: cast(u8, plane))
+            }
+
+            return
+        }
+
+        try .decodeInterlacedPlane(picture, isLast, colourPlane: 0)
+    }
+
+    private mtd decodeInterlacedPlane(picture: *Frame, isLast: bool, colourPlane: u8) fail
+    {
+        let frame = picture.frame()
         .clearPictureMacroblocks()
         if not .isAdaptive
         {
             Memory.clear(frame.mbField.storage(), frame.mbField.count)
         }
 
-        for ref slice in .pictureSlices where slice.header.structure == picture.structure
+        for ref slice in .pictureSlices
+            where slice.header.structure == picture.structure and slice.header.colourPlaneId == colourPlane
         {
+            // Direct prediction reads the motion the same plane had in the reference.
+            let colocated = slice.refs[1, 0].frame
+            if .sps!.separateColourPlanes and slice.header.type == SliceTypeB and colocated
+            {
+                colocated.frame().selectFrameMotion(colourPlane)
+            }
+
             .pps = slice.pps
             .isRefPicture = slice.header.isReference
             if .isAdaptive

@@ -16,7 +16,8 @@ func requireWholeAddresses(body: *Body, type: TypeId, offset, size: u64, node: N
     while place < end
     {
         let relocation = unwrap program.relocationAt(place)
-        for i in 8_u64 where relocation.parts != 0xFF and relocation.parts >> cast(u32, i) & 1 != 0
+        let isCut      = relocation.parts != 0xFF or place < offset or place + 8 > end
+        for i in 8_u64 where isCut and relocation.parts >> cast(u32, i) & 1 != 0
         {
             if place + i >= offset and place + i < end
             {

@@ -260,7 +260,7 @@ func expandIcc(source: [..] const u8)->Array!{u8} fail
     for i in IccHeaderPrediction.count
     {
         updateIccHeader(ref prediction, result.storage(), i)
-        result.add(cast(u8, cast(u32, prediction[i]) + encoded[i]))
+        result.add(prediction[i] + #wrap encoded[i])
     }
 
     if result.count < expected

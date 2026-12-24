@@ -177,7 +177,9 @@ EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlp
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
 with a shared reversible palette. Perceptual quantizer and hybrid log-gamma transfers,
 CMYK pictures, lossless float samples with a full mantissa, and lossy or animated
-writing require additional codec support.
+writing require additional codec support. When a file was made from a JPEG without
+loss, [[Pixel.Jxl.reconstructJpeg]] gives back the bytes of that JPEG, and
+[[Pixel.Jxl.hasOriginalJpeg]] tells whether a file allows it.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.

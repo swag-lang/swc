@@ -36,7 +36,7 @@ ships; history lives in Git, not here.
   against libjxl before adding adaptive transform sizes.
 - Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
   fidelity with a measured size.
-- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064
+- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
@@ -227,17 +227,6 @@ ships; history lives in Git, not here.
   starting with full-canvas replacement and adding crops once their size gain is measured.
 - Done when: native output plays with the same timing, loops and alpha in libjxl.
 - Related: std.pixel.image.027, std.pixel.image.036
-
-### std.pixel.image.064 — Reconstruct original JPEG bytes from JPEG XL
-
-- Evidence: the JXL container path reads codestream boxes and still-image metadata, and does
-  not publish reversible original JPEG data. libjxl has a separate JPEG reconstruction event
-  and byte output. [libjxl decoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/decode.h)
-- Next: recognize reconstruction metadata and expose an explicit JPEG reconstruction operation
-  separate from raster decode and re-encode.
-- Done when: supported JPEG fixtures reconstruct byte for byte, including marker order and
-  payloads, and an ordinary JXL image reports that no original JPEG is present.
-- Related: std.pixel.image.027
 
 ### std.pixel.image.068 — Remove the white matte of translucent CMYK Photoshop composites
 

@@ -41,14 +41,13 @@ swc hello.swgs</span></div>
 <div class="code-block"><span class="SCde">swc -bc release hello.swgs --colors 16 report.txt</span></div>
 <p><span class="code-inline">-bc release</span> is read by the compiler and <span class="code-inline">--colors 16 report.txt</span> by the script, whatever the words look like. A script therefore owns its own grammar, including options that spell like the compiler's own.</p>
 <p>The script is recognized wherever it sits, so <span class="code-inline">swc</span> may still be given ordinary <span class="code-inline">run</span> options as long as they precede the path. <span class="code-inline">--run-arg</span> remains the way a <i>module</i> receives arguments; a script has no use for it.</p>
-<p><span class="code-inline">setup</span> claims the <span class="code-inline">.swgs</span> extension for the current user, so a script also runs from a double-click, arguments and exit code included.</p>
 <h2 id="Import_compiled_dependencies">Import compiled dependencies</h2>
 <p>Put module setup directives at the top level of the script. This imports the standard <span class="code-inline">core</span> module:</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"core"</span>, location: <span class="SStr">"swag@std"</span>)
 
 <span class="SKwd">using</span> <span class="SCst">Core</span></span></div>
-<p><span class="code-inline">swag@std</span> is the standard library beside the compiler that runs the script, and <span class="code-inline">SWAG_PATH</span> answers only for a compiler installed without one. A compiler and its library are one thing, so a second checkout on the same machine keeps its own rather than the one the environment happens to name. A module that library has but has not been built for this configuration is built there and then, rather than reported missing, so a script runs from a checkout that has never been registered or built. The compiler takes the imported modules in from their sources.</p>
-<p>It keeps the code of a script that ran, and the next run starts from it while neither the script, nor a module that it imports, nor the compiler has changed. Run <span class="code-inline">swc clean --cache</span> to remove this code. Use <span class="code-inline">--show-config</span> to inspect resolved paths and tools.</p>
+<p><span class="code-inline">swag@std</span> is the standard library beside the compiler that runs the script, and <span class="code-inline">SWAG_PATH</span> answers only for a compiler installed without one. A compiler and its library are one thing, so a second checkout on the same machine keeps its own rather than the one the environment happens to name. The compiler takes the imported modules in from their sources, so a script runs from a checkout where nothing was built.</p>
+<p>It keeps the code of a script that ran, and the next run starts from it while neither the script, nor a module that it imports, nor the compiler has changed. Run <span class="code-inline">swc clean --cache</span> to remove this code. Use <span class="code-inline">--show-config</span> to see the value of every option.</p>
 <h2 id="Split_a_script_across_files">Split a script across files</h2>
 <p>Use top-level <span class="code-inline">#load</span> directives for companion source files:</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#load</span>(<span class="SStr">"symbols.swg"</span>)
@@ -71,12 +70,12 @@ swc hello.swgs</span></div>
 }</span></div>
 <p>Prefer command-line build configurations for ordinary runs and reserve setup code for properties the script owns.</p>
 <h2 id="Break_into_a_debugger">Break into a debugger</h2>
-<p><span class="code-inline">Swag.breakpoint()</span> emits a native breakpoint instruction in JIT or native code. Use it only while a native debugger is attached; Swag does not include the old interactive bytecode debugger.</p>
+<p><span class="code-inline">Swag.breakpoint()</span> emits a native breakpoint instruction in JIT or native code. Use it only while a native debugger is attached.</p>
 <h2 id="Explore_complete_scripts">Explore complete scripts</h2>
 <p>The repository includes games, visualizations, utilities, and demonstrations under <a href="https://github.com/swag-lang/swc/tree/master/bin/examples/scripts">`bin/examples/scripts`</a>. The <a href="flappy.html">Flappy Bird walkthrough</a> explains imports, compile-time module configuration, GUI events, graphics, audio, and asset loading in one file.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>

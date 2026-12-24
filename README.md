@@ -12,13 +12,13 @@
 
 ---
 
-> **Work in progress.** Swag is pre-1.0 and everything here is under active work: the language,
-> the compiler, the libraries, the applications and this documentation. Syntax and APIs change
-> between revisions, and some results are still being
-> measured. Open work, with its evidence, is listed in [`backlog/`](backlog).
+> [!WARNING]
+> **Work in progress.** Swag is pre-1.0: the language, the compiler, the libraries, the applications and
+> this documentation all change often, and source compatibility can break from one revision to the next.
+> There is no macOS or ARM backend yet. Open work is listed, with its evidence, in [`backlog/`](backlog).
 
-Swag compiles to native code with its own backend and its own linker, and the compiler can run
-your code while it builds it. The functions you write for the program are the functions you call
+Swag compiles to native code with its own backend and its own linker, and its compiler, `swc`, is
+written in Swag. It can run your code while it builds it. The functions you write for the program are the functions you call
 at compile time. Constants, generated declarations, tests, scripts and the program itself share
 one language, one type system and one error model.
 
@@ -70,28 +70,29 @@ left behind.
 
 | | |
 |---|---|
-| **A compiler that answers fast** | On a file of 4,000 functions, `swc-cpp`, the compiler in C++ that `swc` replaces, takes 2.8 s in release against 4.7 s for rustc `-O`, 6.3 s for clang `-O2` and 15.8 s for gcc `-O2`. The backend, optimizer, JIT and linkers of `swc` are inside it too. |
-| **Generated code in range, with known gaps** | Level with gcc `-O2` on several kernels, and behind on others, such as small structs passed by value and matrix loops. Each gap is measured and recorded in the [optimization backlog](src/backlog/compiler.optimization.md). |
+| **A compiler that answers fast** | On four cores, `swc` builds a file of 4,000 functions in 0.15 s in release, against 4.1 s for rustc `-O`, 6.5 s for clang `-O2` and 18.6 s for gcc `-O2`. |
+| **Generated code in range, with known gaps** | On a set of small kernels, `swc` is level with gcc, clang and rustc or ahead on most, and behind on others such as Mandelbrot and N-body. The [measurements](bin/reference/modules/web/src/performance.md) show each one. |
 | **One language, two times** | `#run` executes ordinary functions at build time, reflection reads any type, and `#static if` picks the code it needs. There is no second language for metaprogramming. |
-| **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. |
+| **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. Not every case is proven yet. |
 | **Failure is in the signature** | `fail`, `try`, `catch` and `orelse`. An error cannot be forgotten, and there is no hidden control flow. |
 | **Parallelism in the syntax** | `parallel for` distributes independent iterations over the worker pool. Its capture list states exactly what the body shares. |
-| **Self-contained toolchain** | No LLVM, no assembler, and on Linux no external linker. `swc syntax` and `swc sema` answer without code generation. |
+| **Self-contained toolchain** | No LLVM, no assembler, no external linker. `swc syntax` and `swc sema` answer without code generation. |
 | **Scripts and projects, one toolchain** | Run a `.swgs` file directly, or grow it into a workspace of modules that build into executables, shared libraries or static libraries. |
 | **Built to be driven** | One plain ASCII line grammar, a stable identifier on every diagnostic, and cheap `syntax` and `sema` commands. People, scripts and AI agents read the same output. |
-| **A language reference that runs** | Every example in the reference is parsed, type-checked and executed by the compiler that publishes it, so the documentation cannot drift from the language. |
+| **A language reference that runs** | The reference is written as Swag sources, and the compiler that publishes it parses, type-checks and tests them. |
 
-Two build configurations cover most needs. `devmode` (the default) keeps safety and sanity checks
-with optimized code, and `release` drops the runtime guards for speed. The borrow rules apply in
-both.
+There are three build configurations. `devmode` (the default) keeps the safety checks with optimized
+code, `release` drops the runtime guards for speed, and `release-safe` keeps them in an optimized build.
+The borrow rules apply in all of them.
 
 ## Built with Swag
 
-The standard library and every shipped application are written in Swag.
+The compiler, the standard library and every shipped application are written in Swag.
 
 - **Standard library**: collections, text and Unicode, files, JSON and serialization, networking,
-  cryptography, a vector renderer, a desktop GUI toolkit, audio, video and TrueType fonts.
-- **Swag Scope**: a universal file viewer with 25 viewers, from PDF, DOCX and EPUB to images, video
+  cryptography, a vector renderer, a 3D renderer, a desktop GUI toolkit, audio, video and TrueType fonts.
+- **The compiler**: a [module of the standard library](bin/std/modules/compiler) that other programs can embed.
+- **Swag Scope**: a universal file viewer with 29 viewers, from PDF, DOCX and EPUB to images, video
   and hexadecimal, in one offline executable.
 - **Swag Capture**: screen, window and area capture with an annotation editor.
 - **Swag Vault**: encrypted containers mounted as drives, with hidden volumes.
@@ -100,17 +101,15 @@ The standard library and every shipped application are written in Swag.
 
 ## Get started
 
-Download the `swag` archive of your system from the [latest release](https://github.com/swag-lang/swc/releases/latest): Windows or Linux
-on x86-64. Extract it, and add its folder to your `PATH`. It holds the compiler, the standard modules, the examples and
-the help pages, and there is nothing else to install. The same page has Swag Scope, Swag Capture and Swag Vault.
+Download the `swag` archive of your system, Windows or Linux on x86-64, from the
+[latest release](https://github.com/swag-lang/swc/releases/latest). It holds the compiler, the standard
+modules, the examples and the help pages. Extract it and add its folder to your `PATH`. The same page has
+Swag Scope, Swag Capture and Swag Vault, and lists the known limits of the release.
 
-To work on the compiler itself, clone this repository, then build `swc` from its last release:
-
-```sh
-python3 tools/tool.py swc
-```
-
-[tools/README.md](tools/README.md) describes that cycle.
+On Linux, also set the `SWAG_PATH` variable to that folder: release 0.1.1200 needs it to find the standard
+modules when you start `swc` by its name. A program with a window needs X11 or XWayland and the packages
+`libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`, and `libfaudio0` for sound (names of Debian and
+Ubuntu).
 
 Open a new terminal, then:
 
@@ -126,8 +125,19 @@ swc new module hello
 swc run --workspace hello --workspace-module hello
 ```
 
-Run `swc help` for every command. Try a real program with `swc bin/examples/scripts/snake.swgs`,
-or read the [Flappy Bird script](bin/examples/scripts/flappy.swgs), a complete game in one file.
+Run `swc help` for every command. In the extracted folder, try a complete game with
+`swc examples/scripts/flappy.swgs`, or [read its source](bin/examples/scripts/flappy.swgs).
+
+### Build the compiler from source
+
+With Git and Python 3.9 or later, clone this repository and build `swc` from its last release. No C or C++
+compiler is needed. Use `python` on Windows and `python3` on Linux:
+
+```sh
+python3 tools/tool.py swc
+```
+
+[tools/README.md](tools/README.md) describes that cycle and every other repository command.
 
 ## Documentation
 
@@ -135,36 +145,31 @@ The documentation is generated from this repository, and its sources are the fil
 
 | Read | Source |
 |---|---|
-| Landing page, getting started, scripting, build and test guides | [`bin/reference/modules/web/src`](bin/reference/modules/web/src) |
+| [Getting started](bin/reference/modules/web/src/getting-started.md), [scripting](bin/reference/modules/web/src/swag-as-script.md), [what the compiler does](bin/reference/modules/web/src/why-swag.md), [measurements](bin/reference/modules/web/src/performance.md) | [`bin/reference/modules/web/src`](bin/reference/modules/web/src) |
 | Language reference, executable and tested | [`bin/reference/modules/language/src`](bin/reference/modules/language/src) |
 | Standard library guides and API comments | [`bin/std/modules`](bin/std/modules) |
-| Runtime | [`bin/runtime`](bin/runtime) |
-| Open work, with evidence and acceptance criteria | [`backlog`](backlog) |
+| Design of the compiler | [`docs/design/compiler`](docs/design/compiler/README.md) |
+| Design of the applications and the GUI | [`docs/design/silence`](docs/design/silence/README.md) |
 
-Generate the site into `bin/help` with `python tools/tool.py docs dm` on Windows or
-`python3 tools/tool.py docs dm` on Linux. See the [tool guide](tools/README.md) for all commands.
+With `swc` built, `python3 tools/tool.py docs` generates the site into `bin/help`.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| [`src/`](src) | The compiler: language pipeline, native and JIT backend, documentation and formatting |
+| [`bin/std/modules/compiler/`](bin/std/modules/compiler) | The compiler: language, backends, linkers, documentation and formatting |
+| [`tools/compiler/swc/`](tools/compiler/swc) | The `swc` program over that module |
 | [`bin/runtime/`](bin/runtime) | The runtime every program links against |
 | [`bin/std/`](bin/std) | The standard modules |
 | [`bin/apps/`](bin/apps) | Swag Scope, Swag Capture and Swag Vault |
 | [`bin/examples/`](bin/examples) | Scripts and example modules |
 | [`bin/reference/`](bin/reference) | The language reference and the website pages |
 | [`bin/unittests/`](bin/unittests) | Compiler regression tests, by pipeline stage |
-| [`bin/help/`](bin/help) | Generated documentation site |
-| [`tools/`](tools) | Build, test, packaging, maintenance and benchmarks |
-| [`docs/`](docs) | Design specifications and measurement reports |
+| [`tools/`](tools) | Build, test, packaging and maintenance |
+| [`bench/`](bench) | Benchmarks and their reports |
+| [`docs/`](docs) | Design specifications and campaign reports |
 | [`backlog/`](backlog) | Unfinished work, one file per domain |
-
-## Status
-
-Swag is a pre-1.0 language and the whole repository is a work in progress. Syntax and library APIs can change between
-revisions, and there are no macOS or ARM backends yet. The roadmap lives in [`backlog/`](backlog),
-one file per domain, with the evidence behind every entry.
+| [`src/`](src) | The previous compiler, in C++: a fallback until it is removed |
 
 ## Working on the repository
 
@@ -174,5 +179,6 @@ layer that can prove them.
 
 ## License
 
-Swag is released under the [MIT License](LICENCE). Third-party components and their notices are
-listed in [`bin/THIRDPARTY.md`](bin/THIRDPARTY.md).
+Swag is released under the [MIT License](LICENCE), except the Swag Vault application, which is under
+the [GPL](bin/apps/modules/swagvault/LICENCE.md). Third-party components and their notices are listed in
+[`bin/THIRDPARTY.md`](bin/THIRDPARTY.md).

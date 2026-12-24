@@ -121,9 +121,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools, its backlog
   and its coding rules. Outside it, `tools/tool.py`, `tools/linux.py`, `tools/linux-tests.py`, `tools/windows_tools.py`,
   `tools/setup.sh` and `tools/README.md` still name it.
-- Evidence: `performance.md` and the table of `README.md` give figures measured with the C++ compiler, and link to its
-  backlog, as `why-swag.md` does. `why-swag.md` shows `sanity_err_collection_mutated`, which `swc` does not find
-  yet (std.compiler.022).
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
 - Evidence: the pages of `bin/help` were not written again since `swc` became the compiler of the repository.
@@ -132,9 +129,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   before the rename, which needs every session to pause.
 - Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
   It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
-  `python tools/tool.py docs`. Measure the figures of
-  `performance.md` again with `swc`.
+- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these tools.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swc` and every
   workspace.
 - Related: std.compiler.035, std.compiler.042
@@ -776,7 +771,9 @@ that `swc` has to reach, not work on `swc-cpp`.
   commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
 - Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
   release and a new base. Until then, compare a strange release result with devmode.
-- Done when: the latest published release and the base compiler hold the correction.
+- Done when: the latest published release and the base compiler hold the correction. That release also finds its
+  standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
+  `getting-started.md`.
 
 ### std.compiler.090 — Recognize a type across a library that a program loads itself
 

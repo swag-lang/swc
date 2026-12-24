@@ -1,13 +1,13 @@
 # The compiler module
 
-`bin/std/modules/compiler` is a Swag compiler written in Swag, as a library. It is meant to replace
-the C++ compiler in `src/`, and to serve every program that has to read or run Swag: an editor, a
+`bin/std/modules/compiler` is the Swag compiler, written in Swag as a library. `swc`, the program of
+`tools/compiler/swc`, is built on it. It replaces the C++ compiler in `src/`, and serves every program that has to read or run Swag: an editor, a
 formatter, a documentation tool, a game that embeds scripts. This page states its design for the
 people who change it. Remaining work is in
 [std.compiler.md](../../../backlog/std.compiler.md).
 
-The C++ compiler still builds this module, this repository and every shipped application. Read the
-status of each layer below before relying on it.
+`swc` builds itself, this repository and every shipped application. The C++ compiler, `swc-cpp`, stays as
+a fallback until it is deleted. Read the status of each layer below before relying on it.
 
 ## Goals
 
@@ -669,36 +669,19 @@ follows the others for the subset it accepts: a case enters its tests with the f
   names, not a sandbox: a script that writes through an address can write anywhere.
 - No layer exists only for embedding. A host combines the same layers as the compiler.
 
-## The road to self-hosting
+## Building and trying it
 
-The C++ compiler retires in stages. Each one is a command that passes or fails, and none starts by
-trusting the previous one: the corpus is `bin/`, and the C++ compiler is the oracle.
-
-| Stage | Proof |
-| --- | --- |
-| 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
-| 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
-| 3. Tools | The public API pages of `bin/help` come out identical, the differences listed above aside. Reached during development. `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. Reached during development, on clean and on damaged sources with several configurations. |
-| 4. Semantic | `bin/unittests/sema` passes, errors included. |
-| 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
-| 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |
-| 7. Bootstrap | The compiler builds itself (A), A builds B, B builds C, and B and C are identical files. |
-| 8. Parity | Build time, memory and speed of the generated programs are within the agreed bounds of the C++ compiler, on `bench/`. |
-| 9. Switch | The shipped `swc` is this one for a whole release, then `src/` is removed. |
-
-Stage 7 needs a published compiler to start from. `bin/published/` holds one for each host, and keeps
-that role after the C++ sources are gone.
-
-## Trying it
-
-`tools/compiler/swc` is the program over the driver. It takes the commands of `swc-cpp` for sources that
-the semantic pass accepts:
+`python tools/tool.py swc` builds the compiler with its last published release, which
+`tools/compiler/swc-base.json` pins, as [tools/README.md](../../../tools/README.md) describes. The program takes
+the commands below:
 
 ```text
-swc build --module tools/compiler/swc -bc release -od <output>
-<output>/swc run -f hello.swg
-<output>/swc hello.swgs arguments
+swc run -f hello.swg
+swc hello.swgs arguments
 ```
+
+What remains before the C++ sources can go is
+[std.compiler.020](../../../backlog/std.compiler.md).
 
 ## Validation
 

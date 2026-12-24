@@ -104,12 +104,11 @@ dependency the program takes in is built with debug information too, and its
 symbols reach the program's own debug file. A debug build keeps what a debugger
 needs, such as a stack copy of each parameter, so it is a different program and
 lives beside the plain one instead of replacing it: its artifacts go under the
-configuration name followed by '-debug', as in 'devmode-debug'. Alternating
-between the two rebuilds neither.
+configuration name followed by '-debug', as in 'devmode-debug'.
 
 The target architecture currently exposed by '--arch' is 'x86_64'. Select the
 artifact with '--artifact-kind' ('-ak'): 'executable', 'shared-library',
-'object', or 'test'.
+'static-library', 'object', 'export', or 'test'.
 
 # Common Workflows
 
@@ -125,8 +124,8 @@ swc format -mf <workspace>/modules/app --dry-run
 ```
 
 '--dry-run' previews planned stages without executing compile-time code, native
-tools, tests, or emitted programs. '--show-config' prints the resolved command,
-environment, toolchain, and artifact configuration, then exits.
+tools, tests, or emitted programs. '--show-config' prints the value of the options,
+then exits.
 
 A build compiles the selected module and those that it imports from their sources, each
 time, into one file. It keeps no compiled code between two builds, so nothing can be out of
@@ -140,8 +139,8 @@ so it still answers on a tree that no longer builds.
 
 | Option | Removes |
 |---|---|
-| '--workspace PATH' | The '.output' and '.tmp' directories of that workspace |
-| '--workspace-module NAME' | That module's artifacts and intermediate files |
+| '--workspace PATH' | The '.output' directory of that workspace |
+| '--workspace-module NAME' | That module's artifacts |
 | '--module PATH' | The '.output' directory under that module root, and '--out-dir' and '--work-dir' when they are set |
 | '--cache' | The code that is kept for the next run of the scripts |
 | '--cache-days N' | With '--cache', only the copies unused for at least N days |

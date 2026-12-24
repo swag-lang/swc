@@ -329,8 +329,8 @@ private func roundedProduct(b: *IrBuilder)->u32
     return b.emit(.MulF, .F64, .F64, 0, 1, RoundedFloat)
 }
 
-// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves `a * b - c`, the marked
-// operations and the strict functions.
+// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves the marked operations and the
+// strict functions.
 #test
 {
     #[Swag.CallingConvention(.C)]
@@ -389,7 +389,7 @@ private func roundedProduct(b: *IrBuilder)->u32
         for i in 9_u32
         {
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
-            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 2 or i == 5 or i == 6 ? 0.0 : rest))
+            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 5 or i == 6 ? 0.0 : rest))
         }
 
         Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
@@ -460,4 +460,22 @@ private func roundedProduct(b: *IrBuilder)->u32
             }
         }
     }
+}
+
+// What describes the code by the index of its instructions can follow them when the opposite of a float joins them.
+#test
+{
+    var b: IrBuilder
+    let params = [IrType.F64, IrType.F64, IrType.F64]
+    discard b.begin("sum", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, b.binary(.MulF, .F64, 0, 1), 2))
+    discard b.begin("difference", .F64, params)
+    b.ret(.F64, b.binary(.SubF, .F64, b.binary(.MulF, .F64, 0, 1), 2))
+
+    var places: Array!{u32}
+    contractFloats(ref b.module.functions[0], ref places)
+    Swag.require(places.isEmpty())
+    contractFloats(ref b.module.functions[1], ref places)
+    Swag.require(Slice.equals(places.toSlice(), [0_u32, 1, 3, 4]))
+    Swag.require(b.module.functions[1].code[1].op == .NegF)
 }

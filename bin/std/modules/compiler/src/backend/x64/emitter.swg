@@ -2991,7 +2991,7 @@ private impl Emitter
     {
         let double  = inst.type == .F64
         let scratch = .abi.floatScratch
-        let opcode  = cast(u8, MulAddCode) + (inst.flags & .Invert ? 5_u8 : 1)
+        let opcode  = cast(u8, MulAddCode) + (inst.flags & .Invert ? 5_u8 : 1) + (inst.flags & .Swapped ? 2_u8 : 0)
         let dst     = .regOf(inst.dst)
         let factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
         var a       = .source(inst.a, scratch + 1)

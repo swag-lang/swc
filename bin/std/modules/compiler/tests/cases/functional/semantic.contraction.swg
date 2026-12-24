@@ -1,6 +1,6 @@
 #global private
 
-// A product and the sum that uses it are rounded once, by the rules of the source: `a * b - c` is not, nor a product
+// A product and the sum that uses it are rounded once, by the rules of the source, but for a product
 // that something else reads, one whose factor changed since, one from another block, a total that a loop adds to, or
 // what a strict function says. Every way to run the program gives the same answers.
 #test
@@ -10,6 +10,15 @@
         func right(a, b, c: f64)->f64      => c + a * b
         func opposite(a, b, c: f64)->f64   { let n = -c; return n - a * b; }
         func difference(a, b, c: f64)->f64 { let n = -c; return a * b - n; }
+        func products(a, b, c: f64)->f64   { let n = -c; return a * b - n * 1.0; }
+
+        func turning(a, b, c: f64)->f64
+        {
+            var result: f64
+            let n = -c
+            for 2 { result = a * b - n * 1.0; }
+            return result
+        }
 
         func named(a, b, c: f64)->f64
         {
@@ -74,12 +83,12 @@
             Swag.print(difference(g_X, g_X, g_Y) != 0, " ", named(g_X, g_X, g_Y) != 0, " ", twice(g_X, g_X, g_Y) != 0, " ")
             Swag.print(changed(g_X, g_X, g_Y) != 0, " ", later(g_X, g_X, g_Y) != 0, " ", total(g_X, g_X, g_Y) != 0, " ")
             Swag.print(added(g_X, g_X, g_Y) != 0, " ", strict(g_X, g_X, g_Y) != 0, " ")
-            Swag.print(short(g_Short, g_Short, -1.0_f32 - 1.0 / 2048.0) != 0)
+            Swag.print(short(g_Short, g_Short, -1.0_f32 - 1.0 / 2048.0) != 0, " ", products(g_X, g_X, g_Y) != 0, " ", turning(g_X, g_X, g_Y) != 0)
         }
         """
 
-    expectOutput(Program, "true\ntrue true true false true false false false false true false true", {contractsFloats: true})
-    expectOutput(Program, "true\nfalse false false false false false false false false false false false")
+    expectOutput(Program, "true\ntrue true true true true false false false false true false true false true", {contractsFloats: true})
+    expectOutput(Program, "true\nfalse false false false false false false false false false false false false false")
 }
 
 // Vectors follow the same rules, but for the total of a loop. A factor that changes after the product keeps the value
@@ -140,6 +149,6 @@
         }
         """
 
-    expectOutput(Program, "true true true false true true false true false false ", {contractsFloats: true})
+    expectOutput(Program, "true true true true true true false true false false ", {contractsFloats: true})
     expectOutput(Program, "false false false false false false false false false false ")
 }

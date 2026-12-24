@@ -21,7 +21,7 @@ private struct AddedInst
 
 private impl Contraction
 {
-    mtd run(function: *IrFunction)
+    mtd run(function: *IrFunction, places: maybe *Array!{u32})
     {
         .count(function)
         for ref block, number in function.blocks
@@ -31,10 +31,15 @@ private impl Contraction
                 let inst = ref function.code[index]
                 if (inst.op == .AddF or inst.op == .SubF) and inst.imm != RoundedFloat
                 {
-                    // The second operand comes first. The machine of the reference compiler rounds `a * b - c` twice.
-                    if not .contract(function, block.first, index, inst.b, inst.a, .loops[number]) and inst.op == .AddF
+                    // The second operand comes first, except for a difference in a loop: `x * x - y * y + z` then waits
+                    // less for `x`, that the loop often computes from itself.
+                    let isLoop = .loops[number]
+                    let isLeft = isLoop and inst.op == .SubF
+                    let left   = inst.a
+                    let right  = inst.b
+                    if not .contract(function, block.first, index, isLeft ? left : right, isLeft ? right : left, isLoop)
                     {
-                        discard .contract(function, block.first, index, inst.a, inst.b, .loops[number])
+                        discard .contract(function, block.first, index, isLeft ? right : left, isLeft ? left : right, isLoop)
                     }
                 }
 
@@ -42,9 +47,12 @@ private impl Contraction
                 {
                     if .isExactLanes(inst, .Add) or .isExactLanes(inst, .Sub)
                     {
-                        if not .contractLanes(function, block.first, index, cast(u32, inst.imm), inst.b) and vectorOpOf(inst.detail) == .Add
+                        let isLeft = .loops[number] and vectorOpOf(inst.detail) == .Sub
+                        let left   = inst.b
+                        let right  = cast(u32, inst.imm)
+                        if not .contractLanes(function, block.first, index, isLeft ? left : right, isLeft ? right : left)
                         {
-                            discard .contractLanes(function, block.first, index, inst.b, cast(u32, inst.imm))
+                            discard .contractLanes(function, block.first, index, isLeft ? right : left, isLeft ? left : right)
                         }
                     }
 
@@ -58,7 +66,7 @@ private impl Contraction
             }
         }
 
-        .insert(function)
+        .insert(function, places)
     }
 
     mtd count(function: *IrFunction)
@@ -145,7 +153,7 @@ private impl Contraction
             return false
         }
 
-        // A total that a loop adds to keeps its two roundings, as with the reference compiler.
+        // A total that a loop adds to keeps its two roundings: each turn waits for the one before.
         if isLoop and .writes[other] > 1
         {
             let next = ref function.code[index + 1]
@@ -155,8 +163,15 @@ private impl Contraction
             }
         }
 
-        var scale = factor.a
-        if sum.op == .SubF
+        var scale  = factor.a
+        var addend = other
+        if sum.op == .SubF and product == sum.a
+        {
+            // `a * b - c` is `a * b + -c`.
+            addend = function.addValue(sum.type)
+            .add(index - 1, IrInst{op: .NegF, type: sum.type, dst: addend, a: other, position: sum.position})
+        }
+        else if sum.op == .SubF
         {
             // `c - a * b` is `-a * b + c`, and the opposite of a float is exact.
             factor.op = .NegF
@@ -165,7 +180,7 @@ private impl Contraction
 
         sum.a   = scale
         sum.b   = factor.b
-        sum.imm = other
+        sum.imm = addend
         sum.op  = .MulAddF
         if factor.op == .NegF
         {
@@ -238,7 +253,7 @@ private impl Contraction
             scale = copied
         }
 
-        let selector = vectorOpOf(sum.detail) == .Sub ? NegatedProduct : 0
+        let selector = vectorOpOf(sum.detail) == .Add ? 0_u8 : product == sum.b ? NegatedAddend : NegatedProduct
         function.code[index] = IrInst{op: .Vector, type: sum.type, dst: NoValue, a: product, b: scale, position: sum.position, imm: other, detail: vectorDetail(.MulAdd, isWide, selector)}
         .add(index, IrInst{op: .MemCopy, dst: NoValue, a: sum.a, b: product, position: sum.position, imm: size, detail: 1})
         return true
@@ -276,8 +291,8 @@ private impl Contraction
         .added[i] = {index, inst}
     }
 
-    // Puts the new instructions in the code.
-    mtd insert(function: *IrFunction)
+    // Puts the new instructions in the code, and tells in `places` where each one goes.
+    mtd insert(function: *IrFunction, places: maybe *Array!{u32})
     {
         if .added.isEmpty()
         {
@@ -285,6 +300,11 @@ private impl Contraction
         }
 
         let code = #move function.code
+        if places
+        {
+            reset(ref deref places, code.count + 1, 0)
+        }
+
         var next = 0_u64
         for ref block in function.blocks
         {
@@ -294,6 +314,11 @@ private impl Contraction
             for index in first until last
             {
                 function.code.add(code[index])
+                if places
+                {
+                    places[index + 1] = cast(u32, function.code.count)
+                }
+
                 while next < .added.count and .added[next].index == index
                 {
                     function.code.add(.added[next].inst)
@@ -313,10 +338,14 @@ private impl Contraction
 //
 // Everything that runs the function must do it: call this on the code that the sources give, before any pass
 // copies or moves it. The interpreter, the machine code and a constant then give the same bits, wherever the
-// function is copied. `a * b - c` and a total that a loop adds to keep their two roundings, and so do the
-// operations marked with [[Compiler.RoundedFloat]] or [[Compiler.RoundedLanes]], and a function with
-// [[Compiler.IrFunction.isStrictFloat]]. Vectors follow the same rules, but for the total of a loop.
-func contractFloats(function: *IrFunction)
+// function is copied. A total that a loop adds to keeps its two roundings: each turn then waits for an addition,
+// not for the longer operation. So do the operations marked with [[Compiler.RoundedFloat]] or
+// [[Compiler.RoundedLanes]], and a function with [[Compiler.IrFunction.isStrictFloat]]. Vectors follow the same
+// rules, but for the total of a loop.
+//
+// When this adds instructions, `places` gets the place of what comes before each instruction, and of the end: one
+// more than there were instructions. It is left as it is otherwise.
+func contractFloats(function: *IrFunction, places: maybe *Array!{u32} = null)
 {
     var hasProduct = false
     for ref inst in function.code
@@ -327,6 +356,6 @@ func contractFloats(function: *IrFunction)
     if hasProduct and not function.isStrictFloat
     {
         var pass: Contraction
-        pass.run(function)
+        pass.run(function, places)
     }
 }

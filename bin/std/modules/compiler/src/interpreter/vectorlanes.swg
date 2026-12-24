@@ -455,11 +455,14 @@ private impl Lanes
             }
 
             // The opposite of a float only changes its sign.
-            let sign = op == .MulAdd and selector == NegatedProduct ? 1_u64 << (sizeOf(type) * 8 - 1) : 0
+            let isSum      = op == .MulAdd
+            let topBit     = 1_u64 << (sizeOf(type) * 8 - 1)
+            let sign       = isSum and selector == NegatedProduct ? topBit : 0
+            let addendSign = isSum and selector == NegatedAddend ? topBit : 0
             for i in count
             {
                 let a   = .a(type, i)
-                let b   = .b(type, i)
+                let b   = .b(type, i) ^ addendSign
                 let old = read(ref .target[0], type, i) ^ sign
                 if op == .MulAdd52Low or op == .MulAdd52High
                 {

@@ -589,3 +589,13 @@ ships; history lives in Git, not here.
 - Done when: `integration.fonts` passes on Linux, or its test does not claim Linux and the documentation of
   `Font.resolveRune` states the difference.
 - Related: std.pixel.027
+
+### std.pixel.053 — Cut the arcs of a path the same way whatever the last bit of the angle
+
+- Evidence: `appendArc` in `bin/std/modules/pixel/src/svg/parse.swg` cuts an arc with `ceil(angle / 90 degrees)`. A
+  corner is a quarter turn, so the last bit of the angle decides between one cubic and two. In `icons.svg`, about one
+  corner in four takes two. When a change of the rounding moved one of them, a pixel of the icon `Remove` moved by 40 levels.
+- Evidence: with a tolerance that gives one cubic to each quarter turn, 178 pixels of the 32-pixel icons change, by up to
+  27 levels; with one that gives two, 584 pixels do. So the theme rasters and the golden images have to be made again.
+- Next: take one cubic for a quarter turn, with a tolerance, then regenerate the theme rasters and record the images that change.
+- Done when: the number of cubics of an arc no longer depends on a rounding.

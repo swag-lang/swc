@@ -279,11 +279,10 @@ it, so discuss the contract before the code.
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
   with `backend.math.fma`, which `release` and `release-safe` set, as with `swc-cpp`.
-- `swc-cpp` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
-  merged and not the other. We copy the part that a rule can state: never `a * b - c`, a product read twice, a
-  total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc-cpp` can
-  differ from ours: by one level in most cases, and by more where a rounding decides the side of an edge or the sign of
-  a zero.
+- What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
+  whose turns would wait longer, and a function under `Swag.StrictFloat`. Of `a * b - c * d`, the second product is the one
+  merged, but the first one in a loop, which then waits less for what it computes from itself. Golden images made by `swc-cpp` can differ from ours: by one level in most cases, and by more where a rounding
+  decides the side of an edge or the sign of a zero.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.

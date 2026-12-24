@@ -14,7 +14,7 @@ using Core
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
 //   the bytes when the first one is the highest;
 // - `~x & y` is one operation;
-// - `-x * y + z`, rounded once, is one operation too;
+// - `-x * y + z` and `x * y - z`, rounded once, are one operation too;
 // - `x << 3 + y` is one operation, and `x * 10 + y` is two that are faster than the product alone;
 // - `(x & y) ^ (x & z)` is `x & (y ^ z)`, and the same with `|`.
 //
@@ -66,7 +66,7 @@ impl Combiner
                 if inst.form == .MulAdd and body.values[inst.dst].uses
                 {
                     .at = i
-                    .negateProduct(inst)
+                    .foldOpposites(inst)
                     continue
                 }
 
@@ -565,8 +565,8 @@ private impl Combiner
         return true
     }
 
-    // `-x * y + z` subtracts the product, and two opposites cancel out.
-    mtd negateProduct(inst: *Inst)
+    // `-x * y + z` subtracts the product, two opposites cancel out, and `x * y + -z` subtracts `z`.
+    mtd foldOpposites(inst: *Inst)
     {
         for isSecond in [false, true]
         {
@@ -591,6 +591,14 @@ private impl Combiner
             }
 
             inst.flags ^= .Invert
+            .erase(def)
+        }
+
+        let def = .innerDef(inst.b)
+        if def and def.op == .NegF and def.form == .None and def.flags == .Zero and .isSame(def.a, .indexOf(def))
+        {
+            inst.b     = def.a
+            inst.flags |= .Swapped
             .erase(def)
         }
     }

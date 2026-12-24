@@ -94,7 +94,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
   `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
-  loop, and the globals that code can write. Nothing checks yet the executors, the channels and the stale values.
+  loop, and the globals that code can write. It also
+  refuses the stale values and the split updates (`threads.stale.swg`). Nothing checks yet the executors and the channels.
+- Evidence: the stale values are followed in one function, through its variables and the results of its calls. A value that goes through
+  another object is not followed, nor what a loop decides for its next turn, since a loop that stops when nothing is left is right.
 - Evidence: `threads.outlives.swg` stays in `open` until a strict function has the errors of the strict checkers only: today's
   `sanity_err_borrow_escape` comes on the same lines (design.safety.004).
 - Evidence: the elements that `opIndexPtr` of `Core.Array` and `Core.StaticArray` gives are taken as apart, by the names of these types.
@@ -111,7 +114,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
   loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
-  with `lends values` alone and the captures that move, then the stale values, then the waits of the runtime.
+  with `lends values` alone and the captures that move, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

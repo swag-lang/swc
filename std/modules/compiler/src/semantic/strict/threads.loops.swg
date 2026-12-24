@@ -632,7 +632,7 @@ private func moved(form: TurnForm, offset: u64)->TurnForm
 }
 
 // Returns whether a function gives the address of the element that an index names, and of no other one.
-private func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
+func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
 {
     if info.symbol == 0 or
        info.paramCount != 2 or

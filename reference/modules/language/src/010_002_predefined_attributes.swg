@@ -229,7 +229,8 @@ lock is only taken under one of a lower 'Level', and the clauses 'holds', 'locks
 'never locks' are right. A lock is taken by 'Swag.scopedLock', and by hand only under 'Trusted'.
 It also checks the tasks: what a task can write is for it alone until its 'join', a turn of
 'parallel for' writes the element of its own index, and a global that changes is atomic, 'tls', or
-guarded by a lock.
+guarded by a lock. What a lock guards is not written from a value that an earlier scope of this lock
+showed, unless the code says 'Swag.stale(value)', nor an atomic from its own 'load'.
 
 'SafetyWhat' is shared by runtime safety and static sanity, although not every
 flag has meaningful behavior in both systems. See the dedicated safety and

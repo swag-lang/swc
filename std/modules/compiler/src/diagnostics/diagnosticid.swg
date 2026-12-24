@@ -560,6 +560,7 @@ enum DiagnosticId: u16
     StrictErrSharedWrite
     StrictErrSharedArgument
     StrictErrEscapingView
+    StrictErrStaleValue
 }
 
 // Holds the English text of one message.
@@ -1242,4 +1243,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{sym}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

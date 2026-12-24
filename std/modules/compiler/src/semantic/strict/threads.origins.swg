@@ -132,6 +132,12 @@ impl ThreadOrigins
         return isOne ? .first[value] - 1 : NoValue
     }
 
+    // Returns whether several instructions give a value, or one and the caller.
+    mtd const isAssigned(value: IrValue)->bool
+    {
+        return .first[value] != 0 and (value < .function!.paramCount or .next[.first[value] - 1] != 0)
+    }
+
     // Returns the last instruction before `at` that writes a place of the stack, or `NoValue`.
     mtd const writeBefore(at, slot: u32, offset: u64)->u32
     {

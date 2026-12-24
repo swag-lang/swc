@@ -15,6 +15,9 @@ struct ThreadChecker
         findings: maybe *Array!{StrictFinding}
         places:   ThreadPlaces
         tasks:    TaskChecker
+        stale:    StaleChecker
+        uses:     Array!{GuardedUse}     // Guarded storage that the code reaches
+        waits:    Array!{GuardedWait}
         held:     Array!{HeldLock}        // Those of the current instruction, in the order they were taken
         kept:     Array!{HeldLock}        // Those at the start of the blocks that something jumps to
         states:   Array!{HeldState}       // Where they are in `kept`, by block
@@ -82,12 +85,16 @@ impl ThreadChecker
         .tasks.check(function, findings)
         .function = function
         .findings = findings
+        .uses.clear()
+        .waits.clear()
         .readSignature()
         if .isStated or .needsWalk()
         {
             .places.readClosure(function.program, function.code, function.info)
             .walk()
         }
+
+        .stale.check(function, ref .uses, ref .waits, findings)
 
         // The function belongs to who calls.
         .function = null
@@ -573,7 +580,10 @@ private impl ThreadChecker
         if .held.isEmpty() or .held.back().isShared or not .held.back().place.isSame(lock)
         {
             .report(.StrictErrLockOrder, inst.position, {"type", "waitFor"})
+            return
         }
+
+        .waits.add({.at, .held.back().at})
     }
 
     // Checks that the locks that the signature of a callee names are held.
@@ -613,6 +623,17 @@ private impl ThreadChecker
         return false
     }
 
+    // Returns the instruction that takes a lock that is held, or `NoValue` when the caller has it.
+    mtd const scopeOf(place: ThreadPlace)->u32
+    {
+        for ref item in .held where item.place.isSame(place)
+        {
+            return item.at
+        }
+
+        return NoValue
+    }
+
     // Returns whether a place is in a variable of the function, or in the result that it makes, which no other task has.
     mtd const isLocal(place: ThreadPlace)->bool
     {
@@ -650,7 +671,14 @@ private impl ThreadChecker
             {
                 .report(.StrictErrUnguardedStorage, mark.position, {"sym", String.from(program.names.get(mark.name))}, {"value", String.from(program.names.get(guard))})
             }
-            else if not .holds(place.at(lock.offset), true)
+            else
+            {
+                .uses.add({place.at(mark.place), program.types.sizeOf(mark.type), at, .scopeOf(place.at(lock.offset)), mark.name})
+            }
+
+            if lock != null and
+               .holds(place.at(lock.offset), false) and
+               not .holds(place.at(lock.offset), true)
             {
                 .share(place.at(mark.place), program.types.sizeOf(mark.type), mark.name)
             }
@@ -676,7 +704,12 @@ private impl ThreadChecker
         {
             .report(.StrictErrUnguardedStorage, inst.position, {"sym", String.from(program.names.get(symbol.name))}, {"value", String.from(program.names.get(guard))})
         }
-        else if not .holds(place, true)
+        else
+        {
+            .uses.add({{.Global, 0, known.offset}, known.size, .at, .scopeOf(place), symbol.name})
+        }
+
+        if .holds(place, false) and not .holds(place, true)
         {
             .share({.Global, 0, known.offset}, known.size, symbol.name)
         }

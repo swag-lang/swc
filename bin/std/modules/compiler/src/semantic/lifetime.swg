@@ -1287,7 +1287,7 @@ func assignOwned(body: *Body, target, value: Operand, left, node: NodeId, isDrop
         return
     }
 
-    // The first value finds nothing to end. As in `swc`, the code cannot leave open whether another path gave one.
+    // The first value finds nothing to end. As in `swc-cpp`, the code cannot leave open whether another path gave one.
     if isDropped and
        (path == 0 or
         body.paths[path - 1].parent == 0 or

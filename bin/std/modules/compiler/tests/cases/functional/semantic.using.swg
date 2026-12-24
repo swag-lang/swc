@@ -311,7 +311,7 @@
     expectOutput(source, "9\n")
 }
 
-// The address of a part that its name alone reaches can become one that writes there, as swc accepts it. What a
+// The address of a part that its name alone reaches can become one that writes there, as swc-cpp accepts it. What a
 // written `me` or another address reaches stays read-only.
 #test
 {

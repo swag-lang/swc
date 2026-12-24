@@ -1,6 +1,6 @@
 # Compiler Command Backlog
 
-This file owns behavior shared across swc commands, including command effects and the boundary between compiler records and launched-program output. Command-specific behavior belongs in the corresponding command file.
+This file owns behavior shared across swc-cpp commands, including command effects and the boundary between compiler records and launched-program output. Command-specific behavior belongs in the corresponding command file.
 
 ### compiler.command.001 — An autonomous caller cannot tell what a command may execute or change
 
@@ -31,7 +31,7 @@ This file owns behavior shared across swc commands, including command effects an
   [the message guide](../../.agents/skills/write-swag-compiler-messages/SKILL.md).
 - Next: separate the program byte stream from driver records on JIT and native paths.
   Use a distinct channel for runtime output, and attach captured failure output to its
-  owning test. Keep one readable compiler format, publish its grammar version in `swc info`
+  owning test. Keep one readable compiler format, publish its grammar version in `swc-cpp info`
   and test the located diagnostic, stage and final command boundaries.
 - Done when: program output can be consumed independently, text resembling a compiler
   record stays program output, and failures and final command results remain identifiable
@@ -40,7 +40,7 @@ This file owns behavior shared across swc commands, including command effects an
 
 ### compiler.command.003 — Explain resolved workspace dependencies
 
-- Evidence: `swc info` inventories project and cache locations. `--dry-run` prints planned stages
+- Evidence: `swc-cpp info` inventories project and cache locations. `--dry-run` prints planned stages
   and paths but does not print resolved dependency edges or why a particular module or artifact
   was selected. [Cargo can show selected dependencies and reverse paths](https://doc.rust-lang.org/cargo/commands/cargo-tree.html).
 - Next: expose the existing resolver result in a workspace dependency report. Include requested

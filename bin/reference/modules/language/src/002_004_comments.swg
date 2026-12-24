@@ -42,7 +42,7 @@ contains block comments.
 /**
 # Comments as Native Documentation
 
-Ordinary '//' comments also document declarations when 'swcs doc' generates an
+Ordinary '//' comments also document declarations when 'swc doc' generates an
 API reference. No special '///' prefix or '@param' tags are needed. Put the
 comment immediately before the declaration, or after a field or enum value
 on the same line.

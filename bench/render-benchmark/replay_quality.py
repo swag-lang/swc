@@ -46,7 +46,7 @@ def build(repo, work, source):
     # Keep compiler intermediates and the executable out of the frozen archive.
     shutil.copytree(source / "src", work / "src")
     shutil.copyfile(source / "module.swg", work / "module.swg")
-    compiler = repo / "tools/compiler/swcs/.output/release/swcs.exe"
+    compiler = repo / "tools/compiler/swc/.output/release/swc.exe"
     command = [compiler, "build", "-d", work / "src", "--module-file", work / "module.swg",
                "-n", "bistrobench", "-bc", "release", "--out-dir", work / "out",
                "--work-dir", work / "work"]

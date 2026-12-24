@@ -695,7 +695,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
         body.openFields.add(fields[i * 2])
         body.openFields.add(values[i].type)
 
-        // As in `swc`, a number without type is only made short in a record that is constant.
+        // As in `swc-cpp`, a number without type is only made short in a record that is constant.
         var value  = values[i]
         let isWide = not isKnown and body.kindOf(value.type) == .FloatLiteral
         let given  = isWide ? convert(body, value, Native.F64, nodes[i]) : settle(body, value, nodes[i])

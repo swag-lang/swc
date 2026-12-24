@@ -114,7 +114,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.015 — A native suite run once ended on a Sema error without a diagnostic
 
-- Evidence: a Linux Release `swc` running `tools/linux-tests.py native --build-cfg devmode
+- Evidence: a Linux Release `swc-cpp` running `tools/linux-tests.py native --build-cfg devmode
   --execution native` stopped three times in semantic analysis with
   `cmd_err_job_failed_silently` ("job 'Sema' returned an error without a diagnostic"), after
   more than 1200 files and no test; every direct rerun, with the DevMode compiler too, passed.
@@ -141,7 +141,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   exactly; the token found instead says where the construct ends in no reliable way today, so
   `addReplaceEdit` still accepts no zero-length span. Removals are done: a stray `var` in a struct
   and a repeated access modifier remove the token and the blanks after it (`Diagnostic::addRemoveEdit`).
-  `swc fix --edits <saved output>` applies the `edit` records of a run after checking each file's
+  `swc-cpp fix --edits <saved output>` applies the `edit` records of a run after checking each file's
   digest, previews with `--dry-run`, and refuses every file when one is stale; a query or MCP
   surface for the same records is open (compiler.query.003).
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
@@ -221,7 +221,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.034 — Refuse a function value that reads a variable it does not capture
 
-- Evidence: `swc` accepts the program below. In devmode the executable stops on an access violation (exit
+- Evidence: `swc-cpp` accepts the program below. In devmode the executable stops on an access violation (exit
   code 139). In release the build ends with `cmd_err_native_constant_storage_unsupported`, which names a
   generated function and no source line. `sema_err_local_function_outer_scope_variable` covers a named
   local function, but not this form.
@@ -333,7 +333,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.040 — Refuse a method that writes a literal whatever the literal holds
 
-- Evidence: read on Linux, 2026-12-23, `swc sema`. A method without `const` is refused on a literal of constants
+- Evidence: read on Linux, 2026-12-23, `swc-cpp sema`. A method without `const` is refused on a literal of constants
   and on the result of a function, and accepted on a literal that holds a run-time value. What it writes is lost
   in the three cases.
 
@@ -385,7 +385,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 
 ### compiler.frontend.043 — A recursion of generic functions called with constants never ends the analysis
 
-- Evidence: this valid program keeps `swc` busy forever, in `devmode` and `release` alike:
+- Evidence: this valid program keeps `swc-cpp` busy forever, in `devmode` and `release` alike:
 
   ```swag
   func even!{T}(n: T)->T => n == 0 ? 1 : odd!{T}(0)
@@ -432,28 +432,28 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Evidence: in `struct H { s: S }`, `func f(p: *const H) { let i: I = p.s }` compiles, and so does `let i: I = .s`
   in a `mtd const`. A method of `I` can then write the field. `p.l[1]`, `deref p` and a field of a `let` are
   refused with `sema_err_cannot_cast_const`, as they should be.
-- Evidence: `swcs` refuses the field of a read-only place. It accepts the field of a `let`, which is the
+- Evidence: `swc` refuses the field of a read-only place. It accepts the field of a `let`, which is the
   opposite mistake.
 - Next: give the field of a read-only place the `const` that an element of an array already gets.
 - Done when: both compilers refuse the two forms, unless the interface is `const`.
 
 ### compiler.frontend.046 — A `using` of an imported module fails from time to time
 
-- Evidence: on 2026-12-24, on Windows 11, `swc build --rebuild --module tools/compiler/swcs -bc release` failed 1 time in
+- Evidence: on 2026-12-24, on Windows 11, `swc-cpp build --rebuild --module tools/compiler/swc -bc release` failed 1 time in
   14 on the same sources, and once more just before, whose message was not kept. It stops at
-  `tools/compiler/swcs/src/main.swg:1:13` with `sema_err_using_not_scope`: `'using' needs a namespace, struct, or enum,
+  `tools/compiler/swc/src/main.swg:1:13` with `sema_err_using_not_scope`: `'using' needs a namespace, struct, or enum,
   but 'Compiler' is neither`. The other runs pass, so `Compiler` is resolved before the import has published its
   namespace, or to another symbol of that name.
 - Next: print the kind of the symbol that was found. Then make a `using` wait for the namespaces of the imports.
 - Done when: 200 builds in a row pass.
-- Related: std.compiler.020, whose first `swcs` comes from this build.
+- Related: std.compiler.020, whose first `swc` comes from this build.
 
 ### compiler.frontend.047 — Give an imported struct one identity in a type test
 
 - Evidence: on 2026-12-24, on Windows 11 in release, `bin/apps/modules/swagscope/tests/cases/functional/viewers/markdown/links.swg:23`
   fails each time. The interface under the pointer holds an `InlineView`, whose name `Swag.kindOf` gives, but
   `w is Markdown.InlineView` is false. It fails since `InlineView` of
-  `bin/std/modules/gui/src/controls/markdown/inlineview.swg` is public (commit `e2f2644e88`). It passes with `swcs`.
+  `bin/std/modules/gui/src/controls/markdown/inlineview.swg` is public (commit `e2f2644e88`). It passes with `swc`.
 - Next: compare the descriptor of the type that `gui` stores in the interface with the one that `swagscope` tests.
-- Done when: the test passes with `swc`, or `src/` is removed.
+- Done when: the test passes with `swc-cpp`, or `src/` is removed.
 - Related: compiler.codegen.017

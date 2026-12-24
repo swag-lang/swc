@@ -27,20 +27,20 @@
 <section class="right"><article class="right-page" id="content">
 <h1 id="Scripting_with_Swag">Scripting with Swag</h1>
 <p>A <span class="code-inline">.swgs</span> file is a standalone Swag program that you run the way you would run a shell script. There is no project to create, no build step to remember, and no executable left behind.</p>
-<p><span class="code-inline">swcs</span> compiles the file and runs its lifecycle hooks through the JIT. That makes scripts a good fit for build tools, asset processing, data crunching, experiments, and whole small applications: the repository's games, simulations and visualizations are all single-file scripts.</p>
+<p><span class="code-inline">swc</span> compiles the file and runs its lifecycle hooks through the JIT. That makes scripts a good fit for build tools, asset processing, data crunching, experiments, and whole small applications: the repository's games, simulations and visualizations are all single-file scripts.</p>
 <p>A script has the same type system, error handling and standard library as a full module. When it outgrows one file, split it with <span class="code-inline">#load</span>. When it outgrows scripting, move its source into a workspace module without rewriting it.</p>
 <h2 id="Create_and_run_a_script">Create and run a script</h2>
-<div class="code-block"><span class="SCde">swcs new script hello
-swcs hello.swgs</span></div>
+<div class="code-block"><span class="SCde">swc new script hello
+swc hello.swgs</span></div>
 <p>The generated file contains a <span class="code-inline">#main</span> hook:</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#main</span>
 {
     <span class="SNsp">Swag</span>.<span class="SFct">print</span>(<span class="SStr">"Hello, world!\n"</span>)
 }</span></div>
 <p>The <span class="code-inline">.swgs</span> extension selects script mode, so there is no separate <span class="code-inline">script</span> command. The path splits the command line in two: what comes before it configures the compilation, and everything after it is the script's own command line, reaching it through <span class="code-inline">Swag.args()</span> and the Core environment helpers.</p>
-<div class="code-block"><span class="SCde">swcs -bc release hello.swgs --colors 16 report.txt</span></div>
+<div class="code-block"><span class="SCde">swc -bc release hello.swgs --colors 16 report.txt</span></div>
 <p><span class="code-inline">-bc release</span> is read by the compiler and <span class="code-inline">--colors 16 report.txt</span> by the script, whatever the words look like. A script therefore owns its own grammar, including options that spell like the compiler's own.</p>
-<p>The script is recognized wherever it sits, so <span class="code-inline">swcs</span> may still be given ordinary <span class="code-inline">run</span> options as long as they precede the path. <span class="code-inline">--run-arg</span> remains the way a <i>module</i> receives arguments; a script has no use for it.</p>
+<p>The script is recognized wherever it sits, so <span class="code-inline">swc</span> may still be given ordinary <span class="code-inline">run</span> options as long as they precede the path. <span class="code-inline">--run-arg</span> remains the way a <i>module</i> receives arguments; a script has no use for it.</p>
 <p><span class="code-inline">setup</span> claims the <span class="code-inline">.swgs</span> extension for the current user, so a script also runs from a double-click, arguments and exit code included.</p>
 <h2 id="Import_compiled_dependencies">Import compiled dependencies</h2>
 <p>Put module setup directives at the top level of the script. This imports the standard <span class="code-inline">core</span> module:</p>
@@ -48,7 +48,7 @@ swcs hello.swgs</span></div>
 
 <span class="SKwd">using</span> <span class="SCst">Core</span></span></div>
 <p><span class="code-inline">swag@std</span> is the standard library beside the compiler that runs the script, and <span class="code-inline">SWAG_PATH</span> answers only for a compiler installed without one. A compiler and its library are one thing, so a second checkout on the same machine keeps its own rather than the one the environment happens to name. A module that library has but has not been built for this configuration is built there and then, rather than reported missing, so a script runs from a checkout that has never been registered or built. The compiler takes the imported modules in from their sources.</p>
-<p>It keeps the code of a script that ran, and the next run starts from it while neither the script, nor a module that it imports, nor the compiler has changed. Run <span class="code-inline">swcs clean --cache</span> to remove this code. Use <span class="code-inline">--show-config</span> to inspect resolved paths and tools.</p>
+<p>It keeps the code of a script that ran, and the next run starts from it while neither the script, nor a module that it imports, nor the compiler has changed. Run <span class="code-inline">swc clean --cache</span> to remove this code. Use <span class="code-inline">--show-config</span> to inspect resolved paths and tools.</p>
 <h2 id="Split_a_script_across_files">Split a script across files</h2>
 <p>Use top-level <span class="code-inline">#load</span> directives for companion source files:</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#load</span>(<span class="SStr">"symbols.swg"</span>)
@@ -76,7 +76,7 @@ swcs hello.swgs</span></div>
 <p>The repository includes games, visualizations, utilities, and demonstrations under <a href="https://github.com/swag-lang/swc/tree/master/bin/examples/scripts">`bin/examples/scripts`</a>. The <a href="flappy.html">Flappy Bird walkthrough</a> explains imports, compile-time module configuration, GUI events, graphics, audio, and asset loading in one file.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swcs</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

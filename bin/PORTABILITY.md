@@ -36,7 +36,7 @@ implemented capabilities, not native source-line counts. `Windows` below means a
 exists in the named owner; it does not imply that a Windows campaign ran on the Linux host.
 `Missing` means Linux has no implementation of that contract, even when common policy exists.
 
-The compiler, `swcs`, uses Core for files, processes, threads and the terminal, as any other program, so its own
+The compiler, `swc`, uses Core for files, processes, threads and the terminal, as any other program, so its own
 host code is limited to the rows below. It writes the programs of both systems on either host: `--os linux`
 and `--os windows` select another target than the host. Its tests with `linux` or `windows` in their name start the
 programs they build. Executables and shared libraries need no assembler, no `cc` and no linker.

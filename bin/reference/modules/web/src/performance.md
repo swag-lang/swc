@@ -2,18 +2,18 @@
 
 Swag is judged here on two things an agent loop depends on: how long the compiler takes to answer,
 and how fast the program it produces runs. Every figure below was measured on one machine, with the
-reference compilers installed beside `swc`, and the programs and the method are given so you can
+reference compilers installed beside `swc-cpp`, and the programs and the method are given so you can
 repeat it. Where Swag is slower, the table says so.
 
 > NOTE:
-> These figures are those of `swc`, the compiler in C++ that `swcs` replaces. They are not measured again with `swcs` yet.
+> These figures are those of `swc-cpp`, the compiler in C++ that `swc` replaces. They are not measured again with `swc` yet.
 
 ## The machine and the method
 
 | Item | Value |
 |---|---|
 | Host | Intel Xeon at 2.1 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
-| `swc` | 0.1.1185, Release build with GCC 14.2 |
+| `swc-cpp` | 0.1.1185, Release build with GCC 14.2 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.24.7 |
 | Runs | Best of 3 for compile times, best of 5 for programs, one process at a time |
 | Correctness | Every program of a kernel prints the same checksum. Only the floating-point checksum of n-body differs in its last digits, between compilers and not only for Swag |
@@ -31,23 +31,23 @@ none of them inlined, then links an executable that calls all of them.
 | Compiler | Time |
 |---|---:|
 | Go 1.24 `go build` | 1.32 s |
-| **`swc` devmode** | **1.95 s** |
+| **`swc-cpp` devmode** | **1.95 s** |
 | rustc `-C opt-level=0` | 2.29 s |
-| **`swc` release** | **2.80 s** |
+| **`swc-cpp` release** | **2.80 s** |
 | gcc `-O0` | 3.13 s |
 | rustc `-O` | 4.72 s |
 | clang `-O2` | 6.31 s |
 | gcc `-O2` | 15.77 s |
 
-With its optimizer on, `swc` release is faster than rustc `-O`, clang `-O2` and gcc `-O2`, by a factor
+With its optimizer on, `swc-cpp` release is faster than rustc `-O`, clang `-O2` and gcc `-O2`, by a factor
 of 1.7, 2.3 and 5.6. Go builds the same file faster still, and the unoptimized builds of rustc and gcc
-sit between `swc` devmode and `swc` release.
+sit between `swc-cpp` devmode and `swc-cpp` release.
 
 Small programs have a fixed cost. The n-body and Mandelbrot kernels below build in about 0.15 to 0.2 s
-with `swc`, where gcc needs 45 to 70 ms, clang 75 to 105 ms and rustc 120 to 150 ms. That cost includes the
+with `swc-cpp`, where gcc needs 45 to 70 ms, clang 75 to 105 ms and rustc 120 to 150 ms. That cost includes the
 runtime that every Swag module compiles with. Once built, an unchanged module rebuilds in about 4 ms.
 
-Scripts skip the link step: `swc hello.swgs` compiles into memory and runs through the JIT in about
+Scripts skip the link step: `swc-cpp hello.swgs` compiles into memory and runs through the JIT in about
 130 ms. The first script or module that imports `core` also builds the standard module, which took
 about 11 s here, and the result is cached for every later run.
 

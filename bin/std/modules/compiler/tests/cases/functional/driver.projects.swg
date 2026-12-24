@@ -7,7 +7,7 @@ using Core
 {
     var work: DriverWorkspace
     work.add("keep.swgs", "1")
-    work.require("new script", "Created:\n  Script: hello.swgs\n  Run: swcs hello.swgs\n  Learn: swcs help\ncommand ok: new hello.swgs\nexit 0\n")
+    work.require("new script", "Created:\n  Script: hello.swgs\n  Run: swc hello.swgs\n  Learn: swc help\ncommand ok: new hello.swgs\nexit 0\n")
     Swag.require(work.text("hello.swgs") == "#main\n{\n    Swag.print(\"Hello, world!\\n\")\n}\n")
     work.require("hello.swgs", "Hello, world!\nexit 0\n")
     work.require("new script keep", "error[cmd_err_new_target_exists]: cannot create 'keep.swgs': the path already exists\ncommand error: new keep.swgs, 1 error\nexit 4\n")
@@ -17,7 +17,7 @@ using Core
     Swag.require(work.text("keep.swgs") == "1" and work.text("a/b/c.swgs") == work.text("hello.swgs"))
 
     work.require("new module one",
-                 "Created:\n  Workspace: one\n  Module: one/modules/one\n  Run: swcs run --workspace one --workspace-module one\n  Learn: swcs help\ncommand ok: new one\nexit 0\n")
+                 "Created:\n  Workspace: one\n  Module: one/modules/one\n  Run: swc run --workspace one --workspace-module one\n  Learn: swc help\ncommand ok: new one\nexit 0\n")
     discard work.run("new module two --workspace one")
     work.require("new module two --workspace one", "error[cmd_err_new_target_exists]: cannot create 'one/modules/two': the path already exists\ncommand error: new one, 1 error\nexit 4\n")
     work.require("run -w one -m two -s", "Hello, world!\nexit 0\n")

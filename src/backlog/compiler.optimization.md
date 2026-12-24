@@ -2,7 +2,7 @@
 
 This file owns transformations of Swag programs: local and intermodule analysis, specialization,
 inlining, loop optimization, profile feedback, and final program layout. It does not track the
-speed or memory use of compiling swc; that belongs in [compiler.build.md](compiler.build.md).
+speed or memory use of compiling swc-cpp; that belongs in [compiler.build.md](compiler.build.md).
 Lowering, ABI, register allocation, and instruction selection belong in
 [compiler.codegen.md](compiler.codegen.md).
 

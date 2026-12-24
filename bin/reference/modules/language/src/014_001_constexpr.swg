@@ -4,7 +4,7 @@
 # Constant-Evaluable Functions
 
 '#[Swag.ConstExpr]' allows a function to participate in a constant expression.
-When the call and everything it depends on are constant, 'swcs' executes it
+When the call and everything it depends on are constant, 'swc' executes it
 during compilation. A call with runtime arguments remains an ordinary runtime
 call.
 

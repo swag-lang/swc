@@ -1,13 +1,13 @@
 #global private
 /**
-# The 'swcs' Command Line
+# The 'swc' Command Line
 
-The language is named Swag; the compiler executable is 'swcs'. Ask the installed
+The language is named Swag; the compiler executable is 'swc'. Ask the installed
 binary for the authoritative option set:
 
 ```text
-swcs help
-swcs help test
+swc help
+swc help test
 ```
 
 The current commands are:
@@ -33,8 +33,8 @@ The current commands are:
 Create and run the smallest script:
 
 ```text
-swcs new script hello
-swcs hello.swgs
+swc new script hello
+swc hello.swgs
 ```
 
 The path defaults to 'hello.swgs'. When a path has no extension, 'new script'
@@ -43,8 +43,8 @@ adds '.swgs'. Existing paths are never overwritten.
 Create an executable module in a new workspace:
 
 ```text
-swcs new module hello
-swcs run --workspace hello --workspace-module hello
+swc new module hello
+swc run --workspace hello --workspace-module hello
 ```
 
 By default, the workspace and module share the requested name. Use
@@ -52,8 +52,8 @@ By default, the workspace and module share the requested name. Use
 workspace with a different name:
 
 ```text
-swcs new module tools --workspace hello
-swcs new module app --workspace my-project
+swc new module tools --workspace hello
+swc new module app --workspace my-project
 ```
 
 # Selecting Input
@@ -114,14 +114,14 @@ artifact with '--artifact-kind' ('-ak'): 'executable', 'shared-library',
 # Common Workflows
 
 ```text
-swcs new script hello
-swcs new module app --workspace my-project
-swcs build -w <workspace> -m app -bc release
-swcs run   -w <workspace> -m app --run-arg first --run-arg second
-swcs sema  -w <workspace> -m app
-swcs doc   -w <workspace> -m app --doc-output-dir <directory>
-swcs syntax -mf <workspace>/modules/app
-swcs format -mf <workspace>/modules/app --dry-run
+swc new script hello
+swc new module app --workspace my-project
+swc build -w <workspace> -m app -bc release
+swc run   -w <workspace> -m app --run-arg first --run-arg second
+swc sema  -w <workspace> -m app
+swc doc   -w <workspace> -m app --doc-output-dir <directory>
+swc syntax -mf <workspace>/modules/app
+swc format -mf <workspace>/modules/app --dry-run
 ```
 
 '--dry-run' previews planned stages without executing compile-time code, native
@@ -135,7 +135,7 @@ script again and replaces that code.
 
 # Cleaning
 
-'swcs clean' removes what a build wrote, and nothing else. It compiles nothing,
+'swc clean' removes what a build wrote, and nothing else. It compiles nothing,
 so it still answers on a tree that no longer builds.
 
 | Option | Removes |
@@ -147,11 +147,11 @@ so it still answers on a tree that no longer builds.
 | '--cache-days N' | With '--cache', only the copies unused for at least N days |
 
 ```text
-swcs clean -w <workspace>
-swcs clean -w <workspace> -m app
-swcs clean --cache
-swcs clean --cache --cache-days 7
-swcs clean -w <workspace> --dry-run
+swc clean -w <workspace>
+swc clean -w <workspace> -m app
+swc clean --cache
+swc clean --cache --cache-days 7
+swc clean -w <workspace> --dry-run
 ```
 
 The command needs at least one of those targets, and never chooses one on its
@@ -164,7 +164,7 @@ code, and the next run of each script compiles it again.
 
 # Formatting
 
-'swcs format' rewrites sources in the canonical Swag style, which is built into
+'swc format' rewrites sources in the canonical Swag style, which is built into
 the compiler. A Swag tree needs no configuration file to be formatted the way
 every other Swag tree is.
 
@@ -195,7 +195,7 @@ values, so redirecting the output into a '.swc-format' file gives a complete,
 documented starting point:
 
 ```text
-swcs format --dump-config -d src > src/.swc-format
+swc format --dump-config -d src > src/.swc-format
 ```
 
 The canonical style deliberately leaves two dimensions alone. Line endings
@@ -208,7 +208,7 @@ break at a time, as high in the expression as it can.
 
 # Documentation Generation
 
-`swcs doc` uses the module's 'Swag.Build.Config.genDoc' configuration. The documentation
+`swc doc` uses the module's 'Swag.Build.Config.genDoc' configuration. The documentation
 kind can generate a public API page, a numbered examples document, or one page
 per source file.
 
@@ -233,7 +233,7 @@ For comment placement, Markdown, symbol links, and module guides, see
 
 # Test Controls
 
-By default, 'swcs test' runs '#test' functions through both the JIT and native
+By default, 'swc test' runs '#test' functions through both the JIT and native
 backend and emits native output. Narrow that behavior when diagnosing a layer:
 
 | Option | Effect |

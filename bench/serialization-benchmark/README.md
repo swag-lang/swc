@@ -220,7 +220,7 @@ Run the focused packed-array encoder profile:
 
 ```sh
 bench=$(mktemp -d /workspace/scratch/tagbin-packed-arrays.XXXXXX)
-tools/compiler/swcs/.output/release/swcs build --module bench/serialization-benchmark/modules/tagbin-packed-arrays \
+tools/compiler/swc/.output/release/swc build --module bench/serialization-benchmark/modules/tagbin-packed-arrays \
   --build-cfg release --out-dir "$bench/out" --work-dir "$bench/work"
 taskset -c 2 "$bench/out/tagbin-packed-arrays"
 ```
@@ -248,7 +248,7 @@ Run:
 
 ```sh
 bench=$(mktemp -d /workspace/scratch/tagbin-maps.XXXXXX)
-tools/compiler/swcs/.output/release/swcs build --module bench/serialization-benchmark/modules/tagbin-maps \
+tools/compiler/swc/.output/release/swc build --module bench/serialization-benchmark/modules/tagbin-maps \
   --build-cfg release --out-dir "$bench/out" --work-dir "$bench/work"
 taskset -c 2 "$bench/out/tagbin-maps" encode
 taskset -c 2 "$bench/out/tagbin-maps" decode
@@ -380,7 +380,7 @@ fixtures. `SWAG_PATH` points it at this checkout's standard modules:
 ```sh
 bench=$(mktemp -d /workspace/scratch/tagbin-benchmark.XXXXXX)
 cp -a bench/serialization-benchmark/modules/tagbin "$bench/tagbin"
-tools/compiler/swcs/.output/release/swcs build --module "$bench/tagbin" --build-cfg release \
+tools/compiler/swc/.output/release/swc build --module "$bench/tagbin" --build-cfg release \
   --out-dir "$bench/out" --work-dir "$bench/work"
 taskset -c 2 "$bench/out/tagbin" \
   "$PWD/bench/serialization-benchmark/static.corpus.json" \

@@ -83,7 +83,7 @@ def main():
     write_changed(stamp, shlex.join(command) + '\n')
     pch = build / 'pch.h'
     write_changed(pch, f'#include "{root / "src/pch.h"}"\n')
-    binary = build / (('swc.dm' if args.configuration == 'devmode' else 'swc') + ('.exe' if windows else ''))
+    binary = build / (('swc-cpp.dm' if args.configuration == 'devmode' else 'swc-cpp') + ('.exe' if windows else ''))
     objects = [build / source.relative_to(root).with_suffix('.o') for source in sources]
     makefile = build / 'Makefile'
     for obj in objects:

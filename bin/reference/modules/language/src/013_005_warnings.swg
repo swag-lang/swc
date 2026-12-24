@@ -20,7 +20,7 @@ Three layers decide how a warning is reported. From the outermost in:
 | Source | '#[Swag.Warning]' on a declaration, a block, or a file |
 
 A decision that names a warning outranks a decision that says '"all"', and at
-equal reach the innermost layer wins. So 'swcs build --warn-as-error all' turns
+equal reach the innermost layer wins. So 'swc build --warn-as-error all' turns
 every warning into an error for that build, while a site that already declared
 '#[Swag.Warning("sema_warn_unreachable_code", .Disable)]' stays silent: naming a
 warning is a deliberate act, and it is not overridden from further out.

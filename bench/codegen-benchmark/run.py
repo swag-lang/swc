@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Compare swcs with gcc, clang, rustc and Go on the same kernels.
+"""Compare swc with gcc, clang, rustc and Go on the same kernels.
 
 Each kernel is the same algorithm written once per language in kernels/. The script builds every
 kernel with every compiler available on PATH, runs each binary, and prints the best wall time of
 the runs in milliseconds together with the first line of output, so a wrong result is visible.
-Run from a Linux checkout after `python3 tools/tool.py swcs`:
+Run from a Linux checkout after `python3 tools/tool.py swc`:
 
     python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 """
@@ -68,8 +68,8 @@ def measure(exe, runs, cpu):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--compiler', help='absolute path to a compiler (default: the release swcs of this checkout)',
-                        default=str(HERE.parents[1] / 'tools/compiler/swcs/.output/release/swcs'))
+    parser.add_argument('--compiler', help='absolute path to a compiler (default: the release swc of this checkout)',
+                        default=str(HERE.parents[1] / 'tools/compiler/swc/.output/release/swc'))
     parser.add_argument('--kernels', default=','.join(KERNELS))
     parser.add_argument('--runs', type=int, default=5)
     parser.add_argument('--cpu', type=int, help='pin each run to this CPU (Linux taskset)')

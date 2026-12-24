@@ -267,7 +267,7 @@
     expectOutput(source, "221")
 }
 
-// An array gives the slice that keeps what it allows. An explicit slice of a `let` is not read-only, as in `swc`.
+// An array gives the slice that keeps what it allows. An explicit slice of a `let` is not read-only, as in `swc-cpp`.
 #test
 {
     let source =

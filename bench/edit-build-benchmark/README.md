@@ -19,7 +19,7 @@ process (`ru_maxrss` from `wait4`), and whether the workspace held outputs befor
 compilers' `info` output and SHA-256 identify them in `results.json`.
 
 ```sh
-python3 bench/edit-build-benchmark/run.py --compiler base=/abs/old/swcs --compiler new=/abs/new/swcs \
+python3 bench/edit-build-benchmark/run.py --compiler base=/abs/old/swc --compiler new=/abs/new/swc \
     --control --rounds 5 --build-cfg release --num-cores 4
 ```
 

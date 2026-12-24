@@ -5,7 +5,7 @@ using Core
 
 // Finds the stores that the caller of a function can see, for `never writes`.
 //
-// A function can write its variables, its result, its error, the value that it ends, and what a value that it just made owns. Any address that does not
+// A function can write its variables, its result, its error, the values that it takes over, and what a value that it just made owns. Any address that does not
 // surely start from one of these can be in the storage of the caller.
 struct WriteReader
 {
@@ -16,7 +16,7 @@ struct WriteReader
         signatures: maybe *const StrictSignatures
         addresses:  AddressReader
         error:      IrValue               // Parameter that shows where an error goes, or `NoValue`
-        receiver:   IrValue               // Parameter that shows the value that the function ends, or `NoValue`
+        target:     u32                   // The function in the module
         captures:   IrValue               // Parameter that shows what a closure captured, or `NoValue`
         states:     Array!{WriteState}     // For each value
         pending:    Array!{u32}
@@ -48,6 +48,33 @@ func endsReceiver(program: *const Program, target: u32)->bool
            info.isMethod and info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "opDrop"
 }
 
+// Returns whether a function takes over the value that its argument `index` shows: the one that it ends, or one that a caller gives with
+// `#move`. It can write this value, which its caller has no more.
+func takesArgument(program: *const Program, target, index: u32)->bool
+{
+    if target >= program.owners.count
+    {
+        return false
+    }
+
+    if index == 0 and endsReceiver(program, target)
+    {
+        return true
+    }
+
+    let info = ref program.functions[program.owners[target]]
+    for i in info.paramCount
+    {
+        let param = ref program.params[info.firstParam + i]
+        if param.isMove and TypeTable.isAggregate(program.types.storageKind(param.type)) and argumentOf(program, info, i) == index
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 // Returns the one of two states that more code sees.
 func worst(first, second: WriteState)->WriteState => cast(u8, first) < cast(u8, second) ? second : first
 
@@ -62,7 +89,7 @@ impl WriteReader
         .signatures = signatures
         .error      = program.marks[target].errorValue
         .captures   = isClosure and .error != code.paramCount - 1 ? code.paramCount - 1 : NoValue
-        .receiver   = endsReceiver(program, target) ? 0_u32 : NoValue
+        .target     = target
         .addresses.read(code)
         .captured.clear()
         .fresh.clear()
@@ -78,15 +105,26 @@ impl WriteReader
                  .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
                 seen[i] = .stateOf(inst.a)
 
-            // The value that ends is written, and must be one of the function.
-            case .Call where inst.imm != 0 and endsReceiver(program, inst.a):
-                let state = .stateOf(code.arguments[inst.b])
-                seen[i] = state == .Own ? WriteState.Unknown : state
+            case .Call:
+                seen[i] = .stateOfTaken(inst, inst.a)
 
             default:
                 break
             }
         }
+    }
+
+    // Returns who sees the values that a call of the function `target` takes over, or `Unknown` when nobody else does.
+    mtd stateOfTaken(inst: *const IrInst, target: u32)->WriteState
+    {
+        var result: WriteState
+        for i in cast(u32, inst.imm) where takesArgument(unwrap .program, target, i)
+        {
+            let state = .stateOf(.code!.arguments[inst.b + i])
+            result = worst(result, state == .Own ? WriteState.Unknown : state)
+        }
+
+        return result
     }
 
     // Adds to `result` each address that a place of the variables can hold. Returns false when one is not known.
@@ -133,7 +171,7 @@ private impl WriteReader
     mtd followDefinitions(value: IrValue)->WriteState
     {
         let code     = unwrap .code
-        let isResult = value == 0 and code.hasNewResult or value == .error or value == .receiver
+        let isResult = value == 0 and code.hasNewResult or value == .error or takesArgument(unwrap .program, .target, value)
         if value < code.paramCount and not isResult or value >= code.paramCount and .addresses.firsts[value] == 0
         {
             return .Other

@@ -12,6 +12,14 @@ struct Cache
     items: Array!{String}
 }
 
+struct Queue
+{
+    #[Swag.Level("First")]
+    lock: Swag.Mutex
+    #[Swag.GuardedBy("lock")]
+    items: Array!{String}
+}
+
 func addsWithTheLock(cache: *Cache)
     where holds cache.lock
 {
@@ -50,4 +58,13 @@ func lentUnderTheLock(cache: *Cache) fail
     Swag.scopedLock(ref cache.lock)
     let items = ref cache.items
     group.spawn(func|items|() { items.clear(); })     // swc-expected-error {{strict_err_not_sendable}}
+}
+
+func viewAcrossTheWait(queue: *Queue)
+    where waits First
+{
+    Swag.scopedLock(ref queue.lock)
+    let first = ref queue.items[0]
+    discard queue.lock.waitUntil(func|queue|()->bool => queue.items.count != 0, 100)
+    discard first.length     // swc-expected-error {{strict_err_ended_view}}
 }

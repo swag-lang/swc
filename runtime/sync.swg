@@ -25,6 +25,43 @@ impl Mutex
 
     // Acquires the lock only if it is free, and returns whether it did.
     mtd tryLock()->bool => __hostTryLockExclusive(ref .storage)
+
+    // Waits until `condition` is true, for `milliseconds` at most. Returns whether it is.
+    //
+    // The caller holds the lock. `condition` runs with it, and only reads what the lock guards. The lock is free during the
+    // wait, so that another thread can change this, and the caller holds it again after, whatever the result. A change is
+    // seen a few milliseconds later. A [[Swag.Condition]] wakes sooner, but each change has to wake it.
+    //
+    // ```swag
+    // Swag.scopedLock(ref queue.lock)
+    // if queue.lock.waitUntil(func|queue|()->bool => queue.items.count != 0, 100)
+    // {
+    //     take(ref queue.items)
+    // }
+    // ```
+    mtd waitUntil(condition: func||()->bool, milliseconds: u32)->bool
+    {
+        // Nobody wakes it: the change comes under the lock alone.
+        const LongestPause = 8_u32
+        var never: Condition
+        var pause = 1_u32
+        let start = __hostMonotonicTicks()
+        let limit = cast(u64, milliseconds) * __hostMonotonicFrequency() / 1_000
+        while not condition()
+        {
+            let spent = __hostMonotonicTicks() - start
+            if spent >= limit
+            {
+                return false
+            }
+
+            let rest = cast(u32, (limit - spent) * 1_000 / __hostMonotonicFrequency()) + 1
+            discard never.waitFor(me, rest < pause ? rest : pause)
+            pause = pause < LongestPause ? pause * 2 : pause
+        }
+
+        return true
+    }
 }
 
 // A lock that admits either one writer or any number of concurrent readers.

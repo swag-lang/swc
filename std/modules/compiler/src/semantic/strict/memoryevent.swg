@@ -301,14 +301,13 @@ impl MemoryChecker
             for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].flags != .Fixed
             {
                 let type = .graph.regions[i].type
-                let flags = .graph.regions[i].flags
-                if flags & .Local and type == Native.Invalid
+                if .graph.regions[i].flags & .Local and type == Native.Invalid
                 {
                     continue
                 }
 
-                // Nobody else releases a variable of the function.
-                if event.isStorage and (flags == .Local or flags == .Result) and .graph.isOne(cast(u32, i))
+                // What hangs from a variable of the function without such an object ends with this variable only.
+                if event.isStorage and not .canBeIn(cast(u32, i), held, 0)
                 {
                     continue
                 }
@@ -350,6 +349,46 @@ impl MemoryChecker
         event.regionCount = cast(u32, .queue.count)
     }
 
+    // Returns whether a region can be an object of a type that a call releases, or a part of one.
+    private mtd canBeIn(region: u32, goal: TypeId, depth: u32)->bool
+    {
+        const MaxDepth = 8_u32
+        let item = ref .graph.regions[region]
+        if .graph.isOne(region) and (item.flags == .Local or item.flags == .Result)
+        {
+            return false
+        }
+
+        if depth == MaxDepth or
+           item.isMixed or
+           item.isLost or
+           item.firstAlias != NoValue or
+           item.flags != .Zero or
+           .outside[region] != OnlyLocal or
+           not .graph.hasPlace(region) or
+           .types.holds(item.type, goal)
+        {
+            return true
+        }
+
+        var at = item.firstLink
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            at = link.next
+            if link.kind == .Inside
+            {
+                let holder = .graph.find(link.region)
+                if item.isLoose and .types.ownsInside(.graph.regions[holder].type, goal) or .canBeIn(holder, goal, depth + 1)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     private mtd pushWords(region: u32, first, size: u64)
     {
         var at = .graph.regions[region].firstWord
@@ -378,9 +417,18 @@ impl MemoryChecker
             for i in .backStart[step.region] until .backStart[step.region + 1]
             {
                 let back = .backLinks[i]
-                if back.region != region and meets(back.first, back.size, step.first, step.size) and .graph.regions[back.region].isLoose and .types.ownsInside(type, .graph.regions[back.region].type)
+                if back.region != region and meets(back.first, back.size, step.first, step.size) and .graph.regions[back.region].isLoose
                 {
-                    .push(back.region)
+                    let held = .graph.regions[back.region].type
+                    if .types.ownsInside(type, held)
+                    {
+                        .push(back.region)
+                    }
+                    else if .types.holds(type, held) or .types.holds(held, type)
+                    {
+                        // A part of the place, or more than it: only what it owns ends.
+                        .pushInside(back.region, back.region, type)
+                    }
                 }
 
                 if isLoose and meets(back.first, back.size, step.first, step.size)

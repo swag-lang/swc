@@ -339,7 +339,7 @@ impl MemoryChecker
             return
         }
 
-        .graph.link(target, {kind: .Inside, region: source, first: 0, size: WholeSize})
+        .graph.putInside(target, {kind: .Inside, region: source, first: 0, size: WholeSize})
         .graph.regions[.graph.find(target)].isLoose = true
     }
 

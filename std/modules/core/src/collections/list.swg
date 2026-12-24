@@ -188,6 +188,8 @@ impl List
 
     // Deletes every node.
     mtd opDrop()
+        where drops T
+        where never writes
     {
         .clear()
     }

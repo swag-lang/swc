@@ -26,6 +26,7 @@ struct ThreadChecker
         tried:    Array!{TriedLock}       // Locks that the code has or not, as a value tells
         field:    u64                     // Next one of the marks
         at:       u32                     // The current instruction
+        waited:   bool                    // The function is the condition of a wait
         isStated: bool                    // The signature tells what the function takes
         stated:   ThreadEffect            // This, or what its interface tells
     }
@@ -88,7 +89,8 @@ impl ThreadChecker
         .uses.clear()
         .waits.clear()
         .readSignature()
-        if .isStated or .needsWalk()
+        .waited = function.effects.waitedLock(function.index) != null
+        if .isStated or .waited or .needsWalk()
         {
             .places.readClosure(function.program, function.code, function.info, function.effects.testCalls())
             .walk()
@@ -210,6 +212,65 @@ private impl ThreadChecker
         }
     }
 
+    // Checks that the condition of a wait only reads what its lock guards: nothing else changes under this lock alone.
+    mtd visitWaited(at: u32, inst: *const IrInst)
+    {
+        let function = unwrap .function
+        switch inst.op
+        {
+        case .Call, .CallHost, .CallIndirect:
+            let callee = inst.op == .Call ? function.program.owners[inst.a] : NoValue
+            for i in cast(u32, inst.imm) where callee == NoValue or isAddressArgument(function.program, callee, i)
+            {
+                .requireGuarded(at, function.code.arguments[inst.b + i], 0)
+            }
+
+        case .Load, .AtomicLoad:
+            .requireGuarded(at, inst.a, inst.imm)
+
+        case .MemCopy:
+            .requireGuarded(at, inst.b, 0)
+
+        case .Store, .MemZero, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            .requireGuarded(at, inst.a, inst.imm)
+
+        default:
+            break
+        }
+    }
+
+    // Checks that an address of the condition of a wait is in its own variables, in what it captured or in what the lock guards.
+    mtd requireGuarded(at: u32, address: IrValue, offset: u64)
+    {
+        let function = unwrap .function
+        var isExact  = true
+        let place    = .places.originOf(address, ref isExact).at(offset)
+        if isExact and (place.root == .Slot or place.root == .Value)
+        {
+            return
+        }
+
+        // A constant is no variable, and one with a lock is checked where the code names it.
+        if place.root == .Global
+        {
+            let known = function.effects.globalAt(place.offset)
+            if known == null or function.effects.levels.guardOf(function.program, function.program.symbols[known.symbol].attributes.uses) != 0
+            {
+                return
+            }
+        }
+
+        for ref use in .uses where use.place.root == place.root and
+                                   use.place.index == place.index and
+                                   (not isExact or place.offset - #wrap use.place.offset < Math.max(use.size, 1))
+        {
+            return
+        }
+
+        .report(.StrictErrUnguardedStorage, function.code.code[at].position, {"value", "waitUntil"})
+    }
+
     // Takes the locks that the callers must have.
     mtd holdStated()
     {
@@ -223,6 +284,11 @@ private impl ThreadChecker
             var place  = lock.root == .Param ? ThreadPlace{.Value, argumentOf(program, info, lock.index), 0} : ThreadPlace{}
             let level  = placeOfLock(program, function.effects, lock, info, ref place)
             .held.add({place: place, level: level, at: NoValue})
+        }
+
+        if let waited = function.effects.waitedLock(function.index)
+        {
+            .held.add({place: waited.place, level: waited.level, at: NoValue})
         }
     }
 
@@ -303,6 +369,11 @@ private impl ThreadChecker
 
     mtd visit(at: u32, inst: *const IrInst)
     {
+        if .waited
+        {
+            .visitWaited(at, inst)
+        }
+
         switch inst.op
         {
         case .Call:
@@ -394,7 +465,18 @@ private impl ThreadChecker
             return
 
         case .WaitLimited:
-            .waitLimited(inst)
+            .waitLimited(inst, 1, "waitFor")
+            return
+
+        case .WaitUntil:
+            let body = effects.bodyOf(program, function.index, ref .places, inst)
+            .waitLimited(inst, 0, "waitUntil")
+            if body == NoValue or effects.waitedLock(body) == null
+            {
+                .report(.StrictErrUnguardedStorage, inst.position, {"value", "waitUntil"})
+            }
+
+            .meet(at, {level: body == NoValue ? AnyLevel : effects.of(program, body).level}, "waitUntil")
             return
 
         case .Test:
@@ -498,8 +580,14 @@ private impl ThreadChecker
             break
         }
 
-        .requireStated(position, {level: level})
-        .held.add({.places.placeOf(lock), level, isShared, at})
+        // Nobody waits for the lock of a variable that no task ever has.
+        let place = .places.placeOf(lock)
+        if place.root != .Slot or .tasks.isEverLent(place.index)
+        {
+            .requireStated(position, {level: level})
+        }
+
+        .held.add({place, level, isShared, at})
     }
 
     // Takes two locks of one level, which the runtime orders.
@@ -577,13 +665,19 @@ private impl ThreadChecker
     }
 
     // Checks a wait that gives back its lock: it takes it again after, so it has to be the highest one.
-    mtd waitLimited(inst: *const IrInst)
+    mtd waitLimited(inst: *const IrInst, index: u32, name: string)
     {
-        let function = unwrap .function
-        let lock     = .places.placeOf(function.code.arguments[inst.b + 1])
+        var limit = 0_u64
+        if .places.isConstant(.places.argumentOf(inst, cast(u32, inst.imm) - 1), ref limit) and cast(u32, limit & Swag.U32.Max) == Swag.InfiniteWait
+        {
+            .report(.StrictErrUnboundedWait, inst.position, {"sym", String.from(name)})
+        }
+
+        .requireStated(inst.position, {waits: true})
+        let lock = .places.placeOf(.places.argumentOf(inst, index))
         if .held.isEmpty() or .held.back().isShared or not .held.back().place.isSame(lock)
         {
-            .report(.StrictErrLockOrder, inst.position, {"type", "waitFor"})
+            .report(.StrictErrLockOrder, inst.position, {"type", String.from(name)})
             return
         }
 
@@ -804,6 +898,27 @@ func writesArgument(program: *const Program, function, index: u32)->bool
         if index < next
         {
             return index == first and canWrite(program, param.type)
+        }
+
+        first = next
+    }
+
+    return true
+}
+
+// Returns whether a function receives an address as its argument `index`, and not only a number.
+private func isAddressArgument(program: *const Program, function, index: u32)->bool
+{
+    let info  = ref program.functions[function]
+    var first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+    for i in info.paramCount
+    {
+        let type = program.params[info.firstParam + i].type
+        let kind = program.types.kindOf(type)
+        let next = first + (TypeTable.isPair(program.types.storageKind(type)) ? 2_u32 : 1)
+        if index < next
+        {
+            return index == first and kind != .Bool and kind != .Enum and not TypeTable.isNumeric(kind)
         }
 
         first = next

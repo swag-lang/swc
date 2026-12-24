@@ -70,8 +70,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   them. `swc audit --workspace` covers the imported modules.
 - Evidence: every module of `std` and `apps` has its clauses since 2026-12-24: 7,302 of them, written for Linux and then for
   Windows (`--os`). `swagcapture`, `swagscope`, `swagvault` and `swc` are the same programs as before, but for the date.
-  The published compiler 0.1.1200 cannot read them, so `step` in `tools/compiler/swc-base.json` names the last commit that it
-  builds, and `tool.py swc` goes through it. The next release makes it useless.
+  The published compiler 0.1.1200 cannot read them, so `step` in `tools/compiler/swc-base.json` names the commits that lead
+  from it to the sources, each one built by the one before. The next release empties it.
 - Evidence: a clause that names a field of a struct that differs by system is refused on the other one: one case, in `prism`.
 - Done when: the compiler enforces the two rules of `Children` given above.
 - Related: design.safety.001, std.compiler.046, std.compiler.047
@@ -107,7 +107,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   error that keeps what a pointer parameter leads to is a hole until it does this.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and
   `threads.tls.swg` of `open`. The checker of the tasks can already tell both: the call that gives back a lock
-  (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`) ends the views of the fields that `levels.guardOf` binds to this lock, and
+  (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`, and `.WaitLimited` or `.WaitUntil` for a wait that
+  gives it back) ends the views of the fields that `levels.guardOf` binds to this lock, and
   a call that waits (`effects.of(program, callee).waits`, or `.Wait`, `.Meet`, `.Join` and `parallel for`) ends the views of `tls`.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
@@ -135,6 +136,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   atomic operation: the checker does not know then which field.
 - Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. The rest of an object that only starts with a `T`
   is not seen.
+- Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
+  lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
+- Question: a `Mutex` has no room for who waits on its condition, so `waitUntil` looks again after 1 to 8 milliseconds, where the design
+  says that each change wakes who waits. Waking needs a second field in `Mutex`, tested at each `unlock` of every program. Proposal:
+  keep it so, and use a promise where the delay counts.
+- Evidence: the lock of a local that no task has needs no clause where the function takes it itself. A private function without a
+  clause that does so still counts as one that takes it.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
@@ -159,11 +167,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
   `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
 - Evidence: `valuesend.swg` adds the end of the real type to `never writes` beside `drops T`, and refuses the call that hides an object whose
-  end writes in an owner of its first part. The clauses for `String`, `Own` and the collections of
-  `core` are ready and tried, and wait for the commit named by `step` in `tools/compiler/swc-base.json`: the compiler made from it does not know
-  `never writes`, so that it cannot build a `core` that says it. `Shared` gets no clause, since its count is seen by others.
-- Question: how a clause that is new reaches `core`. Proposal: `step` takes a list of commits, each one built by the one before, until the next
-  published compiler.
+  end writes in an owner of its first part. In `core`, the collections, `String` and `Own` promise it. `Shared` does not, since its count is
+  seen by others.
 - Question: the promise of these ends leaves out what an allocator writes in itself, as the count of an arena. Proposal: say in the design that
   `never writes` does not cover the state of the allocators, and give no condition of a signature on this state.
 - Evidence: the calls of `Array.opIndexPtr` and `opIndexSet`, with `where index < .count` in place of the test, were counted in code that has no

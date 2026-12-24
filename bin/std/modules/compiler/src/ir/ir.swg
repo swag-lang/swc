@@ -186,6 +186,7 @@ struct IrFunction
     public isKept:        bool                // The optimizer does not copy the code in its callers
     public isInlined:     bool                // The optimizer copies the code in its callers, unless it is really large
     public isOpening:     bool                // It only writes memory that the program could not address before
+    public findsContext:  bool                // It gives the context of the thread, the same one until another call, and does nothing else that the program sees
     public isLocal:       bool                // Only the direct calls of the module run it; [[Compiler.removeUnusedFunctions]] finds it out
     public hasNewResult:  bool                // The first parameter is the address of a result that no other parameter is an address in
     public words:         [2] IrType          // Registers of the structure that it returns to C, as `I64` or `F64`, or `Void`. It then returns the address of these words
@@ -194,9 +195,9 @@ struct IrFunction
     public isStrictFloat: bool                // Floats round after each operation: [[Compiler.contractFloats]] leaves the function as it is
 
     public shown:       Array!{IrShownVariable}     // Its variables and its parameters, for a debugger, or none
-    public shownResult: u32 = NoValue               // Type of its result in [[Compiler.IrShown.types]], or [[Compiler.NoValue]]
-    public shownFirst:  u32                         // First position of its own code in the sources, when a debugger shows its variables
-    public shownLast:   u32                         // Last one
+    public shownResult: u32 = NoValue     // Type of its result in [[Compiler.IrShown.types]], or [[Compiler.NoValue]]
+    public shownFirst:  u32     // First position of its own code in the sources, when a debugger shows its variables
+    public shownLast:   u32     // Last one
 }
 
 impl IrFunction
@@ -267,9 +268,9 @@ struct IrHostFunction
 // Asks for the address of a function or of module data to be written in the module data.
 struct IrRelocation
 {
-    public offset:     u64      // Where to write the 64-bit address in [[Compiler.IrModule.data]]
-    public isFunction: bool     // `target` is a function index rather than a data offset
-    public target:     u64      // Function index or byte offset
+    public offset:     u64           // Where to write the 64-bit address in [[Compiler.IrModule.data]]
+    public isFunction: bool          // `target` is a function index rather than a data offset
+    public target:     u64           // Function index or byte offset
     public parts:      u8 = 0xFF     // Bytes of the address that are written, the first one in the low bit; the data gives the others
 }
 

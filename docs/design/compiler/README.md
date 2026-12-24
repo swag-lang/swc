@@ -284,6 +284,9 @@ it, so discuss the contract before the code.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
+- `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
+  runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
+  the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
 - A module lists the values of its data. The ones that the program reaches decide which functions stay, and
   `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
   optimizer, which can compute an address outside of a value.

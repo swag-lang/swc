@@ -350,6 +350,38 @@ const ManyTypes: [18] IrType = [
     }
 }
 
+// A native call reads the address of the function from memory, unless an argument takes the register that the address
+// is in.
+#test
+{
+    for kind in [X64.AbiKind.SystemV, .Windows]
+    {
+        for isTaken in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "through", .I64, [.I64, .I64])
+            let code = b.op(.Load, .I64, 0, imm: 24)
+
+            // The first argument goes where the parameter is.
+            b.ret(b.call(.CallIndirect, .I64, code, isTaken ? [1] : []))
+            var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(kind), isNative: true}
+            emitter.begin()
+            emitter.emit(0)
+            emitter.asm.finish()
+
+            // `call [reg + 24]`
+            var found = false
+            let bytes = emitter.asm.code.toSlice()[emitter.functions[0] until emitter.functions[0] + emitter.sizes[0]]
+            for i in bytes.count - 2 where bytes[i] == 0xFF and bytes[i + 1] & 0xF8 == 0x50 and bytes[i + 2] == 24
+            {
+                found = true
+            }
+
+            Swag.require(found != isTaken, Format.toString("% %", kind, isTaken).toString())
+        }
+    }
+}
+
 // A loop gives the next value of its counter to a call, and also reads an address that the counter tells.
 #test
 {

@@ -4132,6 +4132,14 @@ private impl Emitter
             return
         }
 
+        if inst.form == .SwapBytes
+        {
+            .load(R10, inst.b)
+            .asm.swapBytes(sizeLog2(inst.type), R10)
+            .asm.store(sizeLog2(inst.type), mem, R10)
+            return
+        }
+
         let float   = isInXmm(inst.type)
         let scratch = float ? .abi.floatScratch : R10
         var value   = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
@@ -4641,11 +4649,7 @@ private impl Emitter
         let asm   = ref .asm
         let count = cast(u32, inst.imm)
         asm.need((count * 3 + 32) * MaxInstruction)
-        if inst.op == .CallIndirect
-        {
-            .load(R11, inst.a)
-        }
-
+        let target = inst.op == .CallIndirect ? .targetOf(inst, count) : regOperand(R11)
         if .isWindowsCall(inst)
         {
             // The address of the function goes after the arguments. The call keeps the registers that this
@@ -4683,7 +4687,7 @@ private impl Emitter
         default:
             if .isNative
             {
-                asm.callOperand(regOperand(R11))
+                asm.callOperand(target)
                 break
             }
 
@@ -4702,6 +4706,39 @@ private impl Emitter
         }
 
         .storeResult(inst)
+    }
+
+    // Returns where the address of the function that an indirect call runs is once its arguments are ready: `R11`
+    // when these can take the registers that tell it, or when the call reads the address first.
+    mtd targetOf(inst: *const Inst, count: u32)->Operand
+    {
+        var taken = 1_u32 << Rax | 1_u32 << R10 | 1_u32 << R11
+        for i in Math.min(count, .abi.intArgCount)
+        {
+            taken |= 1_u32 << .abi.intArgs[i]
+        }
+
+        if inst.flags & .MemA
+        {
+            let mem     = .addressOf(inst.c)
+            let isTaken = (mem.base != NoReg and taken >> mem.base & 1) or (mem.index != NoReg and taken >> mem.index & 1)
+            if .isNative and not isTaken
+            {
+                return memOperand(mem)
+            }
+
+            .asm.loadZero(3, R11, mem)
+            return regOperand(R11)
+        }
+
+        let reg = .body.values[inst.a].remat ? NoReg : .regOf(inst.a)
+        if .isNative and reg != NoReg and not (taken >> reg & 1)
+        {
+            return regOperand(reg)
+        }
+
+        .load(R11, inst.a)
+        return regOperand(R11)
     }
 
     // Returns whether a call follows the convention of Windows in a program for another system.

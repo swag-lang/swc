@@ -409,7 +409,10 @@ it, so discuss the contract before the code.
   does not. The address of what a variable owns, such as the buffer of an array, ends with the variable.
 - `ReleaseAnalyzer` finds what is true on every path: a block used or given back again after its release, and the
   release of an address that no allocator gave. It names each value, and forgets what an unknown call can write.
-  Its summary tells which addresses of the caller a new block holds.
+  Its summary tells which addresses of the caller a new block holds, and which fields can still lead to a block that
+  the function released. A value that is this block on some paths and null on the others is still wrong to read.
+- `VariableUses` finds which functions can write a variable of the module whose address nothing keeps. The analysis of
+  the releases asks it before it forgets such a variable at an unknown call.
 - What a value owns goes where the value is moved, and its views with it.
 - `ViewChanges` finds the views that are read after their storage was changed. The analysis gives it each change:
   a method that releases or moves what its receiver owns, an error that takes the place of another one, and a tagged
@@ -421,6 +424,10 @@ it, so discuss the contract before the code.
   source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
   collection provides.
 - A collection cannot change while a loop visits it, unless the loop ends there. A method without `const` that does not write its receiver, such as a `toSlice` that gives a mutable slice, is accepted.
+- A block that a call made and gave to an owned field is one of the receiver's when this field holds nothing else on
+  every path, and the call runs once. A block of a loop can be one of several.
+- A view of a block whose address the method received, as in `list.remove(node)`, waits for the analysis of the
+  releases. Its message is left out when the same read is already a use after a release on every path.
 - An owned field that was emptied, or that was given another block, no longer leads to the views taken before.
 - The code under `if false` is written and judged, although nothing goes there. The optimizer removes it.
 - A wrong view hides the names that its function declares for nothing, since the correction can need them. These are
@@ -436,6 +443,8 @@ it, so discuss the contract before the code.
 - The address of a variable of the function, stored in memory that stays after it, is wrong when a check can fail
   before it is taken back. A store that is always taken back is accepted. A
   check that a configuration leaves out cannot fail there. The context is left out, since `defer` puts it back.
+- A function that keeps an address found in what a variable of the module leads to counts as such a check: it can
+  copy what its caller takes back later. `StatedFact` holds what the `Swag.BorrowSummary` of a function with code adds.
 - A type with a lifetime owns what it holds. When a conversion makes such a value and its `opSet` keeps an address
   that it was given, the conversion is the mistake, and `ChangeKind.Set` marks its call. The value then shows
   nothing, so that the mistake is reported once.
@@ -594,10 +603,10 @@ The semantic layer:
 - `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written.
 - A function value that reads a variable around it without capturing it is refused.
 - A function value without captures is a constant, also as the default value of a field.
-- A program has one `Swag.Context`, so one that starts a thread and uses it is refused. The fields that hold
-  the errors in flight, the panic stack and the identity of the thread storage are refused too: the errors of a
-  function are on its stack.
-- The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
+- The fields of `Swag.Context` that hold the errors in flight, the panic stack and the identity of the thread
+  storage are refused: the errors of a function are on its stack.
+- The message of a failed check has its numbers, such as the index and the length, only when a source of the program
+  names `Swag.catchPanic`.
 - `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
@@ -614,8 +623,14 @@ The semantic layer:
   its memory elsewhere, and a result that changes is refused. This misses what is the same at both places, such as the test
   of one bit or the highest digits, an address read as bytes through another pointer, and an evaluation too long to run
   twice or that calls a foreign library.
-- The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters.
+- An `any` that holds a `*T` answers yes to `is maybe *T`, and one that holds a `maybe *T` that is not null answers yes
+  to `is *T`.
+- `ref s[i]` on a `let` array and `ref .field` in a `const` method are constant pointers.
+- A method that is not `const` is refused on a literal when it writes its receiver.
+- An array given to overloads that take `[..] T` and `[..] const T` chooses the first.
+- The value of `fail #move e` is dropped after the handler.
+- `#scopename` is an empty text in `#main`.
 
 ## Defects not to repeat
 

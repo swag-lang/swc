@@ -70,3 +70,27 @@ private func buildForWindows(source, options: string)->String
     let built = buildForWindows(Source, "")
     Swag.require(Utf8.contains(cast([..] const u8, built), "it calls 'GetTickCount', which only the running program has"), built.toString())
 }
+
+// Such a `#run` can be as long as one that has machine code, which nothing gives it here.
+#test
+{
+    const Source = #raw """
+        #[Swag.Foreign(module: "kernel32", link: "kernel32", callconv: .C)]
+        func GetLocalTime(time: *[8] u16)
+        func mix(count: u64)->u64
+        {
+            var sum: u64
+            for i in count { sum ^= i * 3 + (sum >> 3) }
+            return sum
+        }
+        const Mixed = #run
+        {
+            var time: [8] u16
+            GetLocalTime(ref time)
+            return mix(130_000_000) ^ time[7]
+        }
+        #main { Swag.print(Mixed) }
+        """
+    let built = buildForWindows(Source, "-bc devmode")
+    Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+}

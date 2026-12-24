@@ -578,7 +578,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     memory.canPrint = canPrint(body, code)
     defer memory.release()
     bindHosts(program, ref image, ref interpreter, ref memory)
-    let limit = Math.min(StepLimit, program.steps)
+    var limit = Math.min(StepLimit, program.steps)
     interpreter.budget = Math.min(limit, ShortSteps)
     var result = interpreter.call(0, [])
     var used   = Math.min(limit, ShortSteps) - interpreter.budget
@@ -599,6 +599,12 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     var isPartial: bool
     while result.status == .OutOfBudget and (isPartial or limit > ShortSteps and image.module.functions.isEmpty())
     {
+        if program.system != #os and (not program.runs.isEmpty() or callsForeign(program, ref image))
+        {
+            // No machine code can take over in a program for another system.
+            limit = program.steps
+        }
+
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again. A
         // program that never ends gets every function optimized before that is said.
         var isWanted: Array!{bool}
@@ -663,7 +669,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     if not result.isFinished()
     {
-        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter))
+        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter), limit)
     }
 
     var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, not program.runs.isEmpty(), memory: ref memory}
@@ -1558,8 +1564,8 @@ private func nameOfMissing(image: *const Image, interpreter: *const Interpreter)
     return index < image.module.hosts.count ? image.module.hosts[index].name.toString() : ""
 }
 
-// Reports why an evaluation did not end by itself.
-private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, missing = "")->Operand
+// Reports why an evaluation did not end by itself, when it could run `limit` instructions.
+private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, missing = "", limit = StepLimit)->Operand
 {
     var reason: String
     switch result.status
@@ -1568,7 +1574,7 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, mi
         return reportTrap(body, result.trap, result.position, node)
 
     case .OutOfBudget:
-        reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
+        reason = Format.toString("it does not end after % million instructions", limit / 1_000_000)
 
     case .StackOverflow:
         reason = "its calls nest too deeply"

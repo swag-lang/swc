@@ -148,6 +148,7 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     columns:   ColumnPacker
+    totals:    TotalPacker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
@@ -565,6 +566,14 @@ internal impl Optimizer
         }
 
         if .columns.run(function, ref .graph, ref .indices)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .totals.run(function, ref .graph)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

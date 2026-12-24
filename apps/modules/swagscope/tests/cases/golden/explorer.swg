@@ -15,7 +15,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
 
     // The chosen member, its picture not asked for so the page holds still.
     explorer.navigate(explorer.listing.path, "docs/")
-    completeExplorer(host, explorer)
+    completeExplorerCapture(host, explorer)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("zip/archive.zip")
     explorer.address.breadcrumb.addItem("docs", hasArrow: false)
@@ -62,7 +62,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(Path.combine(testSourceRoot(#curlocation), "fixtures"))
     let explorer = unwrap window.explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.showListingFailure("The filename, directory name, or volume label syntax is incorrect.")
     if explorer.details.started
     {

@@ -139,7 +139,7 @@ func charterArchive(light: bool, name: string)
     for index in 2
     {
         let explorer = unwrap scene.views[index].document!.explorer
-        completeExplorer(ref host, explorer)
+        completeExplorerCapture(ref host, explorer)
         explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
 
         // The files were just written: their dates are not those of the picture.

@@ -31,8 +31,7 @@ func lensEntryOnFirstPage(window: *ViewerWindow, title: string)->bool
 
 func completeLensExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
-    completeExplorer(host, explorer)
-    settleExplorer(host, explorer.window, explorer)
+    completeExplorerCapture(host, explorer)
 }
 
 // A golden can look plausibly rounded at fit-to-window scale while a square child has actually

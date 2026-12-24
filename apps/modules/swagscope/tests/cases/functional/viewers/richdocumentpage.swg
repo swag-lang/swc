@@ -19,7 +19,7 @@ impl StagedDocument
 
     internal func load(_: string)->StagedDocument fail
     {
-        Swag.require(try g_Release.waitFor(30_s))
+        g_Release.wait()
         if g_Whole.isEmpty()
         {
             fail Errors.InvalidFormatError{"whole document"}
@@ -88,11 +88,6 @@ private func stagedParagraphs(count: u32)->String
 // The opening is readable at once, while everything that needs the document still waits for it.
 #test
 {
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     // The two sizes are on both sides of the one from which the view lays a document out on a worker.
     for count in [200_u32, 6000]
     {
@@ -122,11 +117,6 @@ private func stagedParagraphs(count: u32)->String
 // Only the reading of the whole document reports a failure.
 #test
 {
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     g_Failures = 0
     var services: Viewer.HostServices
     services.reportFailure = func(_, _) { g_Failures += 1 }
@@ -158,11 +148,6 @@ private func stagedParagraphs(count: u32)->String
 // A page is given up while its opening is on screen: it goes once the reading under way has let go of it.
 #test
 {
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     var host: Testing.HeadlessHost
     let session = openStagedPage(ref host, stagedParagraphs(60), stagedParagraphs(200))
     let page    = assume cast(*StagedPage, session.view)

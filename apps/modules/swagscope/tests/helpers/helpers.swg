@@ -542,6 +542,13 @@ func drainViewerSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
     })
 }
 
+// Ends the listing of `explorer` and then every pass it left behind, so its picture is final.
+func completeExplorerCapture(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    completeExplorer(host, explorer)
+    settleExplorer(host, explorer.window, explorer)
+}
+
 // Lets every job of `explorer` end and reach the page: the listing, the details, the previews the
 // painted tiles ask for, the folder tree and the places. A picture of an explorer taken before this
 // shows whatever the workers happened to have finished.

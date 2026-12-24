@@ -71,11 +71,6 @@ private func openingOf(path: string)->Docx.Document
 // Nothing is printed from a document that is still being read.
 #test
 {
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("docx/sample.docx"), false)
     let page   = assume cast(*Docx.Panel, window.currentView)
@@ -84,7 +79,7 @@ private func openingOf(path: string)->Docx.Document
     var release = Sync.Event.create()
     page.load.start(func|ref release|()->Docx.Document fail
     {
-        Swag.require(try release.waitFor(30_s))
+        release.wait()
         return {}
     },
                     page)

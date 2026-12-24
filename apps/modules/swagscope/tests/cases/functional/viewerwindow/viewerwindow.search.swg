@@ -368,12 +368,12 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     view.load.start(func|view, ref fileName, ref entered, ref release|()->Epub.Book fail
     {
         entered.signal()
-        discard try release.waitFor(5_s)
+        release.wait()
         return try Epub.Book.load(fileName, func|view|(progress) { view.publishLoadingProgress(progress) })
     },
                     view)
     defer release.signal()
-    Swag.require(expect entered.waitFor(5_s))
+    entered.wait()
     Swag.require(view.load.isPending())
     window.showSearch()
     window.searchBox.setText("Paragraph 0.")

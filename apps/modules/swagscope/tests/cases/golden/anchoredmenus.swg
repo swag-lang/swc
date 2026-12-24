@@ -54,7 +54,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     defer host.shutdown()
     workspace.openDocument(folder, newTab: true)
     openViews(ref host, workspace)
-    completeExplorer(ref host, unwrap workspace.activeDocument().explorer)
+    completeExplorerCapture(ref host, unwrap workspace.activeDocument().explorer)
     workspace.openDocument(scopeTestFixturePath("txt/sample.txt"), newTab: true)
     openViews(ref host, workspace)
     isolateScopeFileSequence(workspace.activeDocument())
@@ -342,7 +342,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
         break
     }
 
-    completeExplorer(ref host, unwrap window.explorer)
+    completeExplorerCapture(ref host, unwrap window.explorer)
     assertScopeAnchoredMenu(ref host, window, ref window.viewerCaptionButton.button, "menus.viewer.choices.archive")
 }
 

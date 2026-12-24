@@ -40,8 +40,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
   pictures here, unequal luma and chroma depths included. Refused: extended precision and sixteen-bit
   samples, the screen content extension, and separate colour planes, which neither HM nor FFmpeg decodes
-  and no known stream uses.
-- Next: decode extended precision first. `DeepFrame` already holds sixteen-bit planes.
+  and no known stream uses. FFmpeg decodes neither of the first two, and its test suite serves no stream of
+  them. The JCT-VC streams that use them (`EXTPREC_*`, `GENERAL_16b_*`, `WAVETILES_RExt_Sony_2` and the 15 of
+  `SCC`) are on `itu.int`, which the machines used so far do not reach. The MD5 digests of their official
+  pictures are in the `h.265` suites `JCT-VC-RExt.json` and `JCT-VC-SCC.json` of `fluster`. The
+  libx265 4.3 of the PyAV wheels is built without screen content.
+- Next: with those archives at hand, decode extended precision first. `DeepFrame` already holds sixteen-bit
+  planes. Without them a decoder would only agree with itself.
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005
 

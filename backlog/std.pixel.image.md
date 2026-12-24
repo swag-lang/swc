@@ -19,11 +19,14 @@ ships; history lives in Git, not here.
 - Evidence: the conversion to sRGB reads matrix, sampled, parametric and lookup-table profiles of RGB and
   gray pictures, and CMYK profiles of PSD, JPEG and TIFF, within one step of Little CMS. Still open:
   black point compensation, output spaces beyond sRGB, the profiles of CMYK JPEG XR and JPEG 2000 files,
-  12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Viewers show the
-  stored RGB samples and do not ask for the conversion.
+  12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Neither the `cICP`, `gAMA` and `cHRM`
+  chunks of PNG nor the color space that EXIF names are read. Scope converts what the decoders attach.
+  Floating-point pictures are not converted. Large pictures with a lookup profile go through a grid of 33 points per
+  channel, which differs from the exact transform by up to twelve steps of eight bits at the edge of the gamut
+  (`image.displaycolors.swg` checks both ways against each other).
   [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
-- Next: attach the PNG profile, then decide when a viewer converts a picture that carries a profile.
-- Done when: every format that carries a profile attaches it, and a picture in Display P3 shows in Scope
+- Next: attach the PNG profile.
+- Done when: every format that carries a profile attaches it, and a PNG picture in Display P3 shows in Scope
   as it does in Chrome.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 

@@ -50,6 +50,10 @@ enum OperandFlags: u16
     // `Loose`, which only marks what a call writes.
     Dotted = Loose
 
+    // Array of one element that ends its struct, as C writes an array whose length is known elsewhere: its
+    // size does not bound the addresses of its elements. It shares the bit of `Lending`, which only marks a struct.
+    Trailing = Lending
+
     // Address of a part that is reached by its name alone, which can become one that writes there. It shares the bit
     // of `Suffixed`, which only marks integers.
     Unlocked = Suffixed

@@ -324,6 +324,9 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+- A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
+  must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
+  the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
 
 ### Analysis of the values
 

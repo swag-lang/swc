@@ -62,6 +62,10 @@ Under the same condition, an evaluation can print. The text waits until the eval
 that starts again would print twice, and comes out before the program runs. The code of a script that prints
 while it is compiled is not kept, so that each run says the same.
 
+The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
+that needs it writes it again when types came since. `viewCandidates` remembers which ones can hold the type, and
+only judges the new ones.
+
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A
 thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
 these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the

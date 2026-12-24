@@ -40,7 +40,7 @@ The root contains the command runner and its host helpers. Other tools are group
 | `compiler/` | Build `swc` from its predecessor, and check workspace dependency tracking and build determinism. |
 | `tests/` | Test the repository tools. |
 
-Benchmarks, their measurement reports and the TagBin reference codec live in [bench/](../bench/README.md), outside this directory.
+Benchmarks and their measurement reports live in [bench/](../bench/README.md), outside this directory.
 
 Generated outputs stay with the module or application that consumes them. Run source generators
 from the repository root unless their usage says otherwise.

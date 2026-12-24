@@ -46,5 +46,5 @@ a compile time is the best of three runs on all the cores, except the line with 
 The argument of `fib` is only known when the program runs. With a constant one, `swc` computes the
 result while it compiles, and the row would not measure calls.
 
-Keep the host, compiler versions, CPU pinning and run count with any result you record. Absolute
+The last results are in [reports/results.md](reports/results.md). Keep the host, compiler versions, CPU pinning and run count with any result you record. Absolute
 times change from host to host, and only the ratios carry over.

@@ -1,5 +1,9 @@
 # TagBin wire format (major 2)
 
+The codec of Swag is `Core.Serialization.TagBin`. An independent Python codec,
+[tagbin.py](../../bench/serialization-benchmark/tagbin.py), writes the fixture that the
+[serialization benchmark](../../bench/serialization-benchmark/README.md) decodes.
+
 TagBin defines a versioned, self-delimiting binary document format. It is independent of the
 existing v1 format; v1 readers and writers remain unchanged.
 

@@ -1,5 +1,7 @@
 # Prism pixel cost on Intel Arc
 
+Compiler: `swc-cpp` 0.1.1193, the version of its sources when this report was added. Not measured again with `swc`.
+
 Produced by [`bench/render-benchmark`](../README.md).
 
 ## Host and workload

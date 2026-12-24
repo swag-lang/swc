@@ -3,6 +3,19 @@
 
 using Core
 
+// Reports an expression that nests more than [[DepthLimit]] allows.
+func rejectDepth(body: *Body, node: NodeId)->Operand
+{
+    // The operands left at this level would only repeat it.
+    if not body.program.isTooDeep
+    {
+        body.program.isTooDeep = body.program.quiet == 0
+        discard body.rejectToken(.SemaErrNotSupported, node, {"what", "an expression that nests so deeply"})
+    }
+
+    return Operand.error()
+}
+
 // Checks an expression, writes the code that computes it, and returns where its value is.
 //
 // `expected` is the type its context asks for, or zero. It guides the parts of the language that
@@ -15,14 +28,7 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     defer program.depth -= 1
     if program.depth > DepthLimit
     {
-        // The operands left at this level would only repeat it.
-        if not program.isTooDeep
-        {
-            program.isTooDeep = true
-            discard body.rejectToken(.SemaErrNotSupported, node, {"what", "an expression that nests so deeply"})
-        }
-
-        return Operand.error()
+        return rejectDepth(body, node)
     }
 
     if expected != 0 and program.types.storageKind(expected) == .Struct
@@ -203,7 +209,13 @@ func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 // Checks an expression whose value is needed.
 func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
-    var value = evaluate(body, node, expected)
+    return settleValue(body, evaluate(body, node, expected), node, expected)
+}
+
+// Returns what [[evaluateValue]] gives for the operand that [[evaluate]] gave.
+func settleValue(body: *Body, operand: Operand, node: NodeId, expected: TypeId)->Operand
+{
+    var value = operand
     if (value.kind == .Type or value.kind == .Generic) and
        expected != Native.Invalid and
        acceptsInfo(body.program, expected)

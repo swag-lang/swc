@@ -188,7 +188,15 @@ func __hostCurrentThreadId()->u64 => __Win32RT.GetCurrentThreadId()
 // EXECUTION RESOURCES
 
 // Starts one host thread running `entry` with `param`, or returns null when the host refuses.
-func __hostThreadCreate(entry: __Win32RT.THREAD_START_ROUTINE, param: maybe *void)->maybe *void => __Win32RT.CreateThread(null, 0, entry, param, 0, null)
+//
+// It has as much stack as the first thread of a Swag program: without a size, it would have what the executable of
+// the process asks for, which is not a Swag one when a library starts the thread.
+func __hostThreadCreate(entry: __Win32RT.THREAD_START_ROUTINE, param: maybe *void)->maybe *void
+{
+    const StackSize = 0x80_0000_u64
+    const Reserve   = 0x1_0000_u32     // STACK_SIZE_PARAM_IS_A_RESERVATION: the size says what to reserve, not what to commit
+    return __Win32RT.CreateThread(null, StackSize, entry, param, Reserve, null)
+}
 
 func __hostSetThreadName(handle: maybe *void, name: string)->bool
 {

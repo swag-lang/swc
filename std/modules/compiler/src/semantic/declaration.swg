@@ -1474,7 +1474,7 @@ private func rejectChain(program: *Program, id: SymbolId)
     symbol.state = .Failed
     symbol.type  = Native.Invalid
     symbol.value = Operand.error()
-    program.reportToken(symbol.unit, .SemaErrNotSupported, symbol.token, {"what", "a declaration that depends on so many others"})
+    program.reportTooLong(symbol.unit, symbol.token)
 }
 
 private func reportCycle(program: *Program, id: SymbolId)
@@ -1633,7 +1633,7 @@ private func resolveStruct(program: *Program, index: u32)
     if program.depth > DepthLimit
     {
         program.types.structs[index].state = .Failed
-        program.reportToken(symbol.unit, .SemaErrNotSupported, symbol.token, {"what", "a declaration that depends on so many others"})
+        program.reportTooLong(symbol.unit, symbol.token)
         return
     }
 

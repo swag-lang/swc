@@ -197,6 +197,7 @@ struct Program
     steps:           s64                                 // Instructions that compile-time evaluations can still run
     depth:           u32                                 // Weight of the expressions and declarations under way
     isTooDeep:       bool                                // An expression that nests too deeply was reported
+    isTooLong:       bool                                // A chain of declarations that need each other was reported
     isPartial:       bool                                // Something unsupported was reported, and left out
     withheld:        HashTable!{u64, DiagnosticId}       // Errors not reported since then, by the place of each
     errors:          u32                                 // Number of errors reported by the analysis
@@ -280,10 +281,10 @@ struct Program
 
 // The most the expressions and the declarations under way can weigh, which bounds the native stack.
 //
-// The parser bounds what nests inside delimiters, but neither a long sum nor a chain of
+// The parser bounds what nests inside delimiters, but neither a long chain of operators and accesses nor one of
 // declarations that need each other. A thread has 8 MB: written by the `devmode` compiler, the worst
-// sum needs 7.6 MB for a limit of 4096, and this one leaves a quarter of the stack free.
-const DepthLimit = 3072_u32
+// chain, one of calls, needs 3.6 KB for each unit, and this limit leaves a fifth of the stack free.
+const DepthLimit = 1792_u32
 
 // What a declaration weighs beside an expression.
 const DeclarationWeight = 8_u32
@@ -417,6 +418,7 @@ impl Program
         .withheld.clear()
         .isPartial = false
         .isTooDeep = false
+        .isTooLong = false
         for ref known in .runtimeHosts
         {
             deref known = 0
@@ -825,6 +827,16 @@ impl Program
     {
         let tokens = ref .units[unit].syntax.tokens
         .reportAt(unit, id, tokens.items[token].start, tokens.lengthOf(token), args)
+    }
+
+    // Reports a declaration reached through too many others. The ones that follow in the same chain would only repeat it.
+    mtd reportTooLong(unit: u32, token: TokenId)
+    {
+        if not .isTooLong
+        {
+            .isTooLong = .quiet == 0
+            .reportToken(unit, .SemaErrNotSupported, token, {"what", "a declaration that depends on so many others"})
+        }
     }
 
     // Reports a message over the source of a node.

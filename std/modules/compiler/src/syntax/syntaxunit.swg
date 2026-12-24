@@ -19,7 +19,8 @@ impl SyntaxUnit
 
     // Lexes and parses `source`, replacing the previous content.
     //
-    // A source that its leading `#global if` excludes gets an empty tree.
+    // A source that its leading `#global if` excludes gets an empty tree. A thread with 512 KiB of stack is enough for
+    // any source, with the default options.
     mtd parse(source: *const SourceFile, options: LexOptions = {}, parseOptions: ParseOptions = {})
     {
         .lex(source, options)

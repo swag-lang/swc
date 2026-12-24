@@ -660,7 +660,8 @@ private func sizedLike(body: *Body, type, given: TypeId)->TypeId
     let source = deref body.typeOf(given)
     if source.kind != .Array
     {
-        return types.arrayOf(wanted.element, 1, wanted.flags & .Const)
+        // Nothing but an array has a size to give, and the conversion refuses the rest.
+        return type
     }
 
     // The elements can be arrays too, whose sizes the value also gives.

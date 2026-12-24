@@ -300,7 +300,7 @@ func lowerFunction(program: *Program, index: u32)
     if program.depth > DepthLimit
     {
         program.function(index).bodyState = .Failed
-        program.reportToken(info.unit, .SemaErrNotSupported, program.symbols[info.symbol].token, {"what", "a declaration that depends on so many others"})
+        program.reportTooLong(info.unit, program.symbols[info.symbol].token)
         return
     }
 

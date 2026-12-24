@@ -499,6 +499,9 @@ private func hasStart(entries: [..] const LoweredEntry)->bool
 // result is returned. The addresses of the host functions are left empty in the module, for the
 // caller to set by name.
 //
+// It needs a thread with 8 MiB of stack, as the first thread of a program has. With less, a source that nests a lot can
+// use it all.
+//
 // The machine parameters of a function follow those of the source, except that:
 // - a string or a slice is an address, then a count;
 // - a struct or an array is the address of a value the function does not change;

@@ -813,6 +813,13 @@ follows the others for the subset it accepts: a case enters its tests with the f
   machine refused, such as reading a file.
 - A script reaches the host only through the functions that the host declares. This is a boundary of
   names, not a sandbox: a script that writes through an address can write anywhere.
+- No source uses all the stack, when the thread is large enough: 512 KiB for the lexer, the parser, the formatter and
+  the documentation, 8 MiB for the semantic pass and what follows. The first thread of a program has 8 MiB, and so
+  do those that the runtime starts for the compiler. A host with small threads gives one of this size to
+  `lowerSources`. `ParseOptions` holds what the parser accepts: how deep the source nests, how long a chain such
+  as `a + b + c` is, whose tree is as deep as it is long, and how many functions with a `#fwd` parameter are one
+  inside the other, which each double the tree. `DepthLimit` bounds the semantic pass. A pass that walks the tree
+  or the types by calling itself must fit in these limits, with the `devmode` compiler too.
 - No layer exists only for embedding. A host combines the same layers as the compiler.
 
 ## Building and trying it

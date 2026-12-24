@@ -930,7 +930,7 @@ impl TypeTable
     private mtd const appendDimensions(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
     {
         let record = .get(type)
-        if record.flags & .Unsized
+        if record.flags & .Unsized or record.count == OpenCount
         {
             text.append("[?]")
             return

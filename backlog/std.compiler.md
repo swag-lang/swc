@@ -120,17 +120,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
-### std.compiler.016 — Bound the recursion that a source can ask for
-
-- Evidence: the parser of this module stops at `ParseOptions.maxNesting` with `parser_err_nesting_too_deep`,
-  and its default fits a 512 KiB stack. A chain such as `a + a + a` is read by a loop but still makes a
-  tree as deep as it is long, which a later pass walks. A declaration with a `#fwd` parameter is
-  parsed twice, so nesting them doubles the work at each level.
-- Next: bound the depth of the passes that walk the tree, and parse a nested `#fwd` declaration a
-  bounded number of times.
-- Done when: sources with a million nested or chained constructs of each kind end with a diagnostic
-  in every layer, on a thread with a 512 KiB stack.
-
 ### std.compiler.017 — Finish the validation of the x64 JIT on Windows
 
 - Evidence: on Windows 11, the tests of the module pass in release and in `devmode`, and the suites of
@@ -835,6 +824,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: remove in `limit` the temporary files whose process is gone.
 - Done when: a test leaves such a file, and the next build that writes a memory removes it.
 
+<<<<<<< ours
 ### std.compiler.103 — Show what `#run` prints when `run` or `test` makes a file
 
 - Evidence: with a source that holds `#run { Swag.print("in run\n") }` and an empty `#main`, `swc run -e jit` and
@@ -846,3 +836,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: write the text of the second pass. An expression such as `const X = #run f()` runs in both passes, and what it
   prints must still appear once.
 - Done when: the two commands show the text of each `#run` once, and a test covers it.
+=======
+### std.compiler.103 — Read long enumerations and long lines in linear time
+
+- Evidence: `swc sema` of an enum with n values, each equal to the one before, takes 0.8 s for 20,000 and 4.4 s for
+  40,000: `resolveEnum` compares each value with all those before, and a name is looked for in the whole list.
+- Evidence: `swc format` of n statements `a += 1;` on one line takes 0.7 s for 10,000 and 12.6 s for 40,000. A chain of 2,500
+  calls `.f()` takes 0.6 s, and one of 1,250 takes 0.2 s.
+- Next: find a value by its name with a table beside `types.members`, for large enums only, then measure where the
+  formatter reads the whole line again.
+- Done when: twice as many values or statements take about twice the time, up to 100,000.
+>>>>>>> theirs

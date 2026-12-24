@@ -28,7 +28,7 @@ func onlyError(source: string)->String
         return ""
     }
 
-    Swag.require(unit.diagnostics.items.count == 1)
+    Swag.require(unit.diagnostics.items.count == 1, unit.diagnostics.items[0].message)
     return unit.diagnostics.items[0].message
 }
 
@@ -92,11 +92,21 @@ func onlyError(source: string)->String
 #test
 {
     var sum: String = "func f(x: s32)->s32 => "
-    sum += nest("x + ", "x", 2000)
+    sum += nest("x + ", "x", 6000)
     Swag.require(onlyError(sum).isEmpty())
 
-    var long: String = "func f(x: s32)->s32 => "
-    long += nest("x + ", "x", 50_000)
+    // The path of a namespace has no limit, and costs what its length does.
+    var path: String = "namespace A"
+    path += nest(".A", "", 50_000)
+    path += " { }"
+    Swag.require(onlyError(path).isEmpty())
+
+    var either: String = "func f(x: bool)->bool => "
+    either += nest("x or ", "x", 1500)
+    Swag.require(onlyError(either).isEmpty())
+
+    var long: String = "func f(x: bool)->bool => "
+    long += nest("x or ", "x", 6000)
     Swag.require(onlyError(long) == "an expression that nests so deeply is not supported yet by this compiler")
 
     var chain: String

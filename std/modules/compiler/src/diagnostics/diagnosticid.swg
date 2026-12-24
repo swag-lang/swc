@@ -86,6 +86,8 @@ enum DiagnosticId: u16
     ParserErrMixedDestructuring
     ParserErrBareScope
     ParserErrNestingTooDeep
+    ParserErrChainTooLong
+    ParserErrNestedForwards
     ParserErrCatchElse
     ParserErrCatchAsOwner
     ParserErrSwagErrRemoved
@@ -645,7 +647,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrTuplePatternComma,                  "parser_err_tuple_pattern_comma",                    .Error,   "one-element tuple pattern needs a trailing comma; [help] write '(binding,)'"},
     {.ParserErrNamedPatternField,                  "parser_err_named_pattern_field",                    .Error,   "named pattern needs a field name; [help] write 'field: _' to ignore a named field"},
     {.ParserErrMixedDestructuring,                 "parser_err_mixed_destructuring",                    .Error,   "positional tuple pattern does not accept a field name; [help] use '{field: binding}' for named destructuring"},
-    {.ParserErrNestingTooDeep,                     "parser_err_nesting_too_deep",                       .Error,   "source nests too deeply here; [help] split this construct into named parts"},
+    {.ParserErrNestingTooDeep,                     "parser_err_nesting_too_deep",                       .Error,   "source nests too deeply here; it accepts {value} levels, and a block, a call or a function takes several; [help] split this construct into named parts"},
+    {.ParserErrChainTooLong,                       "parser_err_chain_too_long",                         .Error,   "expression chain accepts {value} operators, accesses and calls; [help] put the first part of the expression in a variable of its own"},
+    {.ParserErrNestedForwards,                     "parser_err_nested_forwards",                        .Error,   "functions with a '#fwd' parameter accept a depth of {value}, one inside the other; [help] declare this function outside of the others"},
     {.ParserErrBareScope,                          "parser_err_bare_scope",                             .Error,   "a '{' cannot open a scope by itself; [help] write 'scope { ... }' to open a scope"},
     {.ParserErrCatchElse,                          "parser_err_catch_else",                             .Error,   "'catch' does not accept 'else'; [help] write 'orelse <value>' for a replacement value, or put a handler block directly after the operand"},
     {.ParserErrCatchAsOwner,                       "parser_err_catch_as_owner",                         .Error,   "'as' gives the error a new name and cannot name an existing place; [help] write 'into <owner>' to retain the error in an existing 'Swag.Error' variable"},

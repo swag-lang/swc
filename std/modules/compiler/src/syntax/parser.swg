@@ -6,14 +6,18 @@ using Core
 // Says how a source must be parsed.
 struct ParseOptions
 {
-    public runtime:    bool           // The source is part of the runtime, which declares the intrinsics
-    public maxNesting: u32 = 1024     // Nested expressions, types and blocks accepted; bounds the native stack
+    public runtime:     bool           // The source is part of the runtime, which declares the intrinsics
+    public maxNesting:  u32 = 1024     // Nested levels accepted, of which a block, a call or a function takes several; bounds the native stack
+    public maxLinks:    u32 = 6144     // Operators, accesses and calls accepted in a chain such as `a + b + c`; bounds the depth of the tree
+    public maxForwards: u32 = 6        // Functions with a `#fwd` parameter accepted one inside the other; bounds the size of the tree
 }
 
 // Builds the syntax tree of `tokens`, which come from `source`.
 //
 // `tree` is replaced. A source with syntax errors still gets a tree: the parser drops or completes
 // what it cannot read, reports it once, and goes on with what follows.
+//
+// A thread with 512 KiB of stack is enough for any source, with the default options.
 func parseTokens(source: *const SourceFile, tokens: *const TokenList, tree: *SyntaxTree, diagnostics: *DiagnosticList, options: ParseOptions = {})
 {
     var parser = SyntaxParser{source, tokens, tree, diagnostics, options, tokens.items.storage()}
@@ -119,8 +123,10 @@ private struct SyntaxParser
     forwardSeen:    bool     // The parameter list being read has a `#fwd` parameter
     forwardTrigger: bool     // The statement being read must be read again
     nesting:        u32      // Rules under way that a source can nest without bound
+    links:          u32      // Links of the longest chains of the expression being read, one in the first operand of the other
     abandoned:      bool     // The source nests too deep: the rest of it is not read
     forwardDepth:   u32      // Second passes under way, which report nothing
+    forwardCount:   u32      // Functions with a `#fwd` parameter that hold what is read
 }
 
 private impl SyntaxParser
@@ -763,13 +769,38 @@ private impl SyntaxParser
     mtd enter()->bool
     {
         .nesting += 1
-        return .nesting <= .options.maxNesting or .abandon()
+        return .nesting <= .options.maxNesting or .abandon(.ParserErrNestingTooDeep, .options.maxNesting)
     }
 
-    #[Swag.NoInline]
-    mtd abandon()->bool
+    // Starts to count the links of an expression, and returns what [[endChain]] needs.
+    #[Swag.Inline]
+    mtd startChain()->u32
     {
-        .error(.ParserErrNestingTooDeep, .index)
+        let outer = .links
+        .links = 0
+        return outer
+    }
+
+    #[Swag.Inline]
+    mtd endChain(outer: u32) { .links = Math.max(outer, .links) }
+
+    // Adds one link to a chain, after its operand.
+    #[Swag.Inline]
+    mtd addLink()
+    {
+        .links += 1
+        if .links > .options.maxLinks
+        {
+            discard .abandon(.ParserErrChainTooLong, .options.maxLinks)
+        }
+    }
+
+    // Reports what goes past `limit`, and skips the rest of the source.
+    #[Swag.NoInline]
+    mtd abandon(id: DiagnosticId, limit: u32)->bool
+    {
+        let text = Format.toString("%", limit)
+        .error(id, .index, {value: text})
         .abandoned = true
         .index     = .last
         .kind      = .EndOfFile
@@ -798,8 +829,21 @@ private impl SyntaxParser
             discard .consume()
         }
 
+        // What holds a block takes more of the stack than an expression does.
+        const BlockWeight = 2_u32
+        let nesting = .nesting
+        if open == .SymLeftCurly
+        {
+            .nesting += BlockWeight
+            if .nesting > .options.maxNesting
+            {
+                discard .abandon(.ParserErrNestingTooDeep, .options.maxNesting)
+            }
+        }
+
         let close  = matchingDelimiter(open)
         let result = .parseListUntil(kind, close)
+        .nesting = nesting
         if not .accept(close)
         {
             .error(.ParserErrExpectedClosing, openToken, {expected: close})
@@ -848,6 +892,8 @@ private impl SyntaxParser
         }
 
         defer .nesting -= 1
+        let outer = .startChain()
+        defer .endChain(outer)
 
         // Most expressions have no operator.
         let first = .parsePrefix()
@@ -897,7 +943,10 @@ private impl SyntaxParser
             }
 
             let token = .consume()
+            let links = .startChain()
             let right = .parseLogical(precedence + 1)
+            .endChain(links)
+            .addLink()
             if right == 0
             {
                 return 0
@@ -928,6 +977,8 @@ private impl SyntaxParser
             let token  = .consume()
             if isTest
             {
+                .addLink()
+
                 // A leading dot names a case of a tagged union.
                 var target: NodeId
                 if .kind == .SymDot
@@ -947,7 +998,10 @@ private impl SyntaxParser
                 continue
             }
 
+            let links = .startChain()
             let right = .parseComparison(precedence + 1)
+            .endChain(links)
+            .addLink()
             if right == 0
             {
                 return 0
@@ -976,7 +1030,10 @@ private impl SyntaxParser
 
             let token     = .consume()
             let modifiers = .parseModifiers()
+            let links     = .startChain()
             let right     = .parseBinary(precedence + 1)
+            .endChain(links)
+            .addLink()
             if right == 0
             {
                 return 0
@@ -1054,17 +1111,26 @@ private impl SyntaxParser
     // Reads an expression and the accesses, calls and indexes glued to it.
     mtd parsePostfix()->NodeId
     {
+        let outer = .startChain()
+        defer .endChain(outer)
         var node = .parsePrimary()
         if node == 0
         {
             return 0
         }
 
+        var last     = node
         var optional = NoToken
         scope(chain)
         {
             for
             {
+                if node != last
+                {
+                    last = node
+                    .addLink()
+                }
+
                 switch .kind
                 {
                 case .SymBang:
@@ -1791,9 +1857,12 @@ private impl SyntaxParser
     // Reads `A.B!{C}.D`.
     mtd parseQualifiedName()->NodeId
     {
+        let outer = .startChain()
+        defer .endChain(outer)
         var left = .parseGenericName()
         while left != 0 and .kind == .SymDot and not .startsLine()
         {
+            .addLink()
             let token = .consume()
             let right = .parseGenericName()
             if right == 0
@@ -2966,10 +3035,19 @@ private impl SyntaxParser
         let seen   = .forwardSeen
         let active = .forwardActive
         let isMove = .forwardIsMove
+        let count  = .forwardCount
         .forwardSeen = false
         let params = .parseFunctionParams()
-        if .forwardSeen
+        if .forwardSeen and not .abandoned
         {
+            // The tree has both forms of each function, with all that they hold: n functions, one inside the other, make
+            // 2^n of the innermost one. Reading each of them once would not make the tree smaller.
+            .forwardCount += 1
+            if .forwardCount > .options.maxForwards
+            {
+                discard .abandon(.ParserErrNestedForwards, .options.maxForwards)
+            }
+
             .forwardActive  = true
             .forwardIsMove  = .forwardMove
             .forwardTrigger = true
@@ -2996,6 +3074,7 @@ private impl SyntaxParser
         .forwardSeen   = seen
         .forwardActive = active
         .forwardIsMove = isMove
+        .forwardCount  = count
         return .tree.addWide(.FunctionDecl, token, flags, 0, name, cast(u32, intrinsic), generics, params, returnType, constraints, body)
     }
 

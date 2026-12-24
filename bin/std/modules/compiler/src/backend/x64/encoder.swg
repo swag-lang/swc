@@ -158,6 +158,11 @@ struct Assembler
     code:   Array!{u8}
     at:     u64     // Address of the next byte to write
     fixups: Array!{Fixup}
+
+    // Register that holds the stack pointer plus `frameBias`, or `NoReg`: more places of the frame then have a
+    // displacement of one byte. It is rbx or rbp, which take the same prefixes as rsp.
+    frameReg:  Reg = NoReg
+    frameBias: s32
 }
 
 // The longest instruction the processor accepts.
@@ -350,8 +355,20 @@ impl Assembler
 
     // Writes the bytes that follow an opcode whose operands are the field `reg` and `mem`. A displacement always
     // takes four bytes when `isLong` is set.
-    mtd memory(reg: Reg, mem: Mem, trail: u8, isLong = false)
+    mtd memory(reg: Reg, place: Mem, trail: u8, isLong = false)
     {
+        var mem = place
+        if mem.base == Rsp and
+           .frameReg != NoReg and
+           not isLong and
+           mem.disp >= .frameBias - 128 and
+           mem.disp > 127 and
+           mem.disp < .frameBias + 128
+        {
+            mem.base = .frameReg
+            mem.disp -= .frameBias
+        }
+
         let field = (reg & 7) << 3
         if mem.fix != .None
         {

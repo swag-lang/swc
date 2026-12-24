@@ -140,18 +140,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   rest, on the code as it was written.
 - Evidence: a function with such a condition has no address and implements no method of an interface, and an `opDrop` cannot have
   one. A condition that writes is refused.
-- Evidence: a call through a function value is always refused under `never`. A call through an interface has the clauses of
-  its method, and nothing checks yet that the implementation keeps them. A test that `Swag.Safety` turns off inside a function that never
-  panics is not seen: this should be an operation of trusted code.
-- Evidence: a function that never writes can write its own variables, its result and its error, and nothing else.
-  `values.writes_new.swg`, which writes what it just allocated, is refused too: such a block is not told from the storage of
-  the caller yet. So is a closure that writes what it captured by reference, in `values.writes_closure.swg`.
+- Evidence: a call through a function value does what its function does when the caller always puts the same one there, and is
+  refused under `never` otherwise. A call through an interface has the clauses of its method, and nothing checks yet that the
+  implementation keeps them. A test that `Swag.Safety` turns off inside a function that never panics is not seen: this should be an
+  operation of trusted code.
+- Evidence: a function that never writes can write its own variables, its result, its error, what its closures captured of these by reference,
+  and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
+  `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
+- Evidence: the end of a value that a function made is refused under `never writes`, since `opDrop` writes its receiver and cannot
+  promise it. So `var text = String.from(name)` needs to be returned. The rule should be that `opDrop` can write its receiver.
 - Evidence: a strict caller needs `never writes` on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
-- Question: `Swag.prove` in a source that is not strict is a test that stays, since nothing checks it there. The other choice is an error.
-- Next: the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
+- Next: the end of a value under `never writes`, the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 

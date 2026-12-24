@@ -402,7 +402,7 @@ The second choice is for what the function itself does: an index, a division, an
 call does not show is an error, since the callee keeps no test.
 
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
-a test.
+a test. In a source that is not strict, nothing proves the step, and it is a test that no configuration removes.
 
 The integers follow the same way: an operation that can overflow keeps its test, or the program chooses
 `#wrap`, a wider type or a bound. std.compiler.050 removes the tests that a loop repeats. This has to come first: it

@@ -1261,6 +1261,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{sym}' has no value here because it was moved; [help] give '{sym}' another value first"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{capture}' has no value for the next call of this closure because it was moved; [help] use '{capture}' in place"},
     {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "this place has no value here because it was moved; [help] give it another value first"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view of '{sym}' leaves for a place that outlives it; [help] copy what '{sym}' has, or move '{sym}' itself"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view leaves for a place that outlives what it shows; [help] keep an owner of its own in this place"},

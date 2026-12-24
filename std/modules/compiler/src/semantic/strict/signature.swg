@@ -69,6 +69,7 @@ struct StrictSignatures
         targets: Array!{u32}              // Function of the program of each one of the code, or `NoValue`
         hosts:   Array!{u32}              // The same for those of a library
         globals: Array!{StrictGlobal}     // In the order of their places
+        closed:  HashTable!{u64, u32}     // By place of a constant closure without captures: its function of the program
         methods: HashTable!{u32, u32}     // By function that implements a method of an interface: this method
         ending:  Array!{u32}              // Functions `opDrop` that end what their type only shows
         circles: CallCircles              // Circles of calls of the module
@@ -107,7 +108,15 @@ impl StrictSignatures
     }
 
     // Returns the function of the program that an instruction calls or gives, or `NoValue`.
-    mtd const namedBy(inst: *const IrInst)->u32 => inst.op == .FuncAddress ? .targets[inst.a] : .calledBy(inst)
+    mtd const namedBy(inst: *const IrInst)->u32
+    {
+        if inst.op == .GlobalAddress
+        {
+            return .closedAt(inst.imm)
+        }
+
+        return inst.op == .FuncAddress ? .targets[inst.a] : .calledBy(inst)
+    }
 
     // Returns the variable of the module at an offset of its data, or null for a constant.
     mtd const globalAt(offset: u64)->maybe *const StrictGlobal
@@ -263,6 +272,17 @@ impl StrictSignatures
         }
 
         .globals.sort(func(left, right) => left.first <=> right.first)
+        for key, value in program.closureData where key < .targets.count
+        {
+            .closed.add(value - 1, .targets[key])
+        }
+    }
+
+    // Returns the function of a constant closure at a place of the data, or `NoValue`.
+    mtd const closedAt(offset: u64)->u32
+    {
+        let found = .closed.tryFind(offset)
+        return found != null ? found.value : NoValue
     }
 
     // Returns whether a value of a type can show something that it does not own.

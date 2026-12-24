@@ -219,7 +219,8 @@ ships; history lives in Git, not here.
   all the composite operators, and the normal, multiply, screen, darken and lighten blends.
 - Evidence: an SVG filter with another primitive or blend mode, or with
   `primitiveUnits='objectBoundingBox'`, leaves its element unfiltered. The `x`, `y`, `width` and
-  `height` of a primitive are ignored.
+  `height` of a primitive are ignored. One paint computes at most 128 million samples of masks and
+  filters, about twenty seconds, and leaves out the elements beyond.
 - Next: after std.pixel.012 lands, rank the missing node families against SVG filters, capture
   effects, and image-editor consumers; commit only the smallest coherent v1 set and map SVG filter
   references onto the same DAG.

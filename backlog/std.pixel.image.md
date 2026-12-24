@@ -22,7 +22,10 @@ ships; history lives in Git, not here.
   12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Viewers show the
   stored RGB samples and do not ask for the conversion.
   [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
-- Next: attach the PNG profile, then decide when a viewer converts a picture that carries a profile.
+- Next: attach the PNG profile in the decoder. Inflate it with a size limit, check its length and its
+  color space against the picture, and compare the conversion with Little CMS. Then take the CMYK
+  profiles of JPEG XR and JPEG 2000, 12-bit and lossless CMYK JPEG, and black point compensation.
+  When a viewer converts a picture that carries a profile is a separate decision.
 - Done when: every format that carries a profile attaches it, and a picture in Display P3 shows in Scope
   as it does in Chrome.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
@@ -349,6 +352,9 @@ ships; history lives in Git, not here.
 - Evidence: `opacity` multiplies the alpha of each fill, stroke, and child. Where they overlap, the
   picture is darker than in Chromium, which paints the element or the group whole and then fades it:
   a rectangle with `opacity='.4'`, a fill and a stroke shows its fill through half of the stroke.
+  A filter also reads the faded inks, so a merge of an offset copy with its source shows both.
+- Evidence: when a document repeats an identifier, an element outside `defs` does not hide a later one
+  inside `defs` from a `use`. Chromium takes the first.
 - Next: when an element with an opacity paints more than one overlapping ink, record its range like a
   mask does and fade the composed picture; keep the present path for a single ink.
 - Done when: a stroked shape and a group of overlapping shapes match Chromium at partial opacity, and

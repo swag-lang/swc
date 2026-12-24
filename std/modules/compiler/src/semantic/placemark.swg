@@ -27,7 +27,7 @@ func nameLocal(body: *Body)
                     lifetimeOf(program, value.type) & .Drop != .Zero and
                     not isCaughtError(program, value.type)
     let isBox = body.framed.contains(local.name) and holdsAddress(program, value.type)
-    body.builder.markPlace(isBox ? .Frame : .Named, value.first, position, local.name, isDropped)
+    body.builder.markPlace(isBox ? .Frame : .Named, value.first, value.type, position, local.name, isDropped)
 }
 
 // Returns whether a type is `Swag.Error`: what runs at its end frees its text, and takes back no address.
@@ -52,7 +52,7 @@ func nameParam(body: *Body, local: *const Local, isCopied: bool)
     let position = source.base + source.syntax.tokens.items[local.token].start
     let isBox    = body.framed.contains(local.name) and holdsAddress(program, local.value.type)
     let kind     = isBox ? PlaceMarkKind.Frame : isCopied ? PlaceMarkKind.Named : PlaceMarkKind.Parameter
-    body.builder.markPlace(kind, local.value.first, position, local.name)
+    body.builder.markPlace(kind, local.value.first, local.value.type, position, local.name)
 }
 
 // Tells that the error at `state` lives as long as the handler that names it.
@@ -62,7 +62,7 @@ func nameState(body: *Body, state: IrValue, token: TokenId)
     let source   = ref body.program.units[body.unit]
     let position = source.base + source.syntax.tokens.items[token].start
     let name     = body.program.nameOf(body.unit, token)
-    body.builder.markPlace(.Caught, state, position, name)
+    body.builder.markPlace(.Caught, state, 0, position, name)
 }
 
 // Returns whether a value in registers is an address.
@@ -91,7 +91,7 @@ func nameResult(body: *Body, place: Operand)
 
     let kind     = body.kindOf(place.type)
     let isStruct = kind == .Struct or kind == .Record
-    body.builder.markPlace(isStruct ? .Temporary : .Frame, place.first, body.builder.position)
+    body.builder.markPlace(isStruct ? .Temporary : .Frame, place.first, place.type, body.builder.position)
 }
 
 // Tells that a value without name stays as long as the variables of the block, unless something runs at its end.
@@ -100,7 +100,7 @@ func keepInFrame(body: *Body, place: Operand)
     let isAlone = place.kind == .Place and place.flags & .Temporary != .Zero and place.first != body.resultAddress
     if isAlone and lifetimeOf(body.program, place.type) & .Drop == .Zero and place.local == 0
     {
-        body.builder.markPlace(.Frame, place.first, body.builder.position)
+        body.builder.markPlace(.Frame, place.first, place.type, body.builder.position)
     }
 }
 

@@ -393,11 +393,11 @@ func lowerFail(body: *Body, node: NodeId)
     let isBoxed = body.kindOf(value.type) == .Any
     if value.kind == .Place
     {
-        body.builder.markLeave(value.first, value.bits, body.sizeOf(value.type), isBoxed)
+        body.builder.markLeave(value.first, value.type, value.bits, body.sizeOf(value.type), isBoxed)
     }
     else if value.kind == .Value
     {
-        body.builder.markLeave(value.first, 0, 0, isBoxed)
+        body.builder.markLeave(value.first, value.type, 0, 0, isBoxed)
     }
 
     let state = outerState(body)

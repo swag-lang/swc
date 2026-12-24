@@ -30,6 +30,7 @@ struct KeptMarks
     numbers:        [..] const u32           = []     // Stores in the place of a number, by index: nobody reads an address there
     expansions:     [..] const ExpansionMark = []     // In the order of the instructions
     scopes:         [..] const u32           = []     // Scope around each one, which comes before it
+    strict:         [..] const StrictMark    = []
     encoded:        [..] const IrValue       = []     // Addresses that the code turns into numbers
     errorValue:     IrValue                           // Parameter that shows where an error goes, or `NoValue`
     changes:        Semantic.KeptChanges              // What the source changes while views can show it
@@ -69,6 +70,7 @@ impl KeptMarks
         size += sizeOf(ref marks.numbers)
         size += sizeOf(ref marks.expansions)
         size += sizeOf(ref marks.scopes)
+        size += sizeOf(ref marks.strict)
         size += sizeOf(ref marks.encoded)
         size += sizeOf(ref marks.changes.changes)
         size += sizeOf(ref marks.changes.visits)
@@ -101,6 +103,7 @@ impl KeptMarks
         result.numbers         = result.copy(ref marks.numbers)
         result.expansions      = result.copy(ref marks.expansions)
         result.scopes          = result.copy(ref marks.scopes)
+        result.strict          = result.copy(ref marks.strict)
         result.encoded         = result.copy(ref marks.encoded)
         result.changes.changes = result.copy(ref marks.changes.changes)
         result.changes.visits  = result.copy(ref marks.changes.visits)

@@ -344,7 +344,7 @@ private impl ThreadOrigins
                 continue
             }
 
-            for ref kept in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount] where kept.root == .Param
+            for ref kept in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where kept.root == .Param
             {
                 .follow(program, signatures, .places.argumentOf(inst, argumentOf(program, info, kept.index)), result)
             }

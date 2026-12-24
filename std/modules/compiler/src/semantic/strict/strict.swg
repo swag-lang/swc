@@ -75,6 +75,8 @@ private struct StrictWorker
     threads:  ThreadChecker
     values:   ValueChecker
     findings: Array!{StrictFinding}
+    order:    Array!{u32}               // Functions of a source, each one after those that it calls and that have no clause
+    visits:   HashTable!{u32, bool}     // Functions that are in the order, or false for those that wait for one
 }
 
 // Tells whether a body comes from a source, and not from the compiler or from another library.
@@ -87,20 +89,43 @@ private func isWritten(kind: FunctionKind)->bool
     }
 }
 
+// Tells whether each parameter of a function has a type: one with an error there has no code to read.
+private func isTyped(program: *const Program, info: *const FunctionInfo)->bool
+{
+    for i in info.paramCount where program.params[info.firstParam + i].type == Native.Invalid
+    {
+        return false
+    }
+
+    return true
+}
+
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
 {
-    var list: Array!{u32}
+    // A source is checked by one thread: what one of its functions does tells what another one needs.
+    var list:  Array!{u32}
+    var units: Array!{Array!{u32}}
+    var known: HashTable!{u32, u32}
     for ref info, i in program.functions where info.bodyState == .Done and
                                                info.attributes.foreign == 0 and
                                                isWritten(info.kind) and
+                                               isTyped(program, info) and
                                                info.target < program.module.functions.count and
                                                program.units[info.unit].isStrict
     {
+        let entry = known.findOrAdd(info.unit)
+        if entry.value == 0
+        {
+            units.add(Array!{u32}{})
+            entry.value = cast(u32, units.count)
+        }
+
+        units[entry.value - 1].add(cast(u32, i))
         list.add(cast(u32, i))
     }
 
-    if list.isEmpty()
+    if units.isEmpty()
     {
         return
     }
@@ -111,30 +136,36 @@ func checkStrict(program: *Program, workers = 0_u32)
     effects.read(program, ref list)
     readLends(program, ref signatures, ref effects)
 
-    // Each thread takes the functions that have its number in turn.
-    let threads = Math.min(cast(u32, list.count), workers ? workers : Hardware.processorCount())
+    // Each thread takes the sources that have its number in turn.
+    let threads = Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount())
     var states: Array!{StrictWorker}
     discard states.emplaceInitAddress(threads)
 
     let shared = cast(*const Program, program)
-    Driver.forEachIndex(threads, threads, func|shared, ref states, ref list, ref signatures, ref effects|(number: u64)
+    Driver.forEachIndex(threads, threads, func|shared, ref states, ref units, ref signatures, ref effects|(number: u64)
     {
         let state = ref states[number]
         var at    = number
-        while at < list.count
+        while at < units.count
         {
-            let info     = shared.functions.opIndexPtr(list[at])
-            let function = StrictFunction{
-                program: shared,
-                signatures: ref signatures,
-                index: list[at],
-                info: info,
-                code: ref shared.module.functions[info.target],
-                marks: ref shared.marks[info.target],
-                effects: ref effects}
-            state.memory.check(ref function, ref state.findings)
-            state.threads.check(ref function, ref state.findings)
-            state.values.check(ref function, ref state.findings)
+            state.sort(shared, ref signatures, ref units[at])
+            for index in state.order
+            {
+                let info     = shared.functions.opIndexPtr(index)
+                let function = StrictFunction{
+                    program: shared,
+                    signatures: ref signatures,
+                    index: index,
+                    info: info,
+                    code: ref shared.module.functions[info.target],
+                    marks: ref shared.marks[info.target],
+                    effects: ref effects}
+                state.memory.check(ref function, ref state.findings)
+                state.threads.check(ref function, ref state.findings)
+                state.values.check(ref function, ref state.findings)
+                state.memory.tell(signatures.change(index))
+            }
+
             at += states.count
         }
     })
@@ -173,6 +204,51 @@ private func leaveProven(program: *Program, list: *const Array!{u32})
                 }
             }
         }
+    }
+}
+
+impl StrictWorker
+{
+    // Orders the functions of a source.
+    //
+    // When some without clause call each other in a circle, the first one is taken as if nothing was left to say about it: what it
+    // does beside is then an error, and its clause ends the circle.
+    private mtd sort(program: *const Program, signatures: *StrictSignatures, list: *const Array!{u32})
+    {
+        .order.clear()
+        .visits.clear()
+        for function in list
+        {
+            .visit(program, signatures, function)
+        }
+    }
+
+    private mtd visit(program: *const Program, signatures: *StrictSignatures, function: u32)
+    {
+        let known = .visits.tryFind(function)
+        if known != null
+        {
+            if not known.value
+            {
+                signatures.change(function).isInferred = false
+            }
+
+            return
+        }
+
+        .visits.add(function, false)
+        let info = ref program.functions[function]
+        for ref inst in program.module.functions[info.target].code
+        {
+            let callee = signatures.namedBy(inst)
+            if callee != NoValue and signatures.of(callee).isInferred and program.functions[callee].bodyState == .Done and program.functions[callee].unit == info.unit
+            {
+                .visit(program, signatures, callee)
+            }
+        }
+
+        .visits.add(function, true)
+        .order.add(function)
     }
 }
 

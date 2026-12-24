@@ -85,6 +85,7 @@ func reassigned(a, b: *const List, index: u64)->u32
 }
 
 func replaced(a: *List, b: *const List, index: u64)->u32
+    where a.items keeps b
 {
     if index < a.count
     {

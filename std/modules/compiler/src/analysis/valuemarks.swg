@@ -176,6 +176,25 @@ struct CheckRange
     levels: Semantic.WarningLevels     // What the attributes do to each warning
 }
 
+// Names what a [[Compiler.StrictMark]] tells.
+enum StrictMarkKind: u8
+{
+    Scope       // The code of a block or a statement, whose number is `what`
+    Place       // The value `first` is the address of a place of type `what`, or a register of this type
+    Trusted     // The code of a block with `Swag.Trusted`
+    Use         // The value `first` is read before the instruction `last`, which nothing else tells
+}
+
+// Holds what only the checkers of strict safety read. Other functions have none.
+struct StrictMark
+{
+    kind:     StrictMarkKind
+    first:    u32     // First instruction, or value
+    last:     u32     // Index after the last instruction
+    what:     u32     // Number of the scope, type of the place, or offset read after a value plus one
+    position: u32     // Where the statement is in the sources, or zero
+}
+
 // Holds what the source states about the code of one function, and that the IR does not hold.
 //
 // The code generator writes it beside the instructions, then [[Compiler.KeptMarks]] keeps it for the analysis.
@@ -202,6 +221,7 @@ struct FunctionMarks
     numbers:        Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
     expansions:     Array!{ExpansionMark}     // In the order of the instructions
     scopes:         Array!{u32}               // Scope around each one, which comes before it
+    strict:         Array!{StrictMark}
     digits:         Array!{u32}               // Instructions that follow an address read as a number, by index, for a strict source only
     errorValue:     IrValue                   // Parameter that shows where an error goes, or `NoValue`
     changes:        Semantic.ChangeMarks      // What the source changes while views can show it
@@ -240,6 +260,7 @@ impl FunctionMarks
         .scopes.clear()
         .scopes.add(CallerScope)
         .scopes.add(CallerScope)
+        .strict.clear()
         .errorValue = NoValue
         .keepsViews = false
         .encoded.clear()
@@ -356,6 +377,19 @@ impl FunctionMarks
         }
 
         .changes.rewind(count)
+        var kept = 0_u64
+        for i in .strict.count
+        {
+            let mark = .strict[i]
+            let isValue = mark.kind == .Place or mark.kind == .Use
+            if (not isValue or mark.first < values) and mark.last <= count
+            {
+                .strict[kept] = mark
+                kept          += 1
+            }
+        }
+
+        .strict.resize(kept)
     }
 
     // Follows the instructions, once what was added before each one starts at the place that `places` tells.
@@ -398,6 +432,12 @@ impl FunctionMarks
         for ref item in .expansions
         {
             item.at = places[item.at]
+        }
+
+        for ref item in .strict where item.kind != .Place
+        {
+            item.first = item.kind == .Use ? item.first : places[item.first]
+            item.last  = places[item.last]
         }
 
         for ref item in .contexts

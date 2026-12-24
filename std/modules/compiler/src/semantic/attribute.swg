@@ -71,6 +71,7 @@ enum AttributeFlags: u32
     FullInit     = 0x8000000     // `Swag.FullInit`
     Opaque       = 0x10000000    // `Swag.Opaque`
     StrictSafety = 0x20000000    // `Swag.StrictSafety`, which is then in [[Compiler.Semantic.SourceUnit.isStrict]]
+    Trusted      = 0x40000000    // `Swag.Trusted`
 }
 
 // Names a calling convention.
@@ -447,6 +448,7 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
         if text == "Trusted"
         {
+            result.flags |= .Trusted
             checkReason(program, unit, item, list)
         }
 

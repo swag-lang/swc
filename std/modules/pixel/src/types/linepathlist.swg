@@ -460,7 +460,7 @@ impl LinePathList
                 let np = newList.newPath()
                 np.serial = serial
                 np.polygon.storeClipperResult(path)
-                np.polygon.setupGeneratedPath(np)
+                Polygon.setupGeneratedPath(np)
                 newList.minBounds = Vector2.min(newList.minBounds, np.minBounds)
                 newList.maxBounds = Vector2.max(newList.maxBounds, np.maxBounds)
             }
@@ -573,7 +573,7 @@ impl LinePathList
                 let np = solved.newPath()
                 np.serial = serial
                 np.polygon.storeClipperResult(path)
-                np.polygon.setupGeneratedPath(np)
+                Polygon.setupGeneratedPath(np)
             }
 
             // The boolean result names the regions but not the order they belong in. A
@@ -650,7 +650,7 @@ impl LinePathList
         {
             let np = solved.newPath()
             np.polygon.storeClipperResult(path)
-            np.polygon.setupGeneratedPath(np)
+            Polygon.setupGeneratedPath(np)
         }
 
         .clear()

@@ -1689,7 +1689,7 @@ impl ModelView
             return .variantLabel(.selectedVariant())
 
         case .Quality:
-            return String.from(.qualityLabel(.prism.quality))
+            return String.from(qualityLabel(.prism.quality))
         }
     }
 
@@ -1872,7 +1872,7 @@ impl ModelView
     {
         for quality in RenderQualities
         {
-            page.addChoice(.qualityLabel(quality),
+            page.addChoice(qualityLabel(quality),
                            quality == .prism.quality,
                            func|view = me, quality|() { view.sendCommand!{ModelTuningOptions}(ModelTuning, {quality: quality}) })
         }
@@ -2827,7 +2827,7 @@ private impl ModelView
 
         for quality in RenderQualities
         {
-            let title  = Format.toString("% · %", local.ui_RenderQuality, .qualityLabel(quality))
+            let title  = Format.toString("% · %", local.ui_RenderQuality, qualityLabel(quality))
             let option = Viewer.enumOption("quality", quality)
             entries.addInvocation(ModelTuning, [option.toString()], title, .Options, checked: .prism.quality == quality)
         }

@@ -289,7 +289,7 @@ in [src/backlog/](../src/backlog/README.md).
   `Wnd.destroyNow` still loops for ever on a window that waits to be destroyed, where devmode only asserts.
 - Evidence: `python tools/tool.py swcs` builds the current sources from the base until two results in a row are
   identical, then installs them in `tools/compiler/swcs/.output`, which the other commands use by default. On Windows
-  it takes 2.5 s when the base is a `swcs`. `swc` is the base until `tools/compiler/swcs-base.json` pins a release.
+  it takes 2.5 s when the base is a `swcs`.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools in
   `src/tools/` and its backlog in `src/backlog/`.
 - Evidence: decision of the owner on 2026-12-24: the compiler keeps the name `swcs` after the C++ one is deleted.
@@ -300,10 +300,10 @@ in [src/backlog/](../src/backlog/README.md).
 - Evidence: `performance.md` and the table of `README.md` still give the figures of `swc`, and `why-swag.md` shows
   `sanity_err_collection_mutated`, which `swcs` does not find yet: it runs that program instead (std.compiler.022).
   `bin/help` is generated again when these are settled.
-- Evidence: on 2026-12-24, the files of the release `swcs-0.1.1198` are built from commit `124703986c` and wait for the
-  owner to publish them. Each packaged compiler runs a script that imports `core`, and each application starts and ends
+- Evidence: on 2026-12-24, the release `swcs-0.1.1198` is published from commit `124703986c`, and
+  `tools/compiler/swcs-base.json` pins it, so a clean checkout needs no C++ compiler. Each packaged compiler runs a script that imports `core`, and each application starts and ends
   with exit code 0, in release and in devmode, on Windows 11 and in WSL.
-- Next: publish that release and commit its pin, as `tools/README.md` describes, then finish the
+- Next: finish the
   functional tests of the applications and of `std` (std.compiler.038 to 040).
   Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and

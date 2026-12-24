@@ -1,5 +1,5 @@
 #global #[Swag.StrictSafety]
-#global private
+#global public
 using Core
 
 // `ends any` reaches every object of a type, whatever the path.
@@ -39,7 +39,7 @@ func fieldHeldAcross(window: *Wnd)
     discard items.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
-public func silently()
+func silently()
 {
     runFrame()     // swc-expected-error {{strict_err_missing_clause}}
 }

@@ -13,7 +13,7 @@ impl MemoryChecker
         let marks    = unwrap .marks
         let program  = unwrap .program
         var nextTake = 0_u64
-        for ref inst, i in code.code
+        for ref inst, i in code.code where not .graph.isOver()
         {
             let at = cast(u32, i)
             .current = at
@@ -85,7 +85,9 @@ impl MemoryChecker
                 .bind(inst.dst, .graph.add(.Global, 0, Native.Invalid), 0)
 
             case .Load, .AtomicLoad, .AtomicExchange, .AtomicCompare:
-                if inst.type == .I64 and .isAddress(inst.a) and not Slice.contains(marks.counts, inst.dst)
+                if inst.type == .I64 and
+                   .isAddress(inst.a) and
+                   not Slice.contains(marks.counts, .originOf(inst.dst))
                 {
                     .readWord(inst.dst, inst.a, inst.op == .Load ? inst.imm : 0_u64)
                 }
@@ -145,7 +147,7 @@ impl MemoryChecker
             nextTake += 1
         }
 
-        for ref leave in marks.leaves where .error != NoValue and .isAddress(leave.address)
+        for ref leave in marks.leaves where .error != NoValue and .isAddress(.valueAt(leave.address, leave.at))
         {
             .readFail(leave)
         }
@@ -154,7 +156,7 @@ impl MemoryChecker
     // An error owns what it says: the runtime copies each `string` that it has, and the rest of what it shows must stay.
     private mtd readFail(leave: *const LeaveMark)
     {
-        var place = .placeAt(leave.address, leave.offset, leave.size)
+        var place = .placeAt(.valueAt(leave.address, leave.at), leave.offset, leave.size)
         if leave.isBoxed
         {
             // The value is copied, and not its address.
@@ -289,7 +291,7 @@ impl MemoryChecker
     }
 
     mtd const placeAt(address: IrValue, offset, size: u64)->MemoryPlace =>
-        {region: .regionOf[address], first: shifted(.shiftOf[address], offset), size: size, base: .baseOf[address]}
+    {region: .regionOf[address], first: shifted(.shiftOf[address], offset), size: size, base: .baseOf[address]}
 
     private mtd readWord(target, address: IrValue, offset: u64)
     {
@@ -440,16 +442,18 @@ impl MemoryChecker
     // A value that goes elsewhere leaves nothing, and its views end.
     private mtd readTake(mark: *const TakeMark)
     {
-        if mark.isCopied or not .isAddress(mark.source) or mark.at == 0
+        let from = .valueAt(mark.source, mark.at)
+        let into = .valueAt(mark.target, mark.at)
+        if mark.isCopied or not .isAddress(from) or mark.at == 0
         {
             return
         }
 
-        let source = .placeAt(mark.source, mark.sourceOffset, mark.size)
+        let source = .placeAt(from, mark.sourceOffset, mark.size)
         .move(mark.at - 1, source, NoValue)
-        if .isAddress(mark.target)
+        if .isAddress(into)
         {
-            .circles.add({mark.at - 1, .placeAt(mark.target, mark.targetOffset, mark.size), .events.back().place.type})
+            .circles.add({mark.at - 1, .placeAt(into, mark.targetOffset, mark.size), .events.back().place.type})
         }
     }
 
@@ -531,14 +535,18 @@ impl MemoryChecker
 
         for ref scoped in marks.strict where scoped.kind == .Scope
         {
-            for ref place in marks.places where place.extent == scoped.what and slotOf[place.value] != NoValue and place.kind != .Temporary
+            for ref place in marks.places where place.extent == scoped.what and
+                                                slotOf[place.value] != NoValue and
+                                                place.kind != .Temporary
             {
                 let region = .slotRegion[slotOf[place.value]]
                 var event  = MemoryEvent{at: scoped.last, kind: .Leaves, place: {region: region, type: .graph.regions[.graph.find(region)].type}, isStorage: true, isEntry: true, isGiven: true, name: place.name}
                 for ref block in code.blocks
                 {
                     let last = block.first + block.count - 1
-                    if block.first < scoped.last and scoped.last <= last and block.first + block.count > scoped.first
+                    if block.first < scoped.last and
+                       scoped.last <= last and
+                       block.first + block.count > scoped.first
                     {
                         // The code goes on after the block.
                         event.at = scoped.last

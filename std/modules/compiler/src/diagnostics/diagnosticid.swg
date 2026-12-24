@@ -565,6 +565,7 @@ enum DiagnosticId: u16
     StrictErrSharedArgument
     StrictErrUnmarkedPointer
     StrictErrUpOutsideChildren
+    StrictErrFunctionTooLarge
     StrictErrPossibleCircle
     StrictErrUnguardedStorage
     StrictErrLockOrder
@@ -1268,6 +1269,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
     {.StrictErrUnmarkedPointer,                    "strict_err_unmarked_pointer",                      .Error,   "pointer field '{sym}' needs a mark that says who owns what it shows; [help] add '#[Swag.View]', or use an owner such as 'Own'"},
     {.StrictErrPossibleCircle,                     "strict_err_possible_circle",                       .Error,   "this value can have the '{type}' that receives it inside, and nobody would release them; [help] add a field '#[Swag.Up]' to '{type}', and hold it in 'Children'"},
+    {.StrictErrFunctionTooLarge,                   "strict_err_function_too_large",                    .Error,   "'{sym}' handles more places than the memory checker can follow; [help] move a part of its body to another function"},
     {.StrictErrUpOutsideChildren,                  "strict_err_up_outside_children",                   .Error,   "'{type}' has a field 'Swag.Up' and can only be held by 'Children'; [help] hold it in a field of this type"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{sym}' is used without its lock '{value}'; [help] take the lock of the same object with 'Swag.scopedLock', or add 'where holds' to the function"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{what}' needs the lock '{value}' of the same object; [help] take it with 'Swag.scopedLock' before the call"},

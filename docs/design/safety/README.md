@@ -489,11 +489,15 @@ With complete signatures:
 3. The second walk checks each read. An assignment makes a variable good, an event makes it wrong, and nothing else
    does. What a loop does to a variable does not depend on how it was before, so one summary for each block is enough.
 
-Joining costs precision: `a = b` gives both the origins of the two. A function with more groups and events than a
-limit is refused, with the advice to cut it.
+Joining costs precision: `a = b` gives both the origins of the two. A variable that shows several things in turn does not
+pay it: its writes are first told apart, and only those that a same read can find share their origins. The work has a
+limit that follows the number of instructions. Past it, the function is refused with the advice to cut it, and nothing
+else is told of it: the checker never goes on without an end, whatever the types lead to.
 
-A generic function is checked for each of its instances, as today. The code that an instance shares with another one
-can share its check.
+A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
+(`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the
+fields of the bound, and each call is judged with its own arguments. A `#run` block whose value is known leaves no code in
+the program, so it is not checked; the functions that it calls are.
 
 ### Limits that the design accepts
 

@@ -5,10 +5,22 @@ using Core
 
 // What each event ends, where each place comes from, and whether the signature says what the body does.
 
+// Returns who can reach what a variable or a parameter has, in the bits of [[Compiler.Semantic.MemoryChecker.readOutside]].
+private func rootState(flags: RegionFlags)->u8
+{
+    if flags == .Zero or flags == .Local or flags == .Fixed or flags == .Result
+    {
+        return 0
+    }
+
+    return flags == .Global ? OfOthers : flags & .Given ? IsGiven : OfParam
+}
+
 // Tells who can reach a region beside the function.
 private const OnlyLocal = 0_u8
 private const OfParam   = 1_u8     // It belongs to what a parameter shows, and the caller keeps the parameters apart
 private const OfOthers  = 2_u8     // Something else can show it too
+private const IsGiven   = 4_u8     // It belongs to a parameter of the function itself, and only what this one shows is of others
 
 impl MemoryChecker
 {
@@ -53,7 +65,7 @@ impl MemoryChecker
                     var back = link
                     back.region = cast(u32, i)
                     .backLinks[next[goal]] = back
-                    next[goal] += 1
+                    next[goal]  += 1
                 }
 
                 at = link.next
@@ -63,22 +75,104 @@ impl MemoryChecker
         reset(ref .stamps, count, 0_u32)
         .stamp = 0
         reset(ref .outside, count, OnlyLocal)
-        for i in count where .graph.regions[i].up == i
+        .readOutside()
+        for i in .events.count where not .graph.isOver()
         {
-            .climb(cast(u32, i), 0, WholeSize, [])
-            for ref root in .climbed
+            .spread(.events.opIndexPtr(i))
+        }
+    }
+
+    // Finds who else can reach each region, from the variables and the parameters down to what they have and show.
+    private mtd readOutside()
+    {
+        let count = .graph.regions.count
+        var start: Array!{u32}
+        var shown: Array!{u32}
+        reset(ref start, count + 1, 0_u32)
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var at = region.firstLink
+            while at != NoValue
             {
-                let isShown = root.shown != NoValue
-                let kind    = root.flags == .Local or root.flags == .Fixed or root.flags == .Result
-                              ? OnlyLocal
-                              : root.flags == .Global or isShown ? OfOthers : root.flags & .Given ? OnlyLocal : OfParam
-                .outside[i] = Math.max(.outside[i], kind)
+                let link = ref .graph.links[at]
+                start[.graph.find(link.region) + 1] += link.kind == .Shown ? 1_u32 : 0
+                at = link.next
             }
         }
 
-        for i in .events.count
+        for i in count
         {
-            .spread(.events.opIndexPtr(i))
+            start[i + 1] += start[i]
+        }
+
+        var next: Array!{u32}
+        next = start
+        shown.resize(start[count])
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var at = region.firstLink
+            while at != NoValue
+            {
+                let link = ref .graph.links[at]
+                let goal = .graph.find(link.region)
+                at = link.next
+                if link.kind == .Shown
+                {
+                    shown[next[goal]] = cast(u32, i)
+                    next[goal]        += 1
+                }
+            }
+        }
+
+        var known:   Array!{u8}
+        var waiting: Array!{u32}
+        reset(ref known, count, 0_u8)
+        for i in count where .graph.regions[i].up == i
+        {
+            var state = rootState(.graph.regions[i].flags)
+            var other = .graph.regions[i].firstAlias
+            while other != NoValue
+            {
+                state |= rootState(.graph.aliases[other].flags)
+                other = .graph.aliases[other].next
+            }
+
+            if state != 0
+            {
+                known[i] = state
+                waiting.add(cast(u32, i))
+            }
+        }
+
+        while not waiting.isEmpty() and not .graph.isOver()
+        {
+            let region = waiting.popBack()
+            let state  = known[region]
+            .graph.steps += 1 + .backStart[region + 1] - .backStart[region] + start[region + 1] - start[region]
+            for i in .backStart[region] until .backStart[region + 1]
+            {
+                let part = .backLinks[i].region
+                if known[part] | state != known[part]
+                {
+                    known[part] |= state
+                    waiting.add(part)
+                }
+            }
+
+            for i in start[region] until start[region + 1]
+            {
+                let part = shown[i]
+                if known[part] & OfOthers == 0
+                {
+                    known[part] |= OfOthers
+                    waiting.add(part)
+                }
+            }
+        }
+
+        for i in count
+        {
+            .outside[i] = known[i] & OfOthers != 0 ? OfOthers : known[i] & OfParam != 0 ? OfParam : OnlyLocal
         }
     }
 
@@ -86,7 +180,7 @@ impl MemoryChecker
     // the same too.
     private mtd joinLoose()
     {
-        var first: HashTable!{u64, u32}
+        var first:    HashTable!{u64, u32}
         var hasLoose: HashSet!{TypeId}
         for ref region, i in .graph.regions where region.up == i and region.isLoose and region.firstWord != NoValue
         {
@@ -113,7 +207,10 @@ impl MemoryChecker
             {
                 let link   = .graph.links[at]
                 let holder = .graph.find(link.region)
-                if link.kind == .Shown and link.first == word.offset and hasLoose.contains(.graph.regions[holder].type) and not (.graph.regions[holder].flags & .Local)
+                if link.kind == .Shown and
+                   link.first == word.offset and
+                   hasLoose.contains(.graph.regions[holder].type) and
+                   not (.graph.regions[holder].flags & .Local)
                 {
                     let key   = cast(u64, .graph.regions[holder].type) << 32 | word.offset & 0xFFFFFFFF
                     let known = first.tryFind(key)
@@ -139,7 +236,6 @@ impl MemoryChecker
     // through one of the `allowed` places are left out. `base` is the value that led to the region.
     mtd climb(region: u32, first, size: u64, allowed: [..] const MemoryPlace, base = NoValue)
     {
-        const MaxSteps = 256
         .climbed.clear()
         .roots.clear()
         let start = MemoryRoot{region: .graph.find(region), first: first, size: size}
@@ -155,11 +251,17 @@ impl MemoryChecker
         }
 
         .roots.add(start)
+        const MaxPlaces = 8
+        .climbs.start(.graph.regions.count)
+        .climbStart.resize(.graph.regions.count)
+        discard .climbs.add(.roots[0].region)
+        .climbStart[.roots[0].region] = 0
         var at = 0_u64
-        while at < .roots.count and at < MaxSteps
+        while at < .roots.count and not .graph.isOver()
         {
-            let step  = .roots[at]
-            let item  = deref ref .graph.regions[step.region]
+            .graph.steps += 1
+            let step = .roots[at]
+            let item = deref ref .graph.regions[step.region]
             at += 1
             if .isInClass(ref step, item.type)
             {
@@ -192,7 +294,7 @@ impl MemoryChecker
                 next.region = .graph.find(part.region)
                 next.first  = part.first
                 next.size   = part.size
-                next.hops = step.shown != NoValue ? step.hops + 1 : 0_u32
+                next.hops   = step.shown != NoValue ? step.hops + 1 : 0_u32
                 if part.kind == .Shown and next.shown == NoValue
                 {
                     next.shown  = step.region
@@ -200,15 +302,32 @@ impl MemoryChecker
                     next.length = step.size
                 }
 
-                var isKnown: bool
-                for ref known in .roots where known.region == next.region and known.first == next.first and known.size == next.size and (known.shown == NoValue) == (next.shown == NoValue)
+                var other = .climbs.add(next.region) ? NoValue : .climbStart[next.region]
+                var count = 0_u32
+                next.next = other
+                while other != NoValue
                 {
-                    isKnown = true
-                    break
+                    let known = ref .roots[other]
+                    .graph.steps += 1
+                    count        += 1
+                    let isIn = known.size == WholeSize and known.first == 0 or known.first == next.first and known.size == next.size
+                    if isIn and (known.shown == NoValue) == (next.shown == NoValue)
+                    {
+                        break
+                    }
+
+                    other = known.next
+                    if other == NoValue and count > MaxPlaces
+                    {
+                        // Too many parts of it to tell apart: all of it.
+                        next.first = 0
+                        next.size  = WholeSize
+                    }
                 }
 
-                if not isKnown
+                if other == NoValue
                 {
+                    .climbStart[next.region] = cast(u32, .roots.count)
                     .roots.add(next)
                 }
 
@@ -284,8 +403,12 @@ impl MemoryChecker
             if known.count != 0
             {
                 let field = known.steps[0]
-                let isIn  = startsWith(ref .program!.types, type, known.type) and step.first != AnyOffset and step.first >= field.first and step.size != WholeSize and step.first + step.size <= field.first + field.size
-                let held  = .typeAt(known.type, field.first, field.size)
+                let isIn  = startsWith(ref .program!.types, type, known.type) and
+                            step.first != AnyOffset and
+                            step.first >= field.first and
+                            step.size != WholeSize and
+                            step.first + step.size <= field.first + field.size
+                let held = .typeAt(known.type, field.first, field.size)
                 if isIn or held != Native.Invalid and .types.ownsInside(held, type)
                 {
                     return true
@@ -318,6 +441,7 @@ impl MemoryChecker
         if event.kind == .Class
         {
             let held = event.isStorage ? place.type : .typeAt(place.type, place.first, place.size)
+            .graph.steps += .graph.regions.count / 4
             for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].flags != .Fixed
             {
                 let type = .graph.regions[i].type
@@ -356,6 +480,7 @@ impl MemoryChecker
         {
             let region = .queue[at]
             at += 1
+            .graph.steps += 1
             .pushWords(region, 0, WholeSize)
             for i in .backStart[region] until .backStart[region + 1]
             {
@@ -429,15 +554,19 @@ impl MemoryChecker
     {
         var steps: Array!{MemoryRoot}
         steps.add(MemoryRoot{region: region, first: first, size: size})
+        .visits.start(.graph.regions.count)
         var isLoose: bool
         var at = 0_u64
-        while at < steps.count
+        while at < steps.count and not .graph.isOver()
         {
             let step = steps[at]
+            .graph.steps += .backStart[step.region + 1] - .backStart[step.region] + steps.count / 8 + 1
             for i in .backStart[step.region] until .backStart[step.region + 1]
             {
                 let back = .backLinks[i]
-                if back.region != region and meets(back.first, back.size, step.first, step.size) and .graph.regions[back.region].isLoose
+                if back.region != region and
+                   meets(back.first, back.size, step.first, step.size) and
+                   .graph.regions[back.region].isLoose
                 {
                     let held = .graph.regions[back.region].type
                     if .types.ownsInside(type, held)
@@ -447,13 +576,13 @@ impl MemoryChecker
                     else if .types.holds(type, held) or .types.holds(held, type)
                     {
                         // A part of the place, or more than it: only what it owns ends.
-                        .pushInside(back.region, back.region, type)
+                        .pushInside(back.region, region, type, true)
                     }
                 }
 
                 if isLoose and meets(back.first, back.size, step.first, step.size)
                 {
-                    .pushInside(back.region, region, type)
+                    .pushInside(back.region, region, type, false)
                 }
             }
 
@@ -483,8 +612,13 @@ impl MemoryChecker
     }
 
     // Adds the regions of a content that a type can have, from `start` down. The region of the event can stand for several objects.
-    private mtd pushInside(start, event: u32, type: TypeId)
+    private mtd pushInside(start, event: u32, type: TypeId, isAny: bool)
     {
+        if not .visits.add(start)
+        {
+            return
+        }
+
         var seen: Array!{u32}
         seen.add(start)
         var at = 0_u64
@@ -492,15 +626,24 @@ impl MemoryChecker
         {
             let region = seen[at]
             at += 1
-            let isEvent = region == event and not .graph.regions[region].isLoose
+            .graph.steps += .backStart[region + 1] - .backStart[region] + 1
+            let isEvent = region == event and not isAny and not .graph.regions[region].isLoose
             if not isEvent and .types.ownsInside(type, .graph.regions[region].type)
             {
                 .push(region)
             }
 
-            for i in .backStart[region] until .backStart[region + 1] where not Slice.contains(seen.toSlice(), .backLinks[i].region)
+            for i in .backStart[region] until .backStart[region + 1]
             {
-                seen.add(.backLinks[i].region)
+                let part = .backLinks[i].region
+                if .visits.add(part)
+                {
+                    seen.add(part)
+                }
+                else if isAny and part == event and .types.ownsInside(type, .graph.regions[event].type)
+                {
+                    .push(event)
+                }
             }
         }
     }
@@ -514,9 +657,12 @@ impl MemoryChecker
             return
         }
 
+        .graph.steps += .graph.regions.count / 4
         for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isShowing
         {
-            if .outside[i] + kind > 2 and .types.ownsInside(type, .graph.regions[i].type) and (i != region or kind == OfOthers)
+            if .outside[i] + kind > 2 and
+               .types.ownsInside(type, .graph.regions[i].type) and
+               (i != region or kind == OfOthers)
             {
                 .push(cast(u32, i))
             }
@@ -543,7 +689,7 @@ impl MemoryChecker
             {
                 if not .isHandedOver(event.effect)
                 {
-                .judgeClass(ref event)
+                    .judgeClass(ref event)
                 }
 
                 continue
@@ -552,7 +698,10 @@ impl MemoryChecker
             .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice(), event.place.base)
             for ref root in .climbed
             {
-                let isOwn = root.flags == .Local or root.flags == .Fixed or root.flags == .Result or root.flags & .Given
+                let isOwn = root.flags == .Local or
+                            root.flags == .Fixed or
+                            root.flags == .Result or
+                            root.flags & .Given
                 if isOwn and (root.shown == NoValue or not (root.flags & .Param))
                 {
                     continue
@@ -622,7 +771,11 @@ impl MemoryChecker
                 return
             }
 
-            if known.count != 0 and known.type == event.place.type and not event.isStorage and event.place.first >= known.steps[0].first and event.place.first + event.place.size <= known.steps[0].first + known.steps[0].size
+            if known.count != 0 and
+               known.type == event.place.type and
+               not event.isStorage and
+               event.place.first >= known.steps[0].first and
+               event.place.first + event.place.size <= known.steps[0].first + known.steps[0].size
             {
                 return
             }
@@ -631,7 +784,7 @@ impl MemoryChecker
         var place = StrictPlace{root: .Class, type: event.place.type}
         if not event.isStorage
         {
-            place.count = 1
+            place.count    = 1
             place.steps[0] = {event.place.first, event.place.size}
         }
 
@@ -679,7 +832,7 @@ impl MemoryChecker
         while at < .queue.count
         {
             let region = .queue[at]
-            at += 1
+            at     += 1
             isHeld = isHeld or .canGive(.graph.regions[region].type, goal)
             if .isOther(region, goal)
             {
@@ -722,7 +875,9 @@ impl MemoryChecker
     }
 
     // Returns whether a function that has something of a type can find an object of type `goal` from it.
-    private mtd canGive(type, goal: TypeId)->bool => .types.isOpaque(type) or .program!.types.plainOf(type) == .program.types.plainOf(goal) or .types.reaches(type, goal)
+    private mtd canGive(type, goal: TypeId)->bool => .types.isOpaque(type) or
+                                                     .program!.types.plainOf(type) == .program.types.plainOf(goal) or
+                                                     .types.reaches(type, goal)
 
     // Returns whether a value is the place where the error of the function goes.
     private mtd isError(value: IrValue)->bool => .error != NoValue and .graph.find(.regionOf[value]) == .graph.find(.error)
@@ -758,12 +913,18 @@ impl MemoryChecker
         let signature = .signatures!.of(.index)
         if signature.needsResult and not signature.isInferred and .info!.symbol != 0
         {
-            let info   = unwrap .info
+            let info = unwrap .info
             .reportAt(.StrictErrWrongResult, positionOf(unwrap .program, info.unit, info.node), {"sym", String.from(.program.names.get(.program.symbols[info.symbol].name))})
         }
 
-        for i in .stores.count
+        .judged.clear()
+        for i in .stores.count where not .graph.isOver()
         {
+            if .isJudged(cast(u32, i))
+            {
+                continue
+            }
+
             let store = .stores[i]
             .climb(store.target.region, store.target.first, store.target.size, [])
             var goal: MemoryRoot
@@ -791,7 +952,7 @@ impl MemoryChecker
                 {
                     .judgeError(store.at)
                 }
-                else if (signature.isInferred or not signature.needsResult)
+                else if signature.isInferred or not signature.needsResult
                 {
                     .judgeResult(ref store)
                 }
@@ -801,6 +962,40 @@ impl MemoryChecker
 
             .judgeKeeps(ref store, ref goal)
         }
+    }
+
+    // Returns whether another store of the same instruction puts the same view at the same place, and remembers this one.
+    private mtd isJudged(index: u32)->bool
+    {
+        let store = ref .stores[index]
+        store.source        = .graph.find(store.source)
+        store.target.region = .graph.find(store.target.region)
+        var key = cast(u64, store.source) << 32 | store.target.region
+        for part in [store.first, store.size, store.target.first, store.target.size, cast(u64, store.at), cast(u64, store.base)]
+        {
+            key = mixed(key, part)
+        }
+
+        let known = .judged.tryFind(key)
+        if known != null
+        {
+            let other = ref .stores[known.value]
+            if other.at == store.at and
+               other.source == store.source and
+               other.first == store.first and
+               other.size == store.size and
+               other.base == store.base and
+               other.callee == store.callee and
+               other.target.region == store.target.region and
+               other.target.first == store.target.first and
+               other.target.size == store.target.size
+            {
+                return true
+            }
+        }
+
+        .judged.add(key, index)
+        return false
     }
 
     // Reports an error that shows what a parameter leads to: a call does not say what its errors show.
@@ -969,9 +1164,13 @@ impl MemoryChecker
             {
                 let subject = ref clause.subject
                 let place   = placeOf(unwrap .program, info, subject)
-                let isGoal  = place.root == .Param and goal.flags & .Param and place.index == goal.index or
-                              place.root == .Global and goal.flags == .Global and place.index == goal.index
-                if not isGoal or place.count != 0 and (goal.first == AnyOffset or goal.first < place.steps[0].first or goal.size == WholeSize or goal.first + goal.size > place.steps[0].first + place.steps[0].size)
+                let isGoal  = place.root == .Param and goal.flags & .Param and place.index == goal.index or place.root == .Global and goal.flags == .Global and place.index == goal.index
+                if not isGoal or
+                   place.count != 0 and
+                   (goal.first == AnyOffset or
+                    goal.first < place.steps[0].first or
+                    goal.size == WholeSize or
+                    goal.first + goal.size > place.steps[0].first + place.steps[0].size)
                 {
                     continue
                 }
@@ -1033,7 +1232,10 @@ impl MemoryChecker
         for e in .events.count
         {
             let event = .events[e]
-            if event.callee == NoValue or event.param == NoValue or .isTrusted[event.at] or .isEnd[event.at]
+            if event.callee == NoValue or
+               event.param == NoValue or
+               .isTrusted[event.at] or
+               .isEnd[event.at]
             {
                 continue
             }
@@ -1048,7 +1250,10 @@ impl MemoryChecker
                 let kind   = .program.types.storageKind(type)
                 let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
                 let isOne  = TypeTable.isAggregate(kind) or kind == .Pointer
-                if i != event.param and at < args.count and .isAddress(args[at]) and not .isTreeOwner(info, i)
+                if i != event.param and
+                   at < args.count and
+                   .isAddress(args[at]) and
+                   not .isTreeOwner(info, i)
                 {
                     let size = isOne and .types.sizeOf(target) != 0 ? .types.sizeOf(target) : WholeSize
                     if .leadsToEnded(ref event, .graph.find(.regionOf[args[at]]), .shiftOf[args[at]], size)
@@ -1086,7 +1291,7 @@ impl MemoryChecker
         var at = 0_u64
         while at < seen.count
         {
-            let region = seen[at]
+            let region  = seen[at]
             let isPlace = region == .graph.find(event.place.region) and (at != 0 or meets(first, size, event.place.first, event.place.size))
             if isPlace or Slice.contains(ended, region)
             {
@@ -1098,7 +1303,9 @@ impl MemoryChecker
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                if item.use != .None and (at != 0 or meets(item.offset, item.size, first, size)) and not Slice.contains(seen.toSlice(), next)
+                if item.use != .None and
+                   (at != 0 or meets(item.offset, item.size, first, size)) and
+                   not Slice.contains(seen.toSlice(), next)
                 {
                     seen.add(next)
                 }
@@ -1127,7 +1334,9 @@ impl MemoryChecker
             for ref root in .climbed where root.shown != NoValue and not (root.flags & .Local)
             {
                 let type = .graph.regions[root.shown].type
-                if type != Native.Invalid and .types.ownsInside(circle.type, type) and not .signatures!.structs.hasUp(unwrap .program, type)
+                if type != Native.Invalid and
+                   .types.ownsInside(circle.type, type) and
+                   not .signatures!.structs.hasUp(unwrap .program, type)
                 {
                     .report(.StrictErrPossibleCircle, circle.at, {"type", String.from(.program!.typeName(type))})
                     break
@@ -1205,11 +1414,7 @@ impl MemoryChecker
             for ref other in stated.clauses where other.kind == clause.kind
             {
                 let goal = placeOf(program, ref program.functions[method], other.kind == .Ends ? ref program.clausePlaces[other.firstPlace] : ref other.subject)
-                isSaid = isSaid or goal.root == place.root and
-                                   goal.index == place.index and
-                                   (goal.root != .Class or goal.type == place.type) and
-                                   goal.count <= place.count and
-                                   startsPlace(ref goal, ref place)
+                isSaid = isSaid or goal.root == place.root and goal.index == place.index and (goal.root != .Class or goal.type == place.type) and goal.count <= place.count and startsPlace(ref goal, ref place)
             }
 
             if not isSaid
@@ -1226,7 +1431,9 @@ impl MemoryChecker
     // Adds something that a function without clause does, once.
     private mtd addFound(fact: StrictFact)
     {
-        for ref known in .facts where known.kind == fact.kind and samePlace(ref known.place, ref fact.place) and samePlace(ref known.source, ref fact.source)
+        for ref known in .facts where known.kind == fact.kind and
+                                      samePlace(ref known.place, ref fact.place) and
+                                      samePlace(ref known.source, ref fact.source)
         {
             return
         }
@@ -1241,14 +1448,18 @@ impl MemoryChecker
         if isEnd and root.shown != NoValue and .graph.regions[root.shown].type != Native.Invalid
         {
             // What is behind a view can be reached from elsewhere.
-            if root.hops == 0 and root.flags & .Param and root.size != WholeSize and root.first != AnyOffset and root.from != AnyOffset
+            if root.hops == 0 and
+               root.flags & .Param and
+               root.size != WholeSize and
+               root.first != AnyOffset and
+               root.from != AnyOffset
             {
-                result.root  = .Param
-                result.index = root.index
-                result.count = root.length != WholeSize ? 2_u32 : 1
+                result.root     = .Param
+                result.index    = root.index
+                result.count    = root.length != WholeSize ? 2_u32 : 1
                 result.steps[0] = {root.first, root.size}
                 result.steps[1] = {root.from, root.length}
-                result.type = root.length != WholeSize ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
+                result.type     = root.length != WholeSize ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
                 return result
             }
 
@@ -1256,7 +1467,7 @@ impl MemoryChecker
             result.type = .graph.regions[root.shown].type
             if root.length != WholeSize and root.from != AnyOffset
             {
-                result.count = 1
+                result.count    = 1
                 result.steps[0] = {root.from, root.length}
             }
 
@@ -1267,7 +1478,7 @@ impl MemoryChecker
         result.index = root.index
         if root.size != WholeSize and root.first != AnyOffset
         {
-            result.count = 1
+            result.count    = 1
             result.steps[0] = {root.first, root.size}
         }
 
@@ -1310,7 +1521,10 @@ impl MemoryChecker
             for i in layout.firstField until layout.firstField + layout.fieldCount
             {
                 let field = ref types.fields[i]
-                if field.offset <= rest and rest + size <= field.offset + types.sizeOf(field.type) and (text.isEmpty() or not field.isPrivate) and field.name != 0
+                if field.offset <= rest and
+                   rest + size <= field.offset + types.sizeOf(field.type) and
+                   (text.isEmpty() or not field.isPrivate) and
+                   field.name != 0
                 {
                     text += "."
                     text += .program.names.get(field.name)
@@ -1399,7 +1613,10 @@ private func startsPlace(place, inner: *const StrictPlace)->bool
 
 private func samePlace(left, right: *const StrictPlace)->bool
 {
-    if left.root != right.root or left.index != right.index or left.type != right.type or left.count != right.count
+    if left.root != right.root or
+       left.index != right.index or
+       left.type != right.type or
+       left.count != right.count
     {
         return false
     }

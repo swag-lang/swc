@@ -71,6 +71,12 @@ impl MemoryChecker
         .startFlow()
         let blocks = code.blocks.count
         let width  = .flow.width
+        .graph.steps += blocks * width
+        if .graph.isOver()
+        {
+            return
+        }
+
         reset(ref .flow.entries, blocks * width, 0_u64)
         reset(ref .flow.ends, blocks * width, 0_u64)
         reset(ref .flow.keeps, blocks * width, 0_u64)
@@ -99,10 +105,11 @@ impl MemoryChecker
             waiting.add(cast(u32, b))
         }
 
-        while not waiting.isEmpty()
+        while not waiting.isEmpty() and not .graph.isOver()
         {
             let b = waiting.popBack()
             isWaiting[b] = false
+            .graph.steps += width / 4
             let last = code.blocks[b].first + code.blocks[b].count - 1
             let next = successorsOf(ref code.code[last])
             for goal in [.isNever(last) ? NoValue : next.first, next.second] where goal != NoValue

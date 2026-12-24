@@ -11,11 +11,11 @@ using Core
 // Names what an event does to a place.
 enum MemoryEventKind: u8
 {
-    Ends      // A call says that it ends the content
-    Drops     // The value itself ends, with its content
-    Moves     // The value goes elsewhere
-    Leaves    // The block of a variable ends
-    Class     // Every object of a type can end, or a field of each one
+    Ends       // A call says that it ends the content
+    Drops      // The value itself ends, with its content
+    Moves      // The value goes elsewhere
+    Leaves     // The block of a variable ends
+    Class      // Every object of a type can end, or a field of each one
 }
 
 // Holds a part of a region.
@@ -26,7 +26,7 @@ struct MemoryPlace
     size:   u64    = WholeSize
     type:   TypeId = Native.Invalid     // Of what is there, or `Invalid`
     base:   u32    = NoValue            // Value that led to it
-    isHeld: bool     // Only what it shows matters: the place itself is a copy
+    isHeld: bool                        // Only what it shows matters: the place itself is a copy
     flags:  RegionFlags                 // Of the parameter or the variable of the module that a clause names, or `Zero`
     root:   u32                         // Its number
     holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
@@ -39,9 +39,9 @@ struct MemoryEvent
     at:          u32     // Index of the instruction
     kind:        MemoryEventKind
     place:       MemoryPlace
-    isStorage:   bool     // The place itself ends too, and not only what it owns
-    isEntry:     bool     // Before the instruction, and not after it
-    isGiven:     bool     // The caller of the function does not see it: a value that goes away at its end
+    isStorage:   bool              // The place itself ends too, and not only what it owns
+    isEntry:     bool              // Before the instruction, and not after it
+    isGiven:     bool              // The caller of the function does not see it: a value that goes away at its end
     callee:      u32 = NoValue     // Function of the program that does it
     param:       u32 = NoValue     // Its parameter that the place is a part of
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
@@ -53,12 +53,12 @@ struct MemoryEvent
 // Holds a view that goes to a place.
 struct MemoryStore
 {
-    at:       u32
-    target:   MemoryPlace     // Where it goes
-    source:   u32             // Region that it shows
-    first:    u64             // Which part of it
-    size:     u64
-    callee:   u32 = NoValue
+    at:     u32
+    target: MemoryPlace     // Where it goes
+    source: u32             // Region that it shows
+    first:  u64             // Which part of it
+    size:   u64
+    callee: u32 = NoValue
     base:   u32 = NoValue     // Value that led to what it shows
 }
 
@@ -87,16 +87,21 @@ struct MemoryDrop
 // Tells where a part of a region comes from.
 struct MemoryRoot
 {
-    flags:   RegionFlags
-    index:   u32     // Slot, parameter or global
-    first:   u64     // Which part of what the root is
-    size:    u64
-    region:  u32     // The region of the root
-    shown:   u32 = NoValue     // Region that something else shows on the way, the last one before the place
-    hops:    u32               // Regions between this one and the root
-    from:    u64               // Which part of it
-    length:  u64
+    flags:  RegionFlags
+    index:  u32     // Slot, parameter or global
+    first:  u64     // Which part of what the root is
+    size:   u64
+    region: u32     // The region of the root
+    shown:  u32 = NoValue     // Region that something else shows on the way, the last one before the place
+    hops:   u32     // Regions between this one and the root
+    from:   u64     // Which part of it
+    length: u64
+    next:   u32 = NoValue     // Another place of the same region, in [[Compiler.Semantic.MemoryChecker.roots]]
 }
+
+// Work that a function can ask for: the time of the checker follows its size.
+private const MinSteps = 400_000_u64
+private const StepsPerInstruction = 1_000_u64
 
 // Checks owners, views and what ends them. It reuses its memory from one function to the next.
 struct MemoryChecker
@@ -113,55 +118,66 @@ struct MemoryChecker
 
     regionOf:   Array!{u32}     // By value: what it leads to, or `NoValue` for a number
     shiftOf:    Array!{u64}
-    baseOf:     Array!{u32}     // By value: the one that it was made from
-    pairOf:     Array!{u32}     // By value: the address that it is the count of, or `NoValue`
-    writes:     Array!{u32}     // By value: number of instructions that write it
-    constants:  Array!{u64}     // By value: its bits, or `AnyOffset`
-    scales:     Array!{u64}     // By value: a number that it is a multiple of, or one
+    baseOf:     Array!{u32}        // By value: the one that it was made from
+    pairOf:     Array!{u32}        // By value: the address that it is the count of, or `NoValue`
+    writes:     Array!{u32}        // By value: number of instructions that write it
+    constants:  Array!{u64}        // By value: its bits, or `AnyOffset`
+    scales:     Array!{u64}        // By value: a number that it is a multiple of, or one
     typeOf:     Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
     nameOf:     Array!{NameId}     // By value: its variable, or zero
     slotRegion: Array!{u32}
     slotName:   Array!{NameId}
     paramPlace: Array!{MemoryPlace}     // By number of the parameter
-    result:     u32                     // Region of the result, or `NoValue`
-    error:      u32                     // Region of the error, or `NoValue`
+    result:     u32     // Region of the result, or `NoValue`
+    error:      u32     // Region of the error, or `NoValue`
     globals:    HashTable!{u32, u32}
     loose:      HashTable!{u64, u32}
+    many:       HashTable!{u64, u32}     // By what a list of places is: the region that is any of them
     events:     Array!{MemoryEvent}
     stores:     Array!{MemoryStore}
-    moved:      Array!{MemoryPlace}     // Places whose value went elsewhere
-    moveAts:    Array!{u32}             // Instruction that moves each one
+    judged:     HashTable!{u64, u32}     // Stores already judged, by what they do
+    moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
+    moveAts:    Array!{u32}              // Instruction that moves each one
     ended:      Array!{u32}
-    isEnd:      Array!{bool}      // By instruction: it runs what a value does at its end
-    isTrusted:  Array!{bool}      // By instruction
+    isEnd:      Array!{bool}     // By instruction: it runs what a value does at its end
+    isTrusted:  Array!{bool}     // By instruction
 
     // What the signature of the function lets it do.
-    allowed:    Array!{MemoryPlace}
-    classes:    Array!{StrictPlace}
-    isJudging:  bool                    // A place that the clauses name is no way out
-    facts:      Array!{StrictFact}      // What a function without clause does
-    closures:   Array!{MemoryClosure}
-    circles:    Array!{MemoryCircle}
-    callees:    Array!{u32}             // By instruction: function of the program that it calls, or `NoValue`
-    loads:      Array!{u32}             // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
-    drops:      Array!{MemoryDrop}
-    current:    u32                     // Instruction that the first walk reads
-    effect:    u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
-    given:      Array!{u32}             // By value: function of the program that it is the address of, or `NoValue`
-    uses:       Array!{StrictMark}      // What statements read without an instruction, in the order of the code
-    nextUse:    u64
+    allowed:      Array!{MemoryPlace}
+    classes:      Array!{StrictPlace}
+    isJudging:    bool     // A place that the clauses name is no way out
+    facts:        Array!{StrictFact}     // What a function without clause does
+    closures:     Array!{MemoryClosure}
+    circles:      Array!{MemoryCircle}
+    callees:      Array!{u32}     // By instruction: function of the program that it calls, or `NoValue`
+    loads:        Array!{u32}     // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
+    firstFinding: u64             // Findings of the other functions
+    drops:        Array!{MemoryDrop}
+    shownTypes:   Array!{ShownType}     // For one call
+    steps:        Array!{ShownStep}
+    stepped:      HashSet!{u32}
+    far:          HashTable!{TypeId, u32}     // By type: region of the objects that no name leads to
+    visits:       RegionVisits
+    climbs:       RegionVisits
+    climbStart:   Array!{u32}            // By region: its first place in the search of where a place comes from
+    current:      u32                    // Instruction that the first walk reads
+    effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
+    given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
+    uses:         Array!{StrictMark}     // What statements read without an instruction, in the order of the code
+    nextUse:      u64
 
     // Used by the search of what an event ends.
-    backStart:  Array!{u32}
-    backLinks:  Array!{RegionLink}
-    stamps:     Array!{u32}
-    stamp:      u32
-    queue:      Array!{u32}
-    roots:      Array!{MemoryRoot}
-    climbed:    Array!{MemoryRoot}
-    outside:    Array!{u8}      // By region, as [[Compiler.Semantic.MemoryChecker.kindOf]] tells
+    backStart: Array!{u32}
+    backLinks: Array!{RegionLink}
+    stamps:    Array!{u32}
+    stamp:     u32
+    queue:     Array!{u32}
+    roots:     Array!{MemoryRoot}
+    climbed:   Array!{MemoryRoot}
+    outside:   Array!{u8}     // By region, as [[Compiler.Semantic.MemoryChecker.kindOf]] tells
 
-    flow:       MemoryFlow
+    flow:  MemoryFlow
+    split: MemorySplit
 }
 
 impl MemoryChecker
@@ -178,19 +194,46 @@ impl MemoryChecker
         .index      = function.index
         .findings   = findings
         .types.start(function.program, ref function.signatures.structs)
+        .firstFinding = findings.count
+        .graph.clear()
+        .splitVariables()
         .start()
         .readParams()
         .readMarks()
+        .copyMarks()
         .readCode()
         .readScopes()
         .finish()
-        .judgeStores()
-        .judgeEvents()
-        .judgeArguments()
-        .judgeCircles()
-        .judgeDrops()
-        .judgePrototype()
-        .followViews()
+        if not .graph.isOver()
+        {
+            .judgeStores()
+            .judgeEvents()
+            .judgeArguments()
+            .judgeCircles()
+            .judgeDrops()
+            .judgePrototype()
+            .followViews()
+        }
+
+        .refuseLarge()
+    }
+
+    // Refuses a function that needs more work than its size allows, and tells nothing else of it.
+    private mtd refuseLarge()
+    {
+        if not .graph.isOver()
+        {
+            return
+        }
+
+        let info    = unwrap .info
+        let program = unwrap .program
+        let place   = program.placeOf(info.unit, info.node)
+        let name    = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : "this function"
+        var finding = StrictFinding{unit: info.unit, start: place.start, length: place.length, id: .StrictErrFunctionTooLarge}
+        finding.args[0] = {"sym", String.from(name)}
+        .findings!.resize(.firstFinding)
+        .findings.add(#move finding)
     }
 
     // Adds to the signature of a function without clause what its body does.
@@ -208,9 +251,11 @@ impl MemoryChecker
     {
         let code  = unwrap .code
         let count = code.values.count
-        .graph.clear()
+        .graph.limit = MinSteps + code.code.count * StepsPerInstruction
         .globals.clear()
         .loose.clear()
+        .many.clear()
+        .far.clear()
         .events.clear()
         .stores.clear()
         .moved.clear()
@@ -227,6 +272,7 @@ impl MemoryChecker
         {
             .callees[i] = .signatures!.calledBy(inst)
         }
+
         .nextUse = 0
         .ended.clear()
         .allowed.clear()
@@ -270,6 +316,7 @@ impl MemoryChecker
         for mark in .marks.strict where mark.kind == .Use
         {
             .uses.add(mark)
+            .uses.backPtr().first = .valueAt(mark.first, mark.last)
         }
 
         for mark in .marks.strict where mark.kind == .Trusted
@@ -433,7 +480,7 @@ impl MemoryChecker
             {
                 slotOf[inst.dst] = inst.a
             }
-            else if inst.op == .Copy
+            else if inst.op == .Copy and not .isTurn(inst.dst)
             {
                 slotOf[inst.dst] = slotOf[inst.a]
             }
@@ -623,7 +670,10 @@ impl MemoryChecker
 
         var best  = 0_u32
         var width = Swag.U32.Max
-        for ref mark in .marks!.strict where mark.kind == .Scope and mark.position != 0 and mark.position >= unit.base and mark.position - unit.base < unit.source.count()
+        for ref mark in .marks!.strict where mark.kind == .Scope and
+                                             mark.position != 0 and
+                                             mark.position >= unit.base and
+                                             mark.position - unit.base < unit.source.count()
         {
             if mark.first <= at and at <= mark.last and mark.last - mark.first < width
             {

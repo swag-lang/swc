@@ -15,8 +15,9 @@ struct StrictFunction
     signatures: *const StrictSignatures
     index:      u32     // Number of the function in the program
     info:       *const FunctionInfo
-    code:       *const IrFunction     // Its code, before the optimizer
-    marks:      *const KeptMarks      // What the code generator knows of this code
+    code:       *const IrFunction        // Its code, before the optimizer
+    marks:      *const KeptMarks         // What the code generator knows of this code
+    effects:    *const ThreadEffects     // What the calls take and wait for
 }
 
 // Fills one placeholder of a message, or none when it has no name.
@@ -62,7 +63,9 @@ func checkStrict(program: *Program, workers = 0_u32)
     }
 
     var signatures: StrictSignatures
+    var effects:    ThreadEffects
     signatures.read(program)
+    effects.read(program, ref list)
 
     // Each thread takes the functions that have its number in turn.
     let threads = Math.min(cast(u32, list.count), workers ? workers : Hardware.processorCount())
@@ -70,7 +73,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     discard states.emplaceInitAddress(threads)
 
     let shared = cast(*const Program, program)
-    Driver.forEachIndex(threads, threads, func|shared, ref states, ref list, ref signatures|(number: u64)
+    Driver.forEachIndex(threads, threads, func|shared, ref states, ref list, ref signatures, ref effects|(number: u64)
     {
         let state = ref states[number]
         var at    = number
@@ -83,7 +86,8 @@ func checkStrict(program: *Program, workers = 0_u32)
                 index: list[at],
                 info: info,
                 code: ref shared.module.functions[info.target],
-                marks: ref shared.marks[info.target]}
+                marks: ref shared.marks[info.target],
+                effects: ref effects}
             state.memory.check(ref function, ref state.findings)
             state.threads.check(ref function, ref state.findings)
             state.values.check(ref function, ref state.findings)
@@ -92,6 +96,37 @@ func checkStrict(program: *Program, workers = 0_u32)
     })
 
     report(program, ref states)
+}
+
+// Adds a mistake at a position of the sources, which is shown up to the end of its word.
+func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunction, id: DiagnosticId, position: u32, args: StrictArgument...)
+{
+    let program = function.program
+    let unit    = unitAt(program, position, function.info.unit)
+    let start   = position - program.units[unit].base
+    let tokens  = ref program.units[unit].syntax.tokens
+    var low     = 0_u64
+    var high    = tokens.items.count
+    while low + 1 < high
+    {
+        let middle = (low + high) / 2
+        if tokens.items[middle].start <= start
+        {
+            low = middle
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    var finding = StrictFinding{unit: unit, start: tokens.items[low].start, length: tokens.lengthOf(cast(u32, low)), id: id}
+    for ref arg, i in args
+    {
+        finding.args[i] = deref arg
+    }
+
+    findings.add(#move finding)
 }
 
 // Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.
@@ -121,9 +156,16 @@ private func report(program: *Program, states: *Array!{StrictWorker})
         return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
     })
 
+    var trusted: TrustedCode
+    trusted.read(program)
     for index, i in order
     {
         let item = ref all[index]
+        if trusted.accepts(item)
+        {
+            continue
+        }
+
         if i != 0
         {
             let last = ref all[order[i - 1]]

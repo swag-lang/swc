@@ -129,13 +129,13 @@ def stamp(is_release=False):
     It holds the date of the commit and not the one of the build, so that two builds of the same
     sources stay identical.
     """
-    state = '' if is_release else '-dev'
+    state = [] if is_release else ['-dev']
     try:
         commit = git('log', '-1', '--abbrev=10', '--format=%h, %cs')
         changed = git('status', '--porcelain', '--', *COMPILER_SOURCES)
     except (OSError, subprocess.CalledProcessError):
-        return state  # The sources come from an archive.
-    return f'{state} ({commit}{", modified" if changed else ""})'
+        return ''.join(state)  # The sources come from an archive.
+    return ' '.join([*state, f'({commit}{", modified" if changed else ""})'])
 
 
 def build_command(compiler, directory, configuration, system=None, origin='-dev'):

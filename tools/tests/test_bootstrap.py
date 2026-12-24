@@ -97,7 +97,7 @@ class BootstrapTests(unittest.TestCase):
         answers = {'log': '652d12a275, 2026-12-24', 'status': ''}
         with patch.object(bootstrap, 'git', lambda *arguments: answers[arguments[0]]):
             self.assertEqual(bootstrap.stamp(), '-dev (652d12a275, 2026-12-24)')
-            self.assertEqual(bootstrap.stamp(True), ' (652d12a275, 2026-12-24)')
+            self.assertEqual(bootstrap.stamp(True), '(652d12a275, 2026-12-24)')
             answers['status'] = ' M a'
             self.assertEqual(bootstrap.stamp(), '-dev (652d12a275, 2026-12-24, modified)')
         with patch.object(bootstrap, 'git', side_effect=OSError):

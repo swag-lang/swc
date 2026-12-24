@@ -37,6 +37,7 @@ private struct ProgramLinker
     variables: Array!{LinkedVariable}      // In the order of their places
     known:     HashTable!{u64, u64}        // Slot of each variable that another program owns, by the place of the variable
     slots:     Array!{LinkedSlot}
+    copies:    Array!{u32}                 // Relocations that stay the address of the copy here
 }
 
 // Makes a program share its variables with its libraries, or a library with the programs that use it.
@@ -47,6 +48,7 @@ func linkProgram(program: *LoweredProgram, links: ProgramLinks, runtime: *Native
     var linker = ProgramLinker{program: program, links: links, variables: program.variables}
     linker.variables.sort(func(a, b) => a.offset <=> b.offset)
     let functions = ref program.module.functions
+    linker.keepOwnEnds()
     for i in functions.count
     {
         linker.redirect(ref functions[i])
@@ -172,6 +174,85 @@ private impl ProgramLinker
         }
     }
 
+    // Leaves to each program the end of the variables that it owns.
+    //
+    // Those of a library end with it. Those of a module that several files hold belong to the first one, which only the
+    // start tells: a library compares the address in the slot with the one of its copy.
+    mtd keepOwnEnds()
+    {
+        let functions = ref .program.module.functions
+        for ref end in .program.ends where .isForeign(end.module)
+        {
+            if .links.own == NoValue
+            {
+                var empty: IrFunction
+                empty.name = functions[end.function].name
+                discard empty.addBlock()
+                empty.beginBlock(0)
+                endFunction(ref empty, 0)
+                functions[end.function] = #move empty
+                continue
+            }
+
+            // Its code is a list of addresses, each one given to the function that ends what is there.
+            let given = #move functions[end.function]
+            var made: IrFunction
+            made.name = given.name
+            var block = made.addBlock()
+            made.beginBlock(block)
+            var place = 0_u64
+            for ref inst in given.code where inst.op == .GlobalAddress or inst.op == .Call
+            {
+                if inst.op == .GlobalAddress
+                {
+                    place = inst.imm
+                    continue
+                }
+
+                let variable = .foreignAt(place)
+                let own      = .addressOfCopy(ref made, block, place)
+                if variable == null
+                {
+                    addCall(ref made, block, .Call, inst.a, [own])
+                    continue
+                }
+
+                let slot = made.addValue(.I64)
+                let held = made.addValue(.I64)
+                let same = made.addValue(.I8)
+                made.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: slot, a: NoValue, b: NoValue, position: NoValue, imm: .slotOf(variable)})
+                made.emit(block, IrInst{op: .Load, type: .I64, dst: held, a: slot, b: NoValue, position: NoValue})
+                made.emit(block, IrInst{op: .Eq, type: .I64, dst: same, a: held, b: own, position: NoValue})
+                let ended = made.addBlock()
+                let next  = made.addBlock()
+                made.emit(block, IrInst{op: .Branch, type: .I8, dst: same, a: ended, b: next, position: NoValue})
+                made.beginBlock(ended)
+                addCall(ref made, ended, .Call, inst.a, [own])
+                made.emit(ended, IrInst{op: .Jump, type: .Void, dst: NoValue, a: next, b: NoValue, position: NoValue})
+                block = next
+                made.beginBlock(block)
+            }
+
+            endFunction(ref made, block)
+            functions[end.function] = #move made
+        }
+    }
+
+    // Reads the address of the copy that this program has of a variable, which its data holds: the code that names it
+    // reads the slot instead.
+    mtd addressOfCopy(function: *IrFunction, block: u32, place: u64)->IrValue
+    {
+        let module = ref .program.module
+        let cell   = addVariable(module, 8, 8)
+        .copies.add(cast(u32, module.relocations.count))
+        module.relocations.add(IrRelocation{offset: cell, target: place})
+        let address = function.addValue(.I64)
+        let result  = function.addValue(.I64)
+        function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: cell})
+        function.emit(block, IrInst{op: .Load, type: .I64, dst: result, a: address, b: NoValue, position: NoValue})
+        return result
+    }
+
     // The data can hold the address of such a variable too, which the start then changes.
     mtd redirectData()
     {
@@ -179,7 +260,7 @@ private impl ProgramLinker
         for i in module.relocations.count where not module.relocations[i].isFunction and module.relocations[i].parts == 0xFF
         {
             let it       = module.relocations[i]
-            let variable = .foreignAt(it.target)
+            let variable = Slice.findLinear(.copies.toSlice(), cast(u32, i)) == Swag.U64.Max ? .foreignAt(it.target) : null
             if variable == null
             {
                 continue
@@ -269,8 +350,16 @@ private impl ProgramLinker
         // The runtime must be ready first, and nothing of the program can run before.
         let entries = #move .program.entries
         let first   = cast(u32, module.functions.count - 1)
+        var left    = stops.count
         for ref entry in entries
         {
+            // A library ends after the modules that use it, and before those that it uses.
+            while entry.kind == .Drop and left != 0 and entry.module < .links.modules[left - 1]
+            {
+                left -= 1
+                .program.entries.add(LoweredEntry{.Drop, .addStopOf(stops[left])})
+            }
+
             .program.entries.add(entry)
             if entry.kind == .Need and module.functions[entry.function].name == "Swag.__startProgram"
             {
@@ -278,18 +367,24 @@ private impl ProgramLinker
             }
         }
 
+        while left != 0
+        {
+            left -= 1
+            .program.entries.add(LoweredEntry{.Drop, .addStopOf(stops[left])})
+        }
+    }
+
+    // Adds the function that ends a library.
+    mtd addStopOf(host: u32)->u32
+    {
         var stop: IrFunction
-        stop.name = "stopLibraries"
+        stop.name = "stopLibrary"
         discard stop.addBlock()
         stop.beginBlock(0)
-        for i in reversed(stops.count)
-        {
-            addCall(ref stop, 0, .CallHost, stops[i], [])
-        }
-
+        addCall(ref stop, 0, .CallHost, host, [])
         endFunction(ref stop, 0)
-        module.functions.add(#move stop)
-        .program.entries.add(LoweredEntry{.Drop, cast(u32, module.functions.count - 1)})
+        .program.module.functions.add(#move stop)
+        return cast(u32, .program.module.functions.count - 1)
     }
 }
 

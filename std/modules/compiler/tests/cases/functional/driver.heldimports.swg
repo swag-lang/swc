@@ -138,3 +138,94 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
         Swag.require(actual.startsWith("seen\n") and dateOf(ref work) == Time.DateTime{}, actual.toString())
     }
 }
+
+// Variables whose end the program runs, when it uses them.
+const Ended = """
+    #global public
+    struct Noisy { id: s32; }
+    impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " "); } }
+    struct Leading { id: s32; }
+    impl Leading { mtd opDrop() { Swag.print("end ", .id, " "); g_Behind.id += 1; } }
+    var g_One = Noisy{1}
+    var g_Two = Leading{2}
+    var g_Behind = Noisy{3}
+    var g_Table: [2] Noisy = [{4}, {5}]
+    var g_Quiet: s32
+    func one()->s32 => g_One.id
+    func two()->s32 => g_Two.id
+    func table(i: s32)->s32 => g_Table[i].id
+    func quiet()->s32 => g_Quiet
+    func inside!{T}(value: T)->s32
+    {
+        global kept = Noisy{cast(s32, #sizeof(T)) * 10}
+        kept.id += 1
+        return kept.id
+    }
+    """
+
+// Returns what the program prints.
+func outputOf(work: *DriverWorkspace)->String
+{
+    let process = expect Env.runProcess(Path.combine(work.directory, "out/app"))
+    return String.from(process.standardOutput())
+}
+
+// What the kept memory knows of a variable does not make the program end it: only its use does.
+#test
+{
+    var work = workspaceOf()
+    work.add("modules/lib/src/lib.swg", Ended)
+    const All      = "#main { Swag.print(Lib.one(), Lib.two(), Lib.table(1), Lib.inside(1_u16), \" \") }\n"
+    const None     = "#main { Swag.print(Lib.quiet(), \" \") }\n"
+    const One      = "#main { Swag.print(Lib.one(), \" \") }\n"
+    const Two      = "#main { Swag.print(Lib.two(), \" \") }\n"
+    const Table    = "#main { Swag.print(Lib.table(1), Lib.one(), \" \") }\n"
+    const Uncalled = "func f()->s32 => Lib.one()\n#main { Swag.print(Lib.quiet(), \" \") }\n"
+    const Address  = "var g_Call: func()->s32 = ref Lib.one\n#main { Swag.print(g_Call(), \" \") }\n"
+    const Short    = "#main { Swag.print(Lib.inside(1_u8), \" \") }\n"
+    const Both     = "#main { Swag.print(Lib.inside(1_u8), Lib.inside(1_u64), \" \") }\n"
+    const Turned   = "#main { Swag.print(Lib.inside(1_u64), Lib.inside(1_u8), \" \") }\n"
+
+    // What the first program uses is kept for the others.
+    const AllEnd = "12521 drop 21 drop 4 drop 5 drop 3 end 2 drop 1 "
+    const Cases  = [
+        [All, AllEnd], [One, "1 drop 1 "],
+        [None, "0 "], [One, "1 drop 1 "], [None, "0 "], [Two, "2 drop 3 end 2 "], [One, "1 drop 1 "], [None, "0 "],
+        [Table, "51 drop 4 drop 5 drop 1 "], [Uncalled, "0 drop 1 "], [Address, "1 drop 1 "], [None, "0 "],
+        [Both, "1181 drop 11 drop 81 "], [Turned, "8111 drop 11 drop 81 "], [Short, "11 drop 11 "], [None, "0 "]]
+    for command in [Command, "build --module app -od out -bc release"]
+    {
+        var kept: Time.DateTime
+        for i in 2
+        {
+            for it, j in Cases
+            {
+                kept = requireSame(ref work, it[0], command)
+                let output = outputOf(ref work)
+                Swag.require(output == it[1], Format.toString("%, %: %", i, j, output))
+            }
+        }
+
+        Swag.require(kept != Time.DateTime{})
+    }
+}
+
+// A program tells its libraries which variables it has: only those that it uses.
+#test
+{
+    var work = workspaceOf()
+    work.add("modules/lib/src/lib.swg", Ended)
+    work.add("provider/module.swg", "#import(\"lib\", location: \"../modules\")\n#run {}\n")
+    work.add("provider/src/provider.swg", "#global public\nfunc first()->s32 => Lib.one()\n")
+    work.add("app/module.swg", "#import(\"lib\", location: \"../modules\")\n#import(\"provider\")\n#run {}\n")
+    const Place = "api/provider/shared-library/release/x86_64"
+    work.require(Format.toString("build --module provider -ak shared-library -bc release -od % --export-api-dir % -s", Place, Place), "exit 0\n")
+    const Names = ["Provider.first(), Lib.one(), Lib.two()", "Provider.first()", "Provider.first(), 1", "Provider.first(), Lib.one()", "1"]
+    var kept: Time.DateTime
+    for name in Names
+    {
+        kept = requireSame(ref work, Format.toString("#main { Swag.print(%) }\n", name), "build --module app -od out -bc release --import-api-dir api")
+    }
+
+    Swag.require(kept != Time.DateTime{})
+}

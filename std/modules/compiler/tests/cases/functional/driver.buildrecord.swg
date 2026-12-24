@@ -130,6 +130,24 @@ func requireBuild(work: *DriverWorkspace, command: string, isKept: bool, loc = #
                  actual.toString())
 }
 
+// The number of a format of the clipboard depends on the session, like the number of the process. `gui` asks for some
+// when it starts, which what runs at compile time does.
+#test
+{
+    #static if #os == Swag.TargetOs.Windows
+    {
+        var work = workspaceOf()
+        work.add("a.swg", """
+            #[Swag.Foreign(module: "user32", link: "user32")]
+            func RegisterClipboardFormatA(name: [*] const u8)->u32
+            const Known = #run RegisterClipboardFormatA("SwagBuildRecord".buffer) != 0
+            #main { Swag.print(Known) }
+            """)
+        requireBuild(ref work, "build -f a.swg -od out", false)
+        requireBuild(ref work, "build -f a.swg -od out", true)
+    }
+}
+
 // The other files of a build are looked at too, and each kind of file and each system has its own record.
 #test
 {

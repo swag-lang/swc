@@ -139,7 +139,8 @@ func countUnused(work: *const DriverWorkspace)->u64
     Swag.require(best >= 2)
 }
 
-// The program finds what only the second part describes. Its variables end without `opDrop`, wherever they are used.
+// The program finds what only the second part describes. Its variables end with the program, even those that
+// only the second part uses.
 #test
 {
     var work: DriverWorkspace
@@ -155,7 +156,7 @@ func countUnused(work: *const DriverWorkspace)->u64
                       """,
                   "5 9 -1 -2\nexit 0\n",
                   before: "struct Mine { x: s32 }\nimpl Lib.IShape for Mine { mtd impl area()->s32 => .x }")
-    requireScript(ref work, "c.swgs", "Lib.keep(3)\nSwag.print(\"end\\n\")", "end\nexit 0\n")
+    requireScript(ref work, "c.swgs", "Lib.keep(3)\nSwag.print(\"end\\n\")", "end\ndrop 3\nexit 0\n")
 }
 
 // A mistake of the script is reported before anything runs, and one in a function that comes later names its place.

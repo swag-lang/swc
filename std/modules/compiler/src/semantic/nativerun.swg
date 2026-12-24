@@ -417,6 +417,13 @@ private func messageOf(text, count, file, fileCount: u64, line, column: u32, kin
 // threads and the errors of the process, or asks the clock, whose former answer a program keeps.
 private func staysInside(library, name: string)->bool
 {
+    // The number that the session gives to the name of a format of the clipboard. A module asks it when it starts, and
+    // like the number of the process, it is another one elsewhere.
+    if Utf8.startsWith(cast([..] const u8, library), "user32", .Latin1NoCase)
+    {
+        return name == "RegisterClipboardFormatA" or name == "RegisterClipboardFormatW"
+    }
+
     var isSystem: bool
     for known in ["libc.", "libpthread.", "kernel32", "ucrtbase", "msvcrt", "api-ms-win-core-synch"]
     {

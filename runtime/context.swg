@@ -25,18 +25,6 @@ namespace Swag
         }
     }
 
-    // Describes a global variable that the runtime drops when the process exits.
-    struct GlobalToDrop
-    {
-        public
-        {
-            ptr:    *void     // Pointer to the global variable memory
-            opDrop: func(maybe *void)     // The 'opDrop' function to call when the process must exit
-            sizeOf: u32       // Size of one element
-            count:  u32       // Number of elements to drop
-        }
-    }
-
     // #########################################################
     // Allocators
     // #########################################################

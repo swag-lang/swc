@@ -294,12 +294,11 @@ private func addStarts(program: *Program, runs: *Array!{u32})
     var starts: Array!{u32}
     for kind in [FunctionKind.Init, FunctionKind.PreMain]
     {
-        for ref info, i in program.functions where info.kind == kind and
-                                                   info.target != NoValue and
-                                                   program.units[info.unit].isLazy and
-                                                   not program.unstarted.contains(cast(u32, i))
+        for index in startOrder(program, kind) where program.functions[index].target != NoValue and
+                                                     program.units[program.functions[index].unit].isLazy and
+                                                     not program.unstarted.contains(index)
         {
-            starts.add(cast(u32, i))
+            starts.add(index)
         }
     }
 

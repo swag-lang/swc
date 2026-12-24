@@ -203,16 +203,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
 - Related: std.compiler.024
 
-### std.compiler.032 — Say what ends the global variables of a program
-
-- Evidence: `swc` does not run `opDrop` for a global variable. The runtime has `__dropGlobalVariables`, which
-  reads `Swag.globalsToDrop()`, but nothing calls it, and the reference only promises the `#drop` functions. `swc`
-  ran `opDrop` after every `#drop` until it broke the end of the applications: `Application.opDrop` hid its windows
-  after `gui` had closed its connection.
-- Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
-  `opDrop` module by module, the importing module first, each one after its own `#drop`.
-- Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
-
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
 - Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
@@ -553,10 +543,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   evaluations and 0.9 for the views, which `reportViews` judges again for every function of the imports.
 - Evidence: under Wine 9, a compiler for Windows built on Linux keeps the imports too. An edit in `swagvault` takes 3.0 s in
   place of 5.2 in release, 2.8 in place of 4.9 in devmode, with the same file, and its tests pass.
-- Not verified: the kept imports on a real Windows, above all that it keeps the compiler at one address between two builds.
-  When it does not, each build only starts from nothing.
+- Evidence: on Windows, on 2026-12-24, the compiler stays at one address between two builds, and the file of a program built
+  after an edit is the one of a build from nothing, but for the date. The builds of `swagscope` in release take 7.2 s from
+  nothing, 7.7 to make the memory and 5.3 with it; an edit of one file then takes 5.9 s. Giving the free pages back to
+  the system made the second one take 47 s.
+- Not verified: that the kept imports are found again after a restart of Windows. When they are not, each build only
+  starts from nothing.
 - Next, in this order, each step being useful alone:
-  3. Keep the summaries of the views with the imports, and measure the kept imports on Windows.
+  3. Keep the summaries of the views with the imports.
   4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
      The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
@@ -839,3 +833,21 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `-bc devmode`, and with `/MD`. Then run the test file `pe.linker.swg` of the module `compiler`, which starts such
   programs on Windows.
 - Done when: the four runs with `/MT` give both lines, and the reference says what `/MD` does with `#drop`.
+
+### std.compiler.100 — Start a module once when a program and its library both hold it
+
+- Evidence: `consumer` imports `provider` through its interface, and both import `base` from its sources. The `#init` and
+  the `#drop` functions of `base` run twice, once in each file, on the same variables. The variables themselves end once,
+  in the file that owns them.
+- Next: let the program tell its libraries which modules it starts, as `Swag.__linkVariables` does for the variables. A
+  library then starts and ends only the modules that no file before it holds.
+- Done when: a test in `driver.ends.linux.swg` counts one `#init` and one `#drop` of the third module, for a shared and a
+  static library.
+
+### std.compiler.101 — Remove what a stopped build leaves beside the kept imports
+
+- Evidence: `HeldMemory.save` writes `<name>.held.<process>` and renames it. A build of `swagscope` killed during the
+  write left this file of 824 MB. `HeldImports.limit` only counts and removes the `.held` files, so it stays until
+  `swc clean --cache`.
+- Next: remove in `limit` the temporary files whose process is gone.
+- Done when: a test leaves such a file, and the next build that writes a memory removes it.

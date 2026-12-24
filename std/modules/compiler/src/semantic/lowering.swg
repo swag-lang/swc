@@ -101,6 +101,14 @@ struct LoweredEntry
     public kind:     EntryKind     // When it runs
     public function: u32           // Index in [[Compiler.IrModule.functions]]
     public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
+    public module:   u32           // For what ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+}
+
+// Refers to the function that ends the variables of a module.
+struct LinkedEnd
+{
+    public module:   u32     // Index of the module in [[Compiler.LoweringOptions.modules]]
+    public function: u32     // Index in [[Compiler.IrModule.functions]]
 }
 
 // Describes a function that another program can call.
@@ -147,6 +155,7 @@ struct LoweredProgram
     // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
     public functions: Array!{LinkedFunction}
     public variables: Array!{LinkedVariable}
+    public ends:      Array!{LinkedEnd}
 
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
@@ -666,6 +675,7 @@ internal impl Lowering
         }
 
         Semantic.lowerProgram(program, start)
+        Semantic.lowerEnds(program, .isSplit())
     }
 
     private mtd addSource(source: *const LoweringSource, base: *u32)
@@ -685,6 +695,7 @@ internal impl Lowering
         if .isSplit()
         {
             Semantic.lowerLater(ref .program)
+            Semantic.lowerEnds(ref .program)
         }
 
         Semantic.settleBorrows(ref .program)
@@ -701,6 +712,7 @@ internal impl Lowering
             Semantic.describeLinks(ref .program, ref result)
         }
 
+        Semantic.settleEnds(ref .program, ref result, .isSplit())
         result.included   = #move .program.included
         result.asksSystem = .program.asksSystem
         result.linked     = #move .program.linked
@@ -714,7 +726,7 @@ internal impl Lowering
     mtd split(split: *ProgramSplit)->LoweredProgram
     {
         let program = ref .program
-        var result  = .conclude()
+        var result  = .conclude(.isSplit())
         let count   = program.module.functions.count
         split.slots.resize(count)
         split.isAbsent.resize(count)
@@ -731,6 +743,15 @@ internal impl Lowering
             }
         }
 
+        // What ends the variables is not whole before all the functions that can use some.
+        for ref end in program.ends where end.waiting != 0
+        {
+            let target = program.function(end.function).target
+            split.count            += 1
+            split.slots[target]    = split.count
+            split.isAbsent[target] = true
+        }
+
         // These depend on all the functions of the program.
         for ref info, i in program.functions where split.count != 0 and
                                                    info.target != NoValue and
@@ -739,6 +760,11 @@ internal impl Lowering
             split.count += 1
             split.slots[info.target] = split.count
             program.module.functions[info.target].isKept = true
+        }
+
+        if not .isSplit()
+        {
+            Semantic.settleEnds(program, ref result, false)
         }
 
         split.slotData    = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
@@ -771,7 +797,7 @@ internal impl Lowering
     }
 
     // Looks for the last mistakes and lists what the program runs, in a result without its code.
-    private mtd conclude()->LoweredProgram
+    private mtd conclude(isSplit = false)->LoweredProgram
     {
         let program = ref .program
         let sources = .sources
@@ -822,6 +848,9 @@ internal impl Lowering
             }
         }
 
+        // The conditions around a function change when it is met, and not when it runs.
+        let starts  = Semantic.startOrder(program, .Init)
+        var started = 0_u64
         for ref info, i in program.functions
         {
             switch info.kind
@@ -846,10 +875,12 @@ internal impl Lowering
                 result.entries.add(LoweredEntry{.Run, info.target})
 
             case .Init:
-                result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
+                let first = program.functions[starts[started]]
+                started += 1
+                result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
-                 .Hook, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
+                 .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
                 break
             }
         }
@@ -862,16 +893,14 @@ internal impl Lowering
             hasRun = hasRun or entry.kind == .Run
         }
 
-        for ref info in program.functions where info.kind == .PreMain
+        for i in Semantic.startOrder(program, .PreMain)
         {
+            let info = ref program.functions[i]
             result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target})
         }
 
-        // What starts first ends last. Nothing ends the variables of the program, as `#drop` can.
-        for i in reversed(program.functions.count) where program.functions[i].kind == .Drop
-        {
-            result.entries.add(LoweredEntry{.Drop, program.functions[i].target})
-        }
+        // What starts first ends last.
+        Semantic.listEnds(program, ref result, isSplit)
 
         if options.needsStart and not hasStart(result.entries.toSlice())
         {

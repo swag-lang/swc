@@ -735,9 +735,6 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
     case .Modules:
         return callLibrary(body, "__modulesOf", [], node)
 
-    case .GlobalsToDrop:
-        return callLibrary(body, "__globalsOf", [], node)
-
     case .GetContext:
         return callLibrary(body, "__getContext", [host], node)
 

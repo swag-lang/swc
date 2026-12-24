@@ -413,19 +413,24 @@ in the `compiler.*` files.
 
 ### std.compiler.035 — Explain the golden images that differ from those of `swc`
 
-- Evidence: most of the images differ by one level of color, and disappear or change when `swcs` does not fuse the
-  multiplications. Without fusion, 56 images of `swagscope` still differ, by 31 levels in the hatches and 28 in
-  `viewer.pptx.charts.areastacked.encre`. `swc` without fusion was not measured, because `-bc release` overrides
-  `backend.math.fma` of `module.swg`, so another numeric fault of `swcs` is neither proven nor excluded.
-- Evidence: `viewer.ods.chartcombos.paper`, `viewer.xlsx.chartcombos.paper` and `viewer.xlsx.chartgroups.encre` print
-  "-0%" in place of "0%" on an axis: `tickValue` in `swagscope/src/viewers/xlsx/chart.swg` computes
-  `.high - cast(f64, tick) * .step`, which `swcs` fuses and `swc` does not.
-- Evidence: `viewer.pptx.charts.doughnut.encre` differs by 20 levels with fusion only, `viewer.odp.hatch.paper` by 31
-  with or without it, and three `commands.*` images of `swagcapture` by 125 on one or two pixels with fusion only.
-- Evidence: `resident.hub.encre.linux` and `resident.hub.keyboard.papier.linux` differ in the same way with `swc`: the
-  images are older than the key caps.
-- Next: run the golden tests with `swc` in a configuration whose `fma` is false, and compare with `swcs` without
-  fusion. Equal images leave fusion as the only cause; otherwise start from the hatches. Then correct the "-0%".
+- Evidence: on be574a2a, 205 images differ on Linux: pixel 1, gui 42, `swagvault` 9, `swagcapture` 55 and `swagscope` 98.
+  The fusion of multiplications is the only cause that is in `swcs`. On e2f2644e, every module was built with `swc` in a configuration that has the
+  values of `release` but `fma`, and with a `swcs` that does not fuse: the images of pixel, gui and `swagcapture` are
+  the same to the bit, and those of `swagscope` too, but for four video images. The hatches (31 levels) and
+  `viewer.pptx.charts.areastacked.encre` (28) are among the equal ones. `swagvault` was only run with `swcs`, which
+  then passes all its images.
+- Evidence: the four video images are `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
+  and `viewer.video.shortcuts.ink`. `swc` misses them by up to 139 levels, with fusion or not, and `swcs` by one.
+- Evidence: `resident.hub.encre.linux` and `resident.hub.keyboard.papier.linux` are older than the key caps: `swc`
+  differs from them in the same way.
+- Evidence: the "-0%" of `viewer.ods.chartcombos.paper`, `viewer.xlsx.chartcombos.paper` and
+  `viewer.xlsx.chartgroups.encre` comes from `c - a * b` where `c` is the rounded product. Two roundings give zero, and
+  one leaves the rounding error. `swc` gives the same remainder when the operands are parameters, and zero when they
+  are fields, so no rule on the source can follow it. A `swcs` that never fuses a subtraction prints "0%", and 204
+  images still differ.
+- Evidence: without any fusion, 90 images differ instead of 205. In `bench/codegen-benchmark`, `nbody` then takes 8%
+  more time, `mandel` 14% less, and the seven other kernels of floats the same time within 4%.
+- Next: decide whether `release` fuses. Without it, `Math.mulAdd` still rounds once, and the "-0%" goes away. Then record the images that differ.
 - Done when: each image that differs has a known cause, and the set is recorded with `swcs`.
 - Related: std.compiler.020, std.compiler.034
 

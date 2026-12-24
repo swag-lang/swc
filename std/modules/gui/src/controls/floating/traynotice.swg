@@ -71,7 +71,7 @@ impl TrayNotice
         var icon: Math.Rectangle
         let hasIcon = iconOwner.trayIconBounds(ref icon)
         let anchor  = hasIcon ? Math.Point{icon.horzCenter(), icon.vertCenter()} : Input.mousePosition()
-        let work    = Env.monitorForPoint(anchor).physicalWorkArea
+        let work    = iconOwner.app.workAreaAt(anchor)
         let surface = catch iconOwner.app.createSurface(cast(s32, anchor.x), cast(s32, anchor.y), 420, 180, .ToolWindow | .TopMost | .NoActivate)
         {
             return null

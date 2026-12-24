@@ -1094,17 +1094,32 @@ impl FileBrowserCtrl
 
                 if fileBrowser.options.showDrives
                 {
-                    let volumes = catch Directory.drives() orelse {}
-                    for volume in volumes
+                    func addDrive(places: *FilePlacesBar, volume: string)
                     {
-                        var name = String.from(volume.toString())
-                        let path = String.from(volume.toString())
+                        var name = String.from(volume)
                         if name.count > 1
                         {
                             name.removeBack()
                         }
 
-                        .addPlace(name.toString(), path.toString())
+                        places.addPlace(name.toString(), volume)
+                    }
+
+                    let fixed = ref fileBrowser.app().fixedDriveRoots
+                    if fixed.isEmpty()
+                    {
+                        let volumes = catch Directory.drives() orelse {}
+                        for volume in volumes
+                        {
+                            addDrive(places, volume.toString())
+                        }
+                    }
+                    else
+                    {
+                        for volume in deref fixed
+                        {
+                            addDrive(places, volume.toString())
+                        }
                     }
                 }
 

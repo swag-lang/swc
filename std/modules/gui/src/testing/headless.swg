@@ -114,6 +114,17 @@ impl HeadlessHost
         .app.setMotionPreference(.Reduced)
         .app.deterministicStreaming = true
 
+        // A modal loop runs the real frame loop: every frame lasts the same, so what it shows
+        // counts frames rather than the time the machine took. No progress box appears unless a
+        // test asks for one.
+        .app.setFrameDeltaRange(1.0 / 60.0, 1.0 / 60.0)
+        .app.workProgressDelayMs = Swag.U64.Max
+
+        // Neither the drives of the machine nor the size of its screen reach a picture.
+        .app.fixedDriveRoots.clear()
+        .app.fixedDriveRoots.add(#os == Swag.TargetOs.Windows ? "C:/" : "/")
+        .app.fixedWorkArea = Math.Rectangle{0, 0, 1920, 1080}
+
         .surface.rc = expect .app.renderer.createContext(null, cast(s32, (width * dpiScale)), cast(s32, (height * dpiScale)))
         .surface.bindPainterToRenderer(.app.renderer)
         .app.renderer.setCurrentContext(.surface.rc)
@@ -422,7 +433,11 @@ impl HeadlessHost
             return
         }
 
-        .autoFrames += 1
+        // A stage waiting behind a task is not late: only idle frames count against it.
+        if app.workInFlight == 0
+        {
+            .autoFrames += 1
+        }
 
         let stage = .autoStages.storage() + .autoStage
         if stage.kind == .ModalButton
@@ -860,14 +875,25 @@ impl HeadlessHost
 
     // Paints another surface of the host's application — a dialog opened over the host — as the eye sees it.
     //
+    // Finite animations are completed first, so the picture is the settled state of the box.
+    //
     // The image is the whole surface: the box, its outline and the shadow it casts into its
     // margin, laid over the ground of the window it stands above, so a floating sheet is judged
     // on what it floats over rather than on transparency.
     mtd renderSurface(surface: *Surface)->Pixel.Image
     {
-        .pump()
+        .finishAnimations()
         surface.invalidate()
         surface.paint()
+
+        // A first paint can start a track of its own.
+        if .app.animator.activeCount() != 0
+        {
+            .finishAnimations()
+            surface.invalidate()
+            surface.paint()
+        }
+
         Swag.require(surface.renderFailure.isEmpty(), surface.renderFailure.toString())
         let target = .app.renderer.readRenderTarget(ref surface.rt, 0, 0, surface.rc.width, surface.rc.height)
 

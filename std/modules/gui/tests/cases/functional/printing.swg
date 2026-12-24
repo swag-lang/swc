@@ -129,8 +129,9 @@ impl IPageSource for SourcePaper
     defer host.shutdown()
 
     var entered: Swag.AtomicFlag
+    var painted: Swag.Semaphore
     var quiet = false
-    host.app.sigFrame += func|host = ref host, ref entered, ref quiet|(app)
+    host.app.sigFrame += func|host = ref host, ref entered, ref painted, ref quiet|(app)
     {
         if entered.isRaised()
         {
@@ -141,22 +142,14 @@ impl IPageSource for SourcePaper
                 host.surface.isDisabled and
                 not host.surface.hasDisabledTint()
         discard entered.raise()
+        painted.release()
         Swag.drainWork()
     }
 
-    let ready = expect PrintDlg.runWork(ref host.surface, strings().print_Preparing, func|ref entered|()->bool fail
+    let ready = expect PrintDlg.runWork(ref host.surface, strings().print_Preparing, func|ref painted|()->bool fail
     {
-        for 2000
-        {
-            if entered.isRaised()
-            {
-                return true
-            }
-
-            Threading.Thread.sleep(1_ms)
-        }
-
-        return false
+        painted.acquire()
+        return true
     })
     host.app.sigFrame.clear()
     Swag.require(ready and quiet and not host.surface.isDisabled)
@@ -172,6 +165,7 @@ impl IPageSource for SourcePaper
 
     var host: Testing.HeadlessHost
     host.setup(960, 760)
+    host.app.workProgressDelayMs = 0
     defer host.shutdown()
 
     var clicked = false
@@ -188,17 +182,8 @@ impl IPageSource for SourcePaper
     var failure: Swag.Error
     discard catch PrintDlg.runWork(ref host.surface, strings().print_Preparing, func()->bool fail
     {
-        for 2000
-        {
-            if Swag.isCancelled()
-            {
-                return true
-            }
-
-            Threading.Thread.sleep(1_ms)
-        }
-
-        return false
+        Threading.waitUntil("the cancel request", func()->bool => Swag.isCancelled())
+        return true
     }) into failure
     Swag.require(clicked)
     if failure.value() is PrintError as reason

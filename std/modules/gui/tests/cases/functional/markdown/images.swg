@@ -277,13 +277,13 @@ using Swag, Core, Pixel
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(320, 240)
     view.applyLayout()
-    for 4
+    Threading.waitUntil("the deferred image to reach its block", func|ref host, view|()->bool
     {
         host.fireTimers()
         view.imageTask.wait()
-    }
+        return view.blocks.count == 1 and not view.isLoading()
+    })
 
-    Swag.require(view.blocks.count == 1)
     let cache = ref view.blocks[0].inline!.images
     Swag.require(cache.entries[0].needsParsing and cache.entries[0].loaded)
     Swag.require(cache.entries[0].drawing.shapeCount() == 0)

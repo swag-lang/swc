@@ -7,7 +7,6 @@ private const BackButton:   WndId = "gui.print.settings"
 const PreviewButton:        WndId = "gui.print.preview"
 const DestinationId:        WndId = "gui.print.destination"
 private const WorkFinished: WndId = "gui.print.finished"
-private const ProgressDelayMs     = 160_u64
 private const PreviewDpi          = 96.0_f32
 private const PreviewHeight       = 336.0_f32
 private const Papers              = [Paper.A4, Paper.Letter, Paper.Legal]
@@ -83,18 +82,22 @@ func createWorkDialog(from: *Surface, title: string)->*Dialog
 
 internal func runWork!{T}(from: *Surface, title: string, work: func||()->T fail)->T fail
 {
+    let app = from.app
+    app.workInFlight += 1
+    defer app.workInFlight -= 1
+
     var task: Swag.Task!{T}
     task.submit(work)
     if not task.isDone()
     {
-        let deadline = Time.monotonicMilliseconds() + ProgressDelayMs
-        let poll: FrameCallback = func|ref task, from, deadline|(app)
+        let startedAt = Time.monotonicMilliseconds()
+        let poll: FrameCallback = func|ref task, from, startedAt|(app)
         {
             if not app.surfaces.contains(from) or from.wnd.isPendingDestroy
             {
                 app.exitModal()
             }
-            else if task.isDone() or Time.monotonicMilliseconds() >= deadline
+            else if task.isDone() or Time.monotonicMilliseconds() - startedAt >= app.workProgressDelayMs
             {
                 app.exitModal(WorkFinished)
             }
@@ -104,7 +107,7 @@ internal func runWork!{T}(from: *Surface, title: string, work: func||()->T fail)
             }
         }
 
-        let result = from.app.runModalLoop(null, poll, from, dim: false)
+        let result = app.runModalLoop(null, poll, from, dim: false)
         if result != WorkFinished
         {
             fail PrintError{.Cancelled}

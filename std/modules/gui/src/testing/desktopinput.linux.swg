@@ -102,29 +102,30 @@ impl DesktopInput
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
         let window     = .surface.windowId
-        var watch: Time.Stopwatch
-        watch.start()
-
         // Mapping managed windows is asynchronous. X11 only accepts focus once the window is viewable.
-        while not LinuxDesktop.isWindowViewable(context, window)
+        Threading.waitUntil("the X11 test window to become viewable", func|input = me, context, window|()->bool
         {
-            Swag.require(watch.elapsedMilliseconds() < 3000, "the X11 test window did not become viewable")
-            .app.runFrame()
-            Threading.Thread.sleep(1_ms)
-        }
+            input.app.runFrame()
+            return LinuxDesktop.isWindowViewable(context, window)
+        })
 
         expect LinuxDesktop.check(context, context.xcb_set_input_focus_checked(connection, 2, window, 0))
     }
 
-    internal mtd requireNativeFocus()
+    internal mtd hasNativeFocus()->bool
     {
         var focused:  u64
         var revertTo: s32
         discard .getFocus(unwrap .display, ref focused, ref revertTo)
-        Swag.require(focused == .surface.windowId, "the test window lost X11 keyboard focus")
+        return focused == .surface.windowId
     }
 
-    internal mtd requireNativePointerAt(screen: Math.Point)
+    internal mtd requireNativeFocus()
+    {
+        Swag.require(.hasNativeFocus(), "the test window lost X11 keyboard focus")
+    }
+
+    internal mtd hasNativePointerAt(screen: Math.Point)->bool
     {
         let root = (expect LinuxDesktop.ensure()).screen
         Swag.require(screen.x >= 0 and
@@ -136,8 +137,7 @@ impl DesktopInput
                                      screen.y,
                                      root.width_in_pixels,
                                      root.height_in_pixels))
-        Swag.require(.app.surfaceAtNative(screen.x, screen.y) == .surface,
-                     "another X11 window covers the pointer target")
+        return .app.surfaceAtNative(screen.x, screen.y) == .surface
     }
 
     internal mtd sendNativeMotion(screen: Math.Point)

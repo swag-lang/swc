@@ -238,6 +238,10 @@ struct ListView
 
     typed:   String     // Prefix typed so far under [[Gui.ListFlags.TypeAhead]].
     typedAt: u64        // Monotonic milliseconds of its last character.
+
+    // How long the prefix waits for its next letter. A test widens it, so that a stalled
+    // machine does not split the word it types.
+    typeAheadDelay: u64 = TypeAheadDelay
 }
 
 impl ListLine
@@ -1027,7 +1031,7 @@ private impl ListView
     // Reports whether a character typed now continues the current prefix.
     mtd const isTyping()->bool
     {
-        return not .typed.isEmpty() and Time.monotonicMilliseconds() - .typedAt < TypeAheadDelay
+        return not .typed.isEmpty() and Time.monotonicMilliseconds() - .typedAt < .typeAheadDelay
     }
 
     // Returns whether `key` leaves the row the typed prefix found, which ends that prefix.

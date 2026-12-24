@@ -47,14 +47,13 @@ func stopXdndPeer(peer: *Env.Process)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), "source", id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
     defer stopXdndPeer(ref peer)
-    let deadline = Time.monotonicMilliseconds() + 10000
-    while peer.isRunning() and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the XDND source to end", func|ref app, ref peer|()->bool
     {
         app.runFrame()
-        discard expect peer.tryWaitForExit(Time.Duration.fromMilliseconds(5))
-    }
+        return expect peer.tryWaitForExit(5_ms)
+    })
 
-    Swag.require(not peer.isRunning() and peer.exitCode() == 0, peer.standardError())
+    Swag.require(peer.exitCode() == 0, peer.standardError())
     Swag.require(peer.standardOutput() == "ok\n")
     Swag.require(catcher.drops == 1 and catcher.text == "external-é")
     Swag.require(catcher.files.count == 1 and catcher.files[0] == "/tmp/space and é.txt")
@@ -80,18 +79,18 @@ func stopXdndPeer(peer: *Env.Process)
         var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), mode, destination.toString()],
                                                          standardOutput: .Pipe, standardError: .Pipe})
         defer stopXdndPeer(ref peer)
-        let deadline = Time.monotonicMilliseconds() + 3000
-        for
+        Threading.waitUntil("the XDND peer to be ready", func|ref peer|()->bool
         {
             peer.readAvailable()
             if peer.standardOutput() == "ready\n"
             {
-                break
+                return true
             }
 
-            Swag.require(peer.isRunning() and Time.monotonicMilliseconds() < deadline, peer.standardError())
+            Swag.require(peer.isRunning(), peer.standardError())
             discard expect peer.tryWaitForExit(5_ms)
-        }
+            return false
+        })
 
         var data: DragData
         data.setText("source-é")
@@ -109,8 +108,7 @@ func stopXdndPeer(peer: *Env.Process)
         let effect = surface.wnd.view.startDrag(ref data, .Copy, ref thumbnail)
         Swag.require(effect == (mode == "reject" ? DropEffect.None : DropEffect.Copy))
         Swag.require(produced == (mode == "reject" ? 0_u32 : 1_u32))
-        let exited = expect peer.tryWaitForExit(3000_ms)
-        Swag.require(exited)
+        Threading.waitUntil("the XDND peer to end", func|ref peer|()->bool => expect peer.tryWaitForExit(5_ms))
         Swag.require(peer.exitCode() == 0, peer.standardError())
         Swag.require(peer.standardOutput() == "ready\nok\n")
         if mode == "save"

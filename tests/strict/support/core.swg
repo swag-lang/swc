@@ -55,6 +55,7 @@ impl Array
     mtd opDrop()
         where ends .buffer
         where drops T
+        where never writes
     {
         .clear()
         if .buffer
@@ -359,6 +360,7 @@ impl Own
     mtd opDrop()
         where ends .object
         where drops T
+        where never writes
     {
         let object = .object
         .object = null
@@ -428,6 +430,7 @@ impl Children
     mtd opDrop()
         where ends .items
         where drops T
+        where never writes
     {
         .unlink()
     }

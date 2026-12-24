@@ -20,6 +20,7 @@ struct EffectReader
         prover:     GuardProver
         writes:     WriteReader
         memory:     MemoryReader
+        isPlain:    bool     // The tests that always pass stay, since only what the code writes is asked
     }
 }
 
@@ -66,7 +67,8 @@ impl EffectReader
         .start(function)
         let owner = function.info.target
         var code  = .prove(owner)
-        .checkConditions(function, ref code, findings)
+        var left:   Array!{u32}
+        .readConditions(function, ref code, ref left, findings)
         .visitEffects(owner, ref code)
         {
             let wrong = effects & never
@@ -81,28 +83,100 @@ impl EffectReader
                     args: [{"what", .describe(owner, at, inst, wrong)}, {"value", String.from(nameOfEffect(wrong))}, {}]})
             }
         }
+
+        // The proofs that these need take the place of the one above.
+        for index in left
+        {
+            .reportCondition(function, ref function.marks.conditions[index], findings)
+        }
     }
+
+    // Prepares the reading of the functions of a program again, with what their signatures say now. `isPlain` tells that only what
+    // they write is asked.
+    mtd restart(program: *const Program, signatures: *const StrictSignatures, isPlain: bool)
+    {
+        .program    = program
+        .signatures = signatures
+        .isPlain    = isPlain
+        .found.clear()
+        .found.resize(program.module.functions.count)
+    }
+
+    // Returns whether a function writes what others see.
+    mtd canWrite(target: u32)->bool => .readBody(target) & .Writes != .Zero
+
+    // Lists the calls of a function that can write what others see, with what they call, when it is known.
+    mtd listWriters(target: u32, result: *Array!{KnownWriter})
+    {
+        .findCalls(target)
+        let code = ref .program!.module.functions[target]
+        for ref inst, i in code.code where isCall(inst.op)
+        {
+            let at     = cast(u32, i)
+            let callee = .targetOf(target, at, inst)
+            if callee != NoValue and .effectsOf(target, at, inst) & .Writes != .Zero
+            {
+                result.add({at, callee})
+            }
+        }
+    }
+
+    // Counts the tests of a function that nothing proves, when its calls at `quiet` write nothing.
+    mtd countTests(target: u32, quiet: [..] const u32)->u32
+    {
+        var result = 0_u32
+        let code   = .prove(target, quiet)
+        for block in .graph.order
+        {
+            result += code.terminatorOf(block).op == .Trap ? 1 : 0
+        }
+
+        return result
+    }
+}
+
+// Holds a call that can write what others see.
+struct KnownWriter
+{
+    at:     u32     // Index of the call
+    target: u32     // What it calls
 }
 
 private impl EffectReader
 {
-    // Returns the code of a function without the tests that always pass. `graph` is then the one of this code.
-    mtd prove(target: u32)->IrFunction
+    // Finds the calls of a function whose function value is known.
+    mtd findCalls(target: u32)
     {
-        // What a call writes can need the body of its callee, with the same graph.
-        var code = .program!.module.functions[target]
         if not .found[target].hasCalls
         {
+            var code = .program!.module.functions[target]
             .addresses.read(ref code)
             .addresses.findCalls(.program, ref .found[target].calls)
             .found[target].hasCalls = true
+        }
+    }
+
+    // Returns the code of a function without the tests that always pass. `graph` is then the one of this code.
+    //
+    // The calls at `quiet` are taken for calls that write nothing.
+    mtd prove(target: u32, quiet: [..] const u32 = [])->IrFunction
+    {
+        // What a call writes can need the body of its callee, with the same graph.
+        var code = .program!.module.functions[target]
+        .findCalls(target)
+        if .isPlain
+        {
+            .buildGraph(ref code)
+            return code
         }
 
         var writes: Array!{CallWrite}
         writes.resize(code.code.count)
         for ref inst, at in code.code where isCall(inst.op)
         {
-            writes[at] = .writesOf(inst, .targetOf(target, cast(u32, at), inst), .effectsOf(target, cast(u32, at), inst) & .Writes != .Zero)
+            let index = cast(u32, at)
+            let isAll = not Slice.contains(quiet, index) and .effectsOf(target, index, inst) & .Writes != .Zero
+            writes[at] = .writesOf(inst, .targetOf(target, index, inst), isAll)
         }
 
         .buildGraph(ref code)
@@ -145,7 +219,7 @@ private impl EffectReader
         {
             let index = cast(u32, i)
             let bit   = 1_u64 << index
-            if index == 0 and (program.module.functions[target].hasNewResult or endsReceiver(program, target)) or i + 1 == inst.imm and program.functions[function].isFallible
+            if index == 0 and program.module.functions[target].hasNewResult or takesArgument(program, target, index) or i + 1 == inst.imm and program.functions[function].isFallible
             {
                 result.given |= bit
             }
@@ -207,37 +281,96 @@ private impl EffectReader
         .graph.build(code)
     }
 
-    // Adds a finding for each condition that nothing proves. `code` comes from `prove`.
-    mtd checkConditions(function: *const StrictFunction, code: *const IrFunction, findings: *Array!{StrictFinding})
+    // Adds to `left` each condition that nothing proves. `code` comes from `prove`.
+    mtd readConditions(function: *const StrictFunction, code: *const IrFunction, left: *Array!{u32}, findings: *Array!{StrictFinding})
     {
-        let program = function.program
-        for ref mark in function.marks.conditions
+        for ref mark, i in function.marks.conditions
         {
             if mark.isGiven
             {
                 .checkGiven(function, mark, findings)
-                continue
             }
-
-            var isReached: bool
-            for block in .graph.order
+            else if .isReached(code, mark.at)
             {
-                let range = code.blocks[block]
-                isReached = isReached or range.first <= mark.at and mark.at < range.first + range.count
-            }
-
-            if isReached
-            {
-                let name  = mark.function == NoValue ? "" : program.names.get(program.symbols[program.functions[mark.function].symbol].name)
-                let place = strictPlace(function, mark.at)
-                findings.add(StrictFinding{
-                    unit: place.unit,
-                    start: place.start,
-                    length: place.length,
-                    id: .StrictErrUnprovenCondition,
-                    args: [{"value", String.from(textOnLine(program, mark.unit, mark.node))}, {name == "" ? "" : "sym", String.from(name)}, {}]})
+                left.add(cast(u32, i))
             }
         }
+    }
+
+    // Tells whether an instruction is in a block that something reaches. `code` comes from `prove`.
+    mtd const isReached(code: *const IrFunction, at: u32)->bool
+    {
+        for block in .graph.order
+        {
+            let range = code.blocks[block]
+            if range.first <= at and at < range.first + range.count
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether something reaches an instruction once the calls at `quiet` write nothing.
+    mtd isLeft(target, at: u32, quiet: [..] const u32)->bool
+    {
+        let code = .prove(target, quiet)
+        return .isReached(ref code, at)
+    }
+
+    mtd reportCondition(function: *const StrictFunction, mark: *const ConditionMark, findings: *Array!{StrictFinding})
+    {
+        let program = function.program
+        let name    = mark.function == NoValue ? "" : program.names.get(program.symbols[program.functions[mark.function].symbol].name)
+        let place   = strictPlace(function, mark.at)
+        let writer  = .writerBefore(function.info.target, mark.at)
+        findings.add(StrictFinding{
+            unit: place.unit,
+            start: place.start,
+            length: place.length,
+            id: .StrictErrUnprovenCondition,
+            args: [{"value", String.from(textOnLine(program, mark.unit, mark.node))},
+                   {name == "" ? "" : "sym", String.from(name)},
+                   {writer == "" ? "" : "what", String.from(writer)}]})
+    }
+
+    // Returns the name of a function that a clause would let the condition at `at` be proven, or nothing.
+    //
+    // Its body is not read: the clause can be false.
+    mtd writerBefore(target, at: u32)->string
+    {
+        const MaxCalls = 64
+        let program = unwrap .program
+        var calls: Array!{KnownWriter}
+        var quiet: Array!{u32}
+        .listWriters(target, ref calls)
+        for call in calls where call.target < program.owners.count and
+                                program.functions[program.owners[call.target]].symbol != 0 and
+                                not isReadHere(program, target, call.target)
+        {
+            quiet.add(call.at)
+        }
+
+        if quiet.isEmpty() or quiet.count > MaxCalls or .isLeft(target, at, quiet.toSlice())
+        {
+            return ""
+        }
+
+        for ref item in quiet
+        {
+            let call = deref item
+            deref item = NoValue
+            if .isLeft(target, at, quiet.toSlice())
+            {
+                let inst = ref program.module.functions[target].code[call]
+                return program.names.get(program.symbols[program.functions[program.owners[.targetOf(target, call, inst)]].symbol].name)
+            }
+
+            deref item = call
+        }
+
+        return ""
     }
 
     // Refuses a condition that does more than read, in the function that asks for it.
@@ -266,7 +399,7 @@ private impl EffectReader
     {
         var seen: Array!{WriteState}
         .writes.read(unwrap .program, unwrap .signatures, target, code, ref seen)
-        .readCaptures(target, ref seen)
+        .readCaptures(target, code, ref seen)
 
         // What a call does can read another body, with the same graph.
         var blocks = .graph.order
@@ -300,10 +433,17 @@ private impl EffectReader
     }
 
     // Tells in `seen` who sees what the closures that a function calls write, when they only write what it gave them.
-    mtd readCaptures(target: u32, seen: *Array!{WriteState})
+    mtd readCaptures(target: u32, code: *const IrFunction, seen: *Array!{WriteState})
     {
         for ref call in .found[target].calls
         {
+            let taken = .writes.stateOfTaken(code.code.opIndexPtr(call.at), call.target)
+            if taken != .Unknown
+            {
+                seen[call.at] = taken
+                continue
+            }
+
             let found = ref .found[call.target]
             if call.slot == NoValue or found.state != .Done or found.isOther or found.captured.isEmpty()
             {

@@ -407,6 +407,10 @@ choices, all visible:
 The second choice is for what the function itself does: an index, a division, an integer. The condition of a callee that the
 call does not show is an error, since the callee keeps no test.
 
+The index of an `Array` is one of these tests, and not a condition. Of the 11157 calls that index an `Array` in the compiler, 10894
+are not proven, and only one of these in seven because a call before it made something forgotten. The others are indexes that come from
+memory or from another function, which a clause does not help.
+
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
 a test. In a source that is not strict, nothing proves the step, and it is a test that no configuration removes.
 
@@ -428,6 +432,13 @@ that a function makes when its callers want them:
 | `varies` | What depends on the order of the tasks | Goldens, the compiler |
 | `writes` | Each store that the caller can see, each event that ends a place of the caller, locks and waits, and the calls that do not promise it | Callers that know something of memory |
 | `touches <disk, network, process>` | These calls | A module that only computes, `#run` (std.compiler.048) |
+
+An `opDrop` can write its receiver and promise `never writes`, since nobody sees this value any more. Beside `drops T`, the promise
+means "besides what the end of `T` does". Each caller adds the end of the real type, and takes the function for one that writes
+when this end does not promise more, or is not known, as for what a closure captured. An owner such as `Own!{T}` can hold an object
+that only starts with `T`. Giving it one whose end writes, when the end of `T` does not, is refused where the object is given.
+
+What the compiler adds around a test that stops the program is no effect, except for `never panics`.
 
 A module can state a promise for everything it exports. Who imports it then knows without reading it.
 
@@ -505,7 +516,8 @@ this budget becomes a statement that the program writes.
   When two answers are right, such as `Up` or `Handle`, the message gives both and what each one means.
 - `swc fix --clauses` writes the clauses of existing code. The analyses of today already find them: they become the
   tool that proposes, and the new checker the one that decides. A wrong proposal can only be refused. It leaves out what
-  these analyses do not know: locks, waits, effects, `lends` and `drops`.
+  these analyses do not know: locks, waits, effects, `lends` and `drops`. It writes `never writes` only where a caller needs it to prove
+  one of its tests, and on what this function calls.
 - A clause that says too much is accepted, and its callers pay for it: `ends any Wnd` on a function that ends nothing
   makes them take their views again. `swc audit` lists the clauses that the body does not need.
 - A changed clause of an exported function is a change of its interface, and is reported as one.

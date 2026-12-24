@@ -127,12 +127,16 @@ func deniesPanics(program: *const Program, unit: u32)->bool
 func checksOfBody(program: *const Program, info: *const FunctionInfo)->SafetyChecks
 {
     let checks = info.attributes.checks
-    if not program.units[info.unit].isCalm or not (info.never & .Panics) and not hasFoundClauses(program, info)
-    {
-        return checks
-    }
+    return provesTests(program, info) ? checks | ProvenChecks : checks
+}
 
-    return checks | .All & ~(SafetyChecks.ValueBorrow | .Lifecycle)
+// The tests that a function which never panics proves.
+const ProvenChecks = SafetyChecks.All & ~(SafetyChecks.ValueBorrow | .Lifecycle)
+
+// Returns whether the checker proves the tests of a function, so that only trusted code can leave one out.
+func provesTests(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return program.units[info.unit].isCalm and (info.never & .Panics or hasFoundClauses(program, info))
 }
 
 // Tells whether a function has a condition after `where`, and not only clauses.

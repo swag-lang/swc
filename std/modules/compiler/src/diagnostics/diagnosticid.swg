@@ -105,6 +105,7 @@ enum DiagnosticId: u16
     ParserNoteControlledStatement
     ParserNoteNoMatchingOpening
     ParserNoteNextStatement
+    ParserNoteListStartsHere
     ParserNoteBlockStartsHere
     ParserNoteSwitchBodyStartsHere
     ParserNoteNextSwitchSectionStartsHere
@@ -607,16 +608,24 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrClauseNeedsWord,                    "parser_err_clause_needs_word",                      .Error,   "clause needs the word '{value}' here"},
     {.ParserErrTerminalBang,                       "parser_err_terminal_bang",                          .Error,   "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
+    {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong {because}"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
     {.ParserErrReturnValueBeforeClosing,           "parser_err_return_value_before_closing",            .Error,   "'return' needs a value or ';' before '}' on the same line; [help] write 'return;' or put '}' on the next line"},
+    {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}' {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam} {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam}; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' {because} before '{tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' {because} before {tok-fam}"},
     {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' before '{tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' before {tok-fam}"},
+    {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} {because} before '{tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} {because} before {tok-fam}"},
     {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} before '{tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} before {tok-fam}"},
     {.ParserErrExpectedClosing,                    "parser_err_expected_closing",                       .Error,   "expected closing '{expect-tok}'; [help] add '{expect-tok}' to complete this construct"},
     {.ParserErrExpectedClosingBefore,              "parser_err_expected_closing_before",                .Error,   "expected closing '{expect-tok}' before {tok-fam} '{tok}'; [help] insert '{expect-tok}' to close the current construct"},
+    {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type {because}; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrExpectedArrayDim,                   "parser_err_expected_array_dim",                     .Error,   "expected an array dimension or array specifier inside '[]'"},
     {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "expected ';' to separate statements; [help] insert ';' before the next statement, or move it to a new line"},
@@ -692,6 +701,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserNoteControlledStatement,               "parser_note_controlled_statement",                  .Note,    "the controlled statement starts here"},
     {.ParserNoteNoMatchingOpening,                 "parser_note_no_matching_opening",                   .Note,    "no matching '{expect-tok}' is open in this scope"},
     {.ParserNoteNextStatement,                     "parser_note_next_statement",                        .Note,    "next statement starts here"},
+    {.ParserNoteListStartsHere,                    "parser_note_list_starts_here",                      .Note,    "this {what} starts here"},
     {.ParserNoteBlockStartsHere,                   "parser_note_block_starts_here",                     .Note,    "block starts here"},
     {.ParserNoteSwitchBodyStartsHere,              "parser_note_switch_body_starts_here",               .Note,    "switch body starts here"},
     {.ParserNoteNextSwitchSectionStartsHere,       "parser_note_next_switch_section_starts_here",       .Note,    "next switch section starts here"},

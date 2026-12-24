@@ -4,14 +4,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 `tools/compiler/swc`. Its design and its contracts are in
 [docs/design/compiler/README.md](../docs/design/compiler/README.md).
 
-### std.compiler.003 — Report where a syntax error came from
-
-- Evidence: `parser_err_expected_token` and its family can say what was being parsed, in their `{because}` part.
-  This module never fills it. The 91 sources of `tests/errors/{lexer,parser}` pass without it.
-- Next: find the places of the parser where that fact helps, such as an argument list or a generic argument
-  opened many lines above, and give it there.
-- Done when: a source of `tests/errors/parser` checks the fact for each of these places.
-
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
 - Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes the 40 modules of
@@ -830,7 +822,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: give each one its message and its edit, and consume the foreign token so that nothing follows.
   Start with `->`, the blank before a postfix, and `to` or `until`.
 - Done when: each form has one report in `tests/errors/parser` that shows what to write.
-- Related: std.compiler.003.
 
 ### std.compiler.106 — `catch ... as` reads across a line break
 

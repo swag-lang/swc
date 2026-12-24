@@ -75,9 +75,18 @@ private struct Depth
 // Matches no position: no source nests that deep.
 private const NoDepth = Depth{Swag.U32.Max, Swag.U32.Max, Swag.U32.Max}
 
+// Holds the list being read, whose opening delimiter can be far from an error in it.
+private struct OpenList
+{
+    kind:  ListKind
+    first: TokenId     // Token after the opening delimiter
+    depth: Depth       // Depth of its elements
+}
+
 // Completes a message with what the position of the error does not tell.
 private struct Details
 {
+    list:     string    = ""     // What the error is in
     expected: TokenKind = .Invalid
     symbol:   TokenId   = NoToken
     name:     string    = ""
@@ -86,6 +95,7 @@ private struct Details
     actual:   u32
     counted:  bool
     atLeast:  bool
+    element:  bool     // The token is where an element of the list must start
 }
 
 // First words of the clauses of a signature. `keeps` comes after the place that keeps.
@@ -107,6 +117,7 @@ private struct SyntaxParser
     depth:       Depth     // Delimiters open around the current token
     headerDepth: Depth = NoDepth     // Where a `{` opens the body of a control statement
     captureStop: Depth = NoDepth     // Where a `|` can close a capture list
+    list:        OpenList
 
     lastStatement:   NodeId                // Previous statement of the list being read
     lastError:       TokenId = NoToken     // A token reports one error, however many rules reject it
@@ -293,7 +304,10 @@ private impl SyntaxParser
             }
         }
 
-        .emit(id, token, start, length, details, expected, value)
+        let list = .distantList(id, token, details.element)
+        var full = details
+        full.list = list
+        .emit(id, token, start, length, full, expected, value)
         switch id
         {
         case .ParserErrCstyleLogicalOp:
@@ -319,6 +333,73 @@ private impl SyntaxParser
         if id == .ParserErrUnexpectedToken and expected != .Invalid
         {
             .place(.ParserNoteNoMatchingOpening, token, {expected: expected})
+        }
+        else if list.count != 0
+        {
+            .place(.ParserNoteListStartsHere, .list.first - 1, {list: list})
+        }
+    }
+
+    // Returns the name of the list that `token` is in, or nothing when the source around the token shows it.
+    mtd const distantList(id: DiagnosticId, token: TokenId, isElement: bool)->string
+    {
+        switch id
+        {
+        case .ParserErrUnexpectedToken, .ParserErrExpectedToken, .ParserErrExpectedTokenBefore,
+             .ParserErrExpectedTokenFam, .ParserErrExpectedTokenFamBefore, .ParserErrInvalidType:
+            break
+
+        default: return ""
+        }
+
+        // The error can be in other delimiters, inside of an element.
+        let first = .list.first
+        if first == 0 or token < first or not .sameDepth(ref .list.depth)
+        {
+            return ""
+        }
+
+        // Far enough, the line does not matter.
+        const Near = 64_u32
+        if token - first < Near
+        {
+            var isDistant: bool
+            for i in first to token where (.items[i].flags & .EolBefore) != .Zero
+            {
+                isDistant = true
+                break
+            }
+
+            if not isDistant
+            {
+                return ""
+            }
+        }
+
+        // An expression or a type in a block is wrong by itself, but not what starts a member or a statement: the block can be
+        // the one that lost its end.
+        let isMember = .list.kind == .Aggregate and
+                       id == .ParserErrExpectedTokenFamBefore and
+                       (.items[token].flags & .EolBefore) != .Zero
+        if .list.kind <= .Interface and not isElement and not isMember
+        {
+            return ""
+        }
+
+        let open = .kindAt(first - 1)
+        switch .list.kind
+        {
+        case .Attributes:            return "attribute list"
+        case .Arguments:             return open == .SymLeftBracket ? "array literal" : "argument list"
+        case .NamedArguments:        return open == .SymLeftCurly ? "initializer list" : "argument list"
+        case .GenericParams:         return "generic parameter list"
+        case .GenericArguments:      return "generic argument list"
+        case .Captures:              return "capture list"
+        case .LambdaParams, .LambdaTypeParams, .FunctionParams: return "parameter list"
+        case .Enumeration:           return open == .SymLeftCurly ? "enum body" : ""
+        case .Aggregate:             return open == .SymLeftCurly ? "struct or union body" : ""
+        case .Interface:             return open == .SymLeftCurly ? "interface body" : ""
+        case .TopLevel, .Statements: return open == .SymLeftCurly ? "block" : ""
         }
     }
 
@@ -357,7 +438,7 @@ private impl SyntaxParser
     {
         // Every argument a template may name, from the token and its neighbors.
         // The texts outlive the list that borrows them.
-        var tok, previous, following, symbol, what, count, actual: String
+        var tok, previous, following, symbol, what, count, actual, because: String
         var list: Array!{DiagnosticArgument}
         let kind = .kindAt(token)
         if kind != .EndOfFile
@@ -389,6 +470,13 @@ private impl SyntaxParser
             list.add({"expect-tok", expected.spelling()})
             list.add({"expect-tok-fam", familyOf(expected)})
             list.add({"expect-a-tok-fam", articleOf(expected)})
+        }
+
+        if details.list.count != 0
+        {
+            because = String.join("in this ", details.list)
+            list.add({"because", because})
+            list.add({"what", details.list})
         }
 
         if details.symbol != NoToken or details.name.count != 0
@@ -711,7 +799,9 @@ private impl SyntaxParser
         let mark          = .scratch.count
         let forwards      = kind <= .Statements or kind == .Aggregate or kind == .Interface
         let lastStatement = .lastStatement
+        let list          = .list
         .lastStatement = 0
+        .list = {kind, .index, .depth}
         while not .atEnd() and not .atListEnd(close, section)
         {
             let start = .index
@@ -736,6 +826,7 @@ private impl SyntaxParser
         }
 
         .lastStatement = lastStatement
+        .list = list
         return .takeList(mark)
     }
 
@@ -2756,7 +2847,7 @@ private impl SyntaxParser
             return .parseVar(false)
 
         default:
-            .error(.ParserErrUnexpectedToken, .index)
+            .error(.ParserErrUnexpectedToken, .index, {element: true})
             .skipLine()
             return 0
         }
@@ -3643,7 +3734,7 @@ private impl SyntaxParser
             return .parseAttributed(.Interface)
 
         default:
-            .error(.ParserErrUnexpectedToken, .index)
+            .error(.ParserErrUnexpectedToken, .index, {element: true})
             return 0
         }
     }
@@ -3705,7 +3796,7 @@ private impl SyntaxParser
             return .add(.EnumValue, name, value)
 
         default:
-            .error(.ParserErrUnexpectedToken, .index)
+            .error(.ParserErrUnexpectedToken, .index, {element: true})
             return 0
         }
     }
@@ -4165,7 +4256,7 @@ private impl SyntaxParser
             return .parseAlias()
 
         default:
-            .error(.ParserErrUnexpectedToken, .index)
+            .error(.ParserErrUnexpectedToken, .index, {element: true})
             .skipLine()
             return 0
         }

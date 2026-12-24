@@ -96,6 +96,9 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
 // [[Compiler.ProgramOptions.lowering]]. The program is changed: it cannot be used again.
 func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource, options: ProgramOptions = {})->CompiledProgram fail
 {
+    // What the analysis of the program used goes back to the system before the optimizer asks for as much.
+    Swag.defaultAllocator().trim()
+
     var result: CompiledProgram
     let module    = ref program.module
     let isWindows = options.native.format == .Pe
@@ -316,9 +319,13 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         dropUnused(module, ref native, ref exports)
         if options.level == .Full and not options.hasDebugInfo
         {
+            splitEntries(module, isWindows)
             shareSlots(module, options.workers)
         }
     }
+
+    // So does what the optimizer used, before the code is written.
+    Swag.defaultAllocator().trim()
 
     let size = module.data.count
     Semantic.placeSources(module, sources, native.fault != NoValue)

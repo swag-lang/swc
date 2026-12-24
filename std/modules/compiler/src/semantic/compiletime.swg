@@ -841,7 +841,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
         module.data[place] = 1
     }
 
-    var native = NativeRun{memory: memory, dataSize: image.size}
+    var native = NativeRun{memory: memory, dataSize: image.size, workers: program.workers}
     native.begin()
     defer native.end()
     let trap = native.run(module)

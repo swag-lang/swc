@@ -608,6 +608,12 @@ impl TypeTable
     // Returns `type` with `flags` added.
     mtd withFlags(type: TypeId, flags: TypeFlags)->TypeId
     {
+        // Most types have them already.
+        if .get(type).flags & flags == flags
+        {
+            return type
+        }
+
         var record = deref .get(type)
         record.flags |= flags
         return .derived(type, record)
@@ -616,6 +622,11 @@ impl TypeTable
     // Returns `type` with `flags` removed.
     mtd withoutFlags(type: TypeId, flags: TypeFlags)->TypeId
     {
+        if .get(type).flags & flags == .Zero
+        {
+            return type
+        }
+
         var record = deref .get(type)
         record.flags &= ~flags
         return .derived(type, record)

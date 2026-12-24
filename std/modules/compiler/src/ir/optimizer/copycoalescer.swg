@@ -6,6 +6,9 @@ using Core
 //
 // `t = i + 1` then `i = t` becomes `i = i + 1`, and what read `t` afterwards reads `i`. It applies
 // when `t` lives in one block, and `i` is neither read nor written while both would be needed.
+//
+// Other blocks can also read `t` when nothing but a write that always came before gives `i` another value, like the
+// start of a loop that counts with `i`.
 struct CopyCoalescer
 {
     private
@@ -19,6 +22,9 @@ struct CopyCoalescer
         candidateOf: Array!{u32}     // Temporary each variable could replace
         renamed:     Array!{u32}     // Variable each temporary is replaced by
         open:        Array!{u32}     // Variables with a candidate in this block
+        firstBlock:  Array!{u32}     // First block that writes each value, or `NoValue`
+        block:       u32
+        paramCount:  u32
     }
 }
 
@@ -46,26 +52,37 @@ impl CopyCoalescer
         reset(ref .targetOf, count, NoValue)
         reset(ref .candidateOf, count, NoValue)
         reset(ref .renamed, count, NoValue)
-        for ref inst in function.code
+        reset(ref .firstBlock, count, NoValue)
+        .paramCount = function.paramCount
+        for ref block, i in function.blocks
         {
-            visitReads(function, inst)
+            for ref inst in function.code[block.first until block.first + block.count]
             {
-                .reads[deref operand] += 1
+                visitReads(function, inst)
+                {
+                    .reads[deref operand] += 1
+                }
+
+                if writesValue(inst) and .firstBlock[inst.dst] == NoValue
+                {
+                    .firstBlock[inst.dst] = cast(u32, i)
+                }
             }
         }
 
         var found = false
-        for ref block in function.blocks
+        for ref block, i in function.blocks
         {
+            .block = cast(u32, i)
             .open.clear()
             for at in block.first until block.first + block.count
             {
-                found = .visit(function, ref function.code[at], block.first, at) or found
+                found = .visit(function, graph, ref function.code[at], block.first, at) or found
             }
 
             for variable in .open
             {
-                found = .close(variable) or found
+                found = .close(graph, variable) or found
             }
         }
 
@@ -100,7 +117,7 @@ private impl CopyCoalescer
         return false
     }
 
-    mtd visit(function: *IrFunction, inst: *IrInst, first, at: u32)->bool
+    mtd visit(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, first, at: u32)->bool
     {
         visitReads(function, inst)
         {
@@ -120,7 +137,7 @@ private impl CopyCoalescer
 
         // A new value ends the time when the variable could replace a temporary.
         let target        = inst.dst
-        let found         = .close(target)
+        let found         = .close(graph, target)
         let previousRead  = .lastRead[target]
         let previousWrite = .lastWrite[target]
         .lastWrite[target] = at + 1
@@ -148,7 +165,7 @@ private impl CopyCoalescer
     }
 
     // Decides whether the temporary of `variable` can be replaced, now that it saw all it could.
-    mtd close(variable: u32)->bool
+    mtd close(graph: *const FlowGraph, variable: u32)->bool
     {
         let source = .candidateOf[variable]
         if source == NoValue
@@ -157,13 +174,28 @@ private impl CopyCoalescer
         }
 
         .candidateOf[variable] = NoValue
-        if .seen[source] != .reads[source]
+        if .seen[source] != .reads[source] and not .isLasting(graph, variable)
         {
             return false
         }
 
         .renamed[source] = variable
         return true
+    }
+
+    // Tells whether `variable` keeps what the current block gives it wherever the source of this copy can be read.
+    //
+    // Every path to such a read goes through this block. The other write comes before on every path, so none leads
+    // there from it without going through this block again.
+    mtd const isLasting(graph: *const FlowGraph, variable: u32)->bool
+    {
+        let other = .firstBlock[variable]
+        if .definitions!.writes[variable] != 2 or .definitions.block[variable] != .block
+        {
+            return false
+        }
+
+        return variable < .paramCount or (other != .block and graph.dominates(other, .block))
     }
 
     mtd rename(function: *IrFunction)

@@ -26,6 +26,7 @@ struct ValueNumbering
         current:     Array!{u32}      // Number each value holds at this point
         buckets:     Array!{u32}      // Table of the expressions available at this point
         undo:        Array!{Undo}
+        firstOwn:    u32     // From this number on, nothing reads a number once the walk leaves the block
         memory:      u32     // Number that stands for the content of the memory, but for the slots of `own`
         ownMemory:   u32     // The same for these slots, that only the function can reach
         own:         PrivateSlots
@@ -195,7 +196,9 @@ private impl ValueNumbering
         .placer.start(function.blocks.count, hasMerges ? function.values.count + 3 : 0)
         for ref block, i in function.blocks where hasMerges
         {
-            var changesMemory, changesOwn, changesContext: bool
+            var changesMemory  = false
+            var changesOwn     = false
+            var changesContext = false
             for at in block.first until block.first + block.count
             {
                 let inst   = ref function.code[at]
@@ -205,7 +208,7 @@ private impl ValueNumbering
                     .placer.addDefinition(inst.dst, cast(u32, i))
                 }
 
-                if traits & .Effect and not (traits & .Ends)
+                if traits & .Effect
                 {
                     changesMemory  = changesMemory or .changesMemory(inst)
                     changesOwn     = changesOwn or .changesOwn(inst)
@@ -314,12 +317,17 @@ private impl ValueNumbering
         let number = .newNumber(.function!.values[value])
         .facts[number].holder = value
         .current[value]       = number
+
+        // The value keeps the number when the walk leaves the block.
+        .firstOwn = number + 1
         return number
     }
 
+    #[Swag.Inline]
     mtd isVariable(value: u32)->bool => value < .variables.count and .variables[value]
 
     // Makes `value` hold `number` from now on.
+    #[Swag.Inline]
     mtd setCurrent(value, number: u32)
     {
         // A value written once is only read below its definition, so nothing has to be restored.
@@ -349,7 +357,11 @@ private impl ValueNumbering
         let fact = ref .facts[number]
         if fact.holder == NoValue or .current[fact.holder] != number
         {
-            deref append(ref .undo) = Undo{.Holder, number, fact.holder}
+            if number < .firstOwn
+            {
+                deref append(ref .undo) = Undo{.Holder, number, fact.holder}
+            }
+
             fact.holder = value
         }
         else if fact.spare == NoValue and .isVariable(fact.holder) and not .isVariable(value)
@@ -449,6 +461,7 @@ private impl ValueNumbering
     mtd numberOfConstant(type: IrType, bits: u64)->u32 => .numberOfExpression(.Const, type, type, 0, 0, bits & maskOf(type))
 
     // Adds an instruction to the new code. The operands were often just written: see [[ValueNumbering.addFact]].
+    #[Swag.Inline]
     mtd emit(inst: IrInst)
     {
         let added = append(ref .code)
@@ -503,6 +516,7 @@ private impl ValueNumbering
         .recentCount = 0
         .zeroCount   = 0
         .unreadCount = 0
+        .firstOwn    = cast(u32, .facts.count)
         var merge = .placer.head[block]
         while merge != NoValue
         {

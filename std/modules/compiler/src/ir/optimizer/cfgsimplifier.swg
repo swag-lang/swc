@@ -262,6 +262,9 @@ private impl CfgSimplifier
             size    = 1
         }
 
+        // The code of blocks that follow each other is copied at once: from `start` until `end`.
+        let source     = function.code.storage()
+        var start, end = 0_u32
         for i in .order where .newIndex[i] != NoValue
         {
             let first = size
@@ -271,12 +274,14 @@ private impl CfgSimplifier
                 let block     = function.blocks[at]
                 let following = .following[at]
                 let kept      = following == NoValue ? block.count : block.count - 1
-                let source    = function.code.storage() + block.first
-                for k in kept
+                if block.first != end
                 {
-                    code[size + k] = source[k]
+                    Memory.copy(code + size - (end - start), source + start, (end - start) * #sizeof(IrInst))
+                    start = block.first
+                    end   = start
                 }
 
+                end  += kept
                 size += kept
                 if following == NoValue
                 {
@@ -286,7 +291,14 @@ private impl CfgSimplifier
                 at = following
             }
 
-            let last = code + size - 1
+            deref append(ref .blocks) = IrBlock{first, size - first}
+        }
+
+        Memory.copy(code + size - (end - start), source + start, (end - start) * #sizeof(IrInst))
+        for i in (needsEntry ? 1_u64 : 0) until .blocks.count
+        {
+            let block = .blocks[i]
+            let last  = code + block.first + block.count - 1
             if last.op == .Jump or last.op == .Branch
             {
                 last.a = .newIndex[last.a]
@@ -296,8 +308,6 @@ private impl CfgSimplifier
             {
                 last.b = .newIndex[last.b]
             }
-
-            deref append(ref .blocks) = IrBlock{first, size - first}
         }
 
         .code.resize(size)

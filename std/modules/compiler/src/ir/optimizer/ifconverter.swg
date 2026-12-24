@@ -20,6 +20,7 @@ struct IfConverter
         renamed:     Array!{u32}            // Value that stands for each variable on one side
         yes:         Array!{Result}
         no:          Array!{Result}
+        isLate:      bool     // The variables no longer tell which address they give
         code:        Array!{IrInst}
         blocks:      Array!{IrBlock}
     }
@@ -44,14 +45,18 @@ private struct Result
 
 private const MaxComputed = 4_u32
 private const MaxMasked   = 1_u32     // The same, when a float is chosen
-private const MaxResults  = 2_u32
+private const MaxResults  = 3_u32
 
 impl IfConverter
 {
     // Converts the branches of `function`, and tells whether there was one. `graph` must be built.
     // The blocks that nothing reaches any more stay.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    //
+    // `isLate` tells that the function was simplified since its first conversion. What a rare case changes keeps its
+    // branch then: it can be the place where the next turn of a loop reads.
+    mtd run(function: *IrFunction, graph: *const FlowGraph, isLate = false)->bool
     {
+        .isLate = isLate
         reset(ref .kinds, function.blocks.count, Conversion.None)
         var found     = false
         var isCounted = false
@@ -198,7 +203,7 @@ private impl IfConverter
             }
 
             let it = function.blocks[side == 0 ? last.a : last.b]
-            if .isRare(function, last, side == 0) and (.hasSlowUpdate(function, it) or .movesCursor(function, it, last))
+            if .isRare(function, last, side == 0) and (.isLate or .hasSlowUpdate(function, it) or .movesCursor(function, it, last))
             {
                 return .None
             }

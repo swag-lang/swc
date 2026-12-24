@@ -136,6 +136,10 @@ func motionLuminance(color: Color)->f32
     checkGatherPath(gpu, "arcade-gold", travel: true, maxError: 4, maxEdge: 5, maxStopped: 3.5)
     checkGatherPath(gpu, "canopy-cyanfirst", travel: true, maxError: 3, maxEdge: 3, maxStopped: 2.5)
     checkGatherPath(gpu, "dye-ocean", travel: false, maxError: 3, maxEdge: 4, maxStopped: 3)
+    checkGatherPath(gpu, "duo-blue", travel: false, maxError: 3.5, maxEdge: 4.5, maxStopped: 3)
+    checkGatherPath(gpu, "duo-amber", travel: false, maxError: 3.5, maxEdge: 4.5, maxStopped: 3)
+    checkGatherPath(gpu, "dye-dense", travel: true, maxError: 3, maxEdge: 4, maxStopped: 3)
+    checkGatherPath(gpu, "canopy-single", travel: false, maxError: 3.5, maxEdge: 4, maxStopped: 3)
 }
 
 func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge, maxStopped: f32)
@@ -150,9 +154,10 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     renderer.settings.resolution.dynamic  = false
     renderer.settings.resolution.maxScale = 0.5
     renderer.settings.autoExposure.adaptationSpeed = 0
-    let pillar = name == "duo-split" or name == "dye-honey" or name == "dye-ocean"
+    let duo    = name == "duo-blue" or name == "duo-amber"
+    let pillar = duo or name == "duo-split" or name == "dye-honey" or name == "dye-ocean"
     let wall   = name == "relay-silver" or name == "uplink-gold"
-    let canopy = name == "canopy-amberfirst" or name == "canopy-cyanfirst"
+    let canopy = name == "canopy-amberfirst" or name == "canopy-cyanfirst" or name == "canopy-single"
     if name == "courtyard-porch" or canopy
     {
         renderer.settings.solarSky = {enabled: true, hour: 12}
@@ -161,7 +166,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
             renderer.settings.exposure = {0.3}
         }
     }
-    else if pillar or name == "shade-warm" or name == "shade-cool"
+    else if pillar or name == "dye-dense" or name == "shade-warm" or name == "shade-cool"
     {
         renderer.settings.environmentIntensity = 0
         renderer.settings.exposure = {1}
@@ -192,7 +197,8 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
 
     // Stop with the pillar or the unbroken wall just inside the left edge.
     var firstContrast: f32
-    let frames = (pillar or name == "periscope-black") ? 31 : (wall or name == "shade-cool" ? 24 : 32)
+    let shortTravel = name == "shade-cool" or name == "dye-dense"
+    let frames = (pillar or name == "periscope-black") ? 31 : (wall or shortTravel ? 24 : 32)
     for frame in frames
     {
         camera = start
@@ -263,6 +269,49 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     Swag.check(motionError < maxError, Format.toString("% differs from its settled image by % levels in motion", name, motionError))
     Swag.check(edge < maxEdge, Format.toString("% differs by % levels at the entering edge", name, edge))
     Swag.check(after < maxStopped, Format.toString("% still differs by % levels eight frames after stopping", name, after))
+    if duo
+    {
+        // A missing tangent darkens just the top of the entering pillar.
+        // Compare two strips of the same face, removing the settled gradient.
+        var step: f32
+        for y in 6 until 26
+        {
+            for x in 9
+            {
+                let px = cast(s32, x)
+                let py = cast(s32, y)
+                step += motionLuminance(moving.pixelColor(px, py)) - motionLuminance(moving.pixelColor(px, py + 24))
+                step -= motionLuminance(settled.pixelColor(px, py)) - motionLuminance(settled.pixelColor(px, py + 24))
+            }
+        }
+
+        step /= 9 * 20
+        Swag.check(Math.abs(step) < 4, Format.toString("% corner changes by % levels in the turn", name, step))
+    }
+
+    if name == "dye-dense"
+    {
+        // Adjacent output columns alternate in weight just past the pillar.
+        // Measure the ripple along the flat face without counting its edge.
+        var columns: [13] f32
+        var ripple: f32
+        for x in columns.count
+        {
+            for y in 64
+            {
+                columns[x] += motionLuminance(moving.pixelColor(887 + cast(s32, x), cast(s32, y))) / 64
+            }
+
+            if x >= 2
+            {
+                ripple += Math.abs(columns[x - 1] - (columns[x - 2] + columns[x]) * 0.5)
+            }
+        }
+
+        ripple /= columns.count - 2
+        Swag.check(ripple < 1.8, Format.toString("dye pillar stripes average % levels during travel", ripple))
+    }
+
     if pillar
     {
         // A bright rectangle on the narrow face can disappear in the strip average.

@@ -747,3 +747,17 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: a program recognizes the type of an error that a loaded library raised, or the owner keeps the rule that
   the language reference states.
 - Related: std.compiler.009
+
+### std.compiler.091 — Bring the checks of the CPU shaders to the speed of `swc-cpp`
+
+- Evidence: `cpu.gi.emissive` and `cpu.gi.sky` of prism took 105 s and 117 s of processor time with `swc` in release on
+  Linux, and 87 s and 90 s with `swc-cpp`. Without the checks of the shaders (`PRISM_CPU_UNCHECKED=1`) they took 30 to
+  32 s and 32 s with `swc`, and 29 to 30 s and 28 s with `swc-cpp`. The machine was loaded, so a tenth means nothing.
+- Evidence: in 60 samples of the first part of `cpu.gi.emissive`, `Machine.checkFlow` of
+  `bin/std/modules/prism/src/device/cpu/softgpu/spirv/checks.swg` held 43 of the 96 that did not wait. 27 of them were on
+  its two lines that read the arrays of a lane, before the `switch` in the loop over the lanes. The code of the two
+  compilers was not compared.
+- Next: compare the machine code of `checkFlow` from both compilers: the reads of the two arrays, then the `switch` whose
+  value does not change in the loop.
+- Done when: both tests take no more processor time with `swc` than with `swc-cpp`, measured on a quiet machine.
+- Related: std.softgpu.006

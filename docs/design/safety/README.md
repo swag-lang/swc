@@ -199,6 +199,9 @@ result or gives it to a task. This is one rule for all the checkers. Such a clos
 this one holds there. The clauses of the callee, such as `never locks`, do not count what the closure does: who gives the closure adds
 it to its own effects. A strict function that lets such a parameter run later says it with `keeps`. A plain `func` shows nothing, so that no
 clause says who keeps it: it can run anywhere.
+The same holds for every `never`, as in `sort` that `never writes` with a comparison that counts its calls. The function that calls its
+parameter still forgets what it had proven there, since it does not know what the closure writes. Under `never`, a call through any
+other function value is refused, and so is giving one to a parameter `func||`.
 
 An override cannot do more than what its interface states. A closure can change what it
 captured: the type of the parameter says it, and the call that receives the closure is then the event.

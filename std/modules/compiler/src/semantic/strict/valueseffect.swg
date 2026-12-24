@@ -14,12 +14,14 @@ struct EffectReader
     {
         program:    maybe *const Program
         signatures: maybe *const StrictSignatures
-        found:      Array!{FoundEffects}     // Of each function of the module, once it was read
+        effects:    maybe *const ThreadEffects     // Tells which closures only run during a call
+        found:      Array!{FoundEffects}           // Of each function of the module, once it was read
         addresses:  AddressReader
         graph:      FlowGraph
         prover:     GuardProver
         writes:     WriteReader
         memory:     MemoryReader
+        callbacks:  CallbackReader
         isPlain:    bool     // The tests that always pass stay, since only what the code writes is asked
     }
 }
@@ -29,14 +31,24 @@ private struct FoundEffects
 {
     state:    ResolveState
     effects:  Effects
-    captured: Array!{u64}     // Places of the addresses that a closure captured and writes through
-    calls:    Array!{KnownCall}     // Its calls whose function value is known
-    hasCalls: bool            // They were looked for
-    isOther:  bool            // It writes something else too
+    captured: Array!{u64}              // Places of the addresses that a closure captured and writes through
+    calls:    Array!{KnownCall}        // Its calls whose function value is known
+    given:    Array!{GivenClosure}     // The closures that its calls can run
+    hasCalls: bool                     // They were looked for
+    isOther:  bool                     // It writes something else too
 }
 
 // Everything that a clause can deny.
-private const AllEffects = Effects.Panics | .Allocates | .Locks | .Waits | .Recurses | .Varies | .Writes | .Disk | .Network | .Process
+private const AllEffects = Effects.Panics |
+                           .Allocates |
+                           .Locks |
+                           .Waits |
+                           .Recurses |
+                           .Varies |
+                           .Writes |
+                           .Disk |
+                           .Network |
+                           .Process
 
 impl EffectReader
 {
@@ -44,6 +56,7 @@ impl EffectReader
     mtd start(function: *const StrictFunction)
         where .program keeps function
         where .signatures keeps function
+        where .effects keeps function
         where ends .found
     {
         if .program == function.program and .found.count == function.program.module.functions.count
@@ -53,6 +66,7 @@ impl EffectReader
 
         .program    = function.program
         .signatures = function.signatures
+        .effects    = function.effects
         .found.clear()
         .found.resize(function.program.module.functions.count)
     }
@@ -70,20 +84,21 @@ impl EffectReader
         .start(function)
         let owner = function.info.target
         var code  = .prove(owner)
-        var left:   Array!{u32}
+        var left: Array!{u32}
         .readConditions(function, ref code, ref left, findings)
         .visitEffects(owner, ref code)
         {
             let wrong = effects & never
             if wrong != .Zero
             {
+                let given = .effectsAlone(owner, at, inst) & wrong ? String{} : .describeGiven(owner, at, wrong)
                 let place = strictPlace(function, at)
                 findings.add(StrictFinding{
                     unit: place.unit,
                     start: place.start,
                     length: place.length,
                     id: .StrictErrEffect,
-                    args: [{"what", .describe(owner, at, inst, wrong)}, {"value", String.from(nameOfEffect(wrong))}, {}]})
+                    args: [{"what", given.isEmpty() ? .describe(owner, at, inst, wrong) : given}, {"value", String.from(nameOfEffect(wrong))}, {}]})
             }
         }
 
@@ -103,6 +118,7 @@ impl EffectReader
     {
         .program    = program
         .signatures = signatures
+        .effects    = null
         .isPlain    = isPlain
         .found.clear()
         .found.resize(program.module.functions.count)
@@ -121,7 +137,9 @@ impl EffectReader
         {
             let at     = cast(u32, i)
             let callee = .targetOf(target, at, inst)
-            if callee != NoValue and .effectsOf(target, at, inst) & .Writes != .Zero
+            if callee != NoValue and
+               .effectsAlone(target, at, inst) & .Writes != .Zero and
+               not (.effectsGiven(target, at) & .Writes)
             {
                 result.add({at, callee})
             }
@@ -159,6 +177,7 @@ private impl EffectReader
             var code = .program!.module.functions[target]
             .addresses.read(ref code)
             .addresses.findCalls(.program, ref .found[target].calls)
+            .callbacks.read(.program, unwrap .signatures, .effects, target, ref .addresses, ref .found[target].calls, ref .found[target].given)
             .found[target].hasCalls = true
         }
     }
@@ -430,9 +449,9 @@ private impl EffectReader
     #[Swag.Macro]
     mtd visitEffects(target: u32, code: *IrFunction, stmt: #code(at: u32, inst: *const IrInst, effects: Effects, state: WriteState))
     {
-        var seen: Array!{WriteState}
+        var seen, lent: Array!{WriteState}
         .writes.read(unwrap .program, unwrap .signatures, target, code, ref seen)
-        .readCaptures(target, code, ref seen)
+        .readCaptures(target, code, ref seen, ref lent)
 
         // What a call does can read another body, with the same graph.
         var blocks = .graph.order
@@ -442,75 +461,141 @@ private impl EffectReader
             let block = code.blocks[index]
             for at in block.first until block.first + block.count
             {
-                let inst    = ref code.code[at]
+                let inst = ref code.code[at]
                 if inst.op == .Trap and isCondition(ref .program!.marks[target], at)
                 {
                     continue
                 }
 
-                var effects = .effectsOf(target, at, inst)
-                switch seen[at]
+                // A call of what the function received is its caller's, which gave it.
+                var effects = .isReceived(target, at) ? Effects.Zero : .effectsAlone(target, at, inst)
+                var state   = seen[at]
+                switch state
                 {
-                case .Unknown:          break
-                case .Own:              effects &= ~Effects.Writes
+                case .Unknown: break
+                case .Own:     effects &= ~Effects.Writes
                 case .Captured, .Other: effects |= .Writes
                 }
 
                 effects |= Slice.contains(.program!.marks[target].digits, at) ? .Varies : .Zero
+                for ref given, i in .found[target].given where given.at == at and given.kind != .Passed
+                {
+                    var added = .effectsOfGiven(target, given)
+                    if lent[i] == .Own
+                    {
+                        added &= ~Effects.Writes
+                    }
+
+                    if added & .Writes
+                    {
+                        // One that writes for its caller only does not hide another one.
+                        let isFirst = not (effects & .Writes)
+                        let mine    = lent[i] == .Captured ? WriteState.Captured : .Other
+                        state = isFirst ? mine : worst(state == .Unknown ? .Other : state, mine)
+                    }
+
+                    effects |= added
+                }
+
                 if effects != .Zero
                 {
-                    #inject(stmt, at = at, inst = inst, effects = effects, state = seen[at])
+                    #inject(stmt, at = at, inst = inst, effects = effects, state = state)
                 }
             }
         }
     }
 
-    // Tells in `seen` who sees what the closures that a function calls write, when they only write what it gave them.
-    mtd readCaptures(target: u32, code: *const IrFunction, seen: *Array!{WriteState})
+    // Tells in `seen` who sees what the closures that a function calls write, when they only write what it gave them, and in `lent`
+    // the same for each closure that it gives.
+    mtd readCaptures(target: u32, code: *const IrFunction, seen, lent: *Array!{WriteState})
     {
         for ref call in .found[target].calls
         {
             let taken = .writes.stateOfTaken(code.code.opIndexPtr(call.at), call.target)
-            if taken != .Unknown
-            {
-                seen[call.at] = taken
-                continue
-            }
+            let state = taken != .Unknown ? taken : .stateOfCaptures(call.target, call.slot, call.captures)
+            seen[call.at] = state != .Unknown ? state : seen[call.at]
+        }
 
-            let found = ref .found[call.target]
-            if call.slot == NoValue or found.state != .Done or found.isOther or found.captured.isEmpty()
-            {
-                continue
-            }
-
-            var state = WriteState.Own
-            for offset in found.captured
-            {
-                var values: Array!{IrValue}
-                if not .writes.valuesIn({.Slot, call.slot, call.captures + #wrap offset}, ref values)
-                {
-                    state = .Other
-                }
-
-                for value in values
-                {
-                    state = worst(state, .writes.stateOf(value))
-                }
-            }
-
-            seen[call.at] = state
+        for ref given in .found[target].given
+        {
+            lent.add(given.kind == .Body ? .stateOfCaptures(given.target, given.slot, given.captures) : .Unknown)
         }
     }
 
-    // Returns what one operation of the function `owner` can do.
-    mtd effectsOf(owner, at: u32, inst: *const IrInst)->Effects
+    // Tells who sees what the function `body` of a closure writes, when it only writes what it captured by reference. `captures` is the
+    // place of what it captured in the variable `slot`.
+    mtd stateOfCaptures(body, slot: u32, captures: u64)->WriteState
+    {
+        let found = ref .found[body]
+        if slot == NoValue or found.state != .Done or found.isOther or found.captured.isEmpty()
+        {
+            return .Unknown
+        }
+
+        var state = WriteState.Own
+        for offset in found.captured
+        {
+            var values: Array!{IrValue}
+            if not .writes.valuesIn({.Slot, slot, captures + #wrap offset}, ref values)
+            {
+                state = .Other
+            }
+
+            for value in values
+            {
+                state = worst(state, .writes.stateOf(value))
+            }
+        }
+
+        return state
+    }
+
+    // Tells whether a call runs a closure that the function received, and that only runs during the call.
+    mtd const isReceived(target, at: u32)->bool
+    {
+        for ref given in .found[target].given where given.at == at and given.isCalled
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns what the closures that a call receives can do.
+    mtd effectsGiven(owner, at: u32)->Effects
+    {
+        var result: Effects
+        for i in .found[owner].given.count
+        {
+            let given = .found[owner].given[i]
+            if given.at == at and not given.isCalled
+            {
+                result |= .effectsOfGiven(owner, ref given)
+            }
+        }
+
+        return result
+    }
+
+    mtd effectsOfGiven(owner: u32, given: *const GivenClosure)->Effects
+    {
+        // The circles of calls do not see it.
+        return given.kind == .Body ? .effectsOfCall(owner, given.target) | .Recurses : AllEffects
+    }
+
+    // Returns what one operation of the function `owner` can do, with the closures that a call runs.
+    mtd effectsOf(owner, at: u32, inst: *const IrInst)->Effects => .effectsAlone(owner, at, inst) | (isCall(inst.op) ? .effectsGiven(owner, at) : Effects.Zero)
+
+    // Returns what one operation of the function `owner` can do. A callee does not say what the closures that it receives do.
+    mtd effectsAlone(owner, at: u32, inst: *const IrInst)->Effects
     {
         switch inst.op
         {
         case .Trap, .Breakpoint:
             return .Panics
 
-        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
             return .Varies
 
         case .CallIndirect:
@@ -603,6 +688,26 @@ private impl EffectReader
         return result
     }
 
+    // Names the closure that makes a call do something, for a message, or returns nothing.
+    mtd describeGiven(owner, at: u32, wrong: Effects)->String
+    {
+        for i in .found[owner].given.count
+        {
+            let given = .found[owner].given[i]
+            if given.at == at and given.kind == .Unknown
+            {
+                return "function value given to this call"
+            }
+
+            if given.at == at and given.kind == .Body and .effectsOfGiven(owner, ref given) & wrong
+            {
+                return "closure given to this call"
+            }
+        }
+
+        return {}
+    }
+
     // Names an operation, for a message.
     mtd const describe(owner, at: u32, inst: *const IrInst, wrong: Effects)->String
     {
@@ -648,7 +753,9 @@ private impl EffectReader
 private func isReadHere(program: *const Program, owner, target: u32)->bool
 {
     // A body with an error has no code.
-    if target >= program.owners.count or owner >= program.owners.count or program.module.functions[target].code.count == 0
+    if target >= program.owners.count or
+       owner >= program.owners.count or
+       program.module.functions[target].code.count == 0
     {
         return false
     }
@@ -656,14 +763,9 @@ private func isReadHere(program: *const Program, owner, target: u32)->bool
     let info = ref program.functions[program.owners[target]]
     switch info.kind
     {
-    case .Preset, .Equal, .Fields, .Hook, .View, .Entry:
-        return true
-
-    case .Normal, .Drop:
-        return info.unit == program.functions[program.owners[owner]].unit and hasFoundClauses(program, info)
-
-    default:
-        return false
+    case .Preset, .Equal, .Fields, .Hook, .View, .Entry: return true
+    case .Normal, .Drop: return info.unit == program.functions[program.owners[owner]].unit and hasFoundClauses(program, info)
+    default: return false
     }
 }
 
@@ -683,7 +785,10 @@ private func statedNever(function: *const StrictFunction, findings: *Array!{Stri
     let stated  = function.signatures.of(method).never
     if stated & .Panics and not (info.never & .Panics)
     {
-        addFinding(findings, function, .StrictErrMissingClause, positionOf(program, info.unit, info.node),
+        addFinding(findings,
+                   function,
+                   .StrictErrMissingClause,
+                   positionOf(program, info.unit, info.node),
                    {"sym", String.from(program.names.get(program.symbols[info.symbol].name))},
                    {"what", String.from("never panics")})
     }
@@ -717,7 +822,7 @@ private func isCondition(marks: *const KeptMarks, at: u32)->bool
 private func isAdded(name: string)->bool
 {
     for added in ["Swag.__failWith", "Swag.__panic", "Swag.__indexPanic", "Swag.__sliceBoundsPanic", "Swag.__loopCountPanic",
-                 "Swag.__stopWithError", "Swag.__messagePlace", "Swag.__messageBlock", "Swag.__closeMessages"] where name == added
+                  "Swag.__stopWithError", "Swag.__messagePlace", "Swag.__messageBlock", "Swag.__closeMessages"] where name == added
     {
         return true
     }
@@ -726,10 +831,10 @@ private func isAdded(name: string)->bool
 }
 
 // Returns whether a function of the runtime looks for a borrowed value, which strict code proves.
-private func isBorrowGuard(name: string)->bool
+func isBorrowGuard(name: string)->bool
 {
     for guard in ["Swag.__holdValue", "Swag.__leaveHeld", "Swag.__guardHeld", "Swag.__guardFree", "Swag.__guardRelease",
-                  "Swag.__openBorrow", "Swag.__closeBorrow", "Swag.__guardWrite", "Swag.__guardRange", "Swag.__valueBorrowWrite"] where name == guard
+                  "Swag.__openBorrow", "Swag.__closeBorrow", "Swag.__BorrowRecord.opDrop", "Swag.__guardWrite", "Swag.__guardRange", "Swag.__valueBorrowWrite"] where name == guard
     {
         return true
     }

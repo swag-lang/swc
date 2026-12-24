@@ -148,6 +148,8 @@ it, so discuss the contract before the code.
 - The `#init` functions of the needed modules run before any `#run`, and their `#drop` ones last. Their
   `#test`, `#main` and `#run` belong to their own program and are left out.
 - `ImportedSources` parses the sources of a module once for all the programs of a command.
+- A build frees the tokens and the trees of its program once its code is written, before it makes the file. Those of the
+  imports go too, when the command builds one module only.
 - `module.swg` is a program of its own, compiled and run before its module like any other `#run`. The driver
   writes the preset of the configuration in the data of that program, and reads there what the setup left.
   Nothing reads the meaning of a setup from its text, except the commands that only read sources.

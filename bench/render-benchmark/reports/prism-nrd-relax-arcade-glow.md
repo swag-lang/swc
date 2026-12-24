@@ -1,6 +1,6 @@
 # Prism and NRD RELAX on ArcadeGlow
 
-Compiler: `swc-cpp` 0.1.1195, the version of its sources when this report was added. Not measured again with `swc`.
+Compiler: version 0.1.1195, older than the current `swc`. Not measured again since.
 
 Both filters processed a single 344-frame capture of the adaptive diffuse gather in
 `arcade-glow.glb`. The camera and exposure were fixed. A native Vulkan Release build on an

@@ -69,6 +69,7 @@ enum AttributeFlags: u32
     Compiler     = 0x2000000     // `Swag.Compiler`
     ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
     FullInit     = 0x8000000     // `Swag.FullInit`
+    Opaque       = 0x10000000    // `Swag.Opaque`
 }
 
 // Names a calling convention.
@@ -182,7 +183,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Warning", .All, .Warning},
         {"Sanity", .All, .Sanity},
         {"NoDoc", .All, .None},
-        {"Opaque", .Struct, .None},
+        {"Opaque", .Struct, .Flag, .Opaque},
         {"ExportType", .Struct, .Export},
         {"ReflectPublic", .Struct, .Flag, .Reflect},
         {"Compiler", .Function | .Constant | .Global, .Flag, .Compiler},

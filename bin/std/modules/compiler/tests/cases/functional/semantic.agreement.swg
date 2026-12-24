@@ -1,4 +1,4 @@
-// Checks that programs of many kinds give the results and the messages of the C++ compiler.
+// Checks that programs of many kinds give their expected results and messages.
 
 #test
 {

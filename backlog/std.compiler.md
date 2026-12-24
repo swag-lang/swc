@@ -290,10 +290,10 @@ in the `compiler.*` files.
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has no `new`, `fix`, `info` and `smoke`. The shared commands lack `--module-file`,
-  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--debug`, `--config-file` and the
-  `--no-test-jit` of `test`, which `--engine` replaces.
-- Next: add the options that the scripts of `tools/` give, `--no-test-jit` and `--work-dir` first.
+- Evidence: `swcs` has all the commands of `swc`. The shared commands still lack `--debug`, which comes with the
+  debug information of std.compiler.011, and `--import-api-module`, `--import-api-dir`, `--import-api-file` and
+  `--export-api-dir`, which come with the published interfaces of std.compiler.026.
+- Next: add these options with their entries, then run the tasks of `tools/tool.py` with `swcs`.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
 

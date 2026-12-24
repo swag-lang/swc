@@ -3997,7 +3997,7 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
         return namedConstant(body, node, "TargetOs", #os == Swag.TargetOs.Windows ? "Windows" : "Linux")
 
     case .CompilerCpu:
-        return program.stringOperand("x86_64")
+        return program.stringOperand(program.cpu.toString())
 
     case .CompilerBuildCfg:
         return program.stringOperand(program.configuration.toString())

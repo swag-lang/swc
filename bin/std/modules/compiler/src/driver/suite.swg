@@ -504,7 +504,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 
         if engine == .Jit and not isOptimized
         {
-            optimizeModule(ref lowered.module, levelOf(options.configuration), 1)
+            optimizeModule(ref lowered.module, options.optimizationLevel(), 1)
             isOptimized = true
         }
 
@@ -585,7 +585,7 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
             safety: safetyOf(options.configuration, isTest),
             configuration: configurationName(options.configuration),
             contractsFloats: contractsFloats(options.configuration)},
-        level: levelOf(options.configuration),
+        level: options.optimizationLevel(),
         isTest: isTest,
         workers: 1,
         native: {output: .Executable}}

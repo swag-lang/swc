@@ -32,6 +32,8 @@ struct LoweringOptions
     public contractsFloats: bool                                      // Round once a product and the sum that uses it, as [[Compiler.contractFloats]] does
     public configuration:   string                    = "devmode"     // Value of `#cfg`
     public config:          maybe *const Swag.Build.Config            // What `Swag.compiler` gives at the start, or null for the default one
+    public warnings:        Swag.Build.Warnings                       // How the warnings of the sources are reported, before what `config` states
+    public cpu:             string                    = "x86_64"      // Value of `#cpu`
     public tags:            [..] const CompilerTag    = []            // What `#hastag` and `#gettag` find, besides what the compiler gives
     public isSetup:         bool                                      // The source is the `module.swg` of a module, which can import others
     public target:          Swag.TargetOs             = #os           // Value of `#os` in a setup, whose own code runs on `system`
@@ -483,6 +485,13 @@ internal impl Lowering
         program.isDevmode       = options.isDevmode
         program.contractsFloats = options.contractsFloats
         program.configuration   = options.configuration
+        program.cpu             = options.cpu
+        program.warnings        = 0
+        Semantic.setWarnings(ref program.warnings, ref options.warnings)
+        if let config = options.config
+        {
+            Semantic.setWarnings(ref program.warnings, ref config.warnings)
+        }
 
         // The limits come first, so that declaring them again is an error in the source that does it.
         var base = 0_u32

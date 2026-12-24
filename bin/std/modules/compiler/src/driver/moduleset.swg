@@ -299,7 +299,7 @@ private enum ModuleState: u8
 }
 
 // Lists the directories of the modules of a workspace, in the order of their names.
-private func modulePaths(directory: string)->Array!{String}
+func modulePaths(directory: string)->Array!{String}
 {
     var result: #returntype
     let entries = catch Directory.enumerateDirectories(directory)

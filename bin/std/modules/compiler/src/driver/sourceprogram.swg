@@ -41,6 +41,7 @@ struct SourceProgram
         lowered:     LoweredProgram
         paths:       Array!{String}     // Sources of a script that an earlier command compiled
         printed:     Printed
+        warnings:    WarningNames          // What the options say about them
         hasPrinted:  bool                  // What ran at compile time printed something
         early:       maybe *EarlyStart     // Set when the program runs before all of it is compiled
         watch:       Time.Stopwatch        // Time of the two parts of the command
@@ -82,8 +83,9 @@ impl SourceProgram
         .watch.start()
         defer .watch.stop()
         let options = .options
-        let isTest  = options.command == .Test
-        var last    = isTest ? options.stage : .All
+        .warnings = WarningNames.of(options)
+        let isTest = options.command == .Test
+        var last   = isTest ? options.stage : .All
         if options.command == .Syntax or options.command == .Sema
         {
             last = options.command == .Syntax ? .Syntax : .Sema
@@ -198,7 +200,8 @@ impl SourceProgram
     // Ends a stage, which is wrong when the writer has more errors than the `errors` it started with.
     private mtd stage(name: string, parts: [..] const string, elapsed: u64, errors = 0_u32)
     {
-        .writer.stage(name, .writer.errorCount != errors ? .Error : .Ok, parts, elapsed)
+        let passed: Outcome = name == "sema" and .writer.warningCount ? .Warning : .Ok
+        .writer.stage(name, .writer.errorCount != errors ? .Error : passed, parts, elapsed)
     }
 
     private mtd load(paths: [..] const String, isTest, isLexed: bool)
@@ -220,6 +223,23 @@ impl SourceProgram
                 .expected[i].read(ref .set.files[i], ref .set.units[i].tokens)
             }
         }
+    }
+
+    // Returns whether the options ask for messages that a source expects.
+    private mtd const shows(items: [..] const Diagnostic)->bool
+    {
+        let filter = .options.expectedFilter.toString()
+        for ref item in items where .options.showsExpected
+        {
+            if not filter.count or
+               Utf8.contains(cast([..] const u8, item.message), filter) or
+               Utf8.contains(cast([..] const u8, item.id.name()), filter)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns the number of sources of the modules that this one needs.
@@ -364,6 +384,22 @@ impl SourceProgram
         return false
     }
 
+    // Returns the work of the optimizer: what the options ask for, or the choice of the setup.
+    mtd const level()->OptimizationLevel
+    {
+        if .config == null or .options.hasLevel
+        {
+            return .options.optimizationLevel()
+        }
+
+        switch .config.backend.optimLevel
+        {
+        case .O0: return .None
+        case .O1: return .Fast
+        case .O2: return .Full
+        }
+    }
+
     // Returns how to check the sources, for a program whose host functions receive `context`.
     //
     // A file that is written must not hold an address of this process.
@@ -380,6 +416,8 @@ impl SourceProgram
             testFiles: .options.testFiles.toSlice(),
             tags: .options.tags.toSlice(),
             config: .config,
+            warnings: .warnings.views(),
+            cpu: .options.cpuName(),
             modules: .modules.toSlice(),
             workers: .options.workers,
             hasNoSandbox: .options.command == .Run and not .options.asksSandbox(),
@@ -427,6 +465,10 @@ impl SourceProgram
                     appendDiagnostic(ref text, .options.directory, file, items)
                     .writer.errorCount   += items[0].severity == .Error ? 1 : 0
                     .writer.warningCount += items[0].severity == .Warning ? 1 : 0
+                }
+                else if .shows(items)
+                {
+                    appendDiagnostic(ref text, .options.directory, file, items)
                 }
 
                 first = next
@@ -688,7 +730,7 @@ impl SourceProgram
             entry.function = moved[entry.function]
         }
 
-        optimizeModule(ref .lowered.module, levelOf(.options.configuration), .options.workers)
+        optimizeModule(ref .lowered.module, .level(), .options.workers)
         if .cache != null and engine == .Jit and not isTest
         {
             .runAndKeep()
@@ -1014,7 +1056,7 @@ impl SourceProgram
 
         let choices = ProgramOptions{
             lowering: .loweringOptions(0),
-            level: levelOf(.options.configuration),
+            level: .level(),
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,
             isTest: artifact == .Test,
@@ -1428,9 +1470,6 @@ func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
     let isChecked = configuration != .Release
     return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest, isChecked}
 }
-
-// Returns the optimizations of a configuration.
-func levelOf(configuration: BuildConfiguration)->OptimizationLevel => configuration == .DevMode ? .Fast : .Full
 
 // Tells whether a program without a setup rounds a product and a sum once. A setup decides for its module.
 func contractsFloats(configuration: BuildConfiguration)->bool => configuration != .DevMode

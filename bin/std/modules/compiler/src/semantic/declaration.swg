@@ -16,7 +16,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
     // What the compiler declares is only written when something calls it.
     let isLazy  = program.units[unit].isLazy
     let isOther = isLazy and not program.units[unit].isOwn
-    var traits  = Traits{attributes: {checks: isOther ? program.otherChecks : program.checks}, isLazy: isLazy}
+    var traits  = Traits{attributes: {checks: isOther ? program.otherChecks : program.checks, warnings: isOther or isLazy ? 0 : program.warnings}, isLazy: isLazy}
     if tree.kindOf(root) != .File
     {
         return

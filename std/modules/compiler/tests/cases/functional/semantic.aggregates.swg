@@ -1317,3 +1317,38 @@
            }"""
     expectOutput(source, "zero1one7one73one")
 }
+
+// The initial value of an array without a size gives it, for constant elements too, wherever the array is.
+#test
+{
+    expectOutput("""var g: [?] u32 = [1, 2]
+var h: [?] const u32 = [1, 2, 3]
+var m: [?] const u32 = [[1, 2], [3, 4], [5, 6]]
+const C: [?] const string = ["a", "b"]
+struct T { f: [?] const u32 = [1, 2, 3, 4] }
+func next()->u32 { global kept: [?] u32 = [1, 2]; kept[1] += 1; return kept[1] }
+#main
+{
+    let a: [?] const u32 = [7, 8]
+    let view: [..] const u32 = a
+    var t: T
+    g[1] += 5
+    discard next()
+    Swag.print(#typeof(g).name, g[1], " ", #typeof(h).name, h[2], " ", m.count, m[2][1], " ", C.count, C[1], " ")
+    Swag.print(#typeof(t.f).name, t.f[3], " ", next(), " ", #typeof(a).name, view[1])
+}""", "[2] u327 [3] const u323 36 2b [4] const u324 4 [2] const u328")
+
+    // The value of another variable or of a function takes the declared elements.
+    expectOutput("""func two()->[2] u32 => [1, 2]
+#main
+{
+    let plain: [2] const u32 = [3, 4]
+    let a: [?] const u32 = two()
+    let b: [?] u32 = plain
+    Swag.print(#typeof(a).name, a[1], " ", #typeof(b).name, b[1])
+}""", "[2] const u322 [2] u324")
+    expectMessages("#main { let a: [?] const u32 = [1, 2]; a[0] = 3 }",
+                   "1:40 sema_err_assign_to_const: cannot assign to read-only storage")
+    expectMessages("var x: [?] u32 = name\n#main { discard x }",
+                   "1:18 sema_err_unknown_symbol: unknown name 'name'")
+}

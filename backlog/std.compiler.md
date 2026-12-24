@@ -171,13 +171,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   accepts. Then store the proven facts as a list that branches share, with the place where each one starts.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 
-### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
-
-- Evidence: for `mtd get()` without `const`, `D.make().get()` is refused, because the result of a
-  function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
-- Next: find the type through the whole path of names when the receiver of a call is checked.
-- Done when: both forms give `sema_err_cannot_cast_const` at the call.
-
 ### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
 
 - Evidence: the analysis adds 14 % to the instructions of the semantic pass on `core` and `pixel`, and 18 % on
@@ -743,13 +736,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   change in the loop.
 - Done when: the two tests take 87 s and 90 s of processor time or less, measured on a quiet machine.
 - Related: std.softgpu.006
-
-### std.compiler.092 — Infer the size of an array of constant elements
-
-- Evidence: `let a: [?] const u32 = [1, 2, 3]` stops with `sema_err_array_cast_too_many_values`, cannot cast from
-  `[3] u32` to `[?] const u32`. `swc` accepts `[?] u32`, and the prefix form in a parser test.
-- Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
-- Done when: the declaration compiles in a local, a global and a field, and a test covers it.
 
 ### std.compiler.096 — Build an application on the interfaces of the standard modules
 

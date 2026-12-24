@@ -2363,6 +2363,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         if isSlot
         {
             markRequest(body, info)
+            body.builder.markMethod(index, first)
         }
 
         endWhenNoReturn(body, info)
@@ -2378,6 +2379,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state, capture)
     markStructure(body, ref info, first)
+    if isSlot
+    {
+        body.builder.markMethod(index, first)
+    }
+
     closeBorrows(body, ref opened)
     endWhenNoReturn(body, info)
     return value

@@ -643,12 +643,8 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     waitForAnalysis(ref host, reader, nested)
     Swag.require(source.isExploring() and Path.equals(explorer.requested, root))
     Swag.require(workspace.scenes.count == 1 and scene.views.count == 2 and workspace.activeDocument() == source)
-    let caption    = reader.cellCaption
-    let folderIcon = reader.theme().fileGlyph("nested", true)
-    Swag.require(caption.isLocallyVisible() and caption.parent == reader.readingLine)
-    Swag.require(caption.title.text() == "nested" and
-                 caption.icon.index == folderIcon.index and
-                 caption.icon.color == folderIcon.color)
+    let breadcrumb = reader.paneBar.address.breadcrumb
+    Swag.require(reader.paneBar.isLocallyVisible() and breadcrumb.items.back().name == "nested")
     let volume = unwrap Path.rootName(nested)
     Swag.require(reader.directoryGlyph(volume, 16) == reader.scopeIcon(.Drive, 16))
 }

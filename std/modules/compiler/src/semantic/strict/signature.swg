@@ -23,6 +23,8 @@ struct StrictSignatures
     {
         items:  Array!{StrictSignature}     // By the number of the function in the program
         owners: Array!{bool}     // Structs that end by themselves what they show, by their number
+        hosts:   Array!{u32}     // Declaration of each function of the host, or [[Compiler.NoValue]]
+        circles: CallCircles
     }
 }
 
@@ -30,6 +32,12 @@ impl StrictSignatures
 {
     // Returns the signature of a function.
     mtd const of(function: u32)->*const StrictSignature => .items.opIndexPtr(function)
+
+    // Returns the number in the program of a function of the host, or [[Compiler.NoValue]].
+    mtd const ofHost(host: u32)->u32 => host < .hosts.count ? .hosts[host] : NoValue
+
+    // Tells whether a call from a function of the module to another one is a part of a circle of calls.
+    mtd const isCircle(caller, target: u32)->bool => .circles.contains(caller, target)
 
     // Reads the signature of every function.
     mtd read(program: *Program)
@@ -45,6 +53,13 @@ impl StrictSignatures
                         hookOf(program, layout.type, .Drop) != 0)
         }
 
+        .hosts.clear()
+        for program.module.hosts.count
+        {
+            .hosts.add(NoValue)
+        }
+
+        var needsCircles: bool
         .items.resize(program.functions.count)
         for i in .items.count
         {
@@ -52,12 +67,23 @@ impl StrictSignatures
             let item = .items.opIndexPtr(i)
             item.never   = info.never
             item.isKnown = true
+            needsCircles = needsCircles or info.never & .Recurses != .Zero and program.units[info.unit].isStrict
+            if info.kind == .Foreign and info.target < .hosts.count
+            {
+                .hosts[info.target] = cast(u32, i)
+            }
+
             if info.clauseCount != 0
             {
                 item.clauses = program.clauses[info.firstClause until info.firstClause + info.clauseCount]
             }
 
             readResult(me, program, info, item)
+        }
+
+        if needsCircles
+        {
+            .circles.build(ref program.module)
         }
     }
 

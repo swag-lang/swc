@@ -150,6 +150,9 @@ modifier requires explicit case coverage without a 'default' arm.
 | 'Owns()' | State that a pointer field owns what it points to |
 | 'View()' | State that a field refers to something that the struct does not own |
 | 'Up()' | State that a 'maybe *T' field refers to the owner of the object |
+| 'GuardedBy(lock: string)' | Name the lock that a field or a global is used with |
+| 'Level(name: string)' | Name the level of a lock, a field or a global |
+| 'LevelOrder(names: string...)' | Order the levels of the module, the lowest one first |
 
 'Swag.ExportWhat' currently provides '.Methods' and '.NoZero' flags, plus
 '.None' and '.All'. Exporting methods makes 'TypeInfoStruct.methods' available;
@@ -216,12 +219,17 @@ struct AttrCounterWidget
 | 'Safety(what: SafetyWhat, value: bool)' | Enable or disable runtime guards |
 | 'Sanity(what: SafetyWhat, value: bool)' | Enable or disable static proven-fault checks |
 | 'Warning(what: string, level: WarningLevel)' | Disable, restore, or promote named warnings |
-| 'Trusted(reason: string)' | Say why a function or a block is right, for 'swc audit' |
+| 'Trusted(reason: string)' | Say why a function or a block is right, where the compiler cannot know it |
 | 'StrictSafety()' | Ask for the strict safety rules in a file |
 | 'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)' | Describe pointer escape, payload borrowing, and invalidation behavior |
 
-'View', 'Up', 'Trusted' and 'StrictSafety' prepare the strict safety rules: 'swc audit' counts
-them, and the compiler enforces nothing with them yet.
+'View', 'Up' and 'Trusted' prepare the strict safety rules, and 'swc audit' counts them. In a file with
+'StrictSafety', the compiler checks the locks today: what 'GuardedBy' names is used with its lock, a
+lock is only taken under one of a lower 'Level', and the clauses 'holds', 'locks', 'waits' and
+'never locks' are right. A lock is taken by 'Swag.scopedLock', and by hand only under 'Trusted'.
+It also checks the tasks: what a task can write is for it alone until its 'join', a turn of
+'parallel for' writes the element of its own index, and a global that changes is atomic, 'tls', or
+guarded by a lock.
 
 'SafetyWhat' is shared by runtime safety and static sanity, although not every
 flag has meaningful behavior in both systems. See the dedicated safety and

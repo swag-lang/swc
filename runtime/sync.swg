@@ -270,6 +270,42 @@ func scopedLock!{T}(syncObj: *T)
     defer syncObj.unlock()
 }
 
+// Locks two objects for the rest of the enclosing scope.
+//
+// Every task takes them in the same order, whichever comes first here, so that two tasks that lock the same objects cannot
+// wait for each other. The same object given twice is locked once.
+#[Swag.Mixin]
+func lockAll(first, second: *Mutex)
+{
+    lockTwo(first, second)
+    defer unlockTwo(first, second)
+}
+
+// Locks two mutexes in the order of their addresses, or only one when they are the same.
+//
+// Prefer [[lockAll]], which releases them.
+func lockTwo(first, second: *Mutex)
+{
+    let isFirst = cast(u64, first) <= cast(u64, second)
+    let lowest  = isFirst ? first : second
+    let highest = isFirst ? second : first
+    lowest.lock()
+    if lowest != highest
+    {
+        highest.lock()
+    }
+}
+
+// Unlocks two mutexes that [[lockTwo]] locked.
+func unlockTwo(first, second: *Mutex)
+{
+    second.unlock()
+    if first != second
+    {
+        first.unlock()
+    }
+}
+
 // Takes shared access to `syncObj` for the rest of the enclosing scope.
 #[Swag.Mixin]
 func scopedLockShared!{T}(syncObj: *T)

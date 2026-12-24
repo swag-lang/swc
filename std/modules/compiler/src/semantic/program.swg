@@ -17,6 +17,7 @@ struct SourceUnit
     usings:   u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
     messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
     isStrict: bool                      // Has `Swag.StrictSafety`
+    isCalm:   bool                      // Strict, and a function says that it never panics
     isLoaded: bool                      // The setup of the module loads it, so it can import too
 }
 
@@ -108,6 +109,7 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                  // Sources
+    isStrict:        bool                                // One of them has `Swag.StrictSafety`
     placed:          Array!{u32}                         // Those that the compiler did not write itself, in the order of their positions
     scanned:         u64                                 // Number of them that were searched for those names
     makesMessages:   bool                                // One of the sources names `errorAllocator`
@@ -380,6 +382,7 @@ impl Program
         .closureCaptures.clear()
         .closureData.clear()
         .noClosure = 0
+        .isStrict  = false
         .expansionCalls.clear()
         .genericParams.clear()
         .genericArgs.clear()
@@ -859,14 +862,21 @@ impl Program
         }
     }
 
-    // Reports a message over the source of a node.
-    mtd report(unit: u32, id: DiagnosticId, node: NodeId, args: Argument...)
+    // Returns the source of a node.
+    mtd const placeOf(unit: u32, node: NodeId, id = DiagnosticId.SemaErrNotSupported)->ErrorPlace
     {
         let tokens      = ref .units[unit].syntax.tokens
         var first, last = 0_u32
         .extentOf(unit, node, ref first, ref last)
         let start = tokens.items[first].start
-        .reportAt(unit, id, start, tokens.items[last].start + tokens.lengthOf(last) - start, args)
+        return {unit, start, tokens.items[last].start + tokens.lengthOf(last) - start, id}
+    }
+
+    // Reports a message over the source of a node.
+    mtd report(unit: u32, id: DiagnosticId, node: NodeId, args: Argument...)
+    {
+        let place = .placeOf(unit, node)
+        .reportAt(unit, id, place.start, place.length, args)
     }
 
     // Finds the first and the last token of a node.

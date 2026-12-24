@@ -34,13 +34,26 @@ struct GuardProver
         findsSign:   bool                   // The question is already about a sign
         isDerived:   bool                   // The question is already about what is made of the value that another one is about
         passes:      Array!{Pass}
+        function:    maybe *IrFunction
+        loop:        u32 = NoValue     // The answers can need something of what enters this loop
     }
+
+    needs: Array!{Need}     // What the last answers need, when they are about a loop
+}
+
+// Holds what must be true before a loop for a test in it to always pass, between numbers that the loop does not change.
+struct Need
+{
+    question: Question
+    op:       IrOp = .Const     // A comparison of `value` with `base` when it is one, in place of the question
+    holds:    bool
 }
 
 private struct Name
 {
     at:    u32     // Index of its definition in the code, or [[Compiler.NoValue]] for a parameter or a merge
     block: u32     // Block of this definition
+    value: u32     // Value of the function that holds it
     type:  IrType
     input: u32 = NoValue     // First entry in `inputs`, for a merge
     facts: u32 = NoValue     // First of its facts
@@ -119,14 +132,14 @@ private struct Moment
 }
 
 // Holds a number of 65 bits or more.
-private struct Wide
+struct Wide
 {
     low:  u64
     high: s64
 }
 
 // Asks whether `value` is at most `base + offset`, or at least when `isLeast` is set.
-private struct Question
+struct Question
 {
     value:        u32
     base:         u32      // [[Compiler.NoValue]] stands for zero
@@ -140,7 +153,7 @@ private const MaxSteps = 400_u32     // Work spent on one test
 private const MaxDepth = 24_u32      // Definitions and facts between a value and what it is compared with
 private const MaxRange = 5_u32       // The same, to find the range of a value
 
-private impl Wide
+impl Wide
 {
     #[Swag.Inline]
     func of(bits: u64, isSigned: bool)->Wide => Wide{bits, isSigned ? cast #bit (s64, bits) >> 63 : 0}
@@ -187,10 +200,7 @@ impl GuardProver
             return false
         }
 
-        .graph       = graph
-        .definitions = graph.describeValues(function)
-        .nameValues(function)
-        .findFacts(function)
+        .start(function, graph)
         .passes.clear()
         for block in graph.order
         {
@@ -223,8 +233,49 @@ impl GuardProver
         return .passes.count != 0
     }
 
+    // Reads `function` for [[Compiler.GuardProver.passesInLoop]].
+    mtd start(function: *IrFunction, graph: *FlowGraph)
+    {
+        .function    = function
+        .graph       = graph
+        .definitions = graph.describeValues(function)
+        .nameValues(function)
+        .findFacts(function)
+    }
+
+    // Returns whether the test that ends `block` always passes in `loop`, once `needs`, which it adds to, holds before it.
+    mtd passesInLoop(function: *IrFunction, block, loop: u32)->bool
+    {
+        const MaxLoopSteps = 2 * MaxSteps
+        let first = .needs.count
+        let last  = ref .code[function.blocks[block].first + function.blocks[block].count - 1]
+        .loop = loop
+        defer .loop = NoValue
+        .steps = MaxLoopSteps
+        .ranges.clear()
+        if .decide(last.dst, not isStop(function, last.a), {block}, MaxDepth)
+        {
+            return true
+        }
+
+        .needs.resize(first)
+        return false
+    }
+
+    // Returns the value of the function that holds a name.
+    mtd valueOf(name: u32)->u32   => .names[name].value
+    mtd typeOf(name: u32)->IrType => .names[name].type
+
+    // Returns the constant that a name is, with the bits above its type at zero.
+    #[Swag.Inline]
+    mtd constantOf(name: u32)->Folded
+    {
+        let def = .definitionOf(name)
+        return def and def.op == .Const ? Folded{true, def.imm & maskOf(def.type)} : Folded{}
+    }
+
     // Tells whether a test of `function` can end the program.
-    private func hasStop(function: *IrFunction)->bool
+    func hasStop(function: *IrFunction)->bool
     {
         for i in cast(u32, function.blocks.count)
         {
@@ -241,7 +292,7 @@ impl GuardProver
 
 // Returns whether `block` stops the program.
 #[Swag.Inline]
-private func isStop(function: *IrFunction, block: u32)->bool => function.terminatorOf(block).op == .Trap
+func isStop(function: *IrFunction, block: u32)->bool => function.terminatorOf(block).op == .Trap
 
 // Names.
 private impl GuardProver
@@ -255,7 +306,7 @@ private impl GuardProver
         for i in count
         {
             let home = definitions.block[i]
-            deref append(ref .names) = Name{definitions.at[i], home == NoValue ? 0_u32 : home, function.values[i]}
+            deref append(ref .names) = Name{definitions.at[i], home == NoValue ? 0_u32 : home, cast(u32, i), function.values[i]}
         }
 
         .code.clear()
@@ -306,7 +357,7 @@ private impl GuardProver
             while merge != NoValue
             {
                 .mergeNames[merge]       = cast(u32, .names.count)
-                deref append(ref .names) = Name{NoValue, block, function.values[.placer.merges[merge].value], input: cast(u32, .inputs.count)}
+                deref append(ref .names) = Name{NoValue, block, .placer.merges[merge].value, function.values[.placer.merges[merge].value], input: cast(u32, .inputs.count)}
                 for sources
                 {
                     .inputs.add(NoValue)
@@ -328,7 +379,7 @@ private impl GuardProver
             .current[i] = i
             if isVariable[i]
             {
-                .names[i] = Name{NoValue, 0, function.values[i]}
+                .names[i] = Name{NoValue, 0, i, function.values[i]}
             }
         }
 
@@ -375,7 +426,7 @@ private impl GuardProver
                 if traits & .Writes and inst.dst != NoValue and isVariable[inst.dst]
                 {
                     let name = cast(u32, .names.count)
-                    deref append(ref .names) = Name{at, index, function.values[inst.dst]}
+                    deref append(ref .names) = Name{at, index, inst.dst, function.values[inst.dst]}
                     .define(inst.dst, name)
                     inst.dst = name
                 }
@@ -428,14 +479,6 @@ private impl GuardProver
     {
         let at = name == NoValue ? NoValue : .names[name].at
         return at == NoValue ? null : ref .code[at]
-    }
-
-    // Returns the constant that a name is, with the bits above its type at zero.
-    #[Swag.Inline]
-    mtd constantOf(name: u32)->Folded
-    {
-        let def = .definitionOf(name)
-        return def and def.op == .Const ? Folded{true, def.imm & maskOf(def.type)} : Folded{}
     }
 }
 
@@ -832,7 +875,17 @@ private impl GuardProver
         let result = holds ? Result{} : .resultTestedBy(def)
         if result.name != NoValue
         {
-            return .isExact(result.name, result.isSigned, moment, depth)
+            let isExact = .isExact(result.name, result.isSigned, moment, depth)
+            if isExact or .loop == NoValue
+            {
+                return isExact
+            }
+        }
+
+        if .loop != NoValue and traitsOf(def.op) & .Compares and isInteger(def.type) and .isBefore(def.a) and .isBefore(def.b)
+        {
+            let need = Need{Question{value: def.a, base: def.b}, def.op, holds}
+            return .withoutNeeds(.decide(condition, holds, moment, depth - 1)) or .addNeed(need)
         }
 
         switch def.op
@@ -1019,11 +1072,150 @@ private func limitOf(type: IrType, isSigned, isLeast: bool)->Wide
     return isLeast ? Wide.of(~cast #bit (s64, most)) : Wide{most, 0}
 }
 
+// Loops.
+private impl GuardProver
+{
+    // Answers a question with what is known only.
+    #[Swag.Macro]
+    mtd withoutNeeds(answer: #code->bool)->bool
+    {
+        let loop = .loop
+        .loop = NoValue
+        let result = #inject(answer)
+        .loop = loop
+        return result
+    }
+
+    // Lists something that the loop needs, unless it cannot be true.
+    mtd addNeed(need: Need)->bool
+    {
+        const MaxOffset = 0x7FFF_FFFF_s64
+
+        let question = ref need.question
+        if need.op == .Const and question.base == NoValue
+        {
+            let type = .names[question.value].type
+            if question.offset.isBelow(limitOf(type, question.isSigned, true)) or
+               limitOf(type, question.isSigned, false).isBelow(question.offset)
+            {
+                return false
+            }
+        }
+        else if Wide.of(MaxOffset).isBelow(question.offset) or question.offset.isBelow(Wide.of(-MaxOffset))
+        {
+            return false
+        }
+
+        for ref it in .needs
+        {
+            let other = ref it.question
+            if it.op == need.op and
+               it.holds == need.holds and
+               other.value == question.value and
+               other.base == question.base and
+               other.isSigned == question.isSigned and
+               other.isBaseSigned == question.isBaseSigned and
+               other.isLeast == question.isLeast and
+               isSame(other.offset, question.offset)
+            {
+                return true
+            }
+        }
+
+        .needs.add(need)
+        return true
+    }
+
+    // Returns whether a name has its value when the loop starts, and is still in the value that it was written to.
+    mtd isBefore(name: u32)->bool
+    {
+        if name == NoValue
+        {
+            return false
+        }
+
+        if .constantOf(name).isKnown
+        {
+            return true
+        }
+
+        let graph = unwrap .graph
+        if graph.isInLoop(.names[name].block, .loop)
+        {
+            return false
+        }
+
+        let value = .names[name].value
+        if not .definitions!.isVariable[value]
+        {
+            return true
+        }
+
+        // Looks for the last name of the variable before the loop.
+        let blocks = ref .function!.blocks
+        var block  = graph.dominator[graph.loops[.loop].header]
+        for
+        {
+            for i in blocks[block].count
+            {
+                let inst = ref .code[blocks[block].first + blocks[block].count - 1 - i]
+                if writesValue(inst) and .names[inst.dst].value == value
+                {
+                    return inst.dst == name
+                }
+            }
+
+            var merge = .placer.head[block]
+            while merge != NoValue
+            {
+                if .placer.merges[merge].value == value
+                {
+                    return .mergeNames[merge] == name
+                }
+
+                merge = .placer.merges[merge].next
+            }
+
+            if block == 0
+            {
+                return name == value
+            }
+
+            block = graph.dominator[block]
+        }
+    }
+}
+
 // Proofs.
 private impl GuardProver
 {
     // Returns whether the answer to `question` is yes each time that the program is at `moment`.
     mtd prove(question: Question, moment: Moment, depth: u32)->bool
+    {
+        if .loop == NoValue
+        {
+            return .proveValue(question, moment, depth)
+        }
+
+        // A question about a constant becomes one about the base.
+        let def      = .definitionOf(question.value)
+        let isTurned = def != null and (def.op == .Copy or def.op == .Const and question.base != NoValue)
+        if depth != 0 and not isTurned and .isBefore(question.value) and (question.base == NoValue or .isBefore(question.base))
+        {
+            return .withoutNeeds(.proveValue(question, moment, depth)) or .addNeed(Need{question})
+        }
+
+        let first = .needs.count
+        if .proveValue(question, moment, depth)
+        {
+            return true
+        }
+
+        .needs.resize(first)
+        return false
+    }
+
+    mtd proveValue(question: Question, moment: Moment, depth: u32)->bool
     {
         if .steps == 0 or depth == 0 or question.value == NoValue
         {
@@ -1541,7 +1733,9 @@ private impl GuardProver
                        : .prove(Question{source, NoValue, isSigned, false, false, most.minus(Wide.of(added))}, moment, depth)
             }
 
-            return .fitsSum(def, false, isSigned, moment)
+            return .fitsSum(def, false, isSigned, moment) or
+                   .fitsWithRange(def.a, def.b, isSigned, moment, depth) or
+                   .fitsWithRange(def.b, def.a, isSigned, moment, depth)
 
         case .Sub:
             return .fitsSum(def, true, isSigned, moment) or
@@ -1555,6 +1749,23 @@ private impl GuardProver
         default:
             return false
         }
+    }
+
+    // Returns whether `value + other` is exact, from the range of `other`.
+    mtd fitsWithRange(value, other: u32, isSigned: bool, moment: Moment, depth: u32)->bool
+    {
+        let type = .names[value].type
+        for isLeast in [false, true] where isSigned or not isLeast
+        {
+            let limit = limitOf(type, isSigned, isLeast)
+            let end   = limit.minus(.rangeOf(other, isSigned, isLeast, moment, MaxRange))
+            if not .prove(Question{value, NoValue, isSigned, false, isLeast, end}, moment, depth)
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Returns whether the ranges of the operands keep a sum or a difference in its type.
@@ -1929,7 +2140,8 @@ private impl GuardProver
         let first = .firstNow
         .firstNow = cast(u32, .assumed.count)
         defer .firstNow = first
-        return .prove(Question{value, NoValue, isSigned, false, isLeast, end}, Moment{name.block}, MaxDepth) ? end : limit
+        let isProven = .withoutNeeds(.prove(Question{value, NoValue, isSigned, false, isLeast, end}, Moment{name.block}, MaxDepth))
+        return isProven ? end : limit
     }
 
     // Returns the range of a value on the way to a merge, from its facts and from constants only.

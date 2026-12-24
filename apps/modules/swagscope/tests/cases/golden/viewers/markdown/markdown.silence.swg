@@ -37,8 +37,8 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
     host.settleAnimations(window)
 
     let view = assume cast(*Markdown.View, window.currentView)
-    Swag.require(window.documentHost.padding.y == 0)
-    Swag.require(view.padding.y == window.stripInset())
+    Swag.require(window.paneBar.isVisible() and window.documentHost.padding.y == window.stripInset())
+    Swag.require(view.padding.y == 0)
     Swag.require(window.readingLine.isLocallyVisible() and not window.viewerBar.isLocallyVisible())
     var image  = host.render(ref host.surfaceWnd)
     let ground = view.themeColors().view_Bk
@@ -52,7 +52,7 @@ func assertMarkdownSilence(light: bool, appearance: u32, golden: string)
     window.applyLayout()
     Swag.require(view.padding.y == 0 and window.stripInset() == 0)
     window.setFullScreen(false)
-    Swag.require(view.padding.y == window.stripInset())
+    Swag.require(window.documentHost.padding.y == window.stripInset() and view.padding.y == 0)
     Swag.require(host.surface.position == viewport)
     if appearance != 0
     {

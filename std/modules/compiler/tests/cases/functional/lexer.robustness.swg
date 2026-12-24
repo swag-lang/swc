@@ -21,7 +21,7 @@ func compute!{T}(values: [..] const T, scale = 1.5e-3_f64)->maybe T fail
 private struct Gap
 {
     hasEol:     bool     // A line ends in it
-    endsBlank:  bool     // Whitespace directly precedes the token, zero bytes aside
+    endsBlank:  bool     // Whitespace or a comment directly precedes the token, zero bytes aside
     isComplete: bool     // Nothing else is in it, and every comment is closed
 }
 
@@ -46,7 +46,7 @@ private func readGap(text: string)->Gap
         }
         else if c == '/' and next == '/'
         {
-            result.endsBlank = false
+            result.endsBlank = true
             while i < text.count and text[i] != '\n' and text[i] != '\r'
             {
                 i += 1
@@ -54,7 +54,7 @@ private func readGap(text: string)->Gap
         }
         else if c == '/' and next == '*'
         {
-            result.endsBlank = false
+            result.endsBlank = true
             var depth = 0_u32
             skipComment(text, ref i, ref depth, ref result.hasEol)
             result.isComplete = depth == 0

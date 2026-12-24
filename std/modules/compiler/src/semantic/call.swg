@@ -2283,6 +2283,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return Operand.error()
     }
 
+    if info.hasConstraints and hasConditions(program, index)
+    {
+        testConditions(body, index, values.toSlice(), site.node)
+    }
+
     var givesClosure = site.target.isValue() and body.kindOf(site.target.type) == .Closure
     for i in count
     {
@@ -2569,6 +2574,11 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     if isWrong or not isHandled
     {
         return Operand.error()
+    }
+
+    if info.hasConstraints and hasConditions(program, index)
+    {
+        testConditions(body, index, values.toSlice(), site.node)
     }
 
     // The calls of the expanded code say nothing about this one.
@@ -3098,6 +3108,12 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
     if count > 1
     {
         return rejectAmbiguous(body, node, program.symbols[value.first].name, choices.toSlice())
+    }
+
+    if program.function(found).hasConstraints and hasConditions(program, found)
+    {
+        let name = program.names.get(program.symbols[program.function(found).symbol].name)
+        return body.reject(.SemaErrFunctionConditionUse, node, {"sym", name}, {"what", "a call through its address"})
     }
 
     if program.function(found).kind == .Host

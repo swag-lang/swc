@@ -18,6 +18,7 @@ struct EffectReader
         graph:      FlowGraph
         prover:     GuardProver
         writes:     WriteReader
+        memory:     MemoryReader
     }
 }
 
@@ -52,14 +53,16 @@ impl EffectReader
     {
         // The checker of the threads knows what takes a lock or waits.
         let never = function.signatures.of(function.index).never & ~(Effects.Locks | .Waits)
-        if never == .Zero
+        if never == .Zero and function.marks.conditions.count == 0
         {
             return
         }
 
         .start(function)
         let owner = function.info.target
-        .visitEffects(owner)
+        var code  = .prove(owner)
+        .checkConditions(function, ref code, findings)
+        .visitEffects(owner, ref code)
         {
             let wrong = effects & never
             if wrong != .Zero
@@ -70,7 +73,7 @@ impl EffectReader
                     start: place.start,
                     length: place.length,
                     id: .StrictErrEffect,
-                    args: [{"what", .describe(owner, inst)}, {"value", String.from(nameOfEffect(wrong))}, {}]})
+                    args: [{"what", .describe(owner, at, inst, wrong)}, {"value", String.from(nameOfEffect(wrong))}, {}]})
             }
         }
     }
@@ -78,22 +81,168 @@ impl EffectReader
 
 private impl EffectReader
 {
-    // Runs `stmt` for each operation of a function that can do something, in the order of the code.
-    #[Swag.Macro]
-    mtd visitEffects(target: u32, stmt: #code(at: u32, inst: *const IrInst, effects: Effects))
+    // Returns the code of a function without the tests that always pass. `graph` is then the one of this code.
+    mtd prove(target: u32)->IrFunction
     {
-        // The proof writes in its copy.
+        // What a call writes can need the body of its callee, with the same graph.
         var code = .program!.module.functions[target]
-        .graph.forgetValues()
-        .graph.build(ref code)
-        if .prover.run(ref code, ref .graph)
+        var writes: Array!{CallWrite}
+        writes.resize(code.code.count)
+        for ref inst, at in code.code where isCall(inst.op)
         {
-            .graph.forgetValues()
-            .graph.build(ref code)
+            writes[at] = .writesOf(inst, .effectsOf(target, cast(u32, at), inst) & .Writes != .Zero)
         }
 
+        .buildGraph(ref code)
+        .memory.run(ref code, ref .graph, ref writes)
+
+        // The blocks stay, and the values are others.
+        .graph.forgetValues()
+        if .prover.run(ref code, ref .graph)
+        {
+            .buildGraph(ref code)
+        }
+
+        return code
+    }
+
+    // Returns what a call writes. `isAll` tells that it can write what others see.
+    mtd const writesOf(inst: *const IrInst, isAll: bool)->CallWrite
+    {
+        let program = unwrap .program
+        if inst.op != .Call or inst.a >= program.owners.count
+        {
+            // Nothing tells which arguments are places for a result.
+            return {isAll: isAll, given: inst.op == .Call ? 0 : Swag.U64.Max}
+        }
+
+        let function = program.owners[inst.a]
+        var result   = CallWrite{isAll: isAll}
+        for i in Math.min(inst.imm, 64)
+        {
+            let index = cast(u32, i)
+            let bit   = 1_u64 << index
+            if index == 0 and program.module.functions[inst.a].hasNewResult or i + 1 == inst.imm and program.functions[function].isFallible
+            {
+                result.given |= bit
+            }
+            else if not writesArgument(program, function, index)
+            {
+                result.lent |= bit
+            }
+        }
+
+        return result
+    }
+
+    // Finds how the blocks of a copy follow each other, once the ones that nothing reaches are gone. The instructions stay in place.
+    mtd buildGraph(code: *IrFunction)
+    {
+        var places:  Array!{u32}
+        var pending: Array!{u32}
+        for code.blocks.count
+        {
+            places.add(NoValue)
+        }
+
+        places[0] = 0
+        pending.add(0)
+        while not pending.isEmpty()
+        {
+            let next = successorsOf(code.terminatorOf(pending.popBack()))
+            for i in next.count
+            {
+                let block = i == 0 ? next.first : next.second
+                if places[block] == NoValue
+                {
+                    places[block] = 0
+                    pending.add(block)
+                }
+            }
+        }
+
+        var count = 0_u32
+        for ref place, i in places where deref place != NoValue
+        {
+            code.blocks[count] = code.blocks[i]
+            deref place        = count
+            count              += 1
+        }
+
+        code.blocks.resize(count)
+        for i in count
+        {
+            let last = code.terminatorOf(i)
+            if last.op == .Jump or last.op == .Branch
+            {
+                last.a = places[last.a]
+                last.b = last.op == .Branch ? places[last.b] : last.b
+            }
+        }
+
+        .graph.forgetValues()
+        .graph.build(code)
+    }
+
+    // Adds a finding for each condition that nothing proves. `code` comes from `prove`.
+    mtd checkConditions(function: *const StrictFunction, code: *const IrFunction, findings: *Array!{StrictFinding})
+    {
+        let program = function.program
+        for ref mark in function.marks.conditions
+        {
+            if mark.isGiven
+            {
+                .checkGiven(function, mark, findings)
+                continue
+            }
+
+            var isReached: bool
+            for block in .graph.order
+            {
+                let range = code.blocks[block]
+                isReached = isReached or range.first <= mark.at and mark.at < range.first + range.count
+            }
+
+            if isReached
+            {
+                let name  = mark.function == NoValue ? "" : program.names.get(program.symbols[program.functions[mark.function].symbol].name)
+                let place = strictPlace(function, mark.at)
+                findings.add(StrictFinding{
+                    unit: place.unit,
+                    start: place.start,
+                    length: place.length,
+                    id: .StrictErrUnprovenCondition,
+                    args: [{"value", String.from(textOnLine(program, mark.unit, mark.node))}, {name == "" ? "" : "sym", String.from(name)}, {}]})
+            }
+        }
+    }
+
+    // Refuses a condition that does more than read, in the function that asks for it.
+    mtd checkGiven(function: *const StrictFunction, mark: *const ConditionMark, findings: *Array!{StrictFinding})
+    {
+        let owner = function.info.target
+        for at in mark.first until mark.at
+        {
+            let inst = ref function.code.code[at]
+            if isCall(inst.op) and .effectsOf(owner, at, inst) & .Writes
+            {
+                let place = strictPlace(function, at)
+                findings.add(StrictFinding{
+                    unit: place.unit,
+                    start: place.start,
+                    length: place.length,
+                    id: .StrictErrUnprovenCondition,
+                    args: [{"what", .describe(owner, at, inst, .Writes)}, {}, {}]})
+            }
+        }
+    }
+
+    // Runs `stmt` for each operation of a function that can do something, in the order of the code that `prove` gave.
+    #[Swag.Macro]
+    mtd visitEffects(target: u32, code: *IrFunction, stmt: #code(at: u32, inst: *const IrInst, effects: Effects))
+    {
         var isSeen: Array!{bool}
-        .writes.read(ref code, ref .program!.marks[target], ref isSeen)
+        .writes.read(code, ref .program!.marks[target], ref isSeen)
 
         // What a call does can read another body, with the same graph.
         var blocks = .graph.order
@@ -104,7 +253,13 @@ private impl EffectReader
             for at in block.first until block.first + block.count
             {
                 let inst    = ref code.code[at]
-                let effects = .effectsOf(target, at, inst) | (isSeen[at] ? Effects.Writes : .Zero)
+                if inst.op == .Trap and isCondition(ref .program!.marks[target], at)
+                {
+                    continue
+                }
+
+                var effects = .effectsOf(target, at, inst) | (isSeen[at] ? Effects.Writes : .Zero)
+                effects |= Slice.contains(.program!.marks[target].digits, at) ? .Varies : .Zero
                 if effects != .Zero
                 {
                     #inject(stmt, at = at, inst = inst, effects = effects)
@@ -195,7 +350,8 @@ private impl EffectReader
     {
         // The graph and the prover are the ones of the function around, which already has all that it needs of them.
         var result: Effects
-        .visitEffects(target)
+        var code = .prove(target)
+        .visitEffects(target, ref code)
         {
             result |= effects
         }
@@ -204,9 +360,14 @@ private impl EffectReader
     }
 
     // Names an operation, for a message.
-    mtd const describe(owner: u32, inst: *const IrInst)->String
+    mtd const describe(owner, at: u32, inst: *const IrInst, wrong: Effects)->String
     {
         let program = unwrap .program
+        if wrong == .Varies and Slice.contains(program.marks[owner].digits, at)
+        {
+            return "address used as a number"
+        }
+
         switch inst.op
         {
         case .Trap:
@@ -267,6 +428,17 @@ func hasFoundClauses(program: *const Program, info: *const FunctionInfo)->bool
     return info.clauseCount == 0 and
            info.never == .Zero and
            (info.isLambda or info.symbol == 0 or program.symbols[info.symbol].isPrivate)
+}
+
+// Returns whether a trap is the one of a condition, which its caller has proven or which has its own message.
+private func isCondition(marks: *const KeptMarks, at: u32)->bool
+{
+    for ref mark in marks.conditions where mark.at == at
+    {
+        return true
+    }
+
+    return false
 }
 
 private func isPanic(name: string)->bool

@@ -581,7 +581,7 @@ private impl ThreadEffects
                     .items[body].isTurn = true
                 }
 
-                if body != NoValue and not Slice.contains(.tasks[item.firstTask until .tasks.count], body)
+                if body != NoValue and not Slice.contains(rangeOf(ref .tasks, item.firstTask, .tasks.count - item.firstTask), body)
                 {
                     .tasks.add(body)
                 }

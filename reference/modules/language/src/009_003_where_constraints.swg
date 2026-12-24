@@ -9,6 +9,8 @@ For functions, a failing `where` removes that specialization from overload
 resolution. For generic structs, a failing `where` prevents the instantiation
 entirely because structs do not participate in overload selection.
 
+A condition that uses the arguments of a function chooses nothing: each call tests it.
+
 After `where`, a function can also have a signature clause, which says what a call does and chooses
 nothing: see the chapter about functions.
 */

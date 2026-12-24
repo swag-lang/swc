@@ -181,6 +181,7 @@ struct Block
     from:         u32      // One of its predecessors
     isLoop:       bool     // A loop without another inside starts there
     isAligned:    bool     // That loop calls nothing, and its place counts
+    isShort:      bool     // That loop has few instructions, and starts on a multiple of 32 bytes instead of 16
 }
 
 // Holds what is known of one value. Positions count instructions from one; zero is the entry.
@@ -808,6 +809,9 @@ private impl Body
 
     mtd findInnerLoops()
     {
+        // Its code takes about two fetches of 32 bytes. In a longer one, a fetch less is not worth the padding.
+        const ShortLoop = 16_u32
+
         // A loop that holds another one ends after it and starts before it.
         var latest = 0_u32
         for i in .blocks.count
@@ -824,6 +828,7 @@ private impl Body
                 {
                     .blocks[target].isLoop    = true
                     .blocks[target].isAligned = not .hasCall(target, cast(u32, i))
+                    .blocks[target].isShort   = .blocks[i].end - .blocks[target].first <= ShortLoop
                     latest = target
                 }
             }

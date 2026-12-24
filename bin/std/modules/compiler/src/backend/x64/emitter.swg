@@ -345,10 +345,10 @@ impl Emitter
         }
     }
 
-    // Returns whether the function that was prepared has a loop, whose start is aligned.
+    // Returns whether the function that was prepared has a loop that starts on a multiple of 32 bytes.
     mtd const hasLoop()->bool
     {
-        for ref block in .body.blocks where block.isAligned
+        for ref block in .body.blocks where block.isAligned and block.isShort
         {
             return true
         }
@@ -770,7 +770,7 @@ private impl Emitter
         .codeBlock = index
         if block.isAligned
         {
-            .asm.alignLoop()
+            .asm.alignLoop(block.isShort ? 32 : 16)
         }
 
         .labels[index] = .asm.size()

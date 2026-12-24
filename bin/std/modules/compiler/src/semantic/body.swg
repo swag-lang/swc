@@ -81,7 +81,7 @@ struct JumpScope
     defers:     u64               // Number of `defer` statements active outside
     merged:     Array!{u32}       // What every way out of a `switch` agrees on
     isMerged:   bool              // `merged` is set
-    node:       NodeId            // The loop, for `assumed`
+    node:       NodeId            // The loop, for `assumed`, or the `scope`
     assumed:    Array!{u32}       // Proofs that every turn of a loop must make again
 }
 
@@ -399,6 +399,7 @@ impl Body
                 if known.isParam
                 {
                     .program.reportToken(unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
+                    .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
                     known.isUsed = true
                     break
                 }

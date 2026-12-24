@@ -530,6 +530,12 @@ enum DiagnosticId: u16
     SemaErrSymbolPrivate
     SemaNotePrivateSymbolDeclaredHere
     SemaErrCannotInferAggregateFieldType
+    SemaNotePreviousStructFieldInitializer
+    SemaNoteTemporaryCopyHere
+    SemaNoteExpressionNotAddressable
+    SemaNoteEnclosingScopeHere
+    SemaNoteEnumUnderlyingCast
+    SemaNoteSwitchMissingEnumValueHere
 }
 
 // Holds the English text of one message.
@@ -1086,7 +1092,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},
     {.SemaErrCallerLocationDefaultOnly,            "sema_err_caller_location_default_only",             .Error,   "'#callerlocation' can only be used as the direct default value of a function parameter"},
-    {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name"},
+    {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' cannot be applied to this expression because it does not name a symbol; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBoolTestLateSlot,                     "sema_err_bool_test_late_slot",                      .Error,   "a 'late' slot has type '{type}', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null"},
     {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
     {.SemaErrTlsNotGlobal,                         "sema_err_tls_not_global",                           .Error,   "'tls' can only qualify a global variable; [help] move the declaration to global storage, or remove 'tls'"},
@@ -1168,4 +1174,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrCstStructMemberType,                  "sema_err_cst_struct_member_type",                   .Error,   "struct field type '{type}' cannot be evaluated at compile time; [help] use a field type that is known at compile time"},
     {.SemaErrSymbolPrivate,                        "sema_err_symbol_private",                           .Error,   "'{sym}' is private to file '{value}'; [help] declare it 'internal' to share it with the other files of the module"},
     {.SemaNotePrivateSymbolDeclaredHere,           "sema_note_private_symbol_declared_here",            .Note,    "private '{sym}' is declared here"},
-    {.SemaErrCannotInferAggregateFieldType,        "sema_err_cannot_infer_aggregate_field_type",        .Error,   "cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"}]
+    {.SemaErrCannotInferAggregateFieldType,        "sema_err_cannot_infer_aggregate_field_type",        .Error,   "cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"},
+    {.SemaNotePreviousStructFieldInitializer,      "sema_note_previous_struct_field_initializer",       .Note,    "previous initializer of field '{value}' is here"},
+    {.SemaNoteTemporaryCopyHere,                   "sema_note_temporary_copy_here",                     .Note,    "temporary copy of type '{type}' originates here"},
+    {.SemaNoteExpressionNotAddressable,            "sema_note_expression_not_addressable",              .Note,    "this expression is not addressable"},
+    {.SemaNoteEnclosingScopeHere,                  "sema_note_enclosing_scope_here",                    .Note,    "the enclosing 'scope' starts here"},
+    {.SemaNoteEnumUnderlyingCast,                  "sema_note_enum_underlying_cast",                    .Note,    "the enum's underlying type is '{opt-type}'"},
+    {.SemaNoteSwitchMissingEnumValueHere,          "sema_note_switch_missing_enum_value_here",          .Note,    "missing enum value is declared here"}]

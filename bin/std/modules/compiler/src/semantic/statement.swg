@@ -871,10 +871,12 @@ private func lowerJump(body: *Body, node: NodeId)
     else if isInScope and innermost.name != 0 and kind == .BreakStmt
     {
         body.report(.SemaErrBreakTargetsScope, node, {"sym", program.names.get(innermost.name)})
+        noteScope(body, ref innermost)
     }
     else if isInScope
     {
         body.report(kind == .BreakStmt ? .SemaErrBreakTargetsScope : .SemaErrContinueInScope, node)
+        noteScope(body, ref innermost)
     }
     else if kind == .BreakStmt
     {
@@ -989,6 +991,10 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         {
             body.report(info.kind == .Run ? .SemaErrReturnValueInRunBlock : .SemaErrReturnValueInVoid, valueNode)
         }
+        else if value.isValue() and info.isLambda
+        {
+            body.report(.SemaErrReturnValueInVoid, valueNode)
+        }
         else if value.isValue()
         {
             body.report(.SemaErrReturnValueInVoid, valueNode, {"sym", name})
@@ -1026,7 +1032,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     body.bareEnum    = previous
     body.destination = {}
     body.locate(node)
-    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 ? program.symbols[info.symbol].name : 0_u32})
+    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 and not info.isLambda ? program.symbols[info.symbol].name : 0_u32})
     if inMemory
     {
         // A variable leaves with the function rather than being copied, then ended.
@@ -1250,7 +1256,8 @@ private func lowerScope(body: *Body, node: NodeId)
         kind: .Named,
         name: token == NoToken ? 0_u32 : body.program.nameOf(body.unit, token),
         onBreak: after,
-        defers: body.defers.count})
+        defers: body.defers.count,
+        node: node})
 
     let inner = tree.child(node, Slot.ScopeStmt.Body)
     lowerStatement(body, inner)

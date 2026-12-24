@@ -605,7 +605,14 @@ func applySpecialBinary(body: *Body, operator: TokenKind, left, right: Operand, 
         let isRightExact = takesExactly(body, ref onRight, other)
         if isLeftExact == isRightExact and first.function != other
         {
-            return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            body.report(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            for index in [first.function, other]
+            {
+                let symbol = deref ref program.symbols[program.function(index).symbol]
+                program.reportToken(symbol.unit, .SemaNoteCouldBe, symbol.token, {"sym", program.names.get(symbol.name)}, {"a-sym-fam", "a function"})
+            }
+
+            return Operand.error()
         }
 
         isRight = isRightExact and not isLeftExact

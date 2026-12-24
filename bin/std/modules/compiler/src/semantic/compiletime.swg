@@ -240,7 +240,7 @@ func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
 
     if not body.isConstant
     {
-        return body.reject(.SemaErrExprNotConst, node)
+        return rejectNotConst(body, node)
     }
 
     return runExpression(body, value, node)
@@ -423,7 +423,7 @@ func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
         if known.isUsed and known.value.isValue() and not known.value.isKnown()
         {
             body.builder.start("", .Void)
-            return body.reject(.SemaErrExprNotConst, node)
+            return rejectNotConst(body, node)
         }
     }
 
@@ -439,7 +439,7 @@ func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     if body.builder.isDead
     {
         body.builder.start("", .Void)
-        return body.reject(.SemaErrExprNotConst, node)
+        return rejectNotConst(body, node)
     }
 
     let address = body.builder.compute(.GlobalAddress, .I64, imm: place)
@@ -485,7 +485,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     if not body.readsGlobals and (body.isPure and image.hasHosts or usesVariable(program, ref image))
     {
-        return body.reject(.SemaErrExprNotConst, node)
+        return rejectNotConst(body, node)
     }
 
     // A function that always fails is not run: its mistake is reported where it is.
@@ -588,7 +588,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     {
         if not body.readsGlobals and callsRuntimeOnly(program, code)
         {
-            return body.reject(.SemaErrExprNotConst, node)
+            return rejectNotConst(body, node)
         }
 
         if image.isPart
@@ -651,7 +651,7 @@ private func tellPrinted(body: *Body, memory: *CompilerMemory, node: NodeId)->bo
 
     if not memory.canPrint
     {
-        discard body.reject(.SemaErrExprNotConst, node)
+        discard rejectNotConst(body, node)
         return false
     }
 
@@ -1461,7 +1461,7 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, mi
 
     if result.status == .HostMissing and not body.readsGlobals
     {
-        body.report(.SemaErrExprNotConst, node)
+        discard rejectNotConst(body, node)
     }
     else
     {

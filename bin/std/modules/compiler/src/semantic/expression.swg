@@ -310,7 +310,9 @@ func evaluateSuffix(body: *Body, node: NodeId, isNegative: bool)->Operand
         if TypeTable.isInteger(body.kindOf(type)) and not TypeTable.isSigned(body.kindOf(type))
         {
             let text = Format.toString("-%", body.program.constantText(value))
-            return body.reject(.SemaErrSignedUnsigned, node, {"value", text}, {"requested-type", body.program.typeName(type)})
+            body.report(.SemaErrSignedUnsigned, node, {"value", text}, {"requested-type", body.program.typeName(type)})
+            body.program.explain(.SemaNoteSignedUnsigned)
+            return Operand.error()
         }
 
         value = literalOf(body.program.wideOf(value).negated())
@@ -3503,7 +3505,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         let id = word == .CompilerSizeOf
                  ? DiagnosticId.SemaErrInvalidSizeof
                  : DiagnosticId.SemaErrInvalidAlignof
-        return word == .CompilerTypeOf or word == .CompilerDeclType ? rejectNonValue(body, value, argument) : body.reject(id, argument)
+        return word == .CompilerTypeOf or word == .CompilerDeclType ? rejectNonValue(body, value, argument) : rejectFamily(body, id, value, argument)
     }
 
     completeType(program, value.type)

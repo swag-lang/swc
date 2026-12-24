@@ -415,7 +415,7 @@ public struct Synthesizer
         noteCount:     u64
         residual:      [2] f32     // What stolen voices left, on its way to zero.
         residualRate:  f32
-        pending:       [BlockFrames * 2] s16     // Block being handed out.
+        pending:       [BlockFrames * 2] f32     // Block being handed out.
         pendingFrames: u64     // Frames of it left to hand out.
     }
 }
@@ -506,11 +506,11 @@ public impl Synthesizer
         }
     }
 
-    // Writes the next frames as interleaved left and right samples.
+    // Writes the next frames as interleaved left and right samples, whose full scale is one.
     //
     // `samples` holds an even number of them. The result does not depend on how a stretch of time is
     // cut into calls.
-    mtd render(samples: [..] s16)
+    mtd render(samples: [..] f32)
     {
         Swag.assert(samples.count % 2 == 0)
         var written = 0_u64
@@ -523,7 +523,7 @@ public impl Synthesizer
 
             let start = (BlockFrames - .pendingFrames) * 2
             let count = Math.min(.pendingFrames * 2, samples.count - written)
-            Memory.copy(samples.buffer + written, ref .pending[start], count * #sizeof(s16))
+            Memory.copy(samples.buffer + written, ref .pending[start], count * #sizeof(f32))
             .pendingFrames -= count / 2
             written        += count
         }
@@ -723,7 +723,7 @@ private impl Synthesizer
         {
             let side = index & 1
             .residual[side] *= .residualRate
-            .pending[index] = cast(s16, Math.round(limited(sample + .residual[side]) * 32_767))
+            .pending[index] = limited(sample + .residual[side])
         }
 
         .pendingFrames = BlockFrames

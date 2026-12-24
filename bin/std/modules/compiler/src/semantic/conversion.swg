@@ -28,6 +28,7 @@ struct CastContext
     index:    u32          // Argument number, from one
     isNative: bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
     isAlone:  bool         // The functions of the structs take no part
+    isMoved:  bool         // The parameter is declared with `#move`
     isPassed: bool         // In a literal without a type that is an argument, which takes what the argument would
 }
 
@@ -1209,7 +1210,7 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
     switch value.kind
     {
     case .Type:
-        return body.reject(.SemaErrNotValueExpr, node, {"sym", body.program.typeName(value.type)}, {"a-sym-fam", "a type"})
+        return body.reject(.SemaErrNotValueExpr, node, {"sym", body.program.typeName(value.type)}, {"a-sym-fam", describeType(body.program, value.type)})
 
     case .Generic:
         let name = body.program.names.get(body.program.symbols[value.first].name)
@@ -1221,7 +1222,7 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
 
     case .Functions:
         let name = body.program.names.get(body.program.symbols[value.first].name)
-        return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a function, and only a call gives its value"})
+        return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a function"}, {"value", name})
 
     default:
         return body.reject(.SemaErrNotValueExpr, node)
@@ -1311,7 +1312,7 @@ private func dimensionsOf(types: *const TypeTable, type: TypeId, sizes: *Array!{
 
 // Tells what keeps an array from becoming another one. Returns false when it is something else than their shape or
 // the type of their elements.
-private func reportArrays(body: *Body, value: Operand, target: TypeId, node: NodeId)->bool
+private func reportArrays(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->bool
 {
     let program = body.program
     let types   = ref program.types
@@ -1326,13 +1327,17 @@ private func reportArrays(body: *Body, value: Operand, target: TypeId, node: Nod
     var from, into: Array!{u64}
     dimensionsOf(types, value.type, ref from)
     dimensionsOf(types, target, ref into)
+    let index = Format.toString("%", context.index)
+    let sym   = context.role == .Argument ? program.names.get(context.callee) : ""
+    let what  = Argument{sym.count != 0 ? "index" : "", index}     // A name that no template has is left out
+    let whose = Argument{sym.count != 0 ? "sym" : "", sym}
     let left  = Argument{"type", program.typeName(value.type)}
     let right = Argument{"requested-type", program.typeName(target)}
     if from.count != into.count
     {
         let count  = Format.toString("%", from.count)
         let wanted = Format.toString("%", into.count)
-        body.report(.SemaErrArrayCastNumDims, node, left, right, {"count", count}, {"value", wanted})
+        body.report(.SemaErrArrayCastNumDims, node, what, whose, left, right, {"count", count}, {"value", wanted})
         return true
     }
 
@@ -1340,12 +1345,12 @@ private func reportArrays(body: *Body, value: Operand, target: TypeId, node: Nod
     {
         let count  = Format.toString("%", size)
         let wanted = Format.toString("%", into[i])
-        body.report(.SemaErrArrayCastDimMismatch, node, left, right, {"left", count}, {"right", wanted})
+        body.report(.SemaErrArrayCastDimMismatch, node, what, whose, left, right, {"left", count}, {"right", wanted})
         return true
     }
 
     let isRead = value.kind == .Data or value.kind == .Constant
-    body.report(isRead ? .SemaErrArrayCastExpectedAggregateConstant : .SemaErrArrayCastRequiresConstFolding, node, left, right)
+    body.report(isRead ? .SemaErrArrayCastExpectedAggregateConstant : .SemaErrArrayCastRequiresConstFolding, node, what, whose, left, right)
     return true
 }
 
@@ -1421,7 +1426,7 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     if problem == .SemaErrCannotCast and
        given == .Array and
        program.types.kindOf(target) == .Array and
-       reportArrays(body, value, target, node)
+       reportArrays(body, value, target, node, context)
     {
         return Operand.error()
     }
@@ -1465,6 +1470,11 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
 
     case .Argument:
         let index = Format.toString("%", context.index)
+        if context.isMoved and problem == .SemaErrCannotCast
+        {
+            wanted.insert(0, "#move ")
+        }
+
         if name.count == 0 and problem == .SemaErrCannotCast
         {
             let what = Format.toString("has type '%', but the parameter needs '%'", source, wanted)

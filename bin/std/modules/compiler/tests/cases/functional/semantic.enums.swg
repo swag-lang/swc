@@ -211,7 +211,11 @@
            func min(x, y: f32)->s32 => cast #wrap(s32, x - x + y - y) + 400
            #main { Swag.print(min(5, 2)) }"""
     let expected =
-        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'min'"""
+        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'min'
+           1:6 sema_note_could_be: could refer to a function 'min'
+           2:6 sema_note_could_be: could refer to a function 'min'
+           3:6 sema_note_could_be: could refer to a function 'min'
+           4:6 sema_note_could_be: could refer to a function 'min'"""
     expectMessages(source, expected)
 }
 
@@ -253,7 +257,9 @@
            func f(x: u8)->s32 => cast(s32, x) * 100
            #main { Swag.print(f(5)) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           1:6 sema_note_could_be: could refer to a function 'f'
+           2:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 
@@ -264,7 +270,9 @@
            func f(x: f32)->s32 => cast #wrap(s32, x) * 100
            #main { Swag.print(f(5)) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           1:6 sema_note_could_be: could refer to a function 'f'
+           2:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 
@@ -275,7 +283,9 @@
            func f(x: f32)->s32 => cast #wrap(s32, x) * 100
            #main { Swag.print(f(5.0)) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           1:6 sema_note_could_be: could refer to a function 'f'
+           2:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 
@@ -286,7 +296,9 @@
            func f(x: s8)->s32 => cast #wrap(s32, x) * 100
            #main { Swag.print(f(5)) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           1:6 sema_note_could_be: could refer to a function 'f'
+           2:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 

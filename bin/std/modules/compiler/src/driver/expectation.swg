@@ -66,7 +66,7 @@ impl ExpectationList
     mtd meet(file: *SourceFile, items: [..] const Diagnostic)->bool
     {
         var isExpected: bool
-        for ref item, i in items
+        for ref item, i in items where item.origin.path.isEmpty()
         {
             let line = file.locationOf(item.start).line
             for ref expected in .items where not expected.isMet and expected.accepts(item, line)
@@ -78,6 +78,19 @@ impl ExpectationList
         }
 
         return isExpected
+    }
+
+    // Marks the expectations that the notes of messages of other sources meet in this one.
+    mtd meetNotes(file: *SourceFile, items: [..] const Diagnostic)
+    {
+        for ref item in items where item.origin.path == file.path
+        {
+            for ref expected in .items where not expected.isMet and expected.accepts(item, item.origin.line)
+            {
+                expected.isMet = true
+                break
+            }
+        }
     }
 
     // Returns whether a line expects a message, even one that came already.

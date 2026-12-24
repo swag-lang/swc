@@ -133,13 +133,19 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if target.kind == .Type
     {
-        let name = body.program.typeName(target.type)
-        return body.reject(.SemaErrNotCallable, callee, {"sym", name}, {"a-sym-fam", "a type"})
+        return rejectFamily(body, .SemaErrNotCallable, target, callee)
+    }
+
+    let named = insideParens(body.tree(), callee)
+    if target.isValue() and body.tree().kindOf(named) == .Identifier
+    {
+        let name = body.program.names.get(body.nameOf(named))
+        return body.reject(.SemaErrNotCallable, callee, {"sym", name}, {"a-sym-fam", describeType(body.program, target.type)})
     }
 
     return target.isValue()
            ? body.reject(.SemaErrNotCallable, callee, {"type", body.program.typeName(target.type)})
-           : body.reject(.SemaErrNotCallable, callee)
+           : rejectFamily(body, .SemaErrNotCallable, target, callee)
 }
 
 // Adds the arguments that a call writes, without looking at them.
@@ -868,11 +874,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     // The one that no other fits better. Two that nothing tells apart can both be worse than a third one.
     var best      = accepted.count != 0 ? accepted[0] : NoValue
+    var choices: Array!{SymbolId}     // The functions that no other one beats
     var unbeaten  = 0_u32
     var strongest = NoValue
     var isOwnBest = false
     var isRanked  = accepted.count > 1 and hasRanks(body, site)
-    var ranks: Array!{u64}
+    var ranks:   Array!{u64}
     var highest   = 0_u64
     for index in accepted where isRanked
     {
@@ -909,12 +916,14 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
             {
                 isOwnBest = true
                 unbeaten  = 0
+                choices.clear()
             }
 
             if isOwn == isOwnBest
             {
                 best     = index
                 unbeaten += 1
+                choices.add(program.function(index).symbol)
             }
         }
     }
@@ -932,7 +941,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if best == NoValue
     {
-        return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
+        return rejectAmbiguous(body, site.calleeNode, program.symbols[first].name, choices.toSlice())
     }
 
     if copiesUnique(body, site, best)
@@ -2137,7 +2146,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         {
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
             let isNative  = info.kind == .Foreign or info.attributes.flags & .Native != .Zero
-            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number}
+            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number, isMoved: param.isMove and not param.isForward}
             let hadErrors = program.errors
             if holds and isOpen and body.sizeOf(value.type) > 8
             {

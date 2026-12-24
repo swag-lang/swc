@@ -1793,7 +1793,6 @@
             discard c }"""
     let expected =
         """2:56 sema_err_closure_capture_missing: closure does not capture outer variable 'o'; [help] capture it by value with 'func|o| ...', or use 'ref o' when the closure needs to modify the outer variable
-           2:35 sema_note_function_declared_here: function 'func' is declared here
            2:15 sema_note_capture_source_declared_here: outer-scope variable 'o' is declared here"""
     expectMessages(source, expected)
 }

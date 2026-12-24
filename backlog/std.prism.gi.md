@@ -3132,3 +3132,47 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the gather and the probes of High take half as long on these six seconds, with an equal
   error against Cycles and no more noise in motion.
 - Related: std.prism.gi.149
+
+### std.prism.gi.152 — Keep the surfaces that enter the screen during a turn as smooth as settled ones
+
+- Evidence: Sponza upper gallery, eye (-12, 6.3, 5), yaw 345 turning by -1.5 degrees a frame (also
+  285 by +1.5), pitch 0, field of view 55, 1344x1184, render scale 0.5, High, `solar-hour 12`. The
+  vaults and the floor carry vertical patches as wide as a gather tile (32 output pixels) that the
+  settled view lacks. Arc iGPU.
+- Evidence: the patches disappear without the adaptive final gather (`-screen-diffuse false`): the
+  difference between moving and settled frames falls by 30 % and the flicker by 37 %, for a settled
+  image up to 2 codes of 255 darker on average and 4 to 5 codes away per pixel. Native resolution and a turn of 0.3 degrees a frame also
+  reduce them.
+- Evidence: without effect on the patches: the history of the screen probes, the per-frame offset of
+  the probe grid, the screen traces of the gather, the surface-cache cell settings. The age of the
+  pixel history is a smooth ramp, not patches. Forcing a blend of 0.3 or a history of 4 frames left
+  them too, which contradicts their being born at the screen edge: check that first.
+- Evidence: over both turns, interpolating the probes of the 3x3 tiles around a pixel (tent weights
+  times plane support in `gatherfilter.comp`) lowers the error by 4 % at no measured cost, three
+  packets of rays by 8 % for 2 ms more, both with a history of 10 frames in motion by 12 %. None
+  removes the patches.
+- Next: dump for one moving frame the probes of a few tiles (position, sectors, matched previous
+  probe) and the gather signal before the temporal pass, and find which of them steps at the tile
+  edges. Vary the workgroup size of the gather history pass to see whether the period follows.
+- Done when: the moving frames of this turn differ from their settled ones without rectangular
+  patches, at no more GPU time and no higher error against Cycles.
+- Related: std.prism.gi.042, std.prism.gi.150, std.prism.gi.153
+
+### std.prism.gi.153 — Decide what the adaptive final gather is worth against the probe volume
+
+- Evidence: at the view of std.prism.gi.152 the final gather costs about 3.3 ms of GPU, causes the
+  patches seen in turns, and changes the settled image by 4 to 5 codes of 255 per pixel on average.
+- Next: render that view and two other Sponza views with Cycles, and compare the settled and moving
+  frames with and without the gather against it.
+- Done when: High keeps the gather because it is measurably closer to Cycles, or a cheaper and
+  steadier signal replaces it.
+- Related: std.prism.gi.151, std.prism.gi.152
+
+### std.prism.gi.154 — Close the indirect light missing from a lit white room
+
+- Evidence: in the global illumination fixtures, the indirect light of the white box is 0.91 of
+  Cycles after 15 frames and 0.92 after 120. The overcast sky fixture reaches 0.95 to 0.96, the
+  sunlit one 0.94 to 0.95 and the colored box 0.98 to 1.
+- Next: measure the white box with a longer path depth and a finer surface cache separately, to
+  tell a lost bounce from coarse cached light.
+- Done when: the white box is within 3 % of Cycles with no leak through the thin divider fixture.

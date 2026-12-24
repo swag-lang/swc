@@ -119,3 +119,48 @@ const Loader = #raw """
                  not actual.contains("hook "),
                  actual.toString())
 }
+
+// A program that leaves a thread waiting ends too: the system kills after a minute one that does not. The engine of
+// `audio` ends its own thread, and an event of the program stops it with a message.
+#test
+{
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("engine.swgs", """
+        #import("audio", location: "swag@std")
+        #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
+        func alarm(seconds: u32)->u32
+        #main
+        {
+            discard alarm(60)
+            expect Audio.createNoSoundEngine()
+            Swag.print("main ")
+        }
+        """)
+    work.add("event.swgs", """
+        #import("core", location: "swag@std")
+        using Core
+        #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
+        func alarm(seconds: u32)->u32
+        var Ready, Wake: Sync.Event
+        #main
+        {
+            discard alarm(60)
+            Ready.init()
+            Wake.init()
+            let thread = Memory.new!{Threading.Thread}()
+            expect thread.init(func(_) { Ready.signal(); Wake.wait() })
+            expect thread.start()
+            Ready.wait()
+            Threading.Thread.sleep(500_ms)
+            Swag.print("main ")
+        }
+        """)
+    for configuration in ["devmode", "release"]
+    {
+        work.require(Format.toString("run -f engine.swgs -e native -od out -bc % -s", configuration), "main exit 0\n")
+        let actual = work.run(Format.toString("run -f event.swgs -e native -od out -bc % -s", configuration))
+        Swag.require(actual.contains("main ") and actual.contains("an event is released while a thread waits for it"), actual.toString())
+        Swag.require(not actual.contains("exit 0") and not actual.contains("signal"), actual.toString())
+    }
+}

@@ -54,7 +54,7 @@ These rules apply to every campaign. A prompt that departs from one says so expl
   prevent such a repair. A failed idea with no defect is simply reverted. A genuine external
   blocker is described precisely and does not complete the campaign.
 - Keep the build number of `bin/std/modules/compiler/src/version.swg` unchanged: only
-  `python tools/tool.py swc package` increments it, for a release. Clear the kept code of the scripts with
+  `python tools/tool.py swc published` increments it, once a release is public. Clear the kept code of the scripts with
   `swc clean --cache` when an older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
   outside the checkout.
 - The backlog records unresolved work. Add an entry only for a

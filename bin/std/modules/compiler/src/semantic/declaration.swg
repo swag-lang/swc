@@ -1547,6 +1547,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
 
     if isConst
     {
+        value       = wholeConstant(ref body, value, init != 0 ? init : symbol.node)
         value.flags |= .Constant
         program.symbols[id].value = value
         program.symbols[id].type  = value.isError() ? Native.Invalid : type
@@ -1581,6 +1582,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
         writeDefault(ref body, type, offset, symbol.token)
     }
 
+    discard requireWholeAddresses(ref body, type, offset, record.size, init != 0 ? init : symbol.node)
     let isShared = tree.node(symbol.node).modifiers & NodeModifier.StoreTls == 0
     let key      = isShared ? 0_u64 : reserveThreadLocal(program, symbol, type)
     program.symbols[id].type  = type

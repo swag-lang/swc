@@ -1364,6 +1364,11 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
 
     let type = field.isLate ? body.program.types.withFlags(field.type, .Maybe) : field.type
     let mark = field.isLate ? OperandFlags.Late : .Zero
+    if body.typeOf(subject.type).flags & .Union and isNumber(body.program, type) and showsAddress(body.program, subject.type)
+    {
+        body.builder.target.readsDigits = true
+    }
+
     if subject.kind == .Data
     {
         if body.typeOf(subject.type).flags & .Union and readsAddress(body, type, subject.bits + field.offset)

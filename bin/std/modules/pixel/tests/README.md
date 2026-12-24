@@ -276,6 +276,18 @@ license as this repository.
 - `jpg/icc-cmyk.jpg` SHA-256
   `c35bd1b023ffa30d0cae4ba86fbe63b5778b66f8faaf54bd20d2e6f6434ebcde`
 
+Four more hold patches of Display P3, or of sRGB, with matrix profiles of the same origin. The two frames of the
+animation have their patches in a different order.
+
+- `tif/icc-p3.tif` SHA-256
+  `6bb0768cd9075167b7a05b7995b83ceddb2948d5bf5cf4d0fa73fad96023a40b`
+- `tif/icc-srgb.tif` SHA-256
+  `c1e5068a99ed60e00a0162a63752cbb44060babe5f0827158df7c994314e0ab2`
+- `jpg/icc-p3.jpg` SHA-256
+  `9c5a59b4fb69b54a53233738ea952eb34a370c0c5403145a9b6fb710860b5c83`
+- `webp/icc-p3-animated.webp` SHA-256
+  `77ecd99af458cd98cf6261e0b04f1c80b72e161667453749eb0152eae65c730a`
+
 ### Windows metafiles
 
 A script wrote these original drawings record by record. `wmf/shapes.wmf` covers a placeable header, pens,

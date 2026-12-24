@@ -108,8 +108,10 @@ private func loadCameraPreview(fileName: string, options: DecodeOptions, preferr
     try checkInputSize(size, options)
 
     // Mapping is lazy. Selection visits container metadata and the declared preview ranges.
-    let region = try file.map(0, size)
-    return try decodePreview(region.bytes(), options, preferredSide, rasterSide, progress)
+    let region  = try file.map(0, size)
+    var preview = try decodePreview(region.bytes(), options.withoutDisplayColors(), preferredSide, rasterSide, progress)
+    options.finishColors(ref preview.image)
+    return #move preview
 }
 
 internal struct Decoder {}

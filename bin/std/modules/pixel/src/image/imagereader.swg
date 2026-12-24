@@ -235,7 +235,8 @@ public struct ImageReader
     decoderAllocator:     maybe IAllocator
     single:               maybe IImageDecoder
     multiple:             maybe IImageSetDecoder
-    options:              DecodeOptions
+    options:              DecodeOptions     // What the decoder receives.
+    colors:               DecodeOptions     // What the caller asked for.
     canvas:               Image
     previous:             Array!{u8}
     lastIndex:            s32 = -1
@@ -749,7 +750,8 @@ public impl ImageReader
 
     private mtd createDecoder(decoderType: *const TypeInfoStruct, options: DecodeOptions)->*void
     {
-        .options          = options
+        .options          = options.withoutDisplayColors()
+        .colors           = options
         .decoderType      = decoderType
         .decoderAllocator = Swag.getContext().allocator
         .decoder          = Memory.new(decoderType, .decoderAllocator)
@@ -879,7 +881,7 @@ public impl ImageReader
 
     // Decodes pixels in a rectangle measured from the indexed image's top-left corner.
     //
-    // The result owns its pixels and contains no image metadata. `step` selects the centre
+    // The result owns its pixels. Its metadata holds the color profile at most. `step` selects the centre
     // pixel in each `step`-wide and `step`-high block, clamped to the last pixel of a partial
     // block. Output dimensions round up. The full rectangle must be inside the image and
     // all dimensions and `step` must be positive. Fails if regional decoding is unavailable,
@@ -913,8 +915,9 @@ public impl ImageReader
         }
 
         let decoder = unwrap Swag.makeInterface(.decoder, unwrap .decoderType, IImageRegionDecoder)
-        let image   = try decoder.decodeRegion(.encoded(), index, {x, y, width, height, step}, .options)
+        var image   = try decoder.decodeRegion(.encoded(), index, {x, y, width, height, step}, .options)
         try .checkDecodedFrame(ref image)
+        .colors.finishColors(ref image)
         return image
     }
 
@@ -965,6 +968,7 @@ public impl ImageReader
                 }
 
                 try .checkDecodedFrame(ref image)
+                .colors.finishColors(ref image)
                 decodeKind = ImagePreviewDecodeKind.NativeReduced
             }
             else
@@ -1055,18 +1059,20 @@ public impl ImageReader
         {
             let single = unwrap .single
             try .checkFrameAllocation(.info.frames[index])
-            let image = try single.decode(.encoded(), .options)
+            var image = try single.decode(.encoded(), .options)
             try .checkDecodedFrame(ref image)
             try .validateDecodedFrame(.info.frames[index], image)
+            .colors.finishColors(ref image)
             return image
         }
 
         if not composeAnimation or .info.frames[index].kind != .Animation
         {
             try .checkFrameAllocation(.info.frames[index])
-            let image = try multiple.readFrame(index, .options)
+            var image = try multiple.readFrame(index, .options)
             try .checkDecodedFrame(ref image)
             try .validateDecodedFrame(.info.frames[index], image)
+            .colors.finishColors(ref image)
             return image
         }
 
@@ -1131,8 +1137,9 @@ public impl ImageReader
             else
             {
                 try .checkFrameAllocation(.info.frames[replay])
-                let image = try multiple.readFrame(cast(u32, replay), .options)
+                var image = try multiple.readFrame(cast(u32, replay), .options)
                 try .checkDecodedFrame(ref image)
+                .colors.finishColors(ref image)
                 try .composite(.info.frames[replay], image)
                 try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata
@@ -1181,8 +1188,9 @@ public impl ImageReader
             else
             {
                 try .checkFrameAllocation(deref descriptor)
-                let image = try multiple.readFrame(current, .options)
+                var image = try multiple.readFrame(current, .options)
                 try .checkDecodedFrame(ref image)
+                .colors.finishColors(ref image)
                 try .composite(deref descriptor, image, transparentBackground)
                 try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata

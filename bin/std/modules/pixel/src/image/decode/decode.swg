@@ -253,6 +253,7 @@ public struct DecodeOptions
         keepJpegGrayscale   = false     // Decode single-component JPEG frames into [[Pixel.PixelFormat.Gray8]].
         keepJpegRgbSamples  = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
         useExrDisplayWindow = false     // Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the data window.
+        useDisplayColors    = false     // Convert integer samples to sRGB when their file describes other colors, as [[Pixel.Image.convertToDisplayColors]] does.
         useDisplayRange     = false     // Map the finite measurements of grayscale FITS and TIFF files linearly to [0, 1] for display. By default, return physical values.
 
         // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes BasisLZ (ETC1S)
@@ -640,12 +641,14 @@ impl Image
 
     private func decodeUsing(itf: IImageDecoder, bytes: [..] const u8, options: DecodeOptions)->Image fail
     {
-        var result = #move try itf.decode(bytes, options)
+        var result = #move try itf.decode(bytes, options.withoutDisplayColors())
         try options.checkImage(result.width, result.height, result.pixelFormat)
         if options.decodePixels and not result.isValid()
         {
             fail InvalidFormatError{"decoder returned incomplete pixel storage"}
         }
+
+        options.finishColors(ref result)
 
         return #move result
     }

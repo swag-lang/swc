@@ -73,19 +73,27 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   a type, 1 % a description of a type, 10 % a name, 13 % a function, 31 % a symbol, and 54 % some data. Those that add
   nothing but data are 63 % of the bodies, but take only 21 % of the time. So it is not enough to give the threads the
   bodies that are alone: the ones that add something must run beside the others too. `swagcapture` gives the same shares.
-- Plan: lower the bodies by waves. A wave takes the functions that wait, in their order. Each thread reads the tables
-  as they were when the wave started, and writes what it adds in tables of its own: names, types, symbols, functions,
-  instances, descriptions, and data with its relocations. Their numbers start after those of the shared tables.
-- Plan: after a wave, one thread adds the results to the shared tables, in the order of the functions, and gives the
-  numbers their last value in the code and in the marks. An instance that two bodies asked for is made once. The
-  order never depends on the threads, so neither do the numbers, the data or the messages.
-- Plan: a body that needs more than the shared tables stops, and one thread lowers it after the wave. This is the case
-  of an evaluation that runs a body of the same wave, of a return type that another body tells, and of a value that
-  changes state for all, such as the steps left for the evaluations.
-- Plan: go there in steps that each keep the same files. First, keep the symbols of the inside of a body out of the
-  shared table. Then make `Body` reach the tables only through functions that can add, and record what a body added.
-  Then lower one wave on one thread with separate tables, and compare its files. Threads come last.
-- Next: measure the scaling of the parsing on a quiet machine, then take the first step of this plan.
+- Evidence: lowering the bodies takes 9.3 s of the 18.5 s of the semantic pass of `swagscope` in devmode with one thread.
+  The optimizer that follows is not in the way: its order lets four threads do four times the work of one, by a
+  simulation on the size of the functions. In devmode the processor time of a build is the same with 1, 2 and 4 threads
+  (19.7, 19.3 and 18.6 s). In release it went from 24.4 to 29.7 s with two threads, on a loaded machine: to measure again.
+- Evidence: what a body changes in the records that exist already matters more than what it adds. In `swagscope`, 21 %
+  of the bodies settle a declaration or ask for a function that nothing used before, and they take 70 % of the time:
+  25 % of the bodies and 73 % in `swagcapture`. The bodies that change nothing but data are two thirds, for 9 % of it.
+- Evidence: settling itself, with the bodies that it needs at once, takes 25 % of the time of the bodies of `swagscope`
+  and 22 % in `swagcapture`. The evaluations outside of it take 7 %. About 67 % is left for the plain work of the
+  bodies, between two of these steps. So four threads can at best make the bodies twice as fast.
+- Rejected: waves where a body that needs more than the shared tables stops, and is lowered again by one thread. The
+  bodies that would stop take 70 % of the time.
+- Plan: let a body wait for a declaration rather than stop. The threads read the tables while one of them, which holds a
+  lock, settles what a body asks for. The tables must then grow without moving their records: many functions keep the
+  address of a symbol, a type or a function. This part changes no output and can come first, one table at a time.
+- Plan: the numbers would depend on the threads, so each body records what it asked for first. Once all the bodies are
+  written, one thread gives the types, the symbols, the functions and the data their last numbers, in the order that one
+  thread would have met them. The messages wait too, and come out in that order. What reads a number before the end,
+  such as an evaluation that looks at the descriptions of the types, is the risk of this plan.
+- Next: give the symbols a table that does not move its records, and check that one thread is not slower. Then measure
+  the time that the threads would wait for the lock, from the steps that one thread records.
 - Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 

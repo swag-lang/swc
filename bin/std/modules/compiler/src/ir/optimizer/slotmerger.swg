@@ -368,7 +368,10 @@ private impl SlotMerger
 
         if into.slot == result
         {
-            if .states[result].isExposed or not .isLast(module, function, source.slot, at)
+            // The caller sees the memory of the result: an address that something kept would still work there.
+            if .states[result].isExposed or
+               .states[source.slot].isExposed or
+               not .isLast(module, function, source.slot, at)
             {
                 return false
             }
@@ -407,7 +410,6 @@ private impl SlotMerger
     mtd isLast(module: *const IrModule, function: *IrFunction, slot, at: u32)->bool
     {
         let result = cast(u32, function.slots.count)
-        let isOpen = .states[slot].isExposed
         for ref block in function.blocks
         {
             var isAfter = false
@@ -425,7 +427,7 @@ private impl SlotMerger
                 if isAfter
                 {
                     let use = .accessOf(module, function, inst, slot, Swag.S64.Min, Swag.S64.Max)
-                    if use != .None and (use != .Unknown or isOpen)
+                    if use != .None and use != .Unknown
                     {
                         return false
                     }

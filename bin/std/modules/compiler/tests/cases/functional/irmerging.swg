@@ -12,11 +12,11 @@ private enum Shape
     Returned          // Then the function ends
     ReturnedTwice     // On two paths
     OtherPath         // Another path gives something else
-    Shown             // A function got the address of the variable before
     ReadAfter         // The result changes, then the variable is read
     WriteAfter        // The variable changes after the copy
     WriteBefore       // The result is written before the copy, and the variable after
-    CallAfter         // A function that knows the address of the variable changes it after the copy
+    Shown             // A function got the address of the variable before
+    CallAfter         // It also changes the variable after the copy
 
     // To another variable, which changes afterward.
     Moved
@@ -32,7 +32,7 @@ private func isKept(shape: Shape)->bool
 {
     switch shape
     {
-    case .ReadAfter, .WriteAfter, .WriteBefore, .CallAfter, .TargetRead, .TargetGiven, .Carried: return true
+    case .ReadAfter, .WriteAfter, .WriteBefore, .Shown, .CallAfter, .TargetRead, .TargetGiven, .Carried: return true
     default: return false
     }
 }

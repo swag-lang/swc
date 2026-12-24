@@ -53,6 +53,20 @@ func verifyDynamicallyLoadedRuntimeContext()
     let catchesCoreFailure = cast(func()->bool, symbol)
     Swag.assert(catchesCoreFailure())
 
+    // The program recognizes the type of an error that the library raises.
+    let raisesSymbol = library.symbol("ctxDynamicRaises")
+    Swag.assert(raisesSymbol != null)
+    let raises       = cast(func() fail, raisesSymbol)
+    var isRecognized = false
+    discard catch raises() as error
+    {
+        if let refusal = error is Errors.BadParameterError
+        {
+            isRecognized = (refusal.message orelse "") == "raised by the library"
+        }
+    }
+    Swag.assert(isRecognized)
+
     let countsSymbol = library.symbol("ctxDynamicLifecycleCounts")
     Swag.assert(countsSymbol != null)
     let lifecycleCounts = cast(func()->u64, countsSymbol)

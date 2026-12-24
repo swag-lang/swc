@@ -18,14 +18,14 @@ shift 4
 cd "$source"
 export SWAG_SOURCE="$source"
 export SWAG_PATH="$source/bin"
-swcs="$source/tools/compiler/swcs/.output"
+swc="$source/tools/compiler/swc/.output"
 export TMPDIR="$(dirname "$source")/tmp"
-export PATH="$swcs/release:$PATH"
+export PATH="$swc/release:$PATH"
 mkdir -p "$TMPDIR"
 case "$action" in
     shell)
-        printf 'Swag Linux: %s\nCompiler: %s\n' "$source" "$swcs/release/swcs"
-        printf 'Build the compiler, also after a sync that changes it: python3 tools/tool.py swcs\n'
+        printf 'Swag Linux: %s\nCompiler: %s\n' "$source" "$swc/release/swc"
+        printf 'Build the compiler, also after a sync that changes it: python3 tools/tool.py swc\n'
         printf 'Workspace commands: python3 tools/tool.py apps build swagscope\n'
         exec bash -i
         ;;
@@ -35,12 +35,12 @@ case "$action" in
         exec git merge --ff-only FETCH_HEAD
         ;;
     build)
-        exec python3 tools/tool.py swcs "$@"
+        exec python3 tools/tool.py swc "$@"
         ;;
     test)
         suite=${1:-compiler}
         if [ "$#" -gt 0 ]; then shift; fi
-        exec python3 tools/linux-tests.py "$suite" --compiler "$swcs/$configuration/swcs" "$@"
+        exec python3 tools/linux-tests.py "$suite" --compiler "$swc/$configuration/swc" "$@"
         ;;
     exec) exec "$@" ;;
 esac

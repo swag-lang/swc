@@ -71,7 +71,7 @@ struct DocumentationWriter
 
 impl DocumentationWriter
 {
-    // Makes and writes the pages of every module, with the records of `swc`, and returns how many modules have theirs.
+    // Makes and writes the pages of every module, with the records of `swc-cpp`, and returns how many modules have theirs.
     mtd run()->u64
     {
         var watch: Time.Stopwatch
@@ -89,7 +89,7 @@ impl DocumentationWriter
             owner.makePages(index)
         })
 
-        // The last lines of `swc` give the details of a command that has only one module.
+        // The last lines of `swc-cpp` give the details of a command that has only one module.
         let isAlone = .set.order.count == 1
         var done    = 0_u64
         for ref result, i in .results

@@ -1,7 +1,7 @@
 // Bakes the shader set a program using Prism ships: the cooked shaders of the renderer, of its
 // neutral permutations, and of every glTF scene under an optional directory, at one and four
 // samples. Run with:
-//   swcs run -f tools/std/prism/shaders/bake-shaders.swgs -bc release --run-arg OUTPUT [--run-arg SCENES]
+//   swc run -f tools/std/prism/shaders/bake-shaders.swgs -bc release --run-arg OUTPUT [--run-arg SCENES]
 // The set is `OUTPUT/shaders`; ship it as `prism-shaders` beside the executable, or name it with
 // `SWAG_PRISM_SHADERS` or `VulkanDeviceOptions.bakedShaders`. The device compiles under the
 // validation layer and reads no other tier, so the set holds all it drew.

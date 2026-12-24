@@ -59,7 +59,7 @@ Not everything needs an installer. The repository's
 [`bin/examples`](https://github.com/swag-lang/swc/tree/master/bin/examples) tree runs
 straight from the compiler:
 
-- **Scripts** are single files you start with `swcs file.swgs`: 2048, chess, Pac-Man,
+- **Scripts** are single files you start with `swc file.swgs`: 2048, chess, Pac-Man,
   Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a
   Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.
 - **Module examples** show the GUI toolkit (`gui1` to `gui11`), the vector renderer
@@ -70,7 +70,7 @@ straight from the compiler:
 For example, from the repository root:
 
 ```text
-swcs bin/examples/scripts/snake.swgs
+swc bin/examples/scripts/snake.swgs
 ```
 
 The [Flappy Bird walkthrough](flappy.html) reads one complete script from imports to

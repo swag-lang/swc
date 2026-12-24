@@ -10,7 +10,7 @@ Build the CLI from the repository root with the compiler of the active checkout:
 
 ```sh
 bench=/absolute/path/outside/the/checkout
-tools/compiler/swcs/.output/release/swcs build --module bench/video-benchmark --build-cfg release \
+tools/compiler/swc/.output/release/swc build --module bench/video-benchmark --build-cfg release \
   --out-dir "$bench/bin" --work-dir "$bench/work"
 python3 bench/video-benchmark/run.py --exe "$bench/bin/video-benchmark" --work-dir "$bench/corpus"
 ```

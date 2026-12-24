@@ -4,7 +4,7 @@ syntax and the libraries change often.
 ## Write programs in Swag
 
 Download **`swag-{version}-windows-x86_64.zip`** or **`swag-{version}-linux-x86_64.tar.gz`**, extract it, open a terminal in the
-folder, and run `.\swcs new script hello`, then `.\swcs hello.swgs` (`./swcs` on Linux). There is nothing else to install.
+folder, and run `.\swc new script hello`, then `.\swc hello.swgs` (`./swc` on Linux). There is nothing else to install.
 
 ## Use the applications
 

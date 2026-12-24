@@ -119,6 +119,18 @@ impl Decoder
         }
     }
 
+    // Takes the time resolution that the planes of `known` were found to use. A decode that starts at a later
+    // plane relies on what the first ones showed.
+    mtd takeResolution(known: *const Layer)
+    {
+        if known.statedResolution == .layer.timeResolution
+        {
+            .layer.statedResolution  = known.statedResolution
+            .layer.timeResolution    = known.timeResolution
+            .layer.timeIncrementBits = known.timeIncrementBits
+        }
+    }
+
     mtd const layout()->PictureLayout
     {
         return {{cast(s32, .layer.width), cast(s32, .layer.height), .layer.sampleAspectWidth, .layer.sampleAspectHeight}, .layer.lowDelay}

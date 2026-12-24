@@ -1,7 +1,7 @@
 # Code generation benchmark
 
-Compares the code `swcs` generates with gcc, clang, rustc and Go on eighteen kernels, and the
-compile time of `swcs` with the same compilers on one generated file. Every kernel is the same
+Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen kernels, and the
+compile time of `swc` with the same compilers on one generated file. Every kernel is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
 Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
 result is visible.
@@ -27,7 +27,7 @@ result is visible.
 | `reduce` | Wrapping s32 sum with signed and unsigned min and max reductions over two 64 KB arrays |
 | `bytes` | u8 elementwise xor, add and subtract with an invariant key over three 16 KB arrays |
 
-Run from a Linux checkout, with a Release `swcs`:
+Run from a Linux checkout, with a Release `swc`:
 
 ```sh
 python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5

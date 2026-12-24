@@ -8,7 +8,7 @@ rasterize their SVG at runtime.
 Regenerate after changing the SVG or rasterizer, from the repository root:
 
 ```text
-bin/swc.dm.exe run -f tools/std/gui/rasterize-theme.swgs --num-cores 6
+swc run -f tools/std/gui/rasterize-theme.swgs --num-cores 6
 python tools/tool.py std dm test gui --test-file theme.rasters.swg --test-file theme.resources.swg
 python tools/tool.py std dm test gui -bc release --test-file theme.rasters.swg
 ```
@@ -17,7 +17,7 @@ The fourteen default TrueType faces are embedded as lossless zlib streams to red
 Regenerate them after changing a source font, from the repository root:
 
 ```text
-bin/swc.dm.exe run -f tools/std/gui/compress-theme-fonts.swgs
+swc run -f tools/std/gui/compress-theme-fonts.swgs
 ```
 
 `Resources.Bundle.load` decodes compressed embedded resources transparently, so resource names,

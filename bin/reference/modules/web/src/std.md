@@ -1,7 +1,7 @@
 # Standard library
 
 The standard workspace lives under `bin/std` beside the compiler. Its modules
-are built from the same revision as `swcs`, and their generated API pages link
+are built from the same revision as `swc`, and their generated API pages link
 back to the maintained declarations and comments in
 [`bin/std/modules`](https://github.com/swag-lang/swc/tree/master/bin/std/modules).
 

@@ -6,7 +6,7 @@ one ink, and every corner it opens on is cut at 45 degrees. Nothing here is draw
 hand, so the mark, the favicon and the application icon can never drift apart. Run it
 from the repository root:
 
-    swcs run -f tools/help/brand.swgs
+    swc run -f tools/help/brand.swgs
 
 It writes the vector master and its raster derivatives into 'bin/help/'. The shape is built
 once as a [[Pixel.LinePath]] and handed to the two writers that consume it:

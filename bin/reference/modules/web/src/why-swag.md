@@ -175,7 +175,7 @@ edges establish happens-before, and that a data race is a defect and not a slow 
 
 ## One executable, no external toolchain
 
-`swcs` contains its own x86-64 backend, optimizer, JIT and linkers for PE and ELF. It embeds no LLVM and
+`swc` contains its own x86-64 backend, optimizer, JIT and linkers for PE and ELF. It embeds no LLVM and
 calls no assembler, and an installed Linux compiler needs no `cc` or external linker. One command builds
 executables, shared libraries and static libraries, and `--os` selects the target.
 [Measured, not claimed](performance.html) compares its compile times and its generated code with gcc,
@@ -186,7 +186,7 @@ clang, rustc and Go.
 | Area | Today |
 |---|---|
 | Targets | x86-64 on Windows and Linux. No macOS and no ARM backend yet |
-| Hosts | `swcs` builds and runs on both Windows and Linux |
+| Hosts | `swc` builds and runs on both Windows and Linux |
 | Distribution | [Archives](https://github.com/swag-lang/swc/releases/latest) for Windows and Linux, with the sources of the standard modules |
 | Stability | Syntax and library APIs can change between revisions |
 | Memory proofs | The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the [safety backlog](https://github.com/swag-lang/swc/blob/master/backlog/compiler.safety.md) |

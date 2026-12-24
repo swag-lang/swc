@@ -132,7 +132,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 }</span></div>
 <p>The runtime provides tasks, groups, locks, conditions, semaphores, barriers and atomics, and the language reference states the memory model: what a thread may assume about another's writes, which edges establish happens-before, and that a data race is a defect and not a slow path.</p>
 <h2 id="One_executable__no_external_toolchain">One executable, no external toolchain</h2>
-<p><span class="code-inline">swcs</span> contains its own x86-64 backend, optimizer, JIT and linkers for PE and ELF. It embeds no LLVM and calls no assembler, and an installed Linux compiler needs no <span class="code-inline">cc</span> or external linker. One command builds executables, shared libraries and static libraries, and <span class="code-inline">--os</span> selects the target. <a href="performance.html">Measured, not claimed</a> compares its compile times and its generated code with gcc, clang, rustc and Go.</p>
+<p><span class="code-inline">swc</span> contains its own x86-64 backend, optimizer, JIT and linkers for PE and ELF. It embeds no LLVM and calls no assembler, and an installed Linux compiler needs no <span class="code-inline">cc</span> or external linker. One command builds executables, shared libraries and static libraries, and <span class="code-inline">--os</span> selects the target. <a href="performance.html">Measured, not claimed</a> compares its compile times and its generated code with gcc, clang, rustc and Go.</p>
 <h2 id="Where_Swag_stops_today">Where Swag stops today</h2>
 <table class="table-markdown">
 <thead>
@@ -140,7 +140,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 </thead>
 <tbody>
 <tr><td>Targets</td><td>x86-64 on Windows and Linux. No macOS and no ARM backend yet</td></tr>
-<tr><td>Hosts</td><td><span class="code-inline">swcs</span> builds and runs on both Windows and Linux</td></tr>
+<tr><td>Hosts</td><td><span class="code-inline">swc</span> builds and runs on both Windows and Linux</td></tr>
 <tr><td>Distribution</td><td><a href="https://github.com/swag-lang/swc/releases/latest">Archives</a> for Windows and Linux, with the sources of the standard modules</td></tr>
 <tr><td>Stability</td><td>Syntax and library APIs can change between revisions</td></tr>
 <tr><td>Memory proofs</td><td>The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/compiler.safety.md">safety backlog</a></td></tr>
@@ -150,7 +150,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <p>The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the repository's <a href="https://github.com/swag-lang/swc/tree/master/backlog">`backlog`</a> folder. If this fits what you want from a language, <a href="getting-started.html">run a first program</a> and then read the <a href="language.html#_001_002_language_tour_swg">language tour</a>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swcs</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

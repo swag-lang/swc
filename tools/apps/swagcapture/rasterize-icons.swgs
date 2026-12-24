@@ -1,5 +1,5 @@
 // Regenerates the common icon sizes beside their SVG master.
-// Run with: swcs run -f tools/apps/swagcapture/rasterize-icons.swgs --num-cores 6.
+// Run with: swc run -f tools/apps/swagcapture/rasterize-icons.swgs --num-cores 6.
 #import("pixel", location: "swag@std")
 using Core, Pixel
 

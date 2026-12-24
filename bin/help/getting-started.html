@@ -26,19 +26,19 @@
 <main class="container single-page">
 <section class="right"><article class="right-page" id="content">
 <h1 id="Getting_started">Getting started</h1>
-<p>You will have a Swag program running soon. First you get <span class="code-inline">swcs</span>, the compiler. Then you run a script, which is the fastest way to try the language, and grow it into a project when you need one.</p>
-<p><span class="code-inline">Swag</span> is the language and <span class="code-inline">swcs</span> is the compiler. Both Windows and Linux on x86-64 are supported, as hosts and as targets.</p>
+<p>You will have a Swag program running soon. First you get <span class="code-inline">swc</span>, the compiler. Then you run a script, which is the fastest way to try the language, and grow it into a project when you need one.</p>
+<p><span class="code-inline">Swag</span> is the language and <span class="code-inline">swc</span> is the compiler. Both Windows and Linux on x86-64 are supported, as hosts and as targets.</p>
 <h2 id="_1__Get_the_compiler">1. Get the compiler</h2>
-<p>Download the <span class="code-inline">swag</span> archive of your system from the <a href="https://github.com/swag-lang/swc/releases/latest">latest release</a>, and extract it where you want to keep it. It holds <span class="code-inline">swcs</span>, the runtime, the standard modules, the examples and these pages. <span class="code-inline">swcs</span> contains its own linker, so there is nothing else to install.</p>
+<p>Download the <span class="code-inline">swag</span> archive of your system from the <a href="https://github.com/swag-lang/swc/releases/latest">latest release</a>, and extract it where you want to keep it. It holds <span class="code-inline">swc</span>, the runtime, the standard modules, the examples and these pages. <span class="code-inline">swc</span> contains its own linker, so there is nothing else to install.</p>
 <p>Add the folder to your <span class="code-inline">PATH</span>, open a new terminal, then check the result:</p>
-<div class="code-block"><span class="SCde">swcs help</span></div>
-<p>Keep <span class="code-inline">swcs</span> in that folder: it finds <span class="code-inline">runtime</span> and <span class="code-inline">std</span> beside itself. On Linux, a program with a window also needs X11 or XWayland, and the packages <span class="code-inline">libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0</span>. Sound needs <span class="code-inline">libfaudio0</span>.</p>
+<div class="code-block"><span class="SCde">swc help</span></div>
+<p>Keep <span class="code-inline">swc</span> in that folder: it finds <span class="code-inline">runtime</span> and <span class="code-inline">std</span> beside itself. On Linux, a program with a window also needs X11 or XWayland, and the packages <span class="code-inline">libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0</span>. Sound needs <span class="code-inline">libfaudio0</span>.</p>
 <p>To work on the compiler itself, see <a href="how-to-build-swag.html">Build Swag from source</a>.</p>
 <h2 id="_2__Run_a_script">2. Run a script</h2>
 <p>Create a standalone script and run it directly:</p>
-<div class="code-block"><span class="SCde">swcs new script hello
-swcs hello.swgs</span></div>
-<p><span class="code-inline">swcs new script</span> adds the <span class="code-inline">.swgs</span> extension when it is omitted and never overwrites an existing file. The generated source is the whole program:</p>
+<div class="code-block"><span class="SCde">swc new script hello
+swc hello.swgs</span></div>
+<p><span class="code-inline">swc new script</span> adds the <span class="code-inline">.swgs</span> extension when it is omitted and never overwrites an existing file. The generated source is the whole program:</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#main</span>
 {
     <span class="SNsp">Swag</span>.<span class="SFct">print</span>(<span class="SStr">"Hello, world!\n"</span>)
@@ -63,8 +63,8 @@ swcs hello.swgs</span></div>
 <p>The <span class="code-inline">swag@std</span> location is the standard library that sits beside the compiler. The first run builds the module and caches the result, so later runs start quickly. The <a href="std.html">standard library</a> has modules for collections, files, text, JSON, networking, graphics, audio, video and desktop interfaces.</p>
 <h2 id="_4__Start_a_project">4. Start a project</h2>
 <p>When a program has several modules, needs a native executable, or will be consumed by another module, use a workspace:</p>
-<div class="code-block"><span class="SCde">swcs new module hello
-swcs run --workspace hello --workspace-module hello</span></div>
+<div class="code-block"><span class="SCde">swc new module hello
+swc run --workspace hello --workspace-module hello</span></div>
 <p>The first command creates this source tree:</p>
 <div class="code-block"><span class="SCde">hello/
 `-- modules/
@@ -84,24 +84,24 @@ swcs run --workspace hello --workspace-module hello</span></div>
 <tr><td>Global dependency cache</td><td>Content-addressed artifacts shared by every workspace</td></tr>
 </tbody>
 </table>
-<p>Add another module to the same workspace with <span class="code-inline">swcs new module tools --workspace hello</span>.</p>
+<p>Add another module to the same workspace with <span class="code-inline">swc new module tools --workspace hello</span>.</p>
 <h2 id="Choose_a_configuration">Choose a configuration</h2>
-<div class="code-block"><span class="SCde">swcs build -w hello -m hello
-swcs build -w hello -m hello -bc devmode
-swcs build -w hello -m hello -bc release
-swcs build -w hello -m hello --debug</span></div>
-<p><span class="code-inline">devmode</span> is the default. It keeps safety and sanity checks while using optimized code, so it is the right choice while you write the program. <span class="code-inline">release</span> drops the runtime guards and favors speed. Neither emits debug information. Add <span class="code-inline">--debug</span> when a debugger needs symbols and line mappings; the build then keeps its artifacts in a directory of its own, so the plain build is never disturbed. <span class="code-inline">swcs help build</span> lists every option, and <span class="code-inline">--show-config</span> prints the resolved toolchain and output paths.</p>
+<div class="code-block"><span class="SCde">swc build -w hello -m hello
+swc build -w hello -m hello -bc devmode
+swc build -w hello -m hello -bc release
+swc build -w hello -m hello --debug</span></div>
+<p><span class="code-inline">devmode</span> is the default. It keeps safety and sanity checks while using optimized code, so it is the right choice while you write the program. <span class="code-inline">release</span> drops the runtime guards and favors speed. Neither emits debug information. Add <span class="code-inline">--debug</span> when a debugger needs symbols and line mappings; the build then keeps its artifacts in a directory of its own, so the plain build is never disturbed. <span class="code-inline">swc help build</span> lists every option, and <span class="code-inline">--show-config</span> prints the resolved toolchain and output paths.</p>
 <h2 id="Where_to_go_next">Where to go next</h2>
 <ul>
 <li><b>Learn the language.</b> Take the <a href="language.html#_001_002_language_tour_swg">language tour</a>, then read the chapters in order or jump to the topic you need.</li>
-<li><b>Find the command.</b> The <a href="language.html#_001_004_swcs_command_line_swg_The__swcs__Command_Line">`swcs` command-line reference</a> lists every command and option.</li>
+<li><b>Find the command.</b> The <a href="language.html#_001_004_swc_command_line_swg_The__swc__Command_Line">`swc` command-line reference</a> lists every command and option.</li>
 <li><b>Organize a project.</b> Read about <a href="language.html#_002_001_workspaces_modules_and_dependencies_swg_Workspaces_and_Modules">workspaces and modules</a>.</li>
 <li><b>Use the libraries.</b> Browse the <a href="std.html">standard library</a> and the <a href="swag.runtime.html">runtime API</a>.</li>
 <li><b>Read real code.</b> Run the programs under <a href="https://github.com/swag-lang/swc/tree/master/bin/examples">`bin/examples`</a>.</li>
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swcs</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

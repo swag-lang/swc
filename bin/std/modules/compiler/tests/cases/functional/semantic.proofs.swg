@@ -1,4 +1,4 @@
-// What is proven not to be null, and what makes it unknown again: writing it, or taking its address. As in `swc`,
+// What is proven not to be null, and what makes it unknown again: writing it, or taking its address. As in `swc-cpp`,
 // a call does not, whatever the function writes.
 
 private const Methods =
@@ -409,7 +409,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
     expectOutput(source, "333")
 }
 
-// What `swc` forgets before a loop can be asserted again in it, although nothing there changes it.
+// What `swc-cpp` forgets before a loop can be asserted again in it, although nothing there changes it.
 #test
 {
     let source =

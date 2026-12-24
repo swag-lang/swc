@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // One run of consecutive file blocks stored in consecutive container blocks.

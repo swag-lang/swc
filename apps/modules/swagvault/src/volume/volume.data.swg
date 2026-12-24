@@ -215,6 +215,11 @@ impl Volume
     // Writes one logical block of a node to a newly allocated block, and releases the allocation
     // when the write fails.
     mtd writeBlock(nodeId, logical: u64, source: [..] const u8) fail
+        where ends .blocks.deferredFree
+        where ends .blocks.free
+        where ends .touched
+        where ends .metadataTouched
+        where ends any Node.blocks
     {
         Swag.assert(source.count == BlockSize)
         let allocated = try .blocks.allocateRun(1)
@@ -238,6 +243,11 @@ impl Volume
 
     // Writes whole logical blocks of a node in batches of newly allocated runs.
     mtd writeFullBlocks(nodeId, logical: u64, source: [..] const u8) fail
+        where ends .blocks.deferredFree
+        where ends .blocks.free
+        where ends .touched
+        where ends .metadataTouched
+        where ends any Node.blocks
     {
         Swag.assert(source.count != 0 and source.count % BlockSize == 0)
         var doneBlocks = 0_u64
@@ -270,6 +280,8 @@ impl Volume
     mtd freeNodeBlocks(node: *Node)
         where ends .blocks.deferredFree
         where ends .touched
+        where ends node.blocks
+        where ends .metadataTouched
     {
         for mapping in node.blocks
         {
@@ -284,6 +296,8 @@ impl Volume
     mtd trimNode(node: *Node, newSize: u64)
         where ends .blocks.deferredFree
         where ends .touched
+        where ends node.blocks
+        where ends .metadataTouched
     {
         var keepBlocks = newSize / BlockSize
         if newSize % BlockSize
@@ -317,6 +331,11 @@ impl Volume
     // Clears the bytes past the old end in the last block, so a file that grows never shows
     // what a shrink left there.
     mtd zeroOldTail(nodeId, oldSize, newSize: u64) fail
+        where ends .blocks.deferredFree
+        where ends .blocks.free
+        where ends .metadataTouched
+        where ends .touched
+        where ends any Node.blocks
     {
         if newSize <= oldSize or oldSize % BlockSize == 0
         {
@@ -345,6 +364,9 @@ impl Volume
     mtd resizeNode(nodeId, newSize: u64) fail
         where ends .blocks.deferredFree
         where ends .touched
+        where ends .metadataTouched
+        where ends any Node.blocks
+        where ends .blocks.free
     {
         try .requireWritable()
         let node = unwrap .nodeById(nodeId)
@@ -453,6 +475,10 @@ impl Volume
     // size. Returns the bytes written.
     mtd writeNode(nodeId: u64, offset: u64, source: [..] const u8, writeToEnd, constrained: bool)->u32 fail
         where ends .touched
+        where ends .blocks.deferredFree
+        where ends .metadataTouched
+        where ends .blocks.free
+        where ends any Node.blocks
     {
         try .requireWritable()
         let node = try .fileNode(nodeId)

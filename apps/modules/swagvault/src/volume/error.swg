@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // What went wrong, in the terms the caller above the volume can act on.

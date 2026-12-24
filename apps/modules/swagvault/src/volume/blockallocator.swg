@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // A run of consecutive blocks, `[first, first + count)`.
@@ -41,6 +43,7 @@ impl BlockAllocator
     // a journal record describe a change without naming a single free extent.
     mtd rebuild(used: *const BitArray, blockCount: u64)
         where ends .free
+        where ends .deferredFree
     {
         .free.clear()
         .deferredFree.clear()
@@ -107,6 +110,7 @@ impl BlockAllocator
     // Keeping one logical transfer physically adjacent is what lets the host combine its I/O and
     // keeps the node map proportional to extents rather than to every 4 KiB block.
     mtd allocateRun(maximumCount: u64)->FreeExtent fail
+        where ends .free
     {
         if .free.isEmpty()
         {
@@ -122,6 +126,7 @@ impl BlockAllocator
     // Takes `count` blocks from the start of free extent `index`, and drops the extent once it is
     // used up.
     mtd takeFront(index, count: u64)->FreeExtent
+        where ends .free
     {
         let result = FreeExtent{.free[index].first, count}
         .free[index].first += count
@@ -138,6 +143,7 @@ impl BlockAllocator
     // Takes adjacent blocks strictly below `limit`. Shrinking uses this to evacuate the tail
     // without accidentally choosing another block that the new geometry will discard.
     mtd allocateRunBelow(limit, maximumCount: u64)->FreeExtent fail
+        where ends .free
     {
         Swag.assert(maximumCount != 0)
         for index in reversed(.free.count) where .free[index].first < limit
@@ -158,6 +164,7 @@ impl BlockAllocator
 
     // Discards free extents outside a new, smaller geometry.
     mtd trim(limit: u64)
+        where ends .free
     {
         for index in reversed(.free.count)
         {
@@ -179,7 +186,8 @@ impl BlockAllocator
     }
 
     // Takes one block from the highest free extent.
-    mtd allocate()->u64 fail => (try .allocateRun(1)).first
+    mtd allocate()->u64 fail
+        where ends .free => (try .allocateRun(1)).first
 
     // Returns the blocks `[first, first + count)` to the free list, merging them with their
     // neighbours.
@@ -249,7 +257,11 @@ impl BlockAllocator
     }
 
     // Forgets the deferred extents [[BlockAllocator.publishDeferred]] has returned.
-    mtd completeCommit() { .deferredFree.clear() }
+    mtd completeCommit()
+        where ends .deferredFree
+    {
+        .deferredFree.clear()
+    }
 
     // Returns the number of blocks that are free now, deferred ones excluded.
     mtd freeBlockCount()->u64 => .freeBlocksCount

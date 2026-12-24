@@ -14,6 +14,11 @@ impl Volume
     // Shrinking is [[Volume.shrink]], which first moves the blocks above the new end.
     mtd grow(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -90,6 +95,11 @@ impl Volume
     // existing volume whenever its current file size has become identifying.
     mtd reapplyCamouflage(progress: maybe *VolumeProgress = null) fail
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -139,6 +149,12 @@ impl Volume
     // Changes the capacity in either direction, through [[Volume.grow]] or [[Volume.shrink]].
     mtd resize(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
         where ends .blocks.free
+        where ends .nodes
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         if requestedSize > .containerSize
         {
@@ -175,6 +191,7 @@ impl Volume
     // `plain` buffer, and returns the progress total `moved` grown by the bytes it moved.
     mtd relocateBelow(node: *Node, limit: u64, plain: [..] u8, progress: maybe *VolumeProgress, moved: u64)->u64 fail
         where ends node.blocks
+        where ends .blocks.free
     {
         var result = moved
         var updated: Array!{BlockMapping}
@@ -229,6 +246,13 @@ impl Volume
     // old file length remain valid; after it lands, an interrupted truncation is completed by
     // [[Volume.open]].
     mtd shrink(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
+        where ends .blocks.free
+        where ends .nodes
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd

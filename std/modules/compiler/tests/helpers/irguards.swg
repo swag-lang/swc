@@ -209,6 +209,11 @@ private impl IrGuardRandomizer
                 return result
             }
 
+            if .dice.chance(70)
+            {
+                return .wideProduct(left, .dice.chance(30) ? b.integer(type, .dice.pick([2_s64, 8, 10, -3, 1024])) : right, isSigned)
+            }
+
             // The quotient gives the other operand back.
             let result  = b.op(.Mul, type, left, right)
             let divide  = b.addBlock()
@@ -221,6 +226,26 @@ private impl IrGuardRandomizer
             b.begin(next)
             return result
         }
+    }
+
+    // Tests a product on its high half, the way that the semantic pass does.
+    mtd wideProduct(left, right: u32, isSigned: bool)->u32
+    {
+        let b      = ref .b
+        let high   = b.op(.MulHigh, .I64, left, right)
+        let result = b.op(.Mul, .I64, left, right)
+        if not isSigned
+        {
+            .stopIf(b.op(.Ne, .I64, high, b.integer(.I64, 0)))
+            return result
+        }
+
+        let sign   = b.integer(.I64, 63)
+        let first  = b.op(.And, .I64, b.op(.ShrS, .I64, left, sign), right)
+        let second = b.op(.And, .I64, b.op(.ShrS, .I64, right, sign), left)
+        let whole  = b.op(.Sub, .I64, b.op(.Sub, .I64, high, first), second)
+        .stopIf(b.op(.Ne, .I64, whole, b.op(.ShrS, .I64, result, sign)))
+        return result
     }
 
     mtd expression(type: IrType)->u32

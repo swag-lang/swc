@@ -100,8 +100,12 @@ in [src/backlog/](../src/backlog/README.md).
   executable, with structures and variable arguments. The sources of `linux` have no error left; its
   tests lack the synchronization types of the runtime.
 - Evidence: a function of the program that follows the C convention cannot take or return a structure,
-  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors, the foreign
-  functions at compile time and the static libraries (`link` and `#foreignlib` name nothing) are missing.
+  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors and the foreign
+  functions at compile time are missing.
+- Evidence: a Linux program holds the C and C++ objects of the archives that `link` names, with their constructors, their
+  destructors and their exceptions, and `-ak static-library` writes an archive. The C++ part of
+  `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the output directory while the
+  program of `swcs run` starts in the current one. A program for Windows with an archive is refused.
 - Evidence: plain and tagged unions are laid out, built, compared and proven. A plain union can have one field
   with a `opDrop`, `opPostCopy` or `opPostMove`, which it always applies; several are refused, and so is a constant
   of a union that replaces only a part of an address (`bin/unittests/native/types/union_constant_relocations.swg`).

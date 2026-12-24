@@ -125,6 +125,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
   Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
   or an integer that is not proven keeps its test, and is an error only where `never panics` is.
+- Evidence: `values.writes.swg` and `values.condition.later.swg` hold the cases of `never writes`. A strict caller needs this
+  promise on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in `tests/strict/support`.
+- Question: a private function that writes only through its parameter, called with a variable of the caller, is refused in
+  `fillsLocal`: the promise is one bit, and does not say which parameter is written.
+- Evidence: `values.writes_closure.swg` is refused in the same way: a closure that writes what it captured by reference.
 - Next: the conditions at the calls and `Swag.prove`, with the reads of memory that nothing changed. Then the clauses of interfaces
   and of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

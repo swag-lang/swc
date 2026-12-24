@@ -50,6 +50,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
             traits.attributes = readAttributes(program, unit, list, .File, traits.attributes, parent)
             program.units[unit].isStrict = cast(bool, traits.attributes.flags & .StrictSafety)
             program.units[unit].isCalm   = program.units[unit].isStrict and deniesPanics(program, unit)
+            program.isStrict  = program.isStrict or program.units[unit].isStrict
         }
         else if mode == cast(u32, cast(u8, GlobalMode.If))
         {
@@ -1560,8 +1561,8 @@ private func resolveVariable(program: *Program, id: SymbolId)
 
     if isConst
     {
-        value       = wholeConstant(ref body, value, init != 0 ? init : symbol.node)
-        value.flags |= .Constant
+        value                     = wholeConstant(ref body, value, init != 0 ? init : symbol.node)
+        value.flags               |= .Constant
         program.symbols[id].value = value
         program.symbols[id].type  = value.isError() ? Native.Invalid : type
         return

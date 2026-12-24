@@ -49,7 +49,8 @@ impl EffectReader
     // Adds a finding for each operation of a function that does what its signature denies.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
     {
-        let never = function.signatures.of(function.index).never
+        // The checker of the threads knows what takes a lock or waits.
+        let never = function.signatures.of(function.index).never & ~(Effects.Locks | .Waits)
         if never == .Zero
         {
             return

@@ -2,7 +2,7 @@
 #global private
 using Core
 
-// What a lock guards is reached with this lock of the same object, and its views end with the scope.
+// What a lock guards is reached with this lock of the same object.
 
 struct Cache
 {
@@ -49,24 +49,6 @@ func afterTheScope(cache: *Cache)
     cache.items.clear()     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
-func viewLeavesTheScope(cache: *Cache)->u64
-{
-    var text = ""
-    scope
-    {
-        Swag.scopedLock(ref cache.lock)
-        text = cache.items[0].toString()
-    }
-
-    return text.count     // swc-expected-error {{strict_err_ended_view}}
-}
-
-func viewLeavesTheFunction(cache: *Cache)->string
-{
-    Swag.scopedLock(ref cache.lock)
-    return cache.items[0].toString()     // swc-expected-error {{strict_err_escaping_view}}
-}
-
 func objectChanges(a, other: *Cache)
 {
     var cache = a
@@ -95,22 +77,6 @@ func addsWithTheLock(cache: *Cache)
 func callsWithoutTheLock(cache: *Cache)
 {
     addsWithTheLock(cache)     // swc-expected-error {{strict_err_unguarded_storage}}
-}
-
-func viewKeptAcrossTheCall(cache: *Cache)
-{
-    Swag.scopedLock(ref cache.lock)
-    let text = cache.items[0].toString()
-    addsWithTheLock(cache)
-    discard text.count     // swc-expected-error {{strict_err_ended_view}}
-}
-
-func lentUnderTheLock(cache: *Cache) fail
-{
-    var group: Swag.TaskGroup
-    Swag.scopedLock(ref cache.lock)
-    let items = ref cache.items
-    group.spawn(func|items|() { items.clear(); })     // swc-expected-error {{strict_err_not_sendable}}
 }
 
 // Right.

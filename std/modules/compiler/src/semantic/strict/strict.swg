@@ -15,8 +15,9 @@ struct StrictFunction
     signatures: *const StrictSignatures
     index:      u32     // Number of the function in the program
     info:       *const FunctionInfo
-    code:       *const IrFunction     // Its code, before the optimizer
-    marks:      *const KeptMarks      // What the code generator knows of this code
+    code:       *const IrFunction        // Its code, before the optimizer
+    marks:      *const KeptMarks         // What the code generator knows of this code
+    effects:    *const ThreadEffects     // What the calls take and wait for
 }
 
 // Fills one placeholder of a message, or none when it has no name.
@@ -36,6 +37,37 @@ struct StrictFinding
     args:   [3] StrictArgument     // Values of the message
 }
 
+// Returns the text of an instruction of a function, which has no finding yet. In a macro of another source, it is the call.
+func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
+{
+    let program  = function.program
+    let unit     = ref program.units[function.info.unit]
+    let position = function.code.code[at].position
+    if position >= unit.base and position - unit.base < unit.source.count()
+    {
+        let start = position - unit.base
+        for ref token, i in unit.syntax.tokens.items where token.start == start
+        {
+            return {function.info.unit, start, unit.syntax.tokens.lengthOf(cast(u32, i)), .StrictErrEffect}
+        }
+    }
+
+    var node   = function.info.node
+    var number = function.marks.expansionAt(at)
+    while number != 0
+    {
+        let call = ref program.expansionCalls[number - 1]
+        if call.unit == function.info.unit
+        {
+            node = call.node
+        }
+
+        number = call.outer
+    }
+
+    return program.placeOf(function.info.unit, node)
+}
+
 // Reuses its memory from one function to the next.
 private struct StrictWorker
 {
@@ -47,16 +79,28 @@ private struct StrictWorker
     visits:   HashTable!{u32, bool}     // Functions that are in the order, or false for those that wait for one
 }
 
+// Tells whether a body comes from a source, and not from the compiler or from another library.
+private func isWritten(kind: FunctionKind)->bool
+{
+    switch kind
+    {
+    case .Normal, .Test, .Main, .Run, .Init, .PreMain, .Drop, .Compute: return true
+    default:                                                          return false
+    }
+}
+
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
 {
     // A source is checked by one thread: what one of its functions does tells what another one needs.
+    var list:  Array!{u32}
     var units: Array!{Array!{u32}}
     var known: HashTable!{u32, u32}
     for ref info, i in program.functions where info.bodyState == .Done and
+                                               info.attributes.foreign == 0 and
+                                               isWritten(info.kind) and
                                                info.target < program.module.functions.count and
-                                               program.units[info.unit].isStrict and
-                                               (info.kind < .View or info.kind == .Judged)
+                                               program.units[info.unit].isStrict
     {
         let entry = known.findOrAdd(info.unit)
         if entry.value == 0
@@ -66,6 +110,7 @@ func checkStrict(program: *Program, workers = 0_u32)
         }
 
         units[entry.value - 1].add(cast(u32, i))
+        list.add(cast(u32, i))
     }
 
     if units.isEmpty()
@@ -74,7 +119,9 @@ func checkStrict(program: *Program, workers = 0_u32)
     }
 
     var signatures: StrictSignatures
+    var effects:    ThreadEffects
     signatures.read(program)
+    effects.read(program, ref list)
 
     // Each thread takes the sources that have its number in turn.
     let threads = Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount())
@@ -82,7 +129,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     discard states.emplaceInitAddress(threads)
 
     let shared = cast(*const Program, program)
-    Driver.forEachIndex(threads, threads, func|shared, ref states, ref units, ref signatures|(number: u64)
+    Driver.forEachIndex(threads, threads, func|shared, ref states, ref units, ref signatures, ref effects|(number: u64)
     {
         let state = ref states[number]
         var at    = number
@@ -98,7 +145,8 @@ func checkStrict(program: *Program, workers = 0_u32)
                     index: index,
                     info: info,
                     code: ref shared.module.functions[info.target],
-                    marks: ref shared.marks[info.target]}
+                    marks: ref shared.marks[info.target],
+                    effects: ref effects}
                 state.memory.check(ref function, ref state.findings)
                 state.threads.check(ref function, ref state.findings)
                 state.values.check(ref function, ref state.findings)
@@ -157,6 +205,37 @@ impl StrictWorker
     }
 }
 
+// Adds a mistake at a position of the sources, which is shown up to the end of its word.
+func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunction, id: DiagnosticId, position: u32, args: StrictArgument...)
+{
+    let program = function.program
+    let unit    = unitAt(program, position, function.info.unit)
+    let start   = position - program.units[unit].base
+    let tokens  = ref program.units[unit].syntax.tokens
+    var low     = 0_u64
+    var high    = tokens.items.count
+    while low + 1 < high
+    {
+        let middle = (low + high) / 2
+        if tokens.items[middle].start <= start
+        {
+            low = middle
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    var finding = StrictFinding{unit: unit, start: tokens.items[low].start, length: tokens.lengthOf(cast(u32, low)), id: id}
+    for ref arg, i in args
+    {
+        finding.args[i] = deref arg
+    }
+
+    findings.add(#move finding)
+}
+
 // Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.
 private func report(program: *Program, states: *Array!{StrictWorker})
 {
@@ -184,9 +263,16 @@ private func report(program: *Program, states: *Array!{StrictWorker})
         return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
     })
 
+    var trusted: TrustedCode
+    trusted.read(program)
     for index, i in order
     {
         let item = ref all[index]
+        if trusted.accepts(item)
+        {
+            continue
+        }
+
         if i != 0
         {
             let last = ref all[order[i - 1]]

@@ -327,7 +327,7 @@ func lowerFunction(program: *Program, index: u32)
         parent: info.container,
         receiver: info.receiver,
         returnType: info.returnType,
-        checks: info.attributes.checks,
+        checks: checksOfBody(program, ref info),
         isNative: cast(bool, info.attributes.flags & .Native),
         isWindows: cast(bool, info.attributes.flags & .Windows),
         warnings: info.attributes.warnings,
@@ -558,6 +558,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     let builder = ref body.builder
     builder.start(name.toString(), type)
     builder.isStrict   = program.units[info.unit].isStrict
+    builder.isAsked    = program.isStrict
     body.shown         = {}
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
     builder.target.hasNewResult = inMemory

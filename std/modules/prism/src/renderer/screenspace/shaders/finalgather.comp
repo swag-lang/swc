@@ -55,7 +55,7 @@ vec3 gatherVisibility(vec3 origin, vec3 direction, float distance)
 // copies the two rays of this function to every place that calls it, and the driver takes much
 // longer than twice the time over twice the rays: each stage calls it once, and the sky shares the
 // shadow ray of the lights.
-vec3 gatherLight(TraceSurface s, bool uncached, inout TraceRandom random)
+vec3 gatherLight(TraceSurface s, bool uncached, bool corner, inout TraceRandom random)
 {
     vec3  incident  = vec3(0.0);
     float intensity = probeParams().z;
@@ -66,7 +66,7 @@ vec3 gatherLight(TraceSurface s, bool uncached, inout TraceRandom random)
         float weight = intensity;
         if (k == 0u)
         {
-            vec4 probes = sampleProbeIrradiance(s.position, s.geometric, s.normal);
+            vec4 probes = corner ? vec4(0.0) : sampleProbeIrradiance(s.position, s.geometric, s.normal);
             incident = probes.rgb * probes.a;
             // Only the separate emissive pass removes direct emission from
             // the volume. A sparse emitter already lights its covered share.
@@ -99,7 +99,7 @@ vec3 gatherLight(TraceSurface s, bool uncached, inout TraceRandom random)
 
 // Light that reaches a hit, from its cell. The first ray of a frame to meet the cell claims its
 // refresh.
-vec3 gatherIncident(TraceSurface s, inout TraceRandom random)
+vec3 gatherIncident(TraceSurface s, GatherPoint point, inout TraceRandom random)
 {
     uvec4 entry;
     uint  cell  = gatherCellFind(gatherCellKey(s, random), entry);
@@ -112,8 +112,15 @@ vec3 gatherIncident(TraceSurface s, inout TraceRandom random)
             gatherClaim(cell, entry, count, s);
     }
 
-    // A cell of the table and a surface without one share this call: see `gatherLight`.
-    return count == 0.0 ? gatherLight(s, true, random) : light;
+    if (count != 0.0)
+        return light;
+
+    // At a crease the probes interpolated at the hit can lie beyond the
+    // receiver plane. Trace sky visibility there until the cell has light.
+    float height = dot(s.position - point.position, point.normal);
+    bool corner = traceFrame.environment.x > 0.0 && abs(dot(s.geometric, point.normal)) < 0.5 &&
+                  abs(height) < 1.5 * probeCascadeSpacing(0u).x;
+    return gatherLight(s, true, corner, random);
 }
 
 // Refreshes the cell at `claimed`, which a ray claimed where it met surface `s`: lights it again and
@@ -167,7 +174,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
             }
         }
 
-        vec3 received = gatherLight(s, uncached, random);
+        vec3 received = gatherLight(s, uncached, false, random);
         if (uncached)
         {
             light = received;
@@ -304,13 +311,13 @@ ivec2 gatherTile()
 }
 
 // Light the surface at a hit scatters, without its emission where the receiver pass adds it.
-vec3 gatherDiffuse(TraceSurface s, uint frame, uint index, uint stream)
+vec3 gatherDiffuse(TraceSurface s, uint frame, uint index, uint stream, GatherPoint point)
 {
     uint originalLane = gatherSlot() * 8u + gl_LocalInvocationID.x % 8u;
     TraceRandom random = traceRandom(uvec2(gatherTile()), frame, originalLane * 64u + index * 2u + stream);
     vec3 emission = gatherEmittersLit ? vec3(0.0) : s.emission * probeParams().z;
     vec3 scatter  = gatherScatter(s, random);
-    return scatter * gatherIncident(s, random) / Pi + emission;
+    return scatter * gatherIncident(s, point, random) / Pi + emission;
 }
 
 // Follows one ray of a receiver to the first surface, lit by its cell of `gathersurface.glsl`,
@@ -383,7 +390,7 @@ GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, 
         if (met && !lit)
             light += weight * s.baseColor;
         [[dont_flatten]] if (lit)
-            light += weight * gatherDiffuse(s, frame, index, bounce);
+            light += weight * gatherDiffuse(s, frame, index, bounce, point);
         if (!lit)
             break;
         if (bounce != 0u)

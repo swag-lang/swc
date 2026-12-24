@@ -69,6 +69,7 @@ struct StrictSignatures
         globals: Array!{StrictGlobal}     // In the order of their places
         methods: HashTable!{u32, u32}     // By function that implements a method of an interface: this method
         ending:  Array!{u32}              // Functions `opDrop` that end what their type only shows
+        circles: CallCircles              // Circles of calls of the module
     }
 
     structs: StructFacts
@@ -127,6 +128,12 @@ impl StrictSignatures
         return low < .globals.count and .globals[low].first <= offset ? .globals.opIndexPtr(low) : null
     }
 
+    // Returns the number in the program of a function of the host, or [[Compiler.NoValue]].
+    mtd const ofHost(host: u32)->u32 => host < .hosts.count ? .hosts[host] : NoValue
+
+    // Tells whether a call from a function of the module to another one is a part of a circle of calls.
+    mtd const isCircle(caller, target: u32)->bool => .circles.contains(caller, target)
+
     // Reads the signature of every function.
     mtd read(program: *Program)
     {
@@ -139,6 +146,8 @@ impl StrictSignatures
 
         .structs.read(program, ref .owners)
         .readTargets(program)
+
+        var needsCircles: bool
         .items.resize(program.functions.count)
         for i in .items.count
         {
@@ -146,6 +155,8 @@ impl StrictSignatures
             let item = .items.opIndexPtr(i)
             item.never   = info.never
             item.isKnown = true
+            needsCircles = needsCircles or info.never & .Recurses != .Zero and program.units[info.unit].isStrict
+
             if info.clauseCount != 0
             {
                 item.clauses = program.clauses[info.firstClause until info.firstClause + info.clauseCount]
@@ -169,6 +180,11 @@ impl StrictSignatures
                 .methods.add(cast(u32, i), method)
                 item.isInferred = false
             }
+        }
+
+        if needsCircles
+        {
+            .circles.build(ref program.module)
         }
 
         .readEnders(program)

@@ -100,6 +100,12 @@ private func isTyped(program: *const Program, info: *const FunctionInfo)->bool
     return true
 }
 
+// Returns whether the compiler ran a function and took its code out, since nothing else calls it: its value is a constant.
+private func isTaken(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return info.kind == .Compute and program.module.functions[info.target].values.count == 0
+}
+
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
 {
@@ -112,6 +118,7 @@ func checkStrict(program: *Program, workers = 0_u32)
                                                isWritten(info.kind) and
                                                isTyped(program, info) and
                                                info.target < program.module.functions.count and
+                                               not isTaken(program, info) and
                                                program.units[info.unit].isStrict
     {
         let entry = known.findOrAdd(info.unit)

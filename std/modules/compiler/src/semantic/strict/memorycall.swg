@@ -14,6 +14,16 @@ struct ShownPart
     isExact: bool     // It has the type that the view shows, and nothing else in it has
 }
 
+// Holds a value whose addresses are read, and how many of them lead to it.
+struct ShownStep
+{
+    region: u32
+    first:  u64
+    size:   u64
+    from:   TypeId
+    depth:  u32
+}
+
 impl MemoryChecker
 {
     mtd readCall(at: u32, inst: *const IrInst)
@@ -500,9 +510,11 @@ impl MemoryChecker
         }
 
         discard kind
+        .keptParts.clear()
         .keepWords(at, target, target.region, target.first, words.toSlice(), sources, callee, 0)
     }
 
+    // What the sources show for a type is found once: the same type comes back in each part of a large object.
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)
     {
         const MaxDepth = 4_u32
@@ -521,9 +533,23 @@ impl MemoryChecker
                 continue
             }
 
-            let shown = .graph.add(.Zero, 0, word.target)
-            if .show(shown, word.target, sources)
+            var parts = .keptParts.tryFind(word.target)
+            if parts == null
             {
+                var found: Array!{ShownPart}
+                for source in sources
+                {
+                    .addParts(source, word.target, ref found)
+                }
+
+                .keptParts.add(word.target, #move found)
+                parts = .keptParts.tryFind(word.target)
+            }
+
+            if not (unwrap parts).value.isEmpty()
+            {
+                let shown = .graph.add(.Zero, 0, word.target)
+                .showParts(shown, word.target, ref parts.value)
                 .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee})
                 .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
             }
@@ -560,24 +586,30 @@ impl MemoryChecker
             .addParts(source, type, ref parts)
         }
 
-        if parts.isEmpty()
+        if not parts.isEmpty()
         {
-            // What the places cannot have themselves comes from elsewhere.
-            for source in sources where isResult
-            {
-                .graph.link(region, {kind: .Shown, region: source.region, first: source.first, size: source.size})
-            }
-
-            return isResult
+            .showParts(region, type, ref parts)
+            return true
         }
 
+        // What the places cannot have themselves comes from elsewhere.
+        for source in sources where isResult
+        {
+            .graph.link(region, {kind: .Shown, region: source.region, first: source.first, size: source.size})
+        }
+
+        return isResult
+    }
+
+    private mtd showParts(region: u32, type: TypeId, parts: *const Array!{ShownPart})
+    {
         if parts.count == 1
         {
             let part = parts[0]
             if part.isExact
             {
                 .graph.unite(region, part.region)
-                return true
+                return
             }
 
             // Two calls that show the same place give the same region.
@@ -586,7 +618,7 @@ impl MemoryChecker
             if known != null
             {
                 .graph.unite(region, known.value)
-                return true
+                return
             }
 
             .loose.add(key, region)
@@ -598,7 +630,6 @@ impl MemoryChecker
         }
 
         .graph.regions[.graph.find(region)].isLoose = true
-        return true
     }
 
     // Lists the regions that an address of a type can show in a place, or through it.
@@ -628,7 +659,7 @@ impl MemoryChecker
             }
         }
 
-        .addShownParts(source.region, source.first, source.size, source.type, type, parts, 0)
+        .addShownParts(source.region, source.first, source.size, source.type, type, parts)
         if parts.count > 1
         {
             for i in start until parts.count
@@ -638,15 +669,32 @@ impl MemoryChecker
         }
     }
 
-    // Lists what the addresses of a value show, and not the value.
-    mtd addShownParts(region: u32, first, size: u64, from, type: TypeId, parts: *Array!{ShownPart}, depth: u32)
+    // Lists what the addresses of a value show, and not the value. Views behind views count too, as deep as this goes.
+    //
+    // Many ways can lead to the same region: the shortest one is read, and the others give nothing more.
+    mtd addShownParts(region: u32, first, size: u64, from, type: TypeId, parts: *Array!{ShownPart})
     {
         const MaxDepth = 4_u32
-        if depth > MaxDepth or from != Native.Invalid and not .types.hasView(from)
+        .shownWalk.clear()
+        .shownSeen.clear()
+        .shownWalk.add({region, first, size, from, 0})
+        var at = 0_u64
+        while at < .shownWalk.count
         {
-            return
+            let step = .shownWalk[at]
+            at += 1
+            if step.depth <= MaxDepth and (step.from == Native.Invalid or .types.hasView(step.from))
+            {
+                .addShownStep(step, type, parts)
+            }
         }
+    }
 
+    private mtd addShownStep(step: ShownStep, type: TypeId, parts: *Array!{ShownPart})
+    {
+        let region = step.region
+        let first  = step.first
+        let from   = step.from
         var words: Array!{AddressWord}
         if from != Native.Invalid
         {
@@ -658,7 +706,7 @@ impl MemoryChecker
             while at != NoValue
             {
                 let word = .graph.words[at]
-                if meets(word.offset, 8, first, size)
+                if meets(word.offset, 8, first, step.size)
                 {
                     words.add({word.offset, 8, Native.Invalid, .graph.regions[.graph.find(word.target)].type, word.use})
                 }
@@ -680,11 +728,13 @@ impl MemoryChecker
                 }
             }
 
-            // Views behind views count too, as deep as this goes. The type of what an `any` shows is the one of the region.
-            let inner = word.target != Native.Invalid ? word.target : .graph.regions[.graph.find(next)].type
-            if .types.hasView(inner)
+            // The type of what an `any` shows is the one of the region.
+            let goal  = .graph.find(next)
+            let inner = word.target != Native.Invalid ? word.target : .graph.regions[goal].type
+            if not .shownSeen.contains(goal)
             {
-                .addShownParts(next, 0, WholeSize, inner, type, parts, depth + 1)
+                discard .shownSeen.add(goal)
+                .shownWalk.add({goal, 0, WholeSize, inner, step.depth + 1})
             }
         }
     }

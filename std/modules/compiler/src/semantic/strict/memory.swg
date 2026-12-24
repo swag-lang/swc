@@ -159,7 +159,10 @@ struct MemoryChecker
     queue:      Array!{u32}
     roots:      Array!{MemoryRoot}
     climbed:    Array!{MemoryRoot}
-    outside:    Array!{u8}      // By region, as [[Compiler.Semantic.MemoryChecker.kindOf]] tells
+    shownWalk:  Array!{ShownStep}
+    shownSeen:  HashSet!{u32}
+    keptParts:  HashTable!{TypeId, Array!{ShownPart}}     // By type: what the values that a call keeps can show
+    outside:    Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
 
     flow:       MemoryFlow
 }

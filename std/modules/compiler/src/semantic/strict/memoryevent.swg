@@ -5,11 +5,6 @@ using Core
 
 // What each event ends, where each place comes from, and whether the signature says what the body does.
 
-// Tells who can reach a region beside the function.
-private const OnlyLocal = 0_u8
-private const OfParam   = 1_u8     // It belongs to what a parameter shows, and the caller keeps the parameters apart
-private const OfOthers  = 2_u8     // Something else can show it too
-
 impl MemoryChecker
 {
     // Ends the first walk: the regions are the last ones from here.
@@ -60,22 +55,7 @@ impl MemoryChecker
             }
         }
 
-        reset(ref .stamps, count, 0_u32)
-        .stamp = 0
-        reset(ref .outside, count, OnlyLocal)
-        for i in count where .graph.regions[i].up == i
-        {
-            .climb(cast(u32, i), 0, WholeSize, [])
-            for ref root in .climbed
-            {
-                let isShown = root.shown != NoValue
-                let kind    = root.flags == .Local or root.flags == .Fixed or root.flags == .Result
-                              ? OnlyLocal
-                              : root.flags == .Global or isShown ? OfOthers : root.flags & .Given ? OnlyLocal : OfParam
-                .outside[i] = Math.max(.outside[i], kind)
-            }
-        }
-
+        .readOutside()
         for i in .events.count
         {
             .spread(.events.opIndexPtr(i))

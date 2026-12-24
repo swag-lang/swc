@@ -146,13 +146,13 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
 }
 
 // A picture near the end of a capture of several gigabytes needs neither its rank nor the bytes before
-// it. The middle of this one is a hole, which takes no room on the disk.
+// it. The middle of each one is a hole, which takes no room on the disk. The clock of the last ones starts
+// over once or twice there.
 #static if #os == Swag.TargetOs.Linux
 {
-    #test
+    func requireNearEnd(fileBytes: u64)
     {
         const EdgeBytes = 12 * 1024 * 1024_u64
-        const FileBytes = 16 * 1024 * 1024 * 1024_u64
 
         var copies = ClockedCopies.create()
         var head, tail: Array!{u8}
@@ -165,7 +165,7 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
 
         // The clock at the end is the one a recording without the hole would have there.
         let size  = perEdge * copies.stride()
-        let total = FileBytes / copies.stride()
+        let total = fileBytes / copies.stride()
         for index in perEdge
         {
             copies.append(ref tail, (total - perEdge + index) * FixtureTicks)
@@ -202,6 +202,15 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
         requireHash(ref picture, ref hashes, 80)
         Swag.require(not reader.frameCount())
         reader.requestCancel()
+    }
+
+    #test
+    {
+        const Gigabyte = 1024 * 1024 * 1024_u64
+        for size in [16_u64, 38, 85]
+        {
+            requireNearEnd(size * Gigabyte)
+        }
     }
 }
 

@@ -249,9 +249,8 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             native.initialize = addEntry(program, "initialize", starts, ref runtime, sources, first)
         }
 
-        // The loader runs the destructors itself on Linux.
         var last = NoValue
-        if isWindows and first != NoValue
+        if first != NoValue
         {
             last = cast(u32, module.hosts.count)
             module.hosts.add(IrHostFunction{name: Native.LinkedStop, archive: inputs.archives[0].name})
@@ -262,6 +261,21 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         if isAlone and (hasEntry(program, .Drop) or hasEntry(program, .Stop)) or last != NoValue
         {
             native.finalize = addEntry(program, "finalize", stops, ref runtime, sources, NoValue, last)
+        }
+
+    case .Object where not isShared and not isWindows:
+        // What holds the object can be a program in C, which only knows the lists that a linker joins. Those of Windows are not
+        // written yet.
+        let hasStart = hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
+        let hasStop  = hasEntry(program, .Drop) or hasEntry(program, .Stop)
+        if hasStart
+        {
+            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources)
+        }
+
+        if hasStop
+        {
+            native.finalize = addEntry(program, "finalize", [.Drop, .Stop], ref runtime, sources)
         }
 
     case .Object:

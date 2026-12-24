@@ -567,7 +567,10 @@ void main()
     // weight makes the next jitter phase replace the entire leading strip.
     if (fresh)
     {
-        weight = max(weight, (rotating ? 1.75 : 0.75) * (1.0 - reactive));
+        // In a turn the next samples have very little weight on a tracked
+        // surface. Give the first reconstruction comparable confidence or
+        // one noisy lighting estimate survives across the entire pan.
+        weight = rotating ? 0.25 * (1.0 - reactive) : max(weight, 0.75 * (1.0 - reactive));
         lifetime = 0.0;
     }
 

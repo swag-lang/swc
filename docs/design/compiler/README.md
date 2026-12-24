@@ -48,7 +48,8 @@ The interpreter and the JIT consume the same IR. The interpreter is the referenc
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
 
 An evaluation at compile time gives the interpreter only what it uses. The data of the module is copied by
-pages when the program first reads them. A short evaluation runs the code as it was lowered. One that
+pages when the program first reads them, and a large program has far more of it than one evaluation reads, so the
+rest is only copied after many accesses for its size. A short evaluation runs the code as it was lowered. One that
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
 instruction of several ones. Both forms of the decoded code must give the same result.
 

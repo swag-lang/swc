@@ -33,6 +33,8 @@ struct ValueNumbering
         context:     u32     // Number that stands for the calls that can change the context of the thread
         recentLoads: [RecentLoadCount] u32     // Last loads and stores of the block, by number
         recentCount: u32
+        zeros:       [ZeroCount] ZeroRange     // Memory of the block that was cleared and not written since
+        zeroCount:   u32
         unread:      [RecentStoreCount] UnreadStore     // Stores of the block that nothing read yet
         unreadCount: u32
 
@@ -116,6 +118,15 @@ private struct UnreadStore
     size:   u32
 }
 
+// Holds bytes that are known to be zeros.
+private struct ZeroRange
+{
+    base:   u32     // Number of the address, without `offset`
+    offset: u64
+    size:   u64
+}
+
+private const ZeroCount        = 8
 private const RecentLoadCount  = 16
 private const RecentStoreCount = 16
 
@@ -459,6 +470,7 @@ private impl ValueNumbering
     mtd enterBlock(graph: *const FlowGraph, block: u32)
     {
         .recentCount = 0
+        .zeroCount   = 0
         .unreadCount = 0
         var merge = .placer.head[block]
         while merge != NoValue
@@ -643,7 +655,7 @@ private impl ValueNumbering
             .visitIndirectCall(inst)
 
         case .MemCopy, .MemZero:
-            if inst.imm != 0
+            if inst.imm != 0 and not .own.isUseless(inst.a)
             {
                 if inst.op == .MemCopy
                 {
@@ -651,7 +663,12 @@ private impl ValueNumbering
                 }
 
                 .emit(deref inst)
-                .forgetWritten(.splitAddress(inst.a, 0), inst.imm)
+                let address = .splitAddress(inst.a, 0)
+                .forgetWritten(address, inst.imm)
+                if inst.op == .MemZero
+                {
+                    .addZeros({address.base, address.offset, inst.imm})
+                }
             }
 
         case .MemEqual:
@@ -830,6 +847,11 @@ private impl ValueNumbering
     // Tells whether a call can write to `slot`, that only the function can reach.
     mtd writesSlot(inst: *const IrInst, slot: u32)->bool
     {
+        if inst.op != .Call
+        {
+            return false
+        }
+
         for value, i in rangeOf(ref .function!.arguments, inst.b, inst.imm) where .rootOfValue(value) == slot and .callees.ofArgument(inst, i).isWritten
         {
             return true
@@ -913,6 +935,18 @@ private impl ValueNumbering
         let count = .recentCount
         .emit(deref inst)
         .forgetMemory(isOwn: isOwn)
+        var zeroCount = 0_u32
+        for i in .zeroCount
+        {
+            let range = .zeros[i]
+            if .isOwn(range.base) and not .writesSlot(inst, .facts[range.base].root)
+            {
+                .zeros[zeroCount] = range
+                zeroCount += 1
+            }
+        }
+
+        .zeroCount = zeroCount
         for i in count where isOwn
         {
             // The other slots keep their content.
@@ -1162,6 +1196,57 @@ private impl ValueNumbering
                 .keepContent(loads[i])
             }
         }
+
+        let zeros     = .zeros
+        let zeroCount = .zeroCount
+        .zeroCount = 0
+        for i in zeroCount
+        {
+            let range = zeros[i]
+            if .areDisjoint(range.base, range.offset, range.size, address.base, address.offset, size)
+            {
+                .addZeros(range)
+            }
+            else if range.base == address.base
+            {
+                // The write splits the range.
+                let before = address.offset - #wrap range.offset
+                let after  = range.offset + #wrap range.size - #wrap (address.offset + #wrap size)
+                if before < range.size
+                {
+                    .addZeros({range.base, range.offset, before})
+                }
+
+                if after < range.size
+                {
+                    .addZeros({range.base, address.offset + #wrap size, after})
+                }
+            }
+        }
+    }
+
+    mtd addZeros(range: ZeroRange)
+    {
+        if .zeroCount < ZeroCount and range.size != 0
+        {
+            .zeros[.zeroCount] = range
+            .zeroCount += 1
+        }
+    }
+
+    mtd isZero(base: u32, offset: u64, size: u64)->bool
+    {
+        for i in .zeroCount
+        {
+            let range = .zeros[i]
+            let start = offset - #wrap range.offset
+            if range.base == base and start < range.size and size <= range.size - start
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // States that the place of the load `number`, of the memory before, has the same content in the one after.
@@ -1211,6 +1296,12 @@ private impl ValueNumbering
         if .canMaterialize(known)
         {
             .define(inst.dst, known)
+            return
+        }
+
+        if known == number and not isVector(inst.type) and .isZero(address.base, address.offset, sizeOf(inst.type))
+        {
+            .define(inst.dst, .numberOfConstant(inst.type, 0))
             return
         }
 
@@ -1271,6 +1362,11 @@ private impl ValueNumbering
 
     mtd visitStore(inst: *IrInst)
     {
+        if .own.isUseless(inst.a)
+        {
+            return
+        }
+
         .simplifyAddress(inst)
         let address = .splitAddress(inst.a, inst.imm)
         let value   = .numberOf(inst.b)

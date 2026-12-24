@@ -515,6 +515,16 @@ pay it: its writes are first told apart, and only those that a same read can fin
 limit that follows the number of instructions. Past it, the function is refused with the advice to cut it, and nothing
 else is told of it: the checker never goes on without an end, whatever the types lead to.
 
+A call costs what its signature says: one that ends nothing, keeps nothing and shows nothing opens none of its arguments. For
+the others, the checker has to know what is behind an argument that can be an object of the type searched. Three rules keep
+this work out of the size of the types:
+
+- For each pair of a type and a type searched, the fields that lead from one to the other are listed once for the program.
+  A pair is made at the first question, so the table has as many entries as the strict code asks for.
+- What a search found behind a place serves the next call of the function that receives the same place.
+- From the second address on, the regions of one type share the list of their fields until the code names one of them. An
+  address without a type of its own, as the state of a closure, stays apart in each region.
+
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the
 fields of the bound, and each call is judged with its own arguments. A `#run` block whose value is known leaves no code in

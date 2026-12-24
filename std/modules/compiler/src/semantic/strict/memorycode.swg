@@ -345,7 +345,7 @@ impl MemoryChecker
 
         if .graph.regions[.graph.find(holder)].flags == .Local
         {
-            .graph.words[word].shift = .graph.words[word].shift == shift or .graph.firstWordOf(.graph.find(target)) == NoValue ? shift : AnyOffset
+            .graph.words[word].shift = .graph.words[word].shift == shift or not .graph.hasWords(.graph.find(target)) ? shift : AnyOffset
             .graph.unite(target, source)
             return
         }

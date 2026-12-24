@@ -96,7 +96,6 @@ struct MemoryRoot
     hops:   u32     // Regions between this one and the root
     from:   u64     // Which part of it
     length: u64
-    next:   u32 = NoValue     // Another place of the same region, in [[Compiler.Semantic.MemoryChecker.roots]]
 }
 
 // Work that a function can ask for: the time of the checker follows its size.
@@ -156,11 +155,17 @@ struct MemoryChecker
     shownTypes:   Array!{ShownType}     // For one call
     steps:        Array!{ShownStep}
     stepped:      RegionVisits
+    shownLists:   MarkTable              // By what a search asked: its place in `lists`
+    lists:        Array!{ShownList}
+    listed:       Array!{ShownPart}
+    isListed:     bool                   // The search only read types, so that its answer stays the same
     shared:       RegionVisits     // Outlines that another region took during the same search
     far:          MarkTable     // By type: region of the objects that no name leads to
     visits:       RegionVisits
     climbs:       RegionVisits
-    climbStart:   Array!{u32}            // By region: its first place in the search of where a place comes from
+    followed:     RegionVisits           // By region, twice, with one more behind a view: those whose links the search followed
+    climbCount:   Array!{u32}            // By region: how many of its parts the search of where a place comes from has
+    climbParts:   MarkTable              // These parts
     current:      u32                    // Instruction that the first walk reads
     effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
@@ -268,6 +273,9 @@ impl MemoryChecker
         .loose.clear()
         .many.clear()
         .far.clear()
+        .shownLists.clear()
+        .lists.clear()
+        .listed.clear()
         .events.clear()
         .stores.clear()
         .moved.clear()

@@ -117,11 +117,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   when their type has both an owner and a view, as `{name: String, shown: string}`. It is refused in a small program; 8 of the 55 views
   that leave in `core` are in `slice/sort.swg`, on calls of `swap`, and which types they come from is still to check. Proposal:
   `x keeps y.*`, what the views of `y` show and nothing that it owns.
-- Evidence: from the second address on, the regions of one type share the list of their words (`RegionGraph.outlineOf`), as long as the
-  code names none of them and each of their addresses has a type. A region that gets a name, or joins another kind of region, takes a
-  copy (`open`). The check of the compiler module takes half of the time, and the 17 functions that were refused as too large pass
-  (`memory.many_places.swg`). Every other error stays, but for three of `swagvault` that name another owner of the same place. A type with an
-  address without a type, as the state of a closure, stays apart: what two of them show is not the same thing.
+- Evidence: from the second address on, the regions of one type share the list of their words (`RegionGraph.outlineOf`), until the
+  code names one of them, or joins it with another kind of region: it then takes a copy (`open`). An address without a type, as the
+  state of a closure, stays in each region (`ownWordAt`). Every error of `core` and `compiler` stays, and one of `swagvault` names another
+  owner of the same place.
+- For the Memory agent: the search of what is behind an argument changed in `memorycall.swg`, and the errors did not. `MemoryTypes.waysOf`
+  gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
+  A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
+  words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
+- Evidence: two functions of `swagvault` are still refused as too large. `createPages` has 61 instructions, 5,660 regions and 20 views that
+  are kept, and `VaultList.refresh` 358 instructions, 10,506 regions and 17 events. What is left is the regions behind the first
+  address: one for each address of each one.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and

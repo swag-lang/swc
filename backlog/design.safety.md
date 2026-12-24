@@ -113,6 +113,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
 - Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
   loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
+- Refusals of right programs, found by the generator: a view that is replaced by a part of itself, `text = same(text)`, is taken for a view
+  of its own variable (`threads.lend_updated_view.swg`). A public function that allocates or releases memory cannot say `never locks`,
+  because of the lock of the runtime, and nothing else that it can say lets a caller use it under its highest lock
+  (`threads.locks_allocates.swg`). Proposal: `never locks` leaves out the locks of the runtime, which call nothing of the program.
+- Refusal of a right program, found by the attack: an atomic field of an object cannot be written while a task that has a pointer to the object
+  reads another field, where the table of the storages gives atomic storage to everyone (`threads.defects_order.swg`, the order in
+  which the scheduler publishes a node).
+- Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
+  `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   with `lends values` alone and the captures that move, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
@@ -160,6 +169,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   accepted functions use an ended one.
 - Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
   interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
+- Evidence: of 4000 functions, the checkers refuse 409 in which 64 runs of the watcher show nothing. Each error was compared with the
+  source: is a lock taken under one that is not below it, does a task and the rest reach one storage, does one write it. 279 have two
+  locks in a wrong order. 47 have a real conflict, with a write,
+  that no run reaches: in a branch, on an empty list, or after a test that stops. 14 lend a whole structure
+  and use its other field, where a pointer to one field is accepted. 63 capture with `ref` what both only read: right by the design,
+  where a view or a pointer is accepted today and `const name` will be (`threads.const_capture.later.swg`). One spawns two
+  writers in a loop, and one captures what ends before its group. The last 4 are wrong, and of one kind, which is in 005.
+- Evidence: each row of the tables "How memory is held", "What ends a view", "Clauses", "What a task can reach", "Waits", "Values" and
+  "Effects" was compared with the cases on 2026-12-24. The rows without one were `Swag.Owns`, a `const` receiver that ends, the
+  promises and the splitters. The null, the uninitialized storage and the indices keep the tests of the language.
 - Next: the variants of the cases that the checkers judge, then more forms in the generator: handles, interfaces, guarded storage.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

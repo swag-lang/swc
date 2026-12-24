@@ -79,18 +79,6 @@ that `swcs` has to reach, not work on `swc`.
 - Done when: the semantic pass of `bin/std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
-### std.compiler.015 — Give the documentation the types that only a compilation knows
-
-- Evidence: `swcs doc` writes the pages of `bin/std` and `bin/reference`. Nothing implements `ISemantics`, so a type
-  that only a compilation knows gives no link: `settings.setQuality(.High)`, in a block that computes a constant of
-  `prism`, is the known case.
-- Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
-  std.compiler.020 lists the texts to settle first.
-- Next: write `bin/help` with `python tools/tool.py docs` once these texts are settled, then implement `ISemantics`
-  over the semantic layer.
-- Done when: `bin/help` is written by `swcs`, with that link.
-- Related: std.compiler.020
-
 ### std.compiler.016 — Bound the recursion that a source can ask for
 
 - Evidence: the parser of this module stops at `ParseOptions.maxNesting` with `parser_err_nesting_too_deep`,
@@ -136,25 +124,28 @@ that `swcs` has to reach, not work on `swc`.
   yet (std.compiler.022).
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
+- Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
 - Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
   `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
   before the rename, which needs every session to pause.
-- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools. Measure the figures of
+- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
+  `python tools/tool.py docs`. Measure the figures of
   `performance.md` again with `swcs`.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swcs` and every
   workspace.
-- Related: std.compiler.015, std.compiler.035, std.compiler.042
+- Related: std.compiler.035, std.compiler.042
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
-- Evidence: 49 of the 64 sources of `bin/unittests/sanity` pass. The others mostly expect
-  `sanity_err_borrow_invalidated`, for a view read after its owner has changed, or the notes that say where a
-  view was taken and where a loop reads its collection. `sanity_err_collection_mutated` is not reported yet.
-- Evidence: `docs/design/compiler/README.md` states where the analysis runs.
-- Evidence: `let found = find(ref list, 2)`, then `list.reserve(64)` and a read of `found`, is accepted and reads freed
-  memory. So is `let e = unwrap (ref list).buffer + 1`. In `let {parent, name} = v.resolve(path)`, where only `parent`
-  views `v`, a change of `v` must leave `name` valid: this is accepted today and must stay so.
-- Next: write the invalidation messages with these notes, then `sanity_err_collection_mutated`.
+- Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
+  applications and `swcs` give no false error, in `release` and in `devmode`.
+- Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
+  an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
+- Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
+  `verify_expectations` of `bin/unittests/workspace`, expects it.
+- Evidence: a function that stores the address of its own variable in the memory of its caller, then clears it, is
+  accepted, also when a check can fail in between and leave it there.
+- Next: write `sanity_err_borrow_owning_cast`, then decide the last case.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 

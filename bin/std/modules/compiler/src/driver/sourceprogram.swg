@@ -26,8 +26,9 @@ struct SourceProgram
     loaded:  [..] const String = []             // Sources that the setup of the module adds with `#load`
     imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
 
-    cache:  maybe *ScriptCache = null     // Keeps the code of the script that the command runs
+    cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
     passed: u32     // Number of tests that passed
+    facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
 
     private
     {
@@ -73,6 +74,15 @@ impl SourceProgram
     {
         .prepare(paths)
         .finish()
+    }
+
+    // Compiles the sources to fill `facts`, and reports nothing. Returns the index that the first of the sources has there.
+    mtd readFacts(paths: [..] const String)->u32
+    {
+        .warnings = WarningNames.of(.options)
+        .load(paths, false, false)
+        .lower()
+        return cast(u32, .importedCount())
     }
 
     // Does the first part of the command: all that only reads the sources and writes messages.
@@ -134,7 +144,10 @@ impl SourceProgram
             keepWholeTests(ref .lowered)
         }
 
-        if last == .Sema and options.exportDirectory.length and not .writer.errorCount and not .lowered.errorCount
+        if last == .Sema and
+           options.exportDirectory.length and
+           not .writer.errorCount and
+           not .lowered.errorCount
         {
             .exportInterface()
         }
@@ -440,10 +453,11 @@ impl SourceProgram
             configuration: configurationName(.options.configuration),
             describesLinks: .options.exportDirectory.length != 0 or .hasLibraries(),
             isRuntime: .isRuntime,
+            facts: .facts,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
-            skipsValues: .options.command == .Test and .options.stage == .Sema,
+            skipsValues: .facts != null or .options.command == .Test and .options.stage == .Sema,
             canStop: true,
             guardsTests: isTest,
             context: isBuild ? 0 : context}
@@ -750,7 +764,7 @@ impl SourceProgram
             let place = Path.combine(directory, "src", isIn ? displayPath(first, path) : Path.fileName(path) orelse "")
             let text  = .artifact == .Export ? String.from(cast(string, source.file.slice(0, source.file.count()))) : writeInterface(source, cast(u32, i), ref .lowered, .name)
             isWritten = isWritten and writeProgram(place, cast([..] const u8, text.toString()), false)
-            files += 1
+            files     += 1
         }
 
         if not isWritten
@@ -1167,7 +1181,7 @@ impl SourceProgram
         }
 
         var libraries, archives: Array!{string}
-        var libraryModules: Array!{u32}
+        var libraryModules:      Array!{u32}
         for ref item, i in .imports where not item.library.isEmpty()
         {
             libraries.add(item.name.toString())
@@ -1359,7 +1373,9 @@ impl SourceProgram
             return {}
         }
 
-        if artifact != .Object and artifact != .StaticLibrary and not .copyLibraries(.directoryOf(artifact))
+        if artifact != .Object and
+           artifact != .StaticLibrary and
+           not .copyLibraries(.directoryOf(artifact))
         {
             return {}
         }

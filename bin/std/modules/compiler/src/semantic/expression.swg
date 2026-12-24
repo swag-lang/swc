@@ -160,9 +160,15 @@ private func evaluateNamed(body: *Body, node: NodeId, expected: TypeId)->Operand
     var value = Operand.nothing()
     switch kind
     {
-    case .Identifier:       value = evaluateName(body, node)
-    case .MemberAccessExpr: value = evaluateMember(body, node)
-    default: value = evaluateAutoMember(body, node, expected)
+    case .Identifier:
+        value = evaluateName(body, node)
+
+    case .MemberAccessExpr:
+        value = evaluateMember(body, node)
+
+    default:
+        value = evaluateAutoMember(body, node, expected)
+        noteValue(body, node, value)
     }
 
     return readLate(body, value, node)

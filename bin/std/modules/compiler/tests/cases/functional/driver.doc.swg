@@ -109,3 +109,55 @@ private func addLibraries(work: *DriverWorkspace)
     work.add("w/modules/a/module.swg", setupOf("Api", "    cfg.ignoreInWorkspace = true\n"))
     requirePart(work.run("doc -w w -m a"), "error[cmd_err_workspace_requested_module_ignored]: requested workspace module 'a' is marked 'ignoreInWorkspace'\n")
 }
+
+// What the text of the sources does not say comes from a compilation of the module.
+private const ComputedApi =
+    """#global public
+enum Level { Low, High }
+struct Settings { level: Level }
+impl Settings
+{
+    mtd setLevel(value: Level) { .level = value }
+    mtd setLevel(value: s32) { .level = value > 0 ? Level.High : .Low }
+}
+struct Box!{T} { value: T }
+impl Box
+{
+    mtd put(value: T) { .value = value }
+}
+#[Swag.ConstExpr]
+func isWide()->bool => #sizeof(Settings) > 0
+#[Swag.ConstExpr]
+func makeLevel()->Level => .High
+const Best: Settings = #run
+{
+    var settings: Settings
+    var box: Box!{s32}
+    box.put(2)
+    settings.setLevel(.High)
+    return settings
+}
+struct Shape { public level = makeLevel() }
+#static if isWide() { func wide() {} } else { func narrow() {} }
+"""
+
+#test
+{
+    var work: DriverWorkspace
+    work.root = "bin"
+    work.add("bin/runtime/r.swg", "#global public\n#global namespace Swag\nstruct Mark {}\n")
+    work.add("m/module.swg", setupOf("Api", ""))
+    work.add("m/src/a.swg", ComputedApi)
+    requirePart(work.run("doc -mf m --doc-output-dir out"), "doc ok: 2 pages\ncommand ok: doc m\nexit 0\n")
+    let page = work.text("out/m.html")
+    requirePart(page, "href=\"#M_Settings_setLevel\">setLevel</a></span>(.<span class=\"SCst\"><a href=\"#M_Level_High\">High</a>")
+    requirePart(page, "href=\"#M_Box_put\">put</a>")
+    requirePart(page, "<td id=\"M_Shape_level\" class=\"code-type\">level</td><td class=\"code-type\"><a href=\"#M_Level\">M.Level</a></td>")
+    requirePart(page, "id=\"M_wide\"")
+    requireNoPart(page, "M_narrow")
+
+    // A wrong function does not keep the page from being made, and hides nothing of the rest.
+    work.add("m/src/b.swg", "#global public\nfunc wrong()->s32 => nothing\n")
+    requirePart(work.run("doc -mf m --doc-output-dir out"), "command ok: doc m\nexit 0\n")
+    requirePart(work.text("out/m.html"), "href=\"#M_Settings_setLevel\">setLevel</a>")
+}

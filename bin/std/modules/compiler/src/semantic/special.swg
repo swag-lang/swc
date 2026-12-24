@@ -1345,6 +1345,12 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     let type = body.program.types.codeOf(Native.Void)
     let code = Operand{kind: .Code, type: type, first: cast(u32, body.codes.count - 1)}
     site.arguments.add(CallArgument{node: node, value: code, isEvaluated: true, isCode: true})
-    discard callSpecial(body, ref site, "opVisit", chooseSpecial(body, ref site, "opVisit"))
+    let choice = chooseSpecial(body, ref site, "opVisit")
+    let source = site.arguments[0].value
+    let first  = body.builder.target.code.count
+    body.builder.marks.changes.open += 1
+    discard callSpecial(body, ref site, "opVisit", choice)
+    body.builder.marks.changes.open -= 1
+    markVisit(body, source, first, tree.slot(node, 1), tree.slot(node, 3))
     return true
 }

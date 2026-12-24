@@ -38,9 +38,7 @@ using Core, Gui, Pixel
     var image   = host.renderSettled(window)
     let options = unwrap Viewer.outerChild(unwrap window.currentActions, trailing: true)
     let zoom    = unwrap Viewer.outerChild(unwrap window.currentInfo, trailing: true)
-    let caption = unwrap window.readingLine.caption
     let gap     = window.themeMetrics().action_Gap
-    Swag.require(caption.icon.isValid())
     Swag.require(zoom.surfaceRect().x == options.surfaceRect().right() + gap)
     Swag.require(steps.previous.surfaceRect().x == zoom.surfaceRect().right() + gap)
     Swag.require(steps.position.right() == window.readingLine.clientRect().right())

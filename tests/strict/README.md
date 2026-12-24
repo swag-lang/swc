@@ -10,14 +10,24 @@ it shows that the checker does not refuse too much, and counts as much.
 | `threads` | What tasks reach, lending, guarded storage, levels and waits |
 | `values` | Conditions on values, integers and effects |
 | `open` | Cases that the compiler does not judge well yet, with the error that they should have |
+| `support` | What the cases need of `core`, with the same names and clauses, since a suite imports no module. It is not strict: it stands for trusted code |
 
 ```text
-swc suite -d tests/strict/memory -d tests/strict/threads -d tests/strict/values
+swc suite -d tests/strict/support -d tests/strict/memory -d tests/strict/threads -d tests/strict/values
 ```
 
-These three directories always pass. A case starts in `open`, and whoever makes the compiler judge it moves it. A case in `open`
+The first three directories always pass. A case starts in `open`, and whoever makes the compiler judge it moves it. A case in `open`
 is not a defect that is tolerated: it is the list of what is left, and it is empty when step 2 of the
 [migration](../../docs/design/safety/migration.md) ends.
+
+## How a case is written
+
+- One file holds one rule: `<checker>.<rule>.swg`, with the wrong functions first and then the nearest right ones, each after a
+  comment that starts with `Right`. A file moves as a whole. When only a part of it is judged, cut it in two.
+- An error is on the line that does the wrong thing: the read of the view, the event that no clause says, the call. It is not on the
+  declaration of the function, except when the signature alone is wrong.
+- A name with `.later` at its end is the one of a case that uses syntax or attributes that do not exist yet, as the design writes them.
+- The compiler counts a case as `refused` as long as the name of its error is not declared. This is not a failure.
 
 ## Names of the errors
 

@@ -13,6 +13,8 @@ The interface strings in the pictures are French. English reference strings foll
 
 [design.multiview.md](../../../backlog/design.multiview.md) lists what remains before the code matches this design.
 
+[panes.md](panes.md) is the validated target for pane forms, their two bars, links and drag and drop.
+
 ## Principles
 
 1. **Keep one-file reading quiet.** The document's name labels its tab in the shared caption strip.

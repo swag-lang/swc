@@ -2,12 +2,7 @@
 
 using Core
 
-func fileStepTestFolder()->String
-{
-    let folder = Gui.Testing.tempFilePath("scope-steps-", "")
-    expect Directory.create(folder)
-    return folder
-}
+func fileStepTestFolder()->String => privateReadingFolder("scope-steps-")
 
 func fileStepText(folder, name, text: string)->String
 {

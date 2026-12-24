@@ -350,3 +350,112 @@ func buildCall(name: string, flags: u32, kind: u16, symbol: string)->Array!{u8}
         Swag.require(Utf8.contains(cast([..] const u8, actual), it.message), actual.toString())
     }
 }
+
+// Returns the functions of each list that a program for Windows calls, by the code that reads the list.
+func listCalled(file: *const PeReader)->Array!{Array!{u64}}
+{
+    const ImageBase = 0x1_4000_0000_u64
+    var result: #returntype
+    for ref text in file.sections where text.flags & 0x20 != 0
+    {
+        for i in Math.max(text.fileSize, 17) - 17
+        {
+            // lea rbx, [start], then lea rax, [end], then cmp rbx, rax.
+            let place = text.offset + i
+            if file.read!{u32}(place) & 0xFF_FFFF != 0x1D_8D48 or
+               file.read!{u32}(place + 7) & 0xFF_FFFF != 0x05_8D48 or
+               file.read!{u32}(place + 14) & 0xFF_FFFF != 0xC3_3948
+            {
+                continue
+            }
+
+            let end = text.address + i + 14 + file.read!{u32}(place + 10)
+            var at  = text.address + i + 7 + file.read!{u32}(place + 3)
+            var list: Array!{u64}
+            while at < end
+            {
+                list.add(file.read!{u64}(file.offsetOf(at)) - ImageBase)
+                at += 8
+            }
+
+            result.add(#move list)
+        }
+    }
+
+    return result
+}
+
+// An object gives its start and its end to what holds it, and a program calls those of each object once.
+#test
+{
+    const Started = """
+        #global public
+        var total = 5
+
+        #init { total = 42 }
+        #drop { Swag.print("dropped\\n") }
+
+        #[Swag.CallingConvention(.C)]
+        func count%()->s32 => total
+        """
+
+    const Holder = """
+        #[Swag.Foreign("a", link: "one.%", callconv: .C)]
+        func count1()->s32
+        #[Swag.Foreign("b", link: "two.%", callconv: .C)]
+        func count2()->s32
+
+        #main { Swag.print(count1() + count2()) }
+        """
+
+    var work: DriverWorkspace
+    work.add("one.swg", Format.toString(Started, 1))
+    work.add("two.swg", Format.toString(Started, 2))
+    for extension, i in ["lib", "obj"]
+    {
+        work.add("use.swg", Format.toString(Holder, extension, extension))
+        for configuration in ["devmode", "release"]
+        {
+            for name in ["one", "two"]
+            {
+                work.require(Format.toString("build -f %.swg --os windows -ak % -bc % -od . -s", name, i ? "object" : "static-library", configuration), "exit 0\n")
+            }
+
+            if i
+            {
+                let bytes  = readFile(ref work, "one.obj")
+                let object = PeReader.openObject(bytes.toSlice())
+                for name in [".CRT$XCU", ".CRT$XTU"]
+                {
+                    let section = object.section(name)
+                    Swag.require(section.flags == 0x4040_0040 and section.fileSize == 8 and section.fieldCount == 1)
+                    Swag.require(object.read!{u32}(section.fields) == 0 and object.read!{u32}(section.fields + 4) == 0)
+                    Swag.require(object.read!{u16}(section.fields + 8) == 1)     // The whole address
+                    Swag.require(object.read!{u64}(section.offset) < object.section(".text").fileSize)
+                }
+            }
+
+            work.require(Format.toString("build -f use.swg --os windows -bc % -od out -s", configuration), "exit 0\n")
+            let bytes = readFile(ref work, "out/use.exe")
+            let file  = PeReader.openImage(bytes.toSlice())
+            let lists = listCalled(ref file)
+            var known: Array!{u64}
+            Swag.require(lists.count == 2, Format.toString("% lists", lists.count))
+            for ref list in lists
+            {
+                Swag.require(list.count == 2, Format.toString("% functions", list.count))
+                for function in list
+                {
+                    Swag.require(file.sections[sectionAt(ref file, function)].flags & 0x20 != 0)
+                    Swag.require(Slice.findLinear(known.toSlice(), function) == Swag.U64.Max)
+                    known.add(function)
+                }
+            }
+
+            if #os == Swag.TargetOs.Windows
+            {
+                work.require(Format.toString("run -f use.swg -bc % -od out -s", configuration), "84dropped\ndropped\nexit 0\n")
+            }
+        }
+    }
+}

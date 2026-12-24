@@ -774,10 +774,44 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: `sema -bc devmode -j 2` with the checked compiler took 1 min 48 s for std, 2 min 6 s for apps and 2 min 35 s
   for examples on Linux, and 2 min, 2 min 27 s and 2 min 24 s with `--os windows`, on a loaded machine.
 - Next: build the compiler with `-bc devmode`, then run `sema` and `build` with it over `std`, `apps` and `examples`,
-  with `--os linux` and `--os windows`, in both configurations. Add this step to what publishes a release.
+  with `--os linux` and `--os windows`, in both configurations, and the suite `tests/errors`. Add this step to what
+  publishes a release.
 - Done when: the publication refuses a release for which this run did not pass.
 
-### std.compiler.099 — Remove what a stopped build leaves beside the kept imports
+### std.compiler.099 — Run on Windows the start of an object that a C program holds
+
+- Evidence: an object or a static library made without an interface gives its `#init` and its `#drop` to the linker in
+  `.CRT$XCU` and `.CRT$XTU`. On Linux the sections are read back, the linker of `swc` makes a program that lists each
+  function once, and its start and stop code was run there with other functions in the lists. The program itself never
+  ran on Windows, and `link.exe` never read such an object.
+- Evidence: the C library is expected to call `.CRT$XTU` when it is linked with `/MT`; nothing here checked it. Whether
+  `#drop` runs with `/MD` is not known.
+- Next: in a developer prompt, with this `lib.swg`:
+
+  ```swag
+  #global public
+  var total = 5
+  #init { total = 42 }
+  #drop { Swag.print("dropped\n") }
+  #[Swag.CallingConvention(.C)]
+  func count()->s32 => total
+  ```
+
+  and this `main.c`:
+
+  ```c
+  #include <stdio.h>
+  int count(void);
+  int main(void) { printf("%d\n", count()); fflush(stdout); return 0; }
+  ```
+
+  run `swc build -f lib.swg -ak static-library -bc release -od .`, `cl /MT main.c lib.lib /Fe:main.exe`, then
+  `main.exe`. It must print `42`, then `dropped`, once each. Do the same with `-ak object` and `lib.obj`, with
+  `-bc devmode`, and with `/MD`. Then run the test file `pe.linker.swg` of the module `compiler`, which starts such
+  programs on Windows.
+- Done when: the four runs with `/MT` give both lines, and the reference says what `/MD` does with `#drop`.
+
+### std.compiler.100 — Remove what a stopped build leaves beside the kept imports
 
 - Evidence: `HeldMemory.save` writes `<name>.held.<process>` and renames it. A build of `swagscope` killed during the
   write left this file of 824 MB. `HeldImports.limit` only counts and removes the `.held` files, so it stays until

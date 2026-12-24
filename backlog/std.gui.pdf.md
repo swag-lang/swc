@@ -3,8 +3,7 @@
 This backlog covers the PDF family inside `std/gui`: the `Pdf` engine namespace under
 `gui/src/controls/pdf` and the `PdfView` widget beside it.
 
-PDF-specific evidence, investigations, and intended outcomes stay together here. Compiler issues belong in [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.build.md](../src/backlog/compiler.build.md),
-[compiler.codegen.md](../src/backlog/compiler.codegen.md), or [compiler.optimization.md](../src/backlog/compiler.optimization.md). Language changes belong in
+PDF-specific evidence, investigations, and intended outcomes stay together here. Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md).
 [README.md](README.md) has the whole layout.
 

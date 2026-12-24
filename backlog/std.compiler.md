@@ -494,7 +494,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` keeps the files of a module when none of its inputs changed. On Linux it also keeps what it knows of
+- Evidence: `swc build` keeps the files of a module when none of its inputs changed. It also keeps what it knows of
   the imports of one module, see `HeldImports`. Before that, with four threads, on 2026-12-24, in seconds:
 
   | | `swagcapture` release | devmode | `swagscope` release | devmode |
@@ -520,10 +520,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: with the kept imports, on a loaded machine, an edit takes 5.2 s in place of 7.2 for `swagcapture` and 13.0 in
   place of 19.0 for `swagscope`. The semantic pass of `swagcapture` takes 2.0 s in place of 4.1: 0.3 for the bodies, 0.7 for
   evaluations and 0.9 for the views, which `reportViews` judges again for every function of the imports.
-- Not verified: Windows should give the compiler one address until it restarts, and `MapViewOfFileEx` takes one, so that
-  `HeldMemory` can work there. Nothing was tried.
+- Evidence: under Wine 9, a compiler for Windows built on Linux keeps the imports too. An edit in `swagvault` takes 3.0 s in
+  place of 5.2 in release, 2.8 in place of 4.9 in devmode, with the same file, and its tests pass.
+- Not verified: the kept imports on a real Windows, above all that it keeps the compiler at one address between two builds.
+  When it does not, each build only starts from nothing.
 - Next, in this order, each step being useful alone:
-  3. Keep the summaries of the views with the imports, and make `HeldMemory` work on Windows.
+  3. Keep the summaries of the views with the imports, and measure the kept imports on Windows.
   4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
      The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran

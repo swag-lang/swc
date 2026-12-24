@@ -4,22 +4,6 @@
 using Core
 using Swag
 
-#static if #os == Swag.TargetOs.Linux
-{
-    #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-    {
-        private func mmap(address: maybe *void, size: u64, protection, flags, descriptor: s32, offset: s64)->maybe *void
-        private func munmap(address: *void, size: u64)->s32
-        private func mprotect(address: *void, size: u64, protection: s32)->s32
-        private func madvise(address: *void, size: u64, advice: s32)->s32
-    }
-}
-
-// Returns whether this system can put a file back at the address it was written from.
-//
-// The image also has addresses of the compiler, which only stay the same where the system never moves the program.
-func holdsMemory()->bool => #os == Swag.TargetOs.Linux
-
 // Memory at an address that does not depend on the process, so that a file can keep it with all its addresses.
 //
 // It is an allocator, itself at the start of that memory. It has two lives. Open, it gives its blocks and takes them back. Closed,
@@ -73,7 +57,7 @@ impl HeldMemory
         var place = 0_u64
         for i in Tries where place == 0
         {
-            place = reserve(HeldFirst + (key + #wrap i * 0x9E37_79B9_7F4A_7C15) % HeldCount * HeldRoom)
+            place = reserveHeld(HeldFirst + (key + #wrap i * 0x9E37_79B9_7F4A_7C15) % HeldCount * HeldRoom, HeldRoom)
         }
 
         if place == 0
@@ -82,9 +66,9 @@ impl HeldMemory
         }
 
         let result = cast(*HeldMemory, place)
-        if not commit(place, HeldStep)
+        if not commitHeld(place, HeldStep)
         {
-            release(place)
+            releaseHeld(place, HeldRoom)
             return null
         }
 
@@ -101,46 +85,33 @@ impl HeldMemory
     // Returns the memory that a file keeps, closed, or null when it is not one written with this key.
     func read(path: string, key: u64)->maybe *HeldMemory
     {
-        #static if #os == Swag.TargetOs.Linux
+        var stream = catch File.openRead(path) { return null; }
+        let size   = catch stream.size() { return null; }
+        var head: [4] u64
+        if size < HeldPage or
+           not (catch stream.readExact(Swag.makeSlice(cast([*] u8, ref head[0]), #sizeof(head))) orelse false) or
+           head[0] != HeldMark or
+           head[1] != key or
+           head[2] - #wrap HeldFirst >= HeldCount * HeldRoom or
+           head[2] % HeldRoom != 0 or
+           pagesOf(head[3]) != size or
+           not mapHeld(path, head[2], size, HeldRoom)
         {
-            const ReadWrite    = 3_s32
-            const PrivateFixed = 0x12_s32
-            var stream = catch File.openRead(path) { return null; }
-            let size   = catch stream.size() { return null; }
-            var head: [4] u64
-            if size < HeldPage or
-               not (catch stream.readExact(Swag.makeSlice(cast([*] u8, ref head[0]), #sizeof(head))) orelse false) or
-               head[0] != HeldMark or
-               head[1] != key or
-               head[2] - #wrap HeldFirst >= HeldCount * HeldRoom or
-               head[2] % HeldRoom != 0 or
-               pagesOf(head[3]) != size
-            {
-                return null
-            }
-
-            let place = reserve(head[2])
-            if place == 0
-            {
-                return null
-            }
-
-            // The pages come when something looks at them, and the file never changes.
-            let file = catch stream.nativeFileDescriptor() orelse -1
-            if cast(u64, mmap(cast(*void, place), size, ReadWrite, PrivateFixed, file, 0)) != place
-            {
-                release(place)
-                return null
-            }
-
-            return cast(*HeldMemory, place)
-        }
-        else
-        {
-            discard path
-            discard key
             return null
         }
+
+        // Another build can have replaced the file in between.
+        let result = cast(*HeldMemory, head[2])
+        if result.mark != HeldMark or
+           result.key != key or
+           result.place != head[2] or
+           result.size != head[3]
+        {
+            result.drop()
+            return null
+        }
+
+        return result
     }
 
     // Writes everything to a file, which only exists once it is whole. Returns whether it is there.
@@ -184,6 +155,12 @@ impl HeldMemory
 
             at = i < .count ? last + .spans[i].size : at
         }
+
+        #static if #os == Swag.TargetOs.Windows
+        {
+            // The key does not tell this start of the system: the file must be whole on the disk if it stops.
+            try stream.flush()
+        }
     }
 
     mtd const bytes()->u64     => .size
@@ -202,10 +179,10 @@ impl HeldMemory
     }
 
     // Gives the memory back to the system. Nothing can look at it any more.
-    mtd drop() { release(cast(u64, me)) }
+    mtd drop() { releaseHeld(cast(u64, me), HeldRoom) }
 
     // Returns whether an address is in this memory.
-    mtd const holds(address: u64)->bool => address >= cast(u64, me) and address < cast(u64, me) + HeldRoom
+    mtd const holds(address: u64)->bool => address >= cast(u64, me) and address - cast(u64, me) < .size
 }
 
 private impl HeldMemory
@@ -218,62 +195,6 @@ private impl HeldMemory
     {
         let step = Math.max(1_u64 << (63 - cast(u32, Swag.leadingZeros(size))) >> 3, HeldPage)
         return (size + step - 1) & ~(step - 1)
-    }
-
-    // Takes a place for this process, without any memory. Returns zero when something has it.
-    func reserve(place: u64)->u64
-    {
-        #static if #os == Swag.TargetOs.Linux
-        {
-            const None = 0_s32
-            const PrivateUnused = 0x10_4022_s32     // Private, anonymous, without a reserve, and never over something else
-            let found = cast(u64, mmap(cast(*void, place), HeldRoom, None, PrivateUnused, -1, 0))
-            if found == place
-            {
-                return place
-            }
-
-            if found != Swag.U64.Max
-            {
-                // An old system only takes the address as an advice.
-                release(found)
-            }
-
-            return 0
-        }
-        else
-        {
-            discard place
-            return 0
-        }
-    }
-
-    func release(place: u64)
-    {
-        #static if #os == Swag.TargetOs.Linux
-        {
-            discard munmap(cast(*void, place), HeldRoom)
-        }
-        else
-        {
-            discard place
-        }
-    }
-
-    // Makes `size` bytes usable at `place`.
-    func commit(place, size: u64)->bool
-    {
-        #static if #os == Swag.TargetOs.Linux
-        {
-            const ReadWrite = 3_s32
-            return mprotect(cast(*void, place), size, ReadWrite) == 0
-        }
-        else
-        {
-            discard place
-            discard size
-            return false
-        }
     }
 
     // Returns the class of a size, and rounds it to the one of its blocks: sixteen bytes apart, then four for each power
@@ -372,7 +293,7 @@ private impl HeldMemory
         if end > .ready
         {
             let wanted = (end + HeldStep - 1) & ~(HeldStep - 1)
-            if wanted > HeldRoom or not commit(cast(u64, me) + .ready, wanted - .ready)
+            if wanted > HeldRoom or not commitHeld(cast(u64, me) + .ready, wanted - .ready)
             {
                 return 0
             }
@@ -409,12 +330,7 @@ private impl HeldMemory
     // Notes that whole pages are free, with those beside them.
     mtd giveSpan(address, size: u64)
     {
-        #static if #os == Swag.TargetOs.Linux
-        {
-            // A page read again after that is zero.
-            const DontNeed = 4_s32
-            discard madvise(cast(*void, address), size, DontNeed)
-        }
+        emptyHeld(address, size)
 
         // What is at the end is no longer taken.
         if address + size == cast(u64, me) + .size

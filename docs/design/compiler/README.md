@@ -516,10 +516,12 @@ it, so discuss the contract before the code.
 - `HeldMemory` is an allocator at an address that its file names, where no system puts anything by itself, so that every
   pointer in it stays right. While it is open, all that the imports need comes from it. Once closed it only lends:
   a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
-  the place is taken, or on Windows, which can load the compiler elsewhere after a restart, the build starts from nothing.
-- `BuildInputs.stateOfImports` is the key, with the identity of the running system: the memory also holds addresses of the
-  compiler. The files that the imports include are compared one by one. Three names in the sources of the program change the
-  code of the imports, and `HeldNames` lists them.
+  the place is taken, the build starts from nothing. `heldpages` has what each system does.
+- `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,
+  which Windows can load elsewhere after a restart. The name of the memory is the hash of the `.use` file that it was made
+  from: writing another one puts the memory aside. Windows refuses to delete a file that a process maps. The files that
+  the imports include are compared one by one. Three names in the sources of the program change the code of the imports,
+  and `HeldNames` lists them.
 - Nothing is kept when an evaluation of the imports read something outside, or when they gave a message: the next build has
   to show it again. The build of a whole workspace keeps nothing, as the memories of its modules would be there together.
 - The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all of them at most

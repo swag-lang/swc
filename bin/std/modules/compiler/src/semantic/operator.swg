@@ -551,7 +551,7 @@ func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
                 return convert(body, value, peer.type, node)
             }
 
-            // An integer beside it does not make the float wider than it needs to be: as in `swc-cpp`, one of 32 bits
+            // An integer beside it does not make the float wider than it needs to be: one of 32 bits
             // that is only known at run time makes it an `f32`.
             let isOpen = TypeTable.isInteger(peerKind) and peer.kind != .Constant
             return bitWidth(peerKind) > 32
@@ -1537,7 +1537,7 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
 
     if TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind)
     {
-        // As in `swc-cpp`, any two pointers can be compared, but the signatures of functions must agree.
+        // Any two pointers can be compared, but the signatures of functions must agree.
         let isLink  = isPointerKind(leftKind) and isPointerKind(rightKind)
         let isAlike = isLink or left.type == right.type
         if not isAlike and

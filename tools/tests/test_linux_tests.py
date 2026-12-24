@@ -33,15 +33,15 @@ class LinuxCampaignTests(unittest.TestCase):
                 (path / 'module.swg').touch()
 
     def plan(self, suite='all', **options):
-        args = Namespace(suite=suite, build_cfg='devmode', dev_full=False, execution=None,
+        args = Namespace(suite=suite, build_cfg='devmode', execution=None,
                          file_filter=None, module=None, test_file=[], test_tag=[])
         vars(args).update(options)
-        return RUNNER['plan'](args, self.root, Path('/release/swc'), Path('/dev/swc-cpp.dm'))
+        return RUNNER['plan'](args, self.root, Path('/release/swc'))
 
     def test_complete_campaign_contains_every_family(self):
         stages = self.plan()
         names = {stage.name for stage in stages}
-        self.assertEqual(names, {'cpp', 'lexer', 'errors-lexer', 'parser', 'errors-parser',
+        self.assertEqual(names, {'lexer', 'errors-lexer', 'parser', 'errors-parser',
                                 'sema', 'errors-sema', 'jit', 'safety', 'sanity', 'native',
                                 'errors-native-owning',
                                 'workspace-build-dynamic-library', 'workspace-sandbox_consumer',
@@ -50,10 +50,6 @@ class LinuxCampaignTests(unittest.TestCase):
                                 'workspace-lifecycle-script', 'workspace-include-witness', 'workspace-parallel-determinism',
                                 'workspace-import-script', 'workspace-import-png-script', 'std-core', 'apps-swagcapture',
                                 'examples-gui1', 'reference-language'})
-        cpp = stages[0].command
-        self.assertEqual(cpp[0], str(Path('/dev/swc-cpp.dm')))
-        self.assertIn('--dev-full', cpp)
-        self.assertNotIn('--build-cfg', cpp)
         app = next(stage.command for stage in stages if stage.name == 'apps-swagcapture')
         self.assertEqual(app[0], str(Path('/release/swc')))
         self.assertIn('--run-arg=--compiler=' + str(Path('/release/swc')), app)

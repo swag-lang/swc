@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// A stationary hybrid view spends less on routine updates. A grid shift,
+// A stationary hybrid view spends less on routine updates, a moving one less still. A new grid,
 // a lighting edit or a moved blocker restores the full configured budget.
 #test
 {
@@ -19,6 +19,11 @@ using Core, Core.Math
     Swag.check(gi.volume.rayBudget == 131072)
 
     gi.constants.rays[2] = gi.volume.rayBudget
+    gi.scrollFrame       = 40
+    gi.limitSettledUpdates()
+    Swag.check(gi.constants.rays[2] == 32768)
+
+    gi.constants.rays[2] = gi.volume.rayBudget
     gi.lightingFrame     = 43
     gi.limitSettledUpdates()
     Swag.check(gi.constants.rays[2] == 131072)
@@ -32,6 +37,30 @@ using Core, Core.Math
     gi.gridFrame    = 86
     gi.limitSettledUpdates()
     Swag.check(gi.constants.rays[2] == 131072)
+}
+
+// A grid that takes one step keeps the probes it shares with the one before; a far jump or a new
+// spacing keeps none.
+#test
+{
+    var volume: ProbeVolume
+    volume.counts       = [16, 8, 16]
+    volume.cascadeCount = 1
+    volume.spacing[0]   = 2
+    var constants: GpuProbeVolume
+    volume.fillConstants(ref constants, {}, 1)
+    let layout = constants.cascades
+    Swag.check(volume.keptProbes(layout) == 2048)
+
+    volume.origins[0] = [-1, 0, 2]
+    Swag.check(volume.keptProbes(layout) == 15 * 8 * 14)
+
+    volume.origins[0] = [0, 9, 0]
+    Swag.check(volume.keptProbes(layout) == 0)
+
+    volume.origins[0] = [0, 0, 0]
+    volume.spacing[0] = 1
+    Swag.check(volume.keptProbes(layout) == 0)
 }
 
 // Rejected reprojections restart their sample count; accepted history saturates, a clipped one

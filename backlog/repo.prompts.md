@@ -758,7 +758,7 @@ The campaign covers these mechanical improvements:
     name is materially clearer. Do not rename public symbols, externally visible strings, files
     consumed by tools, reflection targets, configuration keys, or compatibility surfaces.
   - Comments: remove stale, duplicated, or narrating comments, above all those that explain the code by
-    the C++ compiler it was written from; correct comments that no longer match the code; and add
+    a history it no longer has; correct comments that no longer match the code; and add
     concise English comments for non-obvious invariants, ownership, lifetimes, concurrency assumptions,
     binary layout, or intentionally unusual low-level code. Never use comments to excuse unclear code
     that can be made clear mechanically.

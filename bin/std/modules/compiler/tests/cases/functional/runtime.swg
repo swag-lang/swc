@@ -15,7 +15,7 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
     }
 }
 
-// Numbers are written as `Swag.print` of the C++ compiler does. The expected texts come from it.
+// Numbers are written as `Swag.print` writes them.
 #test
 {
     expectText("""

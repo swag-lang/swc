@@ -3,11 +3,7 @@
 Use `tools/tool.py` for repository builds, tests, documentation and host setup. It requires
 Python 3.9 or newer. Run the examples with `python` on Windows and `python3` on Linux.
 
-Two compilers exist during the switch. `swc`, written in Swag, is the one that these commands use.
-`swc-cpp`, the C++ one, is the fallback. Everything that serves only `swc-cpp` is under [src/](../src/): its project, its
-[build tools](../src/tools/README.md) and its backlog in `src/backlog/`.
-
-Build `swc` first, and again after a change of its sources:
+The compiler that these commands use is `swc`, written in Swag. Build it first, and again after a change of its sources:
 
 ```sh
 python3 tools/tool.py swc
@@ -70,7 +66,6 @@ The base is, in this order:
 1. The file of `--base`, or of the `SWC_BASE` environment variable.
 2. The release that `tools/compiler/swc-base.json` pins, with the SHA-256 of its compilers. The archive is downloaded once,
    and only `swc` is kept.
-3. `bin/swc-cpp[.exe]`, when no release is pinned.
 
 Each release has its own version, such as `0.1.1200`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.
@@ -109,9 +104,6 @@ text. To publish a release:
 Publish a new base only when the current one no longer builds the sources, for example before they use a new form of
 the language: first a commit that teaches the form to `swc`, then the release, then the sources that use it.
 
-Do not alternate the two compilers in one checkout. They write in the same `.output` directories, and `swc-cpp` can
-take a library of `swc` for its own (std.compiler.042).
-
 ## Shared Windows and Linux launchers
 
 Workspace commands resolve the checkout compiler and forward its arguments.
@@ -125,20 +117,17 @@ python3 tools/tool.py tests functional -bc release
 ```
 
 Without `dm`, the launcher uses `tools/compiler/swc/.output/release/swc[.exe]`. `dm` uses the one of `devmode`.
-`SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select another compiler with its runtime, such as `bin/swc-cpp[.exe]`
-and `bin/swc-cpp.dm[.exe]`.
+`SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select another compiler with its runtime.
 These direct commands use normal workspace outputs and caches. Tests detect the available processor
 count; explicit compiler options retain precedence. An existing `SWAG_RUNTIME_THREADS` is preserved.
-The default `tests` pass is `functional`. It includes the C++ tests with `dm`
-when `SWC_DEVMODE_COMPILER` names the C++ compiler, compiler input suites,
+The default `tests` pass is `functional`. It includes the compiler input suites,
 workspace fixtures and the ordinary tests of the standard modules, examples, applications and
 reference. It stops on failure by default and preserves the failing exit status. Dynamic-library
 fixtures use the host extension.
 WinFsp packaging runs only on Windows. Python routing tests cover both host command plans;
 they replace the compiler, so they need none.
 
-Program configurations and `--rebuild`/`--rebuild-module` select the Swag stages' builds.
-Internal C++ tests manage their own compiled fixtures and rebuilds.
+Program configurations and `--rebuild`/`--rebuild-module` select the builds of the stages.
 
 Compiler input suites keep their generated artifacts and intermediates under
 `bin/unittests/.output`, separated by suite. Explicit `--out-dir` and `--work-dir` options override
@@ -277,7 +266,7 @@ Repeat `--test-file` or `--test-tag` to select tests without dropping implementa
 configuration independently of the compiler executable. Standard/application campaigns run
 native tests; examples, reference and the native language suite run both execution modes.
 For compatibility, a focused `std --module` runs both modes by default. `--execution` overrides
-these defaults. The focused `cpp` suite requires DevMode; add `--dev-full` for filesystem tests.
+these defaults.
 `dynamic-library` selects just shared-library preparation and its native consumer.
 
 The Linux `all` campaign includes ordinary, golden and stress cases. Cases tagged `integration.*`
@@ -682,9 +671,6 @@ workspace suite still runs its standalone inputs, but no longer performs the rep
 artifact-layout and cache-invalidation probes. Select integration tests with
 `python tools/tool.py tests integrations` or narrow them with `--test-tag`.
 
-`python tools/tool.py unittests` applies `-bc` to Swag programs only; internal C++ tests use the DevMode compiler's
-own configuration. Parallel C++ fixtures and their child compilers inherit `--num-cores`.
-Fixtures that specifically test sequential behavior keep one worker.
 The workspace suite builds its dynamically loaded DLL before running its
 consumer. Runner option routing, failure propagation, and fixture ordering are covered by
 `python -m unittest discover -s tools/tests`.

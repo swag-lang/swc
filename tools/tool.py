@@ -3,7 +3,7 @@
 Usage: tool.py <command> [options]
 Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
 Validation commands: tests, unittests, coverage, batches, goldens, vault.
-Host commands: compiler, swc, setup, wsl, linux-tests, linux-host, package-linux.
+Host commands: swc, setup, wsl, linux-tests, package-linux.
 These commands use swc, the compiler written in Swag. `tool.py swc` builds it.
 Use dm immediately after a workspace or validation command to select its DevMode build.
 Use `tool.py tests [dm] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
@@ -11,7 +11,7 @@ The default functional pass includes stress tests.
 Use `tests integrations --list` to list integration tags and their modules.
 Use `tests integrations --test-tag <tag>` to select a specific integration. Repeat the option to select more tags.
 Use `tool.py goldens accept` to promote reviewed pending snapshots.
-Set SWC_COMPILER or SWC_DEVMODE_COMPILER to select another compiler, such as the C++ one in bin/.
+Set SWC_COMPILER or SWC_DEVMODE_COMPILER to select another compiler.
 Use --keep-going to continue independent test stages after a failure.
 """
 
@@ -28,14 +28,13 @@ import tempfile
 
 SOURCE_SUITES = ('lexer', 'parser', 'sema', 'jit', 'safety', 'sanity', 'native')
 WORKSPACES = ('std', 'examples', 'apps', 'reference')
-COMPILER_SUITES = ('cpp', *SOURCE_SUITES, 'workspace')
+COMPILER_SUITES = (*SOURCE_SUITES, 'workspace')
 TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
     'batches': 'test-batches.py',
     'wsl': 'linux.py',
     'linux-tests': 'linux-tests.py',
-    'linux-host': '../src/tools/linux-host.py',
     'package-linux': 'package-linux.py',
     'swc': 'compiler/bootstrap.py',
 }
@@ -54,11 +53,6 @@ def default_compiler(root, *, devmode, windows):
     """Return the swc that `tool.py swc` installs in the checkout."""
     return (root / 'tools/compiler/swc/.output' / ('devmode' if devmode else 'release') /
             ('swc.exe' if windows else 'swc'))
-
-
-def is_cpp_compiler(compiler):
-    """Tell whether `compiler` is the C++ one, which alone has internal tests written in C++."""
-    return Path(compiler).name.split('.')[0] == 'swc-cpp'
 
 
 def option_values(options, names):
@@ -103,12 +97,6 @@ def runtime_workers(options):
 
 def module_names(workspace):
     return sorted(path.name for path in (workspace / 'modules').iterdir() if path.is_dir())
-
-
-def cpp_stage(compiler, options, full=True):
-    options = without_options(options, ('-bc', '--build-cfg'))
-    options = [option for option in options if option.split('=', 1)[0] not in ('--rebuild', '--rebuild-module')]
-    return Stage('cpp', [str(compiler), 'unittest', *(['--dev-full'] if full else []), '--num-cores', '0', *options])
 
 
 def source_stages(compiler, bin_root, suite, options, output_root=None):
@@ -226,12 +214,7 @@ def module_stage(compiler, bin_root, workspace, action, module, options, *, chil
 def compiler_stages(compiler, bin_root, suite, options, *, devmode=False, windows=False):
     stages = []
     for name in COMPILER_SUITES if suite is None else (suite,):
-        if name == 'cpp':
-            if devmode and is_cpp_compiler(compiler):
-                stages.append(cpp_stage(compiler, options))
-            elif suite == 'cpp':
-                raise ValueError('the cpp suite needs dm and SWC_DEVMODE_COMPILER set to the C++ compiler')
-        elif name == 'workspace':
+        if name == 'workspace':
             stages += workspace_stages(compiler, bin_root, options, windows=windows)
         elif name in SOURCE_SUITES:
             stages += source_stages(compiler, bin_root, name, options)
@@ -520,9 +503,8 @@ def main(arguments=None):
     tool = arguments.pop(0).lower()
     root = Path(__file__).resolve().parent.parent
     windows = sys.platform == 'win32'
-    if tool in HOST_TOOLS or tool == 'compiler':
-        helper = HOST_TOOLS.get(tool) or f'../src/tools/{"windows" if windows else "linux"}-build.py'
-        return subprocess.call([sys.executable, str(root / 'tools' / helper), *arguments])
+    if tool in HOST_TOOLS:
+        return subprocess.call([sys.executable, str(root / 'tools' / HOST_TOOLS[tool]), *arguments])
     if tool == 'setup':
         if not windows:
             return subprocess.call(['bash', str(root / 'tools/setup.sh'), *arguments])

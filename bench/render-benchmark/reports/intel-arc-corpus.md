@@ -1,6 +1,6 @@
 # Prism render corpus on Intel Arc
 
-Compiler: `swc-cpp` 0.1.1193, the version of its sources when this report was added. Not measured again with `swc`.
+Compiler: version 0.1.1193, older than the current `swc`. Not measured again since.
 
 Produced by [`bench/render-benchmark`](../README.md).
 

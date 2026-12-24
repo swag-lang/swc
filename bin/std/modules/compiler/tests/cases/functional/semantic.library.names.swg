@@ -1477,3 +1477,15 @@
             Swag.print(n(null), n(ref a)) }"""
     expectOutput(source, "-1-1")
 }
+
+// A function of the runtime is found by its name alone when nothing else of its source was used.
+#test
+{
+    let source =
+        """#main
+           {
+               let values = [2, 4, 6]
+               for left, right in pairsView(values) { Swag.print(left, right, " ") }
+           }"""
+    expectOutput(source, "24 46 ")
+}

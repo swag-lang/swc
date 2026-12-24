@@ -206,8 +206,8 @@ func makeAuto(value: s64)->FreshOwner
     expectFresh(0, 0, 1, 0)
 }
 
-// An inline expansion builds the literal in its own temporary, which the binding adopts:
-// one relocation, still no copy, and nothing left behind to drop.
+// An inline expansion builds the literal in the variable too: no copy, no relocation, and
+// nothing left behind to drop.
 #test
 {
     resetFresh(17)
@@ -216,7 +216,7 @@ func makeAuto(value: s64)->FreshOwner
         let owner = makeInline(FreshSeed)
         Swag.require(owner.value == 17)
     }
-    expectFresh(0, 1, 1, 17)
+    expectFresh(0, 0, 1, 17)
 
     resetFresh(18)
     scope
@@ -224,7 +224,7 @@ func makeAuto(value: s64)->FreshOwner
         let owner = makeInlineBranches(FreshSeed)
         Swag.require(owner.value == 18)
     }
-    expectFresh(0, 1, 1, 18)
+    expectFresh(0, 0, 1, 18)
 
     resetFresh(-19)
     scope
@@ -232,19 +232,15 @@ func makeAuto(value: s64)->FreshOwner
         let owner = makeInlineBranches(FreshSeed)
         Swag.require(owner.value == 19 and owner.extra == 1)
     }
-    expectFresh(0, 1, 1, 19)
+    expectFresh(0, 0, 1, 19)
 
-    // The expansion's result moves into the return slot. Whether the literal was built in
-    // that result or moved into it first is the expansion's business: the contract is no
-    // copy and a single drop.
+    // The same through a function that returns the expansion.
     resetFresh(31)
     scope
     {
         let owner = forwardInline(FreshSeed)
         Swag.require(owner.value == 31)
     }
-    Swag.require(FreshMoves == 1 or FreshMoves == 2)
-    FreshMoves = 0
     expectFresh(0, 0, 1, 31)
 
     // Whether the optimizer expands this one decides between zero and one relocation.
@@ -314,8 +310,9 @@ func makeAuto(value: s64)->FreshOwner
     expectFresh(1, 1, 3, 353_434)
 }
 
-// An array literal of fresh elements owns them. Each element is built in a temporary of its own
-// and moved into the array, so a value that points into itself is repaired by its move hook.
+// An array literal of fresh elements owns them. The first element is built in a temporary and
+// moved into the array, so a value that points into itself is repaired by its move hook. The next ones
+// are built in the array.
 #test
 {
     resetFresh(24)
@@ -324,10 +321,10 @@ func makeAuto(value: s64)->FreshOwner
         let owners = makeArray(FreshSeed)
         Swag.require(owners[0].value == 24 and owners[1].value == 25)
     }
-    expectFresh(0, 2, 2, 2425)
+    expectFresh(0, 1, 2, 2425)
 }
 
-// Binding a literal builds it in the variable. The elements of an array literal are moved into it.
+// Binding a literal builds it in the variable. Only the first element of an array literal is moved into it.
 #test
 {
     resetFresh(26)
@@ -352,7 +349,7 @@ func makeAuto(value: s64)->FreshOwner
         let owners = [FreshOwner{FreshSeed}, FreshOwner{FreshSeed + 1}]
         Swag.require(owners[0].value == 28 and owners[1].value == 29)
     }
-    expectFresh(0, 2, 2, 2829)
+    expectFresh(0, 1, 2, 2829)
 }
 
 // Assigning a literal moves it over the value it replaces.

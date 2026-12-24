@@ -585,8 +585,8 @@ The semantic layer differs on purpose in these cases:
   program stops with an invalid memory access.
 - The name of a function without a call is an error where its value would be dropped.
 - A struct literal that a function returns is built in the place that receives it, also when the function
-  is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
-  the one that the C++ compiler runs, so it fails here.
+  is expanded in its caller. No `opPostMove` runs, while the C++ compiler runs one:
+  `native/operators/fresh_aggregate_ownership.swg` counts none.
 - A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
 - `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
   `swc-cpp` the write goes to a copy of the argument, and the caller never sees it.

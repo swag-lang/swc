@@ -448,6 +448,28 @@ it, so discuss the contract before the code.
   together by the word of the variable that leads to them, then above 48 into one. The function is judged again
   from the start with this known.
 
+### Unchanged builds
+
+- `swc build` keeps the files of a program when nothing that they come from changed. It then reads neither the sources
+  nor the imports, and its stage says `build ok: up to date, <file>`. For `swagscope`, this takes 30 ms instead of 17 s.
+  In a workspace, each module is kept or compiled on its own.
+- `BuildInputs` describes what is known before the compilation: the compiler, the options, and for the module and those that
+  it imports, the text of `module.swg`, the configuration that it leaves, the sources, their dates and the library
+  of an interface. The setups run at each build, so that a change in what they read shows in the configuration.
+- `BuildRecord` keeps this with what only the build knows: the files that it included, those that the linker looked for
+  even without success, and those that it wrote. They are compared by size, identity and date. A shared library copied beside
+  a program is compared by its content, since another program can copy it to the same place. A file that is changed or
+  missing is made again.
+- The records are in `builds`, beside the code of the scripts: everything in the directory of a program can be given to its
+  users. `--rebuild` ignores them, and `clean --cache` removes them. `test`, `run` and `sema` have none.
+- A build that wrote a warning or that printed something at compile time leaves no record: the next one shows it again.
+- Neither does a build whose evaluations read what nothing can list, such as a file, a directory, the environment, the
+  number of processors or a library that is not of the system. `NativeRun` gives the address of a jump that notes the call
+  in place of each function of the system, but for those that `staysInside` names. Only a call counts, as most evaluations
+  hold functions that they never reach.
+- The clock and the identity of the process are no input: a build that nothing changed keeps the former date.
+  `#swcversion` and the other numbers of the compiler change with the compiler.
+
 ### Scripts
 
 - `swc name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.

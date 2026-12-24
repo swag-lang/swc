@@ -836,6 +836,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     native.begin()
     defer native.end()
     let trap = native.run(module)
+    program.asksSystem = program.asksSystem or native.askedSystem()
     if native.why.length
     {
         return body.reject(.SemaErrCompilerError, node, {"because", native.why})

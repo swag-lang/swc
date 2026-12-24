@@ -23,15 +23,15 @@ struct ScriptHost
     isFree:  bool     // It needs no address
 }
 
-// Tells what the compilation of a script read.
-private struct WatchedPlace
+// Tells what a compilation read.
+struct WatchedPlace
 {
     path:  String
     kind:  WatchedKind
     stamp: u64
 }
 
-private enum WatchedKind: u8
+enum WatchedKind: u8
 {
     Text          // A file, by what it holds
     File          // A file, by its size and its date
@@ -233,7 +233,7 @@ impl ScriptCache
 }
 
 // Returns what the options change in the code of a script and in what the compiler says of it.
-private func choicesOf(options: *const Options)->String
+func choicesOf(options: *const Options)->String
 {
     var result = Format.toString("%\n%\n%\n%", configurationName(options.configuration), cast(u8, options.optimizationLevel()), options.cpuName(), options.hasDebugInfo)
     for list in [options.warnAsErrors, options.warnAsWarnings, options.warnDisabled]
@@ -285,7 +285,8 @@ public func cacheDirectory()->String
     }
 }
 
-private func isSame(path: string, kind: WatchedKind, stamp: u64)->bool
+// Returns whether a place is as it was when it had this stamp.
+func isSame(path: string, kind: WatchedKind, stamp: u64)->bool
 {
     switch kind
     {

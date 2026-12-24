@@ -9,6 +9,7 @@ struct LinkInputs
     libraries: Array!{NativeArchive}
     names:     Array!{String}
     contents:  Array!{Array!{u8}}
+    places:    Array!{String}     // Paths of these, and of those that were looked for and are not there
 }
 
 // Reads the archives that the foreign functions and `#foreignlib` name, or nothing when no function comes from one.
@@ -35,7 +36,7 @@ func readLinkInputs(program: *const LoweredProgram, directory: string, isWindows
     let archiveCount = result.names.count
     for ref name in result.names
     {
-        let bytes = catch File.readAllBytes(Path.isRooted(name.toString()) ? name : Path.combine(directory, name.toString()))
+        let bytes = catch result.read(Path.isRooted(name.toString()) ? name : Path.combine(directory, name.toString()))
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("the archive '%' cannot be read", name.toString()).toString())}
         }
@@ -86,6 +87,13 @@ func readLinkInputs(program: *const LoweredProgram, directory: string, isWindows
 
 private impl LinkInputs
 {
+    // Reads a file, and notes that it was looked for.
+    mtd read(path: String)->Array!{u8} fail
+    {
+        .places.add(path)
+        return try File.readAllBytes(path.toString())
+    }
+
     // Adds the libraries that the program and the archives name, and those of the system, which offer what is left.
     //
     // The variable `LIB` lists their directories, as for the other tools of Windows. One that is not there is left out.
@@ -156,7 +164,7 @@ private impl LinkInputs
 
             for ref directory in directories
             {
-                let bytes = catch File.readAllBytes(Path.combine(directory.toString(), file.toString()).toString())
+                let bytes = catch .read(Path.combine(directory.toString(), file.toString()))
                 {
                     continue
                 }
@@ -181,7 +189,7 @@ private impl LinkInputs
             for directory in Directories
             {
                 let file  = isShort ? String.join("lib", name, ".so") : String.from(name)
-                let bytes = catch File.readAllBytes(Path.combine(directory, file.toString()).toString())
+                let bytes = catch .read(Path.combine(directory, file.toString()))
                 {
                     continue
                 }

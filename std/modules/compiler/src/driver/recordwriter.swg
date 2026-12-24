@@ -39,6 +39,7 @@ struct RecordWriter
         hasDurations: bool = true     // End the lines of the stages with the time they took
         errorCount:   u32             // Number of errors written
         warningCount: u32             // Number of warnings written
+        textCount:    u32             // Number of texts written that do not end a stage
     }
 }
 
@@ -106,7 +107,7 @@ impl RecordWriter
         }
 
         text.append("\n")
-        .write(text)
+        .output(text)
     }
 
     // Writes text that is already a sequence of whole lines.
@@ -114,6 +115,7 @@ impl RecordWriter
     {
         if text.count
         {
+            .textCount += 1
             .output(text)
         }
     }

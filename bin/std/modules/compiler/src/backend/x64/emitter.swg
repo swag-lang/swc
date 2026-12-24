@@ -168,10 +168,12 @@ struct Emitter
         codeBlock: u32      // The one that the instructions come from
         longJumps: bool     // Write every forward jump with a 32-bit displacement
         jumpsFit:  bool
-        reach:     Array!{u32}     // Bytes that the code before each instruction should take
-        farJumps:  Array!{u32}     // Jumps that did not reach with a short displacement, in order
-        nextFar:   u32             // First of them that is not written yet
-        isCopying: bool            // The code of another block is being written
+        reach:     Array!{u32}       // Bytes that the code before each instruction should take
+        farJumps:  Array!{u32}       // Jumps that did not reach with a short displacement, in order
+        nextFar:   u32               // First of them that is not written yet
+        isCopying: bool              // The code of another block is being written
+        isLate:    Array!{bool}      // Blocks that are written after all the others, if there are some
+        fallsInto: u32 = NoValue     // Block written after the current one, when its index does not tell it
 
         regionFirst: u32     // Blocks of the loop whose values are in registers for now
         regionLast:  u32
@@ -260,6 +262,7 @@ impl Emitter
         let entry = .ownAbi()
         .allocator.run(ref .body, ref .abi, ref entry)
         .skipEmptyBlocks()
+        .findLateBlocks()
     }
 
     // Writes the function that was prepared. It can be written several times.
@@ -720,39 +723,49 @@ private impl Emitter
         .emitPrologue()
         .atBody = true
 
-        for i in .body.blocks.count where not .isLeftOut(cast(u32, i))
+        for i in cast(u32, .body.blocks.count) where not .isLeftOut(i) and not .isWrittenLate(i)
         {
-            let block = .body.blocks[i]
-            .block     = cast(u32, i)
-            .codeBlock = cast(u32, i)
-            if block.isAligned
-            {
-                .asm.alignLoop()
-            }
+            .emitBlock(i)
+        }
 
-            .labels[i] = .asm.size()
-            .zeroEnd   = 0
-            .carryEnd  = 0
-            .heldEnd   = 0
-            .lowDone   = NoValue
-            .enterRegion(cast(u32, i))
-            .moveLocals(cast(u32, i), false)
-            for k in block.first until block.end
-            {
-                .noteLine(.body.insts[k].position)
-                if k == block.end - 1
-                {
-                    .moveLocals(cast(u32, i), true)
-                }
-
-                .emitInst(ref .body.insts[k], k)
-            }
+        for i in cast(u32, .isLate.count) where .isLate[i] and not .isLeftOut(i)
+        {
+            .emitBlock(i)
         }
 
         .enterRegion(NoValue)
         .emitCold()
         .emitTables()
         .bindJumps()
+    }
+
+    mtd emitBlock(index: u32)
+    {
+        let block = .body.blocks[index]
+        .block     = index
+        .codeBlock = index
+        if block.isAligned
+        {
+            .asm.alignLoop()
+        }
+
+        .labels[index] = .asm.size()
+        .zeroEnd       = 0
+        .carryEnd      = 0
+        .heldEnd       = 0
+        .lowDone       = NoValue
+        .enterRegion(index)
+        .moveLocals(index, false)
+        for k in block.first until block.end
+        {
+            .noteLine(.body.insts[k].position)
+            if k == block.end - 1
+            {
+                .moveLocals(index, true)
+            }
+
+            .emitInst(ref .body.insts[k], k)
+        }
     }
 
     // Gives the values the places that they have in `block`.
@@ -3553,19 +3566,18 @@ private impl Emitter
         }
 
         // Each block of the copy falls into the next one.
-        let current = .block
         .isCopying = true
         for i in count
         {
             let info = .body.blocks[chain[i]]
-            .block = i + 1 < count ? chain[i + 1] - #wrap 1 : current
+            .fallsInto = i + 1 < count ? chain[i + 1] : NoValue
             for k in info.first until info.end
             {
                 .emitInst(ref .body.insts[k], at)
             }
         }
 
-        .block     = current
+        .fallsInto = NoValue
         .isCopying = false
         return true
     }
@@ -3749,7 +3761,8 @@ private impl Emitter
             return false
         }
 
-        return .reach[.body.blocks[block].first] - .reach[at] <= NearBytes
+        let start = .isWrittenLate(block) and not .isWrittenLate(.block) ? cast(u32, .body.insts.count) : .body.blocks[block].first
+        return .reach[start] - .reach[at] <= NearBytes
     }
 
     // Guesses the size of the code, to know which jumps are short.

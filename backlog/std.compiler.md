@@ -35,8 +35,6 @@ that `swcs` has to reach, not work on `swc`.
   `borrow_field_consumer`, `owns_field_consumer` and `verify_expectations` expect messages of std.compiler.022.
   In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
   the shared context does not hold. `runtime_context_dynamic_consumer` is in std.compiler.026.
-- Evidence: the C++ part of `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the
-  output directory while the program of `swcs run` starts in the current one.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.

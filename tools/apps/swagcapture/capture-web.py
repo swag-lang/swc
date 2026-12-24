@@ -79,7 +79,7 @@ def main():
     parser.add_argument('--motion-stress', action='store_true',
                         help='animate a dense pattern across the full browser viewport')
     parser.add_argument('--devmode-compiler', action='store_true',
-                        help='drive the Release application with swc.dm.exe')
+                        help='drive the Release application with the devmode compiler')
     args = parser.parse_args()
     if args.width < 2 or args.height < 2 or args.width % 2 or args.height % 2:
         parser.error('capture dimensions must be positive even pixel counts')

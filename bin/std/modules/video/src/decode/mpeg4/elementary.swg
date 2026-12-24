@@ -197,16 +197,8 @@ impl IDecoder for ElementaryReader
         try .video.open(.setup.toSlice(), #move frames)
         try .readRate()
 
-        // A decode that starts at a later plane relies on what the first ones showed.
-        let layer = ref .video.decoder.layer
-        let known = ref .clock.layer
-        if known.statedResolution == layer.timeResolution
-        {
-            layer.statedResolution  = known.statedResolution
-            layer.timeResolution    = known.timeResolution
-            layer.timeIncrementBits = known.timeIncrementBits
-        }
-
+        .video.decoder.takeResolution(ref .clock.layer)
+        let layer   = ref .video.decoder.layer
         let display = pictureDisplaySize(.video.width, .video.height, layer.sampleAspectWidth, layer.sampleAspectHeight)
         return {
             width: .video.width,

@@ -1,6 +1,6 @@
 //! Format: Coded pictures inside the essence of a Material Exchange Format (MXF) file.
-//! Supported: MPEG-1, MPEG-2 (SMPTE ST 381-1), H.264 byte streams (SMPTE ST 381-3), VC-3 (SMPTE ST 2019-4), ProRes (SMPTE RDD 44) and advanced profile VC-1 (SMPTE ST 2037) pictures, wrapped by frame, by field or by clip.
-//! Not supported: DV, HDCAM, uncompressed, JPEG 2000, MPEG-4 Part 2 and other pictures, the other profiles of VC-1, and H.264 that keeps its parameter sets out of the stream.
+//! Supported: MPEG-1, MPEG-2 (SMPTE ST 381-1), H.264 byte streams (SMPTE ST 381-3), VC-3 (SMPTE ST 2019-4), ProRes (SMPTE RDD 44) and advanced profile VC-1 (SMPTE ST 2037) pictures, wrapped by frame, by field or by clip, and MPEG-4 Part 2 pictures wrapped in any way.
+//! Not supported: DV, HDCAM, uncompressed, JPEG 2000 and other pictures, the other profiles of VC-1, and H.264 that keeps its parameter sets out of the stream.
 //! Role: This file finds the coded pictures of a track and gives each one its edit unit.
 //
 #global namespace Mxf
@@ -94,7 +94,7 @@ func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: 
 
     if isMpeg4
     {
-        return {.Avc, String.from("MPEG-4 Part 2")}
+        return {.Mpeg4, {}}
     }
 
     // Some writers name the coding alone.
@@ -121,6 +121,22 @@ func wrapsFields(track: *const EssenceTrack)->bool
 {
     const FieldWrapping = 9_u8
     return track.containerByte(15) == FieldWrapping
+}
+
+// Whether each element of `track` holds one edit unit. The others hold the whole clip, or pieces of any length,
+// ST 381-2 clause 7 and ST 2037 clause 6.
+func wrapsUnits(track: *const EssenceTrack)->bool
+{
+    const ClipWrappedMpeg   = 0x06_u8
+    const CustomWrappedMpeg = 0x07_u8
+    const ClipWrappedVc1    = 0x0B_u8
+    let wrapping = track.elementType()
+    if track.containerByte(13) == Vc1Mapping
+    {
+        return wrapping != ClipWrappedVc1
+    }
+
+    return wrapping != ClipWrappedMpeg and wrapping != CustomWrappedMpeg
 }
 
 // Tells whether a picture of `kind` can start at `position` of a clip.
@@ -167,8 +183,18 @@ impl TrackPictures
             try .openStream(source, track, rate, ref parser, stream, hasUnits: true, goesOn: goesOn)
             try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
-        default:
+        case .Mpeg4:
+            var parser: MpegTs.Mpeg4Parser
+            let description = track.description
+            if description and not description.setup.isEmpty()
+            {
+                try parser.takeSetup(description.setup.toSlice())
+            }
 
+            try .openStream(source, track, rate, ref parser, stream, hasUnits: true, goesOn: goesOn)
+            try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
+
+        default:
             let hasFields = wrapsFields(track)
             let actual    = hasFields ? try FrameRate.create(rate.numerator(), rate.denominator() * 2) : rate
             var parser: MpegTs.AvcParser
@@ -237,10 +263,7 @@ impl TrackPictures
         index.parser = parser
 
         // Only essence wrapped by frame tells the edit unit of a picture.
-        const ClipWrappedMpeg = 0x06_u8
-        const ClipWrappedVc1  = 0x0B_u8
-        let isClip   = track.elementType() == (.kind == .Vc1 ? ClipWrappedVc1 : ClipWrappedMpeg)
-        let isPlaced = hasUnits and not isClip and track.elements.count > 1
+        let isPlaced = hasUnits and track.elements.count > 1 and wrapsUnits(track)
         for element, rank in track.elements
         {
             if isPlaced or not rank

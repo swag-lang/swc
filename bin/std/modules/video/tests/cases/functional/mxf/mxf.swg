@@ -146,6 +146,27 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
     videoRequirePictures(ref reader, "generated-vc1-groups")
 }
 
+// MPEG-4 Part 2 pictures whose layer header is a property of the metadata alone. Each of the two elements of a track
+// holds several edit units, and the sound of the second one follows that of the first.
+#test
+{
+    const Name = "generated-mxf-mpeg4"
+    var reader = expect Reader.open(fixturePath(Name))
+    let info   = reader.streamInfo()
+    Swag.require(info.codecName == "MPEG-4 Part 2" and info.width == 96 and info.height == 64)
+    Swag.require(reader.frameCount() == 12 and reader.syncFrameAt(3) == 6 and reader.syncFrameAt(8) == 11)
+    for index in reader.frameCount()
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 0.0001)
+    }
+
+    videoRequirePictures(ref reader, Name)
+
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleFrameCount() == 3840 and sound.sampleRateHz() == 8000)
+    Swag.require(Math.abs(cast(f64, crossingsOf(sound, 0)) - 440.0 * 3840 / 8000) <= 1)
+}
+
 // H.264 fields of several slices each. The second field predicts from the first one, and the picture
 // still starts a decode.
 #test
@@ -208,7 +229,7 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
 // No damage makes the reader leave its buffers.
 #test
 {
-    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-vc1"]
+    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-mpeg4", "generated-mxf-vc1"]
     {
         let bytes = expect File.readAllBytes(fixturePath(name))
         var random: Random.Generator!{Random.MersenneTwister64}

@@ -79,6 +79,7 @@ struct MetadataSet
     // The size of the stored pictures, and the part of them that is shown.
     storedWidth:  u32
     storedHeight: u32
+    setup:        Array!{u8}     // Setup headers that the stream itself may lack.
     shown:        PictureArea
 }
 
@@ -689,6 +690,19 @@ impl MetadataSet
     // Takes the property `tag`, ST 377-1 annexes A to F.
     private mtd readProperty(tag: u16, value: [..] const u8)
     {
+        // The header metadata gives the tags from 8000h on their meaning, ST 377-1 clause 9.2. No label of a public
+        // register names this property: writers use one of their own, and it holds an MPEG-4 Part 2 object or layer.
+        const FirstDynamicTag = 0x8000_u16
+        let isSetup = tag >= FirstDynamicTag and value.count > 4 and readInteger(value[until 3]) == 1
+        if isSetup and
+           (value[3] <= 0x2F or
+            value[3] == Mpeg4.CodeVideoObjectSequence or
+            value[3] == Mpeg4.CodeVisualObject)
+        {
+            .setup.clear()
+            .setup.add(value)
+        }
+
         switch value.count
         {
         case 1, 2:

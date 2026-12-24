@@ -349,3 +349,32 @@ const ManyTypes: [18] IrType = [
         }
     }
 }
+
+// A loop gives the next value of its counter to a call, and also reads an address that the counter tells.
+#test
+{
+    var module: IrModule
+    var note = IrWriter.start(ref module, "note", .I64, [.I64, .I64])
+    note.function().isKept = true
+    note.ret(note.op(.Add, .I64, note.op(.Mul, .I64, 0, note.integer(.I64, 10)), 1))
+
+    var b    = IrWriter.start(ref module, "main", .I64, [.I64])
+    let slot = b.slot(24)
+    let i    = b.value(.I64)
+    let sum  = b.value(.I64)
+    let loop = b.addBlock()
+    let end  = b.addBlock()
+    b.copy(i, b.integer(.I64, 0))
+    b.copy(sum, 0)
+    b.jump(loop)
+    b.begin(loop)
+    let place = b.op(.Add, .I64, b.op(.SlotAddress, .I64, slot), b.op(.Shl, .I64, i, b.integer(.I64, 3)))
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.copy(sum, b.call(.Call, .I64, 0, [sum, i]))
+    b.store(.I64, place, sum)
+    b.branch(b.op(.LtU, .I64, i, b.integer(.I64, 3)), loop, end)
+    b.begin(end)
+    b.ret(b.op(.Load, .I64, b.op(.SlotAddress, .I64, slot), imm: 16))
+    Swag.require(checkModule(ref module))
+    Swag.require(runOnce(ref module, 1, [0]).value == 123)
+}

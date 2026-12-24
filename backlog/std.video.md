@@ -233,13 +233,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   libaom.
 - Related: std.pixel.image.036, app.scope.viewers.009
 
-### std.video.049 — Complete MPEG-2 program streams and DVD playback
+### std.video.049 — Run the rest of the MPEG-2 conformance streams
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
-  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. Two conformance streams,
-  `tcela-6.bits` and `hhi_burst_422_short.bits`, match it too; the rest of ISO/IEC 13818-4 has not
-  been decoded.
-- Next: run the other conformance streams.
+  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. The three streams of
+  ISO/IEC 13818-4 that the FATE suite carries, `tcela-6.bits`, `hhi_burst_422_short.bits` and
+  `sony-ct3.bs`, give the planes of FFmpeg bit for bit, and so do its other MPEG-2 files. The rest of
+  the conformance set lies at standards.iso.org and itu.int, which the container of the last run could not reach.
+- Next: fetch the set where these hosts are open, and compare each stream with its reference pictures.
 - Done when: the conformance streams match their references.
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
@@ -252,15 +253,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
   included. Read the field height rule in SMPTE RDD 36 before changing the row count.
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
-
-### std.video.051 — Find Matroska chapters stored behind the media without a seek table
-
-- Evidence: a chapter list stored behind the media, which the seek table does not mention, is found by the
-  background pass that indexes sound and text. A file with neither is not walked, so it lists no
-  chapters, and an ordered edition of that kind plays in stored order.
-  [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: walk the top-level elements behind the media in such a file too, on the background thread.
-- Done when: a file with pictures alone and an unmentioned chapter list at its end lists its chapters.
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
@@ -279,12 +271,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: the ruby placement and the images of TTML documents are left out, and so are Arabic and Hebrew
-  teletext pages. The subpictures of a DVD program stream have
-  the neutral palette of VobSub units, because their own lies in another file of the disc. MP4 subtitles
-  are read sample by sample at open, which costs one round trip per cue across a network share.
-  [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: read the samples of MP4 subtitles in blocks, then place ruby text and right-to-left pages.
+- Evidence: the images of TTML documents (`smpte:backgroundImage`, the image profile of IMSC) are left out, and no
+  redistributable recording with them is known. The subpictures of a DVD program stream have the
+  neutral palette of VobSub units, because their own lies in another file of the disc, the IFO of the title.
+  The Arabic characters of teletext follow table 44 of ETSI EN 300 706 alone; no broadcast has been compared.
+  MP4 subtitle samples that lie close together are read at once, but a movie that interleaves each
+  cue with its pictures still costs one round trip per cue at open across a network share.
+- Next: list the interleaved cues on a background thread as Matroska does. Read the palette of the IFO
+  beside a `VTS_nn_m.VOB`. Add the images of TTML as a picture track once a file has them.
 - Done when: each kind above gives cues, or is described as a track without a decoder.
 - Related: std.video.052, app.scope.video.008
 
@@ -329,47 +323,27 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too. Vorbis
-  named `vorb` or `msVo` in a QuickTime entry has no known configuration and is refused, as are MACE and the other
-  old QuickTime codecs. The `iTunSMPB` priming applies to sound files, not to films, and only without an edit list.
+- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too. The
+  `iTunSMPB` priming applies to sound files, not to films, and only without an edit list. Two kinds are
+  left: the narrowband AMR (`samr`) of clips from old phones, FATE `mov/amr-multiframe.3gp`, which has no decoder, and
+  MPEG Layer III that a QuickTime table cuts into samples of one frame each, which no file at hand has.
+- Declined: MACE 3 and 6, QDesign Music (`QDM2`), Qualcomm PureVoice (`Qclp`) and iLBC. No free description of the
+  first three was found, only decoders under the LGPL, and iLBC was a codec of calls and not of films. The Vorbis headers
+  that XiphQT cuts into boxes of their own (`vCtH`) are not read either: no file was found.
+- Next: decide whether AMR is worth a decoder. Its tables are published as the reference code of 3GPP TS 26.073.
 - Decision: uncompressed and ADPCM channels whose stated layout (`chan`, `chnl`, Core Audio `chan`) is outside WAVE
   order are put in WAVE order on every read (`src/file/reorderedframes.swg`). A layout that WAVE positions cannot
   express keeps its stored order, and `SoundFile.hasUnmappedLayout` reports it. An edit list is followed to the
   sample: FFmpeg starts HE-AAC 128 frames earlier for `sbr_edit_end.mp4`.
-- Done when: a file with one of the refused codecs that people still have plays, or the codec is declined here.
-
-### std.video.073 — Follow the sound groups that an MXF file states
-
-- Evidence: `mxf/mxf.swg` joins the two mono tracks of a file that has exactly two, and lists every track apart in any
-  other file. A file can state which tracks belong together: the multichannel audio labels of SMPTE ST 377-4 name the
-  channels, and the soundfield groups they make. FATE `mxf/omneon_8.3.0.0_xdcam_startc_footer.mxf` has eight mono
-  tracks without such labels.
-- Next: read the audio channel and soundfield group label sets of the sound descriptors, and give the tracks of
-  one group as one sound with its speaker mask, through `Audio.SoundFileEncoding.PcmPlanar`.
-- Done when: a file whose labels group its mono tracks into stereo and 5.1 plays each group as one sound, and one
-  without labels plays as today.
-- Related: std.video.059
-
-### std.video.074 — Open the last long recordings without indexing them whole
-
-- Evidence: a file above 32 MiB opens on its first pictures (`src/decode/progressive.swg`), and a Flash Video or
-  Material Exchange Format file that holds only sound opens on its beginning too. A transport or program stream that
-  holds only sound is still indexed whole first: `holdsSoundAlone` of `mpegts/mpegts.swg` and `mpegps/mpegps.swg`
-  answers false. While an MXF file is being indexed, `mxf/mxf.swg` reaches a time through the index tables only when
-  each element holds one picture or one field. The others wait for the index: MPEG pictures wrapped as one clip or in
-  pieces of any length, and simple and main profile VC-1 pictures of a clip.
-- Next: let the program tables of a transport stream, and the streams found in the first window of a program stream,
-  tell that no picture comes. Cut the clip-wrapped pictures of MXF with the offsets of the index table, as `splitClip`
-  of `mxf/index.swg` does for VC-1.
-- Done when: a long radio recording opens on its first window, and `decodeFrameNear` reaches the middle of a long
-  clip-wrapped MXF file before its index is complete.
+- Done when: a phone clip with AMR sound plays, or the codec is declined here.
 
 ### std.video.075 — Play simple and main profile VC-1 clips of MXF without an index table
 
 - Evidence: these pictures have no start codes, and SMPTE ST 2037 names nothing but the index table to find them in a
   clip (`splitClip` of `mxf/index.swg`). A clip without one is refused with that reason. The setup comes from
   `VC1InitializationMetadata`, which FFmpeg 6.1.1 does not read, and no recording of these profiles in MXF was at
-  hand: the two fixtures `generated-mxf-wmv9` are synthetic.
+  hand: the two fixtures `generated-mxf-wmv9` are synthetic. A clip above 32 MiB is indexed whole before it opens,
+  because its table can be at the end of the file.
 - Next: find a recording by an independent writer, and compare its metadata and its index table with what is read.
 - Done when: a recording by an independent writer plays, frame-wrapped or clip-wrapped, or no writer is found and the
   profiles are declared as covered by the standard alone.

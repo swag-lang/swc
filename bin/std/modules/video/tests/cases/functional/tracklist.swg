@@ -21,7 +21,7 @@ func requireTracks(fileName: string, expected: [..] const Expected)
     {
         let wanted = expected[index]
         Swag.require(track.kind == wanted.kind and track.codecId == wanted.codecId, track.codecId)
-        Swag.require(track.language == wanted.language and track.isPlayable == wanted.isPlayable)
+        Swag.require(track.language == wanted.language and track.isPlayable == wanted.isPlayable, track.language)
         Swag.require(track.obstacle == (wanted.isPlayable ? .None : wanted.obstacle))
     }
 }
@@ -166,7 +166,7 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
 #test
 {
     var error: Swag.Error
-    discard catch Reader.readTracks(videoFixturePath("generated-vc1-groups-mp3.wmv")) into error
+    discard catch Reader.readTracks(videoFixturePath("ffmpeg-hevc-annexb-main.hevc")) into error
     requireRefusal(error, "video format does not describe its tracks")
 
     for name in ["ffmpeg-fragments-animation-aac.mov", "generated-pgs.mkv", "edited-two-pcm-record-group.avi"]
@@ -222,6 +222,45 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
         Expected{.Picture, "Uncompressed RGB", "", true}, Expected{.Sound, "PCM", "", true}, Expected{.Sound, "PCM", "", true}])
     requireTracks(videoFixturePath("ffmpeg-mjpeg-mp2.avi"), [
         Expected{.Picture, "MJPG", "", true}, Expected{.Sound, "MPEG Layer II", "", true}])
+}
+
+// Windows Media files describe their tracks in their header. Flash Video and MXF files show them in what comes first.
+#test
+{
+    requireTracks(videoFixturePath("generated-vc1-groups-mp3.wmv"), [
+        Expected{.Picture, "VC-1", "en", true}, Expected{.Sound, "MP3", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-wmv8-ac3.wmv"), [
+        Expected{.Picture, "Windows Media Video 8", "", false}, Expected{.Sound, "AC-3", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-flv-h264-aac.flv"), [
+        Expected{.Picture, "H.264 / AVC", "", true}, Expected{.Sound, "AAC", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-mxf-mono-pair.mxf"), [
+        Expected{.Picture, "MPEG-2 Video", "", true}, Expected{.Sound, "PCM", "", true}, Expected{.Sound, "PCM", "", true}])
+    requireTracks(videoFixturePath("generated-mxf-sound.mxf"), [Expected{.Sound, "PCM", "", true}])
+}
+
+// The pictures of a Flash Video file that come late are listed, whatever sound is stored before them.
+#test
+{
+    const SoundSize  = 65_535_u32
+    const SoundCount = 20_u64
+    const HeaderSize = 13_u64
+    let film = expect File.readAllBytes(videoFixturePath("ffmpeg-flv-h264-aac.flv"))
+    var tag: Array!{u8}
+    tag.add([8_u8, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0x3F])
+    tag.resize(tag.count + SoundSize - 1)
+    tag.addBigEndian(SoundSize + 11)
+    var bytes: Array!{u8}
+    bytes.add(film.toSlice()[until HeaderSize])
+    for SoundCount
+    {
+        bytes.add(tag.toSlice())
+    }
+
+    bytes.add(film.toSlice()[HeaderSize to])
+    let path = withTempFile("late-pictures", "flv", bytes.toSlice())
+    defer discard catch File.delete(path)
+    let tracks = expect Reader.readTracks(path)
+    Swag.require(tracks[0].kind == .Picture and tracks[0].isPlayable)
 }
 
 // Private data that nothing names, and TrueHD without the AC-3 frames beside it, have no decoder.

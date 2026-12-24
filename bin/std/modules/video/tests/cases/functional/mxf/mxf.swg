@@ -132,6 +132,52 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
     }
 }
 
+// The labels of the channels tell which tracks make one sound, and where its channels go. The tones of the tracks
+// are 250 Hz apart.
+#test
+{
+    let reader = expect Reader.open(fixturePath("generated-mxf-groups"))
+    Swag.require(reader.trackCount() == 9 and reader.audioTrackCount() == 2)
+    for index in 1_u32 until 9
+    {
+        let track = unwrap reader.track(index)
+        Swag.require(track.isPlayable and track.language == (index <= 6 ? "en" : "fr-CA"))
+    }
+
+    // The file has L, C, R, Ls, Rs and LFE, then the right and the left side of a second sound.
+    let surround = unwrap reader.audioTrack(0)
+    Swag.require(surround.numChannels() == 6 and
+                 surround.speakerChannelMask() == 0x3F and
+                 surround.sampleFrameCount() == 5760 and
+                 surround.language() == "en")
+    for expected, channel in [30, 90, 60, 180, 120, 150]
+    {
+        Swag.require(Math.abs(cast(s32, crossingsOf(surround, channel)) - expected) <= 1)
+    }
+
+    let stereo = unwrap reader.audioTrack(1)
+    Swag.require(stereo.numChannels() == 2 and stereo.speakerChannelMask() == 3 and stereo.language() == "fr-CA")
+    for expected, channel in [240, 210]
+    {
+        Swag.require(Math.abs(cast(s32, crossingsOf(stereo, channel)) - expected) <= 1)
+    }
+}
+
+// The channels of one track can have labels too, in any order.
+#test
+{
+    let reader = expect Reader.open(fixturePath("generated-mxf-labels"))
+    Swag.require(reader.audioTrackCount() == 1 and reader.track(1)!.language == "de")
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.numChannels() == 6 and
+                 sound.speakerChannelMask() == 0x3F and
+                 sound.sampleFrameCount() == 3840)
+    for expected, channel in [40, 20, 60, 120, 80, 100]
+    {
+        Swag.require(Math.abs(cast(s32, crossingsOf(sound, channel)) - expected) <= 1)
+    }
+}
+
 // VC-1 pictures of the advanced profile, wrapped by frame.
 #test
 {
@@ -276,7 +322,7 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
 // No damage makes the reader leave its buffers.
 #test
 {
-    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-h264-fields", "generated-mxf-mpeg4", "generated-mxf-vc1", "generated-mxf-wmv9", "generated-mxf-wmv9-clip"]
+    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-groups", "generated-mxf-h264-fields", "generated-mxf-labels", "generated-mxf-mpeg4", "generated-mxf-vc1", "generated-mxf-wmv9", "generated-mxf-wmv9-clip"]
     {
         let bytes = expect File.readAllBytes(fixturePath(name))
         var random: Random.Generator!{Random.MersenneTwister64}

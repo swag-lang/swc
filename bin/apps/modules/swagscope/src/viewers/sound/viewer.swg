@@ -29,8 +29,6 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-private func isMatroskaMovie(fileName: string)->bool => Path.hasExtension(fileName, ".mkv") or Path.hasExtension(fileName, ".webm")
-
 func hasEbmlHeader(head: [..] const u8)->bool => head.count >= 4 and Slice.equals(head[until 4], [0x1A_u8, 0x45, 0xDF, 0xA3])
 
 // Tells an ISO movie from a sound file that borrowed its extension, by the type of its first box.
@@ -51,7 +49,7 @@ private func isIsoMovie(fileName: string, head: [..] const u8)->bool
 }
 
 // Whether the extension is one that films in an ISO container have.
-func isIsoMovieName(fileName: string)->bool
+private func isIsoMovieName(fileName: string)->bool
 {
     for extension in [".mp4", ".m4v", ".mov", ".3gp", ".f4v"] where Path.hasExtension(fileName, extension)
     {
@@ -59,6 +57,13 @@ func isIsoMovieName(fileName: string)->bool
     }
 
     return false
+}
+
+// Whether `head` starts a film container that the sound decoders do not claim by its name.
+private func isMovieContainer(fileName: string, head: [..] const u8)->bool
+{
+    return not SoundFile.canLoad(fileName) and
+           (hasEbmlHeader(head) or isIsoMovie(fileName, head) or Reader.tryDetectFormat(head))
 }
 
 // Whether sound is all that the tracks of a movie offer.
@@ -83,14 +88,14 @@ private func hasSoundAlone(fileName: string)->bool
 // by callers that run the file classification off the UI thread.
 func hasMovieSound(fileName: string, head: [..] const u8, readLateTracks: bool)->bool
 {
-    if isIsoMovie(fileName, head)
-    {
-        return readLateTracks and hasSoundAlone(fileName)
-    }
-
-    if not isMatroskaMovie(fileName) or not hasEbmlHeader(head)
+    if not isMovieContainer(fileName, head)
     {
         return false
+    }
+
+    if not hasEbmlHeader(head)
+    {
+        return readLateTracks and hasSoundAlone(fileName)
     }
 
     let support = Video.Matroska.probeTrackSupport(head)
@@ -104,29 +109,25 @@ func hasMovieSound(fileName: string, head: [..] const u8, readLateTracks: bool)-
 
 private struct MovieSound
 {
+    reader:   Reader     // Owns the map of the file that the sounds read through.
     unavailablePictureCodec: String
     tracks:   Array!{SoundFile}
     chapters: Film.ChapterMarks     // Those of the file, on the clock of its sound.
 }
 
-// Opens the recording with the audio module or its container demuxer. The interactive movie
-// fallback also keeps the alternate tracks so the reader can choose what to hear.
-private func openSound(fileName: string, movie: maybe *MovieSound = null)->SoundFile fail
+// Opens the recording with the audio module or its container demuxer, which stays in `movie`.
+//
+// The interactive viewer needs the whole recording, with the alternate tracks so the reader can choose what to
+// hear. `beginsOnly` leaves them out, and the end of a long file.
+private func openSound(fileName: string, movie: *MovieSound, beginsOnly = false)->SoundFile fail
 {
-    var isMovie = false
-    if isMatroskaMovie(fileName) or isIsoMovieName(fileName)
-    {
-        // A native sound file may have reached this viewer through signature detection.
-        var source = try File.openReadLive(fileName)
-        var head: [8] u8
-        let count  = try source.read(head)
-        isMovie = isMatroskaMovie(fileName) ? hasEbmlHeader(head[until count]) : isIsoMovie(fileName, head[until count])
-    }
-
-    if not isMovie
+    var head: [Viewer.ProbeHeadSize] u8
+    var source = try File.openReadLive(fileName)
+    let count  = try source.read(head)
+    if not isMovieContainer(fileName, head[until count])
     {
         let sound = try SoundFile.load(fileName, preloadData: false)
-        if movie
+        if not beginsOnly
         {
             movie.chapters = readSoundChapters(fileName)
         }
@@ -134,24 +135,28 @@ private func openSound(fileName: string, movie: maybe *MovieSound = null)->Sound
         return sound
     }
 
-    var reader = try Reader.open(fileName)
-    let track  = reader.audioTrack(0)
+    movie.reader = try Reader.open(fileName)
+
+    // A long file opens on its beginning.
+    while not beginsOnly and movie.reader.isIndexing() and not Swag.isCancelled()
+    {
+        Thread.sleep(1_ms)
+    }
+
+    let track = movie.reader.audioTrack(0)
     if not track
     {
         fail BadParameterError{"The file holds no audio track."}
     }
 
-    if movie
+    if not beginsOnly
     {
-        movie.chapters = soundChapters(ref reader)
-        movie.unavailablePictureCodec = reader.streamInfo().unavailablePictureCodec
-        if not movie.unavailablePictureCodec.isEmpty() and reader.audioTrackCount() > 1
+        movie.chapters = soundChapters(ref movie.reader)
+        movie.unavailablePictureCodec = movie.reader.streamInfo().unavailablePictureCodec
+        let trackCount = movie.reader.audioTrackCount()
+        for index in trackCount where trackCount > 1
         {
-            movie.tracks.reserve(reader.audioTrackCount())
-            for index in reader.audioTrackCount()
-            {
-                movie.tracks.add(deref unwrap reader.audioTrack(index))
-            }
+            movie.tracks.add(deref unwrap movie.reader.audioTrack(index))
         }
     }
 
@@ -179,7 +184,8 @@ func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->I
         return {}
     }
 
-    var sound  = try openSound(fileName)
+    var movie: MovieSound
+    var sound  = try openSound(fileName, ref movie, beginsOnly: true)
     let frames = Math.min(sound.sampleFrameCount(), cast(u64, sound.sampleRateHz()) * 10)
     if not frames
     {

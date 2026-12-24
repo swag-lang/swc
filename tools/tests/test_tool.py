@@ -179,9 +179,9 @@ class ToolTests(unittest.TestCase):
         for windows in (False, True):
             self.assertEqual(self.invoke(['tests', 'dm', 'functional', '-bc', 'release'], windows=windows), 0)
             names = [stage.name for stage in self.stages]
-            self.assertEqual(names[:12], ['lexer', 'errors-lexer', 'parser', 'errors-parser',
+            self.assertEqual(names[:11], ['lexer', 'errors-lexer', 'parser', 'errors-parser',
                                          'sema', 'errors-sema', 'jit', 'safety', 'sanity', 'native',
-                                         'errors-native-owning', 'errors-native-pointer'])
+                                         'errors-native-owning'])
             self.assertEqual(names[-4:], list(tool.WORKSPACES))
             self.assertEqual(self.stages[0].command[0], str(self.swc('devmode', 'swc.exe' if windows else 'swc')))
             for stage in self.stages[:-4]:

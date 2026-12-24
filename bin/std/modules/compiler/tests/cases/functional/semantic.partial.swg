@@ -105,6 +105,45 @@ const Allocation =
     expectMessages(wrong, expected.toString())
 }
 
+// Neither is what an evaluation computes from the digits of an address, which another memory would change.
+#test
+{
+    let start =
+        """const Text = "target"
+           const Alone = cast(u64, Text.buffer)
+           union U { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
+           struct Item { isSet: bool; low: u16; text: string }
+           func readLow()->u32 { var both: U; return both.low }
+           """
+
+    // The digits do not count here.
+    var source = String.from(start)
+    source.append("""const A = Alone % 16
+           const B = Alone == 0
+           const C = cast(u64, Text.buffer + 2) - Alone
+           const D = Item{Alone != 0, 3, "abc"}
+           const E = #run { var pair: [2] u8; return cast(u64, ref pair[1]) - cast(u64, ref pair[0]); }
+           #main { Swag.print(A < 16, B, C, D.isSet, D.low, D.text, E) }""")
+    expectOutput(source.toString(), "truefalse2true3abc1")
+
+    var wrong = String.from(start)
+    wrong.append("""const A = Alone >> 4
+           const B = cast(u64, "abc".buffer) >> 4
+           const C = #run readLow()
+           const D = [Alone * 2]
+           const E = Item{true, cast #wrap (u16, Alone >> 6), "a"}
+           const F = cast(f64, Alone)
+           #main { }""")
+
+    var expected: String
+    for place in ["6:11", "7:11", "8:16", "9:11", "10:11", "11:11"]
+    {
+        expected.appendFormat("% sema_err_expr_not_const: expression needs a compile-time value, but its result is a number made from an address, which is only known when the program runs\n", place)
+    }
+
+    expectMessages(wrong.toString(), expected.toString())
+}
+
 // What a `#run` returns is copied with what it points to, once each.
 #test
 {

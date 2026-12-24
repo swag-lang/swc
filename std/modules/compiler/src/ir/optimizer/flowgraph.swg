@@ -605,14 +605,19 @@ func reset!{T}(array: *Array!{T}, count: u64, value: T)
     }
 }
 
-// Walks the dominator tree, entering each block before the ones it dominates and leaving it after.
+// Walks the dominator tree, entering each block before the ones it dominates and leaving it after. The walk is over
+// once every block was entered: it does not leave the last ones.
 struct TreeWalk
 {
     block:  u32      // Block being entered or left
     leaves: bool     // The walk leaves `block`
     mark:   u32      // Set by the caller when it enters `block`, and given back when the walk leaves it
 
-    private stack: Array!{Merge}
+    private
+    {
+        stack:   Array!{Merge}
+        entered: u32     // Number of blocks that were entered
+    }
 }
 
 impl TreeWalk
@@ -620,16 +625,23 @@ impl TreeWalk
     mtd start()
     {
         .stack.clear()
-        .leaves = false
-        .block  = NoValue
+        .leaves  = false
+        .block   = NoValue
+        .entered = 0
     }
 
     // Goes to the next block to enter or to leave. Returns false when the walk is over.
     mtd next(graph: *const FlowGraph)->bool
     {
+        if .entered == graph.order.count
+        {
+            return false
+        }
+
         if .block == NoValue
         {
-            .block = 0
+            .block   = 0
+            .entered = 1
             return true
         }
 
@@ -639,22 +651,19 @@ impl TreeWalk
             let child = graph.firstChild[.block]
             if child != NoValue
             {
-                .block = child
+                .block   = child
+                .entered += 1
                 return true
             }
         }
         else
         {
-            if .stack.count == 0
-            {
-                return false
-            }
-
             let sibling = graph.nextSibling[.block]
             if sibling != NoValue
             {
-                .block  = sibling
-                .leaves = false
+                .block   = sibling
+                .leaves  = false
+                .entered += 1
                 return true
             }
         }

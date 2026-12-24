@@ -24,8 +24,16 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
         b.copy(sum, b.op(.AddF, .F64, b.op(.MulF, .F64, sum, step), step))
     }
 
-    let turn = b.op(.And, .I64, i, b.integer(.I64, isHot ? 0 : 3))
-    b.branch(b.op(.Eq, .I64, turn, b.integer(.I64, 0)), rare, next)
+    if isHot
+    {
+        b.jump(rare)
+    }
+    else
+    {
+        let turn = b.op(.And, .I64, i, b.integer(.I64, 3))
+        b.branch(b.op(.Eq, .I64, turn, b.integer(.I64, 0)), rare, next)
+    }
+
     b.begin(rare)
     for calls
     {
@@ -166,4 +174,47 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     }
 
     Swag.require(rows[0] >= Kept and rows[1] == rows[0] and rows[2] == rows[0], Format.toString("% % %", rows[0], rows[1], rows[2]).toString())
+}
+
+// Values that live across a call made once in a while leave the registers that survive it: saving them there costs less than
+// saving these registers at each run. A call made each time keeps them.
+#test
+{
+    for isRare in [true, false]
+    {
+        var module: IrModule
+        var w = IrWriter.start(ref module, "work", .I64, [.I64])
+        w.ret(w.op(.Mul, .I64, 0, 0))
+        module.functions[0].isKept = true
+
+        var b    = IrWriter.start(ref module, "guarded", .I64, [.I64, .I64, .I64, .I64])
+        let rare = b.addBlock()
+        let end  = b.addBlock()
+        let sum  = b.value(.I64)
+        b.copy(sum, 3)
+        if isRare
+        {
+            b.branch(b.op(.Eq, .I64, 0, b.integer(.I64, 100)), rare, end)
+        }
+        else
+        {
+            b.jump(rare)
+        }
+
+        b.begin(rare)
+        b.copy(sum, b.call(.Call, .I64, 0, [2]))
+        b.jump(end)
+        b.begin(end)
+        b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, b.op(.Xor, .I64, 0, sum), 1), 0))
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+
+        var body:      X64.Body
+        var allocator: X64.Allocator
+        let abi = X64.abiOf(.SystemV)
+        body.build(ref module, 1)
+        allocator.run(ref body, ref abi, ref abi)
+        Swag.require((allocator.used & abi.calleeSaved == 0) == isRare)
+        Swag.require(allocator.saved.isEmpty() == not isRare)
+        Swag.require(checkModule(ref module))
+    }
 }

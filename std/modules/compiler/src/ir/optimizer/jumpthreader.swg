@@ -12,6 +12,9 @@ using Core
 // The path where `c` is false always reaches `a`, so it goes there without the second test, after a
 // copy of what it would have computed on its way. The other path is then alone in the join, and what
 // it knows holds in everything that follows: reading `c` and `p` again costs nothing more.
+//
+// The same is done for what the path wrote in memory. A function that fails writes the address of its error, and the
+// code that called it tests this place: once they are in one function, the failure goes straight to where it is handled.
 struct JumpThreader
 {
     private
@@ -29,13 +32,14 @@ struct JumpThreader
 // Holds a value that the path wrote, and its bits when they are known.
 private struct PathValue
 {
-    value: u32
-    bits:  Folded
+    value:     u32
+    bits:      Folded
+    isAddress: bool     // An address of the program, which is never zero
 }
 
 private const MaxPathBlocks  = 8_u64
 private const MaxPathSize    = 16_u32      // Instructions copied for one path
-private const MaxGrowth      = 256_u32     // The same, for a function
+private const MaxGrowth      = 2048_u32    // The same, for a function
 private const MaxPredecessor = 16_u64      // Edges tried for one join
 private const MaxDominators  = 12_u32      // Blocks visited to find a test that dominates the path
 
@@ -186,7 +190,15 @@ private impl JumpThreader
                 return false
             }
 
-            .known.add({inst.dst, .resultOf(function, graph, before, inst)})
+            let isLoad = inst.op == .Load and inst.type >= .I8 and inst.type <= .I64
+            let stored = isLoad ? .storedAt(function, graph, before, inst) : NoValue
+            if stored != NoValue
+            {
+                .known.add({inst.dst, .constantOf(function, stored), .isAddress(function, stored)})
+                continue
+            }
+
+            .known.add({inst.dst, .resultOf(function, graph, before, inst), inst.op == .Copy and .isAddress(function, inst.a)})
         }
 
         return true
@@ -217,6 +229,12 @@ private impl JumpThreader
             return {}
         }
 
+        if (inst.op == .Eq or inst.op == .Ne) and .isAddress(function, inst.a)
+        {
+            let other = .bitsOf(function, graph, before, inst.b)
+            return other.isKnown and other.bits == 0 ? Folded{true, inst.op == .Ne ? 1 : 0} : {}
+        }
+
         let a = .bitsOf(function, graph, before, inst.a)
         if inst.op == .Copy or not a.isKnown
         {
@@ -230,6 +248,81 @@ private impl JumpThreader
 
         let b = .bitsOf(function, graph, before, inst.b)
         return b.isKnown ? foldBinary(inst.op, inst.type, a.bits, b.bits) : {}
+    }
+
+    // Tells whether `value` is an address of the program where the path is.
+    mtd isAddress(function: *IrFunction, value: u32)->bool
+    {
+        var i = .known.count
+        while i
+        {
+            i -= 1
+            if .known[i].value == value
+            {
+                return .known[i].isAddress
+            }
+        }
+
+        if .definitions.isVariable[value] or .definitions.at[value] == NoValue
+        {
+            return false
+        }
+
+        let op = function.code[.definitions.at[value]].op
+        return op == .GlobalAddress or op == .SlotAddress or op == .FuncAddress
+    }
+
+    // Returns the value, written once, that the last blocks before the join stored where `load` reads, or `NoValue`.
+    mtd storedAt(function: *IrFunction, graph: *const FlowGraph, before: u32, load: *const IrInst)->u32
+    {
+        if .definitions.isVariable[load.a]
+        {
+            return NoValue
+        }
+
+        const MaxSteps = 4
+        var block = before
+        for MaxSteps
+        {
+            let it = function.blocks[block]
+            var at = it.first + it.count
+            while at != it.first
+            {
+                at -= 1
+                let inst = ref function.code[at]
+                if not (traitsOf(inst.op) & .Effect) or inst.op == .Jump or inst.op == .Branch
+                {
+                    continue
+                }
+
+                if inst.op != .Store or inst.a != load.a
+                {
+                    return NoValue
+                }
+
+                if inst.imm == load.imm and inst.type == load.type
+                {
+                    return .definitions.isVariable[inst.b] ? NoValue : inst.b
+                }
+
+                // An offset can be negative.
+                let ahead = inst.imm - #wrap load.imm
+                if ahead < sizeOf(load.type) or 0_u64 - #wrap ahead < sizeOf(inst.type)
+                {
+                    return NoValue
+                }
+            }
+
+            let predecessors = graph.predecessorsOf(block)
+            if predecessors.count != 1
+            {
+                break
+            }
+
+            block = predecessors[0]
+        }
+
+        return NoValue
     }
 
     // Returns the bits of `value` where the path is, when they are known.

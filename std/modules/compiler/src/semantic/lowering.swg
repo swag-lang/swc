@@ -574,6 +574,7 @@ internal impl Lowering
         program.otherChecks = Semantic.checksOf(options.otherSafety)
         program.context     = options.context
         program.system      = options.system
+        program.workers     = options.workers
         program.hasTests    = options.hasTests
         program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
@@ -653,6 +654,7 @@ internal impl Lowering
         program.context = options.context
         program.config  = cast(u64, options.config)
         program.facts   = options.facts
+        program.workers = options.workers
         for i in first
         {
             program.units[i + 1].messages = sources[i].messages

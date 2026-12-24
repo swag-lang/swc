@@ -193,7 +193,9 @@ func locationAt(program: *Program, unit, position: u32)->Operand
 private func makeLocation(program: *Program, unit: u32, extent: Extent, function: string)->Operand
 {
     let type = locationType(program)
-    let key  = cast(u64, program.units[unit].base + extent.first) << 32 | (extent.end - extent.first)
+
+    // The hash of the key mixes its halves with an exclusive or: two positions would give the same few numbers.
+    let key = cast(u64, program.units[unit].base + extent.first) << 32 | (extent.end - extent.first)
     if function.count == 0
     {
         if let known = program.locations.tryFind(key)

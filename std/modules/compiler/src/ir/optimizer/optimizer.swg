@@ -250,6 +250,12 @@ internal impl Optimizer
         {
             .numberValues(module, function)
             discard .cfg.run(function)
+
+            // Several choices on one condition can be a single branch now.
+            if level == .Full
+            {
+                discard .convertBranches(function, isLate: true)
+            }
         }
 
         if level == .Full
@@ -407,14 +413,14 @@ internal impl Optimizer
     }
 
     // Converting a branch can make a short side of the one around it.
-    mtd convertBranches(function: *IrFunction)->bool
+    mtd convertBranches(function: *IrFunction, isLate = false)->bool
     {
         const MaxRounds = 3
         var changed = false
         for MaxRounds
         {
             .graph.build(function)
-            if not .ifs.run(function, ref .graph)
+            if not .ifs.run(function, ref .graph, isLate)
             {
                 break
             }

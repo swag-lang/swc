@@ -41,6 +41,20 @@ func requirePage(track: *const Subtitle.Track, name, language: string, expected:
     Swag.require(pictures.subtitleTrackCount() == 0)
 }
 
+// The rows of Hebrew and Arabic pages hold their characters from the left of the screen, and the text has them as they
+// are read: words and numbers of other scripts keep their own order, and brackets still open and close.
+#test
+{
+    let reader = expect Reader.open(videoFixturePath("generated-ts-teletext-right.ts"))
+    requirePage(unwrap reader.subtitleTrack(0), "Teletext 888", "eng", [
+        PageCue{0.4, 2.0, "שלום עולם!\nבשעה 12:30 (ערוץ BBC 2)\n50% הנחה, 7 ימים"},
+        PageCue{2.0, 3.0, "مرحبا، سلام\nفي 2024؟\nالناس"},
+        PageCue{3.6, 4.2, "red text"},
+        PageCue{4.2, 4.8, "أ*٣٢ @"},
+        PageCue{4.8, 5.8, "open"},
+        PageCue{5.8, 7.0, "open\nuntil the end"}])
+}
+
 // Damaged lines lose text at most.
 #test
 {

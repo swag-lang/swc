@@ -1,6 +1,6 @@
 //! Format: Timed Text Markup Language documents, W3C TTML 1 and 2, and the IMSC and EBU-TT-D profiles of it.
-//! Supported: The text and the times of paragraphs and spans, nested, in parallel or in sequence, in clock, offset, frame and tick expressions. White space is collapsed unless `xml:space` keeps it.
-//! Not supported: Styles, regions and their own times, animation, ruby placement, images, and documents with a document type declaration.
+//! Supported: The text and the times of paragraphs and spans, nested, in parallel or in sequence, in clock, offset, frame and tick expressions. White space is collapsed unless `xml:space` keeps it. Ruby text follows its base in parentheses.
+//! Not supported: Other styles, regions and their own times, animation, images, and documents with a document type declaration.
 //! Role: This file turns one document into plain text cues. The container places them on its timeline.
 //
 #global internal
@@ -10,6 +10,7 @@ using Core, Core.Errors
 
 private const MaxTtmlDepth    = 64_u64
 private const MaxTtmlCues     = 64 * 1024_u64
+private const MaxTtmlStyles   = 256_u64
 private const MaxTtmlRuns     = 1024_u64     // Of one paragraph.
 private const MaxTtmlText     = 16 * 1024 * 1024_u64     // A long run can show in many cues of its paragraph.
 private const MaxTtmlEntity   = 12_u64
@@ -31,6 +32,36 @@ private enum TtmlElement
     Paragraph
     Span
     Break
+}
+
+// The part of an element in a ruby annotation, which `tts:ruby` states.
+private enum TtmlRuby
+{
+    None
+    Container
+    TextContainer
+    Text
+    Delimiter     // Its content sets the text apart where ruby cannot be placed, as here.
+}
+
+private func rubyOf(value: string)->TtmlRuby
+{
+    switch value
+    {
+    case "container":     return .Container
+    case "textContainer": return .TextContainer
+    case "text":          return .Text
+    case "delimiter":     return .Delimiter
+    }
+
+    return .None
+}
+
+// A style that states a part of a ruby annotation.
+private struct TtmlStyle
+{
+    id:   string
+    ruby: TtmlRuby
 }
 
 // What the root element states about time expressions.
@@ -220,12 +251,15 @@ private struct TtmlRun
 
 private struct TtmlScope
 {
-    name:       string
-    element:    TtmlElement
-    start, end: f64
-    childStart: f64      // Where the times of the next child count from.
-    inSequence: bool     // Children follow each other.
-    keepsSpace: bool
+    name:         string
+    element:      TtmlElement
+    start, end:   f64
+    childStart:   f64      // Where the times of the next child count from.
+    inSequence:   bool     // Children follow each other.
+    keepsSpace:   bool
+    ruby:         TtmlRuby
+    hasDelimiter: bool     // The document sets the ruby text of this element apart itself.
+    isBracketed:  bool     // A parenthesis is open.
 }
 
 // Reads one document.
@@ -235,6 +269,7 @@ private struct TtmlReader
     at:     u64
     clock:  TtmlClock
     scopes: Array!{TtmlScope}
+    styles: Array!{TtmlStyle}
     text:   String     // Decoded text of the open paragraph.
     runs:   Array!{TtmlRun}
     cues:   Array!{TtmlCue}
@@ -538,6 +573,63 @@ private impl TtmlReader
         return .Skipped
     }
 
+    // Tells the part that a tag, or a style it names, gives to its element in a ruby annotation.
+    mtd const rubyPart(tag: TtmlTag)->TtmlRuby
+    {
+        let stated = tag.attribute("ruby")
+        if stated.count
+        {
+            return rubyOf(stated)
+        }
+
+        // The last name wins.
+        var result: #returntype
+        var rest = tag.attribute("style")
+        while rest.count
+        {
+            let space = Utf8.indexOf(rest, " ")
+            let name  = rest[until Math.min(space, rest.count)]
+            for style in .styles where style.id == name
+            {
+                result = style.ruby
+            }
+
+            rest = space == Swag.U64.Max ? "" : rest[space + 1 to]
+        }
+
+        return result
+    }
+
+    // Adds a parenthesis around ruby text.
+    mtd addBracket(value: u8) fail
+    {
+        let begin = .text.length
+        .text.append(value)
+        try .addRun(begin)
+    }
+
+    // Sets the ruby text of the innermost element apart from its base, unless delimiters do.
+    mtd openRuby(parent: maybe *TtmlScope) fail
+    {
+        let level = .scopes.backPtr()
+        if not parent or level.element != .Span
+        {
+            return
+        }
+
+        if level.ruby == .Delimiter
+        {
+            parent.hasDelimiter = true
+        }
+        else if level.ruby == .Text and not parent.hasDelimiter and not parent.isBracketed
+        {
+            // The texts of one container share the parentheses.
+            let holder = parent.ruby == .TextContainer ? parent : level
+            holder.isBracketed = true
+            try .addBracket('(')
+        }
+    }
+
     mtd open(tag: TtmlTag) fail
     {
         if .scopes.count == MaxTtmlDepth
@@ -585,7 +677,14 @@ private impl TtmlReader
         level.keepsSpace = space.count ? space == "preserve" : level.keepsSpace
         level.childStart = level.start
         level.inSequence = tag.attribute("timeContainer") == "seq"
+        level.ruby       = .rubyPart(tag)
+        if localName(tag.name) == "style" and level.ruby != .None and .styles.count < MaxTtmlStyles
+        {
+            .styles.add({tag.attribute("id"), level.ruby})
+        }
+
         .scopes.add(level)
+        try .openRuby(.scopes.count > 1 ? ref .scopes[.scopes.count - 2] : null)
         if level.element == .Break
         {
             let begin = .text.length
@@ -602,6 +701,11 @@ private impl TtmlReader
         }
 
         let level = .scopes.back()
+        if level.isBracketed
+        {
+            try .addBracket(')')
+        }
+
         .scopes.removeBack()
         if level.element == .Paragraph
         {

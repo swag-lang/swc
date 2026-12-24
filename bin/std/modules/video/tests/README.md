@@ -3925,6 +3925,11 @@ line. The libzvbi decoder of FFmpeg reads the same text.
 | File | Bytes | SHA-256 |
 |---|---:|---|
 | `generated-ts-teletext.ts` | 36,284 | `95b590052e5eca8d143a6b358a291022ef63d4fae640a5d18b2df2fd24cd6f6c` |
+| `generated-ts-teletext-right.ts` | 36,284 | `4e98c1ee66575369170f6c7be0b663514e281327cd455d0ec62552853faf2670` |
+
+The second file has pages of Hebrew and Arabic in place of some of those pages, with their characters from
+the left of the screen. python-bidi made the Hebrew rows from the text of the test, and the decoder of FFmpeg shows the same
+rows. The Arabic ones use the codes of table 44 of ETSI EN 300 706.
 
 License: same as this repository.
 

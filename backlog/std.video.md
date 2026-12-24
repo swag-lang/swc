@@ -238,12 +238,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: the ruby placement and the images of TTML documents are left out, and so are Arabic and Hebrew
-  teletext pages. The subpictures of a DVD program stream have
-  the neutral palette of VobSub units, because their own lies in another file of the disc. MP4 subtitles
-  are read sample by sample at open, which costs one round trip per cue across a network share.
-  [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: read the samples of MP4 subtitles in blocks, then place ruby text and right-to-left pages.
+- Evidence: the images of TTML documents (`smpte:backgroundImage`, the image profile of IMSC) are left out, and no
+  redistributable recording with them is known. The subpictures of a DVD program stream have the
+  neutral palette of VobSub units, because their own lies in another file of the disc, the IFO of the title.
+  The Arabic characters of teletext follow table 44 of ETSI EN 300 706 alone; no broadcast has been compared.
+  MP4 subtitle samples that lie close together are read at once, but a movie that interleaves each
+  cue with its pictures still costs one round trip per cue at open across a network share.
+- Next: list the interleaved cues on a background thread as Matroska does. Read the palette of the IFO
+  beside a `VTS_nn_m.VOB`. Add the images of TTML as a picture track once a file has them.
 - Done when: each kind above gives cues, or is described as a track without a decoder.
 - Related: std.video.052, app.scope.video.008
 

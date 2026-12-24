@@ -1,9 +1,10 @@
 //! Format: Adobe Photoshop document decoder.
-//! Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK and CIE L*a*b* color,
+//! Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK, CIE L*a*b* and multichannel color,
 //!            at 1, 8, 16 or 32 bits, with raw, PackBits, ZIP or predicted ZIP channels.
 //!            The merged composite and every raster layer decode independently, with optional alpha.
-//!            Layer masks decode as images of their own. CMYK follows an embedded lookup profile.
-//! Not supported: Multichannel color, and the application of masks, layer effects and blend modes.
+//!            Layer masks, saved selections and spot inks decode as images of their own.
+//!            CMYK follows an embedded lookup profile.
+//! Not supported: The application of masks, layer effects and blend modes.
 //! Role: This file reads the document header, the merged composite, and the indexed images.
 //
 #global namespace Psd
@@ -14,7 +15,6 @@ const HeaderSize = 26_u64
 
 // Image resources that change how the composite is read.
 private const ResourceSignature = 0x3842494D_u32     // "8BIM"
-private const AlphaNamesId      = 1006_u16
 private const ProfileId         = 1039_u16
 
 // Meaning of the first plane after the colors of a composite.
@@ -29,7 +29,7 @@ enum ExtraPlane
 struct Header
 {
     big:      bool     // PSB documents widen sizes and packed row lengths.
-    channels: u16
+    channels: u16      // Every plane of the composite.
     width:    s32
     height:   s32
     layout:   ColorLayout
@@ -39,8 +39,9 @@ struct Header
 // Names the image that a frame shows.
 struct FrameSource
 {
-    layer: u32
-    mask:  u32     // One more than the index of the mask, or zero for the layer itself.
+    layer:   u32
+    mask:    u32     // One more than the index of the mask, or zero for the layer itself.
+    channel: u32     // Plane of the composite, or zero for a layer or its masks. Colors have no frame.
 }
 
 internal struct Decoder
@@ -77,7 +78,7 @@ func skipSection(buffer: [..] const u8, offset: *u64) fail
 }
 
 // Returns the data of an image resource. Damaged resources end the search, since none is required.
-private func findResource(section: [..] const u8, id: u16)->maybe [..] const u8
+func findResource(section: [..] const u8, id: u16)->maybe [..] const u8
 {
     var offset = 0_u64
     while section.count - offset >= 12
@@ -134,7 +135,7 @@ func inflatePlanes(source: [..] const u8, rowBytes, rows: u64, depth, compressio
 // Undoes the white of a composite for the samples of one type.
 private func removeMatte!{T}(image: *Image)
 {
-    const White = T == u16 ? 65535_f32 : 255_f32
+    const White = T == f32 ? 1_f32 : T == u16 ? 65535_f32 : 255_f32
     let channels = cast(u64, image.pixelFormat.channels())
     for y in cast(u64, image.height)
     {
@@ -151,7 +152,14 @@ private func removeMatte!{T}(image: *Image)
             for channel in channels - 1
             {
                 let value = Math.max(cast(f32, pixel[channel]) - (White - alpha), 0) * White / alpha
-                pixel[channel] = cast(T, Math.min(value + 0.5, White))
+                #static if T == f32
+                {
+                    pixel[channel] = value
+                }
+                else
+                {
+                    pixel[channel] = cast(T, Math.min(value + 0.5, White))
+                }
             }
         }
     }
@@ -163,8 +171,9 @@ private func removeWhiteMatte(image: *Image)
 {
     switch image.pixelFormat
     {
-    case .GrayAlpha8, .RGBA8:   removeMatte!{u8}(image)
-    case .GrayAlpha16, .RGBA16: removeMatte!{u16}(image)
+    case .GrayAlpha8, .RGBA8:     removeMatte!{u8}(image)
+    case .GrayAlpha16, .RGBA16:   removeMatte!{u16}(image)
+    case .GrayAlphaF32, .RGBAF32: removeMatte!{f32}(image)
     default: break
     }
 }
@@ -215,7 +224,7 @@ impl Header
         result.layout.mode  = Math.readBigEndian!{u16}(source + 24)
         let colors = result.layout.colors()
         result.format = try result.layout.pixelFormat(channels > colors and result.layout.acceptsAlpha())
-        if channels < colors
+        if channels < Math.max(colors, 1)
         {
             fail InvalidFormatError{"PSD color mode needs more channels"}
         }
@@ -255,8 +264,8 @@ impl Header
         return buffer[start until start + size]
     }
 
-    // Returns how the samples of a mask are stored.
-    mtd const maskLayout()->ColorLayout => {mode: cast(u16, ModeGrayscale), depth: .layout.depth}
+    // Returns how the samples of a mask or of an extra channel are stored.
+    mtd const maskLayout()->ColorLayout => {mode: .layout.depth == 1 ? cast(u16, ModeBitmap) : cast(u16, ModeGrayscale), depth: .layout.depth}
 
     // Uses the profile of a CMYK document. Without a usable one, inks filter the light evenly.
     mtd readInks(resources: [..] const u8, storage: *Icc.Transform)
@@ -326,29 +335,30 @@ impl Header
             }
         }
 
-        const Transparency = "Transparency"
-        let names = findResource(resources, AlphaNamesId)
-        if not names or not names.count or not names[0]
-        {
-            return .Unnamed
-        }
-
-        let length = cast(u64, names[0])
-        let isName = length == Transparency.count and
-                     names.count > length and
-                     Memory.compare(names.buffer + 1, Transparency.buffer, length) == 0
-        return isName ? .Unnamed : .Selection
+        return ChannelResources.find(resources).firstPlane()
     }
 }
 
-// Opens the visible planes of a composite and checks the data of every plane.
-private func openComposite(header: Header, source: [..] const u8, compression: u16, unpacked: *Array!{u8})->[MaxPlanes] Plane fail
+// The planes of a composite. `unpacked` owns the ones that are inflated.
+private struct Composite
 {
-    let layout   = ref header.layout
-    let rowBytes = layout.rowBytes(cast(u64, header.width))
-    let height   = cast(u64, header.height)
-    let rows     = height * header.channels
-    let visible  = layout.colors() + cast(u32, header.format.hasAlpha())
+    planes:   Array!{Plane}
+    unpacked: Array!{u8}
+}
+
+// Opens every plane of the composite whose samples start at `offset`.
+private func openComposite(header: Header, buffer: [..] const u8, offset: u64)->Composite fail
+{
+    if buffer.count - offset < 2
+    {
+        fail InvalidFormatError{"PSD composite compression is missing"}
+    }
+
+    let compression = Math.readBigEndian!{u16}(buffer.buffer + offset)
+    let source      = buffer[offset + 2 to]
+    let rowBytes    = header.layout.rowBytes(cast(u64, header.width))
+    let height      = cast(u64, header.height)
+    let rows        = height * header.channels
     if rowBytes > Swag.U32.Max or rows > Swag.U64.Max / rowBytes
     {
         fail UnsupportedFormatError{"PSD composite is too large"}
@@ -378,19 +388,7 @@ private func openComposite(header: Header, source: [..] const u8, compression: u
 
             plane.packed = all.packed[0 until size]
             all.packed   = all.packed[size to]
-            if channel < visible
-            {
-                result[channel] = plane
-                continue
-            }
-
-            // The output does not store this channel, but damaged data still fails.
-            var scratch: Array!{u8}
-            scratch.reserve(rowBytes)
-            for y in height
-            {
-                discard try plane.readRow(y, scratch.storage(), rowBytes)
-            }
+            result.planes.add(plane)
         }
 
         return result
@@ -402,20 +400,33 @@ private func openComposite(header: Header, source: [..] const u8, compression: u
         }
 
     case CompressionZip, CompressionPredictedZip:
-        deref unpacked = try inflatePlanes(source, rowBytes, rows, layout.depth, compression)
+        result.unpacked = try inflatePlanes(source, rowBytes, rows, header.layout.depth, compression)
 
     default:
         fail UnsupportedFormatError{"PSD composite compression is not supported"}
     }
 
-    let data = compression == CompressionRaw ? source.buffer : unpacked.storage()
-    for channel in visible
+    let data = compression == CompressionRaw ? source.buffer : result.unpacked.storage()
+    for channel in cast(u64, header.channels)
     {
-        result[channel].stored = data + channel * height * rowBytes
-        result[channel].stride = rowBytes
+        result.planes.add({stored: data + channel * height * rowBytes, stride: rowBytes})
     }
 
     return result
+}
+
+// Checks the packed rows of the planes that the output does not store.
+private func checkPlanes(planes: [..] Plane, height, rowBytes: u64) fail
+{
+    var scratch: Array!{u8}
+    scratch.reserve(rowBytes)
+    for ref plane in planes
+    {
+        for y in height
+        {
+            discard try plane.readRow(y, scratch.storage(), rowBytes)
+        }
+    }
 }
 
 internal impl IImageDecoder for Decoder
@@ -460,23 +471,79 @@ internal impl IImageDecoder for Decoder
             fail InvalidFormatError{"PSD palette is truncated"}
         }
 
-        if buffer.count - offset < 2
-        {
-            fail InvalidFormatError{"PSD composite compression is missing"}
-        }
-
-        let compression = Math.readBigEndian!{u16}(buffer.buffer + offset)
         var inks: Icc.Transform
         header.readInks(resources, ref inks)
-        var unpacked: Array!{u8}
-        var planes = try openComposite(header, buffer[offset + 2 to], compression, ref unpacked)
+        var composite = try openComposite(header, buffer, offset)
+        let planes    = composite.planes.toSlice()
         result.allocPixels()
-        try header.layout.storeRows(ref result, planes)
+        if header.layout.mode == ModeMultichannel
+        {
+            try storeInks(ref result, header.layout, planes, ChannelResources.find(resources))
+            return result
+        }
+
+        let visible = cast(u64, header.layout.colors()) + cast(u64, header.format.hasAlpha())
+        try header.layout.storeRows(ref result, planes[until visible])
+        try checkPlanes(planes[visible to], cast(u64, header.height), header.layout.rowBytes(cast(u64, header.width)))
         if (header.layout.mode == ModeRgb or header.layout.mode == ModeGrayscale) and extra == .Transparency
         {
             removeWhiteMatte(ref result)
         }
 
+        return result
+    }
+}
+
+private impl Decoder
+{
+    // Adds a frame for each channel of the composite that its picture leaves out.
+    mtd indexChannels(resources: [..] const u8, hasAlpha: bool, options: DecodeOptions, info: *ImageSetInfo) fail
+    {
+        let first    = .header.layout.colors()
+        let count    = .header.channels - first
+        let channels = ChannelResources.find(resources)
+        try options.checkFrameCount(info.frames.count + count)
+        for index in cast(u32, hasAlpha) until count
+        {
+            var frame: ImageFrameInfo
+            frame.kind        = .Channel
+            frame.width       = .header.width
+            frame.height      = .header.height
+            frame.pixelFormat = try .header.maskLayout().pixelFormat(false)
+            frame.layer       = first + index
+            if .header.layout.mode == ModeMultichannel
+            {
+                frame.channelState = defaultInk(index)
+            }
+
+            channels.describe(index, .header.layout.inks, ref frame)
+            info.frames.add(#move frame)
+            .sources.add({channel: first + index + 1})
+        }
+    }
+
+    // Decodes the stored samples of a channel of the composite.
+    mtd readChannel(index: u32, options: DecodeOptions)->Image fail
+    {
+        let layout = .header.maskLayout()
+        let format = try layout.pixelFormat(false)
+        try options.checkImage(.header.width, .header.height, format)
+        var result: #returntype
+        result.init(.header.width, .header.height, format)
+        if not options.decodePixels
+        {
+            return result
+        }
+
+        // The samples follow the palette, the resources and the layers.
+        let buffer = unwrap .bytes
+        var offset = HeaderSize
+        try skipSection(buffer, ref offset)
+        try skipSection(buffer, ref offset)
+        discard try .header.readLayerSection(buffer, ref offset)
+        var composite = try openComposite(.header, buffer, offset)
+        result.allocPixels()
+        try layout.storeRows(ref result, composite.planes[index until index + 1])
         return result
     }
 }
@@ -498,14 +565,14 @@ impl IImageSetDecoder for Decoder
 
         var offset = HeaderSize
         try skipSection(buffer, ref offset)
-        .header.readInks(try readSection(buffer, ref offset), ref .inks)
+        let resources = try readSection(buffer, ref offset)
+        .header.readInks(resources, ref .inks)
         let section = try .header.readLayerSection(buffer, ref offset)
-        if not section.count
+        if section.count and .header.layout.mode != ModeMultichannel
         {
-            return result
+            try .indexDocument(section, options)
         }
 
-        try .indexDocument(section, options)
         for index in .layers.count
         {
             let layer = ref .layers[index]
@@ -522,6 +589,7 @@ impl IImageSetDecoder for Decoder
             }
         }
 
+        try .indexChannels(resources, probe.pixelFormat.hasAlpha(), options, ref result)
         return result
     }
 
@@ -539,7 +607,12 @@ impl IImageSetDecoder for Decoder
         }
 
         let source = .sources[index - 1]
-        let layer  = ref .layers[source.layer]
+        if source.channel
+        {
+            return try .readChannel(source.channel - 1, options)
+        }
+
+        let layer = ref .layers[source.layer]
         if source.mask
         {
             return try layer.decodeMask(.header, source.mask - 1, options)

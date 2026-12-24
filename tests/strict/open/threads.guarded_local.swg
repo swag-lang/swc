@@ -108,3 +108,13 @@ func filledBeforeTheLock() fail
 
     try group.join()
 }
+
+// Right: the tasks have ended.
+func filledAfterTheJoin() fail
+{
+    var shared: Shared
+    var group:  Swag.TaskGroup
+    group.spawn(func|ref shared|() { addsOne(ref shared); })
+    try group.join()
+    shared.names = Array!{String}{}
+}

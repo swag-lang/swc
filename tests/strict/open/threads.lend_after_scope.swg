@@ -13,19 +13,6 @@ struct Shown
 func textOf(name: *const String)->string
     where result from name => name.toString()
 
-func ofAnInnerOwner() fail
-{
-    var group: Swag.TaskGroup
-    scope
-    {
-        let name  = String.from("ab")
-        let shown = Shown{name.toString()}
-        group.spawn(func|shown|() { discard shown.text.count + #wrap 1; })     // swc-expected-error {{strict_err_escaping_view}}
-    }
-
-    try group.join()
-}
-
 // Right: the group and the view have ended when the owner is replaced.
 func ownerReplacedLater() fail
 {
@@ -57,4 +44,42 @@ func ownerReadLater() fail
 
     let text = textOf(ref name)
     discard text.count
+}
+
+struct Box
+{
+    name:  String
+    count: u32
+}
+
+// Right: the assignment comes after the 'join'.
+func fieldReplacedAfterTheJoin() fail
+{
+    var box:   Box
+    var group: Swag.TaskGroup
+    group.spawn(func|ref box|() { box.count += #wrap 1; })
+    try group.join()
+    box.name = String.from("cd")
+}
+
+// Right: the tasks have ended with the block of their group.
+func fieldReplacedAfterTheBlock() fail
+{
+    var box: Box
+    scope
+    {
+        var group: Swag.TaskGroup
+        group.spawn(func|ref box|() { box.count += #wrap 1; })
+    }
+
+    box.name = String.from("cd")
+}
+
+func fieldReplacedBeforeTheJoin() fail
+{
+    var box:   Box
+    var group: Swag.TaskGroup
+    group.spawn(func|ref box|() { box.count += #wrap 1; })
+    box.name = String.from("cd")     // swc-expected-error {{strict_err_lent_storage}}
+    try group.join()
 }

@@ -44,9 +44,9 @@ struct ThreadOrigins
 impl ThreadOrigins
 {
     // Reads a function, forgetting the previous one.
-    mtd read(code: *const IrFunction, info: *const FunctionInfo)
+    mtd read(code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
     {
-        .places.read(code)
+        .places.read(code, tests)
         .captures = info.isClosure and code.paramCount != 0 ? code.paramCount - 1 : NoValue
         .function = code
         .first.clear()
@@ -75,7 +75,7 @@ impl ThreadOrigins
             case .MemCopy:
                 .noteWrite(cast(u32, i), inst.a, 0, inst.imm)
 
-            case .Call:
+            case .Call where not Slice.contains(tests, inst.a):
                 for j in cast(u32, inst.imm)
                 {
                     .noteWrite(cast(u32, i), code.arguments[inst.b + j], 0, Swag.U64.Max)
@@ -130,6 +130,12 @@ impl ThreadOrigins
                     .first[value] != 0 and
                     .next[.first[value] - 1] == 0
         return isOne ? .first[value] - 1 : NoValue
+    }
+
+    // Returns whether several instructions give a value, or one and the caller.
+    mtd const isAssigned(value: IrValue)->bool
+    {
+        return .first[value] != 0 and (value < .function!.paramCount or .next[.first[value] - 1] != 0)
     }
 
     // Returns the last instruction before `at` that writes a place of the stack, or `NoValue`.
@@ -306,23 +312,26 @@ private impl ThreadOrigins
                 .followContent(program, signatures, inst.b, place.offset > write.offset ? place.offset - write.offset : 0, size, result)
 
             default:
-                .followKept(program, signatures, inst, place, result)
+                isWritten = .followKept(program, signatures, inst, place, result) or isWritten
             }
         }
 
         return isWritten
     }
 
-    // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps.
-    mtd followKept(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, place: ThreadPlace, result: *Array!{ThreadOrigin})
+    // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps. Returns
+    // whether it is its result.
+    mtd followKept(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, place: ThreadPlace, result: *Array!{ThreadOrigin})->bool
     {
-        let callee = program.owners[inst.a]
-        let info   = ref program.functions[callee]
+        var isResult = false
+        let callee   = program.owners[inst.a]
+        let info     = ref program.functions[callee]
         if returnsInMemory(program, info.returnType)
         {
             let target = .places.placeOf(.places.argumentOf(inst, 0))
             if target.root == .Slot and target.index == place.index
             {
+                isResult = true
                 .followResult(program, signatures, inst, result)
             }
         }
@@ -340,6 +349,8 @@ private impl ThreadOrigins
                 .follow(program, signatures, .places.argumentOf(inst, argumentOf(program, info, kept.index)), result)
             }
         }
+
+        return isResult
     }
 
     // Adds what the result of a call shows, as its signature says.

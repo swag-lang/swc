@@ -570,6 +570,7 @@ enum DiagnosticId: u16
     StrictErrLentStorage
     StrictErrNotSendable
     StrictErrSharedWrite
+    StrictErrStaleValue
 }
 
 // Holds the English text of one message.
@@ -1272,4 +1273,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

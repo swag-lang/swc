@@ -15,6 +15,7 @@ struct EffectReader
         program:    maybe *const Program
         signatures: maybe *const StrictSignatures
         found:      Array!{FoundEffects}     // Of each function of the module, once it was read
+        addresses:  AddressReader
         graph:      FlowGraph
         prover:     GuardProver
         writes:     WriteReader
@@ -25,8 +26,12 @@ struct EffectReader
 // Holds what a body can do.
 private struct FoundEffects
 {
-    state:   ResolveState
-    effects: Effects
+    state:    ResolveState
+    effects:  Effects
+    captured: Array!{u64}     // Places of the addresses that a closure captured and writes through
+    calls:    Array!{KnownCall}     // Its calls whose function value is known
+    hasCalls: bool            // They were looked for
+    isOther:  bool            // It writes something else too
 }
 
 // Everything that a clause can deny.
@@ -86,11 +91,18 @@ private impl EffectReader
     {
         // What a call writes can need the body of its callee, with the same graph.
         var code = .program!.module.functions[target]
+        if not .found[target].hasCalls
+        {
+            .addresses.read(ref code)
+            .addresses.findCalls(.program, ref .found[target].calls)
+            .found[target].hasCalls = true
+        }
+
         var writes: Array!{CallWrite}
         writes.resize(code.code.count)
         for ref inst, at in code.code where isCall(inst.op)
         {
-            writes[at] = .writesOf(inst, .effectsOf(target, cast(u32, at), inst) & .Writes != .Zero)
+            writes[at] = .writesOf(inst, .targetOf(target, cast(u32, at), inst), .effectsOf(target, cast(u32, at), inst) & .Writes != .Zero)
         }
 
         .buildGraph(ref code)
@@ -106,23 +118,34 @@ private impl EffectReader
         return code
     }
 
-    // Returns what a call writes. `isAll` tells that it can write what others see.
-    mtd const writesOf(inst: *const IrInst, isAll: bool)->CallWrite
+    // Returns the function that a call of the function `owner` runs, or `NoValue`.
+    mtd const targetOf(owner, at: u32, inst: *const IrInst)->u32
+    {
+        for ref call in .found[owner].calls where call.at == at
+        {
+            return call.target
+        }
+
+        return inst.op == .Call ? inst.a : NoValue
+    }
+
+    // Returns what a call of the function `target` writes. `isAll` tells that it can write what others see.
+    mtd const writesOf(inst: *const IrInst, target: u32, isAll: bool)->CallWrite
     {
         let program = unwrap .program
-        if inst.op != .Call or inst.a >= program.owners.count
+        if target >= program.owners.count
         {
             // Nothing tells which arguments are places for a result.
             return {isAll: isAll, given: inst.op == .Call ? 0 : Swag.U64.Max}
         }
 
-        let function = program.owners[inst.a]
+        let function = program.owners[target]
         var result   = CallWrite{isAll: isAll}
         for i in Math.min(inst.imm, 64)
         {
             let index = cast(u32, i)
             let bit   = 1_u64 << index
-            if index == 0 and program.module.functions[inst.a].hasNewResult or i + 1 == inst.imm and program.functions[function].isFallible
+            if index == 0 and program.module.functions[target].hasNewResult or i + 1 == inst.imm and program.functions[function].isFallible
             {
                 result.given |= bit
             }
@@ -239,10 +262,11 @@ private impl EffectReader
 
     // Runs `stmt` for each operation of a function that can do something, in the order of the code that `prove` gave.
     #[Swag.Macro]
-    mtd visitEffects(target: u32, code: *IrFunction, stmt: #code(at: u32, inst: *const IrInst, effects: Effects))
+    mtd visitEffects(target: u32, code: *IrFunction, stmt: #code(at: u32, inst: *const IrInst, effects: Effects, state: WriteState))
     {
-        var isSeen: Array!{bool}
-        .writes.read(code, ref .program!.marks[target], ref isSeen)
+        var seen: Array!{WriteState}
+        .writes.read(unwrap .program, unwrap .signatures, target, code, ref seen)
+        .readCaptures(target, ref seen)
 
         // What a call does can read another body, with the same graph.
         var blocks = .graph.order
@@ -258,13 +282,50 @@ private impl EffectReader
                     continue
                 }
 
-                var effects = .effectsOf(target, at, inst) | (isSeen[at] ? Effects.Writes : .Zero)
+                var effects = .effectsOf(target, at, inst)
+                switch seen[at]
+                {
+                case .Unknown:          break
+                case .Own:              effects &= ~Effects.Writes
+                case .Captured, .Other: effects |= .Writes
+                }
+
                 effects |= Slice.contains(.program!.marks[target].digits, at) ? .Varies : .Zero
                 if effects != .Zero
                 {
-                    #inject(stmt, at = at, inst = inst, effects = effects)
+                    #inject(stmt, at = at, inst = inst, effects = effects, state = seen[at])
                 }
             }
+        }
+    }
+
+    // Tells in `seen` who sees what the closures that a function calls write, when they only write what it gave them.
+    mtd readCaptures(target: u32, seen: *Array!{WriteState})
+    {
+        for ref call in .found[target].calls
+        {
+            let found = ref .found[call.target]
+            if call.slot == NoValue or found.state != .Done or found.isOther or found.captured.isEmpty()
+            {
+                continue
+            }
+
+            var state = WriteState.Own
+            for offset in found.captured
+            {
+                var values: Array!{IrValue}
+                if not .writes.valuesIn({.Slot, call.slot, call.captures + #wrap offset}, ref values)
+                {
+                    state = .Other
+                }
+
+                for value in values
+                {
+                    state = worst(state, .writes.stateOf(value))
+                }
+            }
+
+            seen[call.at] = state
         }
     }
 
@@ -292,6 +353,12 @@ private impl EffectReader
             for ref mark in marks.methods where mark.at == at
             {
                 return AllEffects & ~.signatures!.of(mark.function).never
+            }
+
+            // The circles of calls do not see these ones.
+            for ref call in .found[owner].calls where call.at == at
+            {
+                return .effectsOfCall(owner, call.target) | .Recurses
             }
 
             return AllEffects
@@ -340,7 +407,8 @@ private impl EffectReader
 
             .found[target].state = .Running
             let effects = .readBody(target)
-            .found[target] = {.Done, effects}
+            .found[target].effects = effects
+            .found[target].state   = .Done
         }
 
         return .found[target].effects | circle
@@ -354,7 +422,10 @@ private impl EffectReader
         .visitEffects(target, ref code)
         {
             result |= effects
+            .found[target].isOther = .found[target].isOther or effects & .Writes and state != .Captured
         }
+
+        .found[target].captured = .writes.captured
 
         return result
     }

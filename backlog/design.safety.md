@@ -90,16 +90,26 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
 - Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
-  (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in a list
-  or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A pointer to a number of a
-  tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
+  (`memory.interface_view.swg`). A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
   which goes with the drop that reads its parent.
-- Refusals of right programs, found by the attack. A closure cannot give its parameter to a call that changes its capture
-  (`memory.closure_argument.swg`). Two records with a text and a number of 8 bits cannot change places, since a text shows numbers of this
-  type (`memory.swapped_records.swg`). The result of a closure is an ended view when what it shows changed before the call
-  (`memory.taken_again.swg`): the second walk clears the place of a result only for a callee that it knows. A mark of the code generator on
-  each call that leaves its result in memory, read in `memoryflow.swg`, corrects this case and takes the refusals of the 25 seeds from 736
-  to 449 without a new accepted fault. It waits for the end of the merge of the walks.
+- Refusal of a right program, found by the attack: two records with a text and a number of 8 bits cannot change places, since a text shows
+  numbers of this type (`memory.swapped_records.swg`).
+- Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
+  `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
+  `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts 1 function of 342 with an
+  ended or released storage, through an interface; it accepted 49 of 217 with 25 seeds before.
+- Decided: a closure can move a capture that is empty after its move, such as a `String`, and not an `Own`. Tests of `tests/jit`,
+  `tests/native` and `core` show that the place is empty for the next call, and that the value is released once.
+- Evidence: a hole is left (`memory.closure_stored.swg`). When the checker does not know the code of a closure that an object has, a call that
+  receives the object can run it, and so can a method of the object. What the closure captured, which can be the object itself, can end
+  there, and no signature says it.
+- Question: what can a stored closure end? A type `func||` has no clause. Proposal: a closure that ends something of its captures can be
+  called, held by a local and given to a parameter that only runs it during the call, and it is refused where something else keeps it. The
+  other way is that each call that can reach a stored closure ends all that this one shows. To count first in `gui` and in the applications,
+  whose handlers are such closures.
+- Next, only if step 3 shows that many tasks move an `Own` out of their closure: a clause on the parameter of `TaskGroup.spawn`,
+  `Task.submit` and `Work.submit` that says that the closure runs once. `Swag.MovedFunc` cannot say it, since it is also the type of a closure
+  that is called many times, and a `maybe Own!{T}` does not exist.
 - Evidence: `core`, `compiler` and `swagvault`, marked as strict without one clause, are read to their end, in 1, 3 and 20 seconds.
   Past 256 places that one call can show, those of one type are no longer told apart.
 - Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
@@ -109,9 +119,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an
   error that keeps what a pointer parameter leads to is a hole until it does this.
 - Evidence: the work for a function has a limit, 400,000 steps and 1,000 more for each instruction, past which the function is
-  refused (`strict_err_function_too_large`). Each of the 351 sources of `core` was made strict in turn, alone: no crash and no
-  check without an end, but 38 refusals for this limit, most of them in `serialization/tagbin` and `filesystem`, whose type `Value`
-  contains itself. They can be right code, so the limit or the walk is still to correct.
+  refused (`strict_err_function_too_large`). Each of the 351 sources of `core` was made strict in turn, alone: no crash, no check of
+  more than 2 seconds, and no function over the limit. In `swagvault`, 6 of 65 sources have one, because of the types of `gui`:
+  `ResidentMenu.open` has 50 instructions and 15,664 regions, one for each address of the types that it leads to. A region must be made
+  only when the code reads it.
+- Question for the owner: `x keeps y` says that `x` can show what `y` owns too. So `swap` cannot be called with two elements of one list
+  when their type has both an owner and a view, as `{name: String, shown: string}`. It is refused in a small program; 8 of the 55 views
+  that leave in `core` are in `slice/sort.swg`, on calls of `swap`, and which types they come from is still to check. Proposal:
+  `x keeps y.*`, what the views of `y` show and nothing that it owns.
+- Evidence: from the second address on, the regions of one type share the list of their words (`RegionGraph.outlineOf`), until the
+  code names one of them, or joins it with another kind of region: it then takes a copy (`open`). An address without a type, as the
+  state of a closure, stays in each region (`ownWordAt`). Every error of `core` and `compiler` stays, and one of `swagvault` names another
+  owner of the same place.
+- For the Memory agent: the search of what is behind an argument changed in `memorycall.swg`, and the errors did not. `MemoryTypes.waysOf`
+  gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
+  A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
+  words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
+- Evidence: two functions of `swagvault` are still refused as too large. `createPages` has 61 instructions, 5,660 regions and 20 views that
+  are kept, and `VaultList.refresh` 358 instructions, 10,506 regions and 17 events. What is left is the regions behind the first
+  address: one for each address of each one.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and
@@ -163,8 +189,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   a clause. The cases are in `threads.callback.swg`.
 - Next: refused until it is worth the work: a closure that captures the closure of a parameter by `ref` can take any lock, a parameter `func||`
   put in a field of a local structure needs `keeps`, and a plain `func` never has the executor of its caller.
+- Evidence: `Swag.promise!{T}()` is in the runtime, and `threads.promise.swg` has the cases. The checker follows each end that gives, from
+  where it is made or received to where it is given, dropped or handed over. A wait while one is left is refused, whatever the wait is.
+- Limit: a promise has no level. So who owes one cannot wait for another one, even when both are in a fixed order. Proposal: keep it until
+  a program needs it, since a level needs a place to be written, on the type or on the variable.
+- Limit: a promise of a type that has views is refused, `string` included: `give` would need to say what the other end shows.
+- For design.safety.004: the closure of a task cannot move what it captured with `#move` in a variable of its own (`strict_err_moved_value`),
+  as in `memory.move_capture.swg`. It has to use the promise where it is.
 - Evidence: `Swag.partsOf(values, size)` and `Swag.Partition` are in the runtime, and `threads.partition_order.swg` has their cases. A
   method that gives a part of what a closure captured by value was no access of the turn: it is one now.
+- Evidence: `reduce sum with +` is in the language, for every source. A read of the part in the loop is `sema_err_reduction_read` and not
+  `strict_err_shared_write`: nothing else needs this syntax to be free there.
+- Question: a reduction takes no floating-point number, no minimum, no maximum and no type of the program (language.parallelism.013).
 - Question: `threads.parts.later.swg` writes `parallel for |pixels| row, index in Swag.partsOf(pixels, width)`, which is a new form of the
   loop. Proposal: leave it out. `parallel for |rows| index in rows.count` with `rows[index]` says the same without new syntax.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),

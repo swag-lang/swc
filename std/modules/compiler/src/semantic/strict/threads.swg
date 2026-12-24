@@ -16,6 +16,7 @@ struct ThreadChecker
         places:   ThreadPlaces
         tasks:    TaskChecker
         stale:    StaleChecker
+        promises: PromiseChecker
         uses:     Array!{GuardedUse}     // Guarded storage that the code reaches
         waits:    Array!{GuardedWait}
         held:     Array!{HeldLock}          // Those of the current instruction, in the order they were taken
@@ -94,7 +95,12 @@ impl ThreadChecker
         .findings = findings
         .start()
         .reportEscape()
-        if .isStated or .executor != 0 or .waited or not .given.isEmpty() or .needsWalk()
+        if .isStated or
+           .executor != 0 or
+           .waited or
+           not .given.isEmpty() or
+           .promises.owesSomething() or
+           .needsWalk()
         {
             .places.readClosure(function.program, function.code, function.info, function.effects.testCalls())
             .walk()
@@ -116,6 +122,7 @@ private impl ThreadChecker
     {
         let function = unwrap .function
         .tasks.check(function, unwrap .findings)
+        .promises.check(function, .findings)
         .uses.clear()
         .waits.clear()
         .readSignature()
@@ -654,7 +661,8 @@ private impl ThreadChecker
             let use    = body == NoValue ? null : effects.closureUseOf(body)
             if use != null and use.at == at
             {
-                // The locks that are held here are checked in the closure.
+                // The locks that are held here are checked in the closure, which does not know what is owed.
+                .requireGiven(at, effect)
                 .requireStated(inst.position, effect)
                 continue
             }
@@ -671,7 +679,19 @@ private impl ThreadChecker
             return true
         }
 
-        return false
+        var name = 0_u32
+        return .promises.isOwedAt(.at, ref name)
+    }
+
+    // Checks that nobody waits for a promise that the function still has when an instruction can wait.
+    mtd requireGiven(at: u32, effect: ThreadEffect)
+    {
+        let function = unwrap .function
+        var name     = 0_u32
+        if (effect.waits or effect.level == AnyLevel) and .promises.isOwedAt(at, ref name)
+        {
+            .report(.StrictErrLockOrder, function.code.code[at].position, {"param", name == 0 ? String.from("promise") : String.from(function.program.names.get(name))})
+        }
     }
 
     // Checks that a call can take what it takes with the locks that are held, and that the signature tells it.
@@ -701,6 +721,8 @@ private impl ThreadChecker
                 break
             }
         }
+
+        .requireGiven(at, effect)
 
         // What waits for an executor from one of its tasks waits for itself.
         if effect.waits and
@@ -1279,7 +1301,7 @@ func fieldNamed(program: *const Program, type: TypeId, name: NameId)->maybe *con
 }
 
 // Returns the name of a function as the program calls it.
-private func nameOfCallee(program: *const Program, function: u32)->String
+func nameOfCallee(program: *const Program, function: u32)->String
 {
     let symbol = program.functions[function].symbol
     return symbol == 0 ? String.from("func") : String.from(program.names.get(program.symbols[symbol].name))

@@ -28,6 +28,7 @@ enum LinkKind: u8
     Shown      // It is something that this part shows
     Keeps      // This part shows it
     Shares     // This part shows what the other one does, and owns something else
+    Same       // It is the other one, as each region of this type that keeps its words there
 }
 
 // Relates a region to a part of another one. For `Keeps` and `Shares`, the part is the one of the region itself.
@@ -60,13 +61,16 @@ struct Region
     root:       u32     // Slot, parameter or symbol of the global
     firstWord:  u32
     wordCount:  u32
+    outline:    u32     // Region whose words come after its own, as long as the code reads none of them, or `NoValue`
     firstLink:  u32
     isShowing:  bool     // It owns nothing that its addresses show
     isLoose:    bool     // It can be any part of what it is inside
     isEmpty:    bool     // What a variable of the function shows before anything is known of it
     isMixed:    bool     // It is perhaps not the variable that it stands for, but something without a name
     isLost:     bool     // It is perhaps something that no link tells the place of
+    isOutline:  bool     // It only has the words of several others, which are each one a place
     firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
+    firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
 }
 
 // Holds a variable or a parameter that a region stands for beside its first one.
@@ -77,10 +81,11 @@ struct RegionAlias
     next:  u32
 }
 
-private struct KnownLink
+// Holds a function that a closure can run.
+struct RegionCode
 {
-    owner: u32     // Region that has it
-    link:  u32
+    function: u32     // In the program
+    next:     u32
 }
 
 private struct RegionPair
@@ -95,11 +100,13 @@ struct RegionGraph
     words:   Array!{RegionWord}
     links:   Array!{RegionLink}
     aliases: Array!{RegionAlias}
+    codes:   Array!{RegionCode}
     steps:   u64     // Work done for the function, which has a limit
     limit:   u64
 
-    private pending: Array!{RegionPair}
-    private known:   HashTable!{u64, KnownLink}     // By what a link says
+    private outlines: MarkTable     // By type: the region with the words of those that the code does not name
+    private pending:  Array!{RegionPair}
+    private known:    MarkTable     // By what a link says: the region that has it, and its number
 }
 
 // Tells which regions a search already met, and forgets them all at once.
@@ -114,20 +121,30 @@ impl RegionVisits
     // Starts a new search among `count` regions.
     mtd start(count: u64)
     {
-        if .stamps.count < count or .stamp == Swag.U32.Max
+        if .stamp == Swag.U32.Max
         {
-            reset(ref .stamps, count, 0_u32)
+            .stamps.clear()
             .stamp = 0
         }
 
+        .grow(count)
         .stamp += 1
     }
 
-    mtd const contains(region: u32)->bool => .stamps[region] == .stamp
+    private mtd grow(count: u64)
+    {
+        if count > .stamps.count
+        {
+            .stamps.resize(Math.max(count, 2 * .stamps.count))
+        }
+    }
 
-    // Remembers a region. Returns false when it was there.
+    mtd const contains(region: u32)->bool => region < .stamps.count and .stamps[region] == .stamp
+
+    // Remembers a region, which can be newer than the search. Returns false when it was there.
     mtd add(region: u32)->bool
     {
+        .grow(region + 1)
         if .stamps[region] == .stamp
         {
             return false
@@ -141,7 +158,11 @@ impl RegionVisits
 const WholeSize = Swag.U64.Max
 
 // Words of a region above which they are no longer told apart.
-private const MaxWords = 64_u32
+const MaxWords = 64_u32
+
+// Stands for the offset of the word at the start of an outline, which shows nothing: the words of each region that has this
+// outline end with it.
+const HeadOffset = AnyOffset - 1
 
 // Adds a number to a key, where each bit of the two counts.
 func mixed(key, part: u64)->u64
@@ -188,7 +209,9 @@ impl RegionGraph
         .words.clear()
         .links.clear()
         .aliases.clear()
+        .codes.clear()
         .known.clear()
+        .outlines.clear()
         .steps = 0
     }
 
@@ -201,7 +224,7 @@ impl RegionGraph
     {
         let index = cast(u32, .regions.count)
         .steps += 1
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, false, NoValue})
+        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, NoValue, NoValue})
         return index
     }
 
@@ -232,13 +255,29 @@ impl RegionGraph
         return item.flags != .Zero and item.firstAlias == NoValue and not item.isLoose and not item.isMixed
     }
 
+    // Adds the code of a function.
+    mtd addCode(function: u32)->u32
+    {
+        let region = .add(.Fixed, 0, Native.Invalid)
+        .codes.add({function, NoValue})
+        .regions[region].firstCode = cast(u32, .codes.count) - 1
+        return region
+    }
+
+    // Returns whether a region has the code of functions that are all known.
+    mtd const isKnownCode(region: u32)->bool
+    {
+        let item = ref .regions[region]
+        return item.firstCode != NoValue and item.flags == .Fixed and not item.isMixed and not item.isLost and not .hasPlace(region)
+    }
+
     // Returns whether a link tells where a region is.
     mtd const hasPlace(region: u32)->bool
     {
         var at = .regions[region].firstLink
         while at != NoValue
         {
-            if .links[at].kind == .Inside
+            if .links[at].kind == .Inside or .links[at].kind == .Same
             {
                 return true
             }
@@ -273,6 +312,12 @@ impl RegionGraph
         var at = .regions[start].firstWord
         while at != NoValue
         {
+            if .words[at].offset == HeadOffset
+            {
+                at = .words[at].next
+                continue
+            }
+
             let shown = .find(.words[at].target)
             if .regions[shown].isEmpty
             {
@@ -300,11 +345,11 @@ impl RegionGraph
         let start = .find(region)
         let goal  = .find(link.region)
         let key   = linkKey(start, goal, ref link)
-        let entry = .known.tryFind(key)
+        let entry = .known.find(key)
         .steps += 1
-        if entry != null and entry.value.owner == start
+        if entry != Swag.U64.Max and entry >> 32 == start
         {
-            let known = ref .links[entry.value.link]
+            let known = ref .links[entry & 0xFFFFFFFF]
             if known.kind == link.kind and
                .find(known.region) == goal and
                known.first == link.first and
@@ -315,11 +360,133 @@ impl RegionGraph
             }
         }
 
-        .known.add(key, KnownLink{start, cast(u32, .links.count)})
+        .known.set(key, cast(u64, start) << 32 | .links.count)
         var added = link
         added.next = .regions[start].firstLink
         .regions[start].firstLink = cast(u32, .links.count)
         .links.add(added)
+    }
+
+    // Returns whether a region has an address, by itself or in its outline.
+    mtd const hasWords(start: u32)->bool
+    {
+        let at = .regions[start].firstWord
+        return at != NoValue and (.words[at].offset != HeadOffset or .words[at].next != NoValue)
+    }
+
+    // Returns the first address of a region, which an outline has after its head.
+    private mtd const firstOwn(start: u32)->u32
+    {
+        let item = ref .regions[start]
+        return item.isOutline ? .words[item.firstWord].next : item.firstWord
+    }
+
+    // Returns the region that has the words of a new one, whose type leads to many others. Most of these regions are never read, and
+    // each one of a type has the same words, but for the addresses without a type, which each region keeps.
+    //
+    // Returns the region itself when it already is something else.
+    mtd outlineOf(region: u32, type: TypeId)->u32
+        where ends .links
+        where ends .regions
+    {
+        let start = .find(region)
+        let item  = ref .regions[start]
+        if item.outline != NoValue
+        {
+            return item.outline
+        }
+
+        if item.firstWord != NoValue or
+           item.flags != .Zero or
+           item.isShowing or
+           item.isOutline or
+           item.type != type
+        {
+            return start
+        }
+
+        let known  = .outlines.find(type)
+        let result = known != Swag.U64.Max ? cast(u32, known) : .add(.Zero, 0, type)
+        if known == Swag.U64.Max
+        {
+            .outlines.set(type, result)
+            .regions[result].isOutline = true
+            .regions[result].firstWord = cast(u32, .words.count)
+            .words.add(RegionWord{HeadOffset, result, 0, 0, .None, NoValue})
+        }
+
+        .regions[start].outline   = result
+        .regions[start].firstWord = .regions[result].firstWord
+        .link(result, {kind: .Same, region: start, size: WholeSize})
+        return result
+    }
+
+    // Tells that the words of an outline are the ones of another region too: what they show is one of several things.
+    mtd shareOutline(region: u32)
+    {
+        var at = .firstOwn(region)
+        while at != NoValue
+        {
+            let word   = .words[at]
+            let target = .find(word.target)
+            let item   = ref .regions[target]
+            if item.flags == .Zero
+            {
+                item.isLost  = item.isLost or not .hasPlace(target) or word.use != .Owned and word.use != .Unknown
+                item.isMixed = false
+                .mix(target)
+            }
+
+            at = word.next
+        }
+    }
+
+    // Gives a region the words of its outline, since something names one of them or joins it with another one.
+    private mtd open(start: u32)
+        where ends .links
+        where ends .words
+    {
+        let outline = .regions[start].outline
+        if outline == NoValue
+        {
+            return
+        }
+
+        .regions[start].outline = NoValue
+        let head = .regions[outline].firstWord
+        if .regions[start].firstWord == head
+        {
+            .regions[start].firstWord = NoValue
+        }
+        else
+        {
+            var last = .regions[start].firstWord
+            while .words[last].next != head
+            {
+                last = .words[last].next
+            }
+
+            .words[last].next = NoValue
+        }
+
+        var added: Array!{u32}
+        var at = .words[head].next
+        while at != NoValue
+        {
+            added.add(at)
+            at = .words[at].next
+        }
+
+        for index in reversed(added.count)
+        {
+            var word = .words[added[index]]
+            let fact = AddressWord{offset: word.offset, size: word.size, use: word.use}
+            word.next = .regions[start].firstWord
+            .regions[start].firstWord = cast(u32, .words.count)
+            .regions[start].wordCount += 1
+            .words.add(word)
+            .linkWord(start, .find(word.target), word.offset, fact)
+        }
     }
 
     // Returns the word at an offset of a region, or `NoValue`.
@@ -343,14 +510,15 @@ impl RegionGraph
     // Returns the word at an offset of a region, which leads to a region of its own when nothing was there.
     //
     // The elements that follow each other in a region are not told apart.
-    mtd wordAt(region: u32, place: u64, types: *const MemoryTypes)->u32
+    mtd wordAt(region: u32, place: u64, types: *MemoryTypes)->u32
         where ends .aliases
         where ends .links
         where ends .pending
         where ends .regions
         where ends .words
     {
-        let start  = .find(region)
+        let start = .find(region)
+        .open(start)
         let width  = types.sizeOf(.regions[start].type)
         let offset = place != AnyOffset and width != 0 ? place % width : place
         let known  = .wordOf(start, offset)
@@ -359,16 +527,34 @@ impl RegionGraph
             return known
         }
 
-        if .regions[start].firstWord != NoValue and (offset == AnyOffset or .regions[start].wordCount >= MaxWords)
+        if .hasWords(start) and (offset == AnyOffset or .regions[start].wordCount >= MaxWords)
         {
             .fold(start)
             .settle()
-            return .regions[.find(start)].firstWord
+            return .firstOwn(.find(start))
         }
 
         var fact = offset == AnyOffset ? types.anyWord(.regions[start].type) : types.wordAt(.regions[start].type, offset)
         fact.use = .regions[start].isShowing and fact.use != .None ? AddressUse.View : fact.use
         return .addWord(start, offset, fact)
+    }
+
+    // Does the same for an address without a type, which a region keeps for itself beside its outline.
+    mtd ownWordAt(region: u32, offset: u64, types: *MemoryTypes)->u32
+        where ends .aliases
+        where ends .links
+        where ends .pending
+        where ends .regions
+        where ends .words
+    {
+        let start = .find(region)
+        if .regions[start].outline == NoValue
+        {
+            return .wordAt(start, offset, types)
+        }
+
+        let known = .wordOf(start, offset)
+        return known != NoValue ? known : .addWord(start, offset, types.wordAt(.regions[start].type, offset))
     }
 
     // Adds the word at an offset of a region that has none there.
@@ -379,8 +565,16 @@ impl RegionGraph
     {
         let target = .add(.Zero, 0, fact.target)
         let index  = cast(u32, .words.count)
-        .words.add(RegionWord{offset, target, 0, fact.size != 0 ? fact.size : 8_u64, fact.use, .regions[start].firstWord})
-        .regions[start].firstWord = index
+        .words.add(RegionWord{offset, target, 0, fact.size != 0 ? fact.size : 8_u64, fact.use, .firstOwn(start)})
+        if .regions[start].isOutline
+        {
+            .words[.regions[start].firstWord].next = index
+        }
+        else
+        {
+            .regions[start].firstWord = index
+        }
+
         .regions[start].wordCount += 1
         if .isFixed(start)
         {
@@ -392,6 +586,14 @@ impl RegionGraph
         .regions[target].isEmpty = (fact.use == .View or fact.use == .Up) and
                                    (.regions[start].flags == .Local or .regions[start].flags == .Result) and
                                    .isOne(start)
+        .linkWord(start, target, offset, fact)
+        return index
+    }
+
+    // Tells what a word shows that a region has it.
+    private mtd linkWord(start, target: u32, offset: u64, fact: AddressWord)
+        where ends .links
+    {
         let size = fact.size != 0 ? fact.size : 8_u64
         if fact.use != .Owned
         {
@@ -402,24 +604,23 @@ impl RegionGraph
         {
             .link(target, {kind: .Inside, region: start, first: offset, size: size})
         }
-
-        return index
     }
 
     // Makes one word of all those of a region.
     private mtd fold(start: u32)
     {
-        let first = .regions[start].firstWord
-        if first == NoValue
+        let first = .firstOwn(start)
+        if first == NoValue or .words[first].offset == HeadOffset
         {
             return
         }
 
-        var at = .words[first].next
-        .words[first].next        = NoValue
+        let end = .regions[start].outline != NoValue ? .regions[.regions[start].outline].firstWord : NoValue
+        var at  = .words[first].next
+        .words[first].next        = end
         .words[first].offset      = AnyOffset
         .regions[start].wordCount = 1
-        while at != NoValue
+        while at != end
         {
             let word = .words[at]
             .joinWords(first, word)
@@ -457,6 +658,18 @@ impl RegionGraph
                 continue
             }
 
+            // The outline stays when nothing else has words, and nothing names the region.
+            let outline = .regions[into].outline != NoValue ? .regions[into].outline : .regions[from].outline
+            let isPlain = .regions[into].flags == .Zero and .regions[from].flags == .Zero
+            let isAlike = .regions[into].outline == .regions[from].outline or
+                          .regions[into].firstWord == NoValue or
+                          .regions[from].firstWord == NoValue
+            if outline != NoValue and not (isPlain and isAlike)
+            {
+                .open(into)
+                .open(from)
+            }
+
             if .regions[into].wordCount < .regions[from].wordCount
             {
                 let other = into
@@ -466,7 +679,14 @@ impl RegionGraph
 
             let item = .regions[from]
             .regions[from].up = into
-            let kept    = ref .regions[into]
+            let kept = ref .regions[into]
+            let head = item.outline != NoValue ? .regions[item.outline].firstWord : NoValue
+            if kept.outline == NoValue and item.outline != NoValue
+            {
+                kept.outline   = item.outline
+                kept.firstWord = head
+            }
+
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
             kept.isLost    = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
             kept.isEmpty   = kept.isEmpty and item.isEmpty
@@ -485,6 +705,15 @@ impl RegionGraph
                     .aliases.add(RegionAlias{item.flags, item.root, kept.firstAlias})
                     kept.firstAlias = cast(u32, .aliases.count) - 1
                 }
+            }
+
+            var code = item.firstCode
+            while code != NoValue
+            {
+                let next = .codes[code].next
+                .codes[code].next = kept.firstCode
+                kept.firstCode = code
+                code = next
             }
 
             var other = item.firstAlias
@@ -516,7 +745,7 @@ impl RegionGraph
             }
 
             var at = item.firstWord
-            while at != NoValue
+            while at != head
             {
                 let next  = .words[at].next
                 let known = .wordOf(into, .words[at].offset)
@@ -537,7 +766,7 @@ impl RegionGraph
             // A word whose place is not known is all of them.
             var isLoose: bool
             at = .regions[into].firstWord
-            while at != NoValue
+            while at != NoValue and .words[at].offset != HeadOffset
             {
                 isLoose = isLoose or .words[at].offset == AnyOffset
                 at      = .words[at].next

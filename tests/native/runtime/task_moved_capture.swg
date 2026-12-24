@@ -108,3 +108,24 @@ func refuse(value: s32) fail
     work.wait()
     Swag.require(drops.load() == 1)
 }
+
+// The body moves what the work owns: this is released with its new owner, and not again with the work.
+#test
+{
+    var drops: Swag.AtomicValue!{s32}
+    var total: Swag.AtomicValue!{s32}
+    var group: Swag.TaskGroup
+    for i in 40_s32
+    {
+        var item = Item{ref drops, i}
+        group.spawn(func|#move item, ref total|()
+        {
+            let taken = #move item
+            discard total.add(taken.value)
+        })
+    }
+
+    assume group.join()
+    Swag.require(total.load() == 40 * 39 / 2)
+    Swag.require(drops.load() == 40)
+}

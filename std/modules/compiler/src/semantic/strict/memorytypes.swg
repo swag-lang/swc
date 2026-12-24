@@ -18,10 +18,10 @@ enum AddressUse: u8
 // Holds an address that is in a value.
 struct AddressWord
 {
-    offset: u64            // From the start of the value
-    size:   u64            // With the count or the type that follows it
-    type:   TypeId         // Its type
-    target: TypeId         // Type of what it shows, or `Invalid` when it can be anything
+    offset: u64        // From the start of the value
+    size:   u64        // With the count or the type that follows it
+    type:   TypeId     // Its type
+    target: TypeId     // Type of what it shows, or `Invalid` when it can be anything
     use:    AddressUse
 }
 
@@ -52,7 +52,10 @@ impl StructFacts
         reset(ref .isHandled, types.fields.count, false)
         .error = knownErrorType(program)
         .globals.clear()
-        for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.type != Native.Invalid and moduleOf(program, symbol.unit) != RuntimeModule
+        for ref symbol in program.symbols where symbol.kind == .Global and
+                                                symbol.state == .Done and
+                                                symbol.type != Native.Invalid and
+                                                moduleOf(program, symbol.unit) != RuntimeModule
         {
             let type = types.plainOf(symbol.type)
             if not .globals.contains(type)
@@ -74,7 +77,7 @@ impl StructFacts
             for k in layout.firstField until layout.firstField + layout.fieldCount
             {
                 .isHandled[k] = isTable
-                .uses[k] = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
+                .uses[k]      = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
             }
 
             if layout.state != .Done or layout.fieldCount == 0
@@ -140,10 +143,17 @@ func staysAlways(types: *const TypeTable, type, allocator: TypeId)->bool
     let record = types.get(types.plainOf(type))
     switch record.kind
     {
-    case .Function:  return true
-    case .Interface: return allocator != 0 and record.index == types.get(allocator).index     // Whether it is `maybe` or not
-    case .Pointer:   return types.infoType != Native.Invalid and startsWith(types, record.element, types.infoType)
-    default:         return false
+    case .Function:
+        return true
+
+    case .Interface:
+        return allocator != 0 and record.index == types.get(allocator).index     // Whether it is `maybe` or not
+
+    case .Pointer:
+        return types.infoType != Native.Invalid and startsWith(types, record.element, types.infoType)
+
+    default:
+        return false
     }
 }
 
@@ -175,7 +185,7 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
     case .Pointer, .BlockPointer:   return isInOwner ? .Owned : .View
     case .Slice, .CString, .String: return isInOwner ? .Unknown : .View
     case .Any, .Interface:          return .View
-    default:                        return .None
+    default: return .None
     }
 }
 
@@ -219,6 +229,23 @@ private struct TypeStep
     isContent: bool     // It is behind an address
 }
 
+// Holds an address of a type that can lead to an object of another one.
+struct TypeWay
+{
+    word:     AddressWord
+    isShown:  bool     // It can show the object, or something that has it
+    isPassed: bool     // The addresses behind it can lead there
+    isExact:  bool     // What it shows is the object, and nothing else in it can be
+}
+
+// Holds the ways from a type to another one, as a part of the list of all of them.
+struct TypeWays
+{
+    first:    u32
+    end:      u32
+    isShared: bool     // The regions of the type can share the list of their words
+}
+
 // Answers the questions about types of one thread, each one once.
 struct MemoryTypes
 {
@@ -234,6 +261,16 @@ struct MemoryTypes
         viewing: HashTable!{u32, bool}
         seen:    HashSet!{u32}
         waiting: Array!{TypeStep}
+        listed:  MarkTable     // By type: the place of its addresses in `words`
+        words:   Array!{AddressWord}
+        placed:  MarkTable     // By type and offset: the place of the address in `facts`
+        found:   Array!{AddressWord}
+        pairs:   MarkTable     // By type and type searched: the place of the ways from one to the other
+    }
+
+    readonly
+    {
+        ways: Array!{TypeWay}
     }
 }
 
@@ -251,6 +288,12 @@ impl MemoryTypes
             .met.clear()
             .ended.clear()
             .viewing.clear()
+            .listed.clear()
+            .words.clear()
+            .placed.clear()
+            .found.clear()
+            .pairs.clear()
+            .ways.clear()
         }
 
         .program = program
@@ -267,11 +310,11 @@ impl MemoryTypes
     mtd ownsInside(type, item: TypeId)->bool
         where ends .waiting => .find(ref .content, type, item, true, false, false)
 
-    // Returns whether the addresses of a value can lead to one of type `item`, whoever owns it.
     // Returns whether a function that has a value of `type` can find one of type `item`, by a handle too.
     mtd reaches(type, item: TypeId)->bool
         where ends .waiting => .find(ref .met, type, item, true, true, true)
 
+    // Returns whether the addresses of a value can lead to one of type `item`, whoever owns it.
     mtd leadsTo(type, item: TypeId)->bool
         where ends .waiting => .find(ref .reached, type, item, true, true, false)
 
@@ -297,7 +340,7 @@ impl MemoryTypes
             let layout = types.structOf(first)
             for i in layout.firstField until layout.firstField + layout.fieldCount
             {
-                let kind   = types.kindOf(types.fields[i].type)
+                let kind    = types.kindOf(types.fields[i].type)
                 let isOwned = kind == .Pointer and .facts!.useOf(i) == .Owned
                 if isOwned or TypeTable.isAggregate(kind) and depth < MaxDepth and .hasObject(types.fields[i].type, depth + 1)
                 {
@@ -359,6 +402,7 @@ impl MemoryTypes
                     }
 
                 default:
+
                     // Only trusted code can put a view behind an owned address that has no type.
                     let target = .targetOf(item)
                     if use == .View or use == .Owned and not .isOpaque(target) and .hasView(target)
@@ -370,7 +414,8 @@ impl MemoryTypes
 
             return false
 
-        case .Pointer, .BlockPointer, .Slice, .CString, .String, .Any, .Interface, .Variadic, .Closure:
+        case .Pointer, .BlockPointer, .Slice, .CString,
+             .String, .Any, .Interface, .Variadic, .Closure:
             return true
 
         default:
@@ -465,7 +510,9 @@ impl MemoryTypes
                     }
                 }
 
-            case .Pointer, .BlockPointer, .Slice, .CString, .String, .Any, .Interface, .Variadic, .Closure:
+            case .Pointer, .BlockPointer, .Slice, .CString,
+                 .String, .Any, .Interface, .Variadic, .Closure:
+
                 // The place itself is the address: what a clause names, or an element of a block.
                 if (isAny or step.type == type and isContent) and .follow(step.type)
                 {
@@ -531,15 +578,16 @@ impl MemoryTypes
         {
         case .Pointer, .BlockPointer, .Slice: return record.element == Native.Void ? 0_u32 : types.plainOf(record.element)
         case .Variadic:         return types.plainOf(record.element)
-        case .String, .CString:               return Native.U8
-        default:                              return Native.Invalid
+        case .String, .CString: return Native.U8
+        default:                return Native.Invalid
         }
     }
 
     mtd const sizeOf(type: TypeId)->u64 => .isOpaque(type) ? 0_u64 : .program!.types.sizeOf(type)
 
     // Returns what is common to all the addresses that a value of `type` has.
-    mtd const anyWord(type: TypeId)->AddressWord
+    mtd anyWord(type: TypeId)->AddressWord
+        where ends .words
     {
         var words: Array!{AddressWord}
         if .isOpaque(type)
@@ -565,7 +613,27 @@ impl MemoryTypes
     }
 
     // Returns the address that a value of `type` has at an offset, whose use is `None` when there is a number.
-    mtd const wordAt(type: TypeId, offset: u64)->AddressWord
+    mtd wordAt(type: TypeId, offset: u64)->AddressWord
+        where ends .found
+    {
+        if offset > Swag.U32.Max
+        {
+            return .readWord(type, offset)
+        }
+
+        let key   = cast(u64, type) << 32 | offset
+        let known = .placed.find(key)
+        if known != Swag.U64.Max
+        {
+            return .found[known]
+        }
+
+        .placed.set(key, .found.count)
+        .found.add(.readWord(type, offset))
+        return .found.back()
+    }
+
+    private mtd const readWord(type: TypeId, offset: u64)->AddressWord
     {
         if .isOpaque(type)
         {
@@ -654,7 +722,86 @@ impl MemoryTypes
     }
 
     // Adds the addresses that a value of `type` has at `offset`. Those of a long array are not told apart.
-    mtd const addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
+    mtd addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
+        where ends .words
+        where ends words
+    {
+        let known = .listed.find(type)
+        var first = known >> 32
+        var count = known & 0xFFFFFFFF
+        if known == Swag.U64.Max
+        {
+            first = .words.count
+            .listWords(type, 0, ref .words)
+            count = .words.count - first
+            .listed.set(type, first << 32 | count)
+        }
+
+        for i in first until first + count
+        {
+            var word = .words[i]
+            word.offset = shifted(word.offset, offset)
+            words.add(word)
+        }
+    }
+
+    // Tells whether an address can lead to an object of type `goal`.
+    mtd wayOf(word: AddressWord, goal: TypeId)->TypeWay
+        where ends .waiting
+    {
+        let isAny = goal == Native.Invalid or word.target == Native.Invalid
+        return {
+            word,
+            word.use != .Owned and
+            (isAny or
+             word.target == goal or
+             .holds(word.target, goal) or
+             .ownsInside(word.target, goal)),
+            isAny or .leadsTo(word.target, goal),
+            word.target == goal and goal != Native.Invalid and not .ownsInside(goal, goal)}
+    }
+
+    // Lists the ways from the addresses of a type to an object of type `goal`, or to anything when `goal` is `Invalid`.
+    mtd waysOf(type, goal: TypeId)->TypeWays
+        where ends .waiting
+        where ends .ways
+        where ends .words
+    {
+        const Shared = 0x80000000_u64
+        let key   = cast(u64, type) << 32 | goal
+        let known = .pairs.find(key)
+        if known != Swag.U64.Max
+        {
+            let start = cast(u32, known >> 32)
+            return {start, start + cast(u32, known & (Shared - 1)), known & Shared != 0}
+        }
+
+        var words: Array!{AddressWord}
+        .addWords(type, 0, ref words)
+        let start  = cast(u32, .ways.count)
+        var isTold, isSome, isFixed: bool
+        isTold  = true
+        isFixed = words.count <= MaxWords
+        for word in words where word.use != .None
+        {
+            isTold  = isTold and word.target != Native.Invalid
+            isSome  = isSome or word.target != Native.Invalid
+            isFixed = isFixed and word.offset != AnyOffset
+            let way = .wayOf(word, goal)
+            if way.isShown or way.isPassed
+            {
+                .ways.add(way)
+            }
+        }
+
+        // An address without a type shows not the same thing from one region to the next.
+        let isShared = isTold or isSome and isFixed
+        let count    = cast(u32, .ways.count) - start
+        .pairs.set(key, cast(u64, start) << 32 | (isShared ? Shared : 0) | count)
+        return {start, start + count, isShared}
+    }
+
+    private mtd const listWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
         where ends words
     {
         const MaxElements = 8_u64
@@ -667,7 +814,7 @@ impl MemoryTypes
             let size = types.sizeOf(record.element)
             for i in Math.min(record.count, MaxElements)
             {
-                .addWords(record.element, record.count > MaxElements ? AnyOffset : offset + i * size, words)
+                .listWords(record.element, record.count > MaxElements ? AnyOffset : offset + i * size, words)
             }
 
         case .Struct, .Record:
@@ -679,7 +826,7 @@ impl MemoryTypes
                 let kind  = types.kindOf(types.plainOf(field.type))
                 if kind == .Struct or kind == .Record or kind == .Array or kind == .Closure and .facts!.useOf(i) != .None
                 {
-                    .addWords(field.type, place, words)
+                    .listWords(field.type, place, words)
                 }
                 else if .facts!.useOf(i) != .None
                 {
@@ -688,6 +835,7 @@ impl MemoryTypes
             }
 
         case .Closure:
+
             // What it captured has no type here: each address of it can be anywhere.
             for i in types.sizeOf(item) / 8
             {

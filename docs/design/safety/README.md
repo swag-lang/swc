@@ -206,6 +206,16 @@ other function value is refused, and so is giving one to a parameter `func||`.
 An override cannot do more than what its interface states. A closure can change what it
 captured: the type of the parameter says it, and the call that receives the closure is then the event.
 
+A closure shows what it captured by `ref` or `const`, and what the views that it captured show, whatever holds it: a variable, a field,
+a list or another closure. Each call through this holder does what its body does to these captures. When the code is not known, as for a
+closure that a function returned, the call ends all that the captures show. In the body, the parameters and the captures are apart, as
+the parameters of a function are. The call shows it: nothing that it gives, and no other capture, shows what the closure ends. A captured
+owner is read again at each call, so that what it owns can change between two calls; what a captured view shows cannot. A function that
+calls a closure that it received says nothing of what this one ends, since who gave the closure answers for it.
+
+A closure can be called again. It can move what it owns when the value is then empty, as a `String` or an `Array`, and the next call
+finds it empty. It cannot move an `Own`: the next call would find no object there.
+
 ### What a drop does
 
 The end of a value runs code that no line of the source shows. `Array!{Own!{Wnd}}.clear` releases windows, and the end
@@ -279,7 +289,8 @@ A partition writes only what no other one can reach:
   in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
 - the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
   checked once. Tiles and strides come when a loop needs them;
-- its own part of a reduction, joined at the end: `reduce sum with +`;
+- its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
+  `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.
 
 The storages that a loop writes are apart from each other and from what it reads. An element that is a pointer leads
@@ -335,7 +346,8 @@ The proof needs that a task that has started owes each thing that is waited for:
 
 - A value that carries an obligation, such as a sending end or a promise, lives in a local, a parameter, a capture, or
   a struct that carries it too. It cannot be in a global, under a lock, in an executor or in a message, where nobody
-  would owe it.
+  would owe it. A type tells it: a closure that captured a promise goes to a task, or stays in the function that made it.
+- A function gives the promise that a parameter handed over, or moves it, before it returns: its caller counts on that.
 - An executor that runs one task after another has a level, and its running task owes it. Work that is submitted waits
   behind this task with all that it captured. So `submit` needs that the level of the executor is above what the work
   owes.
@@ -372,7 +384,8 @@ The proof needs that a task that has started owes each thing that is waited for:
 | Lock taken twice by the same task | The same level is not above itself |
 | `join` | The children wait only for levels above all that the parent owes at the `join`. The parent runs the children that nobody started |
 | Callback under a lock | The type of the callback says what it locks. Without a clause, it is refused there |
-| Channel, promise | The general rule. An end that is dropped closes, so that no wait is forgotten |
+| Channel | The general rule. An end that is dropped closes, so that no wait is forgotten |
+| Promise | `Swag.promise!{T}()` makes the end that gives and the one that waits. It has no level: whoever still has the end that gives waits for no promise, no task and no executor, and can take any lock. An end that is dropped closes |
 | Barrier | Arriving and waiting are one operation. A task has one part, and a part that is dropped has arrived for all that follows |
 | Condition | `lock.waitUntil(condition)` gives back its lock and takes it again, so this lock is the highest one held. The condition only reads what the lock guards, and is read again every few milliseconds. Nobody owes the change, so it needs a time limit. A promise or a channel, whose end is owed, replaces it elsewhere |
 | Semaphore, device, process | Nobody owes the wake: needs a time limit, or a trusted block |
@@ -511,6 +524,16 @@ Joining costs precision: `a = b` gives both the origins of the two. A variable t
 pay it: its writes are first told apart, and only those that a same read can find share their origins. The work has a
 limit that follows the number of instructions. Past it, the function is refused with the advice to cut it, and nothing
 else is told of it: the checker never goes on without an end, whatever the types lead to.
+
+A call costs what its signature says: one that ends nothing, keeps nothing and shows nothing opens none of its arguments. For
+the others, the checker has to know what is behind an argument that can be an object of the type searched. Three rules keep
+this work out of the size of the types:
+
+- For each pair of a type and a type searched, the fields that lead from one to the other are listed once for the program.
+  A pair is made at the first question, so the table has as many entries as the strict code asks for.
+- What a search found behind a place serves the next call of the function that receives the same place.
+- From the second address on, the regions of one type share the list of their fields until the code names one of them. An
+  address without a type of its own, as the state of a closure, stays apart in each region.
 
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the

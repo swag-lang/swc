@@ -22,6 +22,7 @@ impl MemoryChecker
         .stamp = 1
         .queue.clear()
         .readLeading()
+        let captures = .captures != NoValue ? .graph.find(.captures) : NoValue
         const Levels = [OfOthers, OfParam]
         for level in Levels
         {
@@ -56,7 +57,7 @@ impl MemoryChecker
                     {
                         .addWay(back + (isShown ? 1_u32 : 0))
                     }
-                    else if isShown
+                    else if isShown and (region != captures or not .isCaptured(back / 2))
                     {
                         .addWay(back)
                         .addWay(back - 1)
@@ -86,8 +87,8 @@ impl MemoryChecker
             .leadingStart[i + 1] += .leadingStart[i]
         }
 
-        var next: Array!{u32}
-        next = .leadingStart
+        let next = ref .nextOf
+        next.opSet(.leadingStart.toSlice())
         .leading.resize(.leadingStart[count])
         for ref region, i in .graph.regions where region.up == i
         {
@@ -113,7 +114,7 @@ impl MemoryChecker
     }
 
     // Returns who can reach the variables and the parameters that a region stands for.
-    private mtd const outsideOf(region: u32, isShown: bool)->u8
+    private mtd outsideOf(region: u32, isShown: bool)->u8
     {
         let item   = ref .graph.regions[region]
         var result = outsideBy(item.flags, isShown)
@@ -124,7 +125,18 @@ impl MemoryChecker
             other = .graph.aliases[other].next
         }
 
-        return result
+        return .isCaptured(region) ? Math.max(result, isShown ? OfOthers : OfParam) : result
+    }
+
+    // Returns whether a capture of this closure shows a region. The caller keeps the captures apart, as the parameters.
+    private mtd isCaptured(region: u32)->bool
+    {
+        for shown in .captured where .graph.find(shown) == region
+        {
+            return true
+        }
+
+        return false
     }
 }
 

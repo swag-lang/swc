@@ -440,6 +440,8 @@ enum DiagnosticId: u16
     SemaErrClosureCaptureNocopy
     SemaErrClosureCaptureTooLarge
     SemaErrClosureCaptureVarByRef
+    SemaErrReductionInvalid
+    SemaErrReductionRead
     SemaErrAssignToCapture
     SemaErrUnusedCapture
     SemaErrInstanceFieldNeedsReceiver
@@ -1123,6 +1125,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrClosureCaptureTooLarge,               "sema_err_closure_capture_too_large",                .Error,   "closure capture of type '{type}' exceeds the fixed capture buffer size of {value} bytes"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "capture '{sym}' is already writable because 'ref' captures the source variable itself; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "a capture taken by reference is already writable; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{tok}' cannot join the parts of a reduction; [help] use '+', '&', '|' or '^'"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{sym}' of type '{type}' cannot be reduced, since its result could change with the order of the parts; [help] reduce an integer, or keep one part for each index and join them after the loop"},
+    {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "only a 'parallel for' has parts to reduce; [help] capture the variable by reference with 'ref'"},
+    {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} {tok}= value' in the loop, since '{sym}' only has the part of some indices; [help] read '{sym}' after the loop"},
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it as 'var {sym}' to give the closure a writable copy, or as 'ref {sym}' to write the outer variable"},
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to a read-only capture; [help] capture it with 'var' to give the closure a writable copy, or with 'ref' to write the outer variable"},
     {.SemaErrUnusedCapture,                        "sema_err_unused_capture",                           .Error,   "unused closure capture '{sym}'; [help] remove it from the capture list"},
@@ -1255,6 +1261,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{sym}' has no value here because it was moved; [help] give '{sym}' another value first"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{capture}' has no value for the next call of this closure because it was moved; [help] use '{capture}' in place"},
     {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "this place has no value here because it was moved; [help] give it another value first"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view of '{sym}' leaves for a place that outlives it; [help] copy what '{sym}' has, or move '{sym}' itself"},
     {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view leaves for a place that outlives what it shows; [help] keep an owner of its own in this place"},
@@ -1289,6 +1296,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{tok}' appears more than once in the order of the levels of this module; [help] keep one 'Swag.LevelOrder' with each level once"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{type}' gives back a lock that is not the last one taken; [help] release the other locks before the wait"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "this can wait for executor '{value}', which runs it; [help] submit the rest of the work, and do not wait for it"},
+    {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "this can wait, and '{param}' still owes its value; [help] give the value before, or move '{param}' to the task that gives it"},
+    {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{name}' goes back to the caller without its value; [help] give the value, or move '{name}' to a variable, whose end closes the promise"},
     {.StrictErrUnboundedWait,                      "strict_err_unbounded_wait",                         .Error,   "'{sym}' waits without a limit of time for what no task owes; [help] use the function with a time limit"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
@@ -1303,6 +1312,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "parameter '{what}' goes to a task, and the signature does not say it; [help] add 'where lends {what}' with the group that the task belongs to"},
     {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},
+    {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "nobody would owe the value of '{param}' there; [help] keep the promise in a variable, a parameter handed over, a result or a capture"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},

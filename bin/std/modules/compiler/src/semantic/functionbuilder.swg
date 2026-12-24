@@ -57,18 +57,19 @@ private const StackAlignment = 16_u32
 // jumps to begins.
 struct FunctionBuilder
 {
-    target:   IrFunction                // Function being written
-    position: u32                       // Source position given to the next instructions
-    block:    u32                       // Current block
-    isDead:   bool                      // Whether the current position cannot be reached
-    origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
-    checks:   SafetyChecks = .All       // Static checks asked for the next instructions
-    isGuarded: bool                     // The next instructions ask before they write what a call can hold
-    guards:   Array!{GuardRange}        // Where that changes
-    levels:   WarningLevels            // What the attributes around them do to each warning
-    marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
-    extent:   u32                       // Innermost block or statement, from the scopes of `marks`
-    room:     u32                       // Innermost block
+    target:      IrFunction                // Function being written
+    position:    u32                       // Source position given to the next instructions
+    block:       u32                       // Current block
+    isDead:      bool                      // Whether the current position cannot be reached
+    origins:     Array!{ElementOrigin}     // What is known of the addresses of elements
+    checks:      SafetyChecks = .All       // Static checks asked for the next instructions
+    isGuarded:   bool                      // The next instructions ask before they write what a call can hold
+    guards:      Array!{GuardRange}        // Where that changes
+    levels:      WarningLevels             // What the attributes around them do to each warning
+    marks:       FunctionMarks             // What the analysis of the values reads beside the instructions
+    extent:      u32                       // Innermost block or statement, from the scopes of `marks`
+    room:        u32                       // Innermost block
+    firstHidden: u32 = NoValue             // First block of code that never runs, whose jumps to those before reach nothing
 
     private
     {
@@ -101,6 +102,7 @@ impl FunctionBuilder
         }
 
         .target.returnType = returnType
+        .firstHidden       = NoValue
         .reached.clear()
         .reached.reserve(FirstBlocks)
         .target.blocks.reserve(FirstBlocks)
@@ -150,6 +152,11 @@ impl FunctionBuilder
     // Returns whether something jumps to `block`.
     mtd const isReached(block: u32)->bool => .reached[block]
 
+    private mtd reach(block: u32)
+    {
+        .reached[block] = .reached[block] or .firstHidden == NoValue or block >= .firstHidden
+    }
+
     // Goes to `block`.
     mtd jump(block: u32)
     {
@@ -158,7 +165,7 @@ impl FunctionBuilder
             return
         }
 
-        .reached[block] = true
+        .reach(block)
         .emit({op: .Jump, dst: NoValue, a: block, b: NoValue})
         .isDead = true
     }
@@ -171,8 +178,8 @@ impl FunctionBuilder
             return
         }
 
-        .reached[yes] = true
-        .reached[no]  = true
+        .reach(yes)
+        .reach(no)
         .emit({op: .Branch, dst: condition, a: yes, b: no})
         .isDead = true
     }

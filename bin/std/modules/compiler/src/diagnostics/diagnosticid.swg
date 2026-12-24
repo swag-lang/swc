@@ -300,12 +300,16 @@ enum DiagnosticId: u16
     SanityErrReturnReleased
     SanityErrFreeBorrowed
     SanityErrFreeGlobal
+    SanityErrBorrowInvalidated
+    SanityErrCollectionMutated
     SanityNotePointerReleasedHere
     SemaNoteBorrowSourceDeclaredHere
     SemaNoteBorrowTemporaryHere
     SemaNoteBorrowDestinationDeclaredHere
     SanityNoteMoveOrigin
     SemaNoteBorrowTakenHere
+    SemaNoteBorrowReadHere
+    SemaNoteIterationSourceHere
     SemaErrAssertFailed
     SemaErrCheckFailed
     SemaNoteSignedUnsigned
@@ -889,12 +893,16 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrReturnReleased,                     "sanity_err_return_released",                        .Error,   "cannot return a pointer to released memory; [help] return a live allocation, or read the value out before the release"},
     {.SanityErrFreeBorrowed,                       "sanity_err_free_borrowed",                          .Error,   "cannot free data borrowed from local variable '{sym}'; [help] allocate owned heap storage before calling 'free'"},
     {.SanityErrFreeGlobal,                         "sanity_err_free_global",                            .Error,   "cannot free a pointer to global storage; [help] release only a pointer the allocator returned"},
+    {.SanityErrBorrowInvalidated,                  "sanity_err_borrow_invalidated",                     .Error,   "'{value}' structurally modifies '{sym}' while '{what}' refers to its storage; [help] take a new view after '{value}', or copy the data before changing '{sym}', with '#copy deref' when '{what}' is a pointer"},
+    {.SanityErrCollectionMutated,                  "sanity_err_collection_mutated",                     .Error,   "'{value}' structurally modifies '{sym}' during its iteration; [help] break out of the loop before calling '{value}', or apply the changes after iteration"},
     {.SanityNotePointerReleasedHere,               "sanity_note_pointer_released_here",                 .Note,    "memory release originates here"},
     {.SemaNoteBorrowSourceDeclaredHere,            "sema_note_borrow_source_declared_here",             .Note,    "borrow source '{sym}' is declared here"},
     {.SemaNoteBorrowTemporaryHere,                 "sema_note_borrow_temporary_here",                   .Note,    "the temporary value is created here"},
     {.SemaNoteBorrowDestinationDeclaredHere,       "sema_note_borrow_destination_declared_here",        .Note,    "destination '{value}' is declared here"},
     {.SanityNoteMoveOrigin,                        "sanity_note_move_origin",                           .Note,    "move of '{sym}' originates here"},
     {.SemaNoteBorrowTakenHere,                     "sema_note_borrow_taken_here",                       .Note,    "'{sym}' takes its view here"},
+    {.SemaNoteBorrowReadHere,                      "sema_note_borrow_read_here",                        .Note,    "'{sym}' is read here"},
+    {.SemaNoteIterationSourceHere,                 "sema_note_iteration_source_here",                   .Note,    "'{sym}' is being iterated here"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold{because}"},
     {.SemaErrCheckFailed,                          "sema_err_check_failed",                             .Error,   "check does not hold{because}"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},

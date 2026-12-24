@@ -262,12 +262,15 @@ in the `compiler.*` files.
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
-- Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
-  loop visits it. This module has the eight that need the values of one function (null, division, bounds,
-  domains and moved values) and the four of the views that escape, and 36 of the 64 sources of
-  `bin/unittests/sanity` pass.
-- Next: write the release messages, then the invalidation ones. They also read a view after its owner has
-  ended, which the escape messages leave out. `docs/design/compiler/README.md` states where the analysis runs.
+- Evidence: 57 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
+  applications and `swcs` give no false error. What is missing: a variable of a loop that is not read
+  (`borrow_escape.swg:356`), a store that a panic hook can see before it is cleared (`borrow_escape_cleared_store.swg`),
+  an interface to a temporary value (`borrow_escape_temporary.swg:446`), the release of what a created value leads to
+  (`borrow_free_carrier.swg:268`), a note at the macro around a function (`context_escape.swg:128`), and the views
+  through a dynamic cast (`dynamic_borrow.swg`). `sanity_err_borrow_owning_cast` does not exist here either.
+- Evidence: `union_constant_relocations.swg` expects the refusal of a constant that holds a part of an address, which
+  this compiler accepts: see std.compiler.028.
+- Next: write them one at a time. `docs/design/compiler/README.md` states where the analyses run.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 

@@ -17,16 +17,23 @@ func reportViews(program: *Program)
     program.marks.resize(count)
 
     // What a function with an error does is not known.
-    var isWrong: Array!{bool}
+    var isWrong:   Array!{bool}
+    var summaries: BorrowSummaries
     isWrong.resize(count)
+    summaries.changers.resize(count)
     for ref info in program.functions where info.bodyState == .Failed and info.target < count
     {
         isWrong[info.target] = true
     }
 
-    var summaries: BorrowSummaries
-    var order:     CallGroups
-    var analyzer:  BorrowAnalyzer
+    // The language runs those of a lifetime by itself.
+    for ref info in program.functions where info.target < count and info.hook == .Zero and canWriteReceiver(program, info)
+    {
+        summaries.changers[info.target] = true
+    }
+
+    var order:    CallGroups
+    var analyzer: BorrowAnalyzer
     summaries.start(ref program.module)
     fixAllocators(program, ref summaries)
     let space = program.find(RootSymbol, program.names.intern("Swag"))
@@ -93,13 +100,15 @@ private func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *co
     }
 
     // What each function gave when it was last analyzed, and the number of the analysis that last changed it.
-    var found:   Array!{Array!{BorrowFinding}}
-    var doneAt:  Array!{u32}
-    var movedAt: Array!{u32}
+    var found:      Array!{Array!{BorrowFinding}}
+    var doneAt:     Array!{u32}
+    var movedAt:    Array!{u32}
+    var hasChanges: Array!{bool}
     var turn = 1_u32
     found.resize(group.count)
     doneAt.resize(group.count)
     movedAt.resize(group.count)
+    hasChanges.resize(group.count)
     while isChanged and rounds < MaxRounds
     {
         isChanged = false
@@ -123,13 +132,15 @@ private func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *co
             if group.count == 1 and not isRecursive(code, function)
             {
                 reportFindings(program, function, ref analyzer.findings)
+                reportChanges(program, function, analyzer)
                 return
             }
 
-            isChanged  = isMoved or isChanged
-            doneAt[i]  = turn
-            movedAt[i] = isMoved ? turn : movedAt[i]
-            found[i]   = analyzer.findings
+            isChanged     = isMoved or isChanged
+            doneAt[i]     = turn
+            movedAt[i]    = isMoved ? turn : movedAt[i]
+            found[i]      = analyzer.findings
+            hasChanges[i] = analyzer.changes.hasMistakes()
         }
     }
 
@@ -140,10 +151,12 @@ private func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *co
 
     for function, i in group where doneAt[i] != 0
     {
-        if isChanged
+        if isChanged or hasChanges[i]
         {
+            // What was found refers to the tables of the last function.
             analyzer.analyze(ref program.module, ref program.module.functions[function], ref program.marks[function], summaries, summaries.levels[function])
             reportFindings(program, function, ref analyzer.findings)
+            reportChanges(program, function, analyzer)
         }
         else
         {
@@ -177,7 +190,7 @@ private func isRecursive(code: *const IrFunction, function: u32)->bool
 }
 
 // Returns the macro that the code at a position of the source was written for, or zero.
-private func expansionOf(program: *Program, function, position: u32)->u32
+func expansionOf(program: *Program, function, position: u32)->u32
 {
     let marks = ref program.marks[function]
     for ref inst, i in program.module.functions[function].code where not marks.expansions.isEmpty() and inst.position == position

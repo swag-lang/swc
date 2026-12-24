@@ -977,6 +977,7 @@ private func keepCaught(body: *Body, target: ErrorTarget, isFailed: bool)->IrVal
         discard isFailed
                 ? callLibrary(body, "replaceError", [owner, Operand.value(type, target.state)], 0)
                 : callLibrary(body, "dropError", [owner], 0)
+        markChange(body, .Error, Operand.place(errorType(body.program), target.keeper), "catch")
     }
 
     return target.keeper

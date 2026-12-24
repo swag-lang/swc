@@ -2417,9 +2417,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
                  : targetOf(program, checkedLike(body, index))
     }
 
+    let first = body.builder.target.code.count
     if not canFail
     {
         let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node, capture: capture)
+        markStructure(body, ref info, first)
         closeBorrows(body, ref opened)
         if isSlot
         {
@@ -2438,6 +2440,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state, capture)
+    markStructure(body, ref info, first)
     closeBorrows(body, ref opened)
     endWhenNoReturn(body, info)
     return value

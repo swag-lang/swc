@@ -355,6 +355,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     let sharesNames = body.expansions[body.expansion].isMixin and code.site.expansion == body.expansions[body.expansion].caller
     let mark        = openScope(body)
     let views       = body.views.count
+    let first       = body.builder.target.code.count
     if not sharesNames
     {
         openView(body, code.site.resume, code.site.view)
@@ -457,6 +458,11 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     {
         result = evaluateGiven(body, code.node, code.result)
         result = body.detach(convert(body, result, code.result, code.node))
+    }
+
+    if code.isLoop
+    {
+        markTurn(body, ref code, first)
     }
 
     if words.count != 0

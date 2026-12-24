@@ -412,6 +412,12 @@ it, so discuss the contract before the code.
   function: `PlaceMarkKind.Cast` names it.
 - A summary also tells which address of the caller is in the memory of the caller when a check fails. What a function
   writes later to take the address back does not run then, and the handler of the failure can read it.
+- The address of a variable of the function, stored in memory that stays after it, is wrong when a check can fail
+  before it is taken back. `swc-cpp` refuses every such store; here one that is always taken back is accepted. A
+  check that a configuration leaves out cannot fail there. The context is left out, since `defer` puts it back.
+- A type with a lifetime owns what it holds. When a conversion makes such a value and its `opSet` keeps an address
+  that it was given, the conversion is the mistake, and `ChangeKind.Set` marks its call. The value then shows
+  nothing, so that the mistake is reported once.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
   wrong.
 - After a move or a copy, the new value shows its own content and no longer the old place. A type with

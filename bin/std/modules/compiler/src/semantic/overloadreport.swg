@@ -296,7 +296,11 @@ private func givenText(body: *Body, argument: *const CallArgument)->String
     {
     case .ArrayLiteral:  return "array literal"
     case .StructLiteral: return "struct literal"
-    default: return body.program.typeName(argument.value.type)
+    default:
+        let isType = isInfoPointer(body.program, argument.value.type) and
+                     argument.node != 0 and
+                     evaluateQuietly(body, argument.node).kind == .Type
+        return isType ? Format.toString("typeinfo(%)", body.program.typeName(evaluateQuietly(body, argument.node).type)) : body.program.typeName(argument.value.type)
     }
 }
 
@@ -428,6 +432,7 @@ private func noteFailed(body: *Body, site: *const CallSite, node: NodeId, item: 
     let number     = Format.toString("%", item.number)
     let goal       = error.valueOf("requested-type")
     let isLiteral  = item.given == "array literal"
+    let isType     = item.given.startsWith("typeinfo(")
     let isPlain    = error.id == .SemaErrCannotCast or isLiteral and (goal.count < 4 or goal[0 until 4] != "[..]")
     if isPlain and not isReceiver and goal.count != 0 and param.count != 0
     {
@@ -439,7 +444,7 @@ private func noteFailed(body: *Body, site: *const CallSite, node: NodeId, item: 
                          {"param", param},
                          {"requested-type", goal},
                          {"index", number},
-                         {"type", isLiteral ? item.given : error.valueOf("type")})
+                         {"type", isLiteral or isType ? item.given : error.valueOf("type")})
         return
     }
 
@@ -498,7 +503,7 @@ private func reasonOf(error: *const KeptMessage, given: string)->String
 }
 
 // Returns a function as it is declared, such as `func(x: s32)->bool`.
-private func signatureOf(program: *const Program, index: u32)->String
+func signatureOf(program: *const Program, index: u32)->String
 {
     let info   = deref ref program.functions[index]
     var result = String.from(info.isMethod ? "mtd(" : "func(")
@@ -517,5 +522,6 @@ private func signatureOf(program: *const Program, index: u32)->String
         result.append(program.typeName(info.returnType).toString())
     }
 
+    result.append(info.isFallible ? " fail" : "")
     return result
 }

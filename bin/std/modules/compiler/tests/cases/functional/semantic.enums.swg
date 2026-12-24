@@ -467,7 +467,7 @@
         """enum G { A, B }
            #main { discard G.A | 1 }"""
     let expected =
-        """2:17 sema_err_invalid_op_enum: operator '|' cannot be applied to non-flag enum type 'G'"""
+        """2:21 sema_err_invalid_op_enum: operator '|' cannot be applied to non-flag enum type 'G'"""
     expectMessages(source, expected)
 }
 

@@ -827,9 +827,7 @@
            #main { var s: Wnd
             id(ref s, func(p) { p.id = 2 }) }"""
     let expected =
-        """4:4 sema_err_erased_param_forged: cannot convert '*Wnd' to '*T', because an erased parameter can only hold an object its caller passed; [help] use a value the function received with that type, or write an explicit 'cast' if this object is the caller's
-           3:6 sema_note_generic_context: while checking generic function 'id' with T = T
-           3:6 sema_note_generic_requested_here: this specialization originates here"""
+        """4:4 sema_err_erased_param_forged: cannot convert '*Wnd' to '*T', because an erased parameter can only hold an object its caller passed; [help] use a value the function received with that type, or write an explicit 'cast' if this object is the caller's"""
     expectMessages(source, expected)
 }
 
@@ -896,8 +894,6 @@
            #main { var s: Wnd
             id(ref s, func(p) { p.id = 2 }) }"""
     let expected =
-        """4:4 sema_err_erased_param_forged: cannot convert '*Wnd' to '*T', because an erased parameter can only hold an object its caller passed; [help] use a value the function received with that type, or write an explicit 'cast' if this object is the caller's
-           3:6 sema_note_generic_context: while checking generic function 'id' with T = T
-           3:6 sema_note_generic_requested_here: this specialization originates here"""
+        """4:4 sema_err_erased_param_forged: cannot convert '*Wnd' to '*T', because an erased parameter can only hold an object its caller passed; [help] use a value the function received with that type, or write an explicit 'cast' if this object is the caller's"""
     expectMessages(source, expected)
 }

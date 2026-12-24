@@ -228,6 +228,8 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     program.function(index).bodyState = .Running
+    openNeed(program, info.symbol)
+    defer closeNeed(program)
     let outer = enterDeclaration(program, info.container)
     defer leaveDeclaration(program, outer)
     let tree    = program.treeOf(info.unit)

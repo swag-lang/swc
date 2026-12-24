@@ -37,6 +37,7 @@ private struct PlacedFunction
 
 // Notes a global variable, which the end of the program can have to drop.
 func noteGlobal(program: *Program, unit: u32, token: TokenId, type: TypeId, offset: u64, function = NoValue)
+    where ends program.globals
 {
     if not program.units[unit].isOwn
     {
@@ -82,6 +83,7 @@ private func rankOf(program: *const Program, unit: u32)->u64
 // It can be called again when the program has more code. With `isSplit`, the program starts before: each module then has
 // a function that waits for the rest of the code, which can use other variables.
 func lowerEnds(program: *Program, isSplit = false)
+    where ends program.ends
 {
     var isChanged = isSplit
     if isSplit
@@ -227,6 +229,7 @@ private func isReached(program: *const Program, links: *const DataLinks, offset:
 // What an earlier build or another form of a function looked at does not count: only what the code of the module itself
 // leads to, and what the end of these variables uses in turn.
 func settleEnds(program: *Program, result: *LoweredProgram, isSplit: bool)
+    where ends result.variables
 {
     if result.errorCount != 0 or not program.describesLinks and program.ends.isEmpty()
     {
@@ -380,6 +383,8 @@ private func writeWaiting(program: *Program, end: *ModuleEnd)
 // Adds what runs when the program ends: the modules in the other order than their starts, and for each one its `#drop`
 // functions, then its variables.
 func listEnds(program: *const Program, result: *LoweredProgram, isSplit: bool)
+    where ends result.ends
+    where ends result.entries
 {
     let drops = startOrder(program, .Drop)
     var ranks: Array!{u64}

@@ -75,6 +75,7 @@ impl Theme
     // The shadow stays under the body wherever the body covers it, as long as
     // [[Gui.ThemeMetrics.floating_ShadowOffsetY]] is at most half the blur.
     mtd drawFloatingShadow(painter: *Painter, body: Math.Rectangle, corner: f32)
+        where ends painter
     {
         let color = .colors.floating_Shadow
         let blur  = .metrics.floating_ShadowBlur
@@ -104,6 +105,7 @@ impl Theme
 
     // Draws a themed image region, using its optional nine-slice margins.
     mtd drawSubRect(painter: *Painter, dstRect: Math.Rectangle, subRect: maybe *const ThemeImageRect, color: Color, center = true, interpol = InterpolationMode.Linear)
+        where ends painter
     {
         drawSubRect(painter, .res.imgWidgets, dstRect, subRect, color, center, interpol, .res.atlasScale)
     }
@@ -113,6 +115,7 @@ impl Theme
     // `subRect` is expressed in authored atlas texels; `srcScale` maps it onto a texture
     // rasterized that many times larger, as the theme atlas is on a scaled display.
     func drawSubRect(painter: *Painter, texture: Texture, dstRect: Math.Rectangle, subRect: maybe *const ThemeImageRect, color: Color, center = true, interpol = InterpolationMode.Linear, srcScale = 1_f32)
+        where ends painter
     {
         if not subRect or subRect.rect.isEmpty() or dstRect.isEmpty() or color.a == 0
         {
@@ -253,6 +256,7 @@ impl Theme
     // When `showAccessKey` is true, the first matching rune in plain text is underlined; a zero
     // `accessKey` draws the label unchanged. Existing styled text keeps its source formatting.
     func drawIconText(painter: *Painter, position: Math.Rectangle, icon: Icon, name: *RichString, stringFormat: RichStringFormat, iconMargin = 4_f32, accessKey: rune = 0, showAccessKey = false)
+        where ends painter
     {
         let count = name.count
         if count == 0 and not icon.isValid()

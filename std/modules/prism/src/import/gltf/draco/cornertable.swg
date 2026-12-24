@@ -28,6 +28,8 @@ struct CornerTable
 impl CornerTable
 {
     mtd reset(faceCount: u32)
+        where ends .cornerToVertex
+        where ends .opposites
     {
         let cornerCount = cast(u64, faceCount) * 3
         .cornerToVertex.resize(cornerCount)
@@ -81,6 +83,7 @@ impl CornerTable
     }
 
     mtd addVertex()->u32
+        where ends .vertexCorners
     {
         .vertexCorners.add(Invalid)
         return cast(u32, .vertexCorners.count - 1)
@@ -115,6 +118,8 @@ struct VertexFans
 impl VertexFans
 {
     mtd build(table: CornerTable)
+        where ends .corners
+        where ends .starts
     {
         let view        = table.view()
         let vertexCount = cast(u64, view.vertexCount)
@@ -228,6 +233,9 @@ struct AttributeTable
 impl AttributeTable
 {
     mtd initEmpty(table: CornerTable)
+        where ends .cornerToVertex
+        where ends .edgeOnSeam
+        where ends .vertexOnSeam
     {
         .edgeOnSeam.resize(cast(u64, table.cornerCount()))
         .vertexOnSeam.resize(cast(u64, table.vertexCount()))
@@ -274,6 +282,8 @@ impl AttributeTable
     // Numbers the attribute vertices: base vertices in order, and inside each base vertex one more
     // every time a clockwise swing crosses a seam.
     mtd recomputeVertices(table: CornerTable, fans: VertexFans) fail
+        where ends .opposites
+        where ends .vertexCorners
     {
         // The seams cut the opposites once, so that every later walk reads one array. A seam
         // turns the opposite into all ones, which is [[Prism.Draco.Invalid]].

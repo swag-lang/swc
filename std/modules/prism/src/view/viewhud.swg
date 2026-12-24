@@ -29,6 +29,7 @@ impl View
 {
     // Sets what the view tells over the frames requested from now on.
     mtd setHud(hud: ViewHud)
+        where ends any DebugDraw.Hud.groups
     {
         Sync.scopedLock(ref .mutex)
         .hudSettings = hud
@@ -59,6 +60,7 @@ impl View
     // The owner acts on a close mark that [[Prism.View.hudTarget]] reports. See
     // [[Prism.DebugDraw.Hud.setBadges]] for `title` and `resetLabel`.
     mtd setBadges(title, resetLabel: string, badges: [..] const DebugDraw.HudBadge)
+        where ends .badges.items
     {
         Sync.scopedLock(ref .mutex)
         with .badges
@@ -162,6 +164,7 @@ internal impl ViewHudState
 
     // Shows the owner's badges, or those of the render settings that differ from their defaults.
     mtd updateModes(hud: *DebugDraw.Hud, settings: RenderSettings)
+        where ends hud.badges.items
     {
         var badges: ViewBadges
         if .settings.visible and .settings.modes
@@ -409,6 +412,7 @@ internal impl ViewPrepareGroup
 {
     // Clears the previous scene's work and warnings.
     mtd reset(hud: maybe *DebugDraw.Hud)
+        where ends hud.groups
     {
         if hud
         {
@@ -433,6 +437,7 @@ internal impl ViewPrepareGroup
 // A pipeline compiles its shaders before the driver builds it, so one row counts both: the
 // shader compilations, which only some pipelines need, have no row of their own.
 internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline, failedPipeline: string)
+    where ends hud.groups
 {
     var busy = false
     for count, index in cooks where index != cast(u32, ViewCook.Shaders) and (count.queued or count.cooking)

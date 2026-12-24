@@ -525,6 +525,8 @@ private func reportDxfBounds(header: DxfRecord, report: *Report)
 
 // Reports the local ASCII group records and draws a thumbnail of a bounded R12 subset.
 func reportDxf(fileName: string, image: *const BinaryImage, report: *Report, previews: *Array!{Preview})->bool
+    where ends previews
+    where ends report.rows
 {
     if Path.lowercaseExtension(fileName) != ".dxf" or Swag.isCancelled()
     {

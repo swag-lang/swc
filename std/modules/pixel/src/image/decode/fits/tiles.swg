@@ -131,6 +131,7 @@ private func decodeDoubleSpan!{Stride: u64}(output, input: [*] u8, count, planeS
 }
 
 internal func readTileTable(buffer: [..] const u8, layout: *const Layout)->[..] const u8 fail
+    where result from buffer
 {
     if layout.tile.dataBytes > buffer.count - layout.offset
     {

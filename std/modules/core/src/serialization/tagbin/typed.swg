@@ -20,6 +20,7 @@ private func appendBorrowedTextOwner(sidecar: *Array!{UnknownField}, id: u32, te
 // Removes the unknown fields an earlier decode kept, and leaves the text owners: a borrowed field
 // absent from the next document keeps its view.
 internal func dropUnknownFields(sidecar: *Array!{UnknownField})
+    where ends sidecar
 {
     var index: u64
     while index < sidecar.count
@@ -59,6 +60,7 @@ private func dropTextOwners(sidecar: *Array!{UnknownField}, id: u32, limit: u64)
 // sidecar entry. Null clears the field. The owners an earlier decode left for the same field are
 // released once its view is replaced.
 internal func storeBorrowedText(destination: [*] u8, sidecar: maybe *Array!{UnknownField}, id: u32, text: maybe string) fail
+    where ends sidecar
 {
     let view = cast(*maybe string, destination)
     if not text

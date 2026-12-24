@@ -121,6 +121,7 @@ impl CabacReader
     // `data` must be followed by [[RbspPadding]] readable zero bytes past `size`, which is how
     // `unescapeRbsp` leaves a payload.
     mtd start(data: [*] const u8, size: u64)
+        where .data keeps data
     {
         .data     = data
         .size     = size
@@ -219,6 +220,8 @@ impl Slice
 
     // Parses one full macroblock with CABAC entropy coding.
     mtd parseMbCabac(mb: *Mb) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let dec = unwrap .dec
         let pps = unwrap dec.pps

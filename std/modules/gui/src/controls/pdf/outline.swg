@@ -16,6 +16,7 @@ public struct OutlineEntry
 }
 
 internal func readOutline(parser: *PdfParser, sources: [..] const PageSource, destinations: *DestinationResolver, retainUntitled = false)->Array!{OutlineEntry}
+    where ends parser
 {
     var result: #returntype
     let root  = parser.dict(parser.catalogId, "Outlines")

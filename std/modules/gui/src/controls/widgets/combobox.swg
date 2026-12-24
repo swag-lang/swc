@@ -786,6 +786,7 @@ impl ComboBox
     // The host keeps input, hit testing, focus, and popup lifecycle. `ground` is the color
     // under the flat field at rest. `applied` paints the filter mark for an active criterion.
     func paintCompactDropDown(theme: *Theme, painter: *Painter, field: Math.Rectangle, ground: Color, hot, applied: bool)
+        where ends painter
     {
         let inset = theme.metrics.comboBox_SegmentInset
         let size  = Math.min(theme.metrics.chevron_Size, Math.min(field.width, field.height) - inset * 2)
@@ -829,6 +830,8 @@ impl ComboBox
     // Creates a selection or editable combo box with optional presentation flags.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, mode = ComboBoxMode.Selection, flags = ComboBoxFlags.None)->*ComboBox
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let metrics = parent.themeMetrics()
@@ -878,6 +881,7 @@ impl ComboBox
     //
     // An editable combo box that had a selection also clears the text it mirrored from it.
     mtd clear()
+        where ends any Application.toolTip
     {
         .hidePopup()
         if .glyphSegments
@@ -896,6 +900,7 @@ impl ComboBox
     // Appends a selectable item and returns its stable heap object.
     #[Swag.Discardable]
     mtd addItem(name: maybe string, id: maybe WndId = null, icon: Icon = {}, userData0: maybe *void = null, userData1: maybe *void = null)->*ComboBoxItem
+        where ends .items
     {
         with let item = .items.allocate()
         {
@@ -922,6 +927,7 @@ impl ComboBox
     // Appends a non-selectable separator and returns its stable heap object.
     #[Swag.Discardable]
     mtd addSeparator()->*ComboBoxItem
+        where ends .items
     {
         let item = .items.allocate()
         item.isSeparator = true
@@ -1017,6 +1023,7 @@ impl ComboBox
     // Gives a hosted segmented combo the measured width of each item, instead of equal shares.
     // An empty list restores the usual equal-width rule.
     internal mtd setSegmentWidths(widths: Array!{f32})
+        where ends .segmentWidths
     {
         .segmentWidths.clear()
         for width in widths

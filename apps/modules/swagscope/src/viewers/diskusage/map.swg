@@ -180,6 +180,8 @@ struct Map
 impl Map
 {
     func create(parent: *Wnd, panel: *Panel)->*Map
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{Map}(parent, "scope.diskUsage.map")
         {
@@ -192,6 +194,7 @@ impl Map
     }
 
     mtd refreshTiles()
+        where ends any Application.animator
     {
         if .pointerInside and
            .hovered != NoEntry and
@@ -818,6 +821,7 @@ private impl Map
 }
 
 func flameCaption(title: string, font: *Font, width, scale: f32, file: bool)->String
+    where ends any FontCache
 {
     if not file
     {

@@ -200,6 +200,7 @@ impl FrameHeader
 
     // Returns the bytes that code the macroblock row `row` of the coding unit `unit`.
     mtd const rowBytes(unit: [..] const u8, row: u64)->[..] const u8 fail
+        where result from unit
     {
         func offsetOf(unit: [..] const u8, row: u64)->u64
         {

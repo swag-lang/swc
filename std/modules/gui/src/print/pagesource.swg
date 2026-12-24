@@ -13,6 +13,7 @@ interface IPageSource
 
     // Returns the dimensions of the zero-based page in points (1/72 inch).
     mtd pageSize(index: u64)->Math.Point fail
+        where ends any Pdf.Reader.parser
 
     // Rasterizes the given page region in points at `scale` output pixels per point. Long operations
     // should yield to cancellation when [[Swag.isCancelled]] reports it.

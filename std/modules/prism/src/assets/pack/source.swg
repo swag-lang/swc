@@ -62,11 +62,13 @@ impl Source
     //
     // `inner` must outlive the source. Open a source before it is given a read.
     mtd open(index: Index, path: string, inner: ISource)
+        where .inner keeps inner
     {
         .open(index, path, inner, localCook: false)
     }
 
     internal mtd open(index: Index, path: string, inner: ISource, localCook: bool, directLocalRead = true)
+        where .inner keeps inner
     {
         .index           = index
         .path            = String.from(path)

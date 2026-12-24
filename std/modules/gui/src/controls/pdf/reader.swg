@@ -163,6 +163,7 @@ impl Reader
     // [[Core.File.SnapshotCopyCancelledError]] before indexing. A cancelled calling task may fail
     // with [[Gui.Pdf.DecodeCancelledError]] during indexing.
     func open(fileName: string, snapshotProgress: maybe File.SnapshotCopyProgress = null, password: [..] const u8 = [])->Reader fail
+        where result from nothing
     {
         var file   = #move try File.MappedFile.openSnapshot(fileName, progress: snapshotProgress)
         var region = #move try file.mapAll()
@@ -210,12 +211,14 @@ impl Reader
     // When `maxBytes` is supplied, the stored and decoded bytes must fit that limit and the stream
     // may be unfiltered or use a single Flate filter.
     mtd loadXmpPacket(maxBytes = Swag.U64.Max)->Array!{u8} fail
+        where ends .parser
     {
         return try readXmpPacket(ref .parser, maxBytes)
     }
 
     // Returns the owned base URI for relative link targets, or an empty string if none is set.
-    mtd uriBase()->String => readUriBase(ref .parser)
+    mtd uriBase()->String
+        where ends .parser => readUriBase(ref .parser)
 
     // Returns the number of pages found in the page tree.
     mtd const pageCount()->u64 => .sources.count
@@ -252,6 +255,7 @@ impl Reader
     // alphabetic numbering. Returns an empty array if the document has no labels. Pages preceding
     // the first range use their one-based position.
     mtd loadPageLabels()->Array!{String}
+        where ends .parser
     {
         var result: #returntype
         let ranges = readPageLabelRanges(ref .parser)
@@ -340,6 +344,7 @@ impl Reader
     // the native resolution level required by the raster. The reader keeps these previews
     // in a separate, bounded cache. When working with editable pages, call [[Gui.Pdf.Reader.loadPage]].
     mtd renderPage(index: u64, options: RenderOptions = {})->Image fail
+        where ends .parser
     {
         let size     = try .pageSize(index)
         let bounds   = try checkRasterBounds(size.x, size.y, options)
@@ -357,6 +362,7 @@ impl Reader
     // lay a whole document out before a single page is decoded. An out-of-range index reports
     // [[Core.Errors.BadParameterError]].
     mtd pageSize(index: u64)->Math.Point fail
+        where ends .parser
     {
         let region = try .pageRegion(index)
         return region.displayedSize()
@@ -369,6 +375,7 @@ impl Reader
     // and stay empty when the page has no valid entry. An out-of-range index reports
     // [[Core.Errors.BadParameterError]].
     mtd pageGeometry(index: u64)->PageGeometry fail
+        where ends .parser
     {
         let region = try .pageRegion(index)
         let pageId = .sources[index].objectId
@@ -438,6 +445,7 @@ impl Reader
     //
     // An out-of-range index reports [[Core.Errors.BadParameterError]].
     mtd loadPageImages(index: u64)->Array!{PageImage} fail
+        where ends .parser
     {
         if index >= .sources.count
         {
@@ -452,6 +460,7 @@ impl Reader
     // `maxBytes` bounds the stored and decoded size; with a bound the stream may be unfiltered or
     // use a single Flate filter. The file is returned as data and is never opened or run.
     mtd readAttachment(attachment: Attachment, maxBytes = Swag.U64.Max)->Array!{u8} fail
+        where ends .parser
     {
         let node = .parser.objectNode(attachment.streamNumber, 0)
         if node == InvalidNode or .parser.nodes[node].kind != .Dictionary
@@ -468,6 +477,7 @@ impl Reader
     // bytes of a JPEG or JPEG 2000 image are the complete original file. Other encodings return the
     // stored sample data, which is not an image file by itself.
     mtd readImageStream(image: PageImage)->ImageStream fail
+        where ends .parser
     {
         let node = .parser.objectNode(image.objectNumber, 0)
         if image.objectNumber == 0 or node == InvalidNode or .parser.nodes[node].kind != .Dictionary

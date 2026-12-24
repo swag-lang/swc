@@ -265,6 +265,7 @@ private impl SqliteCatalog
 }
 
 func reportSqliteCatalog(image: *BinaryImage, report: *Report, pageSize, usable, pages: u64, encoding: u32)
+    where ends report.rows
 {
     let strings  = texts()
     let position = report.rows.count

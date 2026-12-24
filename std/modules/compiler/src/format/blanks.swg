@@ -5,6 +5,7 @@ using Core
 
 // Adds and removes the blank lines between statements.
 func arrangeBlanks(model: *Model)
+    where ends model.lineStarts
 {
     model.collectLineStarts()
     blankAfterBraces(model)

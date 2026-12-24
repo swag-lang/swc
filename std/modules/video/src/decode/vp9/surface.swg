@@ -68,6 +68,7 @@ impl Surface
     //
     // The view borrows this surface or `converted`.
     mtd const view(converted: *PlanarFrame)->YuvPlanarView
+        where result from me or converted
     {
         if not .isPlanar()
         {
@@ -118,6 +119,10 @@ impl Surface
 
     // Copies the picture with every bit of its samples. 4:4:0 chroma is interpolated to 4:4:4.
     mtd const copyDeep(target: *DeepFrame)
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         target.resize(.width, .height, cast(s32, .format.shiftX), .format.shiftX > .format.shiftY, .format.bitDepth, .format.bitDepth)
         target.studioRange = .format.studioRange

@@ -50,6 +50,7 @@ impl ExecutableMemory
     // Tells Windows how to leave the functions of the code at `first`, whose table is at `table`. Without it, neither
     // a trace of the stack nor an exception goes past them.
     mtd describe(first, table: u64, count: u32)
+        where ends .tables
     {
         #static if #os == Swag.TargetOs.Windows
         {

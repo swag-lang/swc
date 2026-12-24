@@ -185,6 +185,7 @@ impl TrackPictures
     //
     // These pictures must stay where they are from then on.
     mtd open(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, stream: *TimedStream, goesOn: bool) fail
+        where ends stream.places
     {
         switch .kind
         {
@@ -232,7 +233,8 @@ impl TrackPictures
     }
 
     // Returns what the pictures are read from.
-    mtd activeSource(source: *ByteSource)->*ByteSource => .layout.count ? ref .coded : source
+    mtd activeSource(source: *ByteSource)->*ByteSource
+        where result from me or source => .layout.count ? ref .coded : source
 
     private mtd openFrames(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, stream: *TimedStream) fail
     {

@@ -22,6 +22,7 @@ impl VolumeChanges
     }
 
     mtd apply(records: *Array!{VolumeName}, checkpoint: maybe Checkpoint)->bool
+        where ends records
     {
         if not .updated.count and .deleted.isEmpty()
         {

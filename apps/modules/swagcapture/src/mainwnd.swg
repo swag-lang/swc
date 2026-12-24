@@ -232,6 +232,7 @@ const RecentSizeIds = [ActionRecentSize.RecentSmall, ActionRecentSize.RecentMedi
 
 // Paints the preview of a recent capture into a picture of the lens, filling it.
 func paintLensRecent(painter: *Painter, rect: Math.Rectangle, preview: Texture)
+    where ends painter
 {
     if not preview.isValid()
     {
@@ -844,6 +845,7 @@ impl MainWnd
 
     // Loads a library document on a worker after the destination has been chosen.
     mtd requestLibraryExport(source: String, destination: String, linked: bool)
+        where ends any Application
     {
         if .exportBusy()
         {
@@ -919,6 +921,7 @@ impl MainWnd
     //
     // The editor and the hub share the same settings, loaded before either window appears.
     mtd restoreState()
+        where ends any Application
     {
         if not .firstShow
         {
@@ -974,6 +977,10 @@ impl MainWnd
     }
 
     mtd showResidentNotice(title, message: string, preview: Image = {})
+        where ends any Application
+        where ends any Gui.Timer
+        where ends any TrayNotice.sigDismissed
+        where ends any Theme
     {
         .closeResidentNotice()
         let notice = TrayNotice.open(unwrap .surface, title, message, lifetime: 3_s, preview: preview)
@@ -993,6 +1000,9 @@ impl MainWnd
     }
 
     mtd closeResidentNotice()
+        where ends any Application
+        where ends any Gui.Timer
+        where ends any TrayNotice.sigDismissed
     {
         let notice = .residentNotice
         .residentNotice = null
@@ -1018,6 +1028,9 @@ impl MainWnd
     }
 
     mtd showHub()
+        where ends any Application
+        where ends any Gui.Timer
+        where ends any TrayNotice.sigDismissed
     {
         .closeResidentNotice()
         if .workspace == .Hub and .residentPanel
@@ -1045,6 +1058,9 @@ impl MainWnd
 
     // Puts the window on screen, in front of the others.
     mtd showWindow()
+        where ends any Application
+        where ends any Gui.Timer
+        where ends any TrayNotice.sigDismissed
     {
         .closeResidentNotice()
         .residentPanel?.close()
@@ -1127,6 +1143,7 @@ impl MainWnd
 
     // All library metadata writes share the automatic save's single file-writer lane.
     mtd queueCaptureMetadata(file: String, title: maybe string = null, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null, unlink = false, link: string = "", linkUpToDate = false)
+        where ends any Application
     {
         if title == null and
            not tags and
@@ -1190,6 +1207,7 @@ impl MainWnd
     // Changes the user-defined name of a capture and persists it. An inactive capture's SCC
     // model and header are rewritten without decoding its background image.
     mtd setCaptureTitle(file: String, title: String)
+        where ends any Application
     {
         let editCapture = .editWnd.getCapture()
         if editCapture and editCapture.file == file
@@ -1218,6 +1236,7 @@ impl MainWnd
     // Requests a stored capture for the clipboard. The worker decodes it, then the interface
     // composes it through the editor's render context without changing the active selection.
     mtd copyLibraryImage(file: String)
+        where ends any Application
     {
         .copyRequestedFile = file
         .startLibraryCopy()
@@ -1290,6 +1309,7 @@ impl MainWnd
 
     // Duplicates the stored document on a worker, preserving its encoded images.
     mtd requestDuplicateCapture(source: String)
+        where ends any Application
     {
         if .duplicateJob or not .duplicateSource.isEmpty()
         {
@@ -1622,6 +1642,7 @@ impl MainWnd
     // Names the window after the capture on screen, as the strip, the task bar and the window
     // switcher show it; after the application in the library or without a capture.
     mtd updateWindowTitle()
+        where ends any SurfaceWnd.name
     {
         let surface = .surface
         if not surface
@@ -1728,6 +1749,9 @@ impl MainWnd
     // Closes the frame file of the edited or focused capture stored in `file`, so the library can
     // move or delete it.
     mtd releaseCaptureMedia(file: string)
+        where ends any EditView.capture
+        where ends any LibraryView.items
+        where ends any TimedReader
     {
         .timeline?.releaseCaptureMedia(file)
         let edited = .editWnd.getCapture()
@@ -1850,6 +1874,8 @@ impl MainWnd
     // A wait typed in the options that is none of the choices is named above them. The choices
     // post their command to this window, whatever surface the menu stands on.
     mtd addDelayChoices(menu: *MenuCtrl, includeCursor = false)
+        where ends menu.children
+        where ends menu.items
     {
         let main         = me
         let currentDelay = main.captureOptions.delay
@@ -1929,6 +1955,8 @@ impl MainWnd
 
     // Explains which desktop capture keys were unavailable at startup, beside Capture itself.
     mtd showUnavailableShortcuts(button: *IconButton)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let main      = me
         with let menu = MenuCtrl.createPopup(me)
@@ -1948,6 +1976,8 @@ impl MainWnd
 
     // Opens the existing image-size commands from the size shown on the editor.
     mtd showSizeMenu(button: *IconButton)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         with let menu = MenuCtrl.createPopup(me)
         {
@@ -1962,6 +1992,8 @@ impl MainWnd
 
     // Opens the existing camera commands from the zoom shown on the editor.
     mtd showZoomMenu(button: *IconButton)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         with let menu = MenuCtrl.createPopup(me)
         {
@@ -1977,6 +2009,7 @@ impl MainWnd
 
     // Reports whether `title` fits the head of the inspector before its actions.
     mtd titleFits(title: string)->bool
+        where ends any FontCache
     {
         let metrics = .themeMetrics()
         let theme   = .theme()
@@ -2065,6 +2098,7 @@ impl MainWnd
 
     // Confirms an operation in a toast, with `detail` and an optional `action` that runs `onAction`.
     mtd confirm(message: string, detail: string = "", action: string = "", onAction: maybe func||() = null)
+        where .toastAction keeps onAction
     {
         if .toast == null
         {
@@ -2078,6 +2112,7 @@ impl MainWnd
 
     // Reports a failed operation with a critical toast.
     mtd reportFailure(message: string, detail: string = "", action: string = "", onAction: maybe func||() = null)
+        where .toastAction keeps onAction
     {
         if .toast == null
         {
@@ -2091,6 +2126,7 @@ impl MainWnd
 
     // Keeps the location of an interrupted video available from its failure toast.
     mtd reportRetainedVideo(path: String)
+        where ends .savedPaths
     {
         .savedPaths.add(path)
         let index = .savedPaths.count - 1
@@ -2191,6 +2227,7 @@ impl MainWnd
 
     // Registers every command family of the editor.
     mtd registerActions()
+        where ends .actions
     {
         .registerAction!{ActionMoveSel}()
         .registerAction!{ActionTimeline}()
@@ -2222,6 +2259,8 @@ impl MainWnd
 
     // Binds the keyboard shortcuts of the editor to their commands.
     mtd registerShortcuts()
+        where ends .keyShortcuts
+        where ends any Application
     {
         // Standard shortcuts
         .registerKeyShortcut(.Control, .C, ActionCopyPaste.Copy)
@@ -2386,6 +2425,7 @@ impl MainWnd
     // The editor takes the whole window, under the strip too; the dock, the inspector, the
     // mini-bar and the hint line float over it and take no room from it.
     mtd createEditArea()
+        where ends .children
     {
         with .editArea = Wnd.create!{Wnd}(me)
         {
@@ -2433,6 +2473,7 @@ impl MainWnd
     // The properties of the selection, or of the tool when nothing is selected: the quick styles
     // of its kind above the settings the property panel generates for it.
     mtd createInspector()
+        where ends any Wnd.children
     {
         .inspector = Inspector.create(.editArea)
         .inspector.topOffset      = .themeMetrics().floating_Inset
@@ -2475,6 +2516,7 @@ impl MainWnd
 
     // The bar that stands next to the selection, carrying what applies to it.
     mtd createMiniBar()
+        where ends any Wnd.children
     {
         .miniBar = SelectionBar.create(me, .editArea)
     }
@@ -3005,6 +3047,9 @@ impl MainWnd
 
     // Keeps the capture and output actions in stable positions while a selection changes.
     mtd describeLensContext(results: *Lens.Results)
+        where results keeps me
+        where ends any LibraryWnd
+        where ends results.sections
     {
         if .libraryMode
         {
@@ -3039,6 +3084,8 @@ impl MainWnd
     // Answers the lens with the recent captures whose name matches the query, as a strip of
     // pictures closing the results, then the way to the library.
     mtd describeRecentCaptures(results: *Lens.Results)
+        where ends any RecentView.items
+        where ends results.sections
     {
         if .recentWnd == null or .libraryMode
         {
@@ -3109,6 +3156,7 @@ impl MainWnd
     // The strip of recent captures, shown on demand at the foot of the window. Its preview size
     // is a View choice in the strip and lens; its captures are also lens entries.
     mtd createRecentBar()
+        where ends .children
     {
         let gutter  = .themeMetrics().panel_GutterSize
         let barRoom = .themeMetrics().scrollBar_HitSize + .themeMetrics().scrollBar_EdgeInset
@@ -3139,6 +3187,7 @@ impl MainWnd
     // Shows or hides the strip of recent captures. Shown, it opens to its height as a panel
     // changing the layout does; hidden, the work takes the room back at once.
     mtd showRecentBar(show: bool)
+        where ends any Application.animator
     {
         .showRecent = show
         let visible = show and not .libraryMode

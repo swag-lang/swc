@@ -125,6 +125,12 @@ impl FontFamily
 
     // Assigns a font to the given style slot.
     mtd setFont(fnt: *Font, style: FontFamilyStyle)
+        where .bold keeps fnt
+        where .boldItalic keeps fnt
+        where .italic keeps fnt
+        where .light keeps fnt
+        where .regular keeps fnt
+        where .semiBold keeps fnt
     {
         switch style
         {

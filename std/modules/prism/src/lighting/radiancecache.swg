@@ -55,6 +55,7 @@ internal impl RadianceCacheModel
 {
     // Creates an empty table whose capacity is a power of two.
     mtd init(capacity: u32)
+        where ends .cells
     {
         Swag.assert(capacity >= 2 and (capacity & (capacity - 1)) == 0)
         .cells.resize(capacity)

@@ -633,6 +633,8 @@ impl Panel
 
     // Explains `glyph`, going to its character in the map when it has one that is not marked yet.
     mtd inspectGlyph(glyph: u32)
+        where ends .children
+        where ends .history.backVisits
     {
         let face = unwrap .document.face
         if glyph >= face.glyphCount
@@ -795,6 +797,7 @@ impl Panel
 
     // Gives the lens the glyph details, the coverage and the blocks and scripts a query names.
     mtd describeDetailLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         let strings = texts()
         let ready   = .document != null

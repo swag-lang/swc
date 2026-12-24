@@ -122,6 +122,8 @@ impl View
     }
 
     mtd paintNotice(painter: *Painter, body: Math.Rectangle)
+        where ends any FontCache
+        where ends painter
     {
         if .results.notice.text.isEmpty()
         {

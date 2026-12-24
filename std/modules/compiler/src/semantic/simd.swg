@@ -42,6 +42,7 @@ func shapeOf(body: *Body, type: TypeId)->VectorShape
 }
 
 func vectorOf(body: *Body, lane: TypeId, count: u64)->VectorShape
+    where ends any Program.types
 {
     return shapeOf(body, body.program.types.arrayOf(lane, count, .Simd))
 }
@@ -60,6 +61,7 @@ func laneOf(bits: u32, isSigned: bool)->TypeId
 
 // Returns the shape of the masks that select the lanes of `shape`, which is also the one of its patterns.
 func maskShape(body: *Body, shape: VectorShape)->VectorShape
+    where ends any Program.types
 {
     return vectorOf(body, laneOf(shape.bits, false), shape.count)
 }
@@ -158,6 +160,9 @@ impl VectorCode
 
     // Writes an operation whose result goes to `target`, which some operations also read.
     mtd into(target: IrValue, op: IrVector, type: IrType, a, b: IrValue, selector = 0_u8)
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         .body.builder.emit({
             op: .Vector,
@@ -170,16 +175,26 @@ impl VectorCode
     }
 
     mtd run(op: IrVector, type: IrType, a, b: IrValue, selector = 0_u8)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         let result = .place()
         .into(result, op, type, a, b, selector)
         return result
     }
 
-    mtd run(op: IrVector, type: IrType, a: IrValue)->IrValue => .run(op, type, a, a)
+    mtd run(op: IrVector, type: IrType, a: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code => .run(op, type, a, a)
 
     // Returns a new copy of a vector.
     mtd copy(a: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
+        where ends any Body.builder.target.values
     {
         let result = .place()
         .body.builder.copyVector(result, 0, a, 0, .size())
@@ -203,13 +218,29 @@ impl VectorCode
     mtd fill(type: IrType, bits: u64)->IrValue => .known(sizeOf(type), [bits])
 
     mtd zero()->IrValue => .fill(.I64, 0)
-    mtd both(a, b: IrValue)->IrValue   => .run(.And, .I64, a, b)
-    mtd either(a, b: IrValue)->IrValue => .run(.Or, .I64, a, b)
-    mtd differ(a, b: IrValue)->IrValue => .run(.Xor, .I64, a, b)
-    mtd invert(a: IrValue)->IrValue    => .differ(a, .fill(.I64, Swag.U64.Max))
+    mtd both(a, b: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code   => .run(.And, .I64, a, b)
+    mtd either(a, b: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code => .run(.Or, .I64, a, b)
+    mtd differ(a, b: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code => .run(.Xor, .I64, a, b)
+    mtd invert(a: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code    => .differ(a, .fill(.I64, Swag.U64.Max))
 
     // Returns the lanes of `a` where the lanes of `mask` have all their bits, and those of `b` elsewhere.
     mtd choose(mask, a, b: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
+        where ends any Body.builder.target.values
     {
         let result = .copy(mask)
         .into(result, .Select, .I8, a, b)
@@ -217,10 +248,16 @@ impl VectorCode
     }
 
     // Shifts by a constant number of bits, below the width.
-    mtd shift(op: IrVector, type: IrType, a: IrValue, count: u64)->IrValue => .shiftBy(op, type, a, .fill(.I64, count))
+    mtd shift(op: IrVector, type: IrType, a: IrValue, count: u64)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code => .shiftBy(op, type, a, .fill(.I64, count))
 
     // Shifts by the number that begins the vector at `count`. One that is too large leaves only the sign.
     mtd shiftBy(op: IrVector, type: IrType, a, count: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         if type == .I8
         {
@@ -250,6 +287,9 @@ impl VectorCode
 
     // Returns the mask of the lanes where `a` is above `b`.
     mtd above(type: IrType, a, b: IrValue, isUnsigned: bool)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         if not isUnsigned
         {
@@ -262,6 +302,9 @@ impl VectorCode
     }
 
     mtd multiply(type: IrType, a, b: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         if type == .I8
         {
@@ -283,6 +326,9 @@ impl VectorCode
 
     // Returns the high half of each product.
     mtd multiplyHigh(type: IrType, a, b: IrValue, isSigned: bool)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         switch type
         {
@@ -328,6 +374,9 @@ impl VectorCode
 
     // Gives lanes of twice their width to one half of the lanes.
     mtd widen(type: IrType, a: IrValue, isSigned, isHigh: bool)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         let zero = .zero()
         let top  = isSigned ? .run(.Gt, type, zero, a) : zero
@@ -335,6 +384,10 @@ impl VectorCode
     }
 
     mtd extreme(shape: VectorShape, a, b: IrValue, isMax: bool)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
+        where ends any Body.builder.target.values
     {
         let isUnsigned = not shape.isSigned and not shape.isFloat
         if shape.machine == .I64
@@ -348,6 +401,9 @@ impl VectorCode
 
     // Counts the bits of each lane that are set.
     mtd countOnes(type: IrType, a: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
     {
         const Counts: [16] u64 = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4]
         let table  = .known(1, Counts)
@@ -370,10 +426,18 @@ impl VectorCode
     }
 
     // Reads one lane.
-    mtd lane(type: IrType, a: IrValue, index: u64)->IrValue => .body.builder.load(type, a, index * sizeOf(type))
+    mtd lane(type: IrType, a: IrValue, index: u64)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
+        where ends any Body.builder.target.values => .body.builder.load(type, a, index * sizeOf(type))
 
     // Combines two vectors as a reduction does two lanes.
     mtd combine(shape: VectorShape, kind: IntrinsicKind, a, b: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
+        where ends any Body.builder.target.values
     {
         switch kind
         {
@@ -387,6 +451,10 @@ impl VectorCode
 
     // Combines the lanes of integers half after half, and reads the result.
     mtd fold(shape: VectorShape, kind: IntrinsicKind, a: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
+        where ends any Body.builder.target.values
     {
         var code   = VectorCode{.body, false}
         var result = shape.isWide ? code.combine(shape, kind, a, .body.builder.addressAt(a, 16)) : a
@@ -402,6 +470,10 @@ impl VectorCode
 
     // Returns one bit for each byte of `a`, its highest one.
     mtd signs(type: IrType, a: IrValue)->IrValue
+        where ends any Body.builder.guards
+        where ends any Body.builder.marks.ranges
+        where ends any Body.builder.target.code
+        where ends any Body.builder.target.values
     {
         let result = .body.builder.addSlot(4, 4)
         .into(result, .SignMask, type, a, a)
@@ -414,6 +486,11 @@ func vectorAt(type: TypeId, address: IrValue)->Operand => Operand.place(type, ad
 
 // Writes a scalar, already of the type of the lanes, in every lane.
 func splat(body: *Body, shape: VectorShape, value: Operand)->IrValue
+    where ends body.builder.guards
+    where ends body.builder.marks.counts
+    where ends body.builder.marks.ranges
+    where ends body.builder.target.code
+    where ends body.builder.target.values
 {
     var code = codeOf(body, shape)
     if value.kind == .Constant
@@ -595,6 +672,10 @@ private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, lef
 
 // Applies `+`, `-` or `~` to each lane.
 func applyUnaryVector(body: *Body, operator: TokenKind, value: Operand, node: NodeId)->Operand
+    where ends body.builder.guards
+    where ends body.builder.marks.ranges
+    where ends body.builder.target.code
+    where ends body.builder.target.values
 {
     let shape = shapeOf(body, value.type)
     var code  = codeOf(body, shape)

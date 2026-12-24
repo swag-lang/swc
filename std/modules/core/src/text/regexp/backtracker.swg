@@ -64,6 +64,7 @@ impl Backtracker
             budget = BacktrackBudget,
             stackEntries = Swag.U64.Max,
             interruptible = false)->bool
+        where ends .slots
     {
         .slots.resize(program.slotCount)
         .budget        = budget
@@ -311,12 +312,14 @@ impl Backtracker
 
     // Both stacks grow by doubling, and only when a pattern actually needs the room.
     mtd growTrail()
+        where ends .trail
     {
         let capacity = .trail.count == 0 ? 64 : .trail.count * 2
         .trail.resize(Math.min(capacity, .stackEntries))
     }
 
     mtd growChoices()
+        where ends .choices
     {
         let capacity = .choices.count == 0 ? 64 : .choices.count * 2
         .choices.resize(Math.min(capacity, .stackEntries))

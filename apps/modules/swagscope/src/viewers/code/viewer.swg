@@ -366,6 +366,7 @@ impl Panel
     }
 
     mtd scheduleMore()
+        where ends any Application
     {
         if .loadTimer or (not .pendingSeek and not .needsMore())
         {
@@ -376,6 +377,8 @@ impl Panel
     }
 
     mtd stopLoading()
+        where ends any Application
+        where ends any Timer
     {
         .stopTimer(ref .loadTimer)
 
@@ -618,6 +621,7 @@ impl Panel
 
     // Sets the source in the fixed face at the zoom in force, on its lines, in its numbered column.
     mtd applyMeasure()
+        where ends any FontCache
     {
         let scale = cast(f32, .zoomPercent) / 100
         let base  = .themeMetrics().defaultFixedFontSize
@@ -629,6 +633,7 @@ impl Panel
     }
 
     mtd toggleBlanks()
+        where ends any Application
     {
         .blanks  = not .blanks
         g_Blanks = .blanks
@@ -636,6 +641,7 @@ impl Panel
     }
 
     mtd toggleWrap()
+        where ends any Application
     {
         .wrapping  = not .wrapping
         g_Wrapping = .wrapping
@@ -666,6 +672,7 @@ impl Panel
     }
 
     mtd setTabWidth(width: s32)
+        where ends any Application
     {
         if width != 2 and width != 4 and width != 8
         {
@@ -723,6 +730,8 @@ impl Panel
     }
 
     mtd retire()->bool
+        where ends any Application
+        where ends any Timer
     {
         .retiring = true
         .stopLoading()
@@ -838,6 +847,7 @@ impl Panel
     // Frames the delimiter at the caret and its partner. A frame of its own color marks one that
     // pairs with nothing, and a faint one a partner outside the text read so far.
     mtd markDelimiters(marks: *Array!{RichEditTextMark})
+        where ends marks
     {
         if not .delimiterMarks
         {
@@ -1057,6 +1067,7 @@ impl Panel
     // Marks the symbol being read in the outline, or the last one before the reading position
     // between two declarations.
     mtd markSymbol()
+        where ends any ListCtrl
     {
         let place  = .readingPlace()
         let offset = .logicalOffset(place.line, Swag.U64.Max)
@@ -1144,6 +1155,7 @@ impl Panel
 
     // Offers the reading controls and the source-specific commands in the lens.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         Viewer.describeZoomPresets(entries, "scope.code.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         .jsonStructure?.describeLens(entries)
@@ -1214,6 +1226,9 @@ impl Panel
     mtd describeOptions(page: *OptionSheet.Page) => PlainText.describeReadingOptions(me, page, "scope.code")
 
     mtd showOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let button = .optionsButton
         if not button
@@ -1226,6 +1241,8 @@ impl Panel
     }
 
     mtd showZoomMenu()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         if not .zoomLabel
         {
@@ -1273,6 +1290,7 @@ impl Panel
     // Decides whether scrolling from `oldPosition` to `newPosition` leaves the resident window,
     // and asks for the part of the file it reaches when it does.
     mtd followScroll(oldPosition, newPosition: Math.Point)
+        where ends any Application
     {
         if .repositioning
         {
@@ -1732,6 +1750,7 @@ impl Panel
     // Describes the source in the information sheet: its lines once the whole file is counted,
     // then its language, its encoding and how its lines end.
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         var data: MediaInfoData
         data.add(.Text, group: true)

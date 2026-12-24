@@ -60,6 +60,7 @@ impl Offset
     // Add a polygon path to be processed with the specified join type.
     // Removes duplicate points and tracks the bottommost point for orientation determination.
     mtd addPath(path: ClipperPath, joinType: JoinType)
+        where ends .polyNodes.childs
     {
         // A closed contour needs three distinct corners to enclose anything, and the strip below
         // reads the first point unconditionally. The count is unsigned, so a shorter path has to
@@ -127,6 +128,7 @@ impl Offset
     // Execute the offset operation and return the resulting polygons.
     // Processes all added paths with the specified 'delta' offset distance.
     mtd execute(solution: *ClipperPaths, delta: f64, reverseNeg: bool = false)
+        where ends solution
     {
         solution.clear()
         .fixOrientations()
@@ -366,6 +368,7 @@ impl Offset
     // Process a single vertex offset with appropriate join handling.
     // Determines the offset position based on adjacent edge normals and join type.
     mtd offsetPoint(j: s32, ptrk: *s32, jointype: JoinType)
+        where ends .destPoly
     {
         let k = deref ptrk
 
@@ -433,6 +436,7 @@ impl Offset
     // Create a square join between two offset edges.
     // Extends the offset lines and connects them with a perpendicular segment.
     mtd doSquare(j, k: s32)
+        where ends .destPoly
     {
         let kN = .normals[k]
         let jN = .normals[j]
@@ -451,6 +455,7 @@ impl Offset
     // Create a miter join by extending offset edges until they intersect.
     // Used when the miter length is within acceptable limits.
     mtd doMiter(j, k: s32, r: f64)
+        where ends .destPoly
     {
         let kN = .normals[k]
         let jN = .normals[j]
@@ -465,6 +470,7 @@ impl Offset
     // Create a rounded join by approximating a circular arc.
     // Connects offset edges with line segments that approximate the curve.
     mtd doRound(j, k: s32)
+        where ends .destPoly
     {
         let kN = .normals[k]
         let jN = .normals[j]

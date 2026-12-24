@@ -282,6 +282,7 @@ public impl View
     // The catalog borrows the window targets and must be used on their GUI thread while they
     // are alive. Pass a query to include contextual commands discovered through File or Line.
     mtd registerCommands(catalog: *Commands.Catalog, query: string = "") fail
+        where ends catalog
     {
         let routes = .commandRoutes(query, examples: false)
         try addRoutes(catalog, routes.toSlice(), queued: false)
@@ -293,6 +294,7 @@ public impl View
     // discovery, and runs them by name. Sources register in the order they were added; a name owned
     // by several targets runs on the first one that registered it.
     mtd addCatalogSource(source: CatalogSource)
+        where ends .catalogSources
     {
         .catalogSources.add(source)
     }
@@ -1189,6 +1191,7 @@ impl View
     // The row cannot be chosen, and says why, when a quote is left open, when the owner of the
     // command declines it for `reason`, or when it needs arguments and has none.
     mtd addInvocation(line, title, help: string, argumentRequired, declined: bool, reason: string)->*Entry
+        where ends .results.sections
     {
         let section = .results.addSection("")
         section.note       = help
@@ -1296,6 +1299,7 @@ impl View
     //
     // A command the window already lists is left out: its row there carries its glyph and shortcut.
     mtd addCatalogSections()
+        where ends .results.sections
     {
         if .catalogSources.isEmpty()
         {
@@ -1519,6 +1523,7 @@ impl View
 
     // Shows the command line `line` that ran in a toast, with its result or its error as `detail`.
     mtd showResult(line, detail: string, tone: ToastTone)
+        where ends any Wnd.children
     {
         if not .resultToast
         {
@@ -1530,6 +1535,7 @@ impl View
 
     // Keeps `line` first among the command lines run last.
     mtd rememberLine(line: string)
+        where ends .history
     {
         for i in .history.count where .history[i] == line
         {
@@ -1732,6 +1738,7 @@ impl View
 
     // Writes `text` into the input and remembers it, to tell a repeated `Tab` from an edit.
     mtd writeCompletion(text: String)
+        where ends any EditBox.children
     {
         .tabWritten = text
         .setQuery(text)

@@ -331,6 +331,7 @@ private func resizeNamedArray(data: [*] u8, elementType: typeinfo, count: u64) f
 }
 
 internal func findNamedValue(value: *const Value, name: string)->maybe *const Value fail
+    where result from value
 {
     for ref entry in try value.mapEntries() where try entry.key.textBytes() == cast([..] const u8, name)
     {

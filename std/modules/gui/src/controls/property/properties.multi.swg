@@ -26,6 +26,7 @@ internal impl Properties
 
     // Field address in instance 'k'. Falls back to the single 'data' pointer.
     mtd instanceAddr(item: *PropertiesItem, k: u64)->maybe *u8
+        where result from item
     {
         if k < item.dataInstances.count
         {

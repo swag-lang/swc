@@ -230,6 +230,10 @@ impl Painter
 
     // Lays down one convex cap outline, expanded by the border width when this walk paints one.
     mtd fillCapRing(points: [..] Math.Vector2, outline: f32, pen: Pen)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let count = points.count
         if count < 3
@@ -276,6 +280,10 @@ impl Painter
     }
 
     mtd drawCapSquare(p, d: Math.Vector2, sens: f32, pen: Pen, outline: f32)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let n    = Math.Vector2{d.y * sens, -d.x * sens}
         var ring = [p + d, p - d, p - d + n, p + d + n]
@@ -283,6 +291,10 @@ impl Painter
     }
 
     mtd drawCapTriangle(p, d: Math.Vector2, sens: f32, pen: Pen, outline: f32)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let n    = Math.Vector2{d.y * sens, -d.x * sens}
         var ring = [p + d, p - d, p + n]
@@ -290,6 +302,10 @@ impl Painter
     }
 
     mtd drawCapSquareAnchor(p1, d1: Math.Vector2, sens: f32, pen: Pen, start: bool, outline: f32)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let sx = start ? pen.capBegScaleX : pen.capEndScaleX
         let sy = start ? pen.capBegScaleY : pen.capEndScaleY
@@ -304,6 +320,10 @@ impl Painter
     }
 
     mtd drawCapArrowAnchor2(p1, d1: Math.Vector2, sens: f32, pen: Pen, start: bool, outline: f32)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let sx  = start ? pen.capBegScaleX : pen.capEndScaleX
         let sy  = start ? pen.capBegScaleY : pen.capEndScaleY
@@ -324,6 +344,10 @@ impl Painter
     }
 
     mtd drawCapArrowAnchor(p1, d1: Math.Vector2, sens: f32, pen: Pen, start: bool, outline: f32)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let sx = start ? pen.capBegScaleX : pen.capEndScaleX
         let sy = start ? pen.capBegScaleY : pen.capEndScaleY
@@ -361,6 +385,10 @@ impl Painter
     }
 
     mtd drawLineCap(capStyle: LineCapStyle, p, d: Math.Vector2, sens: f32, pen: Pen, start: bool, outline: f32)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         switch #complete capStyle
         {
@@ -382,6 +410,10 @@ impl Painter
     // the style on exactly the strokes that are drawn thin — a dashed hairline of a PDF asks for
     // round dash ends and got flat ones — and made the choice do nothing.
     mtd drawDashCap(cxt: *Context, capStyle: DashCapStyle, p, d: Math.Vector2, sens: f32)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         switch #complete capStyle
         {
@@ -398,6 +430,8 @@ impl Painter
     // where the stroke does, leaving that edge bare. This is the piece that squares it off, the
     // same width as the border everywhere else. `dir` points out of the stroke.
     mtd drawOutlineButt(cxt: *Context, p, dir: Math.Vector2)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         let n = cxt.normal
         let e = dir * cxt.outline
@@ -438,6 +472,10 @@ impl Painter
     }
 
     mtd drawJoinBevel(p, d1, d2: Math.Vector2, pen: Pen)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         var v0 = p
 
@@ -575,6 +613,10 @@ impl Painter
     }
 
     mtd drawJoinMiter(p, d1, d2: Math.Vector2, justMiter: bool, pen: Pen)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         var a = Math.Vector2{d1.x + d2.x, d1.y + d2.y}
         let w = d1.length()
@@ -636,6 +678,10 @@ impl Painter
     }
 
     mtd drawJoin(cxt: *Context, p, d1, d2: Math.Vector2)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         // `d1` and `d2` are the two corners the turn leaves apart, relative to the vertex, so
         // their distance bounds the sector this join fills. A minified pass sets a span below
@@ -903,6 +949,10 @@ impl Painter
     }
 
     mtd drawDashEndCap(cxt: *Context, posCap, normalCap: Math.Vector2)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         if cxt.collectDash and cxt.dashPieces.count
         {
@@ -1003,6 +1053,10 @@ impl Painter
     }
 
     mtd drawLineInternal(cxt: *Context, pos: Math.Vector2, finishDash = false)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         // Compute line (half width on each side)
         let newPos = pos
@@ -1293,6 +1347,10 @@ impl Painter
     }
 
     mtd drawLine(cxt: *Context, pos: Math.Vector2)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         // solid
         if cxt.pen.dashStyle == .None
@@ -1482,6 +1540,10 @@ impl Painter
 
     // Simplified drawPath method using the optimized approach
     mtd drawPath(cxt: *Context)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         if cxt.path.polygon.points.isEmpty()
         {
@@ -1723,12 +1785,24 @@ public impl Painter
     // A stroke thinner than one device pixel is drawn one device pixel wide with its opacity
     // reduced in proportion, so a hairline fades with the scale instead of vanishing.
     mtd drawPath(path: *LinePath, color: Color, penSize: f32)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
+        where ends path
     {
         let pen = Pen.createSolid(color, penSize)
         .drawPath(path, pen)
     }
 
     mtd drawPath(path: *LinePath, pen: Pen)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
+        where ends path
     {
         .drawStrokeContour(path, pen, {})
     }
@@ -2079,6 +2153,10 @@ public impl Painter
     // A compound stroke paints its combined coverage once. Keep the ordinary path
     // for hairlines, which promote the pen width and compensate with opacity.
     internal mtd tryRecordMergedStroke(paths: *LinePathList, pen: Pen, cancellable = false)->bool
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         if paths.paths.count < 2 or
            pen.dashStyle != .None or
@@ -2145,11 +2223,21 @@ public impl Painter
     // `clipSegments` lets the standard paint shader skip parts of separate strokes wholly
     // outside the current rectangular clip. Leave it disabled when a shader moves vertices.
     mtd drawPath(pathList: *LinePathList, pen: Pen, mode: DrawPathListMode = .Separate, clipSegments = false)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         .drawPathList(pathList, pen, mode, clipSegments)
     }
 
     internal mtd drawPathList(pathList: *LinePathList, pen: Pen, mode: DrawPathListMode, clipSegments = false, cancellable = false)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         if pathList.paths.isEmpty()
         {
@@ -2266,6 +2354,11 @@ public impl Painter
     }
 
     mtd drawPath(pathList: *LinePathList, color: Color, penSize: f32, mode: DrawPathListMode = .Separate)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         if pathList.paths.isEmpty()
         {

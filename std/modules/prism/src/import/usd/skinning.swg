@@ -30,6 +30,7 @@ struct PointInfluences
 // Returns property `name` of the nearest prim of `ancestors` that has it, as skinning properties
 // are inherited.
 func inheritedProperty(stage: *const Layer, ancestors: [..] const u32, name: string)->maybe *const Property
+    where result from stage
 {
     for ancestor in ancestors
     {
@@ -59,6 +60,7 @@ func inheritedTarget(builder: *const SceneBuilder, ancestors: [..] const u32, na
 // Returns the names of the joints that the influences of a mesh index: its own list, else the
 // one of its skeleton.
 func boundJoints(stage: *const Layer, ancestors: [..] const u32, skeleton: u32)->[..] const String
+    where result from stage
 {
     if let own = inheritedProperty(stage, ancestors, "skel:joints") where own.value.count() > 0
     {
@@ -223,6 +225,7 @@ impl PointInfluences
     // Gives `primitive`, a part of the mesh `prim`, the joints of its vertices, four by four. Its
     // vertex `v` is at the point `pointOf[v]`.
     mtd const deal(builder: *const SceneBuilder, prim: u32, primitive: *Primitive, pointOf: [..] const u32) fail
+        where ends primitive.influences
     {
         var most = 1_u64
         for point in pointOf

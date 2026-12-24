@@ -140,6 +140,8 @@ impl Outline
     }
 
     mtd move(point: Spot)
+        where ends .points
+        where ends .verbs
     {
         // Only the last of several moves draws something.
         if .verbs.count and .verbs.back() == .Move
@@ -153,12 +155,16 @@ impl Outline
     }
 
     mtd line(point: Spot)
+        where ends .points
+        where ends .verbs
     {
         .verbs.add(.Line)
         .points.add(point)
     }
 
     mtd curve(control0, control1, end: Spot)
+        where ends .points
+        where ends .verbs
     {
         .verbs.add(.Curve)
         .points.add(control0)
@@ -167,6 +173,7 @@ impl Outline
     }
 
     mtd close()
+        where ends .verbs
     {
         if .verbs.count and .verbs.back() != .Close
         {
@@ -175,6 +182,8 @@ impl Outline
     }
 
     mtd addOpen(points: [..] const Spot)
+        where ends .points
+        where ends .verbs
     {
         for point, index in points
         {
@@ -190,6 +199,8 @@ impl Outline
     }
 
     mtd addClosed(points: [..] const Spot)
+        where ends .points
+        where ends .verbs
     {
         if points.count
         {
@@ -200,6 +211,8 @@ impl Outline
 
     // Appends another outline as `transform` places it.
     mtd append(other: *const Outline, transform: Matrix)
+        where ends .points
+        where ends .verbs
     {
         .verbs.add(other.verbs.toSlice())
         .points.reserve(.points.count + other.points.count)
@@ -258,6 +271,8 @@ impl Outline
     // Adds a part of the ellipse around `center`, whose angles are in radians and grow from the first axis to the
     // second one. The part continues the contour when `joined`, and starts one otherwise.
     mtd addArc(center: Spot, radiusX, radiusY, begin, sweep: f64, joined: bool)
+        where ends .points
+        where ends .verbs
     {
         const Quarter = 1.5707963267948966_f64
 

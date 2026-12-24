@@ -83,6 +83,7 @@ impl ShaderGraph
 
     // Returns `color` multiplied by the scalar `weight`.
     mtd weighted(weight, color: Signal)->Signal
+        where ends .unknown
     {
         // A constant weight of zero hides whatever texture the color reads. An animated one shows
         // it later.
@@ -97,6 +98,7 @@ impl ShaderGraph
 
     // Applies the arithmetic node `node` to two inputs, one of which at least is constant.
     mtd combine(node: string, first, second: Signal)->Signal
+        where ends .unknown
     {
         if first.isTextured() and second.isTextured()
         {

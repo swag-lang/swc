@@ -116,7 +116,7 @@ The Lead alone, since everything else depends on it.
 **Gate:** clauses written by the tool in `swagvault` and `core`, the same program after as before, and `sema` not
 slower.
 
-The last published compiler builds `swc`, so a module that `swc` imports gets its clauses only once a release reads them.
+**Result:** done on 2026-12-24, and for all the modules of `std` and `apps`. `design.safety.003` has the numbers.
 
 ### Step 2: the checkers
 

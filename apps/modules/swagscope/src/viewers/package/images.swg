@@ -22,6 +22,7 @@ struct ImageCatalog
 impl ImageCatalog
 {
     func load(fileName: string, archive: *const Archive.Zip, baseDirectory, relationsPath, invalidMessage, tooLargeMessage: string)->ImageCatalog fail
+        where result from fileName or archive
     {
         var result = ImageCatalog{fileName: fileName, archive: archive}
         let entry  = archive.tryFindEntry(relationsPath)

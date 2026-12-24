@@ -15,6 +15,7 @@ struct FormPolygon
 impl FormPolygon
 {
     mtd setDefaultShape()
+        where ends .points
     {
         .points.clear()
         .points.add({0, 10})

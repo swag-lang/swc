@@ -238,6 +238,7 @@ impl HtmlPrintLayout
     }
 
     mtd draw(painter: *Painter, content: Math.Rectangle, index: u64)
+        where ends painter
     {
         let page = .pages[index]
         let band = Math.Rectangle{0, page.top, .layout.viewport.x, page.bottom - page.top}
@@ -348,6 +349,7 @@ public impl HtmlView
     // When `lineStarts` is supplied, appends the measured line boundaries after line one of
     // each direct paragraph in the requested blocks. A line with no source text has no boundary.
     func measureBodyBlocks(source: string, viewport: Math.Point, lineStarts: maybe *Array!{HtmlMeasuredLine} = null, firstLineBlock = 0_u64)->Array!{f32} fail
+        where ends lineStarts
     {
         if not Math.isFinite(viewport.x) or
            not Math.isFinite(viewport.y) or

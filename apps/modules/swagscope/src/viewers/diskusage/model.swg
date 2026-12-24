@@ -77,6 +77,7 @@ private func containsLocation(parent, child: string, mounts: *const HashSet!{Str
 impl Model
 {
     mtd reset(paths: [..] const String)
+        where ends .pending
     {
         deref me     = {}
         .tracksTypes = true
@@ -131,6 +132,7 @@ impl Model
     }
 
     mtd publishEntry(parent: u32, info: *File.FileInfo, indexed: *const FileIndex.Entry)
+        where ends .entries
     {
         let index     = cast(u32, .entries.count)
         let directory = info.isDirectory()

@@ -81,6 +81,7 @@ impl Panel
     }
 
     mtd describeOptionCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         entries.addArgumentCommand(Configure,
                                    appStrings().cmd_Options,

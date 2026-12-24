@@ -83,6 +83,7 @@ interface IOverlayRecorder
 {
     // Records the pass into `commands`. A draw pass records with its target already open.
     mtd record(commands: *CommandList)
+        where ends commands.commands
 }
 
 // Names a pass an overlay declared in an [[Prism.OverlayGraph]].
@@ -127,6 +128,7 @@ impl OverlayGraph
 {
     // Declares the caller's `buffer`, which enters and leaves the frame readable by every stage.
     mtd importBuffer(name: string, buffer: BufferHandle)->OverlayBuffer
+        where ends any RenderGraph.resources
     {
         return {.graph.importBuffer(name, buffer)}
     }
@@ -149,6 +151,7 @@ impl OverlayGraph
     // depth cleared to 1 before the first output draw. They run in declaration order. Write linear
     // radiance multiplied by [[Prism.OverlayContext.exposure]], premultiplied by alpha.
     mtd addOutputDraw(name: string, recorder: IOverlayRecorder)->OverlayPass
+        where ends any OverlayLatePasses.draws
     {
         .output.draws.add({name: name, draw: {recorder: recorder}, firstUse: .output.uses.count})
         return {output: cast(u32, .output.draws.count)}
@@ -160,6 +163,7 @@ impl OverlayGraph
     // before the first screen draw. They run in declaration order, at the output size whatever the
     // render size. Write premultiplied display colors to blend with the output.
     mtd addScreenDraw(name: string, recorder: IOverlayRecorder)->OverlayPass
+        where ends any OverlayLatePasses.draws
     {
         .screen.draws.add({name: name, draw: {recorder: recorder}, firstUse: .screen.uses.count})
         return {screen: cast(u32, .screen.draws.count)}
@@ -170,6 +174,7 @@ impl OverlayGraph
     //
     // The pass runs only when a later pass reads what it writes.
     mtd addCompute(name: string, recorder: IOverlayRecorder)->OverlayPass
+        where ends any RenderGraph.passes
     {
         let pass = .graph.addPass(name, .Compute)
         .recorders.add(OverlayRecorder{recorder: recorder})
@@ -227,6 +232,9 @@ internal impl OverlayLatePasses
 
     // Declares the draws into `target`, in order, the first one clearing its depth.
     mtd declare(graph: *RenderGraph, target: GraphResource, recorders: *Array!{IRenderPass})
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         let uses = .uses.toSlice()
         for ref entry, index in .draws

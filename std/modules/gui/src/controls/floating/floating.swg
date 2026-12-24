@@ -18,6 +18,7 @@ internal func liftFloating(wnd: *Wnd)
 
 // Draws the shadow a floating component casts under `body`, in the local coordinates of `wnd`.
 internal func paintFloatingShadow(wnd: *Wnd, painter: *Painter, body: Math.Rectangle, radius: f32)
+    where ends painter
 {
     painter.setParams(.Antialiased)
     wnd.theme().drawFloatingShadow(painter, body, radius)
@@ -28,6 +29,7 @@ internal func paintFloatingShadow(wnd: *Wnd, painter: *Painter, body: Math.Recta
 // `body` is the visible part, in the local coordinates of `wnd`. Its shadow is drawn first, by
 // `paintFloatingShadow`.
 internal func paintFloatingGround(wnd: *Wnd, painter: *Painter, body: Math.Rectangle, radius: f32)
+    where ends painter
 {
     let theme   = wnd.theme()
     let colors  = wnd.themeColors()
@@ -56,6 +58,7 @@ internal func paintFloatingGround(wnd: *Wnd, painter: *Painter, body: Math.Recta
 // A line wider than `maxWidth` ends with an ellipsis where it would leave its room, measured as
 // it is drawn at `deviceScale`.
 internal func paintTextLine(painter: *Painter, x, centerY: f32, text: string, font: *Font, color: Color, maxWidth = Swag.F32.Max, deviceScale = 1.0_f32)->f32
+    where ends any FontCache
 {
     if text.count == 0
     {

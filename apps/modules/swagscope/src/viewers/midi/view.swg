@@ -308,6 +308,8 @@ impl RollView
     // walking every note again on each resize or zoom would cost a score of a million notes as
     // much as its loading did.
     mtd collectLanes()
+        where ends .laneOfTrack
+        where ends .lanes
     {
         var ranges: Array!{RollLane}
         ranges.resize(.document.tracks.count)
@@ -531,6 +533,7 @@ impl RollView
 
     // Creates the title, label, and code fonts from the current theme.
     mtd refreshFonts()
+        where ends any FontCache
     {
         .titleFont = .theme().createDefaultFont(24, .Bold)
         .labelFont = .theme().createDefaultFont(11, .Bold)
@@ -538,6 +541,7 @@ impl RollView
     }
 
     mtd paintHeader(painter: *Painter)
+        where ends painter
     {
         let colors = .themeColors()
         let left   = .scrollPos.x + ContentInset
@@ -578,6 +582,8 @@ impl RollView
     // track in its hue, spread by pitch in the lane's own range, and the names of the tracks pinned
     // at the left. A chosen track keeps its hue and the others recede.
     mtd paintTracks(painter: *Painter)
+        where ends any FontCache
+        where ends painter
     {
         let colors = .themeColors()
         let mono   = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize - 1)
@@ -593,6 +599,8 @@ impl RollView
 
     // The opening presentation of the reader, without a dependency on a window or scroll bar.
     mtd paintTrackLanes(painter: *Painter, colors: *const ThemeColors, names, mono: *Font, visible: Math.Rectangle, left, axisY: f32, compact = false)
+        where ends any FontCache
+        where ends painter
     {
         let top        = visible.y
         let bottom     = visible.bottom()
@@ -697,6 +705,7 @@ impl RollView
     // Paints the piano-roll grid: shaded black-key rows, row lines, and numbered beat lines,
     // skipping beats by powers of two so labels stay at least 72 pixels apart.
     mtd paintGrid(painter: *Painter)
+        where ends painter
     {
         let colors     = .themeColors()
         let plotLeft   = .keyboardWidth + ContentInset
@@ -729,6 +738,7 @@ impl RollView
     // Tints in-scale key rows in bounded horizontal bands. A key change starts a new band, so a
     // long score does not need a precomputed per-tick scale map.
     mtd paintScaleBands(painter: *Painter, plotLeft, plotRight: f32)
+        where ends painter
     {
         if not .scaleHighlight or .mode != .Pitches or .showsPercussion()
         {
@@ -795,6 +805,7 @@ impl RollView
     }
 
     mtd paintScaleMask(painter: *Painter, mask: u16, left, width: f32)
+        where ends painter
     {
         if mask == 0 or width <= 0
         {
@@ -849,6 +860,7 @@ impl RollView
     // Paints the band under the header that names the roll and numbers the beats. It stays at the
     // top of the view as the keys scroll under it, as the header does.
     mtd paintAxis(painter: *Painter)
+        where ends painter
     {
         let colors = .themeColors()
         let top    = .scrollPos.y + HeaderHeight
@@ -887,6 +899,7 @@ impl RollView
     // differently. Notes are sorted by start, so painting begins at the first one that can reach
     // the left edge and stops at the first one past the right edge.
     mtd paintNotes(painter: *Painter)
+        where ends painter
     {
         let colors    = .themeColors()
         let plotLeft  = .keyboardWidth + ContentInset
@@ -932,6 +945,8 @@ impl RollView
     // labelling each C when rows are tall enough. Over drums, every row tall enough for a line of
     // text names the sound its key plays, cut to the keyboard's width.
     mtd paintKeyboard(painter: *Painter)
+        where ends any FontCache
+        where ends painter
     {
         let colors     = .themeColors()
         let left       = .scrollPos.x
@@ -1220,6 +1235,7 @@ impl RollView
 {
     // Builds the piano roll inside its own scroll window, taking ownership of `document`.
     func create(parent: *Wnd, document: #move Document)->*RollView
+        where ends parent.children
     {
         with let scroll = Wnd.create!{ScrollWnd}(parent, "scope.midi.scroll", {})
         {
@@ -1246,6 +1262,7 @@ impl RollView
 
 // A note's track is encoded in the same shade in the roll and in its overview.
 func paintRollNote(painter: *Painter, bounds: Math.Rectangle, track: u32, ground, alternate: Color)
+    where ends painter
 {
     let strength = 0.58_f32 + cast(f32, track % 4) * 0.09
     painter.fillRoundRect(bounds, 2, 2, Color.lerp(ground, alternate, strength))

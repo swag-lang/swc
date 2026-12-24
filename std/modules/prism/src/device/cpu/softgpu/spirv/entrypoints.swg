@@ -23,6 +23,7 @@ impl Decoder
 {
     // Declares an entry point.
     mtd declareEntryPoint(at, len: u32) fail
+        where ends .entries
     {
         var decl: EntryDecl
         switch cast(SpvModel, .word(at, 1))
@@ -152,6 +153,7 @@ impl Decoder
 
     // Adds the leaves of a part of an interface variable, one per scalar or vector. `part` describes the first one.
     mtd addLeaves(entry: *EntryPoint, type: u32, part: InterfaceLeaf)
+        where ends entry.leaves
     {
         let info = .typeOf(type)
         if part.builtIn != NoValue or info.kind == .Vector or isComponent(info.kind)
@@ -193,6 +195,7 @@ impl Decoder
 
     // Adds the leaf of a scalar, of a vector or of a built-in, and records what the entry point uses.
     mtd addLeaf(entry: *EntryPoint, type: u32, part: InterfaceLeaf)
+        where ends entry.leaves
     {
         let words  = .typeOf(type).words
         var leaf   = part

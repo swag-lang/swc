@@ -41,6 +41,10 @@ private struct Version
 impl WebRenamer
 {
     mtd run(function: *IrFunction, graph: *FlowGraph)
+        where ends .current
+        where ends .walk
+        where ends .work
+        where ends function.values
     {
         .definitions.build(function, graph)
         if not .definitions.hasVariables or not .placeVariables(function, graph)

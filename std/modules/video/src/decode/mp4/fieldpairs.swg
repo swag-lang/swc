@@ -62,6 +62,11 @@ impl Track
     // `frames` and `times` describe the samples in decoding order. A frame keeps the time and the
     // sync mark of its first field, and lasts as long as both.
     mtd joinFields(source: *ByteSource, frames: *Array!{FrameEntry}, times: *Array!{s64}) fail
+        where ends .sizes
+        where ends .syncSamples
+        where ends .times
+        where ends frames
+        where ends times
     {
         var pairing: H264.FieldPairing
         try pairing.configure(.videoConfig.toSlice())

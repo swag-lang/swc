@@ -67,6 +67,9 @@ impl SoundIndex
 {
     // Takes bytes the payload reader delivered.
     mtd accept(span: PayloadSpan, clock: *ProgramClock) fail
+        where ends .layout.checkpoints
+        where ends .times
+        where ends clock.epochs
     {
         if not span.follows
         {

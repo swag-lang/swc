@@ -447,6 +447,9 @@ public impl Decoder
     //
     // `result` holds the earlier frames of the stream, which later matches may refer to.
     mtd decodeFrame(result: *Array!{u8}, packed: [..] const u8, frameSize: u64) fail
+        where ends .alignedCode.table
+        where ends .lengthCode.table
+        where ends .mainCode.table
     {
         if not .mainSize or frameSize > FrameLimit
         {

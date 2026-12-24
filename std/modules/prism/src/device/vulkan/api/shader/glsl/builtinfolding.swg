@@ -16,6 +16,8 @@ impl Body
     // Returns the constant a call of the built-in function `word` gives for known constants, of the
     // types of its parameters, and [[NoRef]] when the function does not fold.
     mtd foldBuiltin(word: Word, resultType: TypeId, arguments: [..] const Ref)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         // No function with more arguments folds.
         const MaxArguments = 3

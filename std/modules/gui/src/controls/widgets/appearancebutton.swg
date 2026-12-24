@@ -306,6 +306,8 @@ impl AppearanceButton
     // current selection and applies it through this button. About remains a lens row when
     // [[Gui.AppearanceButton.sigAboutRequested]] has a callback.
     mtd addToLens(lens: *Lens.View)
+        where ends lens.commands
+        where ends lens.sources
     {
         lens.addSource(.None, func|button = me|(results) { button.describeLens(results) })
         lens.addCommands(func()->string => strings().lens_Application,
@@ -338,6 +340,8 @@ impl AppearanceButton
     }
 
     internal mtd describeLens(results: *Lens.Results)
+        where ends me
+        where ends results.sections
     {
         let texts = strings()
 

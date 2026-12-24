@@ -43,12 +43,14 @@ const MaximumModularPlanes = 4096_u64
 impl ModularImage
 {
     internal mtd addPlane(width, height: u32, horizontalShift = 0_s32, verticalShift = 0_s32)
+        where ends .planes
     {
         .planes.add({width, height, horizontalShift, verticalShift})
     }
 
     // Reads the group header, applies every transform to the plane layout, and returns whether the shared tree is used.
     internal mtd readLayout(input: *BitInput)->bool fail
+        where ends .steps
     {
         let sharesTree = try input.read(1) != 0
         .weights = try readWeights(input)

@@ -29,6 +29,7 @@ namespace WinFsp
         // Mounts `volume` at `mountPoint`: loads WinFsp, creates the file system, and starts serving
         // it. Any failure stops what was started.
         mtd start(volume: *Volume, mountPoint: string) fail
+            where ends any NativeMountContext
         {
             try loadWinFsp()
 
@@ -157,6 +158,7 @@ namespace WinFsp
         // Stops serving, removes the mount point, and releases the runtime reference; safe to call on
         // a partly started mount.
         mtd stop()
+            where ends any NativeMountContext
         {
             if .fileSystem
             {

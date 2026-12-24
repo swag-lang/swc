@@ -575,6 +575,7 @@ private func addMovieTag(image: *Image, tag, value: string)
 }
 
 func stampMovieCache(image: *Image)
+    where ends image
 {
     addMovieTag(image, MovieCachedAtTag, Format.toString("%", Time.Timestamp.utcNow().ticks))
 }
@@ -850,6 +851,7 @@ impl MovieQuery
 impl OnlineMovie
 {
     mtd label(image: *Image, preview = MoviePreviewKind.Poster)
+        where ends image
     {
         addMovieTag(image, MoviePreviewTag, preview == .Poster ? "poster" : "frame")
         addMovieTag(image, MovieTitleTag, .title)

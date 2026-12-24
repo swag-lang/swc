@@ -179,6 +179,7 @@ impl ShaderCache
     // compilations on several threads call it from each. The observer must not call back into
     // this cache. Clear it with `null`.
     mtd setCompileObserver(observer: maybe func||())
+        where .compileObserver keeps observer
     {
         .observerLock.lock()
         defer .observerLock.unlock()
@@ -412,6 +413,9 @@ internal impl ShaderCache
 
     // Compiles `source`; compilations on different threads run in parallel.
     mtd compile(source: Source)->Array!{u32} fail
+        where ends any DebugDraw.Hud.groups
+        where ends any ProfileSnapshot.pipelineSpans
+        where ends any ProfileSnapshot.streaming
     {
         scope
         {
@@ -442,6 +446,7 @@ internal impl ShaderCache
 
     // Adds the compilers the local tier `directory` lists.
     mtd readToolchains(directory: string)
+        where ends .toolchains
     {
         let path = Path.combine(directory, ShaderToolchainFileName)
         if not File.exists(path)
@@ -487,6 +492,8 @@ internal impl ShaderCache
     // the file it names, found in `directory`, then in the include directories, and depended on as
     // an asset of `context`.
     mtd expandIncludes(context: *Cook.CookContext, text: string, directory: string)->String fail
+        where ends context.discovered
+        where ends context.pending
     {
         var result: String
         for line in Tokenize.splitLines(text)

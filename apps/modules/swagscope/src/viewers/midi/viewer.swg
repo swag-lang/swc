@@ -308,6 +308,8 @@ impl Panel
 {
     // Gives the lens the options and the zoom of the score; the zoom waits for the roll.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         .describeOptionCommands(entries)
         .describeTransportCommands(entries)
@@ -347,6 +349,9 @@ impl Panel
     // Opens what the roll shows and how: the track, the presentation, the names of the pitches,
     // the keyboard width.
     mtd showOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.doModal(.optionsButton, autoDestroy: true)
@@ -503,6 +508,7 @@ impl Panel
     // Describes the score in the information sheet: its length, tracks and notes, then its meter.
     // A score still loading, or one that failed to load, has nothing to describe yet.
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         if not .hasRoll()
         {

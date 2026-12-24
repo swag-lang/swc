@@ -78,6 +78,7 @@ private func nativeThreadEntry(param: maybe *void)->maybe *void
 }
 
 internal func createSuspendedNative(entry: ThreadEntry, param: *void, id: *u64)->ThreadHandle fail
+    where result from nothing
 {
     Linux.errno(0)
     let normalNice = Linux.getpriority(Linux.PRIO_PROCESS, 0)
@@ -260,6 +261,7 @@ internal func isDoneNative(handle: ThreadHandle)->bool
 }
 
 internal func closeNative(handle: ThreadHandle)
+    where ends handle
 {
     let state = nativeThread(handle)
     Swag.assert(state.joined)

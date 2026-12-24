@@ -7,6 +7,8 @@
 // relocation.
 #[Swag.Inline]
 func swap!{T}(x, y: *T)
+    where x keeps y
+    where y keeps x
 {
     var tmp = #relocate deref x
     deref x = #relocate deref y

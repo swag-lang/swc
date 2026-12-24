@@ -17,6 +17,7 @@ func isPngImage(image: *BinaryImage)->bool => image.matches(0, PngSignature)
 // Every chunk is a group of its own, at the top of the report, because a PNG is nothing but its
 // chunks: a reader looks for IHDR the way they look for the header of an executable.
 func reportPngImage(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     image.bigEndian = true
 

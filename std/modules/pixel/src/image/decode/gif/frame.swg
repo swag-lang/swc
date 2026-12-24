@@ -121,6 +121,8 @@ impl Decoder
     }
 
     mtd getFrame(indexed: *IndexedFrame)->bool fail
+        where indexed.data keeps me
+        where indexed.palette.colors keeps me
     {
         .gce = {}
         var sep = try .readU8()

@@ -104,6 +104,7 @@ impl Linked
     }
 
     mtd add(part: LinkedPart, form: LinkedForm, offset: u32, place: LinkedPlace, addend = 0_s64)
+        where ends .fields
     {
         .fields.add(LinkedField{part, form, offset, place, addend})
     }

@@ -14,6 +14,7 @@ interface ISampleOrder
 {
     // Reads the decoder configuration of the samples that follow.
     mtd takeConfiguration(record: [..] const u8) fail
+        where ends me
 
     // Whether a sequence of the track can show its pictures in another order than it stores them.
     mtd const canReorder()->bool
@@ -22,4 +23,5 @@ interface ISampleOrder
     //
     // A damaged sample is shown right after the one before it.
     mtd readOrder(source: *ByteSource, entry: SampleEntry)->SampleOrder
+        where ends me
 }

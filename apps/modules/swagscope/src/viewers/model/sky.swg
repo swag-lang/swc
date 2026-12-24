@@ -61,6 +61,7 @@ func readSky(file: string)->Image fail
 impl ModelView
 {
     mtd loadSkyCommand(arguments: [..] const string) fail
+        where ends .children
     {
         if .skyLoad.started
         {

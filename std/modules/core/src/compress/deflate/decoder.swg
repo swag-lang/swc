@@ -358,6 +358,7 @@ impl Inflate
     // every symbol is what the loop cannot afford; 'me' and 'dest' are resynced
     // whenever anything else has to see them.
     mtd parseBlock!{LiteralBits: u32, Streamed: bool}(repeatHt: *const HuffmanTable!{LiteralBits}, repeatZ: *const DistanceDecodeTable, dest: *Array!{u8}, pump: maybe *InflatePump) fail
+        where .stream.stream keeps pump
     {
         const LiteralMask = (1 << LiteralBits) - 1
         let startBufCount = dest.count
@@ -808,6 +809,7 @@ impl Inflate
     // and with [[Core.Errors.UnsupportedFormatError]] when the call would append more than
     // `maxOutputSize` bytes.
     public mtd decompress(result: *Array!{u8}, buf: [..] const u8, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
+        where .stream.stream keeps buf
     {
         try .decompressBlocks(result, buf, winSize, maxOutputSize, computeAdler: false)
     }
@@ -816,6 +818,7 @@ impl Inflate
     // `history` bytes already in `result`, as in a stream whose blocks share one window (CAB MSZIP).
     // `history` must not exceed `result.count`; `maxOutputSize` bounds only the bytes appended.
     public mtd decompressWithHistory(result: *Array!{u8}, buf: [..] const u8, history: u64, winSize: u32 = MaxDistance, maxOutputSize: u64 = Swag.U64.Max) fail
+        where .stream.stream keeps buf
     {
         if history > result.count
         {
@@ -826,6 +829,7 @@ impl Inflate
     }
 
     internal mtd decompressPrefix(buf: [..] const u8, limit: u64)->Array!{u8}
+        where .stream.stream keeps buf
     {
         var prefix: #returntype
         .keepPrefix = true
@@ -835,6 +839,7 @@ impl Inflate
     }
 
     internal mtd decompressBlocks(result: *Array!{u8}, buf: [..] const u8, winSize: u32, maxOutputSize: u64, computeAdler: bool, history: u64 = 0) fail
+        where .stream.stream keeps buf
     {
         if not winSize
         {

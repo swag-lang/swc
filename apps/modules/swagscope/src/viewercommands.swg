@@ -791,6 +791,7 @@ impl ViewerWindow
 
     // Resolves the active viewer's named actions through normal GUI command routing.
     mtd resolveViewerCommand(id: WndId)->Viewer.LensEntries
+        where result from me or id
     {
         var entries = Viewer.LensEntries.resolve(id, .theme())
         if .isLocationViewer() and .locationView.lensSource
@@ -1009,6 +1010,7 @@ impl ViewerWindow
 
     // Shows the open document at `offset` of its file, the `length` bytes there marked.
     mtd revealLensOffset(offset, length: u64)
+        where ends .lensLineStarts
     {
         if .activeChoiceIndex >= .instances.count
         {
@@ -1045,6 +1047,7 @@ impl ViewerWindow
     // at most `LensFileLimit` of them, and notes where each of their lines starts, so that a line
     // is reached by its number without counting the lines before it at every keystroke.
     mtd lensFileBytes()->*const Array!{u8}
+        where ends .lensLineStarts
     {
         var encoding = Text.Encoding.Utf8
         switch .currentView

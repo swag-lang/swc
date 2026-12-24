@@ -6,6 +6,7 @@ internal impl Renderer
 {
     // Keep sorted draws until every capture pipeline is ready for this view.
     mtd prepareAlphaCapture(keys: [..] const u64)->bool fail
+        where ends .alphaCaptures
     {
         .alphaCaptures.clear()
         if not keys.count
@@ -47,6 +48,8 @@ internal impl Renderer
     // Keep each group's existing order. A blended transmissive surface cannot define the
     // depth of a pane because it leaves a share of the layers behind it visible.
     mtd const partitionTransmission(keys: [..] const u64, panes, blends: *Array!{u64})->bool
+        where ends blends
+        where ends panes
     {
         for key in keys
         {

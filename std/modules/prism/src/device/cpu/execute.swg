@@ -178,6 +178,7 @@ func cpuParts()->u32 => Math.min(CpuMaxParts, Swag.workerCount() + 1)
 // Decodes `words` again into modules until there are `wanted` of them: a module runs one entry
 // point at a time, so each part that runs at the same time as another needs its own.
 func fillModules(modules: *Array!{SoftGpu.Spirv.Module}, words: [..] const u32, wanted: u64, checked: bool) fail
+    where ends modules
 {
     while modules.count < wanted
     {
@@ -1014,6 +1015,7 @@ impl CpuEncoder
 
     // Draws `vertexCount` vertices as triangles, `instanceCount` times.
     mtd drawVertices(vertexCount, instanceCount, firstVertex, firstInstance: u32) fail
+        where ends any CpuPipeline.fragmentCopies
     {
         var raw: Array!{u32}
         for vertex in vertexCount
@@ -1026,6 +1028,7 @@ impl CpuEncoder
 
     // Draws `indexCount` indices of the bound index buffer as triangles, `instanceCount` times.
     mtd drawIndexed(indexCount, instanceCount, firstIndex: u32, baseVertex: s32, firstInstance: u32) fail
+        where ends any CpuPipeline.fragmentCopies
     {
         let buffer = try .device.buffer({.indexBuffer})
         let size   = .indexFormat == .U16 ? 2_u64 : 4_u64
@@ -1054,6 +1057,7 @@ impl CpuEncoder
 
     // Draws the records of an indirect draw, `count` of them.
     mtd drawIndirect(command: Command, indexed: bool, count: u32) fail
+        where ends any CpuPipeline.fragmentCopies
     {
         let buffer = try .device.buffer(command.buffer)
         let words  = indexed ? 5_u32 : 4_u32
@@ -1077,6 +1081,7 @@ impl CpuEncoder
     // `raw` holds the index of each vertex, three to a triangle. A vertex of the draw runs once
     // for each instance, however many times its index appears.
     mtd drawPrimitives(raw: [..] const u32, baseVertex: s32, instanceCount, firstInstance: u32) fail
+        where ends any CpuPipeline.fragmentCopies
     {
         if not .pass.active
         {
@@ -1232,6 +1237,7 @@ impl CpuEncoder
 
     // Shades a draw in `bands` bands of rows at the same time, each with a module of its own.
     mtd drawBands(state: *const SoftGpu.RasterState, vertices: [..] const SoftGpu.VertexOutput, indices: [..] const u32, attachments: *const SoftGpu.Attachments, bindings: SoftGpu.Spirv.IBindings, bands: u32) fail
+        where ends any CpuPipeline.fragmentCopies
     {
         let pipeline = unwrap .pipeline
         let parts    = Math.min(cpuParts(), bands)
@@ -1293,6 +1299,7 @@ impl CpuEncoder
 
     // Fetches the attributes of one vertex from the bound vertex buffers and runs the vertex stage.
     mtd runVertex(index: u32, baseVertex: s32, instance: u32, bindings: SoftGpu.Spirv.IBindings, module: *SoftGpu.Spirv.Module)->SoftGpu.VertexOutput fail
+        where ends module.machine.faults
     {
         if not .pipeline
         {

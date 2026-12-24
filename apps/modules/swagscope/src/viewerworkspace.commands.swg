@@ -65,6 +65,8 @@ func sceneGrid(count: u64)->SceneLayout
 impl ViewerWindow
 {
     mtd addSceneCommands()
+        where ends .keyShortcuts
+        where ends any Lens.View
     {
         // In the command menu, the Tabs family also gathers the commands that fill the tab.
         let tabsLabel   = func()->string => appStrings().scene_SceneList
@@ -106,6 +108,7 @@ impl ViewerWindow
     }
 
     mtd describeScenes(results: *Lens.Results, atRest: bool)
+        where ends results.sections
     {
         let workspace = unwrap .workspace
         if workspace.canSetLayout()
@@ -185,6 +188,7 @@ impl ViewerWindow
     }
 
     mtd computeSceneCommand(evt: *CommandStateEvent)->bool
+        where evt.icon.imageList keeps me
     {
         let workspace = .workspace
         if not workspace

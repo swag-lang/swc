@@ -13,6 +13,7 @@ using Core
 //
 // At most `workers` threads take part, or one per processor when it is zero, and the result does not depend on their number.
 func splitEntries(module: *IrModule, isWindows: bool, workers = 0_u32)
+    where ends module.functions
 {
     let count = module.functions.count
     var found: Array!{Array!{SplitRest}}

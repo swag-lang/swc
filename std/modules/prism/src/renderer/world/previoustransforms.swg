@@ -30,6 +30,10 @@ impl PreviousTransformTable
     // has begun the current frame: its current transform when there was no previous frame or the
     // slot held another instance then.
     mtd update(device: IDevice, world: *const RenderWorld, temporal: *const TemporalState) fail
+        where ends .changes
+        where ends .dirty.indices
+        where ends .dirty.runs
+        where ends .models
     {
         let count = world.slotCount()
         if not count

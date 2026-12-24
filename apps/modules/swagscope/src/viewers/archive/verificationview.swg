@@ -15,6 +15,9 @@ struct ZipVerification
 impl ZipVerification
 {
     mtd start(fileName: string, archive: *const Zip, pool: *PreviewPool, owner: *Wnd)
+        where .owner keeps owner
+        where .task keeps owner
+        where .task keeps pool
     {
         .fileName = fileName
         .request  = archive.verificationRequest()

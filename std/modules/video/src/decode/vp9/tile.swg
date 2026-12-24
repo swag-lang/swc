@@ -58,6 +58,7 @@ impl Tile
 {
     // Decodes the superblocks of one tile.
     mtd decode(bytes: [..] const u8, firstColumn, endColumn, firstRow, endRow: u32) fail
+        where .reader.bytes keeps bytes
     {
         .reader = try startRangeReader(bytes)
         .search.firstColumn = firstColumn * 8

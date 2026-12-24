@@ -195,6 +195,7 @@ impl View
     // Stops the thread, releases the device, and deletes the view.
     // Waits for any work already running on the view's thread to finish.
     func close(view: *View)
+        where ends view
     {
         discard view.snapshot.stop()
 
@@ -217,6 +218,7 @@ impl View
 
     // Hands `scene` to the view's thread, which uploads it before the next frame.
     mtd setScene(scene: #move Scene)
+        where ends any Scene
     {
         let owned = Memory.new!{Scene}()
         deref owned = #move scene
@@ -300,6 +302,7 @@ impl View
     // device when a later call no longer lists it, and every overlay when it closes. Setting the
     // same list again allocates nothing.
     mtd setOverlays(overlays: [..] const IRenderOverlay)
+        where ends .overlays
     {
         Sync.scopedLock(ref .mutex)
         .overlays.clear()
@@ -314,6 +317,7 @@ impl View
     // the pose follows its clock, and a paused player holds still. Setting players allocates
     // nothing once the list has held as many.
     mtd setAnimation(players: [..] const AnimationPlayer)
+        where ends .players
     {
         Sync.scopedLock(ref .mutex)
         .players.clear()
@@ -335,6 +339,7 @@ impl View
     // The view borrows `handoff` until [[Prism.View.detachWorld]] or [[Prism.View.close]]. A
     // hand-off feeds one view; attaching another one starts from its next whole copy.
     mtd attachWorld(handoff: *WorldHandoff)
+        where .handoff keeps handoff
     {
         Sync.scopedLock(ref .handoffMutex)
         .handoff = handoff
@@ -422,6 +427,7 @@ impl View
     // their current residency. A pick does not present a frame or replace a view request.
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
+        where ends .picks
     {
         Sync.scopedLock(ref .mutex)
         .pickSerial += 1
@@ -480,6 +486,7 @@ impl View
     // Uses the same coordinates and frame selection as [[Prism.View.requestPick]]. An unavailable
     // frame, a replaced scene or a failed pick returns an unavailable result.
     mtd pickFrame(x, y: u32, expectedFrame: u64 = 0)->ViewPick
+        where ends .picks
     {
         let serial = .requestPick(x, y, expectedFrame)
         var result: ViewPick

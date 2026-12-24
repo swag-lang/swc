@@ -69,6 +69,7 @@ impl ViewerFileCaption
     }
 
     mtd setFile(path, name: string, icon: Icon = {})
+        where .icon.imageList keeps icon
     {
         if .icon != icon
         {
@@ -190,6 +191,7 @@ func paintActiveCellOutline(painter: *Painter, wnd: *Wnd, area: Math.Rectangle)
 }
 
 func createViewCloseButton(parent: *Wnd)->*IconButton
+    where ends parent.children
 {
     let icon        = parent.theme().icon(.WndClose, parent.themeMetrics().chevron_Size)
     with let button = IconButton.create(parent, icon, id: "scope.view.close", flags: .Overlay | .CenterContent | .IconOnly)
@@ -210,6 +212,7 @@ func placeViewCloseButton(button: *IconButton, lane: Math.Rectangle)
 }
 
 func setViewCloseHint(button: *Wnd, name, action, shortcut: string)
+    where ends button.toolTipHints
 {
     button.setToolTip(Format.toString("% · %", name, action), shortcut)
 }
@@ -524,6 +527,7 @@ impl ViewerSearchOverlay
     const InsetX         = MarkPadX
 
     func create(parent: *Wnd)->*ViewerSearchOverlay
+        where ends parent.children
     {
         with let result = Wnd.create!{ViewerSearchOverlay}(parent, "scope.search.highlight")
         {
@@ -721,6 +725,7 @@ impl ViewerLoadingOverlay
 
     // Shows the mark, fading it in unless motion is reduced.
     mtd reveal()
+        where ends any Application.animator
     {
         if .isLocallyVisible()
         {
@@ -772,6 +777,7 @@ impl ViewerErrorView
 
     // Presents a viewer's diagnostic, with a rendering heading for a graphics failure.
     func fromDiagnostic(parent: *Wnd, reason: string, diagnostic: *const Viewer.FailureDiagnostic)->*ViewerErrorView
+        where result from nothing
     {
         if diagnostic.kind == .Rendering
         {

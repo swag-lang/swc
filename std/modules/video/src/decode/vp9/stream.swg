@@ -179,6 +179,8 @@ struct Stream
 impl Stream
 {
     mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, config: Configuration, width, height: s32, undisplayed: [..] const SampleEntry = []) fail
+        where ends .packets.displayed
+        where ends .packets.samples
     {
         try config.checkSupported()
         try DecodeOptions{}.checkImage(width, height, .RGB8)

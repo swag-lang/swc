@@ -242,6 +242,8 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, previe
 
 // Inspects explicit little-endian metadata and previews a supported native monochrome frame.
 func reportDicom(image: *BinaryImage, report: *Report, previews: *Array!{Preview})
+    where ends previews
+    where ends report.rows
 {
     let local = texts()
     image.bigEndian   = false

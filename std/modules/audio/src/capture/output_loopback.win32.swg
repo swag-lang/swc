@@ -46,8 +46,10 @@ impl CaptureOutputLoopback
     mtd const inputClockDriftPpm()->s32 => .stream.inputClockDriftPpm()
 
     // Waits up to `timeoutMs` for output packets and copies all available data to the queue.
-    mtd pump(timeoutMs: u32 = 0)->u32 fail => try .stream.pump(timeoutMs)
+    mtd pump(timeoutMs: u32 = 0)->u32 fail
+        where ends .stream => try .stream.pump(timeoutMs)
 
     // Stops loopback and releases the endpoint, event, and COM apartment resources.
-    mtd close() => .stream.close()
+    mtd close()
+        where ends .stream => .stream.close()
 }

@@ -43,6 +43,8 @@ impl SectionLabel
     // such as a count.
     #[Swag.Discardable]
     func paint(wnd: *Wnd, painter: *Painter, rect: Math.Rectangle, label: string)->f32
+        where ends any FontCache
+        where ends painter
     {
         let metrics = wnd.themeMetrics()
         let font    = wnd.theme().createDefaultFont(metrics.sectionLabel_FontSize, .SemiBold)
@@ -59,6 +61,8 @@ impl SectionLabel
     // Creates a section label naming `text` in `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, text: string, position: Math.Rectangle = {}, id: maybe WndId = null)->*SectionLabel
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{SectionLabel}(parent, null, position, id)
         {

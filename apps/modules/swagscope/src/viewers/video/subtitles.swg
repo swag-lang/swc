@@ -144,6 +144,7 @@ private func addSidecar(fileName: string, result: *Array!{*Subtitle.Track}) fail
 
 // Finds VLC-style sidecars: `movie.srt`, `movie.en.srt`, and other dotted qualifiers.
 func loadSidecars(fileName: string, result: *Array!{*Subtitle.Track})
+    where ends result
 {
     let folder = Path.directoryName(fileName)
     let stem   = Path.fileNameWithoutExtension(fileName)

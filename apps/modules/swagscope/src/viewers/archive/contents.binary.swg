@@ -132,6 +132,7 @@ private func iconFile(image: *BinaryImage, resources: *const Array!{PeResource},
 // Lists the resources of a program that are files of their own. Menus, dialogs, strings and
 // versions have a meaning only inside it, and stay in the report of the binary viewer.
 func collectExecutable(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     var image: BinaryImage
     try openContentsImage(path, ref image)
@@ -271,6 +272,7 @@ private func workbookDrawings(bytes: [..] const u8)->Array!{u8}
 
 // Lists the pictures of an older Office document, or every stream of an installer.
 func collectCompound(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     var image: BinaryImage
     try openContentsImage(path, ref image)

@@ -38,6 +38,9 @@ impl Mpeg2Stream
 {
     // Configures the decoder from the sequence headers of the track and installs its samples.
     mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
+        where ends .decoder.rowSlices
+        where ends .decoder.slices
+        where ends .sampleAtRank
     {
         try .decoder.configure(config)
         .shown  = {}
@@ -71,6 +74,7 @@ impl Mpeg2Stream
 
     // Replaces the container window while keeping the configured decoder.
     mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
+        where ends .sampleAtRank
     {
         .frames = #move frames
         .sampleAtRank.clear()
@@ -81,6 +85,8 @@ impl Mpeg2Stream
 
     // Extends the window with samples the reader has since indexed. A decode in flight goes on.
     mtd appendFrames(frames: [..] const SampleEntry) fail
+        where ends .frames
+        where ends .sampleAtRank
     {
         .frames.add(frames)
         .rankFrames()

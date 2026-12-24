@@ -367,6 +367,8 @@ impl Decoder
     }
 
     mtd decodeScanLine!{Rgb: bool}(destination: maybe [*] u8 = null)->[*] u8 fail
+        where result from me or destination
+        where ends .metadata
     {
         if .mcuLinesLeft == 0
         {
@@ -626,6 +628,7 @@ impl Decoder
     }
 
     mtd initScan()->bool fail
+        where ends .metadata
     {
         if .scanHeaderReady
         {
@@ -734,6 +737,7 @@ impl Decoder
     }
 
     mtd makeHuffTable(idx: s32, hs: *HuffTables)
+        where ends hs.baselineAc
     {
         let packAmplitude = idx >= MaxHuffTables / 2 and (.decOptions.decodePixels or (.progressiveFlag and .decOptions.decodeMetadata))
         let wideAc        = packAmplitude and not .progressiveFlag and .decOptions.decodePixels
@@ -981,6 +985,7 @@ impl Decoder
     }
 
     mtd initFirstScan() fail
+        where ends .metadata
     {
         let res = try .initScan()
         if not res

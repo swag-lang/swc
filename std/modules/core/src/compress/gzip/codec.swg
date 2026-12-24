@@ -110,6 +110,7 @@ impl Gzip
     // [[Core.Errors.InvalidFormatError]]. A hint or output beyond the limit fails with
     // [[Core.Errors.UnsupportedFormatError]].
     mtd decompress(buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max)->Array!{u8} fail
+        where .decoder.stream.stream keeps buffer
     {
         var result: #returntype
         try .decompress(ref result, buffer, hintSize, maxOutputSize)
@@ -121,6 +122,7 @@ impl Gzip
     // Overlap fails with [[Core.Errors.BadParameterError]]. An undersized output fails with
     // [[Core.Errors.UnsupportedFormatError]]. The call may modify `output` before failing.
     mtd decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
+        where .decoder.stream.stream keeps buffer
     {
         var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
         defer result.buffer = null
@@ -134,6 +136,7 @@ impl Gzip
     // array's storage fails with [[Core.Errors.BadParameterError]]. On failure the original
     // bytes and count are preserved. A growth can invalidate borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
+        where .decoder.stream.stream keeps buffer
     {
         if overlapsStorage(result, buffer)
         {
@@ -172,6 +175,7 @@ impl Gzip
     // The returned prefix is unverified. Use [[Core.Compress.Gzip.decompress]] to load the file
     // and validate its data, checksum, and size.
     mtd peekMember(buffer: [..] const u8, limit: u64)->Array!{u8} fail
+        where .decoder.stream.stream keeps buffer
     {
         var member: GzipMember
         let headerSize = try readGzipHeader(buffer, ref member)
@@ -187,6 +191,7 @@ impl Gzip
     // with [[Core.Errors.UnsupportedFormatError]]. Existing bytes and count survive failure,
     // but growth can invalidate borrowed views even when the call fails.
     mtd decompressMember(result: *Array!{u8}, buffer: [..] const u8, maxOutputSize: u64 = Swag.U64.Max, maxHeaderSize: u64 = Swag.U64.Max)->GzipMember fail
+        where .decoder.stream.stream keeps buffer
     {
         if overlapsStorage(result, buffer)
         {

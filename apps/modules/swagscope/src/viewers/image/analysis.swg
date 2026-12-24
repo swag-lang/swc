@@ -190,12 +190,14 @@ impl Panel
     }
 
     mtd setRendition(rendition: ImageRendition)
+        where ends any Surface
     {
         .analysis.rendition = rendition
         .applyInspection()
     }
 
     mtd setClippingMarks(marked: bool)
+        where ends any Surface
     {
         .analysis.markClipping = marked
         .applyInspection()
@@ -203,6 +205,7 @@ impl Panel
 
     // Restores the inspection of a picture opened again.
     mtd setInspection(rendition: ImageRendition, marked: bool)
+        where ends any Surface
     {
         .analysis.rendition    = rendition
         .analysis.markClipping = marked
@@ -220,6 +223,7 @@ impl Panel
 
     // Presents the picture as the reader inspects it; its decoded pixels stay as they are.
     mtd applyInspection()
+        where ends any Surface
     {
         let inspection = ImageInspection{rendition: .analysis.rendition,
                                          markClipping: .analysis.markClipping,
@@ -432,6 +436,7 @@ impl Panel
 
     // Asks for a zoom percentage, starting from the one in force.
     mtd createZoomDialog()->*EditDlg
+        where ends any Surface
     {
         let initial = Format.toString("%", .zoomPercent())
         let help    = Format.toString(texts().ui_ZoomRange, Viewer.zoomText(cast(u32, ImageView.MinZoom * 100)), Viewer.zoomText(cast(u32, ImageView.MaxZoom * 100)))
@@ -465,6 +470,7 @@ impl Panel
     }
 
     mtd promptZoom()
+        where ends any Surface
     {
         if .surface
         {
@@ -473,6 +479,7 @@ impl Panel
     }
 
     mtd setNamedChannel(arguments: [..] const string)
+        where ends any Surface
     {
         var options: ChannelRequest
         let parsed = catch Commands.parse(ref options, arguments) { return; }
@@ -594,6 +601,7 @@ impl Panel
 
     // Registers the command that returns the histogram to a caller; the others are actions of the view.
     mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
+        where ends catalog
     {
         let read = Commands.Binding{
             spec: {name: PictureCommands.ReadHistogram, title: texts().cmd_ReadHistogram,
@@ -628,6 +636,11 @@ impl Panel
 
     // Gives the lens the inspection of the pixels: the histogram, the channels and the scaling.
     mtd describeInspection(entries: *Viewer.LensEntries)
+        where entries keeps me
+        where entries.invoke keeps me
+        where entries.resolved.target keeps me
+        where ends any Lens.Results.sections
+        where ends any Lens.Section.entries
     {
         let local = texts()
         if .canAnalyze()

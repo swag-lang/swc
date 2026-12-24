@@ -98,6 +98,7 @@ impl Machine
 
     // Checks an `InterpolateAt` instruction: its sample exists, and its offset is one that every device accepts.
     mtd checkInterpolation(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
     {
         let mem   = lane.mem.storage()
         let unset = lane.unset.storage()

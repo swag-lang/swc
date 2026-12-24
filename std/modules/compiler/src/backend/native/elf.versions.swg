@@ -60,6 +60,8 @@ impl VersionTable
 {
     // Finds the version of each import. Symbol zero is the empty one, and the exports come last.
     mtd find(program: *const Native.Program, symbolCount: u64)
+        where ends .names
+        where ends .symbols
     {
         for ref import, i in program.imports where import.library == LibraryC
         {

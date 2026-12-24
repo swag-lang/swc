@@ -14,6 +14,7 @@ impl TextureLoader
     // Adds the image `name` to `scene` and returns its texture, or `NoTexture` when the file is
     // missing, broken, over a limit, or not under `baseDirectory`.
     mtd load(scene: *Scene, baseDirectory, name: string)->u32
+        where ends scene.textures
     {
         var relative = String.from(name)
         relative.replace('\\', "/")

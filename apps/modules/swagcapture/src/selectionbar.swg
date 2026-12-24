@@ -45,6 +45,8 @@ impl SelectionBar
 {
     // Creates the empty, hidden bar of `main` over `parent`.
     func create(main: *MainWnd, parent: *Wnd)->*SelectionBar
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{SelectionBar}(parent)
         {
@@ -320,6 +322,7 @@ impl SelectionBar
 
     // The typography toggles share their glyph and checked state with the lens.
     mtd addTextStyle()
+        where ends .children
     {
         .addButton(.main.icon(.Bold), ActionEdit.Bold, appStrings().prop_StyleBold, flags: .Toggle)
         .addButton(.main.icon(.Italic), ActionEdit.Italic, appStrings().prop_StyleItalic, flags: .Toggle)
@@ -376,6 +379,8 @@ impl SelectionBar
 
     // Adds the shapes a step marker can take to the mini-bar, the one in force checked.
     mtd addStepKinds()
+        where ends .children
+        where ends .items
     {
         let found = catch cast(maybe *FormStep, .main.getCapture()?.getSelectedBaseForm()) orelse null
         if not found
@@ -415,6 +420,8 @@ impl SelectionBar
 
     // Adds the number of the selected step marker to the mini-bar, as a stepper.
     mtd addStepNumber()
+        where ends .children
+        where ends .items
     {
         let found = catch cast(maybe *FormStep, .main.getCapture()?.getSelectedBaseForm()) orelse null
         if not found

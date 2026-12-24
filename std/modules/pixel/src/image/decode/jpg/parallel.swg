@@ -68,6 +68,7 @@ impl Decoder
 
     // Decodes a span of lines, counted from the top of the image.
     mtd decodeLines!{Rgb: bool}(pixels: [*] u8, keepGray: bool, firstLine: s32 = 0, lineCount: s32 = 0) fail
+        where ends .metadata
     {
         if keepGray
         {
@@ -162,6 +163,7 @@ impl Decoder
 
     // Decodes the whole image on several workers, or returns false and leaves the scan untouched.
     mtd decodeParallel!{Rgb: bool}(pixels: [*] u8, file: [..] const u8, keepGray: bool)->bool fail
+        where ends .metadata
     {
         let lanes = .parallelLanes()
         if lanes < 2

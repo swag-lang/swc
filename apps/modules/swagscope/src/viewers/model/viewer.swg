@@ -108,6 +108,7 @@ const HostRenderSettings: [?] string = [
 
 // Hides the rows of the settings the viewer drives.
 func hideHostSettings(options: *Prism.ViewOptions)
+    where ends options
 {
     for path in HostRenderSettings
     {
@@ -1380,6 +1381,7 @@ impl ModelView
     }
 
     mtd pickPresentedFrame(x, y: u32, expected: u64 = 0)->Prism.ViewPick
+        where ends any Prism.View
     {
         if let view = .view where .displayedFrame and (not expected or expected == .displayedFrame)
         {
@@ -1515,7 +1517,8 @@ impl ModelView
     }
 
     #[Swag.Discardable]
-    mtd createReadingCommand(id: WndId)->*IconButton => Viewer.createReadingCommandButton(.info, id)
+    mtd createReadingCommand(id: WndId)->*IconButton
+        where ends any Wnd.children => Viewer.createReadingCommandButton(.info, id)
 
     mtd resetCamera()
     {
@@ -1555,11 +1558,17 @@ impl ModelView
 
     // Opens the rendering, inspection and playback options.
     mtd showOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         .createOptionsSheet().doModal(.optionsButton, autoDestroy: true)
     }
 
     mtd createOptionsSheet()->*OptionSheet.View
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.hookOnEvent = func|view = me, sheet|(_, evt)
@@ -1799,6 +1808,8 @@ impl ModelView
     // own, with what the model shows checked. Each entry is the named command
     // `scope.model.setRenderMode`, as the lens and automation run it.
     mtd showRenderModeMenu()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         var lit  = true
@@ -1882,6 +1893,7 @@ impl ModelView
 
     // Shows the renderer diagnostic `diagnostic`, or the shaded model for `normal`.
     mtd showDiagnostic(diagnostic: RendererDiagnostic) fail
+        where .automationLighting keeps diagnostic
     {
         if not .canShowRenderView(diagnostic.screen)
         {
@@ -2056,6 +2068,11 @@ impl ModelView
     // command that flips it, a stepper as one command each way. The diagnostics of the renderer
     // appear once something is typed.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries keeps me
+        where entries.invoke keeps me
+        where entries.resolved.target keeps me
+        where ends any Lens.Results.sections
+        where ends any Lens.Section.entries
     {
         .describeTuningCommands(entries)
         if .view
@@ -2472,6 +2489,8 @@ impl ModelView
     }
 
     mtd selectCamera(index: u32)
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         .stopNavigation()
         .selectedCamera = index
@@ -2528,6 +2547,8 @@ impl ModelView
     }
 
     mtd resetAnimation()
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         .player = {}
         if not .clipNames.isEmpty()
@@ -2540,6 +2561,8 @@ impl ModelView
 
     // Takes over the players an animation command asks for: this viewer plays one clip at a time.
     mtd adoptCommandPlayers(players: [..] const Prism.AnimationPlayer) fail
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         if players.count > 1
         {
@@ -2563,6 +2586,8 @@ impl ModelView
 
     // Hands the player to the render thread, and keeps a clock running while it plays.
     mtd applyAnimation()
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         .cameraCadence = {}
         .sampleSceneCamera()
@@ -2588,6 +2613,8 @@ impl ModelView
 
     // Moves the clip by the time elapsed since the last frame asked for, for the next one.
     mtd advanceAnimation()
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
         .animationClock.restart()
@@ -2613,6 +2640,8 @@ impl ModelView
 
     // Plays or pauses the clip.
     mtd setAnimationPlaying(on: bool)
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         .player.paused = not on
         .applyAnimation()
@@ -2620,6 +2649,8 @@ impl ModelView
 
     // Plays clip `clip` from its start.
     mtd selectClip(clip: u32)
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         let cameraClip = .selectedCamera != 0 and Slice.contains(.summary.cameras.items[.selectedCamera - 1].clips.toSlice(), clip)
         .player = {clip: clip, looping: not cameraClip}
@@ -2627,6 +2658,8 @@ impl ModelView
     }
 
     mtd replayAnimation()
+        where ends .cameraPose.players
+        where ends any Prism.View
     {
         .player.time   = .player.speed < 0 ? .clipDurations[.player.clip] : 0
         .player.paused = false

@@ -56,6 +56,7 @@ impl Decoder
 {
     // Forgets everything.
     mtd clear()
+        where ends .signatures
     {
         .module  = null
         .places  = null
@@ -70,6 +71,8 @@ impl Decoder
 
     // Adds the instructions that belong to no function.
     mtd start()
+        where ends .code
+        where ends .positions
     {
         // A call that is refused something goes on after the first instruction, which ends it.
         .code.add(ByteInst{op: .Move})
@@ -80,6 +83,7 @@ impl Decoder
 
     // Returns the index of the signature that takes `params` and returns `returnType`.
     mtd signatureOf(returnType: IrType, params: [..] const IrType)->u32
+        where ends .shorter
     {
         var key: String
         key.append(cast(u8, '0'_u8 + cast(u8, returnType)))
@@ -114,6 +118,8 @@ impl Decoder
 
     // Adds function `index`, whose code waits for its first call. Returns false when its frame is too large.
     mtd addFunction(index: u32)->bool
+        where ends .functions
+        where ends .slotOffsets
     {
         .select(index)
         let function = unwrap .function
@@ -134,6 +140,7 @@ impl Decoder
 
     // Finds the signature of each function, which only the calls by address compare.
     mtd addSignatures()
+        where ends .shorter
     {
         if .functions.isEmpty() or .functions[0].signature != NoValue
         {

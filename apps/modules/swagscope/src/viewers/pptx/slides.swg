@@ -16,6 +16,7 @@ impl Panel
 {
     // Starts decoding the deferred slides that the reader needs, unless the worker is already busy.
     mtd requestSlides()
+        where ends .requested
     {
         if .decoding.isPending() or
            not .presentation.hasSlideSource() or

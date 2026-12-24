@@ -166,6 +166,7 @@ impl MeshSimplifier
     // which the simplifier reads until it is dropped. Triangles whose corners share a position
     // are left out.
     func create(positions: [..] const Vector3, indices: [..] const u32)->MeshSimplifier
+        where result from positions
     {
         var result = withPositions(positions)
         result.initTriangles(indices, [])
@@ -216,6 +217,7 @@ internal impl MeshSimplifier
 
     // The caller has already established that every position is distinct.
     func createUnique(positions: [..] const Vector3, indices: [..] const u32, locked: [..] const bool)->MeshSimplifier
+        where result from positions
     {
         var result = MeshSimplifier{positions: positions}
         result.canonical.resize(positions.count)
@@ -1172,6 +1174,7 @@ private impl MeshSimplifier
 // Four stable passes on the high word (error or Morton code) preserve
 // that tie break and leave the sorted result in the original slice.
 internal func sortMeshKeys(keys: [..] u64, scratch: *Array!{u64})
+    where ends scratch
 {
     if Slice.isSorted(keys)
     {

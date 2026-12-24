@@ -25,6 +25,7 @@ private struct LocationPathOptions
 impl ViewerPluginRegistry
 {
     mtd register(plugin: #move Viewer.LocationPlugin) fail
+        where ends .locations
     {
         if plugin.key.isEmpty() or
            plugin.key[0] < 'a' or
@@ -295,6 +296,7 @@ impl ViewerWindow
     }
 
     mtd computeLocationCommand(evt: *CommandStateEvent)->bool
+        where evt.icon.imageList keeps me
     {
         let entry = .index.locationCommand(evt.id)
         if not entry
@@ -353,6 +355,8 @@ impl ViewerWindow
     }
 
     mtd addLocationViewerActions(menu: *MenuCtrl, path: string)
+        where ends any Theme.res.icons
+        where ends menu.items
     {
         for entry in .index.locations
         {

@@ -103,6 +103,7 @@ func orderColors(result: *IndexedPixels, colors: [..] const u32)
 
 // Keeps every color of an RGBA image, or returns false when they exceed `limit`.
 internal func buildExactPalette(result: *IndexedPixels, pixels: [..] const u32, limit: u32)->bool
+    where ends result.colors
 {
     var table: ColorTable
     table.open(10)
@@ -215,6 +216,8 @@ internal impl PaletteSearch
 
     // Prepares the colors for about `searches` calls of `nearest`.
     mtd open(points: [..] const F32x4, searches: u64)
+        where ends .cells
+        where ends .groups
     {
         .groups.clear()
         var group = emptyGroup()
@@ -255,6 +258,7 @@ internal impl PaletteSearch
 
     #[Swag.Inline]
     mtd push(group: *CandidateGroup, used: *u32, point: F32x4, index: u32)
+        where ends .groups
     {
         let lane = deref used
         for axis in 4
@@ -271,6 +275,7 @@ internal impl PaletteSearch
     }
 
     mtd flush(group: *CandidateGroup, used: *u32)
+        where ends .groups
     {
         if deref used
         {
@@ -282,6 +287,7 @@ internal impl PaletteSearch
 
     // Lists the colors that can be the nearest one inside a cell.
     mtd fillCell(cell: u32)->u32
+        where ends .groups
     {
         // The margin covers the rounding of the cell position and of the distances.
         const Margin = 1e-4_f32
@@ -335,6 +341,7 @@ internal impl PaletteSearch
 
     #[Swag.Inline]
     mtd nearest(point: F32x4)->u32
+        where ends .groups
     {
         var span = .all
         if .cells.count
@@ -597,6 +604,7 @@ func ditherPixels(result: *IndexedPixels, pixels: [..] const u32, width: u32, po
 
 // Approximates an RGBA image with at most `limit` colors.
 internal func buildQuantizedPalette(result: *IndexedPixels, pixels: [..] const u32, width, limit: u32, dither: bool)
+    where ends result.colors
 {
     var samples = collectSamples(pixels)
     var points  = choosePoints(samples.toSlice(), limit)

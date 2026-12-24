@@ -255,6 +255,7 @@ impl MeshCook
     }
 
     mtd const enqueuePack(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache, context: *Streaming.DecodeContext)
+        where ends cache
     {
         if context.isCancelled()
         {
@@ -310,6 +311,7 @@ func geometryHead(primitive: *const Primitive, streams: GeometryStreams)->Stream
 // the simplifier's position groups and skip welding on unique geometry.
 // For page groups, vertexOf maps the local positions back to the source.
 func weldedSimplifier(positions: [..] const Vector3, streams: GeometryView, locked: [..] const bool, vertexOf: [..] const u32 = [])->MeshSimplifier
+    where result from positions
 {
     var mesh   = MeshSimplifier.withPositions(positions)
     let stride = streams.vertices.count ? streams.extras.count / streams.vertices.count : 0
@@ -474,6 +476,7 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
 // cluster hierarchy, whose cuts are its levels, and publishes the hierarchy alone.
 // Returns false when abandoned or when a usable source's hierarchy could not be cooked.
 func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache, encodedDigests = false)->bool fail
+    where ends cache
 {
     if context.isCancelled()
     {
@@ -575,6 +578,7 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *cons
 // Preserve the decoded source as a single lossless level when a cluster
 // page cannot be merged. Never publish that result under a hierarchy key.
 func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: StreamedGeometry, view: GeometryView, context: maybe *const Streaming.DecodeContext = null, baseOnly = false)->bool
+    where ends cooked.levels
 {
     deref cooked = catch ClusterLevel.cook(dag, context, baseOnly) orelse CookedMesh{}
     if context and context.isCancelled()

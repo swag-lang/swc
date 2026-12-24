@@ -98,6 +98,8 @@ impl Voice
 
     // Returns the next decoded buffer of the playback, empty once nothing remains to play.
     mtd readBuffer()->{ buffer: maybe [*] void, size: u64 } fail
+        where ends .codec
+        where ends .packetCodec
     {
         if .isBeforeLoopEnd()
         {
@@ -177,6 +179,8 @@ impl Voice
 
     // Moves decoding to the frame `target` of the source.
     mtd moveSource(target: u64)
+        where ends .codec
+        where ends .packetCodec
     {
         let file = unwrap .file
         .destroyCodec()
@@ -341,6 +345,9 @@ impl Voice
     }
 
     mtd closeBuffer()
+        where ends .codec
+        where ends .packetCodec
+        where ends .stream
     {
         closeData(me)
         .destroyCodec()
@@ -364,6 +371,7 @@ impl Voice
     }
 
     mtd destroyCodec()
+        where ends .codec
     {
         if not .codec
         {
@@ -391,6 +399,7 @@ impl Voice
     }
 
     mtd destroyPacketCodec()
+        where ends .packetCodec
     {
         if not .packetCodec
         {
@@ -718,6 +727,8 @@ impl Voice
     }
 
     mtd rewindData()
+        where ends .codec
+        where ends .packetCodec
     {
         .readFrame         = 0
         .streamCurSeek     = 0
@@ -733,6 +744,7 @@ impl Voice
     }
 
     mtd closeData(releaseSource = true)
+        where ends .stream
     {
         .readFrame         = 0
         .streamCurSeek     = 0

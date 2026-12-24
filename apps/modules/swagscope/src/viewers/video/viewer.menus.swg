@@ -20,6 +20,8 @@ impl Panel
 {
     // Builds the pointer menu from the same save-frame applicability as the named action.
     mtd createFrameMenu(time: string)->*MenuCtrl
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let timeText  = Format.toString(appStrings().cmd_CopyTime, time)
         let theme     = .theme()
@@ -37,6 +39,8 @@ impl Panel
     }
 
     mtd showFrameMenu(surfacePos: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let time = Viewer.timeText(.currentSeconds())
         let menu = .createFrameMenu(time)
@@ -153,6 +157,7 @@ impl Panel
 
     // Capture the relative origin before opening the modal: playback may continue behind it.
     mtd createTimeDialog()->*EditDlg
+        where ends any Surface
     {
         let strings = texts()
         return Viewer.createTimeDialog(me, .currentSeconds(), .video.durationInSeconds(), strings.cmd_GoToTime, strings.ui_TimeHelp, strings.ui_TimeError, strings.ui_Go, func(view, target)
@@ -163,6 +168,7 @@ impl Panel
     }
 
     mtd promptGoToTime()
+        where ends any Surface
     {
         if not .surface or not .hasFrame
         {
@@ -262,6 +268,7 @@ impl Panel
     mtd canGoToFrame()->bool => .hasFrame and .frameIndex < .video.frameCount()
 
     mtd createFrameDialog()->*EditDlg
+        where ends any Surface
     {
         let strings = texts()
         let count   = .video.frameCount()
@@ -303,6 +310,7 @@ impl Panel
     }
 
     mtd goToFrame(index: u64)
+        where ends .seekHistory.backVisits
     {
         .seekHistory.visit(.currentSeconds())
         .seekFrame(index)
@@ -315,6 +323,7 @@ impl Panel
     }
 
     mtd promptGoToFrame()
+        where ends any Surface
     {
         if not .surface or not .canGoToFrame()
         {
@@ -369,6 +378,7 @@ impl Panel
 
     // Keeps bottom subtitles and the playback hint above the floating transport.
     mtd layoutAroundTransport(height: f32)
+        where ends any Application.animator
     {
         let inset = height > 0 ? height + .themeMetrics().miniBar_Distance : 0
         if .transportInset == inset
@@ -657,6 +667,7 @@ impl Panel
     }
 
     mtd subtitleSettingsChanged()
+        where ends any Theme
     {
         .subtitleLastSeconds = -1
         .subtitleOverlay.applySettings()
@@ -666,6 +677,11 @@ impl Panel
 
     // Opens playback options above their button: play mode and speed.
     mtd showOptions(anchor: maybe *IconButton = null)
+        where ends anchor
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends any Wnd
+        where ends me
     {
         .pointerMoved()
         .showChoices(anchor orelse .optionsButton, func|view = me|(page) { view.describeOptions(page) })
@@ -673,6 +689,11 @@ impl Panel
 
     // Opens the sound and subtitle choices above their button.
     mtd showTracks(anchor: maybe *IconButton = null)
+        where ends anchor
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends any Wnd
+        where ends me
     {
         .pointerMoved()
         .showChoices(anchor orelse .tracksButton, func|view = me|(page) { view.describeTracks(page) })

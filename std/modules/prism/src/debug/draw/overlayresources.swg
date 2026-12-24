@@ -245,6 +245,9 @@ impl ShapePacking
 {
     // Appends the edges and faces of `geometry`, as the next shape.
     mtd add(geometry: *const ShapeGeometry)
+        where ends .edges
+        where ends .ranges
+        where ends .vertices
     {
         var radius: f32 = 0
         for point in geometry.edges
@@ -355,6 +358,7 @@ impl ShapeBuffer
     // Writes the shapes of `packing` after those stored, and empties the ranges of the shapes it
     // released; they must fit. Returns the bytes written.
     mtd append(device: IDevice, packing: *ShapePacking)->u64 fail
+        where ends .ranges
     {
         var table: Array!{u8}
         table.resize(packing.ranges.count * RangeBytes)

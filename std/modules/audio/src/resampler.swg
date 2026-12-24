@@ -122,6 +122,7 @@ impl Resampler
     // Up to 48 future input frames are retained before an output frame can be emitted. Input and
     // output must not alias. An empty input is valid and emits nothing.
     mtd addFrames(input: [..] const f32, output: *Array!{f32}) fail
+        where ends output
     {
         if .isEnded
         {
@@ -160,6 +161,7 @@ impl Resampler
     //
     // The number of emitted frames follows the accumulated rate ratio. Repeated calls do nothing.
     mtd end(output: *Array!{f32}) fail
+        where ends output
     {
         if .isEnded
         {

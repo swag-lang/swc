@@ -30,6 +30,7 @@ impl DrawSlotTable
 
     // Returns `count` writable entries of the table of frame slot `slot`, whose work is complete.
     mtd begin(device: IDevice, slot: u32, count: u64)->[..] u32 fail
+        where ends .buffers
     {
         .entry = 0
         if not count

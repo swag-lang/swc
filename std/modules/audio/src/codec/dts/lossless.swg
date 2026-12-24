@@ -81,6 +81,8 @@ impl LosslessFrame
 
     // Reads the headers of the frame at the start of `bytes`. Returns the offset of its band data.
     mtd readHeaders(bytes: [..] const u8, isSpeakerFeed: bool, shape: *FrameShape)->u64 fail
+        where ends .downmixCodes
+        where ends .sets
     {
         .sets.clear()
         .downmixCodes.clear()
@@ -268,6 +270,8 @@ impl LosslessFrame
 
     // Reads the channel sets and the duration of the frame at the start of `bytes`, which can end early.
     mtd readShape(bytes: [..] const u8, isSpeakerFeed: bool) fail
+        where ends .downmixCodes
+        where ends .sets
     {
         var shape: FrameShape
         discard try .readHeaders(bytes, isSpeakerFeed, ref shape)
@@ -398,6 +402,10 @@ impl LosslessFrame
 
     // Decodes the frame at the start of `bytes`.
     mtd decode(bytes: [..] const u8, isSpeakerFeed: bool) fail
+        where ends .downmixCodes
+        where ends .lowValues
+        where ends .sets
+        where ends .values
     {
         var shape: FrameShape
         let offset = try .readHeaders(bytes, isSpeakerFeed, ref shape)

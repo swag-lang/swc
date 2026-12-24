@@ -55,6 +55,8 @@ internal struct WeightedRows
 impl WeightedRows
 {
     internal mtd reset(width: u32)
+        where ends .combined
+        where ends .individual
     {
         .rowSize = width + 2
         .individual.resize(.rowSize * 2)
@@ -170,6 +172,8 @@ internal struct WideWeightedRows
 impl WideWeightedRows
 {
     internal mtd reset(width: u32)
+        where ends .combined
+        where ends .individual
     {
         .rowSize = width + 2
         .individual.resize(.rowSize * 2)

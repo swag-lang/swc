@@ -346,6 +346,9 @@ private impl Contraction
 // When this adds instructions, `places` gets the place of what comes before each instruction, and of the end: one
 // more than there were instructions. It is left as it is otherwise.
 func contractFloats(function: *IrFunction, places: maybe *Array!{u32} = null)
+    where ends function.slots
+    where ends function.values
+    where ends places
 {
     var hasProduct = false
     for ref inst in function.code

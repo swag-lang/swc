@@ -56,6 +56,7 @@ impl GraphPassCost
     // commands, written to `bounds` as `parts + 1` increasing positions from 0 to `items`. Every
     // range holds at least one item.
     mtd const cut(items, parts: u32, bounds: *Array!{u32})
+        where ends bounds
     {
         let total = .commands(items)
         let first = bounds.count
@@ -290,6 +291,7 @@ impl GraphBalance
 
     // Returns the index of the cost of a pass, creating it, and marks it seen in this frame.
     mtd costOf(key: u64)->u32
+        where ends .costs
     {
         for ref cost, index in .costs where cost.key == key
         {
@@ -303,6 +305,7 @@ impl GraphBalance
 
     // Starts a frame of `passes`: drops the costs of passes long gone, and gives each pass its key.
     mtd begin(passes: [..] const GraphPassEntry)
+        where ends .keys
     {
         .frame += 1
         var index = 0_u64

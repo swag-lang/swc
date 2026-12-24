@@ -303,6 +303,8 @@ impl MapImages
     // Returns the texture of a map that fills its slot alone, or an absent one when its image cannot
     // be read.
     mtd load(scene: *Scene, files: *FileLocator, map: *const MaterialMap)->TextureRef
+        where ends scene.imageFiles
+        where ends scene.images
     {
         let path = files.locate(map.directory, map.name)
         if path.isEmpty() or Swag.isCancelled()

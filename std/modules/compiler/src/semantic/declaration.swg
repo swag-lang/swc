@@ -654,6 +654,8 @@ private func readAccess(program: *Program, unit: u32, node: NodeId, traits: *Tra
 
 // Adds the type of the struct or of the union that a symbol declares.
 func addStructType(program: *Program, name: NameId, id: SymbolId)->TypeId
+    where ends program.types.records
+    where ends program.types.structs
 {
     let type   = program.types.addStruct(name, id)
     let symbol = ref program.symbols[id]
@@ -993,6 +995,9 @@ private func receiverAround(program: *Program, parent: SymbolId)->TypeId
 
 // Returns the place of a function in the module, which it now needs.
 func targetOf(program: *Program, index: u32)->u32
+    where ends program.module.functions
+    where ends program.needed
+    where ends program.owners
 {
     let info = program.function(index)
     if info.shared != 0

@@ -32,6 +32,8 @@ private struct BinaryReader
 }
 
 func parseBinary(bytes: [..] const u8, document: *Document) fail
+    where ends document.elements
+    where ends document.values
 {
     if bytes.count < HeaderBytes
     {

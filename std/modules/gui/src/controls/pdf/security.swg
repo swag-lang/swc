@@ -126,6 +126,7 @@ private func aes256PasswordHash(password, salt: [..] const u8, revision: s64)->[
 impl PdfParser
 {
     mtd initializeAes256(dictionary: u32, password: [..] const u8) fail
+        where ends .nodes
     {
         let user        = .dict(dictionary, "U")
         let encrypted   = .dict(dictionary, "UE")

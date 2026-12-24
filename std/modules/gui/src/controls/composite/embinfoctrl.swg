@@ -222,6 +222,9 @@ impl InfoBar
     // under it rises instead of jumping; only then is it destroyed. A second dismissal while it
     // leaves does nothing.
     mtd dismiss()
+        where ends any Application.animator.animations
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         if .dismissing
         {

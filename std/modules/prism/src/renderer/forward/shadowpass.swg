@@ -54,6 +54,7 @@ impl ShadowPass
     mtd const itemCount()->u32 => cast(u32, .keys.count + .culled.buckets.count + .clusters.count)
 
     mtd const recordCasters(commands: *CommandList, record: u32, items: GraphItems)
+        where ends commands.commands
     {
         let keys  = .keys.count
         let first = Math.min(cast(u64, items.first), keys)

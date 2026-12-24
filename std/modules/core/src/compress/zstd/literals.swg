@@ -278,6 +278,7 @@ impl HuffmanTable
     }
 
     mtd decodeFour(output: [..] u8, source: [..] const u8) fail
+        where ends .pairs
     {
         let segment = (output.count + 3) / 4
         if source.count < 6 or segment * 3 > output.count
@@ -369,6 +370,8 @@ struct LiteralDecoder
 impl LiteralDecoder
 {
     mtd decode(source: [..] const u8, limit: u64)->{ literals: [..] const u8, consumed: u64 } fail
+        where result from me or source
+        where ends .table.pairs
     {
         if not source.count
         {

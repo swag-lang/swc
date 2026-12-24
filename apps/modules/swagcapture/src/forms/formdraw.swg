@@ -14,6 +14,7 @@ struct FormDraw
 impl FormDraw
 {
     mtd setDefaultShape()
+        where ends .points
     {
         .points.clear()
         .points.add({48, 0})

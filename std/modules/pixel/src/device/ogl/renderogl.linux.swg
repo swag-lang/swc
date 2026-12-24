@@ -17,6 +17,8 @@ private func xcbSurface(rc: OglContext)->*Ogl.Platform.Xcb.Surface => cast #unco
 internal impl NativeRenderOgl
 {
     mtd createWindowContext(renderHandle: maybe *const void, width, height: s32, mainRC: maybe *const void = null)->OglContext fail
+        where result from renderHandle or mainRC
+        where ends mainRC
     {
         var context: *Ogl.Platform.Xcb.Context
         if mainRC
@@ -75,6 +77,7 @@ internal impl NativeRenderOgl
     }
 
     mtd deleteContextHandle(handle: maybe *const void)
+        where ends handle
     {
         if handle
         {

@@ -212,6 +212,7 @@ impl ViewCommands
     // Keep this provider at its original address, along with its camera, view, and callback
     // captures, until the target is removed. See [[Core.Commands.Catalog.add]] for registration errors.
     mtd const register(catalog: *Commands.Catalog, target, label: string) fail
+        where ends catalog
     {
         let cameraDisabled = not .cameraReady
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""

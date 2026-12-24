@@ -237,6 +237,7 @@ impl LogEvents
     }
 
     mtd retranslate()
+        where ends any Header.items
     {
         let text = texts()
         .toggle.toolTip = text.ui_LogEvents
@@ -452,6 +453,7 @@ impl LogEvents
 
     // Lists only the events of the chosen period, and divides it into shorter ones.
     mtd zoomTime()
+        where ends any ListCtrl
     {
         if .canZoom()
         {
@@ -462,6 +464,7 @@ impl LogEvents
     }
 
     mtd setRange(range: LogTimeRange)
+        where ends any ListCtrl
     {
         .range = range
         .histogram.select({})
@@ -473,6 +476,7 @@ impl LogEvents
     // Chooses the period that holds `time` and goes to its first listed event from there on.
     // Returns false when that period has none.
     mtd goToTime(time: u64)->bool
+        where ends any Panel.children
     {
         let timeline = ref .histogram.timeline
         let index    = timeline.indexAt(time)
@@ -607,6 +611,7 @@ impl LogEvents
 
     // Marks the listed event the text stands in, without moving the text.
     mtd mark(offset: u64)
+        where ends any ListCtrl
     {
         let current = .view.logNavigation.index.lastStartingAt(offset)
         if current == Swag.U64.Max or

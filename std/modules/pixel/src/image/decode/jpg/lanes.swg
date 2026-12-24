@@ -417,6 +417,9 @@ impl Decoder
     //
     // Returns false for an irregular scan: the serial decoder then reports its errors.
     mtd decodeLanes(joined: *JoinedLanes, file: [..] const u8, laneCount: u64)->bool fail
+        where joined.lanes keeps file
+        where joined.lanes keeps me
+        where ends joined.lanes
     {
         // Shorter lanes spend too much of their data on falling into step.
         const MinLaneBytes = 4096

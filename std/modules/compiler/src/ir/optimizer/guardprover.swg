@@ -1,0 +1,1985 @@
+#global internal
+
+using Core
+
+// Removes the tests that lead to a trap when what comes before shows that they always pass.
+//
+// Each test asks a question such as `is index + 1 at most count`, and the answer is looked for from the value to what it is
+// computed from, through the branches that the program took to reach the test. A counter is proven by induction: what holds
+// when its loop starts, and when a turn that began with it goes on, holds at each turn.
+//
+// A name stands for what a value holds between one of its definitions and the next one. `Definitions` tells the values that
+// have a single one, and each definition or merge of the others gets a name of its own.
+struct GuardProver
+{
+    private
+    {
+        graph:       maybe *FlowGraph
+        definitions: maybe *Definitions
+        placer:      MergePlacer
+        walk:        TreeWalk
+        names:       Array!{Name}       // The values of the function first
+        code:        Array!{IrInst}     // Code of the function, on names
+        current:     Array!{u32}        // Name of each variable at this point of the walk
+        saved:       Array!{Merge}      // Names to restore when the walk leaves a block
+        inputs:      Array!{u32}        // Names that reach each merge, in the order of the predecessors
+        mergeNames:  Array!{u32}        // Name of each merge of `placer`
+        facts:       Array!{Fact}
+        derived:     Array!{Derived}
+        assumed:     Array!{Assumption}     // Conditions of the choices being followed
+        firstNow:    u32                    // From this one on, `assumed` tells about the moment being looked at
+        active:      Array!{Question}       // Questions on merges being answered, which the turns before can use
+        ranges:      Array!{KnownRange}     // Ends found for the test being looked at
+        steps:       u32                    // What can still be tried for this test
+        findsSign:   bool                   // The question is already about a sign
+        isDerived:   bool                   // The question is already about what is made of the value that another one is about
+        passes:      Array!{Pass}
+    }
+}
+
+private struct Name
+{
+    at:    u32     // Index of its definition in the code, or [[Compiler.NoValue]] for a parameter or a merge
+    block: u32     // Block of this definition
+    type:  IrType
+    input: u32 = NoValue     // First entry in `inputs`, for a merge
+    facts: u32 = NoValue     // First of its facts
+    maker: u32 = NoValue     // First of the names that are made of this one, in `derived`
+}
+
+// Names a value that is computed from another one, and that can tell about it.
+private struct Derived
+{
+    name: u32
+    next: u32     // Next one made of the same value
+}
+
+// Tells what a fact says of a name `x` and of another number `y`.
+private enum Relation: u8
+{
+    Equal
+    Different
+    BelowS     // `x < y`, both read as signed
+    AtMostS
+    AboveS
+    AtLeastS
+    BelowU     // The same, both read as unsigned
+    AtMostU
+    AboveU
+    AtLeastU
+    ExactS     // `x` is a sum, a difference or a truncation that loses nothing, read as signed
+    ExactU
+}
+
+private struct Fact
+{
+    relation: Relation
+    other:    u32     // Name of `y`, or [[Compiler.NoValue]] when it is `bits`
+    bits:     u64
+    block:    u32     // The fact holds in this block and in those that it dominates
+    from:     u32     // When it is not [[Compiler.NoValue]], the fact only holds on the way from this block to `block`
+    next:     u32     // Next fact on the same name
+}
+
+// Holds a value that a test tells to have lost a part of its number.
+private struct Result
+{
+    name:     u32 = NoValue
+    isSigned: bool
+}
+
+// Holds the result of `rangeOf` for the same arguments.
+private struct KnownRange
+{
+    value:    u32
+    depth:    u32
+    moment:   Moment
+    isSigned: bool
+    isLeast:  bool
+    end:      Wide
+}
+
+private struct Assumption
+{
+    condition: u32
+    isTrue:    bool
+}
+
+private struct Pass
+{
+    block:  u32
+    target: u32
+}
+
+// Stands for a moment of the program: the end of a block, or the way from this block to one that follows it.
+private struct Moment
+{
+    block: u32
+    next:  u32 = NoValue
+}
+
+// Holds a number of 65 bits or more.
+private struct Wide
+{
+    low:  u64
+    high: s64
+}
+
+// Asks whether `value` is at most `base + offset`, or at least when `isLeast` is set.
+private struct Question
+{
+    value:        u32
+    base:         u32      // [[Compiler.NoValue]] stands for zero
+    isSigned:     bool     // Reads `value` as a signed number
+    isBaseSigned: bool     // Reads `base` as one
+    isLeast:      bool
+    offset:       Wide
+}
+
+private const MaxSteps = 400_u32     // Work spent on one test
+private const MaxDepth = 24_u32      // Definitions and facts between a value and what it is compared with
+private const MaxRange = 5_u32       // The same, to find the range of a value
+
+private impl Wide
+{
+    #[Swag.Inline]
+    func of(bits: u64, isSigned: bool)->Wide => Wide{bits, isSigned ? cast #bit (s64, bits) >> 63 : 0}
+
+    #[Swag.Inline]
+    func of(value: s64)->Wide => Wide{cast #bit (u64, value), value >> 63}
+
+    #[Swag.Inline]
+    mtd const plus(other: Wide)->Wide
+    {
+        let low = .low + #wrap other.low
+        return Wide{low, .high + #wrap other.high + #wrap (low < .low ? 1_s64 : 0)}
+    }
+
+    #[Swag.Inline]
+    mtd const negated()->Wide
+    {
+        return Wide{0 - #wrap .low, 0 - #wrap .high - #wrap (.low != 0 ? 1_s64 : 0)}
+    }
+
+    #[Swag.Inline]
+    mtd const minus(other: Wide)->Wide => .plus(other.negated())
+
+    #[Swag.Inline]
+    mtd const isBelow(other: Wide)->bool => .high != other.high ? .high < other.high : .low < other.low
+
+    #[Swag.Inline]
+    mtd const isAtMost(other: Wide)->bool => not other.isBelow(me)
+
+    mtd const isNegative()->bool => .high < 0
+    mtd const isZero()->bool     => .high == 0 and .low == 0
+}
+
+impl GuardProver
+{
+    // Removes tests of `function`, and tells whether there were some. `graph` must be built.
+    //
+    // A test that always passes becomes a jump. The blocks that nothing reaches any more stay.
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        // What enters the function and a loop at the same place has no merge.
+        if not hasStop(function) or graph.predecessorsOf(0).count != 0
+        {
+            return false
+        }
+
+        .graph       = graph
+        .definitions = graph.describeValues(function)
+        .nameValues(function)
+        .findFacts(function)
+        .passes.clear()
+        for block in graph.order
+        {
+            let last = ref .code[function.blocks[block].first + function.blocks[block].count - 1]
+            if last.op != .Branch or last.a == last.b
+            {
+                continue
+            }
+
+            let stopsYes = isStop(function, last.a)
+            if stopsYes == isStop(function, last.b)
+            {
+                continue
+            }
+
+            .steps = MaxSteps
+            .ranges.clear()
+            if .decide(last.dst, not stopsYes, {block}, MaxDepth)
+            {
+                .passes.add(Pass{block, stopsYes ? last.b : last.a})
+            }
+        }
+
+        for pass in .passes
+        {
+            let last = function.terminatorOf(pass.block)
+            deref last = {op: .Jump, dst: NoValue, a: pass.target, b: NoValue, position: last.position}
+        }
+
+        return .passes.count != 0
+    }
+
+    // Tells whether a test of `function` can end the program.
+    private func hasStop(function: *IrFunction)->bool
+    {
+        for i in cast(u32, function.blocks.count)
+        {
+            let last = function.terminatorOf(i)
+            if last.op == .Branch and isStop(function, last.a) != isStop(function, last.b)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+}
+
+// Returns whether `block` stops the program.
+#[Swag.Inline]
+private func isStop(function: *IrFunction, block: u32)->bool => function.terminatorOf(block).op == .Trap
+
+// Names.
+private impl GuardProver
+{
+    mtd nameValues(function: *IrFunction)
+    {
+        let definitions = unwrap .definitions
+        let count       = function.values.count
+        .names.clear()
+        .facts.clear()
+        for i in count
+        {
+            let home = definitions.block[i]
+            deref append(ref .names) = Name{definitions.at[i], home == NoValue ? 0_u32 : home, function.values[i]}
+        }
+
+        .code.clear()
+        .code.add(rangeOf(ref function.code, 0, function.code.count))
+        if definitions.hasVariables
+        {
+            .placeMerges(function)
+            .nameVariables(function)
+        }
+    }
+
+    mtd placeMerges(function: *IrFunction)
+    {
+        let graph      = unwrap .graph
+        let isVariable = .definitions!.isVariable.storage()
+        .placer.start(function.blocks.count, function.values.count)
+        reset(ref .current, function.values.count, NoValue)
+        for ref block, i in function.blocks
+        {
+            for at in block.first until block.first + block.count
+            {
+                let inst = ref function.code[at]
+                visitReads(function, inst)
+                {
+                    // `current` holds the last block that writes each variable for now.
+                    if isVariable[deref operand] and .current[deref operand] != i
+                    {
+                        .placer.addRead(deref operand, cast(u32, i))
+                    }
+                }
+
+                if writesValue(inst) and isVariable[inst.dst]
+                {
+                    .current[inst.dst] = cast(u32, i)
+                    .placer.addDefinition(inst.dst, cast(u32, i))
+                }
+            }
+        }
+
+        graph.findFrontiers()
+        .placer.place(graph, onlyLive: true)
+        reset(ref .mergeNames, .placer.merges.count, NoValue)
+        .inputs.clear()
+        for block in graph.order
+        {
+            let sources = graph.predecessorsOf(block).count
+            var merge   = .placer.head[block]
+            while merge != NoValue
+            {
+                .mergeNames[merge]       = cast(u32, .names.count)
+                deref append(ref .names) = Name{NoValue, block, function.values[.placer.merges[merge].value], input: cast(u32, .inputs.count)}
+                for sources
+                {
+                    .inputs.add(NoValue)
+                }
+
+                merge = .placer.merges[merge].next
+            }
+        }
+    }
+
+    mtd nameVariables(function: *IrFunction)
+    {
+        let graph      = unwrap .graph
+        let isVariable = .definitions!.isVariable.storage()
+        .saved.clear()
+        reset(ref .current, function.values.count, NoValue)
+        for i in function.paramCount
+        {
+            .current[i] = i
+            if isVariable[i]
+            {
+                .names[i] = Name{NoValue, 0, function.values[i]}
+            }
+        }
+
+        .walk.start()
+        while .walk.next(graph)
+        {
+            if .walk.leaves
+            {
+                while .saved.count > .walk.mark
+                {
+                    let it = .saved.popBack()
+                    .current[it.value] = it.next
+                }
+
+                continue
+            }
+
+            .walk.mark = cast(u32, .saved.count)
+            let index = .walk.block
+            var merge = .placer.head[index]
+            while merge != NoValue
+            {
+                .define(.placer.merges[merge].value, .mergeNames[merge])
+                merge = .placer.merges[merge].next
+            }
+
+            let block = function.blocks[index]
+            for at in block.first until block.first + block.count
+            {
+                // The arguments of the calls keep their values, which nothing looks at.
+                let inst   = ref .code[at]
+                let traits = traitsOf(inst)
+                if not (traits & .ReadsList)
+                {
+                    visitReads(function, inst)
+                    {
+                        if isVariable[deref operand]
+                        {
+                            deref operand = .current[deref operand]
+                        }
+                    }
+                }
+
+                if traits & .Writes and inst.dst != NoValue and isVariable[inst.dst]
+                {
+                    let name = cast(u32, .names.count)
+                    deref append(ref .names) = Name{at, index, function.values[inst.dst]}
+                    .define(inst.dst, name)
+                    inst.dst = name
+                }
+            }
+
+            let next = successorsOf(function.terminatorOf(index))
+            if next.count > 0
+            {
+                .feed(index, next.first)
+            }
+
+            if next.count > 1
+            {
+                .feed(index, next.second)
+            }
+        }
+    }
+
+    mtd define(variable, name: u32)
+    {
+        deref append(ref .saved) = Merge{variable, .current[variable]}
+        .current[variable]       = name
+    }
+
+    // Gives the names at the end of `block` to the merges of `target`.
+    mtd feed(block, target: u32)
+    {
+        var merge = .placer.head[target]
+        if merge == NoValue
+        {
+            return
+        }
+
+        var place = 0_u32
+        for source, i in .graph!.predecessorsOf(target) where source == block
+        {
+            place = cast(u32, i)
+        }
+
+        while merge != NoValue
+        {
+            .inputs[.names[.mergeNames[merge]].input + place] = .current[.placer.merges[merge].value]
+            merge = .placer.merges[merge].next
+        }
+    }
+
+    // Returns the instruction that computes a name, or null.
+    #[Swag.Inline]
+    mtd definitionOf(name: u32)->maybe *IrInst
+    {
+        let at = name == NoValue ? NoValue : .names[name].at
+        return at == NoValue ? null : ref .code[at]
+    }
+
+    // Returns the constant that a name is, with the bits above its type at zero.
+    #[Swag.Inline]
+    mtd constantOf(name: u32)->Folded
+    {
+        let def = .definitionOf(name)
+        return def and def.op == .Const ? Folded{true, def.imm & maskOf(def.type)} : Folded{}
+    }
+}
+
+// Facts.
+private impl GuardProver
+{
+    // Lists what the branches tell about the names, each one where it holds.
+    mtd findFacts(function: *IrFunction)
+    {
+        let graph = unwrap .graph
+        .derived.clear()
+        for i in cast(u32, .names.count)
+        {
+            let def = .definitionOf(i)
+            if not def
+            {
+                continue
+            }
+
+            switch def.op
+            {
+            case .Truncate, .ShrU, .DivU, .RemU:
+                .addDerived(def.a, i)
+
+            case .Add, .And, .Select where def.type != .I8:
+                .addDerived(def.a, i)
+                .addDerived(def.b, i)
+
+            default:
+                break
+            }
+        }
+
+        for block in graph.order
+        {
+            let last = ref .code[function.blocks[block].first + function.blocks[block].count - 1]
+            if last.op != .Branch or last.a == last.b
+            {
+                continue
+            }
+
+            for target, side in [last.a, last.b]
+            {
+                let isAlone = graph.predecessorsOf(target).count == 1
+                .addCondition(last.dst, side == 0, target, isAlone ? NoValue : block, 6)
+            }
+        }
+    }
+
+    mtd addDerived(name, from: u32)
+    {
+        if name != NoValue and not .constantOf(name).isKnown
+        {
+            deref append(ref .derived) = Derived{from, .names[name].maker}
+            .names[name].maker         = cast(u32, .derived.count - 1)
+        }
+    }
+
+    mtd addFact(name: u32, relation: Relation, other: u32, bits: u64, block, from: u32)
+    {
+        let owner = ref .names[name]
+        .facts.add(Fact{relation, other, bits, block, from, owner.facts})
+        owner.facts = cast(u32, .facts.count - 1)
+    }
+
+    // Adds what a condition tells when it holds, or when it does not.
+    mtd addCondition(condition: u32, holds: bool, block, from, depth: u32)
+    {
+        let def = .definitionOf(condition)
+        if not def or depth == 0 or not isInteger(def.type)
+        {
+            return
+        }
+
+        switch def.op
+        {
+        case .Copy:
+            .addCondition(def.a, holds, block, from, depth - 1)
+
+        case .And, .Or where def.type == .I8:
+            if holds == (def.op == .And)
+            {
+                .addCondition(def.a, holds, block, from, depth - 1)
+                .addCondition(def.b, holds, block, from, depth - 1)
+            }
+
+        case .Select where def.type == .I8:
+
+            // One side of a choice between truth values is often a constant: the other side then holds, and so does the choice.
+            let yes = .constantOf(def.a)
+            let no  = .constantOf(def.b)
+            if yes.isKnown and (yes.bits != 0) != holds
+            {
+                .addCondition(cast(u32, def.imm), false, block, from, depth - 1)
+                .addCondition(def.b, holds, block, from, depth - 1)
+            }
+            else if no.isKnown and (no.bits != 0) != holds
+            {
+                .addCondition(cast(u32, def.imm), true, block, from, depth - 1)
+                .addCondition(def.a, holds, block, from, depth - 1)
+            }
+
+        case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
+            if def.a == NoValue or def.b == NoValue
+            {
+                return
+            }
+
+            let result = holds ? Result{} : .resultTestedBy(def)
+            if result.name != NoValue
+            {
+                // The order of the operands follows from it.
+                .addFact(result.name, result.isSigned ? .ExactS : .ExactU, NoValue, 0, block, from)
+                return
+            }
+
+            let relation = relationOf(def.op, holds)
+            .addFact(def.a, relation, def.b, 0, block, from)
+            .addFact(def.b, mirrorOf(relation), def.a, 0, block, from)
+            let bits = .constantOf(def.b)
+            if bits.isKnown and bits.bits == 0 and .isTruth(def.a) and def.op <= .Ne
+            {
+                .addCondition(def.a, holds == (def.op == .Ne), block, from, depth - 1)
+            }
+
+            .addShifted(def.a, relation, .constantOf(def.b), block, from)
+            .addShifted(def.b, mirrorOf(relation), .constantOf(def.a), block, from)
+
+        default:
+            break
+        }
+    }
+
+    // Returns whether a name is only 0 or 1.
+    mtd isTruth(name: u32)->bool
+    {
+        let def = .definitionOf(name)
+        if not def
+        {
+            return false
+        }
+
+        return traitsOf(def.op) & .Compares or
+               def.op == .MemEqual or
+               def.type == .I8 and
+               (def.op == .And or def.op == .Or) and
+               .isCompared(def.a) and
+               .isCompared(def.b)
+    }
+
+    mtd isCompared(name: u32)->bool
+    {
+        let def = .definitionOf(name)
+        return def and traitsOf(def.op) & .Compares
+    }
+
+    // Returns the sum, the difference or the conversion that `def` tells to lose a part of its number.
+    mtd resultTestedBy(def: *const IrInst)->Result
+    {
+        if def.op != .LtU and def.op != .LtS and def.op != .Ne
+        {
+            return {}
+        }
+
+        let left  = .definitionOf(def.a)
+        let right = .definitionOf(def.b)
+        switch def.op
+        {
+        case .LtU:
+            if not left or left.op != .Add or left.a != def.b and left.b != def.b
+            {
+                return {}
+            }
+
+            // A constant whose highest bit is set is read as a number that the sum takes away.
+            return .isTaken(left.a) or .isTaken(left.b) ? Result{} : Result{def.a, false}
+
+        case .LtS:
+
+            // One operand is a constant whose sign tells which side to test.
+            for i in 2_u32
+            {
+                let sum = i == 0 ? left : right
+                if not sum or sum.op != .Add
+                {
+                    continue
+                }
+
+                let source = i == 0 ? def.b : def.a
+                let added  = sum.a == source ? .constantOf(sum.b) : sum.b == source ? .constantOf(sum.a) : Folded{}
+                if added.isKnown and (signedOf(added.bits, sum.type) < 0) == (i == 1)
+                {
+                    return Result{i == 0 ? def.a : def.b, true}
+                }
+            }
+
+            let zero = .constantOf(def.b)
+            return zero.isKnown and zero.bits == 0 ? Result{.resultOf(def.a), true} : Result{}
+
+        case .Ne:
+            for i in 2_u32
+            {
+                let wide   = i == 0 ? left : right
+                let whole  = i == 0 ? def.b : def.a
+                let narrow = wide and (wide.op == .ExtendS or wide.op == .ExtendU) ? .definitionOf(wide.a) : null
+                if wide and narrow and narrow.op == .Truncate and narrow.a == whole
+                {
+                    return Result{wide.a, wide.op == .ExtendS}
+                }
+            }
+
+            return {}
+
+        default:
+            return {}
+        }
+    }
+
+    // Tells whether adding a name takes a number away, which is how a constant whose highest bit is set is read.
+    mtd isTaken(name: u32)->bool
+    {
+        let bits = .constantOf(name)
+        return bits.isKnown and signedOf(bits.bits, .names[name].type) < 0
+    }
+
+    // Returns the sum or the difference that `name` tells to overflow when it is negative, or [[Compiler.NoValue]].
+    //
+    // The name is `(a ^ r) & (b ^ r)` for a sum `r`, and `(a ^ b) & (a ^ r)` for a difference.
+    mtd resultOf(name: u32)->u32
+    {
+        let both = .definitionOf(name)
+        if not both or both.op != .And
+        {
+            return NoValue
+        }
+
+        let first  = .definitionOf(both.a)
+        let second = .definitionOf(both.b)
+        if not first or not second or first.op != .Xor or second.op != .Xor
+        {
+            return NoValue
+        }
+
+        for result in [first.a, first.b, second.a, second.b]
+        {
+            let def = .definitionOf(result)
+            if not def or def.op != .Add and def.op != .Sub
+            {
+                continue
+            }
+
+            let pairs: [2] {x, y: u32} = [def.op == .Add ? {def.a, result} : {def.a, def.b},
+                                          def.op == .Add ? {def.b, result} : {def.a, result}]
+            if isPair(first, pairs[0].x, pairs[0].y) and isPair(second, pairs[1].x, pairs[1].y) or isPair(second, pairs[0].x, pairs[0].y) and isPair(first, pairs[1].x, pairs[1].y)
+            {
+                return result
+            }
+        }
+
+        return NoValue
+    }
+
+    // Reads `x - first <= last - first`, which tells both ends of `x`.
+    mtd addShifted(name: u32, relation: Relation, limit: Folded, block, from: u32)
+    {
+        let def = .definitionOf(name)
+        if not limit.isKnown or not def or def.op != .Add or relation != .BelowU and relation != .AtMostU
+        {
+            return
+        }
+
+        let added = .constantOf(def.b)
+        let most  = relation == .AtMostU ? limit.bits : limit.bits - #wrap 1
+        if not added.isKnown or limit.bits == 0
+        {
+            return
+        }
+
+        let first = (0 - #wrap added.bits) & maskOf(def.type)
+        if first <= maskOf(def.type) - most
+        {
+            .addFact(def.a, .AtLeastU, NoValue, first, block, from)
+            .addFact(def.a, .AtMostU, NoValue, first + most, block, from)
+            return
+        }
+
+        // The range goes through zero, from a negative number.
+        let below = 0 - #wrap cast #bit (u64, signedOf(first, def.type))
+        if signedOf(first, def.type) < 0 and below <= most and most - below <= maskOf(def.type) >> 1
+        {
+            .addFact(def.a, .AtLeastS, NoValue, first, block, from)
+            .addFact(def.a, .AtMostS, NoValue, most - below, block, from)
+        }
+    }
+
+    // Returns whether a fact holds at a moment.
+    #[Swag.Inline]
+    mtd holdsAt(fact: *const Fact, moment: Moment)->bool
+    {
+        return fact.from == NoValue
+               ? .graph!.dominates(fact.block, moment.block)
+               : fact.from == moment.block and fact.block == moment.next
+    }
+
+    // Returns whether a fact of this kind is known about a name.
+    mtd hasFact(name: u32, relation: Relation, moment: Moment)->bool
+    {
+        var at = .names[name].facts
+        while at != NoValue
+        {
+            let fact = ref .facts[at]
+            if fact.relation == relation and .holdsAt(fact, moment)
+            {
+                return true
+            }
+
+            at = fact.next
+        }
+
+        return false
+    }
+}
+
+private func isPair(inst: *const IrInst, x, y: u32)->bool => inst.a == x and inst.b == y or inst.a == y and inst.b == x
+
+// Returns what a comparison tells of its first operand.
+private func relationOf(op: IrOp, holds: bool)->Relation
+{
+    switch op
+    {
+    case .Eq:  return holds ? .Equal : .Different
+    case .Ne:  return holds ? .Different : .Equal
+    case .LtS: return holds ? .BelowS : .AtLeastS
+    case .LeS: return holds ? .AtMostS : .AboveS
+    case .LtU: return holds ? .BelowU : .AtLeastU
+    default:   return holds ? .AtMostU : .AboveU
+    }
+}
+
+// Returns what the same comparison tells of its second operand.
+private func mirrorOf(relation: Relation)->Relation
+{
+    switch relation
+    {
+    case .BelowS:   return .AboveS
+    case .AtMostS:  return .AtLeastS
+    case .AboveS:   return .BelowS
+    case .AtLeastS: return .AtMostS
+    case .BelowU:   return .AboveU
+    case .AtMostU:  return .AtLeastU
+    case .AboveU:   return .BelowU
+    case .AtLeastU: return .AtMostU
+    default:        return relation
+    }
+}
+
+// Reads a relation of order as a bound: `x` is at most, or at least, `y + offset`.
+private struct Bound
+{
+    isOrder:  bool     // The relation is one of order
+    isSigned: bool
+    isLeast:  bool
+    offset:   s64
+}
+
+private func boundOf(relation: Relation)->Bound
+{
+    switch relation
+    {
+    case .BelowS:   return {true, true, false, -1}
+    case .AtMostS:  return {true, true, false, 0}
+    case .AboveS:   return {true, true, true, 1}
+    case .AtLeastS: return {true, true, true, 0}
+    case .BelowU:   return {true, false, false, -1}
+    case .AtMostU:  return {true, false, false, 0}
+    case .AboveU:   return {true, false, true, 1}
+    case .AtLeastU: return {true, false, true, 0}
+    default:        return {}
+    }
+}
+
+// Tests.
+private impl GuardProver
+{
+    // Returns whether `condition` is always `holds` at `moment`.
+    mtd decide(condition: u32, holds: bool, moment: Moment, depth: u32)->bool
+    {
+        let def = .definitionOf(condition)
+        if not def or depth == 0
+        {
+            return false
+        }
+
+        let result = holds ? Result{} : .resultTestedBy(def)
+        if result.name != NoValue
+        {
+            return .isExact(result.name, result.isSigned, moment, depth)
+        }
+
+        switch def.op
+        {
+        case .Const:
+            return def.imm & 0xFF == (holds ? 1_u64 : 0)
+
+        case .Copy:
+            return .decide(def.a, holds, moment, depth - 1)
+
+        case .And, .Or where def.type == .I8:
+            let first = .decide(def.a, holds, moment, depth - 1)
+            if holds == (def.op == .And)
+            {
+                return first and .decide(def.b, holds, moment, depth - 1)
+            }
+
+            return first or .decide(def.b, holds, moment, depth - 1)
+
+        case .Eq, .Ne where def.a != NoValue and def.b != NoValue:
+            return .decideEquality(def, holds == (def.op == .Eq), moment, depth)
+
+        case .LtS, .LeS, .LtU, .LeU:
+            if not isInteger(def.type) or def.a == NoValue or def.b == NoValue
+            {
+                return false
+            }
+
+            let isSigned = def.op == .LtS or def.op == .LeS
+            let isStrict = def.op == .LtS or def.op == .LtU
+            if holds
+            {
+                return .isBelow(def.a, def.b, isSigned, isStrict ? -1 : 0, moment)
+            }
+
+            return .isBelow(def.b, def.a, isSigned, isStrict ? 0 : -1, moment)
+
+        default:
+            return false
+        }
+    }
+
+    // Returns whether both operands of `def` are always equal, or always different.
+    mtd decideEquality(def: *const IrInst, isEqual: bool, moment: Moment, depth: u32)->bool
+    {
+        if not isInteger(def.type)
+        {
+            return false
+        }
+
+        let zero = .constantOf(def.b)
+        if zero.isKnown and zero.bits == 0 and .isTruth(def.a)
+        {
+            return .decide(def.a, not isEqual, moment, depth - 1)
+        }
+
+        if not isEqual
+        {
+            // Zero is the smallest number, and nothing is below it.
+            return .isBelow(def.b, def.a, false, -1, moment) or
+                   not (zero.isKnown and zero.bits == 0) and
+                   (.isBelow(def.a, def.b, false, -1, moment) or
+                    .isBelow(def.b, def.a, true, -1, moment) or
+                    .isBelow(def.a, def.b, true, -1, moment))
+        }
+
+        if .undoes(def.a, def.b, moment) or .undoes(def.b, def.a, moment)
+        {
+            return true
+        }
+
+        return .isBelow(def.a, def.b, false, 0, moment) and .isBelow(def.b, def.a, false, 0, moment)
+    }
+
+    // Returns whether `name` takes a number out of `whole` and puts it back, without a loss: `whole` converted to fewer
+    // bits and back, or `other` for `whole / a`, where `whole` is `a * other`.
+    mtd undoes(name, other: u32, moment: Moment)->bool
+    {
+        let def = .definitionOf(name)
+        if not def or def.op != .ExtendS and def.op != .ExtendU and def.op != .DivS and def.op != .DivU
+        {
+            return false
+        }
+
+        let inner = .definitionOf(def.a)
+        if not inner
+        {
+            return false
+        }
+
+        if def.op == .ExtendS or def.op == .ExtendU
+        {
+            return inner.op == .Truncate and
+                   inner.a == other and
+                   .isExact(def.a, def.op == .ExtendS, moment, MaxDepth)
+        }
+
+        return inner.op == .Mul and
+               isPair(inner, def.b, other) and
+               .isExact(def.a, def.op == .DivS, moment, MaxDepth)
+    }
+
+    // Returns whether `a` is at most `b + offset`.
+    mtd isBelow(a, b: u32, isSigned: bool, offset: s64, moment: Moment)->bool
+    {
+        let first = Question{value: a, base: b, isSigned: isSigned, isBaseSigned: isSigned, isLeast: false, offset: Wide.of(offset)}
+        if .proveFrom(first, moment)
+        {
+            return true
+        }
+
+        return .proveFrom(Question{value: b, base: a, isSigned: isSigned, isBaseSigned: isSigned, isLeast: true, offset: Wide.of(-offset)}, moment)
+    }
+
+    // Answers a question, then the same one with what the base is made of.
+    mtd proveFrom(question: Question, moment: Moment)->bool
+    {
+        const MaxParts = 4
+
+        var it = question
+        for MaxParts
+        {
+            let bits = .constantOf(it.base)
+            if bits.isKnown
+            {
+                it.offset = it.offset.plus(numberOf(bits.bits, .names[it.base].type, it.isBaseSigned))
+                it.base   = NoValue
+            }
+
+            if .prove(it, moment, MaxDepth)
+            {
+                return true
+            }
+
+            let def = .definitionOf(it.base)
+            if not def
+            {
+                return false
+            }
+
+            if def.op == .Copy or def.op == .ExtendU or def.op == .ExtendS and it.isBaseSigned
+            {
+                it.base         = def.a
+                it.isBaseSigned = def.op == .ExtendS or def.op == .Copy and it.isBaseSigned
+            }
+            else if def.op == .Add and
+                    .constantOf(def.b).isKnown and
+                    .isExact(it.base, it.isBaseSigned, moment, MaxDepth)
+            {
+                let added = signedOf(.constantOf(def.b).bits, def.type)
+                it.offset = it.offset.plus(Wide.of(added))
+                it.base   = def.a
+            }
+            else if def.op == .Truncate and .isExact(it.base, it.isBaseSigned, moment, MaxDepth)
+            {
+                it.base = def.a
+            }
+            else
+            {
+                return false
+            }
+        }
+
+        return false
+    }
+}
+
+// Returns the number that `bits` is, for an integer of type `type`.
+#[Swag.Inline]
+private func numberOf(bits: u64, type: IrType, isSigned: bool)->Wide
+{
+    return isSigned ? Wide.of(signedOf(bits, type)) : Wide{bits & maskOf(type), 0}
+}
+
+// Returns the largest number of a type, or the smallest one.
+private func limitOf(type: IrType, isSigned, isLeast: bool)->Wide
+{
+    if not isSigned
+    {
+        return isLeast ? Wide{} : Wide{maskOf(type), 0}
+    }
+
+    let most = maskOf(type) >> 1
+    return isLeast ? Wide.of(~cast #bit (s64, most)) : Wide{most, 0}
+}
+
+// Proofs.
+private impl GuardProver
+{
+    // Returns whether the answer to `question` is yes each time that the program is at `moment`.
+    mtd prove(question: Question, moment: Moment, depth: u32)->bool
+    {
+        if .steps == 0 or depth == 0 or question.value == NoValue
+        {
+            return false
+        }
+
+        .steps -= 1
+        let value = question.value
+        if value == question.base
+        {
+            return .isSelf(question, moment, depth)
+        }
+
+        let type = .names[value].type
+        if not isInteger(type)
+        {
+            return false
+        }
+
+        let bits = .constantOf(value)
+        if bits.isKnown
+        {
+            let number = numberOf(bits.bits, type, question.isSigned)
+            if question.base == NoValue
+            {
+                return question.isLeast ? question.offset.isAtMost(number) : number.isAtMost(question.offset)
+            }
+
+            // `number <= base + offset` is a question about the base.
+            let other = Question{question.base, NoValue, question.isBaseSigned, false, not question.isLeast, number.minus(question.offset)}
+            return .prove(other, moment, depth - 1)
+        }
+
+        if question.base == NoValue
+        {
+            var limit = limitOf(type, question.isSigned, question.isLeast)
+            if .isTruth(value)
+            {
+                limit = question.isLeast ? Wide{} : Wide{1, 0}
+            }
+
+            if question.isLeast ? question.offset.isAtMost(limit) : limit.isAtMost(question.offset)
+            {
+                return true
+            }
+        }
+
+        return .proveByFacts(question, moment, depth) or .proveByDefinition(question, moment, depth)
+    }
+
+    // Answers a question about a value and itself.
+    mtd isSelf(question: Question, moment: Moment, depth: u32)->bool
+    {
+        let isRight = question.isLeast ? question.offset.isAtMost({}) : Wide{}.isAtMost(question.offset)
+        if not isRight or question.isSigned == question.isBaseSigned
+        {
+            return isRight
+        }
+
+        // Read as unsigned, a number is never smaller than read as signed.
+        return question.isLeast != question.isSigned or .isPositive(question.value, moment, depth)
+    }
+
+    // Returns whether a value is the same number read as signed and as unsigned.
+    mtd isPositive(value: u32, moment: Moment, depth: u32)->bool
+    {
+        if .findsSign or value == NoValue
+        {
+            return false
+        }
+
+        .findsSign = true
+        defer .findsSign = false
+        let least = Question{value, NoValue, true, false, true, {}}
+        return .prove(least, moment, depth - 1) or
+               .prove(Question{value, NoValue, false, false, false, limitOf(.names[value].type, true, false)}, moment, depth - 1)
+    }
+
+    mtd proveByFacts(question: Question, moment: Moment, depth: u32)->bool
+    {
+        var at = .names[question.value].facts
+        while at != NoValue
+        {
+            let fact = ref .facts[at]
+            let next = fact.next
+            if .holdsAt(fact, moment) and .proveByFact(question, fact.relation, fact.other, fact.bits, moment, depth)
+            {
+                return true
+            }
+
+            at = next
+        }
+
+        for i in .firstNow until cast(u32, .assumed.count)
+        {
+            let it  = .assumed[i]
+            let def = .definitionOf(it.condition)
+            if not def or def.op < .Eq or def.op > .LeU or not isInteger(def.type)
+            {
+                continue
+            }
+
+            let relation = relationOf(def.op, it.isTrue)
+            if def.a == question.value and .proveByFact(question, relation, def.b, 0, moment, depth) or def.b == question.value and .proveByFact(question, mirrorOf(relation), def.a, 0, moment, depth)
+            {
+                return true
+            }
+        }
+
+        return .proveByDerived(question, moment, depth)
+    }
+
+    // Goes on with what is known of the values made of this one: a test of `i + 1` or of `i / 2` tells about `i`.
+    mtd proveByDerived(question: Question, moment: Moment, depth: u32)->bool
+    {
+        if .isDerived or .names[question.value].maker == NoValue
+        {
+            return false
+        }
+
+        .isDerived = true
+        defer .isDerived = false
+        var at = .names[question.value].maker
+        while at != NoValue
+        {
+            let name = .derived[at].name
+            at = .derived[at].next
+            if .names[name].facts == NoValue or not .graph!.dominates(.names[name].block, moment.block)
+            {
+                continue
+            }
+
+            let def  = unwrap .definitionOf(name)
+            var next = question
+            next.value = name
+            if def.op == .Add
+            {
+                let bits   = .constantOf(def.b)
+                let isMore = not question.isSigned and not question.isLeast     // The sum is at least each operand
+                if not bits.isKnown and not isMore or not .isExact(name, question.isSigned, moment, depth - 1)
+                {
+                    continue
+                }
+
+                next.offset = question.offset.plus(bits.isKnown ? Wide.of(signedOf(bits.bits, def.type)) : Wide{})
+            }
+            else if not .prove(Question{value: name, base: question.value, isSigned: question.isSigned, isBaseSigned: question.isSigned, isLeast: not question.isLeast, offset: {}}, moment, depth - 1)
+            {
+                // The value has to be on the side of the limit that the other one does not pass.
+                continue
+            }
+
+            var fact = .names[name].facts
+            while fact != NoValue
+            {
+                let it = .facts[fact]
+                if it.other != question.value and
+                   .holdsAt(ref it, moment) and
+                   .proveByFact(next, it.relation, it.other, it.bits, moment, depth - 1)
+                {
+                    return true
+                }
+
+                fact = it.next
+            }
+        }
+
+        return false
+    }
+
+    // Goes on with `other` when the relation of the value with it leads to the answer.
+    mtd proveByFact(question: Question, relation: Relation, other: u32, bits: u64, moment: Moment, depth: u32)->bool
+    {
+        let type  = .names[question.value].type
+        let bound = boundOf(relation)
+        if bound.isOrder
+        {
+            if bound.isLeast != question.isLeast
+            {
+                return false
+            }
+
+            // Read as unsigned, a number is never smaller than read as signed.
+            if bound.isSigned != question.isSigned and
+               question.isLeast == question.isSigned and
+               not .isPositive(question.value, moment, depth)
+            {
+                return false
+            }
+
+            return .proveNumber(question, other, bits, type, bound.isSigned, bound.offset, moment, depth)
+        }
+
+        if relation == .Equal
+        {
+            return .proveNumber(question, other, bits, type, question.isSigned, 0, moment, depth)
+        }
+
+        if relation != .Different
+        {
+            return false
+        }
+
+        // What is at most `limit + 1` and is not `limit + 1` is at most `limit`.
+        var next = question
+        next.offset = question.offset.plus(Wide.of(question.isLeast ? -1 : 1))
+        if other == question.base and other != NoValue
+        {
+            return question.isSigned == question.isBaseSigned and
+                   next.offset.isZero() and
+                   .prove(next, moment, depth - 1)
+        }
+
+        let known = other == NoValue ? Folded{true, bits} : .constantOf(other)
+        if question.base != NoValue or not known.isKnown
+        {
+            return false
+        }
+
+        let gap = numberOf(known.bits, type, question.isSigned).minus(next.offset)
+        return gap.isZero() and .prove(next, moment, depth - 1)
+    }
+
+    // Asks the question about `other + offset` in place of the value.
+    mtd proveNumber(question: Question, other: u32, bits: u64, type: IrType, isSigned: bool, offset: s64, moment: Moment, depth: u32)->bool
+    {
+        if other != NoValue
+        {
+            var next = question
+            next.value    = other
+            next.isSigned = isSigned
+            next.offset   = question.offset.minus(Wide.of(offset))
+            return .prove(next, moment, depth - 1)
+        }
+
+        let number = numberOf(bits, type, isSigned).plus(Wide.of(offset))
+        if question.base == NoValue
+        {
+            return question.isLeast ? question.offset.isAtMost(number) : number.isAtMost(question.offset)
+        }
+
+        return .prove(Question{question.base, NoValue, question.isBaseSigned, false, not question.isLeast, number.minus(question.offset)},
+                      moment,
+                      depth - 1)
+    }
+
+    // Asks the question about an operand, `change` further.
+    mtd proveOperand(question: Question, value: u32, isSigned: bool, change: Wide, moment: Moment, depth: u32)->bool
+    {
+        var next = question
+        next.value    = value
+        next.isSigned = isSigned
+        next.offset   = question.offset.plus(change)
+        return .prove(next, moment, depth - 1)
+    }
+
+    mtd proveByDefinition(question: Question, moment: Moment, depth: u32)->bool
+    {
+        let value = question.value
+        let def   = .definitionOf(value)
+        if not def
+        {
+            return .names[value].input != NoValue and .proveMerge(question, depth)
+        }
+
+        let isSigned = question.isSigned
+        let isLeast  = question.isLeast
+        switch def.op
+        {
+        case .Copy:
+            return .proveOperand(question, def.a, isSigned, {}, moment, depth)
+
+        case .ExtendU:
+            return .proveOperand(question, def.a, false, {}, moment, depth)
+
+        case .ExtendS:
+
+            // Read as unsigned, a number is never smaller than read as signed.
+            return (isSigned or isLeast or .isPositive(def.a, moment, depth)) and
+                   .proveOperand(question, def.a, true, {}, moment, depth)
+
+        case .Truncate:
+            if not isLeast and .proveOperand(question, def.a, false, {}, moment, depth)
+            {
+                return true
+            }
+
+            return .isExact(value, isSigned, moment, depth - 1) and .proveOperand(question, def.a, isSigned, {}, moment, depth)
+
+        case .Add:
+            return .proveSum(question, def, moment, depth)
+
+        case .Sub:
+            if not .isExact(value, isSigned, moment, depth - 1)
+            {
+                return false
+            }
+
+            let taken = .rangeOf(def.b, isSigned, not isLeast, moment, MaxRange)
+            return .proveOperand(question, def.a, isSigned, taken, moment, depth) or .proveByRange(question, moment)
+
+        case .And:
+            if isLeast
+            {
+                return isSigned and
+                       question.base == NoValue and
+                       not Wide{}.isBelow(question.offset) and
+                       (.isPositive(def.a, moment, depth) or .isPositive(def.b, moment, depth))
+            }
+
+            return .proveOperand(question, def.b, false, {}, moment, depth) or .proveOperand(question, def.a, false, {}, moment, depth)
+
+        case .ShrU, .DivU:
+            return not isLeast and .proveOperand(question, def.a, false, {}, moment, depth) or .proveMiddle(question, def, moment, depth) or .proveByRange(question, moment)
+
+        case .RemU:
+            return not isLeast and
+                   (.proveOperand(question, def.b, false, {1, 0}, moment, depth) or .proveOperand(question, def.a, false, {}, moment, depth))
+
+        case .ShrS, .DivS, .RemS:
+
+            // None of them goes further from zero.
+            let isBeforeSign = isLeast ? not Wide{}.isBelow(question.offset) : not question.offset.isBelow({})
+            return isSigned and
+                   question.base == NoValue and
+                   isBeforeSign and
+                   (def.op != .DivS or .isPositive(def.b, moment, depth)) and
+                   .proveOperand(question, def.a, true, {}, moment, depth) or
+                   .proveByRange(question, moment)
+
+        case .Select:
+            let first = .assumed.count
+            .assumed.add(Assumption{cast(u32, def.imm), true})
+            var isProven = .proveOperand(question, def.a, isSigned, {}, moment, depth)
+            .assumed.resize(first)
+            if isProven
+            {
+                .assumed.add(Assumption{cast(u32, def.imm), false})
+                isProven = .proveOperand(question, def.b, isSigned, {}, moment, depth)
+                .assumed.resize(first)
+            }
+
+            return isProven
+
+        case .Mul, .Shl, .Or, .Xor, .CountOnes, .LeadingZeros, .TrailingZeros:
+            return .proveByRange(question, moment)
+
+        default:
+            return false
+        }
+    }
+
+    // Proves that the middle of two numbers is at most a limit: one of them can go one further.
+    mtd proveMiddle(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
+    {
+        let sum  = .definitionOf(def.a)
+        let half = .constantOf(def.b)
+        if question.isLeast or
+           not half.isKnown or
+           half.bits != (def.op == .ShrU ? 1_u64 : 2) or
+           not sum or
+           sum.op != .Add or
+           not .isExact(def.a, false, moment, depth - 1)
+        {
+            return false
+        }
+
+        return .proveOperand(question, sum.a, false, Wide{1, 0}, moment, depth) and
+               .proveOperand(question, sum.b, false, {}, moment, depth) or
+               .proveOperand(question, sum.b, false, Wide{1, 0}, moment, depth) and
+               .proveOperand(question, sum.a, false, {}, moment, depth)
+    }
+
+    // Compares the range of the value with a constant.
+    mtd proveByRange(question: Question, moment: Moment)->bool
+    {
+        if question.base != NoValue
+        {
+            return false
+        }
+
+        let limit = .rangeOf(question.value, question.isSigned, question.isLeast, moment, MaxRange)
+        return question.isLeast ? question.offset.isAtMost(limit) : limit.isAtMost(question.offset)
+    }
+
+    mtd proveSum(question: Question, def: *const IrInst, moment: Moment, depth: u32)->bool
+    {
+        let isSigned = question.isSigned
+        let isLeast  = question.isLeast
+        var bits     = .constantOf(def.b)
+        var source   = def.a
+        if not bits.isKnown
+        {
+            bits   = .constantOf(def.a)
+            source = def.b
+        }
+
+        if bits.isKnown
+        {
+            // A number whose highest bit is set is taken away. A sum that wraps goes to the other side: it is then smaller than
+            // the number that it was added to, and greater than the one it was taken from.
+            let added = signedOf(bits.bits, def.type)
+            if (isLeast == (added < 0) or .isExact(question.value, isSigned, moment, depth - 1)) and
+               .proveOperand(question, source, isSigned, Wide.of(added).negated(), moment, depth)
+            {
+                return true
+            }
+
+            // Tests such as `x + 128 < 256`, of a number that can be negative.
+            let isBack = not isSigned and
+                         question.base == NoValue and
+                         added > 0 and
+                         .prove(Question{source, NoValue, true, false, true, Wide.of(added).negated()}, moment, depth - 1)
+            return isBack and .proveOperand(question, source, true, Wide.of(added).negated(), moment, depth)
+        }
+
+        if not .isExact(question.value, isSigned, moment, depth - 1)
+        {
+            return false
+        }
+
+        for i in 2_u32
+        {
+            let kept  = i == 0 ? def.a : def.b
+            let other = i == 0 ? def.b : def.a
+            let added = .rangeOf(other, isSigned, isLeast, moment, MaxRange)
+            if .proveOperand(question, kept, isSigned, added.negated(), moment, depth)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Proves what a merge holds on each way to it. A loop can rely on what its turns before had.
+    mtd proveMerge(question: Question, depth: u32)->bool
+    {
+        let graph = unwrap .graph
+        let name  = .names[question.value]
+        for ref it in .active
+        {
+            if it.value == question.value and
+               it.base == question.base and
+               it.isLeast == question.isLeast and
+               it.isSigned == question.isSigned and
+               (it.base == NoValue or it.isBaseSigned == question.isBaseSigned)
+            {
+                return question.isLeast ? question.offset.isAtMost(it.offset) : it.offset.isAtMost(question.offset)
+            }
+        }
+
+        // The base must be the same number for all the turns.
+        if question.base != NoValue
+        {
+            let home = .names[question.base].block
+            if home == name.block or not graph.dominates(home, name.block)
+            {
+                return false
+            }
+        }
+
+        // What a choice relies on only holds now.
+        let first = .firstNow
+        .firstNow = cast(u32, .assumed.count)
+        defer .firstNow = first
+        .active.add(question)
+        defer .active.removeBack()
+        for source, i in graph.predecessorsOf(name.block)
+        {
+            var next = question
+            next.value = .inputs[name.input + i]
+            if not .prove(next, Moment{source, name.block}, depth - 1)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether a sum, a difference, a product or a truncation is the number that it would be with more bits.
+    mtd isExact(value: u32, isSigned: bool, moment: Moment, depth: u32)->bool
+    {
+        let def = .definitionOf(value)
+        if not def or depth == 0
+        {
+            return false
+        }
+
+        if .hasFact(value, isSigned ? .ExactS : .ExactU, moment)
+        {
+            return true
+        }
+
+        let least = limitOf(def.type, isSigned, true)
+        let most  = limitOf(def.type, isSigned, false)
+        switch def.op
+        {
+        case .Truncate:
+            return .prove(Question{def.a, NoValue, isSigned, false, false, most}, moment, depth) and
+                   (not isSigned or .prove(Question{def.a, NoValue, true, false, true, least}, moment, depth))
+
+        case .Add:
+
+            // A constant is a signed number here, even in a sum of unsigned ones.
+            let isSecond = .constantOf(def.b).isKnown
+            let bits     = .constantOf(isSecond ? def.b : def.a)
+            let source   = isSecond ? def.a : def.b
+            if bits.isKnown
+            {
+                let added = signedOf(bits.bits, def.type)
+                return added < 0
+                       ? .prove(Question{source, NoValue, isSigned, false, true, least.minus(Wide.of(added))}, moment, depth)
+                       : .prove(Question{source, NoValue, isSigned, false, false, most.minus(Wide.of(added))}, moment, depth)
+            }
+
+            return .fitsSum(def, false, isSigned, moment)
+
+        case .Sub:
+            return .fitsSum(def, true, isSigned, moment) or
+                   not isSigned and
+                   .proveFrom(Question{def.b, def.a, false, false, false, {}}, moment)
+
+        case .Mul:
+            let limits = .rangeOfProduct(def, isSigned, moment, MaxRange)
+            return limits.isKnown and limits.most.isAtMost(most) and least.isAtMost(limits.least)
+
+        default:
+            return false
+        }
+    }
+
+    // Returns whether the ranges of the operands keep a sum or a difference in its type.
+    mtd fitsSum(def: *const IrInst, isDifference, isSigned: bool, moment: Moment)->bool
+    {
+        for isLeast in [false, true]
+        {
+            let first  = .rangeOf(def.a, isSigned, isLeast, moment, MaxRange)
+            let second = .rangeOf(def.b, isSigned, isLeast != isDifference, moment, MaxRange)
+            let total  = isDifference ? first.minus(second) : first.plus(second)
+            let limit  = limitOf(def.type, isSigned, isLeast)
+            if not (isLeast ? limit.isAtMost(total) : total.isAtMost(limit))
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+}
+
+// Holds both ends of the values of a product.
+private struct ProductRange
+{
+    isKnown: bool
+    least:   Wide
+    most:    Wide
+}
+
+// Ranges.
+private impl GuardProver
+{
+    // Returns a number that the value never exceeds, or never goes below when `isLeast` is set.
+    mtd rangeOf(value: u32, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
+    {
+        if value == NoValue
+        {
+            return limitOf(.I64, isSigned, isLeast)
+        }
+
+        let type = .names[value].type
+        var best = limitOf(type, isSigned, isLeast)
+        let bits = .constantOf(value)
+        if bits.isKnown
+        {
+            return numberOf(bits.bits, type, isSigned)
+        }
+
+        if not depth or .steps == 0 or not isInteger(type)
+        {
+            return best
+        }
+
+        .steps -= 1
+        if .isTruth(value)
+        {
+            return isLeast ? Wide{} : Wide{1, 0}
+        }
+
+        for ref it in .ranges
+        {
+            if it.value == value and
+               it.isSigned == isSigned and
+               it.isLeast == isLeast and
+               it.moment.block == moment.block and
+               it.moment.next == moment.next and
+               it.depth >= depth
+            {
+                return it.end
+            }
+        }
+
+        best = .findRange(value, isSigned, isLeast, moment, depth)
+        if .active.count == 0 and .assumed.count == 0 and .steps != 0
+        {
+            // Nothing that is only true for now was used.
+            .ranges.add(KnownRange{value, depth, moment, isSigned, isLeast, best})
+        }
+
+        return best
+    }
+
+    mtd findRange(value: u32, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
+    {
+        let type = .names[value].type
+        var best = limitOf(type, isSigned, isLeast)
+
+        // Read as unsigned, a number is never smaller than read as signed.
+        var at = .names[value].facts
+        while at != NoValue
+        {
+            let fact  = ref .facts[at]
+            let bound = boundOf(fact.relation)
+            at = fact.next
+            if bound.isLeast == isLeast and
+               (bound.isOrder and (bound.isSigned == isSigned or isLeast != isSigned) or fact.relation == .Equal) and
+               .holdsAt(fact, moment)
+            {
+                let isOtherSigned = bound.isOrder ? bound.isSigned : isSigned
+                let number        = fact.other == NoValue
+                                    ? numberOf(fact.bits, type, isOtherSigned)
+                                    : .rangeOf(fact.other, isOtherSigned, isLeast, moment, depth - 1)
+                best = nearest(best, number.plus(Wide.of(bound.offset)), isLeast)
+            }
+        }
+
+        let def = .definitionOf(value)
+        if not def
+        {
+            return .names[value].input == NoValue ? best : nearest(best, .rangeOfMerge(value, isSigned, isLeast, depth), isLeast)
+        }
+
+        return nearest(best, .rangeOfResult(def, value, isSigned, isLeast, moment, depth), isLeast)
+    }
+
+    mtd rangeOfResult(def: *const IrInst, value: u32, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
+    {
+        let limit = limitOf(def.type, isSigned, isLeast)
+        var bits  = traitsOf(def.op) & .ReadsB ? .constantOf(def.b) : Folded{}
+        if (def.op == .Shl or def.op == .ShrU or def.op == .ShrS) and bits.bits >= sizeOf(def.type) * 8
+        {
+            bits.isKnown = false
+        }
+
+        switch def.op
+        {
+        case .Copy:
+            return .rangeOf(def.a, isSigned, isLeast, moment, depth - 1)
+
+        case .ExtendU:
+            return .rangeOf(def.a, false, isLeast, moment, depth - 1)
+
+        case .ExtendS:
+            return isSigned or not .rangeOf(def.a, true, true, moment, depth - 1).isNegative()
+                   ? .rangeOf(def.a, true, isLeast, moment, depth - 1)
+                   : limit
+
+        case .Truncate:
+            let least = .rangeOf(def.a, isSigned, true, moment, depth - 1)
+            let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
+            let fits  = limitOf(def.type, isSigned, true).isAtMost(least) and most.isAtMost(limitOf(def.type, isSigned, false))
+            return fits ? (isLeast ? least : most) : limit
+
+        case .Add, .Sub:
+            let isDifference = def.op == .Sub
+            if not .hasFact(value, isSigned ? .ExactS : .ExactU, moment) and not .fitsSum(def, isDifference, isSigned, moment)
+            {
+                return .rangeOfDecrease(def, bits, isSigned, isLeast, moment, depth)
+            }
+
+            let first  = .rangeOf(def.a, isSigned, isLeast, moment, depth - 1)
+            let second = .rangeOf(def.b, isSigned, isLeast != isDifference, moment, depth - 1)
+            return isDifference ? first.minus(second) : first.plus(second)
+
+        case .Mul:
+            let product = .rangeOfProduct(def, isSigned, moment, depth)
+            let fits    = product.isKnown and
+                          limitOf(def.type, isSigned, true).isAtMost(product.least) and
+                          product.most.isAtMost(limitOf(def.type, isSigned, false))
+            return fits ? (isLeast ? product.least : product.most) : limit
+
+        case .Shl:
+            if not bits.isKnown
+            {
+                return limit
+            }
+
+            let least = .rangeOf(def.a, isSigned, true, moment, depth - 1)
+            let most  = .rangeOf(def.a, isSigned, false, moment, depth - 1)
+            let room  = limitOf(def.type, isSigned, false).low >> cast(u32, bits.bits)
+            if least.isNegative() or Wide{room, 0}.isBelow(most)
+            {
+                return limit
+            }
+
+            return Wide{(isLeast ? least : most).low << cast(u32, bits.bits), 0}
+
+        case .And:
+
+            // A number that is not negative keeps the result under it.
+            var best = limit
+            for i in 2_u32
+            {
+                let other = i == 0 ? def.b : def.a
+                if i == 1 and (bits.isKnown or isLeast) and not isSame(best, limit)
+                {
+                    break
+                }
+
+                if isSigned and .rangeOf(other, true, true, moment, depth - 1).isNegative()
+                {
+                    continue
+                }
+
+                best = nearest(best, isLeast ? Wide{} : .rangeOf(other, isSigned, false, moment, depth - 1), isLeast)
+            }
+
+            return best
+
+        case .Or, .Xor:
+            let first  = .rangeOf(def.a, isSigned, true, moment, depth - 1)
+            let second = .rangeOf(def.b, isSigned, true, moment, depth - 1)
+            if first.isNegative() or second.isNegative()
+            {
+                return limit
+            }
+
+            if isLeast
+            {
+                return {}
+            }
+
+            // Every bit up to the highest one of both can be set.
+            let bit  = .rangeOf(def.a, isSigned, false, moment, depth - 1).low | .rangeOf(def.b, isSigned, false, moment, depth - 1).low
+            let free = cast(u32, Swag.leadingZeros(bit))
+            return Wide{free == 64 ? 0_u64 : Swag.U64.Max >> free, 0}
+
+        case .ShrU, .DivU:
+            let isKnown = bits.isKnown and (def.op == .ShrU or bits.bits != 0)
+            let first   = .rangeOf(def.a, false, isLeast, moment, depth - 1).low
+            let number  = not isKnown ? (isLeast ? 0_u64 : first) : def.op == .ShrU ? first >> cast(u32, bits.bits) : first / bits.bits
+            return not isSigned or number <= maskOf(def.type) >> 1 and (isKnown and (def.op == .DivU ? bits.bits > 1 : bits.bits > 0) or .rangeOf(def.a, false, false, moment, depth - 1).low <= maskOf(def.type) >> 1)
+                   ? Wide{number, 0}
+                   : limit
+
+        case .RemU:
+            let most = bits.isKnown and bits.bits ? bits.bits - 1 : .rangeOf(def.a, false, false, moment, depth - 1).low
+            return isSigned and most > maskOf(def.type) >> 1 ? limit : isLeast ? Wide{} : Wide{most, 0}
+
+        case .ShrS, .DivS, .RemS:
+            return .rangeOfSigned(def, bits, isSigned, isLeast, moment, depth)
+
+        case .CountOnes, .LeadingZeros, .TrailingZeros:
+            return isLeast ? Wide{} : Wide{sizeOf(def.type) * 8, 0}
+
+        case .Select:
+            let first  = .rangeOf(def.a, isSigned, isLeast, moment, depth - 1)
+            let second = .rangeOf(def.b, isSigned, isLeast, moment, depth - 1)
+            return first.isBelow(second) == isLeast ? first : second
+
+        default:
+            return limit
+        }
+    }
+
+    // Returns the range of a sum that can wrap. One that takes a constant away never gets greater when it does not.
+    mtd rangeOfDecrease(def: *const IrInst, bits: Folded, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
+    {
+        let limit = limitOf(def.type, isSigned, isLeast)
+        let added = def.op == .Add and bits.isKnown ? signedOf(bits.bits, def.type) : 0
+        if added >= 0 or isSigned
+        {
+            return limit
+        }
+
+        let taken = Wide.of(added).negated()
+        if .rangeOf(def.a, false, true, moment, depth - 1).isBelow(taken)
+        {
+            return limit
+        }
+
+        return .rangeOf(def.a, false, isLeast, moment, depth - 1).minus(taken)
+    }
+
+    mtd rangeOfSigned(def: *const IrInst, bits: Folded, isSigned, isLeast: bool, moment: Moment, depth: u32)->Wide
+    {
+        let limit = limitOf(def.type, isSigned, isLeast)
+        let least = .rangeOf(def.a, true, true, moment, depth - 1)
+        let most  = .rangeOf(def.a, true, false, moment, depth - 1)
+        let by    = signedOf(bits.bits, def.type)
+        if not bits.isKnown or not isSigned and least.isNegative() or def.op != .ShrS and by <= 0
+        {
+            return limit
+        }
+
+        let end = cast #bit (s64, (isLeast ? least : most).low)
+        switch def.op
+        {
+        case .ShrS:
+            return Wide.of(end >> cast(u32, bits.bits))
+
+        case .DivS:
+            return Wide.of(end / by)
+
+        default:
+            if isLeast
+            {
+                return least.isNegative() ? nearest(Wide.of(1 - by), least, true) : Wide{}
+            }
+
+            return most.isNegative() ? Wide{} : nearest(Wide.of(by - 1), most, false)
+        }
+    }
+
+    mtd rangeOfProduct(def: *const IrInst, isSigned: bool, moment: Moment, depth: u32)->ProductRange
+    {
+        // Ends of 31 bits, or of 63 bits with a small constant, cover what indices are made of.
+        const Largest = 0x7FFF_FFFF_u64
+
+        let a0 = .rangeOf(def.a, isSigned, true, moment, depth - 1)
+        let a1 = .rangeOf(def.a, isSigned, false, moment, depth - 1)
+        let b0 = .rangeOf(def.b, isSigned, true, moment, depth - 1)
+        let b1 = .rangeOf(def.b, isSigned, false, moment, depth - 1)
+        if not a0.isNegative() and not b0.isNegative() and a1.high == 0 and b1.high == 0
+        {
+            let most = Math.mulU64(a1.low, b1.low)
+            let low  = Math.mulU64(a0.low, b0.low)
+            return {most.hi <= Largest, Wide{low.lo, cast(s64, low.hi & Largest)}, Wide{most.lo, cast(s64, most.hi & Largest)}}
+        }
+
+        let bound = Wide.of(cast(s64, Largest) + 1)
+        for end in [a0, a1, b0, b1] where bound.isBelow(end) or end.isBelow(bound.negated())
+        {
+            return {}
+        }
+
+        var result: #returntype
+        for x in [a0, a1]
+        {
+            for y in [b0, b1]
+            {
+                let product = Wide.of(cast #bit (s64, x.low) * cast #bit (s64, y.low))
+                result.least   = not result.isKnown or product.isBelow(result.least) ? product : result.least
+                result.most    = not result.isKnown or result.most.isBelow(product) ? product : result.most
+                result.isKnown = true
+            }
+        }
+
+        return result
+    }
+
+    // Finds the range of a merge from what is known on each way to it.
+    //
+    // A way that tells nothing, such as the end of a turn, can still give a number that the merge has to be compared with:
+    // the first value of the counter, or the one that ends the loop.
+    mtd rangeOfMerge(value: u32, isSigned, isLeast: bool, depth: u32)->Wide
+    {
+        let name   = .names[value]
+        let limit  = limitOf(name.type, isSigned, isLeast)
+        var end    = limit
+        var isSure = true
+        var isAny  = false
+        for source, i in .graph!.predecessorsOf(name.block)
+        {
+            let input = .inputs[name.input + i]
+            if input == NoValue
+            {
+                return limit
+            }
+
+            let moment = Moment{source, name.block}
+            var found  = .rangeOfInput(input, isSigned, isLeast, false, moment, depth - 1)
+            if isSame(found, limit)
+            {
+                isSure = false
+                found  = .rangeOfInput(input, isSigned, isLeast, true, moment, depth - 1)
+                if isSame(found, limit)
+                {
+                    continue
+                }
+            }
+
+            end   = not isAny or end.isBelow(found) != isLeast ? found : end
+            isAny = true
+        }
+
+        if isSure or not isAny
+        {
+            return end
+        }
+
+        let first = .firstNow
+        .firstNow = cast(u32, .assumed.count)
+        defer .firstNow = first
+        return .prove(Question{value, NoValue, isSigned, false, isLeast, end}, Moment{name.block}, MaxDepth) ? end : limit
+    }
+
+    // Returns the range of a value on the way to a merge, from its facts and from constants only.
+    //
+    // With `isGuess`, it returns instead the number before the one that the value is not, which has to be proven.
+    mtd rangeOfInput(value: u32, isSigned, isLeast, isGuess: bool, moment: Moment, depth: u32)->Wide
+    {
+        let type = .names[value].type
+        let bits = .constantOf(value)
+        if bits.isKnown
+        {
+            return numberOf(bits.bits, type, isSigned)
+        }
+
+        var best = limitOf(type, isSigned, isLeast)
+        var at   = .names[value].facts
+        while at != NoValue
+        {
+            let fact  = ref .facts[at]
+            var bound = boundOf(fact.relation)
+            at = fact.next
+            if isGuess and fact.relation == .Different
+            {
+                bound = {true, isSigned, isLeast, isLeast ? 1 : -1}
+            }
+
+            if not bound.isOrder or
+               bound.isLeast != isLeast or
+               bound.isSigned != isSigned and
+               isLeast == isSigned or
+               not .holdsAt(fact, moment)
+            {
+                continue
+            }
+
+            let number = fact.other == NoValue
+                         ? numberOf(fact.bits, type, bound.isSigned)
+                         : .rangeOf(fact.other, bound.isSigned, isLeast, moment, Swag.min(depth, 2))
+            best = nearest(best, number.plus(Wide.of(bound.offset)), isLeast)
+        }
+
+        let def = .definitionOf(value)
+        return def and def.op == .Copy and def.a != NoValue
+               ? nearest(best, .rangeOfInput(def.a, isSigned, isLeast, isGuess, moment, depth), isLeast)
+               : best
+    }
+}
+
+// Returns the end that says more: the smallest one, or the greatest one for `isLeast`.
+#[Swag.Inline]
+private func nearest(a, b: Wide, isLeast: bool)->Wide => a.isBelow(b) == isLeast ? b : a
+
+private func isSame(a, b: Wide)->bool => a.low == b.low and a.high == b.high

@@ -73,6 +73,7 @@ impl CaptionData
 
     // Reads the pairs of one field that a track of its own stores, one for each frame.
     mtd addFieldPairs(kind: CaptionKind, bytes: [..] const u8)
+        where ends .pairs
     {
         for index in Math.min(bytes.count / 2, 256_u64)
         {
@@ -121,6 +122,7 @@ impl CaptionData
 
     // Reads the supplemental messages of one unit, whose header and escapes are removed.
     mtd addMessages(bytes: [..] const u8)
+        where ends .pairs
     {
         const RegisteredUserData = 4_u64
         var at = 0_u64
@@ -166,6 +168,7 @@ impl CaptionData
 
     // Reads the user data of an MPEG-2 picture or group, without its start code.
     mtd addUserData(bytes: [..] const u8)
+        where ends .pairs
     {
         if bytes.count >= 11 and
            bytes[0] == 'C' and
@@ -309,6 +312,8 @@ impl CaptionCues
 
     // The screen, which shows `text`, is about to change into something else at `time`.
     mtd cut(time: f64, text: string)
+        where ends .track.cues
+        where ends .track.voiceAnnotations
     {
         if .isShown and text.count and time > .start
         {
@@ -319,6 +324,7 @@ impl CaptionCues
     }
 
     mtd moveTo(tracks: *Array!{Track}, name: String)
+        where ends tracks
     {
         if .track.cues.isEmpty()
         {

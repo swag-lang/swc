@@ -50,6 +50,9 @@ impl ParameterUses
 {
     // Reads every function of `module`, with at most `workers` threads.
     mtd find(module: *const IrModule, workers: u32)
+        where ends .firstLink
+        where ends .links
+        where ends .uses
     {
         let count = module.functions.count
         var parts: Array!{Array!{ParameterLink}}
@@ -87,6 +90,7 @@ impl ParameterUses
 
     // Makes room for the functions of `module`, about which nothing is known yet.
     mtd start(module: *const IrModule)
+        where ends .uses
     {
         .uses.clear()
         .uses.resize(module.functions.count)
@@ -94,6 +98,8 @@ impl ParameterUses
 
     // Reads the final code of function `index`. The functions of other cycles that it calls were read before it.
     mtd describe(function: *const IrFunction, index: u32, links: *const CallOrder, finder: *ParameterFinder)
+        where ends finder.links
+        where ends finder.origins
     {
         finder.links.clear()
         finder.run(function)

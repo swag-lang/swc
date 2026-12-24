@@ -74,6 +74,10 @@ impl InstanceTree
     // since the last call: builds it again when needed, refits the boxes of the changed slots
     // otherwise.
     mtd update(records: [..] const CullRecord, dirty: *const DirtyRecords)
+        where ends .dirty.indices
+        where ends .elements
+        where ends .leafOf
+        where ends .parents
     {
         var rebuild = dirty.whole or not .nodeCount or not .resizeSlots(records)
         if not rebuild
@@ -99,6 +103,7 @@ impl InstanceTree
 
     // Writes what changed to the GPU.
     mtd write(device: IDevice) fail
+        where ends .dirty.runs
     {
         try .dirty.write(device, ref .buffer, .elements.toSlice(), 2)
     }

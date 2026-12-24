@@ -300,7 +300,8 @@ impl FragmentedIndex
     }
 
     // Releases the indexed file; repeated calls do nothing.
-    mtd close() => .source.close()
+    mtd close()
+        where ends .source => .source.close()
 }
 
 private impl FragmentedIndex

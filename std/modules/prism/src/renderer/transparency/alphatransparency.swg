@@ -33,6 +33,7 @@ impl AlphaResources
         => features.rgba32FloatBlend ? .Rgba32Float : .Rgba16Float
 
     func declare(graph: *RenderGraph, width, height: u32, features: DeviceFeatures)->AlphaResources
+        where ends graph
     {
         let bytes        = cast(u64, width) * height * BytesPerPixel
         let layers       = graph.createBuffer("alpha layers", {size: bytes, usage: .Storage})

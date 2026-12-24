@@ -252,6 +252,7 @@ impl ViewerWorkspace
 
     // Resolving an alias or an offline share can block inside the filesystem.
     mtd scanSavedScenes()
+        where ends .restoreScan
     {
         for ref record in .restored
         {

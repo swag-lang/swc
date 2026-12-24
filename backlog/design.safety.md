@@ -68,9 +68,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   The memory checker needs a way to say it without them, or to accept a shorter place.
 - Decided: the tests that stay in a program are not in `swc audit`, which reads the syntax only: `build --show-checks` counts
   them. `swc audit --workspace` covers the imported modules.
-- Evidence: the clauses of `swagvault` are in the sources. Those of `core` are not: the published compiler 0.1.1200 builds `swc`,
-  so it reads `core`, and it refuses a clause. The gate was tried with both, then `core` was put back.
-- Next: once a release that reads clauses is the base, run `swc fix --clauses --module std/modules/core`, format, and commit.
-  The same holds for every module that `tools/compiler/swc` imports.
-- Done when: `core` has its clauses, and the compiler enforces the two rules of `Children` given above.
+- Evidence: every module of `std` and `apps` has its clauses since 2026-12-24: 7,302 of them, written for Linux and then for
+  Windows (`--os`). `swagcapture`, `swagscope`, `swagvault` and `swc` are the same programs as before, but for the date.
+  The published compiler 0.1.1200 cannot read them, so `step` in `tools/compiler/swc-base.json` names the last commit that it
+  builds, and `tool.py swc` goes through it. The next release makes it useless.
+- Evidence: a clause that names a field of a struct that differs by system is refused on the other one: one case, in `prism`.
+- Done when: the compiler enforces the two rules of `Children` given above.
 - Related: design.safety.001, std.compiler.046, std.compiler.047

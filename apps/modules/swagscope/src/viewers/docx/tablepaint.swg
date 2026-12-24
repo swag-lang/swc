@@ -330,6 +330,7 @@ private const TableEdgeNames: [TableEdge.count] string = ["top", "left", "bottom
 impl TablePaint
 {
     mtd overlay(other: *const TablePaint)
+        where .fill keeps other
     {
         if other.fill.count
         {

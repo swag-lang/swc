@@ -85,6 +85,7 @@ impl CaptureAacTrack
     // Returns false with empty outputs when no complete unit is ready. A later call may succeed
     // after the producer submits another block or advances the lost-source timeline.
     mtd nextPacket(packet: *Array!{u8}, info: *CaptureAacPacket)->bool fail
+        where ends .captured
     {
         if .finishing
         {
@@ -105,6 +106,7 @@ impl CaptureAacTrack
     // Stop the capture producer first. Call repeatedly until false; each successful call returns
     // one packet. Repeated calls after completion return false with empty outputs.
     mtd finish(packet: *Array!{u8}, info: *CaptureAacPacket)->bool fail
+        where ends .captured
     {
         packet.clear()
         if .finished

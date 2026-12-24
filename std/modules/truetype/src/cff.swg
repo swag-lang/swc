@@ -111,11 +111,15 @@ impl CffDict
     // Decodes into the existing buffers so a series of dictionaries can reuse them.
     #[Swag.Inline]
     mtd decode(data: [..] const u8) fail
+        where ends .operands
+        where ends .ops
     {
         try .decodeEntries!{false}(data)
     }
 
     mtd decodeEntries!{cff2: bool}(data: [..] const u8, variations: maybe *const Cff2VariationStore = null) fail
+        where ends .operands
+        where ends .ops
     {
         .ops.clear()
         .operands.clear()
@@ -484,6 +488,7 @@ impl CffFont
     }
 
     mtd glyphIndexByCid(cid: u32)->u32
+        where ends .denseCidToGid
     {
         if .cidIsIdentity
         {

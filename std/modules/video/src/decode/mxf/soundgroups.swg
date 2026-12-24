@@ -203,6 +203,11 @@ func membersOf(parts: [..] const SoundPart, isPair: bool)->Array!{u64}
 
 // Lists the sound of the tracks `members` as the channels of one. `layout` puts them after each other.
 func placeTogether(parts: [..] const SoundPart, members: [..] const u64, layout: *MpegPs.StreamLayout, sound: *TimedSound)
+    where sound.layout keeps layout
+    where ends layout.extents
+    where ends layout.marks
+    where ends sound.anchors
+    where ends sound.packets
 {
     const PieceFrames = 65_536_u64
     let sampleSize = cast(u64, Audio.pcmSampleBits(sound.encoding) / 8)

@@ -64,6 +64,7 @@ private struct NikonNoteCompression
 }
 
 internal func readNikonMakerNote(reader: *Reader, root: *const Directory)->Reader fail
+    where result from reader
 {
     let exif = try reader.scalar(root.exifDirectory)
     if not exif

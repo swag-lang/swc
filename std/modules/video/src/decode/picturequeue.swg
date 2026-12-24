@@ -10,6 +10,7 @@ using Core, Pixel
 // Ranks the samples of `frames` that `sampleAtRank` does not hold yet by presentation time. Equal
 // times keep the order the container stated.
 func rankByTime(sampleAtRank: *Array!{u32}, frames: [..] const SampleEntry)
+    where ends sampleAtRank
 {
     sampleAtRank.reserve(frames.count)
     for index in sampleAtRank.count until frames.count

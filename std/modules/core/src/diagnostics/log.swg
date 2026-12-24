@@ -115,6 +115,8 @@ impl Log
 
     // Registers a borrowed writer that must outlive its registration.
     mtd addWriter(writer: ILogWriter)
+        where .writers keeps writer
+        where ends .writers
     {
         Sync.scopedLock(ref .lock)
         .writers.add(writer)

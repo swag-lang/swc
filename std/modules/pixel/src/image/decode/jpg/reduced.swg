@@ -121,6 +121,7 @@ private func writeReduced422Row!{Factor: u32}(samples, output: [*] u8, row, widt
 impl Decoder
 {
     mtd decodeReducedPixels!{Factor: u32}(image: *Image) fail
+        where ends .metadata
     {
         const Side       = cast(s32, 8 / Factor)
         const BlockBytes = Side * Side

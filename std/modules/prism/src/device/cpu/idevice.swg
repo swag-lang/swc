@@ -634,6 +634,8 @@ internal impl CpuDevice
 
     // Creates a buffer of `desc`, holding `data` followed by zero bytes.
     mtd makeBuffer(desc: BufferDesc, data: [..] const u8)->*CpuBuffer fail
+        where ends .addresses
+        where ends .buffers
     {
         if data.count > desc.size
         {
@@ -688,6 +690,7 @@ internal impl CpuDevice
 
     // Creates a pool of queries, all zero.
     mtd makeQueryPool(count: u32, statistics: bool)->QueryPoolHandle fail
+        where ends .queryPools
     {
         if not count
         {

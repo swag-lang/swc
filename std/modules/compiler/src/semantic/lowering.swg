@@ -549,6 +549,12 @@ internal impl Lowering
 {
     // Checks everything, and writes the functions that are not in `later`. The arguments must stay alive.
     mtd start(sources: [..] const LoweringSource, options: LoweringOptions, later: maybe *const HashSet!{u64} = null)
+        where .program.facts keeps options
+        where .program.proposal keeps options
+        where .sources keeps sources
+        where ends .program.ends
+        where ends .program.placed
+        where ends .program.units
     {
         .startImports(sources, options, later)
         .startOwn(sources, options)
@@ -646,6 +652,14 @@ internal impl Lowering
     // Checks the sources of the program itself, after [[startImports]] with the same arguments. Those of the imported
     // modules can be at another place since then.
     mtd startOwn(sources: [..] const LoweringSource, options: LoweringOptions)
+        where .program.facts keeps options
+        where .program.modules keeps options
+        where .program.proposal keeps options
+        where .program.units keeps sources
+        where .sources keeps sources
+        where ends .program.ends
+        where ends .program.placed
+        where ends .program.units
     {
         let program = ref .program
         let first   = importedCount(sources, options.modules)

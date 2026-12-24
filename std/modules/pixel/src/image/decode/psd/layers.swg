@@ -275,6 +275,7 @@ impl Header
 {
     // Finds one of the blocks after the global mask, which starts at `offset`.
     mtd const findBlock(section: [..] const u8, offset: u64, key: string)->maybe [..] const u8 fail
+        where result from section
     {
         var tail = offset
         if tail >= section.count or section.count - tail < 4
@@ -297,7 +298,8 @@ impl Header
     }
 
     // Finds the layers of documents with deeper samples. Returns an empty slice without them.
-    mtd const deepLayers(section: [..] const u8, offset: u64)->[..] const u8 fail =>
+    mtd const deepLayers(section: [..] const u8, offset: u64)->[..] const u8 fail
+        where result from section =>
         try .findBlock(section, offset, .layout.depth == 16 ? "Lr16" : .layout.depth == 32 ? "Lr32" : "Layr") orelse []
 }
 

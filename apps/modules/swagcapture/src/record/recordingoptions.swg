@@ -78,6 +78,7 @@ impl RecordingControls
 }
 
 func bindRecordingToggle(button: *IconButton, target: *Wnd, name: string)
+    where ends button.sigCheckedChanged
 {
     button.sigCheckedChanged += func|target, name|(changed)
     {
@@ -92,6 +93,7 @@ func recordingOption!{T}(name: string, value: T)->String
 }
 
 func describeRecordingOptions(results: *Lens.Results, target: *Wnd, mode: CaptureMedia, options: *const CaptureOptions)
+    where ends results.sections
 {
     let texts   = appStrings()
     let section = results.addSection(texts.ui_MenuCaptureSetup)

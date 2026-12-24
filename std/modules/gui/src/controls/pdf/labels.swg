@@ -117,6 +117,7 @@ internal struct PageLabelRange
 }
 
 internal func readPageLabelRanges(parser: *PdfParser)->Array!{PageLabelRange}
+    where ends parser
 {
     var result: #returntype
     let root = parser.dict(parser.catalogId, "PageLabels")

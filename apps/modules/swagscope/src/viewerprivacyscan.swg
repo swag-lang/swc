@@ -11,6 +11,7 @@ struct ViewerPrivacyScan
 impl ViewerPrivacyScan
 {
     mtd addPath(path: string, checkFolder = false)
+        where ends .sources
     {
         if not path.count
         {
@@ -37,6 +38,8 @@ impl ViewerPrivacyScan
     }
 
     mtd start(owner: *Wnd)
+        where .owner keeps owner
+        where .task keeps owner
     {
         if .sources.isEmpty()
         {

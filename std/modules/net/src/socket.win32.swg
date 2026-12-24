@@ -259,6 +259,7 @@ func setMulticastMembership(handle: u64, group: IpAddress, options: MulticastOpt
 
 // Asks the system resolver for TCP addresses; release the list with [[freeAddresses]].
 func resolveAddresses(host: string, service: maybe [*] const u8, filter: AddressFamilyFilter)->maybe *AddressInfo fail
+    where result from nothing
 {
     try startup()
     defer #fail discard Win32.WSACleanup()

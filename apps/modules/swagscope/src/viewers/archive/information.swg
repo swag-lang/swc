@@ -161,6 +161,7 @@ func linkTargetText(target: string)->String
 
 // Shows the recorded attributes and the byte range proved by successful extraction.
 func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRange, linkTarget: string = "", debianVersion: string = "")
+    where ends sheet
 {
     let strings        = appStrings()
     let archiveStrings = texts()

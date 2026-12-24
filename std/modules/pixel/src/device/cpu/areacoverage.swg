@@ -60,6 +60,7 @@ internal impl AreaScratch
     // Split the clipped edge segment at pixel boundaries. Its signed
     // vertical length is distributed in proportion to horizontal distance.
     func accumulateArea(cells: *Array!{AreaCell}, low, high, delta: f64, width: s32)
+        where ends cells
     {
         if low >= cast(f64, width)
         {

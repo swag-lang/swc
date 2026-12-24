@@ -1401,6 +1401,7 @@ private func resolveArgumentText(key: string)->maybe string
 // The resource is published before the table is registered: [[Gui.registerStrings]] translates a
 // table only after it can find that table's translation file.
 func registerAppStrings(bundle: *Core.Resources.Bundle)
+    where ends bundle.embedded
 {
     bundle.addEmbedded(FrenchStringsName, FrenchStrings)
 

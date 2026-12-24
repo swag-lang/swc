@@ -239,6 +239,7 @@ impl ViewerWorkspace
 impl ViewerWindow
 {
     mtd addMediaCommands()
+        where ends any Lens.View
     {
         // The command menu offers the group transport under Playback; the links of the views
         // stay in their sheet and in the lens.
@@ -256,6 +257,7 @@ impl ViewerWindow
     }
 
     mtd computeMediaCommand(evt: *CommandStateEvent)->bool
+        where evt.icon.imageList keeps me
     {
         let workspace = .workspace
         if not workspace

@@ -19,6 +19,7 @@ private func indexRestartEvent(id: string)->Array!{u16}
 impl ViewerWorkspace
 {
     mtd startIndexRestart(document: *ViewerWindow) fail
+        where ends any Application
     {
         if not .canRestartForNtfs()
         {

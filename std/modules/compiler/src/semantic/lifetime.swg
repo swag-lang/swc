@@ -104,6 +104,7 @@ func isLifetimeName(name: string)->bool
 
 // Returns the function a struct declares itself for a part of the lifetime of its values, or zero.
 func hookOf(program: *Program, type: TypeId, hook: LifetimeFlags)->SymbolId
+    where ends program.names
 {
     let owner = program.types.structOf(type).symbol
     let found = program.find(owner, program.names.intern(hookName(hook)))
@@ -455,6 +456,7 @@ func endTemporary(body: *Body, item: *const Deferred)
 
 // Takes away the values without name built since there were `count` entries, for [[joinTemporaries]].
 func takeTemporaries(body: *Body, count: u64)->Array!{Deferred}
+    where ends body.defers
 {
     var result: Array!{Deferred}
     var place = count
@@ -543,6 +545,7 @@ private func addGuarded(body: *Body, items: *Array!{Deferred}, guards: *const Ar
 // Takes away what must run for the values built since there were `count` entries, because the code
 // that follows is not reached from there.
 func setAside(body: *Body, count: u64)->Array!{Deferred}
+    where ends body.defers
 {
     var result: Array!{Deferred}
     if body.defers.count > count

@@ -94,12 +94,15 @@ internal struct ReadProfile
 
 internal impl ReadProfile
 {
-    mtd const finish() => .work.finish(.asset, .bytes, .assetType)
+    mtd const finish()
+        where ends any ProfileSnapshot.pipelineSpans
+        where ends any ProfileSnapshot.streaming => .work.finish(.asset, .bytes, .assetType)
 }
 
 impl Read
 {
     internal mtd const beginProfile(name: string)->ReadProfile
+        where result from me or name
     {
         let work = .profileCapture?.beginWork(name) orelse ProfileWork{}
         if not work.capture
@@ -127,11 +130,15 @@ impl Read
     // decompress to its output size, and with [[Core.Errors.UnsupportedFormatError]] when its
     // codec is one only a platform storage stack decompresses.
     mtd unpackChunks() fail
+        where ends .chunks
+        where ends .stored
     {
         try .unpackChunks(null)
     }
 
     internal mtd unpackChunks(hashTicks: maybe *u64) fail
+        where ends .chunks
+        where ends .stored
     {
         let stored:   [..] const u8 = .checkInPlace ? .destination[0 until .size] : .stored.toSlice()
         var written = 0_u64
@@ -229,6 +236,7 @@ impl CompletionQueue
 {
     // Returns completed reads to their loader.
     mtd push(reads: [..] const (*Read))
+        where ends .reads
     {
         if not reads.count
         {
@@ -256,6 +264,7 @@ impl CompletionQueue
     // The loader that owns the queue harvests it this way; so does any other owner, such as a
     // source that reads through another source.
     mtd take(reads: *Array!{*Read})
+        where ends reads
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -282,6 +291,10 @@ interface ISource
     // Each read is pushed to `completions` once it has completed or failed, from any thread,
     // possibly before `submit` returns.
     mtd submit(reads: [..] const (*Read), completions: *CompletionQueue)
+        where me keeps completions
+        where ends any FileRing
+        where ends completions.reads
+        where ends me
 }
 
 // A source of resources held in memory, which completes each batch inside `submit`.
@@ -299,6 +312,7 @@ impl MemorySource
 {
     // Serves `bytes` under `name`; the bytes must outlive the source. Replaces an earlier entry.
     mtd add(name: string, bytes: [..] const u8)
+        where .resources keeps bytes
     {
         .mutex.lock()
         defer .mutex.unlock()

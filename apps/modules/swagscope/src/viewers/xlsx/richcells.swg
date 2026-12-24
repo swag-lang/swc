@@ -63,6 +63,7 @@ func readCellRunProperties(run: *CellTextRun, scan: *Package.Scanner)
 impl CellRichText
 {
     mtd addRun(run: CellTextRun, end: u64)
+        where ends .runs
     {
         if end > run.first and (run.bold >= 0 or run.italic >= 0 or run.underline >= 0 or run.strike >= 0)
         {
@@ -122,6 +123,7 @@ private func cellRunDecoration(font: *const CellFont, underline, strike: s8)->Un
 impl CellRichText
 {
     mtd const setString(output: *RichString, text: string, font: *const CellFont)
+        where ends output
     {
         let base = RichStyle{bold: font.bold, italic: font.italic, underline: cellRunDecoration(font, -1, -1)}
         output.clear()
@@ -211,6 +213,7 @@ private func cellRunFont(original: *const CellFont, theme: *Theme, bold, italic:
 }
 
 func cellRunFamily(font: *const CellFont, theme: *Theme, scale = 1.0_f32)->FontFamily
+    where result from nothing
 {
     return {regular: cellRunFont(font, theme, false, false, scale),
             bold: cellRunFont(font, theme, true, false, scale),

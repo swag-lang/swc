@@ -201,6 +201,7 @@ impl CpuDevice
 
     // Creates the record of a texture of `desc`, its bytes zero.
     mtd makeTexture(desc: TextureDesc)->*CpuTexture fail
+        where ends .textures
     {
         let shape  = try .textureShape(desc)
         let result = .textures.take()
@@ -222,6 +223,7 @@ impl CpuDevice
 
     // Returns the bytes of sample zero of one image of one level of a texture.
     mtd readImage(texture: *SoftGpu.Image.Texture, level, image: u32)->[..] const u8
+        where result from texture
     {
         return texture.readBytes(level, image)
     }
@@ -473,6 +475,8 @@ impl CpuDevice
 
     // Releases a target and its table entry.
     mtd dropTarget(target: *CpuTarget)
+        where ends .tableFree
+        where ends .targets
     {
         if target.entry
         {
@@ -499,5 +503,6 @@ impl CpuDevice
     }
 
     // Returns the texels of color image zero of a target, tightly packed, row zero first.
-    mtd targetTexels(target: *CpuTarget)->[..] const u8 => .readImage(ref target.colors[0], 0, 0)
+    mtd targetTexels(target: *CpuTarget)->[..] const u8
+        where result from target => .readImage(ref target.colors[0], 0, 0)
 }

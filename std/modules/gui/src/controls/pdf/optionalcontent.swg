@@ -6,6 +6,7 @@ impl PdfParser
 {
     // Resolves the default screen configuration once for the reader, including both overrides.
     mtd readOptionalContent()
+        where ends .nodes
     {
         if .optionalContentRead
         {
@@ -56,6 +57,7 @@ impl PdfParser
     // Unknown or absent memberships leave the mark visible. A recognized OCG or OCMD uses
     // the same default state for painting, text extraction and the layer inventory.
     mtd isOptionalContentVisible(node: u32)->bool
+        where ends .nodes
     {
         if not .hasOptionalContent or node == InvalidNode
         {

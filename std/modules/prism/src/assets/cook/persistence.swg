@@ -112,6 +112,8 @@ impl PackWrites
     }
 
     mtd enqueue(cache: *Cache, name: String, writer: *Streaming.Pack.Writer, context: maybe *Streaming.DecodeContext)->Publication
+        where .work keeps cache
+        where ends .jobs
     {
         if Swag.jit()
         {

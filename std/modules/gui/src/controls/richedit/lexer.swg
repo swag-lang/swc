@@ -9,6 +9,7 @@ public interface IRichEditLexer
 
     // Handles `ch` before the editor's default insertion; returns `true` when consumed.
     mtd insertRune(ed: *RichEditCtrl, ch: rune)->bool
+        where ends ed.undoMgr
 
     // Recomputes lexical state and styles for `line`, with adjacent-line context.
     mtd compute(linePrev: maybe *RichEditLine, line: *RichEditLine, lineNext: maybe *RichEditLine)

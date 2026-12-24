@@ -648,6 +648,8 @@ impl Slice
     // Derives the direct motion of a macroblock or of one quadrant in an interlaced stream,
     // section 8.4.1.2. Direct 8x8 inference always applies there.
     mtd deriveDirectInterlaced(mb: *Mb, quad: s32)
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let isSpatial = .header.directSpatial
         var prediction: DirectSpatial

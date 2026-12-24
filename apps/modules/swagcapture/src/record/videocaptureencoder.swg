@@ -29,6 +29,8 @@ struct VideoCaptureEncoder
 impl VideoCaptureEncoder
 {
     mtd start(recording: *Mp4.SoftwareRecording) fail
+        where .recording keeps recording
+        where ends .worker
     {
         .recording = recording
         .available.init(false)
@@ -40,6 +42,8 @@ impl VideoCaptureEncoder
 
     // Swap reusable storage rather than copying an entire desktop picture into the queue.
     mtd add(picture: *Image, slot: FrameSlot, repeated: bool) fail
+        where .recording keeps picture
+        where picture keeps me
     {
         while true
         {
@@ -165,6 +169,7 @@ impl VideoCaptureEncoder
     }
 
     mtd close()
+        where ends .worker
     {
         if .worker.isValid()
         {
@@ -175,6 +180,7 @@ impl VideoCaptureEncoder
     }
 
     mtd finish() fail
+        where ends .worker
     {
         .close()
         try .error.raise()

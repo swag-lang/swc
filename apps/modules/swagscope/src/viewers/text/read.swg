@@ -80,6 +80,8 @@ impl Read
     // `replace` asks for a new resident window, which may begin inside a character; otherwise the
     // chunk continues the text already shown.
     mtd startRead(fileName: string, encoding: Text.Encoding, start, limit: u64, replace: bool, owner: maybe *Wnd = null)
+        where .owner keeps owner
+        where .task keeps owner
     {
         Swag.assert(not .started)
         .fileName = fileName

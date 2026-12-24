@@ -11,7 +11,8 @@ package-apps  Build, then write the applications for this system, with the versi
          on the other system, on the commit of the release.
 published  Once the release is public, pin it as the base and give the sources the next build number.
 
-The base is the file of --base or SWC_BASE, else the release that `swc-base.json` pins.
+The base is the file of --base or SWC_BASE, else the release that `swc-base.json` pins. When this file has a `step`, the
+release builds the sources of that commit, and the result is the base.
 """
 
 import argparse
@@ -37,6 +38,8 @@ VERSION = ROOT / 'std/modules/compiler/src/version.swg'
 BUILD_NUMBER = re.compile(r'(?<=const CompilerBuildNum = )\d+')
 # What makes the compiler: a change there that has no commit is said in its version.
 COMPILER_SOURCES = ('tools/compiler/swc', 'runtime', 'std/modules/core', 'std/modules/compiler')
+# What `core` imports, beside them.
+STEP_SOURCES = ('std/modules/linux', 'std/modules/win32')
 # swc finds the runtime and `std` from the directories above its own.
 OUTPUT = SOURCES / '.output'
 LIBRARY_FOLDERS = ('runtime', 'std', 'examples', 'reference')
@@ -109,7 +112,40 @@ def find_base(requested, output, pin=PIN):
         return base
     if not pin.is_file():
         raise ValueError(f'no base compiler: {pin.name} does not exist')
-    return pinned_base(pin, output)
+    base = pinned_base(pin, output)
+    commit = json.loads(pin.read_text(encoding='utf-8')).get('step')
+    return build_step(base, commit, output) if commit else base
+
+
+def build_step(base, commit, output):
+    """Return the compiler that `base` makes from the sources of `commit`, the last ones that it can read."""
+    target = program(output / f'step-{digest(base)[:8]}-{commit[:10]}')
+    if target.is_file():
+        return target
+    print(f'step {commit}', flush=True)
+    if subprocess.run(['git', 'cat-file', '-e', commit + '^{commit}'], cwd=ROOT, stderr=subprocess.DEVNULL, check=False).returncode:
+        subprocess.run(['git', 'fetch', '--quiet', '--depth=1', 'origin', commit], cwd=ROOT, check=True)
+    with tempfile.TemporaryDirectory(prefix='swc-step-') as directory:
+        tree = Path(directory) / 'tree'
+        archive = Path(directory) / 'sources.zip'
+        subprocess.run(['git', 'archive', '--format=zip', '-o', str(archive), commit, *COMPILER_SOURCES, *STEP_SOURCES],
+                       cwd=ROOT, check=True)
+        with zipfile.ZipFile(archive) as files:
+            files.extractall(tree)
+        # The compiler takes the runtime and `std` from the directories above its own, so it goes with the old ones.
+        compiler = program(tree / 'base')
+        compiler.parent.mkdir()
+        shutil.copy2(base, compiler)
+        environment = {key: value for key, value in os.environ.items() if key.upper() != 'SWAG_PATH'}
+        command = [str(compiler), 'build', '--module', str(tree / 'tools/compiler/swc'), '-bc', 'release', '--out-dir', str(tree / 'built')]
+        result = subprocess.run(command, cwd=tree, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                errors='replace', check=False)
+        built = program(tree / 'built')
+        if result.returncode or not built.is_file():
+            print(result.stdout, end='')
+            raise ValueError(f'{base} did not build the sources of {commit}')
+        install(built, target)
+    return target
 
 
 def git(*arguments):

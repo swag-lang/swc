@@ -80,6 +80,7 @@ public impl Image
     // allocates no picture after the first. `target` must not be this image; use
     // [[Pixel.Image.resize]] to resize in place.
     mtd const resizedInto(target: *Image, newWidth, newHeight: s32, mode = ResizeMode.Nearest)
+        where target.metadata keeps me
     {
         Swag.assert(target != me, "resize an image in place with Image.resize")
         Swag.assert(newWidth >= 0 and newHeight >= 0 and (newWidth > 0 or newHeight > 0))

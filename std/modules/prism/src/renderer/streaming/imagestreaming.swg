@@ -241,6 +241,7 @@ internal impl ImageStreaming
     const TailPriority = 1000_f32
 
     func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null)->*ImageStreaming
+        where result from nothing
     {
         let result = Memory.new!{ImageStreaming}()
         result.cache    = cache
@@ -276,6 +277,7 @@ internal impl ImageStreaming
 
     // Waits for the loads in flight, then frees `streaming`.
     func close(streaming: *ImageStreaming)
+        where ends streaming
     {
         streaming.clear()
         streaming.loader.stop()
@@ -335,6 +337,8 @@ internal impl ImageStreaming
     }
 
     mtd retirePack(image: *StreamedImage)
+        where .retiredPacks keeps image
+        where ends .retiredPacks
     {
         if let pack = image.pack
         {
@@ -370,6 +374,8 @@ internal impl ImageStreaming
 
     // Releases the requests of the levels an image does not hold yet.
     mtd stop(image: *StreamedImage)
+        where ends .loader
+        where ends any ImagePlanner.cancelled
     {
         .cancelPreparation(image)
         for request in image.requests
@@ -454,6 +460,7 @@ internal impl ImageStreaming
 
     // Requests what an image reads first: the start of a KTX2 file, or the whole of another.
     mtd begin(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
+        where ends .loader
     {
         if image.ktx2
         {
@@ -466,6 +473,7 @@ internal impl ImageStreaming
     }
 
     mtd requestHead(image: *StreamedImage, size: u64)
+        where ends .loader
     {
         .loader.release(image.head)
         var desc = .fileRead(image)
@@ -475,6 +483,7 @@ internal impl ImageStreaming
     }
 
     mtd fileRead(image: *const StreamedImage)->Streaming.RequestDesc
+        where result from me or image
     {
         let files: Streaming.ISource = .source
         return {source: image.backing orelse files, resource: image.backing ? WorldPack.Resource : image.path.toString(), offset: image.offset, size: image.size, profileAsset: image.profileName, profileType: .Texture}
@@ -528,6 +537,9 @@ internal impl ImageStreaming
     // the index or the metadata do not fit, and reads the whole file when it does not stream by
     // level.
     mtd readHeader(image: *StreamedImage)
+        where ends .loader
+        where ends image.mapped
+        where ends image.requests
     {
         if image.cook.enabled
         {
@@ -574,6 +586,8 @@ internal impl ImageStreaming
 
     // Records the level index and the first level the plan can request.
     mtd startLevels(image: *StreamedImage, levels: LevelIndex)
+        where ends image.mapped
+        where ends image.requests
     {
         image.tailFirst = tailLevel(levels.width, levels.height, levels.levelCount)
 
@@ -716,6 +730,7 @@ internal impl ImageStreaming
 
     // Requests `count` levels of an image from `first` down, read as one range.
     mtd requestRange(image: *StreamedImage, first, count: u32, after: [..] const Streaming.Request)->Streaming.Request
+        where ends .uploads
     {
         let capped = .uploads.device != null
         if capped and (.requestsMade >= ImageRequestsPerFrame or .requestMicros >= ImageAdmissionMicros)
@@ -1255,6 +1270,7 @@ internal impl Renderer
 
     // Plans image deliveries before the shared upload scheduler admits them.
     mtd prepareImageUploads(streaming: *ImageStreaming, trim: bool, parent: ProfileJob) fail
+        where ends streaming
     {
         streaming.frame += 1
         let memoryBudget = trim ? 0_u64 : .imageMemoryBudget

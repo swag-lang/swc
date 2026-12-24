@@ -64,6 +64,7 @@ struct SliceDecoder
 impl SliceDecoder
 {
     func create(decoder: *PictureDecoder, bits: BitReader)->SliceDecoder
+        where result from decoder or bits
     {
         let header   = ref decoder.header
         let frame    = ref decoder.current

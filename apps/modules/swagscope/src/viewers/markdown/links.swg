@@ -39,6 +39,7 @@ impl ZoomButton
 
     // Takes the history of a document returned to, and shows the section a followed link asked for.
     mtd arrive()
+        where ends any Markdown.View.children
     {
         var arrival = takeLinkArrival(.fileName)
         .history = #move arrival.markdownHistory
@@ -70,6 +71,8 @@ impl ZoomButton
 
     // Goes to the awaited section now that the headings are known.
     mtd resolveFragment()
+        where ends .history.backVisits
+        where ends any Markdown.View.children
     {
         if .linkFragment.isEmpty()
         {

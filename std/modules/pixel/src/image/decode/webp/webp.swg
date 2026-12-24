@@ -326,6 +326,7 @@ func decodeLossless(container: Container, options: DecodeOptions)->Image fail
 
 // Returns a view into the input chunk or into the caller-owned alpha storage.
 func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8})->maybe [*] const u8 fail
+    where result from container or alpha
 {
     using Math.Simd
 

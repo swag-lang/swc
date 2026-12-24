@@ -90,6 +90,7 @@ internal impl Renderer
 {
     // Gathers what the view draws with: the camera, the sizes, the passes the frame needs and the traced, shadow and glass work it prepares.
     mtd setupViewDraw(d: *ViewDraw) fail
+        where ends .post.levels
     {
         let prepared = ref .viewPreparation
 
@@ -416,6 +417,8 @@ internal impl Renderer
 
     // Declares the scene color, the display and the textures the passes read.
     mtd declareViewTargets(d: *ViewDraw) fail
+        where ends .graph
+        where ends d.inputs
     {
         with let graph = ref .graph
         {
@@ -1016,6 +1019,8 @@ internal impl Renderer
     // Declares the copies of the static depths of the page slots: the still casters the full slots
     // drew to the static pool, then those of the page of each moving slot to its staging tile.
     mtd declareStaticCopies(d: *ViewDraw, base: VirtualPagePass, state, staging: GraphResource)
+        where ends .graph
+        where ends any ViewPasses.recorders
     {
         let passes     = unwrap d.passes
         let recorders  = ref passes.recorders
@@ -1479,6 +1484,8 @@ internal impl Renderer
 
     // Declares the forward pass that shades the opaque scene.
     mtd declareViewForward(d: *ViewDraw) fail
+        where ends .graph
+        where ends any ViewPasses.recorders
     {
         let passes        = unwrap d.passes
         let filterTargets = ref passes.filterTargets
@@ -2254,6 +2261,7 @@ internal impl Renderer
 }
 
 internal func readViewTextures(graph: *RenderGraph, pass: GraphPass, inputs: [..] const GraphResource)
+    where ends graph
 {
     for input in inputs
     {

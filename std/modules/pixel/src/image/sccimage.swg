@@ -45,6 +45,7 @@ private func blockId(bytes: [16] u8)->Guid128
 // same codec and hold at most 16 MiB of decoded bytes each. The image is borrowed for this call.
 // Failure can leave some pixel blocks staged in the writer.
 public func add(writer: *Scc.Writer, image: *const Image, options: Scc.ChunkOptions)->Guid128 fail
+    where ends writer
 {
     if not image.isValid() or image.byteCount > MaxImageBytes
     {
@@ -174,6 +175,7 @@ public func read(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->Image fail
 // The descriptor is inspected to find its blocks. Pixel bytes are copied in their stored form.
 // A failure can leave some of the image's chunks staged in `writer`.
 public func copyStored(writer: *Scc.Writer, reader: *Scc.Reader, id: Guid128) fail
+    where ends writer
 {
     let image = try readDescriptor(reader, id, MaxImageBytes)
     for block in image.descriptor.blocks

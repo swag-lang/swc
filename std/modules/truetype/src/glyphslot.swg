@@ -97,6 +97,7 @@ public impl GlyphSlot
     }
 
     internal mtd initialize(face: *Face)
+        where .face keeps face
     {
         .face   = face
         .format = .None
@@ -130,6 +131,7 @@ public impl GlyphSlot
     }
 
     internal mtd setBitmap(rows, width: u32, pitch: s32, buffer: maybe [*] u8, pixelMode: PixelMode, left, top: s32)
+        where .bitmap.buffer keeps buffer
     {
         .bitmap.set(rows, width, pitch, buffer, pixelMode)
         .bitmapLeft = left

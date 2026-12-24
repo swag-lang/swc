@@ -166,6 +166,8 @@ internal impl Properties
 
     // Lays the highlight ground under the characters of the name of `item` the text filter found.
     mtd paintNameMatch(painter: *Painter, item: *PropertiesItem)
+        where .stringFilterMatcher.terms keeps item
+        where ends painter
     {
         if not .matchesName(item)
         {
@@ -260,6 +262,7 @@ internal impl Properties
 
     // A panel's mark belongs beside the caption of its editor or checkbox.
     mtd paintSelfLabelMark(painter: *Painter, item: *PropertiesItem, modified: bool)->bool
+        where ends painter
     {
         let words = .panelCaption(item)
         let size  = .themeMetrics().property_ModifiedMarkSize
@@ -311,6 +314,7 @@ internal impl Properties
     }
 
     mtd paintPropertyMark(painter: *Painter, x, centerY: f32, modified: bool)
+        where ends painter
     {
         let metrics = .themeMetrics()
         let size    = metrics.property_ModifiedMarkSize

@@ -135,6 +135,8 @@ impl GlyphDetails
     // Reads the glyph `index` of `face`, whose reusable slot it replaces. A damaged outline or
     // record leaves `readable` unset and keeps what the other tables say.
     func read(face: *Face, index: u32, firstCharacter: rune, coverage: *const Coverage)->GlyphDetails
+        where ends face.familyName
+        where ends face.glyph.bitmap.pitch
     {
         var result: #returntype
         result.index = index

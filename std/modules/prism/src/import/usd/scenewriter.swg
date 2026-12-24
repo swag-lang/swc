@@ -177,6 +177,7 @@ impl SceneWriter
     // Appends a prim under `parent` named after `name`, which `displayName` keeps when the
     // identifier differs.
     mtd addPrim(parent: u32, name, fallback, typeName: string, specifier: Specifier = .Def)->u32
+        where ends .layer.prims
     {
         let identifier = .claimName(primScope(parent), name, fallback)
         let result     = .layer.addPrim(parent, identifier, typeName, specifier)
@@ -442,6 +443,7 @@ impl SceneWriter
     // USD measures the film of a camera in tenths of a scene unit. Cameras look along -Z in both.
     // As for lights, Prism distances ignore the scale of the node and those of USD do not.
     func authorCamera(prim: *Prim, camera: Camera, scales: [3] f32)
+        where ends prim.properties
     {
         var width  = camera.xMagnify * 20 * scales[0]
         var height = camera.yMagnify * 20 * scales[1]
@@ -485,6 +487,8 @@ impl SceneWriter
     // `scales`, its inverse. The range, and the second face of an area light, have no counterpart.
     // A light whose radius is animated is not a punctual one, even when it starts without size.
     func authorLight(prim: *Prim, light: Light, scales: [3] f32, isResized: bool)
+        where ends prim.apiSchemas.prepended
+        where ends prim.properties
     {
         func addFloat(prim: *Prim, name: string, value: f32)
         {

@@ -24,6 +24,7 @@ internal impl Properties
     }
 
     mtd refreshEnumFlags(item: *PropertiesItem)
+        where ends any Application
     {
         if item.checkBox != null
         {

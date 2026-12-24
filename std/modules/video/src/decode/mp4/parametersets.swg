@@ -219,6 +219,7 @@ impl Track
     //
     // An entry that cannot be read only matters when a sample uses it.
     mtd parseLaterDescriptions(source: *ByteSource, count: u32, end: u64) fail
+        where ends .laterDescriptions
     {
         for count
         {

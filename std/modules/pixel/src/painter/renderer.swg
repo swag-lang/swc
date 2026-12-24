@@ -83,9 +83,13 @@ interface IRenderer
     // `shared` is borrowed during the call and belongs to this same renderer.
     // The returned context remains owned by the caller until [[Pixel.IRenderer.deleteContext]].
     mtd createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
+        where result from renderHandle
+        where ends me
 
     // Releases renderer state held by `context` and invalidates the descriptor.
     mtd deleteContext(context: *RenderContext)
+        where ends context.data
+        where ends me
 
     // Returns the glyph cache owned by this renderer.
     //
@@ -102,12 +106,15 @@ interface IRenderer
     //
     // A backend that does not use a platform context may use only its dimensions.
     mtd setCurrentContext(rc: RenderContext)
+        where me keeps rc
 
     // Starts a frame for `rc` and resets the renderer transform.
     mtd begin(rc: RenderContext)
+        where me keeps rc
 
     // Finishes the current frame and presents it when the backend has a display surface.
     mtd end()
+        where ends me
 
     // Clears the active target to transparent black.
     mtd clear()
@@ -127,12 +134,15 @@ interface IRenderer
     // targets; do not present them. The backend restores the caller's target binding and releases
     // transient resources queued by the stream. Record a fresh, complete frame before retrying.
     mtd draw(painter: *Painter) fail
+        where ends me
 
     // Binds an off-screen target for following direct operations.
     //
     // `vp` optionally limits the viewport. A backend may use the complete target
     // when it has no distinct viewport state.
     mtd bindRenderTarget(target: *RenderTarget, vp: maybe *Math.Rectangle = null)
+        where me keeps target
+        where ends me
 
     // Reads a rectangle of an off-screen target into a new image.
     //
@@ -151,9 +161,11 @@ interface IRenderer
     //
     // Returns a target with an invalid color buffer when the backend cannot allocate it.
     mtd createRenderTarget(width, height: s32)->RenderTarget
+        where ends me
 
     // Releases an off-screen target and invalidates its descriptor.
     mtd deleteRenderTarget(target: *RenderTarget)
+        where ends me
 
     // Copies an image into a texture owned by this renderer.
     //
@@ -161,6 +173,7 @@ interface IRenderer
     // sRGB and stored in [[Pixel.PixelFormat.RGBA8]]. The other images keep their pixel format.
     // Returns an invalid texture if the source is invalid or the backend cannot upload it.
     mtd addImage(image: Image)->Texture
+        where ends me
 
     // Imports a same-device Vulkan image and its binary semaphores as an OpenGL texture.
     //
@@ -174,6 +187,7 @@ interface IRenderer
     // With `hold`, the texture can be drawn in multiple frames until
     // [[Pixel.IRenderer.releaseExternalImage]] returns it.
     mtd acquireExternalImage(texture: Texture, hold: bool = false) fail
+        where ends me
 
     // Returns a held texture to its external producer after all previously queued draws.
     //
@@ -189,6 +203,7 @@ interface IRenderer
     // allowed to hand its picture over unconverted; one without converts here, once per upload.
     // Returns an invalid texture if the backend cannot allocate or upload every plane.
     mtd addImage(view: *const YuvPlanarView)->Texture
+        where ends me
 
     // Converts a PQ or HLG picture into an sRGB texture owned by this renderer.
     //
@@ -197,6 +212,7 @@ interface IRenderer
     // light and colors outside sRGB are clipped. Returns an invalid texture for an invalid view or when the
     // backend cannot allocate or upload every plane.
     mtd addImage(view: *const HdrPlanarView)->Texture
+        where ends me
 
     // Replaces all tightly packed bytes of a texture owned by this renderer.
     //
@@ -220,6 +236,7 @@ interface IRenderer
     // had one. Its depths and colors can change. Returns false when the view is incompatible or the backend
     // cannot complete the conversion.
     mtd updateTexture(texture: Texture, view: *const HdrPlanarView)->bool
+        where ends me
 
     // Reads a texture into the requested tightly packed pixel format.
     //
@@ -228,6 +245,7 @@ interface IRenderer
 
     // Releases a texture and invalidates its descriptor.
     mtd removeTexture(texture: *Texture)
+        where ends me
 
     // Translates following painter submissions in surface pixels.
     mtd translateTransform(x, y: f32)
@@ -253,9 +271,13 @@ interface IRenderer
     // [[Pixel.IRenderer.createRenderTarget]]. Release it normally. Submitting a painter that
     // uses such a target reports the failure through [[Pixel.IRenderer.draw]].
     mtd acquireRenderTarget(width, height: s32)->*RenderTarget
+        where ends me
 
     // Returns a pooled target to this renderer; `null` is ignored.
     mtd releaseRenderTarget(target: maybe *RenderTarget)
+        where me keeps target
+        where ends me
+        where ends target
 }
 
 // Loads pixels from an image file and uploads them to a texture owned by `renderer`.

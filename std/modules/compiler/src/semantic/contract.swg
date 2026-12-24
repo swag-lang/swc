@@ -103,6 +103,7 @@ func keepContracts(body: *Body)
 
 // Reports what is declared `maybe` for nothing at the end of a function without errors.
 func reportContracts(body: *Body, info: FunctionInfo)
+    where ends body.unused
 {
     let program = body.program
     if program.errors != body.hadErrors or info.bindings != 0

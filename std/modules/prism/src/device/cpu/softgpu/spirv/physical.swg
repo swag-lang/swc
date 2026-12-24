@@ -22,6 +22,7 @@ impl Decoder
 {
     // Declares a pointer type that a structure mentions before its pointee is known.
     mtd declareForwardPointer(at: u32) fail
+        where ends any Module.types
     {
         if cast(SpvStorage, .word(at, 2)) != SpvStorage.PhysicalStorageBuffer
         {
@@ -61,6 +62,9 @@ impl Decoder
 
     // Emits an instruction of a module that has physical pointers: those it goes through are resolved first.
     mtd emitAddressed(at, len: u32, opcode: SpvOp) fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         // Positions of the pointer operands, and of the memory operands that can give their alignment.
         var pointers = [0_u32, 0]
@@ -141,6 +145,8 @@ impl Machine
     // An address that no buffer holds becomes a pointer to a buffer of no bytes.
     #[Swag.Safety(.All, false)]
     mtd resolve(bindings: IBindings, lane: *Lane, rec: [*] u32)
+        where ends .bufs
+        where ends .ranges
     {
         let mem     = lane.mem.storage()
         let address = get64(mem, rec[2])
@@ -179,6 +185,7 @@ impl Machine
     // Checks that an address has the alignment that the instruction promises. The access itself checks that a buffer
     // holds it.
     mtd checkResolve(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
     {
         let mem   = lane.mem.storage()
         let unset = lane.unset.storage()

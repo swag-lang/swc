@@ -273,6 +273,9 @@ impl CpuEncoder
     // The rasterizer takes the flat varyings, the layer and the viewport of a primitive from its first
     // vertex. A primitive that has values of its own therefore gets a first vertex of its own, which carries them.
     func addMeshlet(pipeline: *CpuPipeline, entry: *const SoftGpu.Spirv.EntryPoint, batch: *CpuMeshBatch)
+        where ends batch.indices
+        where ends batch.vertices
+        where ends pipeline.primitiveIds
     {
         let first = cast(u32, batch.vertices.count)
         for ref vertex in batch.outputs.vertices
@@ -332,6 +335,7 @@ impl CpuEncoder
 
     // Rasterizes the primitives of `batch` and empties it.
     mtd flushMesh(batch: *CpuMeshBatch, bindings: SoftGpu.Spirv.IBindings) fail
+        where ends any CpuPipeline.fragmentCopies
     {
         let pipeline = unwrap .pipeline
         defer

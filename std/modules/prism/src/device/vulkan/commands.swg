@@ -161,6 +161,7 @@ impl VulkanDevice
 {
     // Returns an encoder of `list` into `commands`, a command buffer of `queueIndex`.
     mtd encoder(list: *const CommandList, queueIndex: u32, commands: VkCommandBuffer)->VulkanEncoder
+        where result from me or list
     {
         var result = VulkanEncoder{device: me, list: list, commands: commands, queueIndex: queueIndex, graphics: .queues[queueIndex].graphics}
         result.indexType      = .VK_INDEX_TYPE_UINT16
@@ -298,6 +299,7 @@ impl VulkanDevice
     // device recorded or from `before` when it is given; updates the record unless `record` is
     // false. With `aliased`, the barriers also wait for every earlier access to the image's memory.
     mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false, record: bool = true, transfer: bool = false, aliased: bool = false)
+        where ends barriers
     {
         let first = barriers.count
         let next  = stateInfo(after, afterStages, .meshShaders)
@@ -367,6 +369,7 @@ impl VulkanDevice
     // updates the record unless `record` is false. With `aliased`, the barrier also waits for every
     // earlier access to the buffer's memory.
     mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true, transfer: bool = false, aliased: bool = false)
+        where ends barriers
     {
         let state = useBefore ? before : buffer.state
         if record
@@ -406,6 +409,7 @@ impl VulkanDevice
     // or from the record: a barrier on the buffer that holds it. Updates the record unless
     // `record` is false.
     mtd transitionStructure(barriers: *Array!{VkBufferMemoryBarrier2}, structure: *VulkanStructure, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false, record: bool = true, transfer: bool = false)
+        where ends barriers
     {
         let state = useBefore ? before : structure.state
         if record

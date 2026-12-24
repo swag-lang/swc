@@ -74,6 +74,8 @@ impl DocumentPageNavigation
     }
 
     mtd translateNavigation(pages, headings: string)
+        where ends any Application
+        where ends any ComboBox.items
     {
         .navigationMode.clear()
         .navigationMode.addItem(pages)
@@ -189,6 +191,7 @@ impl PageGallery
     }
 
     mtd paintPage(context: *PaintContext, index: u64)
+        where ends any Painter
     {
         let painter = context.painter
         let tile    = .cellRect(index)

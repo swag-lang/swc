@@ -24,6 +24,7 @@ impl TypeEnd
 // An owner can hold an object that only starts with the type that it knows, as `Core.Own` does. The rest of this object is not
 // in the result.
 func endOf(program: *Program, type: TypeId)->TypeEnd
+    where ends program.names
 {
     var result = TypeEnd{never: cast(Effects, Swag.U32.Max)}
     var seen:    HashSet!{u32}

@@ -64,6 +64,8 @@ impl VarBlocks
     mtd const ratioFor(channel: u32, value: s32)->f32 => .baseRatios[channel] + cast(f32, value) / .colorFactor
 
     internal mtd readGlobal(input: *BitInput) fail
+        where ends .contexts.map
+        where ends .contexts.strengths
     {
         const ScaleTiers:    [4] Tier = [{11, 1}, {11, 2049}, {12, 4097}, {16, 8193}]
         const StrengthTiers: [4] Tier = [{0, 16}, {5, 1}, {8, 1}, {16, 1}]
@@ -139,6 +141,7 @@ impl VarBlocks
     }
 
     internal mtd allocate(frame: *const FrameHeader, lowUnits: [3] f32)
+        where ends .strengths
     {
         let area = cast(u64, frame.blockWidth) * frame.blockHeight
         for c in 3_u32
@@ -415,6 +418,9 @@ impl VarBlocks
     }
 
     internal mtd readHighGlobal(input: *BitInput, frame: *const FrameHeader, shared: *const ResidualPlan, matrixStream: u32, jpeg: maybe *JpegCoefficients) fail
+        where ends .matrices.rules
+        where ends .matrices.steps
+        where ends .passes
     {
         try .matrices.read(input, shared, matrixStream)
         if jpeg
@@ -602,6 +608,9 @@ func readCoefficients(blocks: *const VarBlocks, frame: *const FrameHeader, pass:
 
 // Reads one group from all its passes and writes the reconstructed samples.
 internal func readBlockGroup(blocks: *const VarBlocks, frame: *const FrameHeader, inputs: [..] *BitInput, area: GroupArea, rounding: [4] f32, planes: *ColorPlanes, scratch: *BlockScratch, jpeg: maybe *JpegCoefficients) fail
+    where ends scratch.quantized
+    where ends scratch.samples
+    where ends scratch.work
 {
     const ReadingOrder: [3] u32 = [1, 0, 2]
     let selectorBits = 32 - Math.leadingZeros(blocks.histograms - 1)

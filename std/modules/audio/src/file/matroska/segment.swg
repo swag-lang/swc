@@ -86,9 +86,11 @@ struct Segment
 impl Segment
 {
     // Reads elements of the segment, whose last one may be incomplete.
-    mtd const openCursor(bytes: [..] const u8)->Cursor => Cursor{bytes: bytes, isCut: .isCut}
+    mtd const openCursor(bytes: [..] const u8)->Cursor
+        where result from bytes => Cursor{bytes: bytes, isCut: .isCut}
 
     mtd openContainer(bytes: [..] const u8, prefix = false)->Container fail
+        where result from bytes
     {
         var result: #returntype = Container{Cursor.open(bytes), {}}
         if not bytes.count
@@ -515,6 +517,7 @@ impl Segment
 
     // Reads the lacing header and retains one byte size per payload.
     mtd parseLaces(cursor: *Cursor, block: Block)->u64 fail
+        where ends .laceSizes
     {
         let end  = block.element.end
         let mode = (block.flags >> 1) & 3

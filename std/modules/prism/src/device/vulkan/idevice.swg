@@ -1118,6 +1118,7 @@ internal impl VulkanDevice
     }
 
     mtd createNativeQueryPool(info: *const VkQueryPoolCreateInfo, queue: u32)->QueryPoolHandle fail
+        where ends .queryPools
     {
         if not info.queryCount
         {
@@ -1555,6 +1556,7 @@ internal impl VulkanDevice
 
     // Registers `image` as a texture of `desc` and returns its handle.
     mtd addTexture(image: #move VulkanImage, desc: TextureDesc, prepared: bool = false)->TextureHandle
+        where ends .textures
     {
         var owned        = image
         let levels       = owned.levels

@@ -79,6 +79,7 @@ impl ViewerPrivacy
     }
 
     mtd track(path: string, policy: File.MountPrivacy)
+        where ends .sources
     {
         if not path.count
         {
@@ -104,6 +105,7 @@ impl ViewerPrivacy
     }
 
     mtd track(path: string)
+        where ends .sources
     {
         if not path.count
         {
@@ -120,6 +122,7 @@ impl ViewerPrivacy
 
     // A worker receives its own copy, including the provenance of nested archive extractions.
     mtd policy(path: string)->File.MountPrivacy
+        where ends .sources
     {
         .track(path)
         for ref source in .sources where Path.equals(source.path, path)
@@ -132,6 +135,7 @@ impl ViewerPrivacy
 
     // A closing view can pass on known provenance without resolving an offline path again.
     mtd shareKnownPolicy(path: string, target: *ViewerPrivacy)
+        where ends target.sources
     {
         for ref source in .sources where Path.equals(source.path, path)
         {
@@ -141,6 +145,7 @@ impl ViewerPrivacy
     }
 
     mtd inherit(path, origin: string)
+        where ends .sources
     {
         var inherited = .policy(origin)
         .track(path, #move inherited)
@@ -311,6 +316,7 @@ impl ViewerPrivacy
     mtd opDrop() { .flush() }
 
     mtd mayRemember(path: string)->bool
+        where ends .sources
     {
         .track(path)
         discard .refresh()

@@ -607,6 +607,7 @@ impl ViewerWorkspace
     }
 
     mtd fileSequenceExplorer(document: *ViewerWindow)->maybe *Explorer
+        where document.linkedFileSource keeps me
     {
         let index = .linkedExplorerView(document)
         if index == Swag.U64.Max

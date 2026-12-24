@@ -32,6 +32,7 @@ impl Decoder
 {
     // Returns the index of the moves that an edge to `target` applies, or zero when no phi needs one.
     mtd edge(target: u32)->u32
+        where ends any Module.moves
     {
         var entries: Array!{u32}
         for phi in .phis where phi.block == target
@@ -165,6 +166,9 @@ impl Decoder
 
     // Emits the position of a label, and the moves of the edge to it.
     mtd emitTarget(label: u32)
+        where ends .patches
+        where ends any Module.code
+        where ends any Module.moves
     {
         .patches.add({cast(u32, .mod.code.count), label})
         .emit(0)
@@ -173,6 +177,9 @@ impl Decoder
 
     // Starts the block at `at`.
     mtd enterBlock(at: u32)
+        where ends any Module.code
+        where ends any Module.loops
+        where ends any Module.sites
     {
         let label = .word(at, 1)
         .ids[label].index = cast(u32, .mod.code.count)
@@ -191,6 +198,10 @@ impl Decoder
 
     // Emits `OpSwitch`.
     mtd emitSwitch(at, len: u32)
+        where ends .patches
+        where ends any Module.code
+        where ends any Module.moves
+        where ends any Module.sites
     {
         let cases = (len - 3) / 2
         .emitIns(.Switch, [.operand(at, 1), cases])
@@ -206,6 +217,9 @@ impl Decoder
 
     // Emits `OpFunctionCall`.
     mtd emitCall(at, len: u32)
+        where ends .callPatches
+        where ends any Module.code
+        where ends any Module.sites
     {
         let callee = .ids[.word(at, 3)].index
         let info   = ref .mod.functions[callee]
@@ -226,6 +240,10 @@ impl Decoder
     // Emits `OpKill` or `OpTerminateInvocation`. The lane goes on as a helper to the end of the
     // construct around it, where the derivatives of the others still find it.
     mtd emitKill()
+        where ends .patches
+        where ends any Module.code
+        where ends any Module.moves
+        where ends any Module.sites
     {
         .usesDiscard = true
         if .mergeStack.count == 0

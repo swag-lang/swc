@@ -157,6 +157,12 @@ public impl LinePath
 
     // Releases all path geometry and restores an empty value.
     mtd clear()
+        where ends .elements
+        where ends .offsetDirs
+        where ends .polygon.points
+        where ends .triangleInsetVertices
+        where ends .triangleOffsets
+        where ends .triangles.vertices
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)
@@ -189,6 +195,7 @@ public impl LinePath
 
     #[Swag.Inline]
     internal mtd appendLinear(point: Vector2)->bool
+        where ends .polygon.points
     {
         if point.isEqualEpsilon(.endPoint)
         {
@@ -206,6 +213,7 @@ public impl LinePath
     }
 
     internal mtd closeLinear()->bool
+        where ends .polygon.points
     {
         if .isClosed or .polygon.points.isEmpty()
         {
@@ -221,6 +229,7 @@ public impl LinePath
     //
     // Like every segment method, it adds nothing when `(x, y)` is the current endpoint.
     mtd lineTo(x, y: f32)
+        where ends .elements
     {
         let newEndPoint = Vector2{x, y}
         if newEndPoint.isEqualEpsilon(.endPoint)
@@ -238,6 +247,7 @@ public impl LinePath
 
     // Adds a smoothed curve point at `(x, y)`.
     mtd curveTo(x, y: f32)
+        where ends .elements
     {
         let newEndPoint = Vector2{x, y}
         if newEndPoint.isEqualEpsilon(.endPoint)
@@ -255,6 +265,7 @@ public impl LinePath
 
     // Adds a quadratic Bézier ending at `(x, y)` with one control point.
     mtd bezierTo(x, y: f32, ctx, cty: f32)
+        where ends .elements
     {
         let newEndPoint = Vector2{x, y}
         if newEndPoint.isEqualEpsilon(.endPoint)
@@ -272,12 +283,14 @@ public impl LinePath
     }
 
     internal mtd reserveSegments(count: u64)
+        where ends .elements
     {
         .elements.reserve(count)
     }
 
     // Adds a cubic Bézier ending at `(x, y)` with two control points.
     mtd bezierTo(x, y: f32, ct1x, ct1y: f32, ct2x, ct2y: f32)
+        where ends .elements
     {
         let newEndPoint = Vector2{x, y}
         if newEndPoint.isEqualEpsilon(.endPoint)
@@ -301,6 +314,7 @@ public impl LinePath
     // until it is not below `initAngle`, so the arc always runs clockwise. The arc starts where
     // `initAngle` lands; flattening joins it to the current endpoint with a straight segment.
     mtd arcTo(centerX, centerY: f32, radiusX, radiusY: f32, initAngle, maxAngle: Math.Angle)
+        where ends .elements
     {
         var ia = initAngle.radians
         while ia < 0
@@ -462,6 +476,7 @@ public impl LinePath
     // The closing segment is a curve when the last segment is one, and a line otherwise. An empty
     // or already closed path is left unchanged.
     mtd close()
+        where ends .elements
     {
         if .isClosed or .elements.isEmpty()
         {
@@ -508,6 +523,7 @@ public impl LinePath
     // a miter per contour point per frame, for geometry that had not moved. On a page of a few
     // thousand marks that was most of what a warm frame spent.
     internal mtd offsetDirections()->[..] const Vector2
+        where ends .offsetDirs
     {
         if .offsetDirsRevision != .revision or .offsetDirs.count != .polygon.points.count
         {
@@ -542,11 +558,13 @@ public impl LinePath
     // Unlike [[Pixel.LinePath.setRect]], nothing is snapped to the pixel grid: authored fractional
     // geometry, such as a parsed vector document, stays untouched.
     mtd setRectRaw(l, t, w, h: f32)
+        where ends .elements
     {
         .setRectCornersRaw(l, t, l + w, t + h)
     }
 
     internal mtd setRectCornersRaw(l, t, r, b: f32)
+        where ends .elements
     {
         .start(l, t)
         if not .elements.capacity and not Math.isEqualEpsilon(l, r) and not Math.isEqualEpsilon(t, b)
@@ -563,6 +581,7 @@ public impl LinePath
 
     // Replaces the path with a closed rectangle whose position and size are rounded to whole pixels.
     mtd setRect(left, top, width, height: f32)
+        where ends .elements
     {
         let l = Math.round(left)
         let t = Math.round(top)
@@ -577,6 +596,7 @@ public impl LinePath
     // Unlike [[Pixel.LinePath.setRoundRect]], nothing is snapped to the pixel grid; the radii are
     // clamped to half the dimensions, so a full radius produces a capsule.
     mtd setRoundRectRaw(l, t, w, h: f32, radiusX, radiusY: f32)
+        where ends .elements
     {
         let r  = l + w
         let b  = t + h
@@ -610,6 +630,7 @@ public impl LinePath
     //
     // Nothing is snapped to the pixel grid; see [[Pixel.LinePath.setRoundRectRaw]].
     mtd setRoundRectRaw(l, t, w, h: f32, topLeft, topRight, bottomRight, bottomLeft: f32)
+        where ends .elements
     {
         let r = l + w
         let b = t + h
@@ -654,6 +675,7 @@ public impl LinePath
     //
     // The position, size, and radii are rounded; see [[Pixel.LinePath.setRoundRectRaw]].
     mtd setRoundRect(left, top, width, height: f32, radiusX, radiusY: f32)
+        where ends .elements
     {
         let l = Math.round(left)
         let t = Math.round(top)
@@ -667,6 +689,7 @@ public impl LinePath
     //
     // Unlike [[Pixel.LinePath.setEllipse]], the center and radii are not snapped to the pixel grid.
     mtd setEllipseRaw(cX, cY: f32, rX, rY: f32)
+        where ends .elements
     {
         .start(cX, cY - rY)
         if not .elements.capacity and
@@ -687,6 +710,7 @@ public impl LinePath
     //
     // The center is rounded to whole pixels and the radii to half pixels.
     mtd setEllipse(centerX, centerY: f32, radiusX, radiusY: f32)
+        where ends .elements
     {
         let cX = Math.round(centerX)
         let cY = Math.round(centerY)
@@ -700,6 +724,7 @@ public impl LinePath
     //
     // The center is rounded to whole pixels and the radius to half pixels.
     mtd setCircle(centerX, centerY: f32, radius: f32)
+        where ends .elements
     {
         let cX = Math.round(centerX)
         let cY = Math.round(centerY)
@@ -715,6 +740,7 @@ public impl LinePath
     // the span is preserved when it crosses zero. The center and radius are rounded to whole
     // pixels. The path is left unchanged when the two angles are equal.
     mtd setArc(centerX, centerY: f32, radius: f32, startAngle, endAngle: Math.Angle)
+        where ends .elements
     {
         if isZeroEpsilon(endAngle.radians - startAngle.radians)
         {
@@ -749,6 +775,7 @@ public impl LinePath
     // [[Pixel.LinePath.recomputeFlattenedPolygon]] after geometric edits; a
     // later path edit may replace the contour completely.
     mtd flattenedPolygon(quality = PaintQuality.Normal)->*Polygon
+        where ends .polygon.points
     {
         .flatten(quality)
         return ref .polygon
@@ -775,6 +802,7 @@ public impl LinePath
     // The cache keeps the finest flattening produced so far, whichever combination of quality
     // and scale asked for it.
     mtd flatten(quality = PaintQuality.Normal, scale = 1.0_f32)
+        where ends .polygon.points
     {
         .flattenPoints(quality, scale)
         if not .hasPolygonMetrics and .polygon.points.count
@@ -797,6 +825,7 @@ public impl LinePath
 
     // Builds the contour points without measuring properties needed only by triangulation.
     internal mtd flattenPoints(quality: PaintQuality, scale: f32)
+        where ends .polygon.points
     {
         // A path adopted from a polygon has no segments to flatten.
         if .isPolyOnly
@@ -959,6 +988,7 @@ impl LinePath
     }
 
     mtd flattenLine(pos: Vector2)
+        where ends .polygon.points
     {
         // Curve subdivision and authored paths can land two consecutive samples on
         // the same spot; a coincident point draws nothing, breaks stroke joins, and
@@ -979,6 +1009,7 @@ impl LinePath
     }
 
     mtd flattenCurve(pos: Math.Vector2, i: u64, tolerance: f32)
+        where ends .polygon.points
     {
         var p0, p1, p2, p3: Vector2
         let lastElem = .elements.count - 1
@@ -1029,6 +1060,7 @@ impl LinePath
     }
 
     mtd flattenCurve(p0, p1, p2, p3: Vector2, tolerance: f32)
+        where ends .polygon.points
     {
         let startPt = .endPosBuffer
         let endPt   = p0 + p1 + p2 + p3     // Point at t=1
@@ -1086,6 +1118,7 @@ impl LinePath
     ///////////////////////////////
 
     mtd flattenBezier(pos, p1: Vector2, tolerance: f32)
+        where ends .polygon.points
     {
         let startPt = .endPosBuffer
 
@@ -1133,6 +1166,7 @@ impl LinePath
     ///////////////////////////////
 
     mtd flattenBezier(pos, p1, p2: Vector2, tolerance: f32)
+        where ends .polygon.points
     {
         let startPt = .endPosBuffer
 
@@ -1186,6 +1220,7 @@ impl LinePath
     ///////////////////////////////
 
     mtd flattenArc(pos, p1, p2: Vector2, tolerance: f32)
+        where ends .polygon.points
     {
         let angleSpan = p1.y - p1.x
         let radius    = Math.max(Math.abs(p2.x), Math.abs(p2.y))     // Use the larger radius magnitude

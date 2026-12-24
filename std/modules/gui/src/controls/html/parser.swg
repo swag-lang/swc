@@ -92,6 +92,8 @@ impl HtmlParser
 {
     // Binds a parser to the document it fills, which must outlive it.
     mtd start(document: *HtmlDocument, mode = HtmlParserMode.Document)
+        where .document keeps document
+        where ends .stack
     {
         .document = document
         .stack.clear()
@@ -118,6 +120,8 @@ impl HtmlParser
 
     // Opens the element a document implies, and returns it.
     mtd openImplied(tag: HtmlTag, offset: u64)->u32
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         var implied: HtmlRange
         let element = .document.addElement(.current(), implied, tag, offset)
@@ -127,6 +131,8 @@ impl HtmlParser
 
     // Makes sure the `html` element exists and is the insertion point's ancestor.
     mtd ensureHtml(offset: u64)
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         if .htmlElement != HtmlNoNode
         {
@@ -148,6 +154,8 @@ impl HtmlParser
 
     // Makes sure the `head` element exists and is open.
     mtd ensureHead(offset: u64)
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         .ensureHtml(offset)
         if .headElement != HtmlNoNode
@@ -168,6 +176,8 @@ impl HtmlParser
     // Content written after `</body>` returns to the same body, which is what a browser does with
     // it rather than starting a second one.
     mtd ensureBody(offset: u64)
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         .ensureHtml(offset)
         if .isOpen(.Head)
@@ -205,6 +215,10 @@ impl HtmlParser
     // malformed page opens carries its attributes into the first, rather than starting a section
     // that nothing styles.
     mtd adoptWrittenSection(tag: HtmlTag, source: string, offset: u64)->bool
+        where ends .stack
+        where ends any HtmlDocument.attributePool
+        where ends any HtmlDocument.classPool
+        where ends any HtmlDocument.nodes
     {
         switch tag
         {
@@ -234,6 +248,8 @@ impl HtmlParser
     // standard merges the attributes it does not already carry, and the half that matters — the
     // first `<body class=...>` wins — is what this keeps.
     mtd readSectionAttributes(element: u32, source: string)
+        where ends any HtmlDocument.attributePool
+        where ends any HtmlDocument.classPool
     {
         let range = .document.constNode(element).attributes
         if range.start + range.count != cast(u32, .document.attributePool.count)
@@ -246,6 +262,8 @@ impl HtmlParser
 
     // Opens the section a start tag belongs to, before the element itself is inserted.
     mtd openImpliedSection(tag: HtmlTag, offset: u64)
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         if .mode == .Fragment
         {
@@ -337,6 +355,7 @@ impl HtmlParser
 
     // Closes the elements an HTML author is allowed to leave open before `tag` starts.
     mtd closeImplied(tag: HtmlTag)
+        where ends .stack
     {
         while .stack.count > 1
         {
@@ -408,6 +427,8 @@ impl HtmlParser
     // Text arriving in several pieces joins the node the previous piece produced, so a document
     // read in chunks yields exactly the tree the whole source yields.
     mtd emitText(text: string, hasReference: bool, offset: u64)
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         if not text.count
         {
@@ -460,6 +481,7 @@ impl HtmlParser
 
     // Emits raw element content verbatim, because a script or a stylesheet carries no markup.
     mtd emitRawText(text: string, offset: u64)
+        where ends any HtmlDocument.nodes
     {
         if not text.count
         {
@@ -485,6 +507,7 @@ impl HtmlParser
     //
     // `end` stays `Swag.U64.Max` when the buffer cuts the tag, and the caller waits for more.
     mtd scanTag(source: string, start: u64)->HtmlTagScan
+        where ends .pending
     {
         var result: #returntype
         .pending.clear()
@@ -638,6 +661,8 @@ impl HtmlParser
 
     // Hands an element the attributes the tag scan found.
     mtd flushAttributes(element: u32, source: string)
+        where ends any HtmlDocument.attributePool
+        where ends any HtmlDocument.classPool
     {
         for attribute in .pending
         {
@@ -890,6 +915,7 @@ impl HtmlParser
     // Returns `Swag.U64.Max` when the token is cut by the end of the buffer and the caller must
     // wait for more source.
     mtd readMarkup(source: string, index: u64)->u64
+        where ends .pending
     {
         // Whatever this markup turns out to be, it is the token that follows the previous one,
         // so a pending newline drop expires here.
@@ -948,6 +974,7 @@ impl HtmlParser
 
     // Consumes the body of a raw-text element, which ends only at its own end tag.
     mtd readRawText(source: string, index: u64)->u64
+        where ends any HtmlDocument.nodes
     {
         let closing = Format.toString("</%", HtmlDocument.tagName(.rawTag))
         var search  = index
@@ -1040,6 +1067,9 @@ impl HtmlParser
 
     // Parses everything `chunk` completes, keeping the rest for the next call.
     mtd feed(chunk: string)
+        where ends .pending
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         discard .document.appendSource(chunk)
         .parseSource(false)
@@ -1047,6 +1077,9 @@ impl HtmlParser
 
     // Parses what remains and closes every element the source left open.
     mtd finish()
+        where ends .pending
+        where ends .stack
+        where ends any HtmlDocument.nodes
     {
         .parseSource(true)
         while .stack.count > 1

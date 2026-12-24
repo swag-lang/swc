@@ -83,6 +83,7 @@ impl VulkanDevice
     const PendingImageLimit = 48
 
     mtd prepareStreamedImage(descs: [3] TextureDesc)->maybe *VulkanImagePreparation
+        where ends .imagePreparations
     {
         if .imagePreparations.count >= PendingImageLimit
         {
@@ -120,6 +121,7 @@ impl VulkanDevice
     // resident images and objects pending retirement share the same memory ceiling. A driver that
     // has no memory left counts as that ceiling: the caller keeps what is resident and retries.
     mtd advanceStreamedImage(job: *VulkanImagePreparation)->bool fail
+        where .imageExecutor keeps job
     {
         if job.work.isPending()
         {
@@ -168,6 +170,7 @@ impl VulkanDevice
     }
 
     mtd takeStreamedTexture(job: *VulkanImagePreparation, index: u32)->TextureHandle
+        where ends .textures
     {
         Swag.assert(job.stage == .Views and not job.work.isPending())
         var image = #move job.images[index]
@@ -176,6 +179,7 @@ impl VulkanDevice
     }
 
     mtd collectImagePreparations(all: bool)
+        where ends .imagePreparations
     {
         var kept = 0_u64
         for entry in .imagePreparations

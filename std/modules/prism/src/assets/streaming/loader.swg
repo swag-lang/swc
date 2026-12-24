@@ -441,6 +441,7 @@ impl Loader
 
     // Stops admission and releases all caller tickets before teardown joins the in-flight work.
     internal mtd abandon()
+        where ends .freeTickets
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -482,6 +483,8 @@ impl Loader
 
     // A cook may join before submitting any of its own range reads.
     internal mtd joinContent(content: Hash.Md5.Digest, priority: f32)->Request
+        where ends .delivery
+        where ends .tickets
     {
         .lock()
         defer .unlock()
@@ -558,6 +561,7 @@ impl Loader
     // fails. The callback may pump, inspect delivered data and enqueue requests. It must return
     // promptly and may neither wait on a load nor call `tryBatch` recursively on this loader.
     mtd tryBatch(action: func||() fail)->bool fail
+        where ends any ReadDispatcher.batches
     {
         let dispatcher = .dispatcher
         if not dispatcher or not .mutex.tryLock()
@@ -591,6 +595,7 @@ impl Loader
     // once, a read or decode in flight finishes, then its memory is freed and nothing is
     // delivered, and a ready load frees its data. Releasing a released handle does nothing.
     mtd release(request: Request)
+        where ends .freeTickets
     {
         var batch: ScheduledLoads
         scope
@@ -641,6 +646,7 @@ impl Loader
     // Keeps a ready load alive through another holder, returning an empty handle if unavailable.
     // The returned handle needs release and does not receive another ready notification.
     mtd retainReady(request: Request)->Request
+        where ends .tickets
     {
         .lock()
         defer .unlock()
@@ -785,6 +791,7 @@ impl Loader
     // also the only place they advance: it harvests the completed reads, runs the decodes on the
     // calling thread and starts the next reads.
     mtd pump(delivered: *Array!{Request})
+        where ends delivered
     {
         if .options.manual
         {

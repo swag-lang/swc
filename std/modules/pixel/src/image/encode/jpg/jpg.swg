@@ -194,6 +194,7 @@ internal struct Encoder
 impl Encoder
 {
     mtd setSource(image: *const Image, grayscale: bool)
+        where .pixels keeps image
     {
         .imageX = cast(u16, image.width)
         .imageY = cast(u16, image.height)

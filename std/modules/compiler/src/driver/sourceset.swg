@@ -86,6 +86,10 @@ impl SourceSet
 
 // Lexes a source, and parses it unless `isLexed` is set or a token is wrong.
 internal func parseUnit(unit: *SyntaxUnit, file: *const SourceFile, options: LexOptions, isLexed: bool)
+    where ends unit.diagnostics.items
+    where ends unit.tokens.items
+    where ends unit.tree.nodes
+    where ends unit.tree.pool
 {
     unit.lex(file, options)
     if not isLexed and not unit.diagnostics.hasErrors()
@@ -173,6 +177,7 @@ func collectPaths(options: *const Options, writer: *RecordWriter)->Array!{String
 //
 // The directories of a module that hold the data of its tests are left out.
 func appendDirectory(result: *Array!{String}, options: *const Options, directory: string, writer: *RecordWriter)
+    where ends result
 {
     let entries = catch Directory.enumerateFiles(directory, recurse: true)
     {

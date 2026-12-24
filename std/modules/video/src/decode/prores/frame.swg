@@ -34,6 +34,7 @@ impl Frame
 {
     // Sizes the planes for one frame, keeping what is already the right size.
     mtd prepare(header: *const FrameHeader, matrix: YuvMatrix, alpha: AlphaForm)
+        where ends .deepAlpha
     {
         .width  = header.width
         .height = header.height
@@ -100,6 +101,10 @@ impl Frame
 
     // Copies the visible picture with every bit of its samples, and its alpha if it was decoded as coded.
     mtd const copyDeep(target: *DeepFrame)
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         let depth    = .depth()
         let hasAlpha = not .deepAlpha.isEmpty()

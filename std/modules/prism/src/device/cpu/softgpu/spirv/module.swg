@@ -87,6 +87,7 @@ public impl Module
 
     // Forgets the faults of the previous runs.
     mtd clearFaults()
+        where ends .machine.faults
     {
         .machine.faults.clear()
     }
@@ -160,6 +161,7 @@ impl Machine
 {
     // Runs the lanes to completion, executing the instructions that need the whole group together.
     mtd schedule(mod: *const Module, bindings: IBindings)
+        where ends .faults
     {
         let code = mod.code.storage()
         while true
@@ -291,6 +293,7 @@ public impl Module
     // for every group. Their atomics run in the order of their local index. Buffers are read and
     // written through `bindings` in place, and atomics are plain read-modify-write.
     mtd runCompute(entry: *const EntryPoint, bindings: IBindings, groupCounts: [3] u32)
+        where ends .machine.faults
     {
         let total = cast(u64, groupCounts[0]) * groupCounts[1] * groupCounts[2]
         .runComputeRange(entry, bindings, groupCounts, 0, total)
@@ -304,6 +307,7 @@ public impl Module
     // same words, make the same writes as one run of the grid when no group reads what another
     // writes: they may run at the same time.
     mtd runComputeRange(entry: *const EntryPoint, bindings: IBindings, groupCounts: [3] u32, first, groups: u64)
+        where ends .machine.faults
     {
         let size = entry.localSize
         .machine.begin(me, bindings, size[0] * size[1] * size[2], false)
@@ -324,6 +328,7 @@ public impl Module
     // `inputs` supplies the vertex attributes by location and the index built-ins. The position,
     // the point size, the clip distances and the outputs by location are written to `outputs`.
     mtd runVertex(entry: *const EntryPoint, bindings: IBindings, inputs: *const VertexInputs, outputs: *VertexOutputs)
+        where ends .machine.faults
     {
         .machine.begin(me, bindings, 1, false)
         .machine.stage = .Vertex
@@ -409,6 +414,9 @@ public impl Module
     // sees the values of its neighbors. A lane that discards stops writing to memory but keeps
     // feeding those derivatives. The outputs of the lanes are written to `quad.outputs`.
     mtd runFragmentQuad(entry: *const EntryPoint, bindings: IBindings, quad: *FragmentQuad)
+        where .machine.entry keeps entry
+        where .machine.interpolator keeps quad
+        where ends .machine.faults
     {
         .machine.begin(me, bindings, 4, true)
         .machine.stage        = .Fragment

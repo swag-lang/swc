@@ -133,6 +133,7 @@ impl RecordHud
     // Opens the pill of `recorder` beside the frame `frame`, in physical screen pixels, on a
     // monitor of scale `scale`: under the frame, over it, or beside it when vertical room is tight.
     func open(recorder: *Recorder, frame: Math.Rectangle, scale: f32)->maybe *RecordHud
+        where ends any Theme
     {
         let preparing     = recorder.state == .Preparing
         let logicalWidth  = widthFor(recorder.limit, recorder.readoutLabel(), preparing, recorder.screenSelection ? screenChoiceWidth(recorder.main) : 0)
@@ -163,12 +164,14 @@ impl RecordHud
 
     // Moves the pill with an attached recording area.
     mtd follow(frame: Math.Rectangle, scale: f32)
+        where ends any ThemeStyleRef
     {
         .surface?.setPosition(placement(.recorder, frame, scale))
     }
 
     // Places the pill beside the frame, or inside the monitor when the frame fills it.
     func placement(recorder: *Recorder, frame: Math.Rectangle, scale: f32)->Math.Rectangle
+        where ends any Theme
     {
         let preparing     = recorder.state == .Preparing
         let logicalWidth  = widthFor(recorder.limit, recorder.readoutLabel(), preparing, recorder.screenSelection ? screenChoiceWidth(recorder.main) : 0)
@@ -301,7 +304,8 @@ impl RecordHud
     }
 
     // Returns the font of the time: a measure, in the fixed-width family.
-    func timeFont(wnd: *Wnd)->*Font => wnd.theme().createDefaultFontFs(wnd.themeMetrics().defaultFontSize - 1)
+    func timeFont(wnd: *Wnd)->*Font
+        where ends any FontCache => wnd.theme().createDefaultFontFs(wnd.themeMetrics().defaultFontSize - 1)
 
     // Returns the logical width of a pill whose recording has `limit` microseconds at most, zero
     // for none: room for the longest time it can show, so the pill never changes size.
@@ -347,6 +351,7 @@ impl RecordHud
 
     // Fits the screen choice to every connected monitor and the all-screens wording.
     func screenChoiceWidth(main: *MainWnd)->f32
+        where ends any FontCache
     {
         let metrics = main.themeMetrics()
         let font    = main.theme().createDefaultFont(metrics.defaultFontSize)
@@ -384,6 +389,7 @@ impl RecordHud
     }
 
     mtd refreshScreenChoice()
+        where ends any IconButton.name
     {
         .screenButton?.setText(.recorder.captureLabel())
         .refresh()
@@ -713,6 +719,8 @@ impl RecordScreenChoices
     }
 
     mtd close()
+        where ends any Application
+        where ends any Gui.Timer
     {
         .stopTimer(ref .watch)
         .hud.screenChoices = null

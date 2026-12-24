@@ -74,6 +74,7 @@ public impl PopupMenuItem
     // restores ordinary command presentation. A popup opened with command dispatch
     // disabled returns only the selected identifier.
     mtd setArguments(arguments: [..] const string)
+        where ends .arguments
     {
         .arguments.clear()
         for argument in arguments
@@ -961,6 +962,8 @@ impl MenuCtrl
     }
 
     mtd removeTimer()
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         if not .timer
         {
@@ -1728,6 +1731,9 @@ public impl MenuCtrl
     // root surface window. `owner`, or `parent` when omitted, routes its commands.
     #[Swag.Discardable]
     func createPopup(parent: *Wnd, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
+        where result from nothing
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         Swag.assert(parent != null)
         with let res = Wnd.create!{MenuCtrl}(parent.popupParent(), null, {}, id)
@@ -1746,6 +1752,8 @@ public impl MenuCtrl
     // Creates a persistent horizontal menu bar.
     #[Swag.Discardable]
     func createBar(parent: *Wnd, pos: Math.Rectangle = {}, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         with let res = Wnd.create!{MenuCtrl}(parent, null, pos, id)
@@ -1816,10 +1824,12 @@ public impl MenuCtrl
 
     // Adds a command whose label, icon, and state come from its command identifier.
     #[Swag.Discardable]
-    mtd addItem(id: WndId)->*PopupMenuItem => .addItem(null, id)
+    mtd addItem(id: WndId)->*PopupMenuItem
+        where ends .items => .addItem(null, id)
 
     // Adds commands whose labels, icons, and states come from their identifiers.
     mtd addItems(ids: [..] const WndId)
+        where ends .items
     {
         for id in ids
         {
@@ -1829,6 +1839,7 @@ public impl MenuCtrl
 
     // Adds a command group followed by a separator.
     mtd addGroup(ids: [..] const WndId)
+        where ends .items
     {
         .addItems(ids)
         .addSeparator()
@@ -1839,6 +1850,7 @@ public impl MenuCtrl
     // Copies both the label and identifier, so temporary filesystem entries can fill a menu.
     #[Swag.Discardable]
     mtd addItem(name: maybe string, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
+        where ends .items
     {
         with let mitem = me.items.allocate()
         {
@@ -1864,6 +1876,7 @@ public impl MenuCtrl
     // others alike: the group still reserves its marker column so the wording stays aligned.
     #[Swag.Discardable]
     mtd addRadioItem(name: maybe string, id: WndId, checked = false, shortcut: maybe string = null, disabled = false)->*PopupMenuItem
+        where ends .items
     {
         let mitem = .addItem(name, id, shortcut: shortcut, disabled: disabled, checked: checked)
         mitem.rg = .ExclusiveGroup
@@ -1872,7 +1885,9 @@ public impl MenuCtrl
 
     // Adds a submenu whose presentation comes from a command identifier.
     #[Swag.Discardable]
-    mtd addPopup(popup: *MenuCtrl, id: WndId)->*PopupMenuItem => .addPopup(name: null, popup: popup, id: id)
+    mtd addPopup(popup: *MenuCtrl, id: WndId)->*PopupMenuItem
+        where popup.ownerMenu keeps me
+        where ends .items => .addPopup(name: null, popup: popup, id: id)
 
     // Adds a command whose label is re-read on every layout.
     //
@@ -1880,6 +1895,7 @@ public impl MenuCtrl
     // [[Gui.MenuLabelResolver]].
     #[Swag.Discardable]
     mtd addItem(name: MenuLabelResolver, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
+        where ends .items
     {
         with let mitem = .addItem(name(), id, icon, shortcut, disabled, checked)
         {
@@ -1894,6 +1910,8 @@ public impl MenuCtrl
     // Copies the optional identifier so the item can outlive its source string.
     #[Swag.Discardable]
     mtd addPopup(name: maybe string, popup: *MenuCtrl, icon: Icon = {}, id: maybe WndId = null)->*PopupMenuItem
+        where popup.ownerMenu keeps me
+        where ends .items
     {
         with let mitem = me.items.allocate()
         {
@@ -1917,6 +1935,8 @@ public impl MenuCtrl
     // were built in while everything below them refreshes through the command state.
     #[Swag.Discardable]
     mtd addPopup(name: MenuLabelResolver, popup: *MenuCtrl, icon: Icon = {}, id: maybe WndId = null)->*PopupMenuItem
+        where popup.ownerMenu keeps me
+        where ends .items
     {
         with let mitem = .addPopup(name(), popup, icon, id)
         {
@@ -1932,6 +1952,7 @@ public impl MenuCtrl
     // chosen as a command.
     #[Swag.Discardable]
     mtd addLabel(name: string)->*PopupMenuItem
+        where ends .items
     {
         with let item = me.items.allocate()
         {
@@ -1951,6 +1972,7 @@ public impl MenuCtrl
     // or a value that the reader needs to see but cannot choose.
     #[Swag.Discardable]
     mtd addNote(text: string)->*PopupMenuItem
+        where ends .items
     {
         Swag.assert(not .bar, "notes belong in popup menus")
         with let item = me.items.allocate()
@@ -1977,6 +1999,7 @@ public impl MenuCtrl
     // when a left-button release inside the child should close the popup.
     #[Swag.Discardable]
     mtd addWidget(widget: *Wnd, icon: Icon = {}, dismissOnClick = false, fullWidth = false)->*PopupMenuItem
+        where ends .items
     {
         Swag.assert(not .bar, "interactive rows belong in popup menus")
         Swag.assert(widget != null and widget.parent == me, "the widget must be a direct child of this popup")
@@ -1998,6 +2021,7 @@ public impl MenuCtrl
     //
     // Callers can therefore separate groups unconditionally without producing duplicate dividers.
     mtd addSeparator()
+        where ends .items
     {
         let last = .items.last()
         if not last or last.separator

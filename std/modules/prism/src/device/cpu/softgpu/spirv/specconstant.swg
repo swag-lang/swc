@@ -50,6 +50,10 @@ impl Decoder
     // The code is still empty at the module scope, so the instruction is emitted there, run by one
     // lane, and removed. In a checked module, what it leaves undefined is a fault of the module.
     mtd declareSpecOp(at, len: u32) fail
+        where ends .specWords
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let opcode = .word(at, 3)
         if not isConstantOp(cast(SpvOp, opcode))

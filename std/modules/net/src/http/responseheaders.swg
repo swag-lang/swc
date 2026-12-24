@@ -24,6 +24,7 @@ impl ResponseHeaderParser
 {
     // Adds one line, with or without its line ending, to the headers of `response`.
     mtd addLine(response: *Response, line: string)->HeaderLineResult
+        where ends response.headers
     {
         if line.count > MaxResponseHeaderBytes - .byteCount
         {

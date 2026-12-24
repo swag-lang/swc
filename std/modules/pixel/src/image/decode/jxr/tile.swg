@@ -11,6 +11,7 @@ internal struct Quantization
 }
 
 internal func startTile(stream: *const StreamHeader, index: u64, input: *BitInput) fail
+    where input.data keeps stream
 {
     let position = stream.offsets[index] + stream.tailBytes
     let end      = stream.packetEnds[index]

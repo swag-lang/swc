@@ -310,6 +310,7 @@ private func skipLongAsciiBlanks(start, end: [*] const u8)->[*] const u8
 
 #[Swag.Inline]
 internal func skipAsciiBlanks(start, end: [*] const u8)->[*] const u8
+    where result from start
 {
     var blankEnd = start
     while blankEnd < end and isAsciiBlank(deref blankEnd)
@@ -333,6 +334,7 @@ internal struct DecimalFloatSpan
 
 // Parses a bounded, canonical decimal with up to 19 significand digits and three exponent digits.
 internal func scanDecimalFloat(start, end: [*] const u8)->DecimalFloatSpan
+    where result from start
 {
     const MaxDigits = 19
     const PowersOfTen: [16] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7,
@@ -440,6 +442,8 @@ internal func scanDecimalFloat(start, end: [*] const u8)->DecimalFloatSpan
 
 // Moves `values` into `destination`, reusing the storage of the destination when it is large enough.
 internal func replaceArray!{T}(destination, values: *Array!{T})
+    where destination keeps values
+    where ends destination
 {
     if values.count <= destination.capacity
     {
@@ -492,6 +496,7 @@ private func readDecimalPrefix8(source: [*] const u8)->DecimalDigitPrefix
 // Scans a bounded decimal integer with an optional minus and no leading zeros.
 #[Swag.Inline]
 internal func scanDecimalInteger(start, end: [*] const u8, positiveMax, negativeMax: u64, jsonSyntax: bool)->DecimalIntegerSpan
+    where result from start
 {
     var decimalEnd = start
     let hasMinus   = decimalEnd < end and deref decimalEnd == '-'
@@ -599,6 +604,7 @@ internal struct TypedInteger!{NT}
 // Scans a decimal integer that fits `NT`, under the rules of [[scanDecimalInteger]].
 #[Swag.Inline]
 internal func scanTypedInteger!{NT}(start, end: [*] const u8, jsonSyntax: bool)->TypedInteger!{NT}
+    where result from start
 {
     const Signed      = NT == s8 or NT == s16 or NT == s32 or NT == s64
     const Bits        = #sizeof(NT) * 8
@@ -617,6 +623,7 @@ internal func scanTypedInteger!{NT}(start, end: [*] const u8, jsonSyntax: bool)-
 
 // Describes a syntax error at byte `seek` of `data`, with its line and column.
 internal func textSyntaxError(message: string, data: [*] const u8, seek: u64)->SyntaxError
+    where result from nothing
 {
     var line, column = 1_u64
     for index in seek

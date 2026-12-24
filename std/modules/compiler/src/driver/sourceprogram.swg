@@ -621,6 +621,7 @@ impl SourceProgram
 
     // Runs what starts, makes and ends a program, until something stops it.
     mtd runEntries(runner: *ProgramRunner, entries: *const Array!{LoweredEntry})
+        where ends .sources
     {
         for kind in entryOrder(false)
         {
@@ -1903,6 +1904,7 @@ func placeOf(sources: [..] const LoweringSource, position: u32)->ProgramPlace
 
 // Returns the place of what stopped a program: the one that a panic names, or the instruction that ran.
 func placeOfStop(sources: [..] const LoweringSource, stop: *const ProgramStop)->ProgramPlace
+    where result from sources
 {
     var first = 0_u32
     for ref source in sources where not stop.file.isEmpty()

@@ -393,6 +393,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd setExpectedRootType(type: typeinfo) fail
+        where .expectedRoot keeps type
     {
         if not Reflection.isStruct(type)
         {
@@ -404,6 +405,8 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd startRead(input: [..] const u8) fail
+        where .input keeps input
+        where .stream.readBuffer keeps input
     {
         .input        = input
         .stream       = ByteStream.openRead(input)
@@ -459,6 +462,9 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*]u8)->bool fail
+        where .cachedPlanType keeps type
+        where ends .fieldRanges
+        where ends .records
     {
         let plan = try .planFor(type)
         var record: TagBinRecordFrame
@@ -535,6 +541,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginElement(value: Swag.TypeValue)->bool fail
+        where ends .selectedFields
     {
         let idValue = Reflection.attributeValue(value, Serialization.TagBinFieldId, "value")
         if idValue == null
@@ -547,6 +554,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginElementId(id: u32)->bool fail
+        where ends .selectedFields
     {
         if not id
         {
@@ -641,6 +649,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginValue() fail
+        where ends .values
     {
         // The root record body is represented by a synthetic value frame. It is not a
         // nested value node, so allow one more active frame while preserving the wire depth.

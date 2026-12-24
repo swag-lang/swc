@@ -50,6 +50,7 @@ private struct NamedPlace
 
 // Adds to `result` the clauses that the functions of the program lack.
 func proposeClauses(program: *Program, summaries: *BorrowSummaries, result: *ClauseProposal)
+    where ends result.items
 {
     var writer = ClauseWriter{program, summaries}
     writer.read()
@@ -324,7 +325,7 @@ private impl ClauseWriter
             let holder = summary.regions[path[i + 1]]
             if holder.parent != NoValue and not holder.isOwned
             {
-                if place.target == Native.Invalid or program.types.kindOf(place.target) != .Struct
+                if place.target == Native.Invalid or program.types.kindOf(place.target) != .Struct or isHidden(program, ref info, place.target)
                 {
                     return false
                 }
@@ -392,14 +393,14 @@ private impl ClauseWriter
         }
 
         var body = Body.forConstants(program, info.unit, info.container)
-        if findSymbol(ref body, symbol.name) == layout.symbol
+        if names(ref body, symbol.name, layout.symbol)
         {
             text.append(program.names.get(symbol.name))
             return true
         }
 
         let parent = deref ref program.symbols[symbol.parent]
-        if parent.name == 0 or findSymbol(ref body, parent.name) != symbol.parent
+        if parent.name == 0 or not names(ref body, parent.name, symbol.parent)
         {
             return false
         }
@@ -588,6 +589,9 @@ private func addName(program: *Program, info: *const FunctionInfo, type: TypeId,
             let size = program.types.sizeOf(record.element)
             rest = size == 0 ? 0_u64 : rest % size
             item = program.types.plainOf(record.element)
+
+            // An array and its elements are one place.
+            place.isClosed = true
             continue
         }
 
@@ -650,6 +654,31 @@ private func addName(program: *Program, info: *const FunctionInfo, type: TypeId,
         rest -= field.offset
         item = inner
     }
+}
+
+// Returns whether a name alone means a declaration.
+private func names(body: *Body, name: NameId, symbol: SymbolId)->bool
+{
+    let found = findName(body, name)
+    return found.symbol == symbol and not found.isMany
+}
+
+// Returns whether a struct is private to another source than the one of a function.
+private func isHidden(program: *const Program, info: *const FunctionInfo, type: TypeId)->bool
+{
+    var at = program.types.structOf(type).symbol
+    while at != 0
+    {
+        let symbol = ref program.symbols[at]
+        if symbol.isPrivate and symbol.unit != info.unit
+        {
+            return true
+        }
+
+        at = symbol.parent == at ? 0_u32 : symbol.parent
+    }
+
+    return false
 }
 
 // Returns whether the source of a function can use what a type hides.

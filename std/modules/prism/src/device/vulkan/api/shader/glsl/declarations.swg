@@ -15,6 +15,7 @@ impl Scope
 {
     // Empties the scope of a shader of `nameCount` names.
     mtd reset(nameCount: u64)
+        where ends .heads
     {
         .entries.clear()
         .functions.clear()
@@ -25,6 +26,7 @@ impl Scope
 
     // Adds a declaration in front of those of the same name.
     mtd add(declaration: Declaration)
+        where ends .entries
     {
         let head = ref .heads[declaration.name]
         .entries.add(declaration)
@@ -43,6 +45,7 @@ impl Body
 {
     // Declares a name of the shader at global scope.
     mtd declareGlobal(declaration: Declaration, line: u32) fail
+        where ends any Scope.entries
     {
         let previous = .unit.globals.latest(declaration.name)
         if previous and (previous.kind != .Function or declaration.kind != .Function)
@@ -66,6 +69,7 @@ impl Body
 
     // Stores the value of the global variables that have one. The entry function calls it first.
     mtd emitGlobalInitializers() fail
+        where ends any FunctionIr.code.words
     {
         let resume = .at
         defer .at = resume
@@ -90,6 +94,7 @@ impl Body
 
     // Reads the whole shader but the bodies of its functions, which it only delimits.
     mtd parseDeclarations() fail
+        where ends any TypeTable.types
     {
         .at       = 0
         .isGlobal = true

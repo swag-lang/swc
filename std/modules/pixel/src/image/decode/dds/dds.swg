@@ -570,6 +570,7 @@ func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpa
 impl Decoder
 {
     mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null)->Image fail
+        where ends .frames
     {
         if compressedReady
         {

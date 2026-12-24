@@ -266,6 +266,7 @@ impl ViewerScene
     }
 
     mtd removeView(index: u64)
+        where ends .views
     {
         if .hasFolderTreeLayout()
         {

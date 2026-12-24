@@ -36,6 +36,7 @@ struct EntryPointError
 
 // Returns `address`, or fails with an [[Prism.Vulkan.EntryPointError]] naming `name` when it is null.
 func requireEntryPoint(address: maybe *const void, name: string)->*const void fail
+    where result from address
 {
     if not address
     {

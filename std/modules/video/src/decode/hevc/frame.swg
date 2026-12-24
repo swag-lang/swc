@@ -391,6 +391,10 @@ impl Frame
 
     // Copies the visible picture with every bit of its samples.
     mtd const write(target: *DeepFrame)
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         let hasChroma   = .chromaWidth != 0
         let chromaShift = hasChroma and .subWidthC == 1 ? 0_s32 : 1_s32

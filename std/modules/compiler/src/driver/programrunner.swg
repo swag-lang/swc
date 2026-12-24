@@ -92,6 +92,8 @@ impl ProgramRunner
 {
     // Loads the code of a script, and returns why it cannot. It is then an engine for these functions only.
     mtd loadImage(image: *const ScriptImage, printed: *Printed)->String
+        where .printed keeps printed
+        where ends .libraries
     {
         .printed    = printed
         .isCompiled = true
@@ -120,6 +122,8 @@ impl ProgramRunner
 
     // Loads the code of a module, whose host functions it chooses, and returns why it cannot.
     mtd loadCode(image: *const JitImage, module: *IrModule, printed: *Printed)->String
+        where .printed keeps printed
+        where ends .libraries
     {
         .printed    = printed
         .isCompiled = true
@@ -142,6 +146,9 @@ impl ProgramRunner
 
     // Adds the second part of the program, which must stay alive as long as it, and returns why it cannot.
     mtd extend(image: *JitImage, module: *IrModule, changes: *const JitChanges)->String
+        where .compiled keeps image
+        where ends .compiled
+        where ends .libraries
     {
         var addresses: Array!{maybe *const void}
         let why = .findHosts(module, ref addresses)
@@ -201,6 +208,9 @@ impl ProgramRunner
     //
     // `printed` is the context of the program. It must not move, and is of no use to two programs at once.
     mtd load(module: *IrModule, engine: Engine, printed: *Printed, workers = 1_u32)->String
+        where .printed keeps printed
+        where module.hosts keeps printed
+        where ends .libraries
     {
         .printed = printed
         printed.releaseMemory()
@@ -345,6 +355,7 @@ impl ProgramRunner
 
     // Calls a test, which goes on after the checks that do not hold: [[Compiler.Printed.checks]] receives them.
     mtd callTest(function: u32)->ProgramStop
+        where ends any Printed.checks
     {
         let printed = unwrap .printed
         printed.checks.clear()

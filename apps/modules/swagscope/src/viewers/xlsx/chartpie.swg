@@ -352,6 +352,8 @@ impl WorksheetChart
     }
 
     mtd const paintPie(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font)
+        where ends any FontCache
+        where ends painter
     {
         if .series.isEmpty()
         {

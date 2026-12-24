@@ -11,6 +11,7 @@ impl Panel
     // and every slot costs a whole frame of memory. Bounding it by bytes rather than by count
     // gives a small stream a deep queue and a 4K stream one that still covers that gap.
     mtd prepareSlots()
+        where ends .slots
     {
         // A planar picture costs half of what the packed one would, so the same budget buys twice
         // the run-ahead on exactly the streams whose key pictures are the most expensive.

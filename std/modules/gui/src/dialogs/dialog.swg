@@ -118,6 +118,8 @@ impl Dialog
     // [[Gui.Dialog.fitHeightToContent]] — replaces the height.
     #[Swag.Discardable]
     func create(from: *Surface, width = 512, height = 300, title: maybe string = null, flags = SurfaceFlags.None)->*Dialog
+        where result from nothing
+        where ends from
     {
         let dlg = Wnd.create!{Dialog}()
         let srf = dlg.createSurface(from, 0, 0, width, height, flags)
@@ -174,6 +176,8 @@ impl Dialog
     // and by Escape. `width` and `height` are those of the visible box; the surface adds the
     // margin its shadow falls in around it.
     mtd createSurface(from: *Surface, x, y: s32, width = 512, height = 300, flags = SurfaceFlags.None)->*Surface
+        where .parentSurface keeps from
+        where ends any FontCache
     {
         Swag.assert(from != null)
         .parentSurface = from
@@ -217,6 +221,7 @@ impl Dialog
     // A title that reports a situation is a sentence; one that names the command the box carries
     // out repeats that command's label. `failure` leads the title with a critical glyph.
     mtd setTitle(title: string, failure = false)
+        where ends .title
     {
         .title.set(title)
         .titleChanged(failure)
@@ -229,6 +234,7 @@ impl Dialog
     // title takes the text without its styling. See [[Pixel.RichString.setMarkup]] for the
     // markup, and pass a referenced name through [[Pixel.RichString.escape]].
     mtd setTitleMarkup(markup: string, failure = false)
+        where ends .title
     {
         .title.setMarkup(markup)
         .titleChanged(failure)
@@ -262,6 +268,10 @@ impl Dialog
     // such as the type filter of a file dialog. Its initial width is its preferred width; it
     // shrinks to the room before the actions and takes their height.
     mtd setLeadingControl(control: *Wnd)
+        where .leadingControl keeps control
+        where ends .children
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         Swag.assert(.leadingControl == null, "a dialog has one leading control")
 
@@ -286,6 +296,7 @@ impl Dialog
     // The dialog owns the inset, once, around its title, its body and its actions, so the content
     // only states the spacing between its own pieces — one gap, `dialog_BtnPadding * 2`.
     mtd createContentView()->*Wnd
+        where ends .children
     {
         Swag.assert(.contentView == null, "a dialog can only have one content view")
 
@@ -430,6 +441,7 @@ impl Dialog
     // Validates and submits a modal result, returning whether the dialog was allowed to close.
     #[Swag.Discardable]
     mtd closeWithResult(result: maybe WndId)->bool
+        where me keeps result
     {
         let safeResult = result orelse ""
         let validator  = .validateResult

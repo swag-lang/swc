@@ -29,6 +29,7 @@ impl ViewStrip
     private const TableMargin = 12.0     // Air between the last chip and the headings.
 
     func create(parent: *Wnd)->*ViewStrip
+        where ends parent.children
     {
         with let result = Wnd.create!{ViewStrip}(parent, "scope.table.strip")
         {

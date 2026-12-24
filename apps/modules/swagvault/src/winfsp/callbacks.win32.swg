@@ -208,6 +208,7 @@ namespace WinFsp
     // Creates a file or a directory at `path`. The record stays pending until cleanup, so the first
     // data and times are journaled with it.
     func callbackCreate(context: maybe *void, path: maybe [*] const u8, directory: u8, attributes: u32, allocationSize: u64, security: maybe *const void, securitySize: u32, nodeId: *u64, info: *FileInfo, normalizedPath: maybe *String = null)->s32
+        where ends context
     {
         if securitySize and not security
         {
@@ -252,6 +253,7 @@ namespace WinFsp
 
     // Empties a file opened for overwrite, and replaces or merges its attributes.
     func callbackOverwrite(context: maybe *void, nodeId: u64, attributes: u32, replaceAttributes: u8, _: u64, info: *FileInfo)->s32
+        where ends context
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -302,6 +304,7 @@ namespace WinFsp
     // Runs when the last handle closes: deletes the node when asked, applies the requested time and
     // attribute updates, and commits what is pending.
     func callbackCleanup(context: maybe *void, nodeId: u64, flags: u32)
+        where ends context
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -405,6 +408,7 @@ namespace WinFsp
     // Writes to a file, at its end or within its size when asked, once the blocks it needs are
     // known to be free.
     func callbackWrite(context: maybe *void, nodeId: u64, buffer: maybe *const void, offset: u64, length: u32, writeToEnd, constrained: u8, transferred: *u32, info: *FileInfo)->s32
+        where ends context
     {
         if not length
         {
@@ -506,6 +510,7 @@ namespace WinFsp
     // Changes the attributes and times Windows passes; a zero time, or `U32.Max` attributes, keeps
     // the current value.
     func callbackSetBasicInfo(context: maybe *void, nodeId: u64, attributes: u32, creationTime, lastAccessTime, lastWriteTime, changeTime: u64, info: *FileInfo)->s32
+        where ends context
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -563,6 +568,7 @@ namespace WinFsp
     // Changes the size of a file, or only trims what it holds when Windows sets its allocation
     // size, refusing a growth the volume has no block left for.
     func callbackSetFileSize(context: maybe *void, nodeId, newSize: u64, setAllocationSize: u8, info: *FileInfo)->s32
+        where ends context
     {
         let volume = cast(*Volume, unwrap context)
         volume.accessLock.lock()
@@ -681,6 +687,7 @@ namespace WinFsp
     }
 
     func callbackSetSecurity(context: maybe *void, nodeId: u64, security: maybe *const void, securitySize: u32)->s32
+        where ends context
     {
         if securitySize > MaximumSecuritySize or (securitySize and not security)
         {

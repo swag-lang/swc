@@ -31,6 +31,7 @@ struct SceneTabsPresentation
 impl SceneTabsPresentation
 {
     func create(tabs: *SceneTabs)->*SceneTabsPresentation
+        where ends any Wnd.children
     {
         let result = Wnd.create!{SceneTabsPresentation}(tabs.parent, "scope.scene.tabs.presentation")
         result.tabs = tabs

@@ -40,6 +40,8 @@ impl SceneTabs
     const MinWidth  = 84.0     // Narrowest an inactive tab gets before the rest go in the chip.
 
     func create(workspace: *ViewerWorkspace)->*SceneTabs
+        where ends any SurfaceWnd
+        where ends workspace
     {
         let result = Wnd.create!{SceneTabs}(unwrap workspace.surface?.wnd, "scope.scene.tabs")
         result.workspace       = workspace
@@ -51,7 +53,8 @@ impl SceneTabs
         return result
     }
 
-    mtd font()->*Font => .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
+    mtd font()->*Font
+        where ends any FontCache => .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
 
     // The air after the cross equals the air above and under it.
     mtd closeTrailing()->f32 => (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5
@@ -698,6 +701,7 @@ impl ViewerWorkspace
     // The seams belong to the ground between cells, including vacant ones. The shared
     // title strip and any panels that open over the workspace keep their own ground.
     mtd paintGridDividers(painter: *Painter, scene: *const ViewerScene)
+        where ends painter
     {
         let grid = scene.dimensions()
         let cols = cast(u64, grid.x)
@@ -719,6 +723,7 @@ impl ViewerWorkspace
     }
 
     mtd paintSceneChrome(painter: *Painter)
+        where ends painter
     {
         let scene = .scene()
         if not scene or .activeDocument().lens.isOpen()
@@ -777,6 +782,7 @@ struct SceneDivider
 impl SceneDivider
 {
     func create(workspace: *ViewerWorkspace, track: u64, columns: bool)->*SceneDivider
+        where ends workspace.children
     {
         let result = Wnd.create!{SceneDivider}(workspace, "scope.scene.divider")
         result.workspace       = workspace
@@ -918,6 +924,7 @@ impl IWnd for SceneDivider
 impl ViewerWorkspace
 {
     mtd trackViewHover(evt: *MouseEvent)
+        where me keeps evt
     {
         let position = evt.surfacePos
         let moved    = not .pointerKnown or position != .pointerPosition
@@ -955,6 +962,7 @@ impl ViewerWorkspace
     }
 
     mtd updateHoveredDocument(document: maybe *ViewerWindow)
+        where .hoveredDocument keeps document
     {
         if document == .hoveredDocument
         {

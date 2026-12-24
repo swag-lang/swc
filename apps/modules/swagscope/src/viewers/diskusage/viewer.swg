@@ -126,6 +126,8 @@ private func createLocationView(parent: *Wnd, paths: [..] const String)->Viewer.
 impl Panel
 {
     func create(parent: *Wnd, paths: [..] const String)->*Panel
+        where result from nothing
+        where ends parent
     {
         with let panel = Wnd.create!{Panel}(parent, "scope.diskUsage")
         {

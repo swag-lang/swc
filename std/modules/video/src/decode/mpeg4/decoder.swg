@@ -356,6 +356,10 @@ impl Decoder
 
     // Sizes the pictures and the prediction state for the layer geometry.
     mtd allocate()
+        where ends .blocks
+        where ends .coLocated
+        where ends .macroblocks
+        where ends .partitioned
     {
         let coded = .layer.mbWidth * 16
         let rows  = .layer.mbHeight * 16

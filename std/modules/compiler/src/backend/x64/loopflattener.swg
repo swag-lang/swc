@@ -146,6 +146,13 @@ impl LoopFlattener
 
     // Adds the copy of the loop from block `header` to block `latch`. Returns whether it could.
     mtd run(body: *Body, header, latch: u32)->bool
+        where .target keeps body
+        where ends .copies
+        where ends .infos
+        where ends .touched
+        where ends body.addresses
+        where ends body.insts
+        where ends body.values
     {
         .target = body
         .header = header
@@ -177,6 +184,9 @@ impl LoopFlattener
 
     // Removes the copy. Its values and addresses stay when `isUsed` tells that others follow them.
     mtd drop(isUsed = false)
+        where ends any Body.addresses
+        where ends any Body.insts
+        where ends any Body.values
     {
         .body().insts.resize(.first)
         if not isUsed

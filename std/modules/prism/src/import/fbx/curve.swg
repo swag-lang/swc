@@ -598,6 +598,7 @@ impl Curve
     // Adds the times from `start` to `stop` where the curve changes direction or value to `times`.
     // Those of its repetitions are taken from `budget`, as no key of the file pays for them.
     mtd const addTimes(times: *Array!{s64}, start, stop: s64, budget: *u64) fail
+        where ends times
     {
         if .keys.isEmpty()
         {

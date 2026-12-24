@@ -166,6 +166,9 @@ interface IWnd
 
     // Observes an event registered through the application's global hook list.
     mtd onHookEvent(evt: IEvent)
+        where ends any Application.hookOnEvent
+        where ends any Application.timersToDelete
+        where ends any Timer
 
     // Handles attachment to a surface and completion of construction.
     mtd onCreateEvent(evt: *CreateEvent)
@@ -175,6 +178,7 @@ interface IWnd
 
     // Handles visibility or enabled-state changes.
     mtd onStateEvent(evt: *StateEvent)
+        where ends any Application.hookOnEvent
 
     // Handles a change to the window's logical size.
     mtd onResizeEvent(evt: *ResizeEvent)
@@ -184,6 +188,7 @@ interface IWnd
 
     // Paints content scheduled before child windows.
     mtd onBeforePaint(evt: *PaintEvent)
+        where ends any Painter
 
     // Paints the window's primary content.
     mtd onPaint(evt: *PaintEvent)
@@ -211,6 +216,7 @@ interface IWnd
 
     // Handles a resolved-theme change.
     mtd onThemeEvent(evt: *ThemeEvent)
+        where ends any Theme
 
     // Handles expiration of a timer owned by this window.
     mtd onTimerEvent(evt: *TimerEvent)
@@ -220,6 +226,11 @@ interface IWnd
 
     // Handles keyboard-focus negotiation and changes.
     mtd onFocusEvent(evt: *FocusEvent)
+        where me keeps evt
+        where ends any Application.timers
+        where ends any Application.timersToAdd
+        where ends any Application.timersToDelete
+        where ends any Timer
 
     // Handles a command not consumed by an attached action.
     mtd onCommandEvent(evt: *CommandEvent)
@@ -251,6 +262,7 @@ interface IWnd
     // [[Gui.Wnd.measure]] uses the answer only on an axis the author left unsized, so an
     // explicit size always wins.
     mtd measureContent(available: Math.Point)->Math.Point
+        where ends any FontCache
 }
 
 // Configures window state, clipping, paint order, sibling ordering, and keyboard role.
@@ -687,11 +699,15 @@ impl Wnd
 
     // Allocates a concrete window with an empty name and rectangle.
     #[Swag.Inline]
-    func create!{T}(parent: maybe *Wnd = null, id: maybe WndId = null, hook: maybe HookEvent = null)->*T => create!{T}(parent, "", {}, id, hook)
+    func create!{T}(parent: maybe *Wnd = null, id: maybe WndId = null, hook: maybe HookEvent = null)->*T
+        where result from nothing
+        where ends parent.children => create!{T}(parent, "", {}, id, hook)
 
     // Allocates a concrete window with an empty name at `position`.
     #[Swag.Inline]
-    func create!{T}(parent: maybe *Wnd, position: Math.Rectangle, id: maybe WndId = null, hook: maybe HookEvent = null)->*T => create!{T}(parent, "", position, id, hook)
+    func create!{T}(parent: maybe *Wnd, position: Math.Rectangle, id: maybe WndId = null, hook: maybe HookEvent = null)->*T
+        where result from nothing
+        where ends parent.children => create!{T}(parent, "", position, id, hook)
 
     // Allocates a concrete window of type `T` named `name` at `position`.
     //
@@ -699,6 +715,8 @@ impl Wnd
     // events; without one, it waits for [[Gui.Wnd.setParent]]. `position` also becomes the
     // preferred layout size. The application releases the window after [[Gui.Wnd.destroy]].
     func create!{T}(parent: maybe *Wnd, name: maybe string, position: Math.Rectangle, id: maybe WndId = null, hook: maybe HookEvent = null)->*T
+        where result from nothing
+        where ends parent.children
     {
         with let res = Memory.new!{T}()
         {
@@ -777,6 +795,7 @@ impl Wnd
     // Enters teardown before any child is retired. The headless host shares this transition
     // for its embedded surface window, whose storage and native lifetime it owns itself.
     internal mtd beginDestruction()->bool
+        where ends any Application.timersToDelete
     {
         let srfn = unwrap .surface
         if .isPendingDestroy
@@ -828,6 +847,11 @@ impl Wnd
     //
     // The complete subtree follows the new surface. Cycles are rejected.
     mtd setParent(who: maybe *Wnd)
+        where .parent keeps who
+        where who.children keeps me
+        where ends any Theme
+        where ends any ThemeStyleRef
+        where ends who.children
     {
         if who == .parent
         {
@@ -1019,6 +1043,8 @@ impl Wnd
     //
     // A detached window keeps its current style until it is attached to a surface.
     mtd computeStyle()
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         let srf = .surface
         if srf
@@ -1609,6 +1635,8 @@ impl Wnd
     // button widens with its caption and a wrapped paragraph grows taller in a language
     // that says the same thing in more words. An axis carrying an explicit size keeps it.
     mtd measure(available: Math.Point)->SizeHint
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         .computeStyle()
         var result: #returntype
@@ -2043,6 +2071,7 @@ impl Wnd
     //
     // Children built by appending can be placed at their final position in one step.
     mtd moveLastChildrenTo(index: u64, count: u64)
+        where ends .children
     {
         Swag.assert(count <= .children.count)
         Swag.assert(index + count <= .children.count)
@@ -2057,6 +2086,7 @@ impl Wnd
 
     // Moves this window before all siblings so it is painted behind them.
     mtd sendToBack()
+        where ends any Wnd.children
     {
         let parent = unwrap .parent
         if parent.children.front() == me
@@ -3038,6 +3068,8 @@ impl Wnd
 
     // Registers or replaces a keyboard shortcut on this routing node.
     mtd registerKeyShortcut(modifiers: Input.KeyModifiers, key: Input.Key, wndId: WndId)
+        where .keyShortcuts keeps wndId
+        where ends .keyShortcuts
     {
         for ref c in .keyShortcuts
         {
@@ -3146,10 +3178,15 @@ impl Wnd
     // Creates a repeating timer that sends [[Gui.TimerEvent]] values to this window.
     //
     // See [[Gui.Application.addTimer]] for ownership.
-    mtd addTimer(time: Time.Duration)->*Timer => .app().addTimer(time, me)
+    mtd addTimer(time: Time.Duration)->*Timer
+        where ends any Application.timers
+        where ends any Application.timersToAdd => .app().addTimer(time, me)
 
     // Removes a timer previously created for this window.
     mtd removeTimer(timer: *Timer)
+        where me keeps timer
+        where ends any Application.timersToDelete
+        where ends timer
     {
         let app = .app()
         if app.ownsTimer(timer) and timer.target == me
@@ -3164,6 +3201,9 @@ impl Wnd
     // and forgets it in one step, so the field never names a timer that no longer runs. It is safe
     // after the destruction of the window has already retired its timers.
     mtd stopTimer(timer: *maybe *Timer)
+        where me keeps timer
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         if let running = deref timer
         {
@@ -3174,6 +3214,7 @@ impl Wnd
 
     // Posts a request to leave the application's event loop.
     mtd postQuitEvent()
+        where ends any Application.postedEvents
     {
         .surface!.app.postQuitEvent()
     }
@@ -3183,6 +3224,9 @@ impl Wnd
     // Allocate the event with [[Gui.Event.create]]: the queue owns it and releases it after
     // dispatch.
     mtd postEvent(evt: IEvent)
+        where evt keeps me
+        where me keeps evt
+        where ends any Application.postedEvents
     {
         let srfn = unwrap .surface
         let ptr  = assume cast (*Event, evt)
@@ -3202,6 +3246,7 @@ impl Wnd
     // frame, and is dropped once the window's destruction has completed. The window must be on a
     // surface.
     mtd taskNotifier(task: *const Swag.TaskState)->func||()
+        where result from me or task
     {
         let app = .surface!.app
         let wnd = me
@@ -3220,6 +3265,7 @@ impl Wnd
 
     // Queues a repaint of this window for the next frame.
     mtd postInvalidateEvent()
+        where ends any Application.postedEvents
     {
         let evt = Event.create!{InvalidateEvent}()
         .postEvent(evt)
@@ -3227,6 +3273,7 @@ impl Wnd
 
     // Delivers `evt` to this window immediately, through the owner and parent routing chain.
     mtd sendEvent(evt: IEvent)
+        where evt keeps me
     {
         let srfn = unwrap .surface
         let ptr  = assume cast (*Event, evt)
@@ -3278,6 +3325,7 @@ impl Wnd
 
     // Queues a [[Gui.ResizeEvent]] for the current size, delivered during the next frame.
     mtd postResizeEvent()
+        where ends any Application.postedEvents
     {
         let evt = Event.create!{ResizeEvent}()
         evt.oldSize.x = .position.width
@@ -3302,6 +3350,10 @@ impl Wnd
     //
     // A `null` identifier posts nothing.
     mtd postCommandEvent(cmdId: maybe WndId, arguments: [..] const string)
+        where cmdId keeps me
+        where ends any Application.postedEvents
+        where ends cmdId
+        where ends me
     {
         if cmdId == null
         {
@@ -3327,6 +3379,10 @@ impl Wnd
 
     // Queues a command with an optional single positional argument.
     mtd postCommandEvent(cmdId: maybe WndId, argument: string = "")
+        where cmdId keeps me
+        where ends any Application.postedEvents
+        where ends cmdId
+        where ends me
     {
         let arguments = [argument]
         .postCommandEvent(cmdId, arguments[until (argument.count ? 1 : 0)])
@@ -3393,6 +3449,7 @@ impl Wnd
     //
     // A `null` identifier returns an empty state.
     mtd sendComputeCommandStateEvent(cmdId: maybe WndId)->CommandStateEvent
+        where result from me or cmdId
     {
         if cmdId == null
         {
@@ -3427,6 +3484,7 @@ impl Wnd
     //
     // Never write the shortcut in `text`: the tooltip draws it with [[Gui.paintKeyCaps]].
     mtd setToolTip(text: string, shortcut: string = "")
+        where ends .toolTipHints
     {
         .toolTip         = text
         .toolTipShortcut = shortcut
@@ -3436,6 +3494,7 @@ impl Wnd
     // Teaches the keys `key` under the words of the tooltip, followed by `text`, what they do.
     // Call it after [[Gui.Wnd.setToolTip]], which forgets the hints of the previous words.
     mtd addToolTipHint(key, text: string)
+        where ends .toolTipHints
     {
         .toolTipHints.add(HintLineItem{key, text})
     }
@@ -3490,6 +3549,7 @@ impl Wnd
 
     // Registers the stateless action type `T`, which implements [[Gui.IActionUI]], on this window.
     mtd registerAction!{T}()
+        where ends .actions
     {
         .actions.add(Swag.makeInterface(null, #typeof(T), IActionUI))
     }

@@ -24,6 +24,9 @@ struct VulkanFrameNotifier
 impl VulkanFrameNotifier
 {
     mtd start(owner: *Sync.Event, device: *VulkanDevice) fail
+        where .device keeps device
+        where .owner keeps owner
+        where ends .thread
     {
         if .device
         {
@@ -40,6 +43,7 @@ impl VulkanFrameNotifier
     }
 
     mtd close()
+        where ends .thread
     {
         if .device
         {

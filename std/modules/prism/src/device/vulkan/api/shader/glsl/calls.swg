@@ -10,6 +10,7 @@ impl Body
     // Parses the arguments of a function of the shader and calls it. Its name is skipped.
     #[Swag.Propagate]
     mtd parseCall(name: NameId, line: u32)->Operand fail
+        where ends .arguments
     {
         let first = .arguments.count
         .parseArguments(.placeArguments(name))

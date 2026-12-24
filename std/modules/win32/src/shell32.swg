@@ -616,6 +616,7 @@ const SHCNF_IDLIST       = 0x0000_u32
         Shell32Priv.Shell_NotifyIconGetRect(identifier, iconLocation)
 
     func ShellExecuteA(hwnd: HWND, lpOperation: LPCSTR, lpFile: LPCSTR, lpParameters: LPCSTR, lpDirectory: LPCSTR, nShowCmd: INT)->HINSTANCE fail
+        where result from nothing
     {
         let result = Shell32Priv.ShellExecuteA(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd)
         if cast(u64, result) <= 32
@@ -636,6 +637,7 @@ const SHCNF_IDLIST       = 0x0000_u32
     }
 
     func ShellExecuteW(hwnd: HWND, lpOperation: LPCWSTR, lpFile: LPCWSTR, lpParameters: LPCWSTR, lpDirectory: LPCWSTR, nShowCmd: INT)->HINSTANCE fail
+        where result from nothing
     {
         let result = Shell32Priv.ShellExecuteW(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd)
         if cast(u64, result) <= 32

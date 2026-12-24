@@ -72,6 +72,9 @@ impl StoreJoiner
     // Joins the stores of `body` up to `most` bytes. Before the last time, only the ones of loops that make exactly
     // `most` bytes and exchange nothing: the passes that make vectors do more with the others.
     mtd run(body: *Body, packer: *Packer, most: u32, isLast: bool)
+        where .accesses keeps packer
+        where .target keeps body
+        where ends .released
     {
         .target   = body
         .accesses = packer

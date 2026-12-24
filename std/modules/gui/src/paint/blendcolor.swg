@@ -20,6 +20,8 @@ impl BlendColor
 {
     // Retargets this blend toward `target` on the supplied window's animation clock.
     mtd apply(wnd: *Wnd, target: Color)
+        where .targetWnd keeps wnd
+        where ends any Application.animator.animations
     {
         let previousWnd = .targetWnd
         if previousWnd and previousWnd != wnd

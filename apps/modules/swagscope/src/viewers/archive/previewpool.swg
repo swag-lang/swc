@@ -131,6 +131,7 @@ impl PreviewPool
     }
 
     mtd loadTarListing(version: File.Version, result: *Zip)->bool
+        where result.entries keeps me
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -204,6 +205,8 @@ impl PreviewPool
     }
 
     mtd finish(file: string, written, needsCleanup: bool)
+        where ends .memoryFiles
+        where ends .reservations
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -224,6 +227,8 @@ impl PreviewPool
     }
 
     mtd remove(file: string)
+        where ends .memoryFiles
+        where ends .reservations
     {
         if not file.count
         {
@@ -242,6 +247,7 @@ impl PreviewPool
     // Replaces the worker's reservation key with the process-local filename it published.
     // The file holds `bytes` bytes, which a converted member only bounds when it is reserved.
     mtd publishMemory(key: string, file: #move File.MemoryFile, bytes: u64)->String fail
+        where ends .memoryFiles
     {
         .mutex.lock()
         defer .mutex.unlock()

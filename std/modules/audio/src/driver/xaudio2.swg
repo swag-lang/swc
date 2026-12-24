@@ -26,6 +26,7 @@ internal func comOwnsInitialization(result: HRESULT)->bool => result == S_OK or 
 
 // Builds a source buffer with every optional playback and loop field disabled.
 internal func makeXAudio2Buffer(data: *const BYTE, size: u32, context: maybe *void)->XAUDIO2_BUFFER
+    where result from data
 {
     return XAUDIO2_BUFFER{
         flags: 0,

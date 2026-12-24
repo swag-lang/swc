@@ -41,6 +41,7 @@ struct EncodingData
 impl EncodingData
 {
     mtd init(vertexCount: u32)
+        where ends .vertexToData
     {
         .dataToCorner.clear()
         .vertexToData.resize(cast(u64, vertexCount))
@@ -62,6 +63,7 @@ impl Decoder
 {
     // Reads the connectivity of a sequential mesh: plain or entropy-coded triangle indices.
     mtd decodeSequentialConnectivity() fail
+        where ends .faces
     {
         let faceCount  = try .reader.readVarint32()
         let pointCount = try .reader.readVarint32()
@@ -200,6 +202,7 @@ impl Decoder
 
     // Reads the topology split events and the edge bit of each.
     mtd decodeSplits(faceCount: u32) fail
+        where ends .splits
     {
         let splitCount = try .reader.readVarint32()
         if not splitCount
@@ -239,6 +242,8 @@ impl Decoder
 
     // Starts the traversal decoder after the split events and re-bases the main stream past it.
     mtd startTraversal(faceCount: u32, attributeDataCount: u8) fail
+        where ends .seamDecoders
+        where ends .valences
     {
         var buffer = .reader
         if not .isValence
@@ -410,6 +415,8 @@ impl Decoder
     // Rebuilds the corner table from the edgebreaker symbols. Returns the number of vertices that
     // remain once merged vertices are compacted.
     mtd decodeTopology(symbolCount: u32)->u32 fail
+        where ends .splitCorners
+        where ends .table.vertexCorners
     {
         var stack:  Array!{u32}
         var merged: Array!{u32}
@@ -765,6 +772,7 @@ impl Decoder
     // Gives every corner its point: corners around a vertex share a point until an attribute seam
     // separates them.
     mtd assignPointsToCorners(connectivityVertexCount: u32, fans: VertexFans) fail
+        where ends .faces
     {
         let cornerCount = .table.cornerCount()
         .faces.resize(cast(u64, cornerCount))

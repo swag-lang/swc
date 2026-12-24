@@ -353,6 +353,7 @@ internal func readPredictionPlan(input: *BitInput, nodeLimit: u64, large: bool)-
 
 #[Swag.Inline]
 internal func predictionFor(plan: *const ResidualPlan, properties: *const ([PropertyCount] s32))->*const PredictionNode
+    where result from plan
 {
     var node = ref plan.nodes[0]
     while node.property
@@ -502,6 +503,7 @@ internal struct ResidualRun
 impl ResidualRun
 {
     internal mtd init(coding: *const EntropyCode, capacity, distanceWidth: u32)
+        where ends .history
     {
         if not coding.lzSymbol
         {

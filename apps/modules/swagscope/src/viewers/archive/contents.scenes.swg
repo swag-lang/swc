@@ -270,6 +270,7 @@ private func probeObjects(path: string, kind: ContentsKind)->bool fail
 // An object is a node that places a mesh. A scene of one object has nothing to take apart, so only its
 // pictures are listed.
 func collectModel(path: string, kind: ContentsKind, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     if collector.pass != .List
     {

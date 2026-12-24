@@ -120,6 +120,9 @@ impl TweakFile
     //
     // `type` must be a struct type. `folder` is borrowed and must outlive every later parsing call.
     mtd registerFolder(type: typeinfo, folder: *void)
+        where .folders keeps folder
+        where .folders keeps type
+        where ends .folders
     {
         Swag.assert(Reflection.isStruct(type), "a tweak folder must be a struct")
         .folders.add(Folder{type, folder})
@@ -163,6 +166,7 @@ impl TweakFile
 
     // Reads the tweak file `fileName` and fills the registered folders from it.
     mtd parseFile(fileName: string) fail
+        where ends .assigned
     {
         let bytes = try File.readAllBytes(fileName)
         try .parse(Tokenize.splitLines(cast(string, bytes.toSlice())))
@@ -170,6 +174,7 @@ impl TweakFile
 
     // Fills the registered folders from the tweak text `content`.
     mtd parse(content: string) fail
+        where ends .assigned
     {
         try .parse(Tokenize.splitLines(content))
     }
@@ -180,6 +185,7 @@ impl TweakFile
     // [[Core.Errors.SyntaxError]] whose `line` is one-based; the fields assigned before it keep
     // their new values.
     mtd parse(lines: Array!{string}) fail
+        where ends .assigned
     {
         Swag.assert(not .folders.isEmpty())
 

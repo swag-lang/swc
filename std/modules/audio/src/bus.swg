@@ -72,6 +72,7 @@ public impl Bus
     // Voices and child buses must be rerouted or destroyed first. The pointer
     // is invalid after this method returns.
     mtd destroy()
+        where ends me
     {
         .destroyNative()
 

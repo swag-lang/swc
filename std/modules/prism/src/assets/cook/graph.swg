@@ -22,6 +22,11 @@ interface ICooker
     // one asset: a cook that asks for a dependency not cooked yet fails, and runs again once that
     // dependency is cooked. A cook must therefore depend on nothing but its context.
     mtd cook(context: *CookContext) fail
+        where ends any DebugDraw.Hud
+        where ends any ProfileSnapshot.pipelineSpans
+        where ends any ProfileSnapshot.streaming
+        where ends context.discovered
+        where ends context.pending
 }
 
 // Describes the assets of a [[Prism.Cook.Graph]] by name.
@@ -32,6 +37,8 @@ interface IAssetProvider
     // The recipe receives the inputs, parameters and declared dependencies of the asset. Fails
     // when there is no such asset.
     mtd describe(name: string, recipe: *Recipe)->ICooker fail
+        where recipe.parameters keeps me
+        where ends recipe.inputs
 }
 
 // What a cook reads and writes.
@@ -81,6 +88,8 @@ impl CookContext
     // and the cook runs again once it is; when it failed, or depending on it would close a cycle,
     // the cook fails with it.
     mtd dependency(name: string)->String fail
+        where ends .discovered
+        where ends .pending
     {
         return try .graph.dependencyOf(me, name)
     }
@@ -227,7 +236,8 @@ struct Graph
 impl Graph
 {
     // Creates a graph on `cache` and `provider`, which must outlive it.
-    func create(cache: *Cache, provider: IAssetProvider, options: GraphOptions = {})->Graph => {cache: cache, provider: provider, options: options}
+    func create(cache: *Cache, provider: IAssetProvider, options: GraphOptions = {})->Graph
+        where result from cache or provider => {cache: cache, provider: provider, options: options}
 
     // Waits for the cooks in flight.
     mtd opDrop()
@@ -245,6 +255,7 @@ impl Graph
 
     // Adds asset `name` and every asset it declares, so that [[Prism.Cook.Graph.run]] cooks them.
     mtd add(name: string)
+        where ends .targets
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -253,6 +264,8 @@ impl Graph
 
     // Cooks or finds every asset added and what it depends on, and waits until each has settled.
     mtd run()
+        where ends .ready
+        where ends .works
     {
         scope
         {
@@ -400,6 +413,7 @@ internal impl Graph
     }
 
     mtd search(current, target: u32, visited: *HashTable!{u32, bool}, path: *Array!{u32})->bool
+        where ends path
     {
         path.add(current)
         if current == target
@@ -442,6 +456,7 @@ internal impl Graph
     // Marks a node settled, done, failed or missing, and queues the dependents it was the last
     // wait of. The lock is held.
     mtd settle(node: *GraphNode, state: GraphNodeState, error: string = "")
+        where ends .ready
     {
         node.state = state
         node.error = error
@@ -507,6 +522,7 @@ internal impl Graph
 
     // Starts the queued nodes on workers; a graph that runs on its caller's thread takes them there.
     mtd startReady()
+        where ends .works
     {
         if not .options.concurrent
         {
@@ -563,6 +579,8 @@ internal impl Graph
 
     // Finds or cooks one node whose dependencies have settled.
     mtd step(index: u32)
+        where ends .ready
+        where ends .works
     {
         let node = .nodeAt(index)
         defer .startReady()
@@ -593,6 +611,7 @@ internal impl Graph
     // Settles a node failed by `message`; a failed dependency already names the chain below it.
     // The lock is held.
     mtd failNode(node: *GraphNode, message: string, state = GraphNodeState.Failed)
+        where ends .ready
     {
         .settle(node, state, Format.toString(Utf8.startsWith(message, "->") ? "% %" : "%: %", node.name, message))
     }
@@ -801,6 +820,8 @@ internal impl Graph
 
     // Answers a cook's request for asset `name`.
     mtd dependencyOf(context: *CookContext, name: string)->String fail
+        where ends context.discovered
+        where ends context.pending
     {
         .mutex.lock()
         defer .mutex.unlock()

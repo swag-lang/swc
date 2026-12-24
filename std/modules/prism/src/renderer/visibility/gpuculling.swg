@@ -83,6 +83,10 @@ impl CpuCullSlots
     // Brings the set up to date with `world` and `filter`, then appends to `items` the draws of
     // its slots that `planes` may see and that the GPU does not draw.
     mtd cull(world: *const RenderWorld, filter: CullFilter, planes: CullPlanes, items: *Array!{DrawItem})
+        where ends .changes
+        where ends .position
+        where ends .slots
+        where ends items
     {
         .refresh(world, filter)
         world.cullSlots(planes, .slots.toSlice(), filter.primitives, items, .moving)
@@ -90,6 +94,9 @@ impl CpuCullSlots
 
     // Brings the set up to date with `world` and `filter`.
     mtd refresh(world: *const RenderWorld, filter: CullFilter)
+        where ends .changes
+        where ends .position
+        where ends .slots
     {
         let count = world.slotCount()
         .changes.clear()
@@ -560,6 +567,7 @@ impl GpuCulling
     // work is complete, into `demand`, when that frame measured the `primitives` primitives of the
     // culling filter of revision `revision`; `measured` tells whether it did.
     mtd readDemand(device: IDevice, slot: u32, revision, primitives: u64) fail
+        where ends .demand
     {
         .measured      = false
         .seedsMeasured = false
@@ -591,6 +599,7 @@ impl GpuCulling
     }
 
     mtd release(device: IDevice)
+        where ends .cut.frames
     {
         for ref buffer in .buffers
         {
@@ -640,6 +649,7 @@ impl GpuCulling
     // Returns the room of the cluster buckets of primitive `primitive` in a seeded shadow view,
     // made for it when it has none.
     mtd casterRoom(primitive: u32)->*MeasuredRoom
+        where ends .casterRooms
     {
         while .casterRooms.count <= primitive
         {
@@ -652,6 +662,7 @@ impl GpuCulling
     // Returns the room of the cluster buckets of primitive `primitive` for the camera's seeded
     // instances, made for it when it has none.
     mtd cameraRoom(primitive: u32)->*MeasuredRoom
+        where ends .cameraRooms
     {
         while .cameraRooms.count <= primitive
         {
@@ -762,6 +773,8 @@ impl GpuCullBuffer
     // Returns `inputWords` writable words of the culling input of frame slot `slot` of `buffers`,
     // whose work is complete, and makes its culled buffer hold at least `outputWords` words.
     func reserve(device: IDevice, buffers: *Array!{GpuCullBuffer}, slot: u32, inputWords, outputWords: u64)->[..] u32 fail
+        where result from buffers
+        where ends buffers
     {
         if buffers.count <= slot
         {
@@ -985,6 +998,7 @@ impl IRenderPass for InstanceCullPass
 // The visibility pass names each instance by the position of its entry in the lists, after the
 // frame's CPU draws ([[VisibilityPass]]).
 func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket, pass: ShadingPass, commands: *CommandList, frameRecord: u32, second = false)
+    where ends commands.commands
 {
     let draws     = ref renderer.recordedDraws
     var pipeline  = Swag.U32.Max
@@ -1139,6 +1153,8 @@ impl Renderer
     }
 
     func prepareVisibilityPipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let features = device.caps
         if not supportsInstanceCulling(features)
@@ -1170,6 +1186,7 @@ impl Renderer
     // seeds the cut's views of the primitives of that set ([[refreshClusterSeeds]]) from the
     // instances it culls: their slots leave the camera's CPU culling.
     mtd const cullFilter(settings: *const RenderSettings, picking: bool, slots: u64, seeding: maybe *const ClusterSeedSet = null)->CullFilter
+        where result from me or seeding
     {
         let features     = .device.features()
         let named        = not .visibilityBufferFor(settings) or slots * .cullInstancePrimitives * 2 <= VisibilityPass.MaxCulledIds
@@ -1203,6 +1220,8 @@ impl Renderer
     // Decides which primitives of the uploaded scene the GPU culls and draws: those the opaque
     // passes draw at full detail, without levels of detail.
     mtd refreshCullEligibility()
+        where ends .cullMeshes
+        where ends .cullPrimitives
     {
         .cullPrimitives.clear()
         .cullMeshes.clear()
@@ -1646,6 +1665,9 @@ impl Renderer
     // that cuts clusters on the GPU declares the cut first, and culls its instances into the cut
     // buffer.
     mtd declareInstanceCulling(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         let culling = ref .gpuCulling
         var output: GraphResource
@@ -1671,6 +1693,9 @@ impl Renderer
     // culled buffer when it is not valid. A cut that its instances seed declares it between its
     // reset and its traversal ([[declareClusterCut]]).
     mtd declareInstancePass(graph: *RenderGraph, recorders: *Array!{IRenderPass}, output: GraphResource)
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         let culling = ref .gpuCulling
         let buffer  = ref culling.buffers[culling.current]
@@ -1705,6 +1730,10 @@ impl Renderer
     // then the second culling pass. Returns whether it declared them; the caller then declares
     // the pass that draws the second lists ([[recordCulledDraws]]) into `depth`.
     mtd declareInstanceOcclusion(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource = {})->bool
+        where recorders keeps me
+        where ends .gpuCulling.pyramid
+        where ends graph
+        where ends recorders
     {
         let culling = ref .gpuCulling
         if not culling.occludes
@@ -1770,6 +1799,9 @@ impl Renderer
     // software rasterization in `texels`. A frame that builds the pyramid of a second phase
     // already has it.
     mtd declareMeshOcclusion(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource = {}) fail
+        where ends .gpuCulling.pyramid
+        where ends graph
+        where ends recorders
     {
         try .prepareOcclusionPyramid()
         discard .declareDepthPyramid(graph, recorders, depth, width, height, samples, texels)
@@ -1780,6 +1812,10 @@ impl Renderer
     // each square of pixels, with the nearer depth of the software rasterization in `texels`, and
     // returns the pyramid, which the frame keeps as its [[GpuCulling.depthPyramid]].
     mtd declareDepthPyramid(graph: *RenderGraph, recorders: *Array!{IRenderPass}, depth: GraphResource, width, height, samples: u32, texels: GraphResource)->GraphResource
+        where recorders keeps me
+        where ends .gpuCulling.pyramid
+        where ends graph
+        where ends recorders
     {
         let culling = ref .gpuCulling
 
@@ -1844,6 +1880,7 @@ impl Renderer
 // Declares that `pass` draws the buckets of the instances culled on the GPU from `culled`, the
 // culling buffer [[Renderer.declareInstanceCulling]] returned, when there is one.
 func readCulledDraws(graph: *RenderGraph, pass: GraphPass, culled: GraphResource)
+    where ends graph
 {
     if culled.isValid()
     {

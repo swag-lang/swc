@@ -433,6 +433,7 @@ impl SlideTheme
     }
 
     mtd read(source: string)
+        where ends .office.scriptFonts
     {
         .office.read(source)
         let stylesStart = Utf8.indexOf(source, "<a:fmtScheme")

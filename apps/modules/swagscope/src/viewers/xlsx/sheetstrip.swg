@@ -204,6 +204,8 @@ impl SheetStrip
 
     // Offers the sheets the line has no room for, and shows the one chosen.
     mtd showMore()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let others    = .overflowSheets()
         with let menu = MenuCtrl.createPopup(me, owner: .commandTarget)

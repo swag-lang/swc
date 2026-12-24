@@ -830,7 +830,7 @@ private func lastName(program: *const Program, place: *const ClausePlace)->strin
 }
 
 // Returns the field of a struct with this name, or null.
-private func fieldNamed(program: *const Program, type: TypeId, name: NameId)->maybe *const Field
+func fieldNamed(program: *const Program, type: TypeId, name: NameId)->maybe *const Field
 {
     if program.types.kindOf(type) != .Struct
     {

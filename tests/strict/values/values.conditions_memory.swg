@@ -226,3 +226,31 @@ func copied(a: *const List, index: u64)->u32
 
     return 0
 }
+
+func forgetsWhatAClosureWrites(value: u32)->u32
+{
+    var total = value
+    let clear = func|ref total|() { total = 0; }
+    if total != 0
+    {
+        clear()
+        Swag.prove(total != 0)     // swc-expected-error {{strict_err_unproven_condition}}
+    }
+
+    return total
+}
+
+// Right: the closure only reads.
+func keepsWhatAClosureReads(value: u32)->u32
+{
+    var total = value
+    let twice = func|ref total|()->u32 => total * #wrap 2
+    if total != 0
+    {
+        let result = twice()
+        Swag.prove(total != 0)
+        return result
+    }
+
+    return total
+}

@@ -110,6 +110,17 @@ impl TaskChecker
         .findings = null
     }
 
+    // Returns whether the function that was checked last gives a variable of the stack to a task.
+    mtd const isEverLent(slot: u32)->bool
+    {
+        for ref loan in .loans where loan.root == .Slot and loan.index == slot
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Returns whether a task can use a variable of the stack at an instruction of the function that was checked last.
     mtd const isLentAt(function: *const StrictFunction, at, slot: u32)->bool
     {

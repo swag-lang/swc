@@ -324,6 +324,9 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+- A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
+  must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
+  the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
 
 ### Analysis of the values
 
@@ -598,6 +601,9 @@ The semantic layer differs on purpose in these cases:
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
   variables. `swc-cpp` has the same rule.
+- What a `#run` allocated is copied to the data of the program when a constant leads to it, in a native program too.
+  `swc-cpp` refuses it in a native program with `sema_err_constant_storage_not_static`, which is left for what cannot be
+  copied.
 - An evaluation whose result holds the address of something as a number is refused, since the number would be the address
   that the compiler had. `cast(u64, text.buffer)` alone stays an address, which the program corrects when it is loaded:
   it is accepted, and `swc-cpp` refuses it. A comparison with null and a remainder by a small alignment are plain numbers.

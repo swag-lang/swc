@@ -17,15 +17,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 ### std.compiler.004 — Pass the whole language suite
 
 - Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The sources of `errors/sema` and of
-  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety`, 4 of `native` and 2 wrong of
-  `errors/native`.
-- Evidence: the 2 sources of `errors/native` expect `sema_err_constant_storage_not_static` when a program reads
-  `const P = #run f()`, where `f` returns an address that it allocated. This compiler copies what the address leads to
-  in the data of the program, so the program reads the right value. `jit/compiler/run_pointer_constant` expects this
-  value from the same code, and so do the tests of the module (`semantic.partial.swg`). `swc-cpp` accepts it only in a
-  program that it runs itself. The error still comes for what cannot be copied.
-- Next: decide whether a native program can hold what a `#run` allocated. If it can, the 2 sources of `errors/native`
-  become programs that pass. If it cannot, the copy is only for the programs that the compiler runs itself.
+  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety` and 3 of `native`.
+- Next: correct what is left, one suite at a time.
 - Done when: the tool reports every source as passed, except those that the design document lists.
 - Related: std.compiler.022, std.compiler.028, std.compiler.036
 
@@ -319,14 +312,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   in the whole suite of `prism`, and passes alone.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
-
-### std.compiler.039 — Index the one-element array that ends a Windows structure
-
-- Evidence: `bin/std/modules/core/src/filesystem/watcher.win32.swg:200` stops with `index is outside the collection` in
-  a program of `swc`, in release. It takes `ref info.FileName[0]`, where `FileName` is a `[1] WCHAR`. The test
-  `explorer.swg:242` of `swagscope` ends there, and hides the tests that follow it.
-- Next: reduce it to `ref p.items[0]` on a `*const` structure, then look at the bound that the guard compares.
-- Done when: `python tools/tool.py apps test swagscope -bc release --test-file explorer.swg` passes.
 
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
@@ -784,3 +769,11 @@ that `swc` has to reach, not work on `swc-cpp`.
   address without known bounds stays as today.
 - Done when: the change above compiles, and the time of `swc sema` on `gui` does not grow.
 - Related: std.compiler.022, std.compiler.045
+
+### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
+
+- Evidence: in a loop of one block, `f(i + 1)` can receive `i` in release code. It comes from 3517b923, which is in the
+  commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
+- Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
+  release and a new base. Until then, compare a strange release result with devmode.
+- Done when: the latest published release and the base compiler hold the correction.

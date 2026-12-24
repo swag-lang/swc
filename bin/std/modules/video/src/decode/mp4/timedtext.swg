@@ -61,6 +61,54 @@ private struct TimedSample
     start, end: s64
 }
 
+// Reads the samples of one track, and those that lie close together at once. On a network share, a request costs
+// more than the bytes between two cues. Samples further apart are read alone, without the pictures around them.
+private struct SampleReader
+{
+    samples: Array!{TimedSample}
+    block:   Array!{u8}
+    offset:  u64     // Of the first byte of `block` in the file.
+    spare:   u64 = 64 * 1024 * 1024     // How many bytes between samples can still be read.
+}
+
+private impl SampleReader
+{
+    // Returns up to `limit` bytes of the sample `index`. The next call replaces them.
+    mtd read(source: *ByteSource, index, limit: u64)->[..] const u8 fail
+    {
+        const MaxGap   = 64 * 1024_u64
+        const MaxBlock = 1024 * 1024_u64
+        let sample = .samples[index]
+        let count  = Math.min(sample.size, limit)
+        if sample.offset < .offset or
+           sample.offset - .offset > .block.count or
+           .block.count - (sample.offset - .offset) < count
+        {
+            var end = sample.offset + count
+            for next in .samples.toSlice()[index + 1 until .samples.count]
+            {
+                let gap = next.offset > end ? next.offset - end : 0
+                if next.offset < sample.offset or
+                   gap > Math.min(MaxGap, .spare) or
+                   next.offset + next.size > sample.offset + MaxBlock
+                {
+                    break
+                }
+
+                .spare -= gap
+                end    = Math.max(end, next.offset + next.size)
+            }
+
+            .block.resize(end - sample.offset)
+            .offset = sample.offset
+            try source.readStored(sample.offset, .block.toSlice())
+        }
+
+        let at = sample.offset - .offset
+        return .block.toSlice()[at until at + count]
+    }
+}
+
 // One cue on the media timeline of its track, in media ticks.
 struct TextCue
 {
@@ -420,8 +468,9 @@ impl Track
     {
         const LengthPrefix = 2_u64
         var result: #returntype
-        var bytes:  Array!{u8}
-        for entry in try .timedSamples(source.size())
+        var reader: SampleReader
+        reader.samples = try .timedSamples(source.size())
+        for entry, index in reader.samples
         {
             // Style boxes may follow the text of a 3GPP sample; its prefix bounds the text alone.
             let isMarkup = .textKind == .Ttml
@@ -433,18 +482,14 @@ impl Track
                 continue
             }
 
-            // Text samples lie far apart between pictures. Reading them past the window keeps an
-            // opening from pulling in the pictures around each of them.
-            bytes.resize(Math.min(entry.size, limit))
-            try spendTextBytes(budget, bytes.count)
-            try source.readStored(entry.offset, bytes.toSlice())
-
+            try spendTextBytes(budget, Math.min(entry.size, limit))
+            let bytes = try reader.read(source, index, limit)
             if not isBoxed
             {
                 var cue: TextCue
                 cue.start   = entry.start
                 cue.end     = entry.end
-                cue.payload = catch readThreeGppText(bytes.toSlice())
+                cue.payload = catch readThreeGppText(bytes)
                 {
                     result.discarded += 1
                     continue
@@ -459,7 +504,7 @@ impl Track
                 continue
             }
 
-            var found = catch .readCueSample(bytes.toSlice(), entry.start, entry.end)
+            var found = catch .readCueSample(bytes, entry.start, entry.end)
             {
                 result.discarded += 1
                 continue
@@ -534,11 +579,12 @@ impl Track
     private mtd readCaptionTracks(source: *ByteSource, budget: *u64)->Array!{Subtitle.Track} fail
     {
         const MaxCaptionBytes = 4 * 1024_u64
-        var data:  Subtitle.CaptionData
-        var times: Array!{f64}
-        var end:   f64
-        var bytes: Array!{u8}
-        for sample in try .timedSamples(source.size())
+        var data:   Subtitle.CaptionData
+        var times:  Array!{f64}
+        var end:    f64
+        var reader: SampleReader
+        reader.samples = try .timedSamples(source.size())
+        for sample, index in reader.samples
         {
             data.picture = cast(u32, times.count)
             times.add(cast(f64, sample.start) / .timescale)
@@ -548,10 +594,9 @@ impl Track
                 continue
             }
 
-            bytes.resize(sample.size)
-            try spendTextBytes(budget, bytes.count)
-            try source.readStored(sample.offset, bytes.toSlice())
-            var at = 0_u64
+            try spendTextBytes(budget, sample.size)
+            let bytes = try reader.read(source, index, sample.size)
+            var at    = 0_u64
             while at + BoxHeaderSize <= bytes.count
             {
                 let size = cast(u64, Math.make32(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]))
@@ -563,7 +608,7 @@ impl Track
 
                 if kind == FirstFieldId or kind == SecondFieldId
                 {
-                    data.addFieldPairs(kind == FirstFieldId ? .FirstField : .SecondField, bytes.toSlice()[at + BoxHeaderSize until at + size])
+                    data.addFieldPairs(kind == FirstFieldId ? .FirstField : .SecondField, bytes[at + BoxHeaderSize until at + size])
                 }
 
                 at += size
@@ -691,8 +736,9 @@ impl Track
         result.setup    = .subpictureIndex()
 
         var budget = MaxPictureCueBytes
-        var bytes: Array!{u8}
-        for sample in try .timedSamples(source.size())
+        var reader: SampleReader
+        reader.samples = try .timedSamples(source.size())
+        for sample, index in reader.samples
         {
             if sample.size > budget
             {
@@ -700,11 +746,10 @@ impl Track
             }
 
             budget -= sample.size
-            bytes.resize(sample.size)
-            try source.readStored(sample.offset, bytes.toSlice())
+            let bytes = try reader.read(source, index, sample.size)
             let start = cast(f64, sample.start) / .timescale
             let end   = cast(f64, sample.end) / .timescale
-            discard result.addPacket(bytes.toSlice(), sample.offset, sample.size, origin + start, end - start)
+            discard result.addPacket(bytes, sample.offset, sample.size, origin + start, end - start)
         }
 
         result.closeCues()

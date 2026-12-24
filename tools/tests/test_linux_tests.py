@@ -43,7 +43,7 @@ class LinuxCampaignTests(unittest.TestCase):
         names = {stage.name for stage in stages}
         self.assertEqual(names, {'cpp', 'lexer', 'errors-lexer', 'parser', 'errors-parser',
                                 'sema', 'errors-sema', 'jit', 'safety', 'sanity', 'native',
-                                'errors-native-owning', 'errors-native-pointer',
+                                'errors-native-owning',
                                 'workspace-build-dynamic-library', 'workspace-sandbox_consumer',
                                 'workspace-package-dynamic-library-dependency',
                                 'workspace-runtime_context_dynamic_consumer', 'workspace-runtime_context_dynamic_dll',
@@ -76,7 +76,6 @@ class LinuxCampaignTests(unittest.TestCase):
         commands = {stage.name: stage.command for stage in self.plan('native', execution='native')}
         self.assertIn('--no-test-jit', commands['native'])
         self.assertNotIn('--no-test-jit', commands['errors-native-owning'])
-        self.assertNotIn('--no-test-jit', commands['errors-native-pointer'])
 
     def test_expected_sema_diagnostics_use_one_worker(self):
         normal, errors = self.plan('sema')

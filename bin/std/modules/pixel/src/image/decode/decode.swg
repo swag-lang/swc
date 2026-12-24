@@ -260,6 +260,9 @@ public struct DecodeOptions
         // and UASTC textures to.
         transcodeTarget = CompressedTextureTarget.BC7
     }
+
+    // A decoder leaves out a color profile that it cannot read, instead of failing.
+    internal skipsDamagedProfile = false
 }
 
 impl DecodeOptions

@@ -704,12 +704,16 @@ impl Decoder
             result.setColorEncoding(.Linear)
         }
 
-        // A damaged profile leaves the picture readable.
         let isInk = reader.samples.photometric == PHOTO_CMYK
         var profile: ImageMetadata
         if directory.iccProfile and (options.decodeMetadata or (isInk and options.decodePixels))
         {
-            profile = catch directory.readIccProfile(file, options) orelse {}
+            var profileError: Swag.Error
+            catch { profile = try directory.readIccProfile(file, options) } into profileError
+            if not profileError.isEmpty() and not options.skipsDamagedProfile
+            {
+                try profileError.raise()
+            }
         }
 
         if isInk and options.decodePixels

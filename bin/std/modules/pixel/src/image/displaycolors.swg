@@ -16,8 +16,13 @@ impl DecodeOptions
     internal mtd const withoutDisplayColors()->DecodeOptions
     {
         var result: #returntype = deref me
-        result.decodeMetadata   = .decodeMetadata or .useDisplayColors
-        result.useDisplayColors = false
+        if .useDisplayColors
+        {
+            result.decodeMetadata      = true
+            result.skipsDamagedProfile = true
+            result.useDisplayColors    = false
+        }
+
         return result
     }
 

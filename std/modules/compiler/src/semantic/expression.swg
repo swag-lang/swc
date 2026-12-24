@@ -1400,6 +1400,11 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
     }
 
     nameField(body, subject, field)
+    if body.builder.isStrict
+    {
+        markAllocator(body, subject)
+    }
+
     let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded | .Lending)
     return Operand.place(type, subject.first, subject.bits + field.offset, flags | mark)
 }

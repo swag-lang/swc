@@ -169,8 +169,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `valuesend.swg` adds the end of the real type to `never writes` beside `drops T`, and refuses the call that hides an object whose
   end writes in an owner of its first part. In `core`, the collections, `String` and `Own` promise it. `Shared` does not, since its count is
   seen by others.
-- Question: the promise of these ends leaves out what an allocator writes in itself, as the count of an arena. Proposal: say in the design that
-  `never writes` does not cover the state of the allocators, and give no condition of a signature on this state.
+- Decided: `never writes` leaves out the state of the allocators. `allocatorstate.swg` marks it, each call makes it forgotten, and a condition on
+  it is refused. The address of a field of an allocator that is given to another function as `*u64` is not followed there.
 - Evidence: the calls of `Array.opIndexPtr` and `opIndexSet`, with `where index < .count` in place of the test, were counted in code that has no
   clause. In `std/modules/compiler`, 10894 of 11157 are not proven. 1170 of these are proven once each function that writes nothing
   promises it, and 412 more if no call ever made anything forgotten. In `core` it is 290 of 328, then 40 and 17. So one refusal in seven

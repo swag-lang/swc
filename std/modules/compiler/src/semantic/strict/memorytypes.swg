@@ -122,7 +122,7 @@ impl StructFacts
 }
 
 // Returns the interface `Swag.IAllocator`, whose objects stay as long as what they gave.
-private func findAllocator(program: *Program)->TypeId
+func findAllocator(program: *Program)->TypeId
 {
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     let id    = space != 0 ? program.find(space, program.names.intern("IAllocator")) : 0_u32

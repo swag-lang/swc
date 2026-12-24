@@ -180,7 +180,7 @@ private impl EffectReader
         }
 
         .buildGraph(ref code)
-        .memory.run(ref code, ref .graph, ref writes)
+        .memory.run(ref code, ref .graph, ref writes, .program.marks[target].allocators)
 
         // The blocks stay, and the values are others.
         .graph.forgetValues()
@@ -290,6 +290,21 @@ private impl EffectReader
             {
                 .checkGiven(function, mark, findings)
             }
+
+            if .readsAllocator(function, mark)
+            {
+                let place = strictPlace(function, mark.isGiven ? mark.first : mark.at)
+                findings.add(StrictFinding{
+                    unit: place.unit,
+                    start: place.start,
+                    length: place.length,
+                    id: .StrictErrUnprovenCondition,
+                    args: [{"what", String.from("the state of an allocator")}, {}, {}]})
+            }
+            else if mark.isGiven
+            {
+                continue
+            }
             else if .isReached(code, mark.at)
             {
                 left.add(cast(u32, i))
@@ -371,6 +386,17 @@ private impl EffectReader
         }
 
         return ""
+    }
+
+    // Tells whether a condition reads what an allocator holds.
+    mtd const readsAllocator(function: *const StrictFunction, mark: *const ConditionMark)->bool
+    {
+        for ref state in function.marks.allocators where mark.first <= state.at and state.at <= mark.at
+        {
+            return true
+        }
+
+        return false
     }
 
     // Refuses a condition that does more than read, in the function that asks for it.

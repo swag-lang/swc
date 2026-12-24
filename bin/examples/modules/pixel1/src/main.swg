@@ -62,7 +62,7 @@ func drawFigures(painter: *Pixel.Painter, ox: f32, aa: bool)
 }
 
 // Draw a closed polygon outline from a list of points.
-func drawClosedOutline(painter: *Pixel.Painter, points: [..] Math.Vector2, pen: Pen)
+func drawClosedOutline(painter: *Pixel.Painter, points: [..] const Math.Vector2, pen: Pen)
 {
     if points.count < 2
     {

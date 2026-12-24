@@ -46,7 +46,7 @@ func semaTest007()
 {
     var value:    AssignRefValue
     var valueRef: *AssignRefValue = ref value
-    let other:    AssignRefValue  = AssignRefValue{x: 4, y: 5}
+    var other:    AssignRefValue  = AssignRefValue{x: 4, y: 5}
     valueRef = other
 }
 

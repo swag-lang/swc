@@ -1038,7 +1038,7 @@ impl VulkanDevice
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0), lists: [..] *const CommandList = [], operation: string = "transfer")->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer")->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}

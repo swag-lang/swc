@@ -271,7 +271,7 @@ private func derivePbkdf2!{Hmac, DigestSize: u64}(password, salt: [..] const u8,
 
     for block in nextBlock to blockCount
     {
-        let current = firstDigest(ref hmac, ref salted, block)
+        var current = firstDigest(ref hmac, ref salted, block)
         var result  = current
         #static if UsesSha256
         {

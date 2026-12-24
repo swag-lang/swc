@@ -267,7 +267,7 @@
     expectOutput(source, "221")
 }
 
-// An array gives the slice that keeps what it allows. An explicit slice of a `let` is not read-only, as in `swc`.
+// An array gives the slice that keeps what it allows. The one of a `let` is read-only, even when it is explicit.
 #test
 {
     let source =
@@ -280,5 +280,5 @@
                Swag.print(f(a), f(b), f(a[to]), f(b[to]))
                a[0] = 3
            }"""
-    expectOutput(source, "1211")
+    expectOutput(source, "1212")
 }

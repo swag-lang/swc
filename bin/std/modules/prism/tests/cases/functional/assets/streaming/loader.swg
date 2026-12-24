@@ -159,7 +159,7 @@ impl Streaming.ISource for ObservedReadSource
 {
     mtd impl decompresses(_: Streaming.Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
     {
         .thread.store(Core.Env.Process.currentThreadId())
         if let resume = .resume
@@ -709,7 +709,7 @@ impl Streaming.ISource for ManualWaitSource
 {
     mtd impl decompresses(_: Streaming.Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
     {
         scope
         {

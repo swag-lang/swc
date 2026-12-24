@@ -405,7 +405,7 @@ func sameImage(a, b: Pixel.Image)->bool
     let target       = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
 
-    func message(gpu: IDevice, lists: [..] *const CommandList)->String
+    func message(gpu: IDevice, lists: [..] const (*const CommandList))->String
     {
         var error: Swag.Error
         discard catch gpu.submit(SubmitDesc{lists: lists}) into error

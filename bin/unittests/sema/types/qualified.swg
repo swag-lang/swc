@@ -78,7 +78,7 @@ func semaTest001()
     acceptNullableString(text)
     acceptNullableString(widenedText)
 
-    let values:              [3] s32        = [1, 2, 3]
+    var values:              [3] s32        = [1, 2, 3]
     let slice:               [..] s32       = values
     let nullableSlice:       maybe [..] s32 = slice
     var nullableStrictSlice: maybe QualifiedStrictSlice = cast(QualifiedStrictSlice, slice)

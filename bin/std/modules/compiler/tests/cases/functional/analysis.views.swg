@@ -663,3 +663,68 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
 
     Swag.require(shown == 1)
 }
+
+// The summary of a foreign function tells what it does with the addresses it receives.
+#test
+{
+    expectEscape("""#[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(1)]
+                    func strrchr(s: [*] const u8, c: s32)->maybe [*] const u8;
+                    func get()->maybe [*] const u8
+                    {
+                        var a: [4] u8 = [65, 66, 0, 0]
+                        return strrchr(ref a[0], 66)     //!
+                    }
+                    #main { discard get() }""", .SanityErrBorrowEscape)
+    expectEscape("""#[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, stores: 2)]
+                    func keep(n: u64, p: *void);
+                    func get()
+                    {
+                        var v = 1
+                        keep(1, ref v)     //!
+                    }
+                    #main { get() }""", .SanityErrBorrowEscape)
+    expectEscape("""#[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, into: 0x400)]
+                    func put(text: string, target: **void);
+                    #[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, into: 0x400)]
+                    func link(n: u64, target: **void, from: *void);
+                    func get(target: **void)
+                    {
+                        var v = 1
+                        link(1, target, ref v)     //!
+                    }
+                    #main { var v = 1; var p: *void = ref v; get(ref p); put("", ref p) }""", .SanityErrBorrowEscape)
+    expectEscape("""#[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(0, frees: 1)]
+                    func free(p: *void);
+                    #[Swag.Foreign(module: "c", callconv: .C)]
+                    func malloc(size: u64)->*void;
+                    func get()->u8
+                    {
+                        let p = malloc(8)
+                        free(p)
+                        return deref cast(*u8, p)     //!
+                    }
+                    #main { discard get() }""", .SanityErrUseAfterFree)
+}
+
+// What the caller gave can come back, and what a function without a summary does is not known.
+#test
+{
+    let source =
+        """#[Swag.Foreign(module: "c", callconv: .C), Swag.BorrowSummary(1)]
+           func strrchr(s: [*] const u8, c: s32)->maybe [*] const u8;
+           #[Swag.Foreign(module: "c", callconv: .C)]
+           func memchr(s: [*] const u8, c: s32, n: u64)->maybe [*] const u8;
+           func same(s: [*] const u8)->maybe [*] const u8 => strrchr(s, 66)
+           func other()->maybe [*] const u8
+           {
+               var a: [4] u8 = [65, 66, 0, 0]
+               return memchr(ref a[0], 66, 4)
+           }
+           #main { discard same(("ab").buffer); discard other() }"""
+    let file = SourceFile.fromText("t.swg", source)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    let program = lowerSources([LoweringSource{ref file, ref unit}])
+    Swag.require(unit.diagnostics.items.count == 0)
+    Swag.require(program.errorCount == 0)
+}

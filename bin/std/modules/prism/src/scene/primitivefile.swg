@@ -80,7 +80,7 @@ impl PrimitiveFile
     // The result holds the vertex arrays and the indices, and the tangents the importer would have
     // generated; its material is left to the deferred primitive. Safe to call from any thread.
     // Fails when the bytes do not hold the geometry the file describes.
-    mtd const decode(ranges: [..] [..] const u8)->Primitive fail
+    mtd const decode(ranges: [..] const ([..] const u8))->Primitive fail
     {
         if .hlod
         {

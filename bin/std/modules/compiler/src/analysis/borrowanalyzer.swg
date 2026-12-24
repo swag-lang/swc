@@ -2008,6 +2008,12 @@ private impl BorrowAnalyzer
             isKnown = (unwrap .summaries).isKnown(inst.a)
             result  = isKnown ? .apply(inst, inst.a, false) : NoPlace
         }
+        else if inst.op == .CallHost
+        {
+            let target = cast(u32, (unwrap .module).functions.count) + inst.a
+            isKnown = (unwrap .summaries).isKnown(target)
+            result  = isKnown ? .apply(inst, target, false) : NoPlace
+        }
         else if inst.op == .CallIndirect
         {
             let target = .factOf(inst.a)
@@ -2277,7 +2283,8 @@ private impl BorrowAnalyzer
     // Forgets what a place without name held before a call writes its result there.
     mtd openResult(target: u32)
     {
-        if not (unwrap .module).functions[target].hasNewResult or
+        if target >= (unwrap .module).functions.count or
+           not .module.functions[target].hasNewResult or
            .given.isEmpty() or
            .table.placesOf(.given[0]).count != 1
         {

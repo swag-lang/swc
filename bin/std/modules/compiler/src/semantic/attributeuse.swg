@@ -259,7 +259,7 @@ func adoptUse(program: *Program, index: u32)->bool
 }
 
 // Finds the declaration of an attribute and the values of its parameters, or reports why there is none.
-private func resolveUse(program: *Program, index: u32)
+func resolveUse(program: *Program, index: u32)
 {
     discard adoptUse(program, index)
     let use = program.attributeUses[index]

@@ -53,9 +53,9 @@ public func xchacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] co
         fail Errors.BadParameterError{"XChaCha20-Poly1305 ciphertext overlaps another buffer"}
     }
 
-    let subkey = try hchacha20(key, nonce[until 16])
+    var subkey = try hchacha20(key, nonce[until 16])
     defer secureClear(subkey)
-    let shortNonce = xchacha20ShortNonce(nonce)
+    var shortNonce = xchacha20ShortNonce(nonce)
     defer secureClear(shortNonce)
 
     try chacha20Poly1305Seal(subkey, shortNonce, plaintext, associatedData, ciphertext, tag)
@@ -85,9 +85,9 @@ public func xchacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [
         fail Errors.BadParameterError{"XChaCha20-Poly1305 plaintext partially overlaps ciphertext"}
     }
 
-    let subkey = try hchacha20(key, nonce[until 16])
+    var subkey = try hchacha20(key, nonce[until 16])
     defer secureClear(subkey)
-    let shortNonce = xchacha20ShortNonce(nonce)
+    var shortNonce = xchacha20ShortNonce(nonce)
     defer secureClear(shortNonce)
 
     return try chacha20Poly1305Open(subkey, shortNonce, ciphertext, tag, associatedData, plaintext)

@@ -199,7 +199,7 @@
            {
                var x = 3
                let read: [..] const s32 = [x, 2]
-               let kept = [x, 2]
+               var kept = [x, 2]
                write(kept)
                write([x, read[0]])
            }"""

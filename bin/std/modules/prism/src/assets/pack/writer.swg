@@ -25,7 +25,7 @@ struct ResourceInput
     {
         kind:       u32                         // Section kind.
         name:       String                      // Unique name within the pack.
-        parts:      [..] [..] const u8 = []     // Ordered payload slices.
+        parts:      [..] const ([..] const u8) = []     // Ordered payload slices.
         descriptor: [..] const u8      = []     // Optional bytes stored in the index.
     }
 }
@@ -61,14 +61,14 @@ impl Writer
     // The descriptor is stored in the index, so that a reader plans its reads of the parts from the
     // index alone, as the dimensions and format of a texture let it choose its levels. Names are
     // unique in a pack; adding a name again replaces its resource.
-    mtd add(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8 = [])
+    mtd add(kind: u32, name: string, parts: [..] const ([..] const u8), descriptor: [..] const u8 = [])
     {
         var resource = prepare(kind, name, parts, descriptor, true)
         .storeResource(ref resource)
     }
 
     // Stores upload-ready bytes. The first parts form one read, and each later part starts its own read.
-    internal mtd addRaw(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8, prefixParts: u64)
+    internal mtd addRaw(kind: u32, name: string, parts: [..] const ([..] const u8), descriptor: [..] const u8, prefixParts: u64)
     {
         Swag.assert(prefixParts > 0 and prefixParts <= parts.count)
         var resource = prepare(kind, name, parts, descriptor, true)
@@ -96,7 +96,7 @@ impl Writer
         }
     }
 
-    private func prepare(kind: u32, name: string, parts: [..] [..] const u8, descriptor: [..] const u8, split: bool)->WriterResource
+    private func prepare(kind: u32, name: string, parts: [..] const ([..] const u8), descriptor: [..] const u8, split: bool)->WriterResource
     {
         var resource = WriterResource{kind: kind, name: String.from(name)}
         resource.descriptor.add(descriptor)

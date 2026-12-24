@@ -125,6 +125,9 @@ module boundaries in the generated module API (the 'Swag.BorrowSummary' attribut
 
 The call site is then judged against what was really passed in. Wrapping a borrowing
 function does not hide the borrow.
+
+A foreign function has no body to infer from. Without 'Swag.BorrowSummary' it is taken as one that
+keeps nothing and returns nothing of its parameters, so write the attribute on one that does.
 */
 #test
 {

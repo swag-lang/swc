@@ -17,7 +17,7 @@ impl FileRing
     }
 
     // Never called, as no ring is ever created.
-    mtd post(_: [..] *Read, _: *CompletionQueue)
+    mtd post(_: [..] const (*Read), _: *CompletionQueue)
     {
         unreachable
     }

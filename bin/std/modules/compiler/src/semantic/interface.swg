@@ -821,7 +821,7 @@ func planToInterface(program: *const Program, value: Operand, target: TypeId, co
         return {.Fail, .SemaErrCannotCastConst}
     }
 
-    const Writable = OperandFlags.Mutable | .Let | .Parameter | .Temporary
+    const Writable = OperandFlags.Mutable | .Parameter | .Temporary
     let isHidden = isPointer ? source.flags & .Const != .Zero : value.flags & Writable == .Zero
     let isKept   = result.flags & .Const != .Zero or
                    context.unconst or

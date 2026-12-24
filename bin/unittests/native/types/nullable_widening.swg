@@ -26,7 +26,7 @@ func nullableWidening()->bool
         return false
     }
 
-    let values: [3] s32 = [1, 2, 3]
+    var values: [3] s32 = [1, 2, 3]
     let slice = widenNullableSlice(values)
     if slice == null or slice.count != 3 or slice[1] != 2
     {

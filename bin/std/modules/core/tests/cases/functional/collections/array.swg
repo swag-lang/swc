@@ -554,7 +554,7 @@ func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool
     var values: Array!{s32}
 
     let seed:     [3] s32 = [1, 4, 5]
-    let inserted: [2] s32 = [2, 3]
+    var inserted: [2] s32 = [2, 3]
     values.add(seed)
     values.emplaceAt(1, inserted)
 

@@ -20,7 +20,7 @@ private func deriveHkdf!{Hmac, Digest}(salt, inputKeyMaterial, info: [..] const 
         return
     }
 
-    let pseudoRandomKey = Hmac.compute(salt, inputKeyMaterial)
+    var pseudoRandomKey = Hmac.compute(salt, inputKeyMaterial)
     defer secureClear(pseudoRandomKey)
 
     var infoCopy: Array!{u8}

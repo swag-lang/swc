@@ -27,9 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
-  that is not strict stays in the language at the end.
-- Next: the owner chooses before step 6.
+- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. Three are left: whether code
+  that is not strict stays in the language at the end, `lends <place>` alone, and a capture `|#move name|`.
+- Next: the owner chooses the first one before step 6, and the two others before the tasks of `pixel` and `core` are strict.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 

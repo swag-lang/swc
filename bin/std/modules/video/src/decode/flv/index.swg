@@ -286,9 +286,20 @@ impl Index
         }
 
         .pictures.packets.finish()
-        if .pictures.kind == .Avc and not .pictures.hasOffsets
+        if .pictures.hasOffsets
         {
-            .pictures.orderFrames(source)
+            return
+        }
+
+        if .pictures.kind == .Avc
+        {
+            var pairing: H264.FieldPairing
+            .pictures.orderFrames(source, ref pairing)
+        }
+        else if .pictures.kind == .Hevc
+        {
+            var reader: Hevc.OrderReader
+            .pictures.orderFrames(source, ref reader)
         }
     }
 
@@ -813,12 +824,11 @@ impl PictureIndex
         frames.resize(kept)
     }
 
-    // Places H.264 pictures whose tags state no offset at all: they share the times of the tags out in
-    // the order their slices give, group by group.
-    private mtd orderFrames(source: *ByteSource)
+    // Places pictures whose tags state no offset at all: they share the times of the tags out in the order that
+    // `reader` finds in their slices, group by group.
+    private mtd orderFrames(source: *ByteSource, reader: ISampleOrder)
     {
-        var pairing: H264.FieldPairing
-        var orders:  Array!{s64}
+        var orders: Array!{s64}
         var current = 0_u32
         var first   = 0_u64
         let frames  = ref .packets.frames
@@ -828,10 +838,10 @@ impl PictureIndex
             if entry.parameterSets != current
             {
                 current = entry.parameterSets
-                catch pairing.configure(.configs[current - 1].toSlice())
+                catch reader.takeConfiguration(.configs[current - 1].toSlice())
             }
 
-            let order = pairing.canReorder() ? pairing.readOrder(source, entry) : H264.SampleOrder{}
+            let order = reader.canReorder() ? reader.readOrder(source, entry) : SampleOrder{}
             if order.startsGroup
             {
                 .shareTimes(first, orders.toSlice())

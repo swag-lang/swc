@@ -126,10 +126,8 @@ impl BorrowAnalyzer
     // Does the same for a call to a function that can fail a check, from what it was given.
     mtd callTrap(summary: *const CallSummary)
     {
-        let all = unwrap .summaries
-        for i in summary.trappedCount
+        for word in summary.trapped
         {
-            let word   = all.trapped[summary.firstTrapped + i]
             let shown  = .table.movedBy(.mapped[word.shown.region], word.shown)
             let target = .table.moved(.mapped[word.region], word.offset)
             if .table.placesOf(target).count != 1 or .table.placesOf(target)[0].stride != 0

@@ -34,6 +34,7 @@ struct VariableUses
         offsets:  Array!{u64}              // Places already asked for
         reached:  Array!{Array!{bool}}     // For each one, the functions that can write there, or none when any can
         isFilled: bool
+        asking:   Swag.Mutex     // Several threads can ask
     }
 }
 
@@ -43,6 +44,8 @@ impl VariableUses
     // function that is not known.
     mtd isLeftBy(module: *IrModule, function: u32, offset: u64)->bool
     {
+        .asking.lock()
+        defer .asking.unlock()
         if not .isFilled
         {
             .fill(module)

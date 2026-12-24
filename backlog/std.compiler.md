@@ -540,6 +540,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   after an edit is the one of a build from nothing, but for the date. The builds of `swagscope` in release take 7.2 s from
   nothing, 7.7 to make the memory and 5.3 with it; an edit of one file then takes 5.9 s. Giving the free pages back to
   the system made the second one take 47 s.
+- Evidence: since the analyses of the views and of the releases run together on every thread, and the passes on a module read
+  it once, `swagscope` in release takes 12.4 s from nothing in place of 13.8 with four threads, and an edit takes 7.3 to
+  8.1 s. An edit of `swagcapture` takes 2.9 to 3.4 s. The views and the releases take 0.72 to 0.84 s of this edit in
+  `swagscope`, where the imports have 80% of the instructions, and 0.31 to 0.34 s in `swagcapture`, where they have 95%:
+  step 3 can save about 0.6 and 0.3 s at most.
+- Evidence: two facts keep the summaries of the imports from being used as they are. A function reached only through a
+  constant is unknown when its group comes later in the order, and `VariableUses` looks at which functions of the whole
+  program write a variable. What depends on them has to be judged again.
 - Not verified: that the kept imports are found again after a restart of Windows. When they are not, each build only
   starts from nothing.
 - Next, in this order, each step being useful alone:
@@ -837,12 +845,3 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `swc clean --cache`.
 - Next: remove in `limit` the temporary files whose process is gone.
 - Done when: a test leaves such a file, and the next build that writes a memory removes it.
-
-### std.compiler.102 — End the tests of `swagscope`, whose global variables wait for a thread
-
-- Evidence: since the global variables run their `opDrop` at the end of the program, `swc test -w apps -m swagscope
-  -bc release --no-test-native` passes its 2653 tests on Linux, then never ends. The main thread is in
-  `pthread_cond_destroy`, and one job thread still waits on this condition. The compiler of the commit before ends.
-- Next: find the global variable that owns this condition, then stop and join its thread before it is destroyed, or
-  give the threads of the module their end before the global variables.
-- Done when: this command ends by itself, and so does a program that leaves a thread waiting at its end.

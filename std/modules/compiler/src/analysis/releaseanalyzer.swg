@@ -323,11 +323,11 @@ struct ReleaseAnalyzer
 {
     findings: Array!{ReleaseFinding}     // Mistakes of the last function
     summary:  ReleaseSummary             // What it does for its callers
-    module:   maybe *IrModule
-    uses:     maybe *VariableUses     // Those of the module
 
     private
     {
+        module:    maybe *IrModule
+        uses:      maybe *VariableUses
         function:  maybe *IrFunction
         marks:     maybe *const KeptMarks
         summaries: maybe *const Array!{ReleaseSummary}
@@ -366,10 +366,12 @@ private struct NullTest
 impl ReleaseAnalyzer
 {
     // Judges a function whose blocks are complete. Returns false when its paths are too intricate, and then
-    // nothing is known of it.
-    mtd analyze(function: *IrFunction, marks: *const KeptMarks, summaries: *const Array!{ReleaseSummary}, lost: *const Array!{bool})->bool
+    // nothing is known of it. `uses` are those of the module.
+    mtd analyze(module: *IrModule, function: *IrFunction, marks: *const KeptMarks, summaries: *const Array!{ReleaseSummary}, lost: *const Array!{bool}, uses: *VariableUses)->bool
     {
         const MaxVisits = 8
+        .module    = module
+        .uses      = uses
         .function  = function
         .marks     = marks
         .summaries = summaries
@@ -663,6 +665,11 @@ private impl ReleaseAnalyzer
     // Adds the words that only `other` holds, where the field that `facts` never wrote led to a block that both released.
     mtd addStale(facts, other: *ReleaseFacts)
     {
+        if facts.released.isEmpty() or other.released.isEmpty()
+        {
+            return
+        }
+
         for i in other.words.count
         {
             let word = other.words[i]
@@ -703,6 +710,11 @@ private impl ReleaseAnalyzer
     // the same or null, or an unknown value.
     mtd const staleOf(facts, other: *const ReleaseFacts, a, b: NamedValue)->NamedValue
     {
+        if facts.released.isEmpty() or other.released.isEmpty()
+        {
+            return {}
+        }
+
         if a.name == UnknownName or b.name == UnknownName or a.isLoose or b.isLoose
         {
             return {}
@@ -814,7 +826,14 @@ private impl ReleaseAnalyzer
     // Returns the name of what the current instruction makes, which is no longer what it made before.
     mtd make(kind = NameKind.Made, part = 0_u64)->NamedValue
     {
-        let name = .nameOf({kind, 0, .at, part})
+        let count = .names.count
+        let name  = .nameOf({kind, 0, .at, part})
+        if .names.count != count
+        {
+            // Nothing refers to a new name.
+            return {name: name}
+        }
+
         var kept = 0_u64
         for i in .now.words.count
         {
@@ -915,22 +934,30 @@ private impl ReleaseAnalyzer
         }
     }
 
-    // Forgets what a function that nothing tells about can change, `NoValue` being for one that is not known.
-    mtd forgetAll(function: u32)
+    // Returns the variables of the module that lead to a released block, and that a call to `function` leaves as they are.
+    // `NoValue` is for a function that is not known.
+    mtd wordsLeftBy(function: u32)->Array!{NamedWord}
     {
-        // A variable of the module that still leads to a released block matters to what comes next.
         var kept: Array!{NamedWord}
-        for ref word in .now.words where word.name == GlobalName and .uses != null and not word.value.isLoose
+        for ref word in .now.words where word.name == GlobalName and not word.value.isLoose
         {
             let known = word.value.name < NumberName + 1 ? null : .now.stateOf(word.value.name)
             if known != null and
                known.state == .Released and
-               .uses.isLeftBy(unwrap .module, function, word.offset)
+               (unwrap .uses).isLeftBy(unwrap .module, function, word.offset)
             {
                 kept.add(word)
             }
         }
 
+        return kept
+    }
+
+    // Forgets what a function that nothing tells about can change, `NoValue` being for one that is not known.
+    mtd forgetAll(function: u32)
+    {
+        // A variable of the module that still leads to a released block matters to what comes next.
+        let kept = .wordsLeftBy(function)
         .forget({}, 0)
         .now.isWild = true
         .now.writes.clear()
@@ -1360,6 +1387,9 @@ private impl ReleaseAnalyzer
             .expose(.given[param])
         }
 
+        // What it receives, or writes at a place that is not known, can seem to be a variable that it never writes.
+        let function = inst.op == .Call ? inst.a : NoValue
+        let kept     = known.isWild or not known.writes.isEmpty() ? .wordsLeftBy(function) : Array!{NamedWord}{}
         if known.isWild
         {
             for value in .given
@@ -1367,12 +1397,17 @@ private impl ReleaseAnalyzer
                 .forget({value.name, 0, true}, 0)
             }
 
-            .forgetAll(inst.op == .Call ? inst.a : NoValue)
+            .forgetAll(function)
         }
 
         for ref write, i in known.writes
         {
             .forget(write.size == 0 ? {places[i].name, 0, true} : places[i].after(write.offset), write.size)
+        }
+
+        for ref word in kept
+        {
+            .setWord(word.name, word.offset, word.value)
         }
 
         for value, i in released

@@ -133,22 +133,22 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
         let places = placesOfParams(program, host.function)
         let count  = cast(u32, program.module.hosts[host.host].params.count)
         let target = first + host.host
-        summaries.openForeign(target)
+        summaries.openForeign()
         if summary.observes
         {
-            summaries.watchForeign(target)
+            summaries.watchForeign()
         }
 
         for param, j in places where param != NoValue
         {
             if hasBit(summary.returns, j)
             {
-                summaries.returnForeign(target, param, false)
+                summaries.returnForeign(param, false)
             }
 
             if hasBit(summary.returnsIndirect, j)
             {
-                summaries.returnForeign(target, param, true)
+                summaries.returnForeign(param, true)
             }
         }
 
@@ -158,12 +158,12 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
         {
             if hasBit(summary.stores, j)
             {
-                summaries.storeForeign(target, NoValue, param, false)
+                summaries.storeForeign(NoValue, param, false)
             }
 
             if hasBit(summary.storesIndirect, j)
             {
-                summaries.storeForeign(target, NoValue, param, true)
+                summaries.storeForeign(NoValue, param, true)
             }
 
             for goal, i in places where goal != NoValue and i < MaxIntoBits and j < MaxIntoBits
@@ -171,13 +171,13 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
                 let bit = i * MaxIntoBits + j
                 if hasBit(summary.into, bit)
                 {
-                    summaries.storeForeign(target, goal, param, false)
+                    summaries.storeForeign(goal, param, false)
                     isKept[goal] = true
                 }
 
                 if hasBit(summary.intoIndirect, bit)
                 {
-                    summaries.storeForeign(target, goal, param, true)
+                    summaries.storeForeign(goal, param, true)
                     isKept[goal] = true
                 }
             }
@@ -186,8 +186,10 @@ func fixForeign(program: *Program, summaries: *BorrowSummaries)
         // It can write in what it receives. What it keeps in there stays known.
         for param in count where not isKept[param]
         {
-            summaries.loseForeign(target, param)
+            summaries.loseForeign(param)
         }
+
+        summaries.closeForeign(target)
     }
 }
 

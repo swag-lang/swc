@@ -113,6 +113,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refusal of a right program, found by the attack: an atomic field of an object cannot be written while a task that has a pointer to the object
   reads another field, where the table of the storages gives atomic storage to everyone (`threads.defects_order.swg`, the order in
   which the scheduler publishes a node).
+- Hole found by the attack: a view that a closure takes with `#move` lends nothing, so its owner can be changed, given to a second task or
+  ended before the `join` (`threads.move_view.swg`). A copied view is seen.
 - Hole found by the generator: once a task has a local with a guarded field, the function that declares it can still use the field
   without the lock (`threads.guarded_local.swg`). The same file has the opposite: a field of this local that is assigned before the
   tasks start, or after their `join`, makes the lock or the task an error.
@@ -180,6 +182,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: each row of the tables "How memory is held", "What ends a view", "Clauses", "What a task can reach", "Waits", "Values" and
   "Effects" was compared with the cases on 2026-12-24. The rows without one were `Swag.Owns`, a `const` receiver that ends, the
   promises and the splitters. The null, the uninitialized storage and the indices keep the tests of the language.
+- Evidence: 15 wrong variants on the captures with `const` and `#move` and on the calls of closures: all are refused, except the moved view (005).
 - Evidence: 33 wrong variants on the conditions about values and memory (aliases, elements, drops, locks, tasks, closures, interfaces,
   atomics, conversions, branches) are all refused, and the 5 right functions next to them are accepted.
 - Next: the variants of the cases of the memory when a checker judges them, then `.EndedView` and `.Released` in `Judged`.

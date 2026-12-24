@@ -113,7 +113,6 @@ struct ViewerWindow
         searchOverlay:               *ViewerSearchOverlay
         dropHighlight:               *FileDropHighlight
         viewerBar:                   *FloatingPanel
-        cellCaption:                 *ViewerFileCaption
         home:                        *ViewerHome
     }
 
@@ -1377,7 +1376,7 @@ impl ViewerWindow
         .informationCaptionButton.setChecked(.informationOpen())
         if .workspace and .workspace.tabs != null
         {
-            .layoutCellCaption()
+            .refreshPaneBar()
             .workspace.tabs.layoutTabs()
         }
 
@@ -1532,7 +1531,6 @@ impl ViewerWindow
         let held = hovering or
                    keyboard or
                    .viewerBar.isAncestorOf(captured) or
-                   .cellCaption.close == captured or
                    popup or
                    .lens.isOpen()
         if held and .viewerBarShown and .isVisible()
@@ -1586,7 +1584,7 @@ impl ViewerWindow
         let compact  = .compactVideoCell()
         let visible  = commands != null and (not .concealsViewerBar() or .viewerBarShown)
         .showViewerOverlay(.viewerBar, visible, animate: commands != null)
-        .layoutCellCaption()
+        .refreshPaneBar()
         defer
         {
             if .isWorkspaceActive()

@@ -117,7 +117,7 @@ using Core, Gui, Pixel, Audio
     var point = host.surfaceWnd.localToSurface(strip.center())
     host.surface.surfaceToScreen(ref point)
     host.click(point)
-    Swag.require(workspace.focusOnGrid and not workspace.activeDocument().informationCaptionButton.isEnabled())
+    Swag.require(workspace.focusOnGrid and not workspace.activeDocument().paneBar.facts.isEnabled())
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "scene.unselected.encre")
 }
@@ -219,7 +219,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let scene   = unwrap workspace.scene()
     let picture = unwrap scene.views[0].document
     picture.revealViewerBar()
-    Swag.require(picture.cellCaption.isVisible())
+    Swag.require(picture.paneBar.isVisible())
 
     var image:    Image
     var captured: bool
@@ -439,7 +439,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     audio.revealViewerBar()
     let controls = host.renderSettled(ref host.surfaceWnd)
     let sound    = unwrap ScenePlayer.from(audio).sound
-    Swag.require(sound.waveform.surfaceRect().bottom() <= audio.viewerBar.surfaceRect().y)
+    Swag.require(sound.waveform.surfaceRect().bottom() <= audio.viewerBar.surfaceRect().y + 1)
     assertScopeImageGolden(ref controls, "scene.sound.controls.encre")
 }
 

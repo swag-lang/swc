@@ -185,8 +185,6 @@ using Core, Gui, Audio
     Swag.require(host.dropFilesOnWnd(workspace.tabs, [path]) == .Copy)
     openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 3 and workspace.activeDocument().currentFile == replacement)
-    Swag.require(not workspace.activeDocument().cellCaption.isVisible())
-    Swag.require(not workspace.activeDocument().cellCaption.close.isVisible())
     let tabs   = workspace.tabs
     let tab    = tabs.itemOf(workspace.active)
     let button = tabs.closeRect(tabs.items[tab].rect)

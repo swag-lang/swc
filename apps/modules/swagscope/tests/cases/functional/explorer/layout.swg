@@ -115,7 +115,7 @@ using Core, Gui, Pixel
     // command still closes it.
     Swag.require(not document.readingLine.isLocallyVisible())
     Swag.require(explorer.foot.isLocallyVisible() and explorer.foot.surfaceRect().y >= explorer.grid.surfaceRect().bottom())
-    Swag.require(not document.cellCaption.isVisible() and explorer.closeButton.isLocallyVisible())
+    Swag.require(explorer.closeButton.isLocallyVisible())
     Swag.require(document.runCommand(ViewerCommands.Close))
     Swag.require(workspace.documentCount() == 1 and Path.equals(workspace.activeDocument().currentFile, expect Path.absolute(left)))
 }

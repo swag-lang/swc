@@ -135,7 +135,6 @@ impl ViewerWindow
             .hide()
         }
 
-        .createCellCaption()
     }
 
     private mtd showViewerOverlay(panel: *FloatingPanel, show: bool, animate = true)
@@ -164,8 +163,8 @@ impl ViewerWindow
         }
     }
 
-    // A window on its own, outside any workspace, names its file on a chip in the strip. In a
-    // workspace the tab does, one or many: a single file is a single tab.
+    // A window on its own, outside any workspace, names its file in its top bar, not in the title.
+    // In a workspace the tab does, one or many: a single file is a single tab.
     mtd hasSoloCaption()->bool => not .fullScreen and not .workspace
 
     mtd hasViewCaption()->bool
@@ -193,85 +192,20 @@ impl ViewerWindow
                (not .fullScreen or .workspace.isTiled())
     }
 
-    // A grid cell keeps its reading line for its name and cross, even with nothing else to read.
+    // A grid cell keeps its reading line, even with nothing to read, so the cells of a row stay level.
     // A folder cell has none: its own foot counts what it holds.
     mtd hasCellFooter()->bool => .hasViewCaption() and not .isExploring() and (.workspace?.usesCellCaptions() orelse false)
 
-    // Sets the name of a lone window's file and the cross that closes it, centred in the strip.
-    // In a workspace every pane is named by its own top bar.
-    mtd layoutCellCaption()
+    // Brings the top bar, which names the file and carries its cross, up to the window's state.
+    mtd refreshPaneBar()
     {
         if .paneBar != null
         {
             .paneBar.refresh()
         }
 
-        if .cellCaption == null
-        {
-            return
-        }
-
-        let caption  = .cellCaption
-        let location = .isLocationViewer()
-
-        // A file whose first frame is still being prepared can already be closed.
-        var path = .currentFile.isEmpty() ? .desiredFile() : .logicalFile()
-        if location
-        {
-            path = .locationRequest.paths[0]
-        }
-
-        let name = Path.fileName(path) orelse path
-        if not .hasViewCaption() or .workspace or .isExploring() or name.count == 0
-        {
-            caption.hide()
-            caption.close.hide()
-            .readingLine.computeLayout()
-            .explorer?.layoutFoot()
-            return
-        }
-
-        let shortcut = .acceptsViewCommands() and .isWorkspaceActive() ? .keyShortcutName(ViewerCommands.Close) : String{}
-        setViewCloseHint(caption.close, name, appStrings().ui_CloseFile, shortcut)
-        caption.close.show()
-        if caption.parent != cast(*Wnd, me)
-        {
-            caption.setParent(me)
-        }
-
-        let size = themeRowIconSize(.themeMetrics())
-        let icon = location ? .directoryGlyph(path, size) : .fileNameIcon(name, size)
-        caption.setFile(path, String.from(name), icon)
-        caption.setFramed(true)
-        caption.setCell(false)
-        caption.markActive(false)
-        caption.show()
         .readingLine.computeLayout()
-
-        let frame  = .surface!.wnd
-        let room   = frame.captionContentRect()
-        let width  = caption.widthFor(room.width)
-        let x      = Math.clamp(frame.clientRect().horzCenter() - width * 0.5, room.x, Math.max(room.x, room.right() - width))
-        let origin = .surfaceToLocal(frame.localToSurface(Math.Point{x, room.vertCenter()}))
-        caption.place(origin.x, origin.y, width)
-    }
-
-    private mtd createCellCaption()
-    {
-        .cellCaption = ViewerFileCaption.create(me)
-        .cellCaption.close.sigPressed += func|document = me|(_)
-        {
-            if document.workspace
-            {
-                document.workspace.closeDocument(document)
-            }
-            else
-            {
-                document.closeFile()
-            }
-        }
-
-        .readingLine.caption = .cellCaption
+        .explorer?.layoutFoot()
     }
 
     // Builds the sheet of readings `I` opens.

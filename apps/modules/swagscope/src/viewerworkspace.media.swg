@@ -851,7 +851,7 @@ impl ViewerWorkspace
             {
                 for view in scene.views where view.document
                 {
-                    view.document.layoutCellCaption()
+                    view.document.refreshPaneBar()
                 }
             }
         }

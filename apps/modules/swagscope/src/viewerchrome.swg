@@ -229,7 +229,6 @@ struct ViewerReadingLine
 
     late details:   *Label
     probe:          maybe *Label
-    caption:        maybe *ViewerFileCaption
     late fileSteps: *ViewerFileSteps
 }
 
@@ -303,7 +302,6 @@ impl ViewerReadingLine
         var result: #returntype
         for child in .children where child != cast(*Wnd, .details) and
                                      child != cast(maybe *Wnd, .probe) and
-                                     child != cast(maybe *Wnd, .caption) and
                                      child != cast(*Wnd, .fileSteps) and
                                      child.isLocallyVisible()
         {
@@ -363,18 +361,13 @@ impl ViewerReadingLine
             Viewer.spaceIconRow(one, tight: true)
         }
 
-        let named   = .caption and .caption.parent == me and .caption.isLocallyVisible()
-        let spacing = named and client.width < 8 * ViewerWorkspace.ViewTitleHeight ? GroupSpacing * 0.5 : GroupSpacing
+        let spacing = GroupSpacing
         var right   = client.right()
 
-        // A cell's name is what tells it from its neighbours, so it keeps its whole width and a
-        // reading that no longer fits beside it is dropped rather than cut to a few letters.
         let stepping  = .fileSteps.isLocallyVisible()
         let stepWidth = stepping ? .fileSteps.widthFor(right - client.x) : 0.0
         let actionGap = .themeMetrics().action_Gap
         right -= stepWidth
-        let nameRoom = Math.max(0, right - client.x)
-        let reserved = named ? .caption!.widthFor(nameRoom) : 0.0
         var neighbor: maybe *Wnd = stepping ? cast(*Wnd, .fileSteps.previous) : null
         for i in reversed(viewers.count)
         {
@@ -389,7 +382,7 @@ impl ViewerReadingLine
 
             let wanted = Math.min(Math.ceil(one.itf.measureContent(Math.Point{limit, client.height}).x), limit)
             let gap    = neighbor ? (joinsIconRow(one, neighbor) ? actionGap : spacing) : 0.0
-            let room   = right - client.x - reserved - gap
+            let room   = right - client.x - gap
             let width  = wanted <= room ? wanted : 0.0
             if width > 0
             {
@@ -404,25 +397,14 @@ impl ViewerReadingLine
 
         if neighbor
         {
-            right = Math.max(client.x + reserved, right - (neighbor == cast(*Wnd, .fileSteps.previous) ? actionGap : spacing))
+            right = Math.max(client.x, right - (neighbor == cast(*Wnd, .fileSteps.previous) ? actionGap : spacing))
         }
 
-        var left = client.x
-        if named
-        {
-            let width = .caption!.widthFor(right - left)
-            .caption.place(left, client.vertCenter(), width)
-            left += width + spacing
-        }
+        let left = client.x
 
         if stepping
         {
             .fileSteps.place(client.right() - stepWidth, client.vertCenter(), stepWidth)
-        }
-
-        if named and right - left < 80
-        {
-            left = right
         }
 
         if .probe

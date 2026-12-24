@@ -448,7 +448,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(scene.layout == .Single and workspace.activeDocument() == document)
     Swag.require(not film.bottomVeil.compact and not film.sceneManaged and film.sceneViewport == {})
     Swag.require(document.readingLine.isLocallyVisible() and document.viewerBar.isVisible())
-    Swag.require(not workspace.mediaLinks.isLocallyVisible() and not document.cellCaption.isVisible())
+    Swag.require(not workspace.mediaLinks.isLocallyVisible())
     Swag.require(workspace.tabs.isLocallyVisible() and workspace.tabs.showsClose(0))
 }
 

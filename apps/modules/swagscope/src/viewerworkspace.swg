@@ -1801,8 +1801,7 @@ impl ViewerWorkspace
         {
             let document = view.document
             // A cross closes its pane without first making it the one the keys act on.
-            if child == document.cellCaption.close or
-               child == document.paneBar.close or
+            if child == document.paneBar.close or
                document.explorer != null and child == document.explorer.closeButton
             {
                 return false
@@ -1815,7 +1814,7 @@ impl ViewerWorkspace
             }
 
             let content = document.currentView
-            let caption = child == document.paneBar or child == document.cellCaption or child == document.cellCaption.title
+            let caption = child == document.paneBar
             let frame   = ScenePlayer.from(document).film?.imageView == child
             if child == document or child == content or caption or frame
             {

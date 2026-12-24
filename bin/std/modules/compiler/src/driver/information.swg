@@ -15,7 +15,9 @@ impl Information
     mtd run()->s32
     {
         let options = .options
-        var text    = Format.toString("Swag compiler %.%.%\n", #swcversion, #swcrevision, #swcbuildnum)
+        var text    = Format.toString("Swag compiler %.%.%", CompilerVersion, CompilerRevision, CompilerBuildNum)
+        text.append(versionStamp(CompilerStamp))
+        text.append("\n")
         .addCompiler(ref text)
         .addInstallation(ref text)
         .addCaches(ref text)
@@ -114,6 +116,15 @@ impl Information
             appendField(text, name, value.length ? value : "(not set)")
         }
     }
+}
+
+// Returns what follows the version. A release has no state before its commit, and the value of a tag starts with no space.
+func versionStamp(stamp: string)->String
+{
+    var text: String
+    text.append(Utf8.startsWith(stamp, "(") ? " " : "")
+    text.append(stamp)
+    return text
 }
 
 // Returns the name of the compiler for the commands that a message shows.

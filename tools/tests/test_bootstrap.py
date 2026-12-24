@@ -30,7 +30,7 @@ class BootstrapTests(unittest.TestCase):
         contents = iter(contents)
         builders = []
 
-        def build(compiler, is_cpp, directory, configuration='release', system=None):
+        def build(compiler, is_cpp, directory, configuration='release', system=None, origin='-dev'):
             builders.append((compiler.read_bytes(), configuration))
             directory.mkdir(parents=True, exist_ok=True)
             target = bootstrap.program(directory)
@@ -75,14 +75,33 @@ class BootstrapTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not the one'):
                 bootstrap.find_base(None, self.output, pin)
 
-    def test_each_release_takes_the_next_build_number(self):
-        source, pin = self.root / 'version.swg', self.root / 'pin.json'
-        source.write_text('const CompilerVersion  = 0\nconst CompilerRevision = 1\nconst CompilerBuildNum = 1197\n')
-        for _ in range(2):  # A second package before the release is published keeps the number.
-            self.assertEqual(bootstrap.next_version(source, pin), ('0.1.1198', 1198))
-            self.assertIn('CompilerBuildNum = 1198\n', source.read_text())
-        pin.write_text('{"build": 1198}')
-        self.assertEqual(bootstrap.next_version(source, pin), ('0.1.1199', 1199))
+    def test_a_published_release_is_pinned_and_gives_the_next_number(self):
+        source, pin, packaged = (self.root / name for name in ('version.swg', 'pin.json', 'packaged.json'))
+        source.write_text('const CompilerVersion  = 0\nconst CompilerRevision = 1\nconst CompilerBuildNum = 1198\n')
+        pin.write_text('{"build": 1197}')
+        with self.assertRaisesRegex(ValueError, 'no release to pin'):
+            bootstrap.mark_published(packaged, source, pin)
+        packaged.write_text('{"build": 1198}')
+        for _ in range(2):  # Running it again changes nothing.
+            self.assertEqual(bootstrap.mark_published(packaged, source, pin), '0.1.1199')
+            self.assertEqual(pin.read_text(), '{"build": 1198}')
+        packaged.write_text('{"build": 1190}')
+        with self.assertRaisesRegex(ValueError, 'older'):
+            bootstrap.mark_published(packaged, source, pin)
+
+    def test_the_sources_have_the_number_after_the_published_one(self):
+        published = json.loads(bootstrap.PIN.read_text())['build']
+        self.assertEqual(int(bootstrap.version_in().rsplit('.', 1)[1]), published + 1)
+
+    def test_the_stamp_names_the_commit_and_its_changes(self):
+        answers = {'log': '652d12a275, 2026-12-24', 'status': ''}
+        with patch.object(bootstrap, 'git', lambda *arguments: answers[arguments[0]]):
+            self.assertEqual(bootstrap.stamp(), '-dev (652d12a275, 2026-12-24)')
+            self.assertEqual(bootstrap.stamp(True), '(652d12a275, 2026-12-24)')
+            answers['status'] = ' M a'
+            self.assertEqual(bootstrap.stamp(), '-dev (652d12a275, 2026-12-24, modified)')
+        with patch.object(bootstrap, 'git', side_effect=OSError):
+            self.assertEqual(bootstrap.stamp(), '-dev')
 
     def test_archives_hold_programs_and_licences(self):
         built = self.root / 'built'

@@ -98,7 +98,14 @@ using Core
     var work: DriverWorkspace
     work.add("w/modules/a/module.swg", "#run {}\n")
     work.options.compiler = Path.combine(work.directory, "swag")
-    let text = work.run("info -w w -m a")
+    let text    = work.run("info -w w -m a")
+    var version = Format.toString("Swag compiler %.%.%", CompilerVersion, CompilerRevision, CompilerBuildNum)
+    version.append(Driver.versionStamp(CompilerStamp))
+    version.append("\nCompiler:\n")
+    Swag.require(Utf8.startsWith(cast([..] const u8, text), version) and not Utf8.contains(cast([..] const u8, text), "%"))
+    Swag.require(Driver.versionStamp("(a, b)") == " (a, b)" and
+                 Driver.versionStamp("-dev (a, b)") == "-dev (a, b)" and
+                 Driver.versionStamp("") == "")
     for expected in ["Swag compiler ", "\nCompiler:\n", "\nInstallation:\n", "\nCaches:\n", "\nProject:\n", "/modules [present]\n", "/.output/a [absent]\n", "\nEnvironment:\n", "clean --cache --dry-run"]
     {
         Swag.require(Utf8.contains(cast([..] const u8, text), expected), expected)

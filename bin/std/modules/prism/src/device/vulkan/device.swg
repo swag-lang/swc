@@ -247,9 +247,10 @@ impl VulkanDevice
     internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
-        // the default of every other field.
+        // the default of every other field but a unit of work, which holds its identity.
         let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
         Memory.clear(result, #sizeof(VulkanDevice))
+        Swag.init(ref result.pipelineSave, 1)
         defer #fail VulkanDevice.close(result)
         result.options          = options
         result.pipelineProfile  = profile

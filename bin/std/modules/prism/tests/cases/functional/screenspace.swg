@@ -113,7 +113,7 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
 
     Swag.require(Math.abs(sum.x) < 1e-4 and Math.abs(sum.y) < 1e-4)
 
-    let counts: [?] const u32 = [9, 13, 18, 32, TemporalState.MaxJitterPhases]
+    let counts: [?] u32 = [9, 13, 18, 32, TemporalState.MaxJitterPhases]
     for phases in counts
     {
         var upscaled: Vector2

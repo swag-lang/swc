@@ -28,6 +28,12 @@ func findName(body: *Body, name: NameId)->Found
     {
         let symbol = ref program.symbols[parent]
         let own    = findVisible(program, body.unit, parent, name)
+        if own == 0 and symbol.kind == .Enum and namesValue(program, symbol.type, name)
+        {
+            result.owner = symbol.type
+            return result
+        }
+
         if symbol.hasUsing
         {
             let lent      = findLent(program, body.unit, parent, name)
@@ -86,6 +92,18 @@ func findName(body: *Body, name: NameId)->Found
 
     result.symbol = vain
     return result
+}
+
+// Returns whether an enum has a value of this name, for the code of its functions.
+private func namesValue(program: *Program, type: TypeId, name: NameId)->bool
+{
+    if program.types.enumOf(type).state == .Running
+    {
+        return false
+    }
+
+    completeType(program, type)
+    return enumValue(program, type, name).kind != .Nothing
 }
 
 // Returns the namespace of the module of a source that comes before `lent`, one of the same name that another

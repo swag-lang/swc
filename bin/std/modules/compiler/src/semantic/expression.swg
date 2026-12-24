@@ -726,6 +726,20 @@ func evaluateOwner(body: *Body, node: NodeId)->Operand
     return owner
 }
 
+// Returns how many elements an array has, which its type tells even when its value is not known, or `Nothing`.
+private func lengthOfArray(body: *Body, subject, name: NodeId)->Operand
+{
+    let kind = body.tree().kindOf(subject)
+    if kind != .Identifier and kind != .MemberAccessExpr or
+       body.program.names.get(body.nameOf(name)) != "count"
+    {
+        return Operand.nothing()
+    }
+
+    let value = lookQuietly(body, subject)
+    return value.isValue() and value.kind != .Data and body.kindOf(value.type) == .Array ? countOf(body, value, subject) : Operand.nothing()
+}
+
 private func evaluateMember(body: *Body, node: NodeId)->Operand
 {
     let tree = body.tree()
@@ -743,7 +757,13 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
 
     let subject = tree.child(node, Slot.MemberAccessExpr.Left)
     let name    = tree.child(node, Slot.MemberAccessExpr.Name)
-    let local   = tree.kindOf(subject) == .Identifier ? body.findLocal(body.nameOf(subject)) : 0_u32
+    let length  = body.isConstant and tree.kindOf(name) == .Identifier ? lengthOfArray(body, subject, name) : Operand.nothing()
+    if length.kind != .Nothing
+    {
+        return length
+    }
+
+    let local = tree.kindOf(subject) == .Identifier ? body.findLocal(body.nameOf(subject)) : 0_u32
     if local != 0 and
        body.locals[local - 1].isUnset and
        body.isAggregate(body.locals[local - 1].value.type)
@@ -988,6 +1008,12 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         if loadMissing(program, left.first, text)
         {
             return memberOf(body, left, node, access)
+        }
+
+        let shown = findShownType(program, body.unit, left.first, name)
+        if shown != 0
+        {
+            return symbolOperand(body, shown, node)
         }
 
         let owner = isModuleSpace(program, left.first) ? program.fullName(left.first) : withoutModule(program, left.first, program.fullName(left.first).toString())
@@ -2304,6 +2330,11 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
         value.type = infoPointer(body.program)
     }
 
+    if modifiers == 0 and body.isAssuming and body.kindOf(type) == .Pointer
+    {
+        value = pointAt(body, value)
+    }
+
     let types      = ref body.program.types
     if modifiers == 0 and
        value.kind == .Place and
@@ -2361,6 +2392,19 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
     result.local = 0
     result.path  = 0
     return result
+}
+
+// Returns the address of a struct that stays where it is, whose real type a program can look for as through a
+// pointer. Another value stays the same.
+func pointAt(body: *Body, value: Operand)->Operand
+{
+    if value.kind != .Place or body.kindOf(value.type) != .Struct or isFresh(value)
+    {
+        return value
+    }
+
+    let flags = value.flags & .Mutable ? TypeFlags.Zero : .Const
+    return Operand.value(body.program.types.pointerTo(value.type, flags), body.addressOf(value))
 }
 
 private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operand

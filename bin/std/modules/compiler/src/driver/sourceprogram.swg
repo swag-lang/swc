@@ -23,6 +23,7 @@ struct SourceProgram
     space:   String                             // Namespace that holds the declarations, or nothing
     config:  maybe *const Swag.Build.Config     // What the setup of the module chose, or null for sources without one
     home:    String                             // Directory of the module, or nothing for sources without one
+    loaded:  [..] const String = []             // Sources that the setup of the module adds with `#load`
     imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
 
     cache:  maybe *ScriptCache = null     // Keeps the code of the script that the command runs
@@ -171,7 +172,7 @@ impl SourceProgram
         defer .passed = passed
         if options.engines.isEmpty()
         {
-            .execute(.Jit, ref passed, ref refused)
+            .executeEach(ref passed, ref refused)
         }
 
         for engine in options.engines
@@ -270,7 +271,8 @@ impl SourceProgram
 
         for i in .set.files.count where not .set.units[i].diagnostics.hasErrors()
         {
-            .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count)})
+            let isLoaded = Slice.findLinear(.loaded, String.from(.set.files[i].path.toString())) != Swag.U64.Max
+            .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count), isLoaded: isLoaded})
         }
 
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
@@ -597,6 +599,50 @@ impl SourceProgram
         }
     }
 
+    // Runs the program with the engines of `swc`: the JIT, then a file for the tests of an executable.
+    private mtd executeEach(passed, refused: *u32)
+    {
+        let options = .options
+        let isTest  = options.command == .Test
+        if not isTest or options.testsInMemory or not options.hasOutput
+        {
+            .execute(.Jit, passed, refused)
+        }
+
+        let isAlone = not options.testsInMemory
+        if not isTest or
+           not options.testsAsFile or
+           not options.hasOutput or
+           .artifact != .Executable or
+           not .hasEntry(.Test) or
+           .expectsStops()
+        {
+            return
+        }
+
+        // The tests are counted once.
+        var again, wrong = 0_u32
+        .execute(.Native, isAlone ? passed : ref again, isAlone ? refused : ref wrong)
+        if not isAlone
+        {
+            deref refused += wrong
+        }
+    }
+
+    // Returns whether a source expects a message, which only this process can compare with the one that comes.
+    private mtd const expectsStops()->bool
+    {
+        for ref expected in .expected
+        {
+            for ref item in expected.items where item.isLate
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Runs `#main`, or the tests, and counts the tests.
     private mtd execute(engine: Engine, passed, refused: *u32)
     {
@@ -834,9 +880,25 @@ impl SourceProgram
         }
 
         let info    = Env.StartInfo{fileName: path, arguments: arguments.toSlice(), standardOutput: .Pipe, standardError: .Pipe}
-        let process = catch Env.runProcess(info)
+        var process = catch Env.startProcess(info)
         {
             .writer.error("cmd_err_native_artifact_start_failed", Format.toString("cannot start '%': the system refuses it", shown))
+            return
+        }
+
+        let isTimed = isTest or .options.isSmoke
+        if not isTimed
+        {
+            discard catch process.waitForExit()
+        }
+        else if not (catch process.tryWaitForExit(Time.Duration.fromSeconds(cast(f64, .options.runTimeout))) orelse false)
+        {
+            discard catch process.kill()
+            discard catch process.waitForExit()
+            .writer.write(process.standardOutput())
+            .writer.write(process.standardError())
+            .writer.error("cmd_err_native_artifact_failed", Format.toString("generated executable '%' did not finish within % seconds", shown, .options.runTimeout))
+            deref refused += isTest ? 1 : 0
             return
         }
 
@@ -1029,12 +1091,29 @@ impl SourceProgram
         return true
     }
 
+    // Returns the directory of a file. In a workspace, each kind of file of a module has its own.
+    private mtd const directoryOf(artifact: Artifact)->String
+    {
+        const Kinds = ["executable", "shared-library", "static-library", "test", "executable"]
+        if .options.workspace.isEmpty() or .options.outputDirectory.length or .home.isEmpty()
+        {
+            return outputDirectoryOf(.options)
+        }
+
+        return Path.combine(absolutePath(.options.directory, .options.workspace),
+                            ".output",
+                            Path.fileName(.home.toString()),
+                            Kinds[cast(u64, artifact)],
+                            configurationName(.options.configuration),
+                            "x86_64")
+    }
+
     // Writes the file that [[Compiler.Driver.SourceProgram.make]] left, and returns its path.
     private mtd writeMade(artifact: Artifact)->String
     {
         .making.start()
         let file  = .fileNameOf(artifact)
-        let path  = Path.combine(outputDirectoryOf(.options), file)
+        let path  = Path.combine(.directoryOf(artifact), file)
         let bytes = #move .made
         let extra = #move .madeLibrary
         let debug = #move .madeDebug

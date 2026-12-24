@@ -188,7 +188,10 @@ private impl Session
         let name    = .options.artifactName.length ? .options.artifactName : set.modules[0].name
         var program = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0, .writer)}
         program.cache = cache.isOpen() ? ref cache : null
-        .runSources(ref program, [path], .options.artifact == .Default ? .Executable : .options.artifact)
+        var paths = set.modules[0].loaded
+        paths.insertAt(0, path)
+        program.loaded = set.modules[0].loaded.toSlice()
+        .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
 
@@ -392,6 +395,7 @@ private impl ModuleRun
         .program.space   = setup.space
         .program.config  = ref setup.config
         .program.home    = setup.directory
+        .program.loaded  = setup.loaded.toSlice()
         if .options.workspace.length
         {
             let isAsked = .options.workspaceModule.isEmpty() or .options.workspaceModule == setup.name

@@ -525,6 +525,17 @@ private func lowerInside(body: *Body, node: NodeId, loop: *const Loop, provesBod
     confirmProofs(body, body.jumps.count - 1)
 }
 
+// Remembers what the `where` of a loop proves. `swc` does not know it, so the code can assert it again.
+func applyWhere(body: *Body, constraint: NodeId)
+{
+    let known = saveFacts(body)
+    applyFacts(body, constraint, true)
+    for path in body.checked where not known.contains(path) and not body.doubted.contains(path)
+    {
+        body.doubted.add(path)
+    }
+}
+
 // Returns an array with every value of an enum.
 private func enumValues(body: *Body, type: TypeId)->Operand
 {

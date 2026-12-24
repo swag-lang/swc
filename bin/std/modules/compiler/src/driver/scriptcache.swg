@@ -95,6 +95,12 @@ impl ScriptCache
             let file  = setup.isScript ? setup.directory : Path.combine(setup.directory, "module.swg")
             let stamp = Hash.xxHash64(cast([..] const u8, setup.file.text()))
             .watched.add(WatchedPlace{file, .Text, stamp})
+            for ref path in setup.loaded
+            {
+                let text = catch SourceFile.fromFile(path.toString()) orelse SourceFile{}
+                .watched.add(WatchedPlace{path, .Text, Hash.xxHash64(cast([..] const u8, text.text()))})
+            }
+
             if not setup.isScript
             {
                 let source  = Path.combine(setup.directory, "src")

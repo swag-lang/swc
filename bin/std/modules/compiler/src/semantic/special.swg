@@ -124,15 +124,8 @@ private func hasRightShape(program: *Program, info: FunctionInfo, known: *const 
 
     if info.generic != 0
     {
-        // The types of its parameters are not known yet, except that of the value.
-        let isRead = known.name == "opUnary" or known.name == "opBinary" or known.name == "opBinaryRight"
-        let taken  = types.get(program.params[info.firstParam].type)
-        if known.name == "opIndexAssign" and not hasOneIndexType(program, info)
-        {
-            return false
-        }
-
-        return not isRead or taken.kind != .Pointer or cast(bool, taken.flags & .Const)
+        // The types of its parameters are not known yet, and those of an instance are checked with it.
+        return known.name != "opIndexAssign" or hasOneIndexType(program, info)
     }
 
     for param in program.paramsOf(program.symbols[info.symbol].index)
@@ -424,16 +417,9 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
             continue
         }
 
-        let known = program.functions.count
         let tried = beginAttempt(program)
         let index = specializeFor(body, item.index, site)
         endAttempt(program, tried)
-        if index != NoValue and index >= known
-        {
-            // The types of a generic one are only known now.
-            checkSpecialFunction(program, index)
-        }
-
         if index == NoValue
         {
             site.rejected.add({item.index, program.lastHushed})
@@ -483,6 +469,14 @@ func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoi
 
     if choice.function != NoValue
     {
+        let isNew = program.function(choice.function).bindings != 0 and not program.function(choice.function).isRightShape
+        if isNew and program.quiet == 0
+        {
+            // The types of a generic one are only known now.
+            program.function(choice.function).isRightShape = true
+            checkSpecialFunction(program, choice.function)
+        }
+
         body.locate(site.node)
         return callFunction(body, choice.function, site)
     }

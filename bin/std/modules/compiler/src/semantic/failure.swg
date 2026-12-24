@@ -1292,7 +1292,7 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     let program = body.program
     let tree    = body.tree()
     let left    = tree.child(node, Slot.IsTypeExpr.Value)
-    let value   = evaluate(body, left)
+    var value   = evaluate(body, left)
     if tree.kindOf(tree.child(node, Slot.IsTypeExpr.Type)) == .AutoMemberAccessExpr
     {
         return testCase(body, node, value)
@@ -1314,6 +1314,11 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     }
 
     completeType(program, type)
+    if body.kindOf(type) == .Pointer
+    {
+        value = pointAt(body, value)
+    }
+
     if value.kind == .Type
     {
         completeType(program, value.type)

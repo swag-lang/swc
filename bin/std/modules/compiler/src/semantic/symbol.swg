@@ -108,6 +108,7 @@ struct FunctionInfo
     isClosure:      bool              // A function value that receives what it captured
     canCapture:     bool              // A function value that could capture the variables around
     hasConstraints: bool              // Has a `where`
+    isRightShape:   bool              // An operator was told what it is
     verdict:        ResolveState      // Whether its constraints were checked, and accept it
     symbol:         SymbolId          // Name, or zero
     container:      SymbolId          // Scope its body looks names up in

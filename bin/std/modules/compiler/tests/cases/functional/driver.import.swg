@@ -103,6 +103,21 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace error: w, 1/3 modules\n"), actual.toString())
 }
 
+// The types of the fields of a public struct can be named, and no other hidden type.
+#test
+{
+    const Types = "#global internal\npublic struct Box { late item: *Hidden }\nstruct Hidden { color: Tint }\nenum Tint { Red }\nstruct Alone { v: s32 }\n"
+    for name in ["Hidden", "Tint", "Alone"]
+    {
+        var work: DriverWorkspace
+        prepare(ref work, Format.toString("func f(_: maybe *Beta.%) {}\n", name))
+        work.add("w/modules/beta/src/c.swg", Types)
+        let actual   = work.run("sema -w w -m alpha")
+        let expected = name == "Alone" ? "namespace 'Beta' has no member 'Alone'" : "workspace ok: w [alpha], 3 modules\n"
+        Swag.require(Utf8.contains(cast([..] const u8, actual), expected), actual.toString())
+    }
+}
+
 // A module is itself before the modules that it needs.
 #test
 {

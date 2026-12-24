@@ -188,7 +188,7 @@ impl ModuleSet
         states[index] = .Open
         if .modules[index].isScript
         {
-            .modules[index].loadScript()
+            .modules[index].loadScript(options, writer)
         }
         else
         {

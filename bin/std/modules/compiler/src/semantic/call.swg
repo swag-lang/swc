@@ -1812,7 +1812,16 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
                   : argument.isLiteral
                   ? isExact(body, argument.element, body.typeOf(param.type).element)
                   : isExactLambda(body, argument.node, param.type)
-    let isNear = (not isSame or argument.isLiteral) and isNearest(body, argument, param.type)
+    let isNear = not isSame and isNearest(body, argument, param.type)
+
+    // Nothing can be written in a literal, so a slice that can be written comes last.
+    if not argument.isEvaluated and argument.isLiteral
+    {
+        let record     = body.typeOf(param.type)
+        let isWritable = record.kind == .Slice and not (record.flags & .Const)
+        return (isAsked ? 4_u32 : 0) + (isWritable ? 0 : isSame ? 3 : 1)
+    }
+
     return (isAsked ? isSame ? 6_u32 : 4 : isSame ? 2 : 0) + (isNear ? 1 : 0)
 }
 
@@ -1835,7 +1844,7 @@ private func isNearest(body: *Body, argument: *const CallArgument, type: TypeId)
     return argument.value.type != 0 and
            body.kindOf(argument.value.type) == .Array and
            body.kindOf(type) == .Slice and
-           not (body.typeOf(type).flags & .Const)
+           cast(bool, body.typeOf(type).flags & .Const) != cast(bool, argument.value.flags & .Mutable)
 }
 
 func isExact(body: *Body, value: Operand, type: TypeId)->bool

@@ -600,9 +600,14 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         // Nothing here gives a program to a linker, which alone uses the name of an import library.
         break
 
-    case .CompilerImport where Path.hasExtension(program.units[unit].source.path, ".swgs"):
+    case .CompilerImport where canImport(program, unit):
 
         // The driver has read the imports of a script, as those of a `module.swg`.
+        break
+
+    case .CompilerCallOne where program.tokenKind(unit, tree.node(node).token) == .CompilerLoad and canImport(program, unit):
+
+        // It has read what they load too.
         break
 
     case .CompilerImport:
@@ -2030,6 +2035,13 @@ func requireDefault(body: *Body, type: TypeId, token: TokenId)->bool
 
     body.program.reportToken(body.unit, .SemaErrTypeRequiresInit, token, {"type", body.program.typeName(type)})
     return false
+}
+
+// Returns whether a source can state what the module needs, as its setup does.
+private func canImport(program: *const Program, unit: u32)->bool
+{
+    let known = ref program.units[unit]
+    return program.isSetup or known.isLoaded or Path.hasExtension(known.source.path, ".swgs")
 }
 
 private func resolveEnum(program: *Program, index: u32)

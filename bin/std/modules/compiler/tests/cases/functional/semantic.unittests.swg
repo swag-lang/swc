@@ -173,3 +173,112 @@
            #main { var z = 0_u64; Swag.print(f(z)) }"""
     expectOutput(source, "true")
 }
+
+#test
+{
+    let source =
+        """enum E { R, B }
+           const R = 5
+           impl E { func isR(me)->bool => me == R }
+           #main { Swag.print(E.isR(E.R)) }"""
+    expectOutput(source, "true")
+}
+
+#test
+{
+    let source =
+        """const N = 3
+           var T: [N] u8
+           #assert(T.count == 3)
+           #main { const C = T.count; Swag.print(C, #typeof(T.count)) 
+            var l: [4] u8
+            const D = l.count
+            Swag.print(D) }"""
+    expectOutput(source, "3s324")
+}
+
+#test
+{
+    let source =
+        """enum E { R, B }
+           impl E { func isR(me) => me == R
+            func isB(me)->bool => me == B
+            const D = R
+            func other(x: E)->bool { let e: E = B; return e == x or x == R } }
+           #main { Swag.print(E.isR(E.R), E.isB(E.R), E.other(.B)) }"""
+    expectOutput(source, "truefalsetrue")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           impl S { mtd opBinary!{op: Swag.Operator}(o: s32)->S => S{me.x + o} }
+           #main {}"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           impl S { mtd opUnary!{op: Swag.Operator}()->s32 => me.x }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+// The members of a union without a name have default values.
+#test
+{
+    let source =
+        """struct S { using n: union { a: u32 = 7; b: f32 }; c: u8 = 2 }
+           #main { let s: S; Swag.print(s.a, " ", s.c) }"""
+    expectOutput(source, "7 2")
+}
+
+// The code can assert again in the body of a loop what its `where` proves.
+#test
+{
+    let source =
+        """struct Node { value: s32; next: maybe *Node }
+           #main
+           {
+               var last = Node{value: 1}
+               var first = Node{value: 2, next: ref last}
+               for 2 where first.next
+               {
+                   Swag.print((unwrap first.next).value)
+               }
+           }"""
+    expectOutput(source, "11")
+}
+
+// Nothing writes in an array literal, so a slice that can be written comes last.
+#test
+{
+    let source =
+        """func f(_: [..] s32)->s32 => 1
+           func f(_: [..] const s32)->s32 => 2
+           func h!{T}(_: [..] T)->s32 => 1
+           func h!{T}(_: [..] const T)->s32 => 2
+           func i!{T}(_: T)->s32 => 1
+           func i!{T}(_: [..] T)->s32 => 2
+           #main { Swag.print(f([1, 2]), h([1, 2]), i([1, 2])) }"""
+    expectOutput(source, "221")
+}
+
+// An array gives the slice that keeps what it allows. An explicit slice of a `let` is not read-only, as in `swc`.
+#test
+{
+    let source =
+        """func f(_: [..] s32)->s32 => 1
+           func f(_: [..] const s32)->s32 => 2
+           #main
+           {
+               var a = [1, 2]
+               let b = [1, 2]
+               Swag.print(f(a), f(b), f(a[to]), f(b[to]))
+               a[0] = 3
+           }"""
+    expectOutput(source, "1211")
+}

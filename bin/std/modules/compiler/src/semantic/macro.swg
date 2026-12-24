@@ -436,7 +436,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         discard lowerCondition(body, code.condition, chosen, after)
         let facts = saveFacts(body)
         body.builder.begin(chosen)
-        applyFacts(body, code.condition, true)
+        applyWhere(body, code.condition)
         lowerStatement(body, code.node)
         if body.builder.isDead
         {

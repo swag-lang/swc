@@ -23,6 +23,7 @@ struct ModuleSetup
     file:      SourceFile     // Text of `module.swg`
     unit:      SyntaxUnit     // Tokens and syntax of `module.swg`
     imports:   Array!{ModuleImport}
+    loaded:    Array!{String}     // Absolute paths of the sources that `#load` adds to those of the module
     config:    Swag.Build.Config     // What the setup chose, whose texts are in `texts`
     texts:     Array!{u8}
     artifact:  Artifact = .Default     // Kind of file that the module asks for
@@ -39,14 +40,57 @@ impl ModuleSetup
     // Reads the imports of the script.
     //
     // The compilation of the script reports the errors of its syntax and those of its other declarations.
-    mtd loadScript()
+    mtd loadScript(options: *const Options, writer: *RecordWriter)
     {
         .file = catch SourceFile.fromFile(.directory) { return; }
         .unit.parse(ref .file)
         if not .unit.diagnostics.hasErrors()
         {
-            var reader = ImportReader{setup: me}
+            var reader = ImportReader{setup: me, file: ref .file, unit: ref .unit}
             reader.read()
+            .loadSources(ref reader, options, writer)
+        }
+    }
+
+    // Finds the sources that `#load` names, with those that they load and the modules that they import.
+    private mtd loadSources(reader: *const ImportReader, options: *const Options, writer: *RecordWriter)
+    {
+        for ref item in reader.loads
+        {
+            let path = absolutePath(Path.directoryName(reader.file.path) orelse "", item.name)
+            if Slice.findLinear(.loaded.toSlice(), path) != Swag.U64.Max
+            {
+                continue
+            }
+
+            var file: SourceFile
+            var unit: SyntaxUnit
+            file = catch SourceFile.fromFile(path)
+            {
+                writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': path does not exist", displayPath(options.directory, path)))
+                continue
+            }
+
+            // The compilation of the module reports the errors of its syntax.
+            .loaded.add(path)
+            unit.parse(ref file)
+            if unit.diagnostics.hasErrors()
+            {
+                continue
+            }
+
+            // What reports a missing module only knows the setup.
+            let first  = .imports.count
+            let origin = reader.origin orelse item
+            var inner = ImportReader{setup: me, file: ref file, unit: ref unit, origin: origin}
+            inner.read()
+            for i in first until .imports.count
+            {
+                .imports[i].start  = origin.start
+                .imports[i].length = origin.length
+            }
+
+            .loadSources(ref inner, options, writer)
         }
     }
 
@@ -85,12 +129,23 @@ impl ModuleSetup
         if isReadOnly(options.command)
         {
             // These commands need no meaning: the imports only give an order to the modules.
-            var reader = ImportReader{setup: me}
+            var reader = ImportReader{setup: me, file: ref .file, unit: ref .unit}
             reader.read()
             return true
         }
 
-        return .evaluate(options, writer)
+        if not .evaluate(options, writer)
+        {
+            return false
+        }
+
+        // Running the setup gave the imports.
+        var known  = #move .imports
+        var reader = ImportReader{setup: me, file: ref .file, unit: ref .unit}
+        reader.read()
+        .imports = #move known
+        .loadSources(ref reader, options, writer)
+        return true
     }
 
     // Checks the setup and runs it, then keeps the configuration that it leaves. Returns whether it is right.
@@ -210,6 +265,7 @@ impl ModuleSetup
             result.add(Path.combine(.directory, "module.swg"))
         }
 
+        result.add(.loaded.toSlice())
         let source = Path.combine(.directory, "src")
         let tests  = Path.combine(.directory, "tests")
         if not Directory.exists(source) and not Directory.exists(tests)
@@ -293,8 +349,12 @@ private func presetOf(options: *const Options)->Swag.Build.Config
 // Reads the imports of a source from its tokens, whatever the conditions around them.
 private struct ImportReader
 {
-    setup: *ModuleSetup
-    index: u32     // Token to read
+    setup:  *ModuleSetup             // Receives the imports
+    file:   *const SourceFile        // Text to read
+    unit:   *const SyntaxUnit        // Its tokens
+    loads:  Array!{ModuleImport}     // Paths of `#load`, as they are written
+    origin: maybe *const ModuleImport     // The `#load` of the setup that gives this source, or nothing for the setup
+    index:  u32                           // Token to read
 }
 
 private impl ImportReader
@@ -303,15 +363,37 @@ private impl ImportReader
     {
         while .kind() != .EndOfFile
         {
-            if .kind() != .CompilerImport
+            switch .kind()
             {
-                .index += 1
-            }
-            else
-            {
-                discard .readImport()
+            case .CompilerImport: discard .readImport()
+            case .CompilerLoad:   discard .readLoad()
+            default:              .index += 1
             }
         }
+    }
+
+    // Reads `#load("path")`.
+    mtd readLoad()->bool
+    {
+        let first = .index
+        var item: ModuleImport
+        .index += 1
+        if not .accept(.SymLeftParen) or not .readText(ref item.name) or .kind() != .SymRightParen
+        {
+            return false
+        }
+
+        .setPlace(ref item, first)
+        .loads.add(item)
+        return true
+    }
+
+    // Keeps the range from the token `first` to the next one to read.
+    mtd setPlace(item: *ModuleImport, first: u32)
+    {
+        let tokens = ref .unit.tokens
+        item.start  = tokens.items[first].start
+        item.length = tokens.items[.index].start + tokens.lengthOf(.index) - item.start
     }
 
     // Reads `#import("name", location: "place", link: "kind", version: "number")`.
@@ -346,15 +428,12 @@ private impl ImportReader
             }
         }
 
-        let last = .index
-        if not .accept(.SymRightParen)
+        if .kind() != .SymRightParen
         {
             return false
         }
 
-        let tokens = ref .setup.unit.tokens
-        item.start  = tokens.items[first].start
-        item.length = tokens.items[last].start + tokens.lengthOf(last) - item.start
+        .setPlace(ref item, first)
         .setup.imports.add(item)
         return true
     }
@@ -373,12 +452,12 @@ private impl ImportReader
         return true
     }
 
-    mtd kind()->TokenKind => .setup.unit.tokens.items[.index].kind
+    mtd kind()->TokenKind => .unit.tokens.items[.index].kind
 
     mtd text()->string
     {
-        let tokens = ref .setup.unit.tokens
-        return .setup.file.slice(tokens.items[.index].start, tokens.lengthOf(.index))
+        let tokens = ref .unit.tokens
+        return .file.slice(tokens.items[.index].start, tokens.lengthOf(.index))
     }
 
     mtd accept(kind: TokenKind)->bool

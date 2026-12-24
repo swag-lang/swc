@@ -56,6 +56,9 @@ struct LoweringSource
     // Receives the messages instead of the syntax, which several programs then share. The lines of the
     // text must be known, by a call to [[Compiler.SourceFile.locationOf]].
     public messages: maybe *DiagnosticList
+
+    // The setup of the module adds it with `#load`, so it can import and load too.
+    public isLoaded: bool
 }
 
 impl LoweringSource
@@ -489,7 +492,7 @@ internal impl Lowering
         {
             let hasModule = source.module < options.modules.count
             let isLazy    = hasModule and options.modules[source.module].isImported
-            program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages})
+            program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages, isLoaded: source.isLoaded})
             base += cast(u32, source.file.count()) + 1
         }
 

@@ -75,7 +75,13 @@ struct Options
         moduleNamespace: String                          // Namespace that holds the declarations of the sources given one by one or by directory, or nothing for their name
         outputDirectory: String                          // Directory of the file, or nothing for `.output`
         configuration:   BuildConfiguration              // Choices about the generated code
-        engines:         Array!{Engine}                  // What executes the program, one after the other; the JIT when empty
+        engines:         Array!{Engine}                  // What executes the program, one after the other; when empty, the JIT, then a file for the tests of an executable
+        testsInMemory:   bool             = true         // Run the tests with the JIT, without `engines`
+        testsAsFile:     bool             = true         // Run the tests of an executable as a file, without `engines`
+        hasOutput:       bool             = true         // Let `test` write files
+        runTimeout:      u32              = 300          // Seconds that a file which runs tests or `smoke` can take
+        frames:          u32              = 50           // Number of frames of `smoke`
+        isSmoke:         bool                            // Run the program for a few frames only, away from the machine
         testFiles:       Array!{String}                  // Run the tests of the sources whose path holds one of these texts, or all
         testTags:        Array!{String}                  // Tags of the tests to run, or of those to leave out after `!`
         tags:            Array!{CompilerTag}             // Values that the sources read with `#hastag` and `#gettag`
@@ -135,7 +141,9 @@ private enum OptionKind: u8
     ArtifactName
     ModuleNamespace
     BuildCfg
+    Arch
     OutDir
+    WorkDir
     NumCores
     Engine
     TestFile
@@ -151,16 +159,25 @@ private enum OptionKind: u8
     Cache
     CacheDays
     Rebuild
+    RebuildModule
     RunArg
+    RunTimeout
+    Frames
+    TestJit
+    NoTestJit
+    TestNative
+    NoTestNative
+    Output
+    NoOutput
     Silent
     LexOnly
     SyntaxOnly
     SemaOnly
 }
 
-private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc", "clean"]
+private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc", "clean", "smoke"]
 
-private const Commands: [9] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite, .Doc, .Clean]
+private const Commands: [10] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite, .Doc, .Clean, .Run]
 
 private const CommandHelps = [
     "Check source syntax without checking its meaning",
@@ -171,20 +188,23 @@ private const CommandHelps = [
     "Write the canonical layout of the sources back to their files",
     "Compile and run each source alone, and report it as passed, refused, rejected or wrong",
     "Write the documentation pages that the modules ask for, and the page of the runtime",
-    "Remove the written files of a workspace or a module, and the kept code of the scripts"]
+    "Remove the written files of a workspace or a module, and the kept code of the scripts",
+    "Run the program as a file for a few frames, away from the machine, to check that it starts"]
 
-private const Specs: [31] OptionSpec = [
+private const Specs: [42] OptionSpec = [
     {"--directory",        "-d",  .Directory,       "",                                         "!clean",                             "Take every source of a directory and of the directories inside; repeat the option to add more"},
     {"--file",             "-f",  .File,            "",                                         "!clean",                             "Take one source; repeat the option to add more"},
     {"--file-filter",      "-ff", .FileFilter,      "",                                         "!clean",                             "Keep the sources of the directories whose path contains this text"},
     {"--module",           "-mf", .Module,          "",                                         "",                                   "Take the sources of this module directory: module.swg, src, and tests for the test command"},
     {"--workspace",        "-w",  .Workspace,       "",                                         "",                                   "Take the modules of this workspace directory, each one after those it imports"},
     {"--workspace-module", "-m",  .WorkspaceModule, "",                                         "",                                   "With --workspace, take this module and those that it imports from the workspace"},
-    {"--artifact-kind",    "-ak", .ArtifactKind,    "executable, shared-library, object, test", "build",                              "Set the kind of file to write"},
+    {"--artifact-kind",    "-ak", .ArtifactKind,    "executable, shared-library, object, test", "build, run, test",                   "Set the kind of file to write; the tests of an executable also run as a file"},
     {"--artifact-name",    "-n",  .ArtifactName,    "",                                         "build",                              "Set the name of the file, without its extension"},
     {"--module-namespace", "",    .ModuleNamespace, "",                                         "sema, test, build, run, suite",      "Set the name of the module of the sources, which holds their declarations"},
     {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "!clean",                             "Set the checks and the optimizations of the generated code"},
+    {"--arch",             "-a",  .Arch,            "x86_64",                                   "!clean",                             "Set the processor that the program is made for"},
     {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite, clean",     "Set the directory of the written files"},
+    {"--work-dir",         "-wd", .WorkDir,         "",                                         "!clean",                             "Accepted for the tools: this compiler writes no intermediate file"},
     {"--num-cores",        "-j",  .NumCores,        "",                                         "!clean",                             "Set the largest number of threads; use 0 for one per processor"},
     {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",                   "Execute the program with this engine; repeat the option to use several"},
     {"--test-file",        "",    .TestFile,        "",                                         "test",                               "Run the tests of the sources whose path contains this text; repeat the option to accept more"},
@@ -200,6 +220,15 @@ private const Specs: [31] OptionSpec = [
     {"--cache",            "",    .Cache,           "",                                         "clean",                              "Remove the code that is kept for the next run of the scripts"},
     {"--cache-days",       "",    .CacheDays,       "",                                         "clean",                              "Restrict --cache to what no run has used for at least this many days"},
     {"--rebuild",          "",    .Rebuild,         "",                                         "sema, doc, test, build, run",        "Compile everything again, and replace the code that is kept for the scripts"},
+    {"--rebuild-module",   "",    .RebuildModule,   "",                                         "sema, doc, test, build, run",        "Compile the module of --workspace-module again, which this compiler always does"},
+    {"--run-timeout",      "",    .RunTimeout,      "",                                         "test, smoke",                        "Stop a program that runs as a file after this many seconds, and report it as failed; 300 by default"},
+    {"--frames",           "",    .Frames,          "",                                         "smoke",                              "Stop the program after this many frames; 50 by default"},
+    {"--test-jit",         "-tj", .TestJit,         "",                                         "test",                               "Run the tests in memory, which is the default"},
+    {"--no-test-jit",      "",    .NoTestJit,       "",                                         "test",                               "Do not run the tests in memory"},
+    {"--test-native",      "-tn", .TestNative,      "",                                         "test",                               "Run the tests of an executable as a file, which is the default"},
+    {"--no-test-native",   "",    .NoTestNative,    "",                                         "test",                               "Do not run the tests as a file"},
+    {"--output",           "",    .Output,          "",                                         "test",                               "Let the tests run as a file, which is the default"},
+    {"--no-output",        "",    .NoOutput,        "",                                         "test",                               "Write no file, and run the tests in memory only"},
     {"--run-arg",          "",    .RunArg,          "",                                         "run, test",                          "Append one argument to those of the program; repeat the option to append more"},
     {"--silent",           "-s",  .Silent,          "",                                         "",                                   "Leave out the lines of the stages"},
     {"--lex-only",         "",    .LexOnly,         "",                                         "test, suite",                        "Stop after the lexer"},
@@ -246,6 +275,7 @@ func parseArguments(arguments: [..] const string, options: *Options, writer: *Re
     }
 
     options.command = Commands[command]
+    options.isSmoke = name == "smoke"
     if isHelp
     {
         writeCommandHelp(writer, command)
@@ -256,6 +286,15 @@ func parseArguments(arguments: [..] const string, options: *Options, writer: *Re
     if not reader.readAll()
     {
         return false
+    }
+
+    if options.isSmoke
+    {
+        // The library stops the program and keeps it away from the machine.
+        options.engines.clear()
+        options.engines.add(.Native)
+        options.arguments.add(Format.toString("swag.smoke=%", options.frames))
+        options.arguments.add("swag.sandbox")
     }
 
     // Other commands can take a script too, with its imports.
@@ -358,7 +397,9 @@ private impl ArgumentReader
         switch spec.kind
         {
         case .PageOutput, .NoPageOutput, .DryRun, .Cache,
-             .Rebuild, .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
+             .Rebuild, .RebuildModule, .Silent, .LexOnly, .SyntaxOnly,
+             .SemaOnly, .TestJit, .NoTestJit, .TestNative, .NoTestNative,
+             .Output, .NoOutput:
             if value
             {
                 return .refuse("cmd_err_unexpected_value", "argument '%' does not accept a value", argument)
@@ -395,7 +436,10 @@ private impl ArgumentReader
         case .PageOutput, .NoPageOutput: .options.hasPages = kind == .PageOutput
         case .DryRun:     .options.isDryRun = true
         case .Cache:      .options.cleansCache = true
-        case .Rebuild:    .options.isRebuild = true
+        case .Rebuild, .RebuildModule:     .options.isRebuild = true
+        case .TestJit, .NoTestJit:       .options.testsInMemory = kind == .TestJit
+        case .TestNative, .NoTestNative: .options.testsAsFile = kind == .TestNative
+        case .Output, .NoOutput:         .options.hasOutput = kind == .Output
         case .Silent:     .options.isSilent = true
         case .LexOnly:    .options.stage = .Lex
         case .SyntaxOnly: .options.stage = .Syntax
@@ -463,11 +507,14 @@ private impl ArgumentReader
         case .OutDir:
             options.outputDirectory = value
 
-        case .NumCores, .CacheDays:
+        case .WorkDir:
+            break
+
+        case .NumCores, .CacheDays, .RunTimeout, .Frames:
             var count = 0_u64
             for c in value
             {
-                if c < '0' or c > '9' or count > 1000
+                if c < '0' or c > '9' or count > 100000
                 {
                     .writer.error("cmd_err_invalid_int", Format.toString("argument '%' needs an integer value, found '%'", argument, value))
                     return false
@@ -476,9 +523,16 @@ private impl ArgumentReader
                 count = count * 10 + (c - '0')
             }
 
-            deref (spec.kind == .NumCores ? ref options.workers : ref options.cacheDays) = cast(u32, count)
+            switch spec.kind
+            {
+            case .NumCores:   options.workers = cast(u32, Math.min(count, 1000))
+            case .RunTimeout: options.runTimeout = cast(u32, count)
+            case .Frames:     options.frames = cast(u32, count)
+            default:          options.cacheDays = cast(u32, count)
+            }
 
-        case .ArtifactKind, .BuildCfg, .Engine, .FormatStyle, .TargetOs:
+        case .ArtifactKind, .BuildCfg, .Arch, .Engine, .FormatStyle,
+             .TargetOs:
             let choices = Tokenize.split(spec.choices, ','_u8)
             var index   = choices.count
             for choice, i in choices where Latin1.trim(choice) == value
@@ -502,6 +556,7 @@ private impl ArgumentReader
             case .ArtifactKind: options.artifact = Artifacts[index]
             case .BuildCfg:     options.configuration = Configurations[index]
             case .TargetOs:     options.os = index ? .Linux : .Windows
+            case .Arch:         break
             case .FormatStyle:  options.formatStyle = index ? .Swag : .Preserve
             default:            options.engines.add(Engines[index])
             }
@@ -543,9 +598,14 @@ private func acceptsCommand(spec: *const OptionSpec, command: string)->bool
         return spec.commands[1 to ] != command
     }
 
-    for name in Tokenize.split(spec.commands, ','_u8) where Latin1.trim(name) == command
+    // `smoke` runs the program too.
+    for name in Tokenize.split(spec.commands, ','_u8)
     {
-        return true
+        let known = Latin1.trim(name)
+        if known == command or command == "smoke" and known == "run"
+        {
+            return true
+        }
     }
 
     return false

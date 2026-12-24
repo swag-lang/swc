@@ -185,7 +185,7 @@ func chromaVector(vectors: [..] const Vector)->Vector
 
     if same
     {
-        return {reduceSingleChroma(first.x), reduceSingleChroma(first.y)}
+        return singleChromaVector(first)
     }
 
     var sum: Vector
@@ -205,6 +205,10 @@ func chromaVector(vectors: [..] const Vector)->Vector
     result.y = reduceChroma(sum.y, span, table)
     return result
 }
+
+// The chrominance vector of a macroblock that has one vector, in half samples.
+#[Swag.Inline]
+func singleChromaVector(vector: Vector)->Vector => {reduceSingleChroma(vector.x), reduceSingleChroma(vector.y)}
 
 // One component of the chrominance vector of a single block. The shift floors and the mask keeps
 // the residue positive, as `reduceChroma` arranges for a general sum.
@@ -247,12 +251,25 @@ func storePixelPair(destination: [*] u8, stride: u64, pixels: Math.Simd.U8x16)
 }
 
 #[Swag.Inline]
-private func interpolatePair(a, b: Math.Simd.U8x16, rounding: u32)->Math.Simd.U8x16
+private func interpolatePair(a, b, control: Math.Simd.U8x16)->Math.Simd.U8x16
 {
-    let average = Math.Simd.average(a, b)
+    // The hardware rounds up. Rounding control, one in every lane, removes that increment from
+    // odd sums.
+    return Math.Simd.average(a, b) - ((a ^ b) & control)
+}
 
-    // The hardware rounds up. Rounding control removes that increment from odd sums.
-    return rounding ? average - ((a ^ b) & Math.Simd.splat(1_u8)) : average
+// Adds each sample of `a` to the one of `b`, for the low or the high eight.
+#[Swag.Inline]
+private func addPixels!{High: bool}(a, b: Math.Simd.U8x16)->Math.Simd.S16x8
+{
+    #static if High
+    {
+        return Math.Simd.mulAddPairs(Math.Simd.interleaveHigh(a, b), Math.Simd.splat(1_s8))
+    }
+    else
+    {
+        return Math.Simd.mulAddPairs(Math.Simd.interleaveLow(a, b), Math.Simd.splat(1_s8))
+    }
 }
 
 // The chrominance vector of a macroblock, clause 7.6.5. Quarter-sample vectors are halved first,
@@ -375,18 +392,19 @@ func compensate!{Size: u64, Rows: u64, Blend: bool}(destination: [*] u8, destina
 
     if halfX != halfY
     {
-        let step = halfX ? 1_u64 : sourceStride
+        let step    = halfX ? 1_u64 : sourceStride
+        let control = Math.Simd.splat(cast(u8, rounding))
         for row in Rows
         {
             let line = first + row * sourceStride
             #static if Size == 16
             {
-                let pixels = interpolatePair(Math.Simd.load(line), Math.Simd.load(line + step), rounding)
+                let pixels = interpolatePair(Math.Simd.load(line), Math.Simd.load(line + step), control)
                 writeLine!{Size, Blend}(destination + row * destinationStride, pixels)
             }
             else
             {
-                let pixels = interpolatePair(loadPixels(line), loadPixels(line + step), rounding)
+                let pixels = interpolatePair(loadPixels(line), loadPixels(line + step), control)
                 writeLine!{Size, Blend}(destination + row * destinationStride, pixels)
             }
         }
@@ -394,29 +412,34 @@ func compensate!{Size: u64, Rows: u64, Blend: bool}(destination: [*] u8, destina
         return
     }
 
+    // Each line is summed across once and serves the row above it and the row below.
+    let bias = Math.Simd.splat(cast(s16, 2 - rounding))
     #static if Size == 16
     {
-        // Each line is summed across once and serves the row above it and the row below.
-        let bias  = Math.Simd.splatWide(cast(u16, 2 - rounding))
-        var above = Math.Simd.widen(Math.Simd.load(first)) + Math.Simd.widen(Math.Simd.load(first + 1))
+        let top       = Math.Simd.load(first)
+        let topNext   = Math.Simd.load(first + 1)
+        var aboveLow  = addPixels!{false}(top, topNext)
+        var aboveHigh = addPixels!{true}(top, topNext)
         for row in Rows
         {
-            let line    = first + (row + 1) * sourceStride
-            let below   = Math.Simd.widen(Math.Simd.load(line)) + Math.Simd.widen(Math.Simd.load(line + 1))
-            let samples = cast #bit(Math.Simd.S16x16, ((above + below + bias) >> 2))
-            writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.packUnsigned(samples))
-            above = below
+            let line      = first + (row + 1) * sourceStride
+            let pixels    = Math.Simd.load(line)
+            let next      = Math.Simd.load(line + 1)
+            let belowLow  = addPixels!{false}(pixels, next)
+            let belowHigh = addPixels!{true}(pixels, next)
+            writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.packUnsigned((aboveLow + belowLow + bias) >> 2, (aboveHigh + belowHigh + bias) >> 2))
+            aboveLow  = belowLow
+            aboveHigh = belowHigh
         }
     }
     else
     {
-        let bias  = Math.Simd.splat(cast(u16, 2 - rounding))
-        var above = Math.Simd.widenLow(loadPixels(first)) + Math.Simd.widenLow(loadPixels(first + 1))
+        var above = addPixels!{false}(loadPixels(first), loadPixels(first + 1))
         for row in Rows
         {
             let line    = first + (row + 1) * sourceStride
-            let below   = Math.Simd.widenLow(loadPixels(line)) + Math.Simd.widenLow(loadPixels(line + 1))
-            let samples = cast #bit(Math.Simd.S16x8, ((above + below + bias) >> 2))
+            let below   = addPixels!{false}(loadPixels(line), loadPixels(line + 1))
+            let samples = (above + below + bias) >> 2
             writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.packUnsigned(samples, samples))
             above = below
         }
@@ -427,35 +450,63 @@ func compensate!{Size: u64, Rows: u64, Blend: bool}(destination: [*] u8, destina
 // 7.6.2.2. `Step` is the distance between two taps: one sample across, one row of the working
 // block down. The caller has mirrored the block at both ends, three samples each way.
 #[Swag.Inline]
-private func filterQuarter!{Step: u64}(destination: [*] u8, source: [*] const u8, lines, rounding: u32)
+private func filterQuarter!{Size: u64, Step: u64}(destination: [*] u8, source: [*] const u8, lines, rounding: u32)
 {
-    let bias = Math.Simd.splatWide(cast(s16, 16 - rounding))
+    let bias = Math.Simd.splat(cast(s16, 16 - rounding))
     for row in cast(u64, lines)
     {
-        let line  = source + row * QuarterStride
-        let near  = quarterPair(line, line + Step)
-        let next  = quarterPair(line - Step, line + 2 * Step)
-        let third = quarterPair(line - 2 * Step, line + 3 * Step)
-        let far   = quarterPair(line - 3 * Step, line + 4 * Step)
-        let sum   = near * Math.Simd.splatWide(20_s16) - next * Math.Simd.splatWide(6_s16) + third * Math.Simd.splatWide(3_s16) - far
-        Math.Simd.store(destination + row * QuarterStride, Math.Simd.packUnsigned((sum + bias) >> 5_u32))
+        let line = source + row * QuarterStride
+        #static if Size == 16
+        {
+            let low  = quarterSamples!{Step, false}(line)
+            let high = quarterSamples!{Step, true}(line)
+            Math.Simd.store(destination + row * QuarterStride, Math.Simd.packUnsigned((low + bias) >> 5, (high + bias) >> 5))
+        }
+        else
+        {
+            let samples = (quarterSamples!{Step, false}(line) + bias) >> 5
+            Math.Simd.store(destination + row * QuarterStride, Math.Simd.packUnsigned(samples, samples))
+        }
     }
 }
 
+// Applies the eight taps to the low or the high eight samples of a line, before rounding. The taps
+// mirror around the half sample, so the same pair of weights serves each side of it.
 #[Swag.Inline]
-private func quarterPair(first, second: [*] const u8)->Math.Simd.S16x16
+private func quarterSamples!{Step: u64, High: bool}(line: [*] const u8)->Math.Simd.S16x8
 {
-    return cast #bit(Math.Simd.S16x16, Math.Simd.widen(Math.Simd.load(first)) + Math.Simd.widen(Math.Simd.load(second)))
+    const Near: Math.Simd.S8x16 = [20, -6, 20, -6, 20, -6, 20, -6, 20, -6, 20, -6, 20, -6, 20, -6]
+    const Far:  Math.Simd.S8x16 = [3, -1, 3, -1, 3, -1, 3, -1, 3, -1, 3, -1, 3, -1, 3, -1]
+    return quarterPair!{High}(line, line - Step, Near) +
+           quarterPair!{High}(line + Step, line + 2 * Step, Near) +
+           quarterPair!{High}(line - 2 * Step, line - 3 * Step, Far) +
+           quarterPair!{High}(line + 3 * Step, line + 4 * Step, Far)
+}
+
+#[Swag.Inline]
+private func quarterPair!{High: bool}(first, second: [*] const u8, weights: Math.Simd.S8x16)->Math.Simd.S16x8
+{
+    let a = Math.Simd.load(first)
+    let b = Math.Simd.load(second)
+    #static if High
+    {
+        return Math.Simd.mulAddPairs(Math.Simd.interleaveHigh(a, b), weights)
+    }
+    else
+    {
+        return Math.Simd.mulAddPairs(Math.Simd.interleaveLow(a, b), weights)
+    }
 }
 
 // Averages a second set of rows into the first.
 #[Swag.Inline]
 private func averageRows(rows: [*] u8, others: [*] const u8, lines, rounding: u32)
 {
+    let control = Math.Simd.splat(cast(u8, rounding))
     for row in cast(u64, lines)
     {
         let at = row * QuarterStride
-        Math.Simd.store(rows + at, interpolatePair(Math.Simd.load(rows + at), Math.Simd.load(others + at), rounding))
+        Math.Simd.store(rows + at, interpolatePair(Math.Simd.load(rows + at), Math.Simd.load(others + at), control))
     }
 }
 
@@ -485,26 +536,29 @@ func compensateQuarter!{Size: u64, Rows: u64, Blend: bool}(destination: [*] u8, 
     var whole: [(Rows + 8) * QuarterStride] u8
     let source = reference.locate(x + (vector.x >> 2), y + (vector.y >> 2), Size, Rows)
     let block  = whole.buffer + Origin
-    for row in Rows + 1
+
+    // Only the filter down reads the extra row, and only the one across the extra column.
+    let lines = cast(u32, Rows) + (quarterY ? 1_u32 : 0_u32)
+    for row in cast(u64, lines)
     {
         let from = source + row * reference.stride
         let into = block + row * QuarterStride
         Math.Simd.store(into, Math.Simd.load(from))
-        into[Size] = from[Size]
-        for index in 3_u64
+        if quarterX
         {
-            into[Size + 1 + index]  = into[Size - index]
-            (into - (index + 1))[0] = into[index]
+            // Four samples read backwards from each end. The fourth lies past what the filter reads.
+            into[Size] = from[Size]
+            cast([*] u32, into - 4)[0]        = Swag.byteSwap(cast([*] const u32, from)[0])
+            cast([*] u32, into + Size + 1)[0] = Swag.byteSwap(cast([*] const u32, from + Size - 3)[0])
         }
     }
 
-    let lines = cast(u32, Rows) + 1
     var across: [(Rows + 8) * QuarterStride] u8
-    var rows  = block
+    var rows = block
     if quarterX
     {
         rows = across.buffer + Origin
-        filterQuarter!{1}(rows, block, lines, rounding)
+        filterQuarter!{Size, 1}(rows, block, lines, rounding)
         if quarterX & 1
         {
             averageRows(rows, block + (quarterX >> 1), lines, rounding)
@@ -520,7 +574,7 @@ func compensateQuarter!{Size: u64, Rows: u64, Blend: bool}(destination: [*] u8, 
             Math.Simd.store(rows + (Rows + 1 + index) * QuarterStride, Math.Simd.load(rows + (Rows - index) * QuarterStride))
         }
 
-        filterQuarter!{QuarterStride}(down.buffer, rows, Rows, rounding)
+        filterQuarter!{Size, QuarterStride}(down.buffer, rows, Rows, rounding)
         if quarterY & 1
         {
             averageRows(down.buffer, rows + cast(u64, quarterY >> 1) * QuarterStride, Rows, rounding)

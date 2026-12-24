@@ -45,9 +45,10 @@ func requirePixels(source: string, width, height: s32, pixels: [..] const Expect
     {
         let actual = image.pixelColor(expected.x, expected.y)
         let wanted = Color.fromArgb(expected.argb)
-        Swag.require(Math.abs(cast(s32, actual.a) - wanted.a) <= 2)
-        Swag.require(isNear(actual.r, actual.a, wanted.r, wanted.a) and
+        Swag.require(Math.abs(cast(s32, actual.a) - wanted.a) <= 2 and
+                     isNear(actual.r, actual.a, wanted.r, wanted.a) and
                      isNear(actual.g, actual.a, wanted.g, wanted.a) and
-                     isNear(actual.b, actual.a, wanted.b, wanted.a))
+                     isNear(actual.b, actual.a, wanted.b, wanted.a),
+                     Format.toString("pixel %, % is % instead of %", expected.x, expected.y, actual, wanted).toString())
     }
 }

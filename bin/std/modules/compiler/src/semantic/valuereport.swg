@@ -27,10 +27,12 @@ func reportValues(program: *Program, workers = 0_u32)
     var found: Array!{Array!{ValueFinding}}
     var next:  Swag.AtomicValue!{u64}
     found.resize(list.count)
+    let guards = writeGuards(program)
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
-    Driver.forEachIndex(count, count, func|program, list, ref found, ref next|(_: u64)
+    Driver.forEachIndex(count, count, func|program, list, guards, ref found, ref next|(_: u64)
     {
         var analyzer: ValueAnalyzer
+        analyzer.guards = guards
         for
         {
             let first = next.add(JudgedTogether)

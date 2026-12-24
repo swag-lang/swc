@@ -492,9 +492,11 @@ public impl Painter
         // a pixel centre happened to fall on: that is what made a page of small vector glyphs
         // read as bold and ragged at once.
         let aa     = .aaHalfPathSpace()
-        let inset  = .curState.paintParams & .Antialiased ? aa : 0
         let offset = p.triangleOffsets.count == p.triangles.vertices.count
-        if not Math.isZeroEpsilon(inset) and
+
+        // At a very large scale the band is too narrow to move the vertices.
+        let inset = .curState.paintParams & .Antialiased and not Math.isZeroEpsilon(aa) ? aa : 0
+        if inset and
            offset and
            (p.triangleInsetScale != inset or p.triangleInsetVertices.count != p.triangles.vertices.count)
         {

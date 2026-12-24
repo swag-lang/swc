@@ -625,6 +625,15 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
                     }""", [])
 }
 
+// A pointer can receive its own value.
+#test
+{
+    expectReleases("""#main { var p = take(); p = p; give(p) }""", [])
+    expectReleases("""#main { var p = take(); let q = take(); p = deref q == 1 ? p : q; give(p) }""", [])
+    expectReleases("""#main { var p = take(); for 3 { let t = p; p = t }; give(p) }""", [])
+    expectReleases("""#main { var p = take(); p = p; give(p); deref p = 1 }     //!""", [.SanityErrUseAfterFree])
+}
+
 // The note about a name that the caller of a macro writes is in the source of the caller, not of the macro.
 #test
 {

@@ -486,7 +486,10 @@ impl BorrowTable
     }
 
     // Returns whether a region is one block that a value owns, and not one of several that the table does not tell apart.
-    mtd const isAlone(region: u32)->bool
+    mtd const isAlone(region: u32)->bool => .isOne(region) and (.regions[region].kind == .Parameter or .regions[region].isOwned)
+
+    // Returns whether a region is one block, and not one of several that the table does not tell apart.
+    mtd const isOne(region: u32)->bool
     {
         let known = ref .regions[region]
         var item  = known
@@ -502,7 +505,6 @@ impl BorrowTable
 
         return known.kind == .Parameter or
                known.kind == .Content and
-               known.isOwned and
                .levelOf(known.root) == .Apart
     }
 

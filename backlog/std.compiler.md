@@ -358,18 +358,16 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.022, std.compiler.046
 
-### std.compiler.045 — Follow the views that a second block or a container holds
+### std.compiler.045 — Report a view that is read after the block of its variable
 
-- Evidence: `var b: ConcatBuffer`, then `return unwrap b.toSlice()`, is accepted. So are `let v = unwrap b.toSlice()`
-  followed by `b.release()` or `b.addBytes("def")`, then a read of `v[0]`. The buffer is two pointers away from `b`. The
-  same return of `Array.toSlice` is refused.
-- Evidence: `let parts = Tokenize.split(make().toString(), ",")` is accepted when `make` returns a `String`, and
-  `parts[0]` then prints freed bytes. The array holds views of a text that has ended. A direct view, such as
-  `make().toString()[1 to]`, is refused.
-- Next: when a function returns an address that it read in a block owned by a parameter, name that parameter in its
-  summary. Then keep what an argument lends when the result stores it in a container. A block that the parameter only
-  refers to must stay independent.
-- Done when: these programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
+- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
+  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
+  `s` is accepted too.
+- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
+  refused, also when an array holds it or when a plain pointer leads to the block.
+- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
+  before must stay without error.
+- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
 - Related: std.compiler.022, std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker

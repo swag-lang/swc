@@ -41,6 +41,7 @@ func reportViews(program: *Program)
         summaries.changers[info.target] = true
     }
 
+    findDroppers(program, ref summaries)
     var order:    CallGroups
     var analyzer: BorrowAnalyzer
     summaries.start(ref program.module)
@@ -78,6 +79,33 @@ func reportViews(program: *Program)
     // The rest is only judged in a function that is finished.
     program.spare.mark(ref isWrong, true)
     reportReleases(program, ref order, ref isWrong)
+}
+
+// Finds the function that ends the receiver of each method that can write it.
+private func findDroppers(program: *Program, summaries: *BorrowSummaries)
+{
+    let count = summaries.changers.count
+    let name  = program.names.intern("opDrop")
+    var drops: HashTable!{TypeId, u32}
+    for ref info in program.functions where info.target < count and info.receiver != Native.Invalid
+    {
+        // The one of the compiler also ends the fields.
+        let isWhole = info.kind == .Hook and info.hook == .Drop
+        if isWhole or info.symbol != 0 and program.symbols[info.symbol].name == name and not drops.contains(info.receiver)
+        {
+            drops[info.receiver] = info.target
+        }
+    }
+
+    reset(ref summaries.droppers, count, NoValue)
+    for ref info in program.functions where info.target < count and summaries.changers[info.target]
+    {
+        let found = drops.tryFind(info.receiver)
+        if found
+        {
+            summaries.droppers[info.target] = found.value
+        }
+    }
 }
 
 // States what the functions that take a request for memory do: a block that is given back is no view.

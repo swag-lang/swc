@@ -13,7 +13,10 @@ internal const MaxChannels  = 8
 
 internal const MaxPacketBatchSize  = 512_u64
 internal const MaxPacketBatchLanes = 4_u64
-private const BatchStateCount      = 64_u64
+
+// The transforms work at the scale of PCM16.
+private const Float32Step     = 1.0_f32 / 32_768
+private const BatchStateCount = 64_u64
 
 // A nonzero lookup entry packs four biased six-bit coefficients followed by the number
 // of bits consumed. Long words, and prefixes near the end of the packet, use the tree.
@@ -1967,7 +1970,6 @@ internal impl AacCodec
     #[Swag.NoInline]
     mtd reconstructFloat32(destination: [*] f32)
     {
-        const Step = 1.0_f32 / 32_768
         if .replications.isEmpty()
         {
             .prepareSpectrum()
@@ -1995,7 +1997,7 @@ internal impl AacCodec
 
             for frame in frames
             {
-                destination[frame * stride + cast(u64, channel)] = samples[frame] * Step
+                destination[frame * stride + cast(u64, channel)] = samples[frame] * Float32Step
             }
         }
     }
@@ -2267,7 +2269,7 @@ private func mergeSurroundPcm16(worker: [*] AacCodec, head: [*] const f32, prev:
     }
 }
 
-private func mergeChunk(states: [*] AacCodec, heads: [*] const f32, initialOverlap: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] s16)
+private func mergeChunk!{T}(states: [*] AacCodec, heads: [*] const f32, initialOverlap: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] T)
 {
     for index in first until end
     {
@@ -2275,29 +2277,7 @@ private func mergeChunk(states: [*] AacCodec, heads: [*] const f32, initialOverl
         let prev         = index ? ref states[index - 1].overlap : initialOverlap
         let head         = heads + index * stride
         let packetOutput = output + stride * index
-        if worker.channels == 2
-        {
-            let left      = head
-            let right     = head + FrameSamples
-            let leftTail  = cast([*] const f32, ref (deref prev)[0, 0])
-            let rightTail = cast([*] const f32, ref (deref prev)[1, 0])
-            for group in FrameSamples / 4
-            {
-                let frame = 4 * group
-                let l     = Simd.load(left + frame) + Simd.load(leftTail + frame)
-                let r     = Simd.load(right + frame) + Simd.load(rightTail + frame)
-                Simd.store(packetOutput + 2 * frame, packStereoPcm16(l, r))
-            }
-        }
-        else if worker.channels == 1
-        {
-            mergeMonoPcm16(head, ref (deref prev)[0, 0], packetOutput)
-        }
-        else if worker.channels == 6
-        {
-            mergeSurroundPcm16(worker, head, prev, packetOutput)
-        }
-        else
+        #static if #typeof(T) == f32
         {
             for channel in worker.channels
             {
@@ -2306,14 +2286,52 @@ private func mergeChunk(states: [*] AacCodec, heads: [*] const f32, initialOverl
                 let tail    = cast([*] const f32, ref (deref prev)[source, 0])
                 for frame in FrameSamples
                 {
-                    packetOutput[frame * worker.channels + channel] = roundPcm16(current[frame] + tail[frame])
+                    packetOutput[frame * worker.channels + channel] = (current[frame] + tail[frame]) * Float32Step
+                }
+            }
+        }
+        else
+        {
+            if worker.channels == 2
+            {
+                let left      = head
+                let right     = head + FrameSamples
+                let leftTail  = cast([*] const f32, ref (deref prev)[0, 0])
+                let rightTail = cast([*] const f32, ref (deref prev)[1, 0])
+                for group in FrameSamples / 4
+                {
+                    let frame = 4 * group
+                    let l     = Simd.load(left + frame) + Simd.load(leftTail + frame)
+                    let r     = Simd.load(right + frame) + Simd.load(rightTail + frame)
+                    Simd.store(packetOutput + 2 * frame, packStereoPcm16(l, r))
+                }
+            }
+            else if worker.channels == 1
+            {
+                mergeMonoPcm16(head, ref (deref prev)[0, 0], packetOutput)
+            }
+            else if worker.channels == 6
+            {
+                mergeSurroundPcm16(worker, head, prev, packetOutput)
+            }
+            else
+            {
+                for channel in worker.channels
+                {
+                    let source  = worker.sourceChannel(channel)
+                    let current = head + source * FrameSamples
+                    let tail    = cast([*] const f32, ref (deref prev)[source, 0])
+                    for frame in FrameSamples
+                    {
+                        packetOutput[frame * worker.channels + channel] = roundPcm16(current[frame] + tail[frame])
+                    }
                 }
             }
         }
     }
 }
 
-private func synthesizeMergeChunk(states: [*] AacCodec, heads: [*] f32, shape: *const ([MaxChannels] s32), history: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] s16)
+private func synthesizeMergeChunk!{T}(states: [*] AacCodec, heads: [*] f32, shape: *const ([MaxChannels] s32), history: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] T)
 {
     for index in first until end
     {
@@ -2322,7 +2340,7 @@ private func synthesizeMergeChunk(states: [*] AacCodec, heads: [*] f32, shape: *
         // The first packet of a later lane still needs the adjacent lane's tail.
         if not first or index > first
         {
-            mergeChunk(states, heads, history, index, index + 1, stride, output)
+            mergeChunk!{T}(states, heads, history, index, index + 1, stride, output)
         }
     }
 }
@@ -2336,7 +2354,7 @@ internal func canDecodePacketBatch(decoder: IPacketCodec)->bool
 
 // Synthesizes bounded batches in packet order and publishes the decoder's history
 // only when every packet succeeds. Discard partial PCM before replaying a failed batch.
-internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..] const u8), output: [..] s16, laneCount: u64) fail
+internal func decodePacketBatch!{T}(decoder: IPacketCodec, packets: [..] const ([..] const u8), output: [..] T, laneCount: u64) fail
 {
     let initial = try cast(*AacCodec, decoder)
     let stride  = cast(u64, initial.channels) * FrameSamples
@@ -2400,17 +2418,17 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
                 let end   = count * (lane + 1) / lanes
                 group.spawn(func|states, heads, shape, history, first, end, stride, target|()
                 {
-                    synthesizeMergeChunk(states, heads, shape, history, first, end, stride, target)
+                    synthesizeMergeChunk!{T}(states, heads, shape, history, first, end, stride, target)
                 })
             }
 
-            synthesizeMergeChunk(states, heads, shape, history, 0, count / lanes, stride, target)
+            synthesizeMergeChunk!{T}(states, heads, shape, history, 0, count / lanes, stride, target)
             try group.join()
 
             for lane in 1 until lanes
             {
                 let first = count * lane / lanes
-                mergeChunk(states, heads, history, first, first + 1, stride, target)
+                mergeChunk!{T}(states, heads, history, first, first + 1, stride, target)
             }
         }
         else
@@ -2424,7 +2442,7 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
 
             synthesizeChunk(states, heads, shape, 0, count / lanes, stride)
             try group.join()
-            mergeChunk(states, heads, history, 0, count, stride, target)
+            mergeChunk!{T}(states, heads, history, 0, count, stride, target)
         }
 
         let final = states + count - 1

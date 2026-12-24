@@ -36,12 +36,12 @@ private struct ChunkEntry
     frames: u32
 }
 
-private struct ChunkDecoder
+private struct ChunkDecoder!{T}
 {
     codec:      Codec
     entries:    Array!{ChunkEntry}
     mainData:   Array!{u8}
-    samples:    Array!{s16}
+    samples:    Array!{T}
     warmCount:  u64
     outputSize: u64
 }
@@ -83,14 +83,14 @@ private impl ChunkDecoder
             .codec.decodeFrame(ref entry.frame, payload)
             if index >= .warmCount
             {
-                writePcm16(ref .codec.output, .codec.channels, .samples.storage() + at, entry.frames)
+                writeSamples!{T}(ref .codec.output, .codec.channels, .samples.storage() + at, entry.frames)
                 at += cast(u64, entry.frames) * .codec.channels
             }
         }
     }
 
     // Only the caller delivers PCM, in packet order and with the serial callback boundaries.
-    mtd const deliver(discardFrames, remaining: *u64, gap: *Array!{s16}, consumer: SoundPcm16Consumer)->bool
+    mtd const deliver(discardFrames, remaining: *u64, gap: *Array!{T}, consumer: func||([..] const T)->bool)->bool
     {
         let channels = cast(u64, .codec.channels)
         var at       = 0_u64
@@ -103,7 +103,7 @@ private impl ChunkDecoder
             let count = Math.min(deref remaining, frames - skip)
             if count
             {
-                var pcm: [..] const s16
+                var pcm: [..] const T
                 if entry.frame.header.frameSamples
                 {
                     let from = at + skip * channels
@@ -144,7 +144,7 @@ private struct ChunkPlanner
 
 private impl ChunkPlanner
 {
-    mtd const startChunk(chunk: *ChunkDecoder, sampleRate, channels: u32)
+    mtd const startChunk!{T}(chunk: *ChunkDecoder!{T}, sampleRate, channels: u32)
     {
         chunk.reset(channels)
 
@@ -171,7 +171,7 @@ private impl ChunkPlanner
         chunk.warmCount = count
     }
 
-    mtd read(packet: SoundPacket, sampleRate, channels: u32, chunk: maybe *ChunkDecoder) fail
+    mtd read!{T}(packet: SoundPacket, sampleRate, channels: u32, chunk: maybe *ChunkDecoder!{T}) fail
     {
         if not packet.byteSize
         {
@@ -252,7 +252,7 @@ private impl ChunkPlanner
 
 // Handles a large audible range with independent decoder states. False leaves the
 // range untouched for the sequential path.
-func decodeParallel(sound: *const SoundFile, firstFrame, frameCount: u64, consumer: SoundPcm16Consumer)->bool fail
+func decodeParallel!{T}(sound: *const SoundFile, firstFrame, frameCount: u64, consumer: func||([..] const T)->bool)->bool fail
 {
     if not frameCount
     {
@@ -286,12 +286,12 @@ func decodeParallel(sound: *const SoundFile, firstFrame, frameCount: u64, consum
         }
     }
 
-    try decodeChunks(sound, firstFrame, frameCount, lanes, consumer)
+    try decodeChunks!{T}(sound, firstFrame, frameCount, lanes, consumer)
     return true
 }
 
 // Decodes a validated range of bounded packets. Each lane owns all state it mutates.
-func decodeChunks(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, consumer: SoundPcm16Consumer) fail
+func decodeChunks!{T}(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, consumer: func||([..] const T)->bool) fail
 {
     let decodedTarget = sound.leadingTrim + firstFrame
     let firstPacket   = sound.packetAtDecodedFrame(decodedTarget)
@@ -302,11 +302,11 @@ func decodeChunks(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, c
     let channels   = sound.channelCount
     for index in firstPacket
     {
-        try planner.read(sound.packets[index], sampleRate, channels, null)
+        try planner.read!{T}(sound.packets[index], sampleRate, channels, null)
     }
 
-    var chunks: [MaxLanes] ChunkDecoder
-    var gap:    Array!{s16}
+    var chunks: [MaxLanes] ChunkDecoder!{T}
+    var gap:    Array!{T}
     var index         = firstPacket
     var discardFrames = decodedTarget - sound.packetStarts[firstPacket]
     var remaining     = frameCount
@@ -323,12 +323,12 @@ func decodeChunks(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, c
             }
 
             let chunk = ref chunks[lane]
-            planner.startChunk(chunk, sampleRate, channels)
+            planner.startChunk!{T}(chunk, sampleRate, channels)
             for Math.min(ChunkPackets, endPacket - index)
             {
                 // Keep a later packet's error until all earlier available PCM has been
                 // delivered. Cancellation can leave that error unobservable, as in serial.
-                catch planner.read(sound.packets[index], sampleRate, channels, chunk) as e
+                catch planner.read!{T}(sound.packets[index], sampleRate, channels, chunk) as e
                 {
                     pending.capture(e)
                     break

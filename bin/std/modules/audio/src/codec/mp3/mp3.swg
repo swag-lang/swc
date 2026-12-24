@@ -1447,6 +1447,20 @@ func writeFloat32(output: *const FrameSamples, channels: u32, samples: [*] f32, 
     }
 }
 
+// Interleaves decoded planes of one or two channels in the output that `T` stands for.
+#[Swag.Inline]
+func writeSamples!{T}(output: *const FrameSamples, channels: u32, samples: [*] T, frames: u32)
+{
+    #static if #typeof(T) == f32
+    {
+        writeFloat32(output, channels, samples, frames)
+    }
+    else
+    {
+        writePcm16(output, channels, samples, frames)
+    }
+}
+
 impl IPacketCodec for Codec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Mp3

@@ -436,3 +436,32 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   opposite mistake.
 - Next: give the field of a read-only place the `const` that an element of an array already gets.
 - Done when: both compilers refuse the two forms, unless the interface is `const`.
+
+### compiler.frontend.046 — The parameter types of a generic method are looked up where it is called
+
+- Evidence: this program stops on `unknown name 'Box'`, at the parameter of `put`:
+
+  ```swag
+  namespace Inner
+  {
+      struct Box!{T} { value: T }
+      struct Tool { used: u32 }
+
+      impl Tool
+      {
+          mtd put!{T}(box: *Box!{T}, value: T) { box.value = value }
+      }
+  }
+
+  #main
+  {
+      var box: Inner.Box!{s32}
+      var tool: Inner.Tool
+      tool.put(ref box, 5)
+  }
+  ```
+
+  It runs with `tool.put!{s32}(ref box, 5)`, and when the call is in `Inner`. `soundfile.decode.swg` of the audio
+  module gives the argument of `Ac3DecodePipeline.prepare` for that reason.
+- Next: resolve the names of the signature in the scope of its declaration while the arguments are inferred.
+- Done when: the program runs and a test covers it.

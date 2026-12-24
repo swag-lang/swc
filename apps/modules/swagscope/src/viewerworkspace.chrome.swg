@@ -495,7 +495,7 @@ impl ViewerWorkspace
         {
             let document = view.document
             let caption  = document.cellCaption
-            if child != caption and child != caption.title
+            if child != document.paneBar and child != caption and child != caption.title
             {
                 continue
             }

@@ -462,7 +462,7 @@ func offersContents(menu: *MenuCtrl)->bool
     window.queueFile(path)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Binary.Panel and window.holdsContents())
-    Swag.require(window.contentsCaptionButton.isLocallyVisible() and not window.contentsCaptionButton.button.isChecked)
+    Swag.require(window.paneBar.contents.isLocallyVisible() and not window.contentsCaptionButton.isLocallyVisible())
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ExploreContents).name == appStrings().cmd_ExploreContents)
 
     window.sendCommandEvent(ViewerCommands.ExploreContents)

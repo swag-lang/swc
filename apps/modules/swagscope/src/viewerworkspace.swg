@@ -1638,7 +1638,8 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
-                view.document.cellCaption.markActive(.marksActiveCell(view.document))
+                view.document.paneBar.refresh()
+                view.document.paneBar.form.invalidate()
             }
         }
         else
@@ -1799,7 +1800,10 @@ impl ViewerWorkspace
         for view, index in scene.views where view.document and (view.document == child or view.document.isOwnerOf(child))
         {
             let document = view.document
-            if child == document.cellCaption.close
+            // A cross closes its pane without first making it the one the keys act on.
+            if child == document.cellCaption.close or
+               child == document.paneBar.close or
+               document.explorer != null and child == document.explorer.closeButton
             {
                 return false
             }
@@ -1811,7 +1815,7 @@ impl ViewerWorkspace
             }
 
             let content = document.currentView
-            let caption = child == document.cellCaption or child == document.cellCaption.title
+            let caption = child == document.paneBar or child == document.cellCaption or child == document.cellCaption.title
             let frame   = ScenePlayer.from(document).film?.imageView == child
             if child == document or child == content or caption or frame
             {

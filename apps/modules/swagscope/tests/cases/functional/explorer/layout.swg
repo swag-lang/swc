@@ -111,13 +111,11 @@ using Core, Gui, Pixel
     host.moveMouse(pointer)
     host.finishAnimations()
 
-    // A folder cell names its folder at the start of its foot, on the chip that carries its cross,
-    // before what the folder holds. The close command still closes it.
-    let caption = document.cellCaption
+    // A folder cell closes from its own header; its foot only counts what the folder holds. The close
+    // command still closes it.
     Swag.require(not document.readingLine.isLocallyVisible())
     Swag.require(explorer.foot.isLocallyVisible() and explorer.foot.surfaceRect().y >= explorer.grid.surfaceRect().bottom())
-    Swag.require(caption.isVisible() and caption.parent == explorer.foot and caption.close.isLocallyVisible())
-    Swag.require(caption.surfaceRect().right() <= explorer.footLabel.surfaceRect().x)
+    Swag.require(not document.cellCaption.isVisible() and explorer.closeButton.isLocallyVisible())
     Swag.require(document.runCommand(ViewerCommands.Close))
     Swag.require(workspace.documentCount() == 1 and Path.equals(workspace.activeDocument().currentFile, expect Path.absolute(left)))
 }
@@ -141,7 +139,7 @@ using Core, Gui, Pixel
     Swag.require(workspace.activeDocument() == document and document.searchBox.hasFocus())
 
     // A single folder names no file, so it shows no cross; the close command still closes it.
-    Swag.require(explorer.address.isVisible() and not document.cellCaption.close.isVisible())
+    Swag.require(explorer.address.isVisible() and not explorer.closeButton.isLocallyVisible())
     Swag.require(document.runCommand(ViewerCommands.Close))
     Swag.require(workspace.scenes.isEmpty() and workspace.primary.home.isVisible())
 }

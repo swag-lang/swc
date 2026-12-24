@@ -197,10 +197,8 @@ impl ViewerWindow
     // A folder cell has none: its own foot counts what it holds.
     mtd hasCellFooter()->bool => .hasViewCaption() and not .isExploring() and (.workspace?.usesCellCaptions() orelse false)
 
-    // Sets the name of the view and the cross that closes it: centred in the strip on its chip for
-    // a single file, at the start of the reading line for a grid cell. A single view without a
-    // file, the home or a folder, names nothing and has no cross; a folder cell shows its path in
-    // its own header instead.
+    // Sets the name of a lone window's file and the cross that closes it, centred in the strip.
+    // In a workspace every pane is named by its own top bar.
     mtd layoutCellCaption()
     {
         if .paneBar != null
@@ -213,30 +211,18 @@ impl ViewerWindow
             return
         }
 
-        let caption   = .cellCaption
-        let exploring = .isExploring()
-        let location  = .isLocationViewer()
-        let places    = exploring and .explorer!.showingPlaces()
-        let footer    = .workspace?.usesCellCaptions() orelse false
+        let caption  = .cellCaption
+        let location = .isLocationViewer()
 
-        // A cell with no displayed file can still be closed while its first frame is prepared.
+        // A file whose first frame is still being prepared can already be closed.
         var path = .currentFile.isEmpty() ? .desiredFile() : .logicalFile()
         if location
         {
             path = .locationRequest.paths[0]
         }
-        else if exploring
-        {
-            let explorer = unwrap .explorer
-            path = places ? "" : (explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path)
-        }
 
-        // A folder cell of a grid names its folder at the start of the Explorer's foot, with the
-        // cross that closes it, as a file cell does on its reading line. A single folder view
-        // shows its path in its own header and names nothing.
-        let name = places or (exploring and .explorer!.treeMode) ? appStrings().home_Places :
-                   (Path.fileName(path) orelse path)
-        if not .hasViewCaption() or (exploring and not footer) or name.count == 0
+        let name = Path.fileName(path) orelse path
+        if not .hasViewCaption() or .workspace or .isExploring() or name.count == 0
         {
             caption.hide()
             caption.close.hide()
@@ -245,37 +231,22 @@ impl ViewerWindow
             return
         }
 
-        let action   = footer ? appStrings().scene_CloseView : appStrings().ui_CloseFile
         let shortcut = .acceptsViewCommands() and .isWorkspaceActive() ? .keyShortcutName(ViewerCommands.Close) : String{}
-        setViewCloseHint(caption.close, name, action, shortcut)
+        setViewCloseHint(caption.close, name, appStrings().ui_CloseFile, shortcut)
         caption.close.show()
-
-        var parent = footer ? cast(*Wnd, .readingLine) : cast(*Wnd, me)
-        if exploring
+        if caption.parent != cast(*Wnd, me)
         {
-            parent = (unwrap .explorer).foot
+            caption.setParent(me)
         }
 
-        if caption.parent != parent
-        {
-            caption.setParent(parent)
-        }
-
-        let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
-        let size  = themeRowIconSize(.themeMetrics())
-        .refreshFollowLink(footer)
-        let icon = exploring or location ? .directoryGlyph(path, size) : .fileNameIcon(name, size)
-        caption.setFile(path, label, icon)
-        caption.setFramed(not footer)
-        caption.setCell(footer)
-        caption.markActive(footer and .workspace!.marksActiveCell(me))
+        let size = themeRowIconSize(.themeMetrics())
+        let icon = location ? .directoryGlyph(path, size) : .fileNameIcon(name, size)
+        caption.setFile(path, String.from(name), icon)
+        caption.setFramed(true)
+        caption.setCell(false)
+        caption.markActive(false)
         caption.show()
         .readingLine.computeLayout()
-        .explorer?.layoutFoot()
-        if footer
-        {
-            return
-        }
 
         let frame  = .surface!.wnd
         let room   = frame.captionContentRect()
@@ -283,20 +254,6 @@ impl ViewerWindow
         let x      = Math.clamp(frame.clientRect().horzCenter() - width * 0.5, room.x, Math.max(room.x, room.right() - width))
         let origin = .surfaceToLocal(frame.localToSurface(Math.Point{x, room.vertCenter()}))
         caption.place(origin.x, origin.y, width)
-    }
-
-    // Shows the linked Explorer's path on the focus shortcut in the reading line.
-    private mtd refreshFollowLink(footer: bool)
-    {
-        let folder = footer ? .workspace!.linkedExplorerFolder(me) : String{}
-        if folder.isEmpty()
-        {
-            .followLink.hide()
-            return
-        }
-
-        .followLink.toolTip = folder
-        .followLink.show()
     }
 
     private mtd createCellCaption()
@@ -315,16 +272,6 @@ impl ViewerWindow
         }
 
         .readingLine.caption = .cellCaption
-
-        // The link returns focus to the Explorer that feeds this cell.
-        with .followLink = IconButton.createQuiet(.readingLine, menu: false)
-        {
-            .setIcon(me.theme().icon(.Link, themeRowIconSize(me.themeMetrics())))
-            .updateFlags(.IconOnly)
-            .resize(Explorer.ControlSize, Explorer.ControlSize)
-            .sigPressed += func|document = me|(_) { discard document.workspace?.focusLinkedExplorer(document) orelse false }
-            .hide()
-        }
     }
 
     // Builds the sheet of readings `I` opens.

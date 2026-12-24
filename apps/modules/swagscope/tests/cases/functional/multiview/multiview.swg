@@ -316,7 +316,7 @@ using Core, Gui, Pixel, Audio
         pane.concealViewerBar()
         host.finishAnimations()
         pane.revealViewerBar()
-        Swag.require(pane.viewerBar.isVisible() and pane.cellCaption.isVisible())
+        Swag.require(pane.viewerBar.isVisible() and pane.paneBar.isVisible())
         host.advanceAnimations(0.06)
         let opacity = pane.viewerBar.presentationOpacity
         Swag.require(opacity > 0 and opacity < 1)
@@ -324,7 +324,7 @@ using Core, Gui, Pixel, Audio
         Swag.require(film.surfaceRect().contains(pane.viewerBar.surfaceRect().center()))
         Swag.require(film.playButton.position.right() <= film.optionsButton.position.x)
         host.fireTimer(pane.viewerBarTimer)
-        Swag.require(not pane.viewerBar.isVisible() and pane.cellCaption.isVisible())
+        Swag.require(not pane.viewerBar.isVisible() and not pane.paneBar.isVisible())
         host.advanceAnimations(0.03)
         let fading = pane.viewerBar.presentationOpacity
         Swag.require(fading > 0 and fading < opacity)
@@ -393,7 +393,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(scene.maximized and short.imageView.isFitted == fitted)
     document.revealViewerBar()
     host.finishAnimations()
-    var titlePoint = document.cellCaption.title.surfaceRect().center()
+    var titlePoint = document.paneBar.localToSurface(Math.Point{document.paneBar.form.position.right() + 4, Explorer.HeaderHeight * 0.5})
     host.surface.surfaceToScreen(ref titlePoint)
     host.doubleClick(titlePoint)
     Swag.require(not scene.maximized and short.imageView.isFitted == fitted)
@@ -441,7 +441,7 @@ using Core, Gui, Pixel, Audio
     let film = unwrap ScenePlayer.from(document).film
     document.revealViewerBar()
     Swag.require(film.bottomVeil.compact and document.viewerBar.isVisible())
-    Swag.require(document.cellCaption.parent == document.readingLine and document.readingLine.isVisible())
+    Swag.require(document.paneBar.isVisible() and document.readingLine.isVisible())
     Swag.require(film.surfaceRect().bottom() <= document.readingLine.surfaceRect().y)
 
     workspace.closeView(1)
@@ -460,8 +460,8 @@ using Core, Gui, Pixel, Audio
     defer host.shutdown()
     let primary = workspace.primary
     let outline = primary.outlineCaptionButton
-    let info    = primary.informationCaptionButton
-    let viewer  = primary.viewerCaptionButton
+    let info    = primary.recentCaptionButton
+    let viewer  = primary.fullScreenCaptionButton
     workspace.openDocument(scopeTestFixturePath("md/sample.md"))
     openViews(ref host, workspace)
     Swag.require(outline.isLocallyVisible())
@@ -487,20 +487,12 @@ using Core, Gui, Pixel, Audio
     Swag.require(info.isLocallyVisible() and info.surfaceRect() == infoBounds)
     Swag.require(viewer.isLocallyVisible() and viewer.surfaceRect() == viewerBounds)
     Swag.require(not outline.isLocallyVisible())
-    host.clickWnd(info)
-    Swag.require(not incoming.informationOpen() and not info.isChecked)
-
     openViews(ref host, workspace)
     Swag.require(outline.isLocallyVisible())
     Swag.require(info.surfaceRect() == infoBounds and viewer.surfaceRect() == viewerBounds)
 
-    var point = info.surfaceRect().center()
-    host.surface.surfaceToScreen(ref point)
-    host.sendMouseEvent(info, .Pressed, point, .Left, .None)
     workspace.selectScene(1)
     Swag.require(outline.isLocallyVisible() and info.isLocallyVisible() and viewer.isLocallyVisible())
-    host.sendMouseEvent(info, .Released, point, .Left, .None)
-    Swag.require(not info.isChecked and not info.mouseCapture())
     openViews(ref host, workspace)
     Swag.require(not outline.isLocallyVisible() and info.isLocallyVisible() and viewer.isLocallyVisible())
 }

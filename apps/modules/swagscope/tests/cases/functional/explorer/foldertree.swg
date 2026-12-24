@@ -220,7 +220,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     Swag.require(scene.views.count == 2 and scene.links.explorer and scene.linked)
     Swag.require(scene.views[scene.viewInCell(0)].document == treeWindow)
     Swag.require(scene.views[scene.viewInCell(1)].document == window)
-    Swag.require(treeExplorer.treeMode and treeWindow.cellCaption.close.isVisible())
+    Swag.require(treeExplorer.treeMode and treeExplorer.closeButton.isVisible())
     Swag.require(explorer.paneForm.isLocallyVisible() and explorer.paneForm.position.x == 0 and
                  explorer.paneForm.position.right() <= explorer.upButton.position.x)
     completeTreeSelection(ref host, tree, "Reports")
@@ -280,7 +280,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     scene.split = 0.39
     workspace.layoutScene()
     Swag.require(treeWindow.position.width > width and tree.isVisible())
-    host.clickWnd(treeWindow.cellCaption.close)
+    host.clickWnd(treeExplorer.closeButton)
     Swag.require(workspace.folderTreeWindow() == null and scene.views.count == 1 and scene.layout == .Single)
     Swag.require(workspace.activeDocument() == window and Path.equals(explorer.requested, reports))
     Swag.require(window.runCommand(ViewerCommands.FolderTree))

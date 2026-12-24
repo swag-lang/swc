@@ -486,19 +486,17 @@ func createDelayedFile(host: Viewer.Host)
 
     workspace.openScene([slow, other], .SideBySide)
     let document = workspace.primary
-    let caption  = document.cellCaption
+    let cross    = document.paneBar.close
     Swag.require(document.pendingFile == slow and document.currentFile.isEmpty())
-    Swag.require(caption.close.isVisible() and caption.title.text() == "A.slow")
+    Swag.require(cross.isVisible() and document.paneBar.address.breadcrumb.items.back().name == "A.slow")
 
     completeViewerWindowClassification(ref host, document)
     expireViewerLoadingDelay(document)
     Swag.require(document.currentFile.isEmpty() and document.openingFile.absoluteFileName == slow)
     Swag.require(document.loadingOverlay.isLocallyVisible())
-    Swag.require(caption.parent == document.readingLine and
-                 caption.close.isVisible() and
-                 caption.title.text() == "A.slow")
+    Swag.require(cross.isVisible() and document.paneBar.address.breadcrumb.items.back().name == "A.slow")
 
-    host.clickWnd(caption.close)
+    host.clickWnd(cross)
     let scene = unwrap workspace.scene()
     Swag.require(scene.views.count == 1 and scene.views[0].path == other)
     Swag.require(not document.hasFileRequest() and not document.recent.contains(slow))

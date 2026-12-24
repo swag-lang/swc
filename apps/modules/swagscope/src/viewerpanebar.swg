@@ -139,6 +139,7 @@ struct PaneBar
     late link:     *IconButton
     late add:      *IconButton
     late choices:  *IconButton
+    late contents: *IconButton
     late facts:    *IconButton
     late close:    *IconButton
     shown:         String     // The path the breadcrumb names.
@@ -187,6 +188,8 @@ impl PaneBar
         bar.choices = glyph(bar, .Duplicate, "scope.pane.viewAs")
         bar.choices.toolTip    = appStrings().lens_ViewAs
         bar.choices.sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
+        bar.contents = glyph(bar, .ExploreFolder, "scope.pane.contents")
+        bar.contents.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.ExploreContents) }
         bar.facts = glyph(bar, .Information, "scope.pane.information")
         bar.facts.toolTip    = appStrings().cmd_Information
         bar.facts.sigPressed += func|window|(_) { discard window.runCommand(ViewerCommands.Information) }
@@ -251,14 +254,18 @@ impl PaneBar
         }
 
         let window = .window
-        let path   = window.currentFile.isEmpty() ? window.desiredFile() : window.logicalFile()
+        var path   = window.currentFile.isEmpty() ? window.desiredFile() : window.logicalFile()
+        if window.isLocationViewer()
+        {
+            path = window.locationRequest.paths[0]
+        }
 
         // Over a film, a picture that takes the whole window, and in full screen, the bar floats
         // and comes and goes with the viewer's commands. Elsewhere it holds its place.
         let overlay = window.fullScreen or window.isEdgeToEdge() or window.currentView is Viewers.Film.Panel
         let below   = visibleViewerCommands(window.currentCommands) != null
         let resting = overlay and (not below or window.concealsViewerBar() and not window.viewerBarShown)
-        let shown   = not window.isExploring() and not window.isLocationViewer() and path.count != 0 and not resting
+        let shown   = not window.isExploring() and path.count != 0 and not resting
         let dock    = overlay ? DockStyle.None : DockStyle.Top
         if shown != .isVisible() or dock != .dockStyle
         {
@@ -302,24 +309,37 @@ impl PaneBar
                         Format.toString(appStrings().scene_Following, scene!.views[source].document?.paneName() orelse String{}) :
                         String.from(appStrings().scene_PaneFollow)
         .add.show(workspace?.canAddPane() orelse false)
-        .choices.show(width >= 420)
-        .facts.show(width >= 420)
+        .choices.show(width >= 300)
+        .facts.show(width >= 300)
+        .contents.show(width >= 300 and window.holdsContents())
+        .contents.toolTip = appStrings().cmd_ExploreContents
+
+        // A pane keeps the focus of the keys or leaves it to the grid; the signature ink says the
+        // file is read by another viewer than its own.
+        let acts = not (workspace?.focusOnGrid orelse false)
+        .facts.enable(acts)
+        .choices.enable(acts)
+        .contents.enable(acts)
+        .choices.setIconColor(window.activeChoiceIndex < window.choices.count and window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
         .facts.setChecked(window.informationOpen())
         let steps = width >= 420
         .previous.show(steps)
         .next.show(steps)
 
-        if .shown != path
+        // Linked media say how far this one stands from the others beside its name.
+        let name  = Path.fileName(path) orelse path
+        let label = workspace ? workspace.mediaCaption(window, name) : String.from(name)
+        let key   = Format.toString("%\n%", path, label)
+        if .shown != key
         {
-            .shown.clear()
-            .shown.append(path)
-            .fillBreadcrumb(path)
+            .shown = key
+            .fillBreadcrumb(path, label)
         }
 
         .layout()
     }
 
-    private mtd fillBreadcrumb(path: string)
+    private mtd fillBreadcrumb(path: string, leaf: string)
     {
         let breadcrumb = .address.breadcrumb
         breadcrumb.clear()
@@ -341,7 +361,7 @@ impl PaneBar
         for part in parts.reversed()
         {
             left -= 1
-            let name = Path.fileName(part.toString()) orelse part.toString()
+            let name = left != 0 ? (Path.fileName(part.toString()) orelse part.toString()) : leaf
             breadcrumb.addItem(name, hasArrow: left != 0, tag: part.toString())
         }
 
@@ -365,7 +385,7 @@ impl PaneBar
         }
 
         var right = area.width - inset
-        for button in [.close, .facts, .choices, .add, .link] where button.isLocallyVisible()
+        for button in [.close, .facts, .choices, .contents, .add, .link] where button.isLocallyVisible()
         {
             right -= Explorer.ControlSize
             button.setPosition({right, top, Explorer.ControlSize, Explorer.ControlSize})
@@ -373,6 +393,18 @@ impl PaneBar
         }
 
         .address.setPosition({x, top, Math.max(right + Explorer.ControlGap - x - Explorer.HeaderGap, 0), Explorer.ControlSize})
+    }
+}
+
+impl IWnd for PaneSelector
+{
+    // In a grid, the selector of the pane the keys act on is outlined.
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        if .window.workspace?.marksActiveCell(.window) orelse false
+        {
+            paintActiveCellOutline(evt.paintContext.painter, me, .clientRect())
+        }
     }
 }
 
@@ -386,6 +418,12 @@ impl IWnd for PaneBar
 
 impl ViewerWindow
 {
+    // Reports whether the pane reads a file under its own top bar.
+    mtd hasPaneBar()->bool
+    {
+        return not .isExploring() and (.isLocationViewer() or (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
+    }
+
     // The name a pane goes by where another one refers to it.
     mtd paneName()->String
     {

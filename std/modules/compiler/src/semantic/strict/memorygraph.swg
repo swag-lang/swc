@@ -63,6 +63,8 @@ struct Region
     firstLink:  u32
     isShowing:  bool       // It owns nothing that its addresses show
     isLoose:    bool       // It can be any part of what it is inside
+    isEmpty:    bool       // What a variable of the function shows before anything is known of it
+    isMixed:    bool       // It is perhaps not the variable that it stands for, but something without a name
     firstAlias: u32        // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
 }
 
@@ -125,7 +127,7 @@ impl RegionGraph
     mtd add(flags: RegionFlags, root: u32, type: TypeId)->u32
     {
         let index = cast(u32, .regions.count)
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, NoValue})
+        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, NoValue})
         return index
     }
 
@@ -147,6 +149,40 @@ impl RegionGraph
     {
         let item = ref .regions[.find(region)]
         return item.flags == .Fixed and item.firstLink == NoValue and item.firstAlias == NoValue
+    }
+
+    // Returns whether a region is one variable or one parameter, and nothing else.
+    mtd const isOne(region: u32)->bool
+    {
+        let item = ref .regions[region]
+        return item.flags != .Zero and item.firstAlias == NoValue and not item.isLoose and not item.isMixed
+    }
+
+    // Remembers that a region is perhaps something without a name, as what its addresses show then.
+    private mtd mix(region: u32)
+    {
+        let start = .find(region)
+        if .regions[start].isMixed
+        {
+            return
+        }
+
+        .regions[start].isMixed = true
+        var at = .regions[start].firstWord
+        while at != NoValue
+        {
+            let shown = .find(.words[at].target)
+            if .regions[shown].isEmpty
+            {
+                .regions[shown].isEmpty = false
+            }
+            else
+            {
+                .mix(shown)
+            }
+
+            at = .words[at].next
+        }
     }
 
     // Tells the type of what is at the start of a region.
@@ -222,6 +258,12 @@ impl RegionGraph
 
         var fact   = offset == AnyOffset ? types.anyWord(.regions[start].type) : types.wordAt(.regions[start].type, offset)
         fact.use = .regions[start].isShowing and fact.use != .None ? AddressUse.View : fact.use
+        return .addWord(start, offset, fact)
+    }
+
+    // Adds the word at an offset of a region that has none there.
+    mtd addWord(start: u32, offset: u64, fact: AddressWord)->u32
+    {
         let target = .add(.Zero, 0, fact.target)
         let index  = cast(u32, .words.count)
         .words.add(RegionWord{offset, target, 0, fact.size != 0 ? fact.size : 8_u64, fact.use, .regions[start].firstWord})
@@ -234,6 +276,7 @@ impl RegionGraph
             return index
         }
 
+        .regions[target].isEmpty = (fact.use == .View or fact.use == .Up) and (.regions[start].flags == .Local or .regions[start].flags == .Result) and .isOne(start)
         let size = fact.size != 0 ? fact.size : 8_u64
         if fact.use != .Owned
         {
@@ -305,7 +348,10 @@ impl RegionGraph
 
             let item = .regions[from]
             .regions[from].up = into
-            let kept = ref .regions[into]
+            let kept    = ref .regions[into]
+            let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
+            kept.isEmpty = kept.isEmpty and item.isEmpty
+            kept.isMixed = false
             kept.isLoose   = kept.isLoose or item.isLoose
             kept.isShowing = kept.isShowing and item.isShowing
             if item.flags != .Zero
@@ -376,6 +422,11 @@ impl RegionGraph
             {
                 isLoose = isLoose or .words[at].offset == AnyOffset
                 at      = .words[at].next
+            }
+
+            if isMixed
+            {
+                .mix(into)
             }
 
             if isLoose and .regions[into].wordCount > 1 or .regions[into].wordCount > MaxWords

@@ -70,11 +70,11 @@ struct Refusal
     using base: Swag.BaseError
 }
 
-// The message of a refused shortcut was a view of a text that ended when the error left.
+// Right: the message of a refused shortcut was a view of a text that ended when the error left. The runtime copies it since then.
 func registers(key: string) fail
 {
     let message = fileName(key)
-    fail Refusal{Swag.BaseError{message.toString()}}     // swc-expected-error {{strict_err_escaping_view}}
+    fail Refusal{Swag.BaseError{message.toString()}}
 }
 
 struct Record

@@ -254,8 +254,7 @@ impl MemoryChecker
     // Returns whether a region is one place only, so that writing it replaces what was there.
     private mtd isAlone(region: u32)->bool
     {
-        let item = ref .graph.regions[region]
-        return item.flags != .Zero and item.firstLink == NoValue and item.firstAlias == NoValue and not item.isLoose
+        return .graph.isOne(region)
     }
 
     private mtd applyEvents(at: u32, isEntry: bool)

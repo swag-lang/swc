@@ -147,15 +147,47 @@ impl MemoryChecker
 
         for ref leave in marks.leaves where .error != NoValue and .isAddress(leave.address)
         {
-            // An error goes to the caller with what it shows.
-            let place = .placeAt(leave.address, leave.offset, leave.size)
-            let type  = .graph.regions[.graph.find(place.region)].type
-            var shown: Array!{ShownPart}
-            .addShownParts(place.region, place.first, leave.size, type, Native.Invalid, ref shown, 0)
-            for part in shown
+            .readFail(leave)
+        }
+    }
+
+    // An error owns what it says: the runtime copies each `string` that it has, and the rest of what it shows must stay.
+    private mtd readFail(leave: *const LeaveMark)
+    {
+        var place = .placeAt(leave.address, leave.offset, leave.size)
+        if leave.isBoxed
+        {
+            // The value is copied, and not its address.
+            let word = .graph.wordOf(.graph.find(place.region), place.first)
+            if word == NoValue
             {
-                .stores.add(MemoryStore{at: leave.at, target: {region: .error}, source: part.region, first: part.first, size: part.size})
+                return
             }
+
+            place = {region: .graph.words[word].target, first: .graph.words[word].shift}
+        }
+
+        let types = ref .program!.types
+        let type  = .graph.regions[.graph.find(place.region)].type
+        var words: Array!{AddressWord}
+        var shown: Array!{ShownPart}
+        .types.addWords(type, place.first, ref words)
+        for word in words where types.kindOf(types.plainOf(word.type)) != .String
+        {
+            if word.use == .View or word.use == .Up or word.use == .Unknown
+            {
+                .addShownParts(place.region, word.offset, word.size, word.type, Native.Invalid, ref shown, 0)
+            }
+            else if word.use == .Owned and word.target != Native.Invalid
+            {
+                let held = .graph.wordAt(place.region, word.offset, ref .types)
+                .addShownParts(.graph.words[held].target, 0, WholeSize, word.target, Native.Invalid, ref shown, 1)
+            }
+        }
+
+        for part in shown
+        {
+            .stores.add(MemoryStore{at: leave.at, target: {region: .error}, source: part.region, first: part.first, size: part.size})
         }
     }
 

@@ -559,6 +559,14 @@ func lowerTexts(program: *Program, index: u32)
 // Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
 private func errorType(program: *Program)->TypeId => libraryType(program, program.hasRuntime ? "__Failure" : "Error")
 
+// Returns the type of the place that an error leaves in, or `Invalid` when no code of the program has one.
+func knownErrorType(program: *Program)->TypeId
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    let known = ref program.symbols[program.find(space, program.names.intern(program.hasRuntime ? "__Failure" : "Error"))]
+    return known.state == .Done ? known.type : Native.Invalid
+}
+
 // Returns a type the compiler declares in the `Swag` namespace.
 func libraryType(program: *Program, name: string)->TypeId
 {

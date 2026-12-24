@@ -3114,6 +3114,14 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   with 16 to 24 rays each: 260,000 to 390,000 rays. Lumen High places one probe per tile of 32 pixels,
   about 1,000 and its adaptive ones, with 64 rays each: 65,000 rays and more. Epic places one per
   tile of 16 pixels.
+- Evidence: a probe that moves on screen now traces one packet of 8 rays instead of 2 or 3, two where
+  a surface just appeared, and the filter shares the rays of its eight neighbors. Prism bench, 1280x720,
+  before and after, median of the moving frames: 9.3 to 4.9 ms turning in Sponza, 5.5 to 3.7 travelling
+  in it, 8.5 to 6.5 turning in Bistro, 11.1 to 6.1 on its `Parcours`. The error of a moving frame against
+  its settled one changes by +2.5, +1.5, -1 and -1.5 %. Against Cycles, Bistro after 700 frames goes
+  from 4.13 to 4.05 and Sponza from 5.695 to 5.700.
+- Evidence: with one packet and the former filter, the error in motion rises by 23 % in Sponza. The
+  history of the probes themselves is worth nothing there: without it the image is the same.
 - Next: at High, trace fewer probes a frame and let the filter and the history share them, as the
   stochastic interpolation of Lumen does. Compare against Cycles after 700 frames, and in motion on
   the same six seconds. Then end the rays of the gather in the world probes past a short distance.

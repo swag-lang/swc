@@ -444,6 +444,7 @@ void main()
     vec3 direction = vec3(0.0);
     GatherPoint point;
     vec4 prior = vec4(0.0);
+    float shares = 0.0;     // How much of its neighbors the filter takes: see gatherfilter.comp.
     if (receiver.w == 0.0 && index == 0u && packet == 0u)
         imageStore(IMAGE_RGBA32F(probeHistory.y), cell, vec4(0.0));
     if (receiver.w != 0.0)
@@ -457,14 +458,13 @@ void main()
         bool moving = length(travel) > max(previous.w, 0.0);
         vec4 state = passParams.w != 0u ? sampleTexture(passParams.w, view.samplers.x, texelCenter(point.pixel, view.viewport.xy), 0.0) : vec4(0.0);
         prior = fetchTexel(passParams.x, base + ivec2(0, 3), 0);
-        // The first packet still observes all eight sectors. Save the extra
+        // The first packet still observes all eight sectors. At rest, save the extra
         // samples only on a matched receiver with long, settled history.
-        // Keep the full budget through edits and disocclusions. A camera move carries the history of
-        // a surface that stays in view: it needs fewer new samples than one that just appeared.
-        bool matched = prior.z >= 0.75 && abs(state.z) < 0.2;
-        bool settled = matched && state.x >= 48.0 && state.w < 0.05;
-        bool carried = matched && state.x >= 32.0;
-        packets = moving || state.w > 0.25 ? (carried ? 2u : 3u) : (settled ? 1u : 2u);
+        // On screen, a move lets the probe share the rays of the eight tiles around it: one packet
+        // then does, and a second where a surface just appeared and holds no history to share.
+        bool settled = prior.z >= 0.75 && abs(state.z) < 0.2 && state.x >= 48.0 && state.w < 0.05;
+        shares  = moving ? 1.0 : smoothstep(0.05, 0.25, state.w);
+        packets = shares > 0.5 ? (state.x < 12.0 ? 2u : 1u) : (settled ? 1u : 2u);
         vec4 lower = vec4(0.0);
         vec4 upper = vec4(0.0);
         if (prior.w > 0.0 && packet != 0u && packet < packets)
@@ -556,7 +556,7 @@ void main()
         if (index == 1u)
             imageStore(IMAGE_RGBA32F(probeHistory.y), cell + ivec2(0, 1), vec4(point.normal, point.light));
         if (index == 2u)
-            imageStore(IMAGE_RGBA32F(probeHistory.y), cell + ivec2(0, 2), vec4(vec2(point.pixel), point.footprint, point.error));
+            imageStore(IMAGE_RGBA32F(probeHistory.y), cell + ivec2(0, 2), vec4(vec2(point.pixel), point.footprint, shares));
         ranges[lane] = nearest;
     }
     barrier();

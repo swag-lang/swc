@@ -126,8 +126,8 @@ that `swcs` has to reach, not work on `swc`.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools, its backlog
   and its coding rules. Outside it, `tools/tool.py`, `tools/linux.py`, `tools/linux-tests.py`, `tools/windows_tools.py`,
   `tools/setup.sh` and `tools/README.md` still name it.
-- Evidence: `python tools/tool.py setup` adds `bin` to the `PATH` on Windows, and only finds `bin/swc` on Linux
-  without `--compiler`. Both need the directory of the installed `swcs`.
+- Evidence: `python3 tools/tool.py setup` only finds `bin/swc` on Linux without `--compiler`. It needs the directory of
+  the installed `swcs`.
 - Evidence: `performance.md` and the table of `README.md` give figures measured with the C++ compiler, and link to its
   backlog, as `why-swag.md` does. `why-swag.md` shows `sanity_err_collection_mutated`, which `swcs` does not find
   yet (std.compiler.022).
@@ -357,3 +357,11 @@ that `swcs` has to reach, not work on `swc`.
 - Next: test each one on `swcs`. Write the ones that hold in this file, and leave the others where they are.
 - Done when: no entry of `src/backlog/` describes a wish or a problem that this file lacks and `swcs` has.
 - Related: std.compiler.020
+
+### std.compiler.044 — End a script with a window on SIGTERM
+
+- Evidence: on 2026-12-24, in WSL, `swcs examples/scripts/flappy.swgs` stays open after SIGTERM, with `timeout 8`, and only
+  SIGKILL ends it. `/proc/<pid>/status` shows that a handler catches the signal, although `backend/faults.linux.swg`
+  installs none for it.
+- Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
+- Done when: SIGTERM ends a script and a native program with a window.

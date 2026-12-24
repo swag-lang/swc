@@ -11,7 +11,8 @@ def setup(root, arguments):
     import winreg
 
     library = root / 'bin'
-    directory = str(library)
+    # `swcs` finds the runtime and the modules from the directories above its own.
+    directory = str(root / 'tools/compiler/swcs/.output/release')
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, 'Environment', 0,
                            winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as registry:
         try:

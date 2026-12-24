@@ -195,25 +195,20 @@ that `swc` has to reach, not work on `swc-cpp`.
   one that `--export-api-dir` put in the output directory of the standard library.
 - Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
   `const Valid = #run Path.isValidPathName("a")`. The message says so.
-- Decision for the owner: what a Swag library that a program loads itself shares with it. This consumer is the only
-  code of `bin/` found to load a Swag library; the other uses of `NativeLibrary` load those of the system.
-  - Option 1, recommended: it shares nothing. The library has its own runtime, context and allocator, and the caller
-    passes what it needs as arguments. The commit "Share the context of a program with the libraries that it loads
-    itself" is reverted. The consumer uses its exported names, checks that the two contexts differ, and loses
-    `verifyExpandedContextSlot`, which tests a hook that only `swc-cpp` writes.
-    Memory allocated on one side must be released there, and an error cannot cross the border.
-  - Option 2: it takes the context of the program, through a call of its `name#start` with the tables of the program.
-    It needs a check that both sides have the same layout of `Swag.Context`, and rules for the allocator of the
-    library and for the threads that still run when it closes. The consumer changes its names, and its test of
-    the thread slot on Windows. It can come after option 1 without a change to the programs written for it.
-    This is what that commit does, on Linux and Windows, with one difference: the program lends the function that finds
-    a context, as there is no call to `name#start` when the system starts the library. Nothing checks the layout yet.
-    The threads of the library end before it closes. The program has no more code when it loads nothing.
-  - Option 3: the names and the hook of `swc-cpp` come back too, so that the consumer passes as it is. It keeps an
-    interface that nothing else uses.
-- Recommendation: option 1 now, so that the switch does not wait. Option 2 when a program loads plug-ins written in Swag.
-- Next: the owner chooses. Then change the names in the consumer, and what the chosen option asks.
-- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`, or the reference states the other rule.
+- Decision of the owner: a Swag library that a program loads itself shares the context of the program. The design document
+  says how. Nothing checks yet that both files have the same layout of `Swag.Context`.
+- Open question for the owner: the names that the consumer looks for.
+  - The consumer uses the names of swc, which are those of the sources. This is the smallest change, and is proposed to
+    the owner; `swc-cpp` then fails it.
+  - The sources state the name of an export with an attribute, and the consumer uses it. The names then no longer
+    depend on the compiler.
+  - swc also exports each function by the name of `swc-cpp`. This doubles the exports, and keeps names that nobody can
+    read.
+- Open question for the owner: the hook `__swc_rt_stage`.
+  - It goes away with `swc-cpp`: from `Core.NativeLibrary`, and from the Windows part of the consumer.
+  - The libraries of swc export it, so that the consumer can move them to another thread slot.
+- Next: apply the answers to these two questions. Then refuse a library whose `Swag.Context` has another layout.
+- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc` on both systems.
 - Related: std.compiler.009
 
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver

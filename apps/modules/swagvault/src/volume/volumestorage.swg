@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // Owns one host handle and bounds every transfer to a volume's byte range.

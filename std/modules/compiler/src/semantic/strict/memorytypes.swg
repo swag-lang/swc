@@ -73,7 +73,7 @@ impl StructFacts
             let isTable = name == "HandleSlot"
 
             // The address in a lock is what the system keeps of it.
-            let isLock = Utf8.startsWith(name, "Mutex") and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
+            let isLock = (Utf8.startsWith(name, "Mutex") or name == "RWLock" or name == "Condition") and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
             for k in layout.firstField until layout.firstField + layout.fieldCount
             {
                 .isHandled[k] = isTable

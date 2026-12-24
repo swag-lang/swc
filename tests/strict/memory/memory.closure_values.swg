@@ -72,6 +72,51 @@ func inALoop()
     }
 }
 
+// A closure that receives another one.
+func givenToAClosure()
+{
+    var name = String.from("a")
+    let text = name.toString()
+    let runs = func||(action: func||()) { action(); }
+    runs(func|ref name|() { name.clear(); })
+    discard text.count     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// A closure that ends every object of a type, whichever it is.
+struct Item
+{
+    name: String
+}
+
+func releases(item: #move Own!{Item})
+    where ends any Item
+{
+    discard item.isEmpty()
+}
+
+func endsAnyItem()
+    where ends any Item
+{
+    var item  = Own!{Item}.create(Item{String.from("a")})
+    let clear = func|#move item|() { releases(#move item); }     // swc-expected-error {{strict_err_moved_value}}
+    clear()
+}
+
+func endsAnyItemOfOthers(item: *const Item)
+    where ends any Item
+{
+    var total = 0_u32
+    let shown = item.name.toString()
+    let clear = func|ref total|()
+    {
+        endsAnyItem()
+        total += #wrap 1
+    }
+
+    clear()
+    discard shown.count     // swc-expected-error {{strict_err_ended_view}}
+}
+
 // Right: the result is taken again after each change.
 func takenAgain()
 {

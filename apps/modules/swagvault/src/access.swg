@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 private const KeyFileChunkSize  = 1024_u64 * 1024
@@ -18,12 +20,17 @@ impl VaultCredential
 {
     // Wipes the key material and empties the credential.
     mtd clear()
+        where ends .bytes
     {
         Core.Crypto.secureClear(.bytes.toSlice())
         .bytes.clear()
     }
 
-    mtd opDrop() { .clear() }
+    mtd opDrop()
+        where ends .bytes
+    {
+        .clear()
+    }
 
     // Returns a view of the key material, valid until the credential is cleared or dropped.
     mtd const toSlice()->[..] const u8 => .bytes.toSlice()
@@ -107,6 +114,7 @@ impl VaultAccess
     // Replaces this input with one snapshot of the controls the operation consumes.
     mtd setInputs(password: [..] const u8, keyFiles: [..] const String)
         where ends .keyFiles
+        where ends .password
     {
         .clear()
         .password.add(password)
@@ -119,13 +127,19 @@ impl VaultAccess
     // Wipes the password bytes and forgets the key-file paths.
     mtd clear()
         where ends .keyFiles
+        where ends .password
     {
         Core.Crypto.secureClear(.password.toSlice())
         .password.clear()
         .keyFiles.clear()
     }
 
-    mtd opDrop() { .clear() }
+    mtd opDrop()
+        where ends .keyFiles
+        where ends .password
+    {
+        .clear()
+    }
 
     // Returns whether this access needs anything at all: a password, a key file, or both.
     mtd const isProtected()->bool => not .password.isEmpty() or not .keyFiles.isEmpty()

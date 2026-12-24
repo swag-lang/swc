@@ -783,6 +783,45 @@ impl CompilerMemory
     }
 }
 
+// Returns the bytes that the allocator of [[ContextText]] gave with `address`, or nothing.
+func allocationOf(memory: maybe *const CompilerMemory, address: u64)->[..] const u8
+{
+    if memory == null
+    {
+        return []
+    }
+
+    // The header of a page: the size of its blocks, then the base and the size of the region of a large one.
+    const Page = 0x1_0000_u64
+    for block in memory.blocks
+    {
+        let base = cast(u64, block.buffer)
+        if address - #wrap base >= block.count
+        {
+            continue
+        }
+
+        // A region holds one block, which ends with it.
+        let first = cast([*] const u64, base + Page - 1 & ~(Page - 1))
+        if first[1] == base and first[2] == block.count
+        {
+            return Swag.makeSlice(cast([*] const u8, base + block.count - first[0]), first[0])
+        }
+
+        let page  = address & ~(Page - 1)
+        let size  = deref cast(*const u64, page)
+        let start = page + (size > 64 and size & (size - 1) == 0 ? size : 64)
+        if size == 0 or size > Page or address < start
+        {
+            break
+        }
+
+        return Swag.makeSlice(cast([*] const u8, start + (address - start) / size * size), size)
+    }
+
+    return []
+}
+
 // Returns where the module data holds a variable of [[ContextText]], or `U64.Max` when nothing uses it.
 func contextPlace(program: *Program, name: string)->u64
 {

@@ -218,7 +218,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     try collectSymbols(ref program, options)
     if options.output == .Object
     {
-        return isWindows ? try Pe.writeObject(ref program) : Elf.writeObject(ref program)
+        return isWindows ? try Pe.writeObject(ref program) : try Elf.writeObject(ref program)
     }
 
     return isWindows ? try Pe.writeImage(ref program) : try Elf.writeImage(ref program)

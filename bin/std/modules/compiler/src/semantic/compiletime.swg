@@ -168,6 +168,19 @@ struct ResultReader
     start:   u64                   // Address of the module data
     keeps:   bool                  // The variables of what ran still hold their values
     room:    u64 = ResultLimit     // Bytes that can still be added
+    copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
+    copyOf:  HashTable!{u64, u64}     // The last of them for each address
+    memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
+}
+
+// Tells where the data has the copy of a value that an evaluation allocated.
+struct PointedValue
+{
+    address:  u64        // Address in the evaluation
+    type:     TypeId     // Type of the value
+    count:    u64        // Number of values side by side
+    place:    u64        // Place of its copy
+    previous: u64        // The one before at the same address, or `U64.Max`
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -579,7 +592,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at, nameOfMissing(ref image, ref interpreter))
     }
 
-    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock}
+    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock, memory: ref memory}
     if not program.runs.isEmpty()
     {
         keepVariables(body, ref reader)
@@ -587,7 +600,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     let offset = program.addData(record.size, record.align)
-    if not reader.read(value.type, reader.start + moved, offset)
+    if not reader.readResult(value.type, reader.start + moved, offset)
     {
         return body.reject(.SemaErrConstantStorageNotStatic, node)
     }
@@ -732,7 +745,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     case .StackOverflow: return reportStop(body, {status: .StackOverflow, position: trap.position}, at)
     }
 
-    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock}
+    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock, memory: memory}
     if not program.runs.isEmpty()
     {
         keepVariables(body, ref reader)
@@ -740,7 +753,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     }
 
     let offset = program.addData(record.size, record.align)
-    return reader.read(value.type, reader.start + image.place, offset)
+    return reader.readResult(value.type, reader.start + image.place, offset)
            ? body.loadData(value.type, offset)
            : body.reject(.SemaErrConstantStorageNotStatic, node)
 }
@@ -1348,7 +1361,7 @@ private func fillData(program: *Program, image: *Image, running: *Interpreter, t
         }
 
         // The address of a function that is being written is not one yet: it cannot be called.
-        for i in 8_u64 where address != 0 and place + i >= offset and place + i < end
+        for i in 8_u64 where address != 0 and relocation.parts >> i & 1 != 0 and place + i >= offset and place + i < end
         {
             target[place + i - offset] = cast(u8, (address >> cast(u32, i * 8)) & 0xFF)
         }
@@ -1521,6 +1534,33 @@ private func reportTrap(body: *Body, trap: IrTrap, position: u32, node: NodeId)-
 
 impl ResultReader
 {
+    // Copies a value as [[read]] does, then the values that its pointers lead to, once each.
+    mtd readResult(type: TypeId, source, target: u64)->bool
+    {
+        if not .read(type, source, target)
+        {
+            return false
+        }
+
+        var index = 0_u64
+        while index < .copies.count
+        {
+            let copy = .copies[index]
+            let size = .program.types.sizeOf(copy.type)
+            for i in copy.count
+            {
+                if not .read(copy.type, copy.address + i * size, copy.place + i * size)
+                {
+                    return false
+                }
+            }
+
+            index += 1
+        }
+
+        return true
+    }
+
     // Copies a value of type `type` at the address `source` to zeroed module data. Returns false when
     // it refers to memory that does not outlive the evaluation.
     mtd read(type: TypeId, source, target: u64)->bool
@@ -1579,7 +1619,13 @@ impl ResultReader
 
             return .readAddress(.word(source), target)
 
-        case .Function, .Pointer, .BlockPointer, .CString:
+        case .Pointer:
+            return .readAddress(.word(source), target) or .readPointed(record.element, .word(source), target)
+
+        case .BlockPointer:
+            return .readAddress(.word(source), target) or .readBlock(record.element, .word(source), target)
+
+        case .Function, .CString:
             return .readAddress(.word(source), target)
 
         default:
@@ -1632,7 +1678,7 @@ impl ResultReader
         {
             if not item.isFunction
             {
-                return address == .start + item.target
+                return address == item.wordOf(.start + item.target, .program.readData(item.offset, 8))
             }
 
             let known = .image.places.tryFind(cast(u32, item.target))
@@ -1737,6 +1783,58 @@ impl ResultReader
             }
 
             .program.writeData(target, 8, address)
+            return true
+        }
+
+        // Copies the whole allocation that a block pointer leads to, whose size only the allocator knows.
+        mtd readBlock(type: TypeId, address, target: u64)->bool
+        {
+            let size  = .program.types.sizeOf(type)
+            let block = allocationOf(.memory, address)
+            let start = cast(u64, block.buffer)
+            if size == 0 or address - #wrap start >= block.count
+            {
+                return false
+            }
+
+            // What is before the address can be read too.
+            let before = (address - start) / size
+            let count  = before + (start + block.count - address) / size
+            return count > before and .readPointed(type, address - before * size, target, count, before * size)
+        }
+
+        // Gives a place in the data to the copy of `count` values that the evaluation allocated, and writes at `target`
+        // the address of the byte `part` of them.
+        mtd readPointed(type: TypeId, address, target: u64, count = 1_u64, part = 0_u64)->bool
+        {
+            // A struct and its first field are at the same address.
+            let known = .copyOf.tryFind(address)
+            var index = known ? known.value : Swag.U64.Max
+            while index != Swag.U64.Max
+            {
+                let copy = .copies[index]
+                if copy.type == type and copy.count == count
+                {
+                    .program.relocate(target, copy.place + part)
+                    return true
+                }
+
+                index = copy.previous
+            }
+
+            let record = deref .program.types.get(type)
+            let item   = .program.types.sizeOf(type)
+            let size   = count <= ResultLimit ? item * count : 0
+            if size == 0 or size > .room or not .program.runs.isEmpty() or not .canRead(address, size)
+            {
+                return false
+            }
+
+            .room -= size
+            let place = .program.addData(size, Math.max(cast(u64, record.align), 1), isVariable: true)
+            .copies.add({address, type, count, place, known ? known.value : Swag.U64.Max})
+            discard .copyOf.add(address, .copies.count - 1)
+            .program.relocate(target, place + part)
             return true
         }
 

@@ -121,16 +121,19 @@ private impl AggregateWriter
         let isUnion = record.flags & .Union
         for i in .values.count
         {
-            if isUnion and not body.program.forgetAddresses(offset + .offsets[i], body.sizeOf(.values[i].type))
+            if (isUnion or .isPartial) and not body.program.forgetAddresses(offset + .offsets[i], body.sizeOf(.values[i].type))
             {
                 if not body.isConstant
                 {
-                    // Only the program that runs knows the address.
+                    // The program itself writes it, wherever its file is loaded.
                     .settle(body, {})
                     return .finish(body)
                 }
 
-                return body.unsupported(.nodes[i], "a constant that replaces a part of an address")
+                if not body.program.replaceAddresses(offset + .offsets[i], body.sizeOf(.values[i].type), holdsAddress(body.program, .values[i]))
+                {
+                    return body.unsupported(.nodes[i], "a constant that replaces a part of an address by another address")
+                }
             }
 
             body.storeData(offset + .offsets[i], .values[i])
@@ -796,9 +799,19 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     if element == Native.Invalid
     {
         var literals: Array!{Operand}
+        let tried = beginAttempt(program)
         element = commonElement(body, children, ref first, ref literals)
+        endAttempt(program, tried)
         if element == Native.Invalid
         {
+            let list = isArray ? Native.Invalid : listOf(body, children)
+            if list != Native.Invalid
+            {
+                return buildList(body, children, list)
+            }
+
+            literals.clear()
+            discard commonElement(body, children, ref first, ref literals)
             return Operand.error()
         }
     }
@@ -830,6 +843,58 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
 
     // The view refers to the constants of the module, or to storage of the current function, which nothing names.
     return convert(body, result, expected, node)
+}
+
+// Returns the type of an array literal whose elements have different types, or `Invalid` when one of them has none.
+private func listOf(body: *Body, children: [..] const u32)->TypeId
+{
+    if children.count < 2
+    {
+        return Native.Invalid
+    }
+
+    let mark  = body.builder.mark()
+    let ends  = body.defers.count
+    let facts = saveFacts(body)
+    let tried = beginAttempt(body.program)
+    defer
+    {
+        endAttempt(body.program, tried)
+        body.builder.rewind(mark)
+        body.defers.resize(ends)
+        restoreFacts(body, ref facts)
+    }
+
+    var fields: Array!{u32}
+    for child in children
+    {
+        let given = evaluateItem(body, child)
+        let value = given.isValue() ? proven(body, settle(body, given, child)) : Operand.error()
+        if value.isError()
+        {
+            return Native.Invalid
+        }
+
+        fields.add(0)
+        fields.add(value.type)
+    }
+
+    return body.program.types.recordOf(fields.toSlice(), .Tuple | .Listed)
+}
+
+// Writes an array literal whose elements have different types.
+private func buildList(body: *Body, children: [..] const u32, type: TypeId)->Operand
+{
+    let first  = body.program.types.structOf(type).firstField
+    var writer = AggregateWriter{type: type}
+    for child, i in children
+    {
+        let field = deref ref body.program.types.fields[first + i]
+        let value = evaluateElement(body, ref writer, child, field.type, field.offset)
+        writer.add(body, field.offset, convert(body, value, field.type, child, {isGiven: true}), child, Operand.nothing())
+    }
+
+    return writer.finish(body)
 }
 
 // Returns the type that holds the values of two others, for numbers and for what is made of them, or `Invalid`.

@@ -112,6 +112,12 @@ func writeImage(program: *const Native.Program)->Array!{u8} fail
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
     }
 
+    if program.isRelocatable
+    {
+        // The loader moves a file by whole pages, which keeps the low byte of an address.
+        try Native.requireMoving(module, 0x01)
+    }
+
     var image = ImageWriter{program: program, base: program.isRelocatable ? 0_u64 : FixedBase}
     image.bytes.reserve(size - module.data.count + filledSize(module))
     image.write()
@@ -536,10 +542,11 @@ private impl ImageWriter
 
     mtd const addressOf(relocation: *const IrRelocation)->u64
     {
-        return .base +
-               (relocation.isFunction
-                ? .text + .program.code.functions[relocation.target].start
-                : .data + relocation.target)
+        let address = .base +
+                      (relocation.isFunction
+                       ? .text + .program.code.functions[relocation.target].start
+                       : .data + relocation.target)
+        return relocation.wordOf(address, Math.readLittleEndian!{u64}(.program.module.data.storage() + relocation.offset))
     }
 
     // Writes the distances and the addresses that depend on the place of each part.

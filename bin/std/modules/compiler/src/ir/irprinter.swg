@@ -43,7 +43,13 @@ func printModule(module: *const IrModule)->String
 
     for ref it in module.relocations
     {
-        Format.append(ref buffer, "    [%] = address of % %\n", it.offset, it.isFunction ? "function" : "data", it.target)
+        Format.append(ref buffer, "    [%] = address of % %", it.offset, it.isFunction ? "function" : "data", it.target)
+        if it.parts != 0xFF
+        {
+            Format.append(ref buffer, ", parts %", it.parts)
+        }
+
+        buffer.addBytes("\n")
     }
 
     for i in module.functions.count

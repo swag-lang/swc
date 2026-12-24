@@ -147,7 +147,7 @@ impl EmptyBlockWriter
 #test
 {
     var module: IrModule
-    let b    = IrWriter.start(ref module, "wait", .I64, [.I64])
+    var b    = IrWriter.start(ref module, "wait", .I64, [.I64])
     let one  = b.addBlock()
     let two  = b.addBlock()
     let last = b.addBlock()

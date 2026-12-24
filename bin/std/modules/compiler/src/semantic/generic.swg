@@ -885,7 +885,7 @@ private func appendKey(program: *const Program, key: *String, value: Operand)
         if i % 8 == 0
         {
             let relocation = program.relocationAt(offset)
-            appendWord(key, relocation == null ? 0 : relocation.isFunction ? 1 : 2)
+            appendWord(key, relocation == null ? 0 : (relocation.isFunction ? 1_u64 : 2) | cast(u64, relocation.parts) << 8)
             appendWord(key, relocation == null ? 0 : relocation.target)
         }
     }

@@ -178,3 +178,25 @@ struct Program
     hasWindow:     bool                         // The system gives no console to the process
     resources:     maybe *const NativeResources = null     // What Windows shows about the file
 }
+
+// Fails when a constant replaces a part of an address that is only known once the file is linked or loaded.
+//
+// `known` lists the bytes of an address that do not change then.
+func requireMoving(module: *const IrModule, known: u8) fail
+{
+    if not canMove(module, known)
+    {
+        fail Swag.SystemError{"a constant replaces a part of an address, which needs an executable with a fixed address"}
+    }
+}
+
+// Returns whether the bytes `known` of the addresses are the only ones that constants replace.
+func canMove(module: *const IrModule, known: u8)->bool
+{
+    for ref it in module.relocations where it.parts | known != 0xFF
+    {
+        return false
+    }
+
+    return true
+}

@@ -206,7 +206,8 @@ impl JitProgram
 
         for link in image.links
         {
-            deref cast(*u64, data + link.at) = cast(u64, pages + link.target)
+            let word   = cast(*u64, data + link.at)
+            deref word = wordOfParts(link.parts, cast(u64, pages + link.target), deref word)
         }
 
         try result.memory.protect(layout.data & ~cast(u32, ExecutableMemory.pageSize() - 1))
@@ -266,7 +267,9 @@ impl JitProgram
 
         for link in image.links where link.at >= .dataSize or changes.links.contains(link.at)
         {
-            Swag.atomicStore(cast(*u64, start + link.at), cast(u64, pages) + #wrap cast #wrap (u64, cast(s64, cast #bit (s32, link.target))))
+            let word    = cast(*u64, start + link.at)
+            let address = cast(u64, pages) + #wrap cast #wrap (u64, cast(s64, cast #bit (s32, link.target)))
+            Swag.atomicStore(word, wordOfParts(link.parts, address, deref word))
         }
 
         try .memory.protect(ExecutableMemory.toPages(size), .second)
@@ -356,5 +359,5 @@ impl JitChanges
         return result
     }
 
-    private func isSame(a, b: IrRelocation)->bool => a.offset == b.offset and a.target == b.target and a.isFunction == b.isFunction
+    private func isSame(a, b: IrRelocation)->bool => a.offset == b.offset and a.target == b.target and a.isFunction == b.isFunction and a.parts == b.parts
 }

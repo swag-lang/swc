@@ -621,6 +621,10 @@ The semantic layer differs on purpose in these cases:
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
   variables. `swc-cpp` has the same rule.
+- Neither can hold an address that the default value of an opaque type of another module gives, such as a pointer to its
+  private data: `opaquedefault.swg` refuses it, and a local variable gets the value. The texts and the null pointers of
+  this default value are accepted, and so are the generic types. `swc-cpp` also accepts a type with a method that its
+  interface carries as source, which depends on how the interface is written and not on the type.
 - What a `#run` allocated is copied to the data of the program when a constant leads to it, in a native program too.
   `swc-cpp` refuses it in a native program with `sema_err_constant_storage_not_static`, which is left for what cannot be
   copied.

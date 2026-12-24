@@ -14,42 +14,72 @@ func runAtBuild(program: *Program)
         return
     }
 
+    // What only checks something did it when the module was compiled.
     var others: Array!{u32}
-    var runs:   Array!{u32}
-    for ref info, i in program.functions where info.kind == .Run and info.target != NoValue
+    for index in startOrder(program, .Run) where program.functions[index].target != NoValue and
+                                                 program.units[program.functions[index].unit].isLazy
     {
-        if program.units[info.unit].isLazy
+        var used: HashSet!{u64}
+        listVariables(program, index, ref used)
+        for start in used where isOfModule(program, start, program.units[program.functions[index].unit].module)
         {
-            // What only checks something did it when the module was compiled.
-            var used: HashSet!{u64}
-            listVariables(program, cast(u32, i), ref used)
-            for start in used where isOfModule(program, start, program.units[info.unit].module)
-            {
-                others.add(cast(u32, i))
-                break
-            }
-        }
-        else if program.isFile
-        {
-            runs.add(cast(u32, i))
+            others.add(index)
+            break
         }
     }
 
-    evaluateAll(program, ref others)
+    var runs: Array!{u32}
+    for ref info, i in program.functions where program.isFile and
+                                               info.kind == .Run and
+                                               info.target != NoValue and
+                                               not program.units[info.unit].isLazy
+    {
+        runs.add(cast(u32, i))
+    }
+
+    evaluateOthers(program, ref others)
+    program.ranImports = true
     if (program.errors == 0 or program.guardsTests) and not runs.isEmpty()
     {
-        // A function that starts a module can need a library that is not here: the others run again without it.
-        let own = #copy runs
-        while true
+        evaluateStarted(program, ref runs)
+    }
+}
+
+// Runs the `#run` of the imported modules, in one evaluation but for those that need the start of another module.
+private func evaluateOthers(program: *Program, others: *Array!{u32})
+{
+    var waiting: Array!{u32}
+    for index in others
+    {
+        if startsOfRuns(program, [index]).isEmpty()
         {
-            let count = program.unstarted.count
-            runs = #copy own
-            addStarts(program, ref runs)
-            evaluateAll(program, ref runs)
-            if program.unstarted.count == count
-            {
-                break
-            }
+            waiting.add(index)
+            continue
+        }
+
+        evaluateAll(program, ref waiting)
+        waiting.clear()
+        var one: Array!{u32}
+        one.add(index)
+        evaluateStarted(program, ref one)
+    }
+
+    evaluateAll(program, ref waiting)
+}
+
+// Runs functions of one module after the starts of the others that they need.
+private func evaluateStarted(program: *Program, runs: *Array!{u32})
+{
+    // A function that starts a module can need a library that is not here: the others run again without it.
+    while true
+    {
+        let count = program.unstarted.count
+        var all   = startsOfRuns(program, runs.toSlice())
+        all.add(runs.toSlice())
+        evaluateAll(program, ref all)
+        if program.unstarted.count == count
+        {
+            break
         }
     }
 }
@@ -65,15 +95,21 @@ func leaveStart(program: *Program, marker: *const void)->bool
         return false
     }
 
-    let index = program.runs[Math.min(deref cast(*const u32, marker), cast(u32, program.runs.count - 1))]
-    let kind  = program.functions[index].kind
+    return leaveStart(program, program.runs[Math.min(deref cast(*const u32, marker), cast(u32, program.runs.count - 1))])
+}
+
+// Does the same for a function of the program.
+func leaveStart(program: *Program, index: u32)->bool
+    where ends program.unstarted
+{
+    let kind = program.functions[index].kind
     if kind != .Init and kind != .PreMain
     {
         return false
     }
 
     program.unstarted.add(index)
-    listVariables(program, index, ref program.unset, true)
+    listChanged(program, index, ref program.unset)
     return true
 }
 
@@ -166,7 +202,22 @@ private func evaluateRuns(program: *Program, runs: *Array!{u32})
     program.runs.clear()
 
     // The evaluation can use a function that nothing did.
-    lowerNeeded(program)
+    if program.observed == null
+    {
+        lowerNeeded(program)
+    }
+}
+
+// Runs functions without any effect on the program, and adds to `places` the variables that they change. Returns false,
+// without a message, when they do not end well.
+func observeRuns(program: *Program, runs: *Array!{u32}, places: *HashSet!{u64})->bool
+{
+    let hadErrors = program.errors
+    program.observed = places
+    program.isObserved = false
+    evaluateRuns(program, runs)
+    program.observed = null
+    return program.isObserved and program.errors == hadErrors
 }
 
 // Returns the node of the `#run` that an evaluation was in, and gives its source to `body`.
@@ -193,9 +244,24 @@ func keepVariables(body: *Body, reader: *ResultReader)
     where ends reader.doubts
 {
     let program = body.program
+    if let places = program.observed
+    {
+        for start, id in program.variables
+        {
+            let symbol = ref program.symbols[id]
+            if not program.units[symbol.unit].isOwn and reader.isChanged(start, program.types.sizeOf(symbol.type))
+            {
+                places.add(start)
+            }
+        }
+
+        program.isObserved = true
+        return
+    }
+
     let isOther = program.units[program.functions[program.runs.back()].unit].isLazy
     var modules: HashSet!{u32}
-    for index in program.runs
+    for index in program.runs where program.functions[index].kind == .Run
     {
         let unit = ref program.units[program.functions[index].unit]
         if unit.isLazy == isOther
@@ -290,75 +356,20 @@ func keepWrites(body: *Body, reader: *ResultReader)
     program.changeCount += 1
 }
 
-// Adds before `runs` the functions that start the modules it depends on.
-private func addStarts(program: *Program, runs: *Array!{u32})
+// Lists the functions that start the modules on which `runs` depend, all of the same module.
+private func startsOfRuns(program: *Program, runs: [..] const u32)->Array!{u32}
 {
-    var starts: Array!{u32}
-    for kind in [FunctionKind.Init, FunctionKind.PreMain]
-    {
-        for index in startOrder(program, kind) where program.functions[index].target != NoValue and
-                                                     program.units[program.functions[index].unit].isLazy and
-                                                     not program.unstarted.contains(index)
-        {
-            starts.add(index)
-        }
-    }
-
-    if starts.isEmpty()
-    {
-        return
-    }
-
-    // Starting a module can need the variables of another one.
-    var used:   HashSet!{u64}
-    var isUsed: Array!{bool}
-    isUsed.resize(starts.count)
+    var used: HashSet!{u64}
     for index in runs
     {
         listVariables(program, index, ref used)
     }
 
-    var isDone = false
-    while not isDone
-    {
-        isDone = true
-        for index, i in starts where not isUsed[i]
-        {
-            var own: HashSet!{u64}
-            listVariables(program, index, ref own)
-            var isShared = false
-            for place in own
-            {
-                isShared = isShared or used.contains(place)
-            }
-
-            if not isShared
-            {
-                continue
-            }
-
-            isUsed[i] = true
-            isDone    = false
-            for place in own
-            {
-                used.add(place)
-            }
-        }
-    }
-
-    var all: Array!{u32}
-    for index, i in starts where isUsed[i]
-    {
-        all.add(index)
-    }
-
-    all.add(runs.toSlice())
-    deref runs = #move all
+    return chooseStarts(program, program.units[program.functions[runs[0]].unit].module, ref used, withRuns: false)
 }
 
-// Lists the variables, by their place in the data, that a function and those it names use, or only those that they can
-// change.
-private func listVariables(program: *const Program, index: u32, places: *HashSet!{u64}, isChanged = false)
+// Lists the variables, by their place in the data, that a function and those it names use.
+func listVariables(program: *const Program, index: u32, places: *HashSet!{u64})
 {
     var waiting: Array!{u32}
     var seen:    HashSet!{u32}
@@ -366,21 +377,14 @@ private func listVariables(program: *const Program, index: u32, places: *HashSet
     seen.add(program.functions[index].target)
     while not waiting.isEmpty()
     {
-        let function = ref program.module.functions[waiting.popBack()]
-        for ref inst in function.code
+        for ref inst in program.module.functions[waiting.popBack()].code
         {
-            if inst.op == .GlobalAddress and isChanged and isOnlyRead(function, inst.dst)
+            if inst.op == .GlobalAddress
             {
-                continue
-            }
-
-            if inst.op == .GlobalAddress and inst.imm < program.module.data.count
-            {
-                let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
-                let known = program.variables.tryFind(start)
-                if known != null and not program.units[program.symbols[known.value].unit].isOwn
+                let place = variableAt(program, inst.imm)
+                if place != Swag.U64.Max
                 {
-                    places.add(start)
+                    places.add(place)
                 }
             }
             else if (inst.op == .Call or inst.op == .FuncAddress) and not seen.contains(inst.a)
@@ -392,26 +396,15 @@ private func listVariables(program: *const Program, index: u32, places: *HashSet
     }
 }
 
-// Tells whether the code only reads what is at the address `value`.
-private func isOnlyRead(function: *const IrFunction, value: IrValue)->bool
+// Returns the place of the variable of the program that holds a byte of the data, or the maximum.
+func variableAt(program: *const Program, offset: u64)->u64
 {
-    for ref inst in function.code
+    if offset >= program.module.data.count
     {
-        switch inst.op
-        {
-        case .Load:
-            break
-
-        case .Jump, .Call, .CallHost, .FuncAddress, .HostAddress, .GlobalAddress, .Const:
-            break
-
-        default:
-            if inst.a == value or inst.b == value
-            {
-                return false
-            }
-        }
+        return Swag.U64.Max
     }
 
-    return not function.arguments.contains(value)
+    let start = program.dataMap.starts[program.dataMap.indexOf(offset)]
+    let known = program.variables.tryFind(start)
+    return known != null and not program.units[program.symbols[known.value].unit].isOwn ? start : Swag.U64.Max
 }

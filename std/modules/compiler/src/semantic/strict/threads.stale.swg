@@ -487,6 +487,12 @@ private impl StaleChecker
             return
         }
 
+        // The storages themselves are followed by their reads.
+        for ref item in .storages where item.place.root == .Slot and item.place.index == place.index
+        {
+            return
+        }
+
         let isWhole = place.offset == 0 and size >= .function!.code.slots[place.index].size
         let number  = .variable[.values.count + place.index]
         .live[number] = isWhole ? reads : .live[number] | reads

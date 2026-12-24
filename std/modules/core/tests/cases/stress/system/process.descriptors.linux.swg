@@ -47,10 +47,12 @@ func checkProcessDescriptorLifetime()
     }
 }
 
-#[Swag.TestTag("stress")]
+// A process of its own counts its descriptors: no other test opens some there.
+//
+// The process is this executable. In the JIT the path of the program is not one of an executable, and nothing can start it.
+#[Swag.TestTag("native.only")]
 #test
 {
-    Swag.require(not Swag.jit(), "run process descriptor stress with --no-test-jit")
     let process = expect Env.runProcess(Env.StartInfo{fileName: Env.executablePath(),
                                                       arguments: ["--swag-process-descriptor-peer"],
                                                       standardOutput: .Pipe, standardError: .Pipe})

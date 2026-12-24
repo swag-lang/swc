@@ -586,14 +586,42 @@ func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
     return value
 }
 
+// Gives the value of an arithmetic or bitwise expression.
+//
+// The left operands of a chain such as `a + b + c` are read in a loop: generated code has sums of thousands of terms.
 func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let tree  = body.tree()
+    let kind  = body.kindOf(expected)
+    let hint  = kind == .Enum ? expected : 0_u32
+    let inner = TypeTable.isNumeric(kind) ? expected : hint     // What the context expects from an operator on the left
+    var links: Array!{NodeId}                                   // The operators on the left of `node`, the innermost one last
+    var first = tree.child(node, Slot.BinaryExpr.Left)
+    while tree.kindOf(first) == .BinaryExpr
+    {
+        links.add(first)
+        first = tree.child(first, Slot.BinaryExpr.Left)
+    }
+
+    var left = evaluateValue(body, first, TypeTable.isNumeric(kind) and reachesChoice(body, first) ? expected : hint)
+    for i in reversed(links.count)
+    {
+        let link = links[i]
+        left = settleValue(body, joinOperands(body, link, left, inner), link, inner)
+    }
+
+    return joinOperands(body, node, left, expected)
+}
+
+// Applies the operator of `node` to its left operand, which is read, and to its right one.
+private func joinOperands(body: *Body, node: NodeId, operand: Operand, expected: TypeId)->Operand
 {
     let tree      = body.tree()
     let leftNode  = tree.child(node, Slot.BinaryExpr.Left)
     let rightNode = tree.child(node, Slot.BinaryExpr.Right)
     let kind      = body.kindOf(expected)
     let hint      = kind == .Enum ? expected : 0_u32
-    var left      = evaluateValue(body, leftNode, TypeTable.isNumeric(kind) and reachesChoice(body, leftNode) ? expected : hint)
+    var left      = operand
     keepLeftVector(body, ref left, leftNode, rightNode)
 
     let isEnum = not left.isError() and body.kindOf(left.type) == .Enum
@@ -2303,6 +2331,14 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
     let builder = ref body.builder
     let kind    = tree.kindOf(node)
     let keeps   = body.keepsParts
+    let program = body.program
+    program.depth += 1
+    defer program.depth -= 1
+    if program.depth > DepthLimit
+    {
+        return rejectDepth(body, node)
+    }
+
     if kind == .ParenExpr
     {
         return lowerCondition(body, tree.slot(node, 0), yes, no)
@@ -2325,7 +2361,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
-        body.plain = {}
+        body.part = {}
         let left = isAnd
                    ? lowerSide(body, leftNode, next, no)
                    : lowerSide(body, leftNode, yes, next)
@@ -2334,11 +2370,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         builder.begin(next)
 
         // The left part of a long chain is itself one, which was looked at for its own right part.
-        var plain    = body.plain
-        let wasPlain = hasNoFact(body)
-        let count    = body.reproven.count
-        applyFacts(body, leftNode, isAnd, plain)
-        plain = wasPlain and hasNoFact(body) and body.reproven.count == count ? PlainCondition{leftNode, isAnd} : {}
+        var part = applyPart(body, leftNode, isAnd)
 
         // The other side has no effect once the first one decides.
         let wasConstant = body.isConstant
@@ -2347,7 +2379,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let second = body.side
         body.side       = {type: Native.Bool}
         body.isConstant = wasConstant
-        body.plain      = plain
+        body.part       = #move part
         if (first.isRefused or second.isRefused) and
            first.type != Native.Invalid and
            second.type != Native.Invalid

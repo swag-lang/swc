@@ -88,6 +88,8 @@ enum DiagnosticId: u16
     ParserErrMixedDestructuring
     ParserErrBareScope
     ParserErrNestingTooDeep
+    ParserErrChainTooLong
+    ParserErrNestedForwards
     ParserErrCatchElse
     ParserErrCatchAsOwner
     ParserErrSwagErrRemoved
@@ -103,6 +105,7 @@ enum DiagnosticId: u16
     ParserNoteControlledStatement
     ParserNoteNoMatchingOpening
     ParserNoteNextStatement
+    ParserNoteListStartsHere
     ParserNoteBlockStartsHere
     ParserNoteSwitchBodyStartsHere
     ParserNoteNextSwitchSectionStartsHere
@@ -267,6 +270,7 @@ enum DiagnosticId: u16
     SemaErrImplNotStruct
     SemaErrTooManyArguments
     SemaErrTooFewArguments
+    SemaErrNoReceiver
     SemaErrNotCallable
     SemaErrNoOverloadMatch
     SemaErrEmptyArrayLiteral
@@ -611,16 +615,24 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrClauseNeedsWord,                    "parser_err_clause_needs_word",                      .Error,   "clause needs the word '{value}' here"},
     {.ParserErrTerminalBang,                       "parser_err_terminal_bang",                          .Error,   "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
+    {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong {because}"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
     {.ParserErrReturnValueBeforeClosing,           "parser_err_return_value_before_closing",            .Error,   "'return' needs a value or ';' before '}' on the same line; [help] write 'return;' or put '}' on the next line"},
+    {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}' {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedToken,                      "parser_err_expected_token",                         .Error,   "expected '{expect-tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam} {because}; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFam,                   "parser_err_expected_token_fam",                     .Error,   "expected {expect-a-tok-fam}; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' {because} before '{tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' {because} before {tok-fam}"},
     {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' before '{tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenBefore,                "parser_err_expected_token_before",                  .Error,   "expected '{expect-tok}' before {tok-fam}"},
+    {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} {because} before '{tok}'; found {tok-fam} '{tok}'"},
+    {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} {because} before {tok-fam}"},
     {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} before '{tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFamBefore,             "parser_err_expected_token_fam_before",              .Error,   "expected {expect-a-tok-fam} before {tok-fam}"},
     {.ParserErrExpectedClosing,                    "parser_err_expected_closing",                       .Error,   "expected closing '{expect-tok}'; [help] add '{expect-tok}' to complete this construct"},
     {.ParserErrExpectedClosingBefore,              "parser_err_expected_closing_before",                .Error,   "expected closing '{expect-tok}' before {tok-fam} '{tok}'; [help] insert '{expect-tok}' to close the current construct"},
+    {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type {because}; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrExpectedArrayDim,                   "parser_err_expected_array_dim",                     .Error,   "expected an array dimension or array specifier inside '[]'"},
     {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "expected ';' to separate statements; [help] insert ';' before the next statement, or move it to a new line"},
@@ -677,7 +689,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrTuplePatternComma,                  "parser_err_tuple_pattern_comma",                    .Error,   "one-element tuple pattern needs a trailing comma; [help] write '(binding,)'"},
     {.ParserErrNamedPatternField,                  "parser_err_named_pattern_field",                    .Error,   "named pattern needs a field name; [help] write 'field: _' to ignore a named field"},
     {.ParserErrMixedDestructuring,                 "parser_err_mixed_destructuring",                    .Error,   "positional tuple pattern does not accept a field name; [help] use '{field: binding}' for named destructuring"},
-    {.ParserErrNestingTooDeep,                     "parser_err_nesting_too_deep",                       .Error,   "source nests too deeply here; [help] split this construct into named parts"},
+    {.ParserErrNestingTooDeep,                     "parser_err_nesting_too_deep",                       .Error,   "source nests too deeply here; it accepts {value} levels, and a block, a call or a function takes several; [help] split this construct into named parts"},
+    {.ParserErrChainTooLong,                       "parser_err_chain_too_long",                         .Error,   "expression chain accepts {value} operators, accesses and calls; [help] put the first part of the expression in a variable of its own"},
+    {.ParserErrNestedForwards,                     "parser_err_nested_forwards",                        .Error,   "functions with a '#fwd' parameter accept a depth of {value}, one inside the other; [help] declare this function outside of the others"},
     {.ParserErrBareScope,                          "parser_err_bare_scope",                             .Error,   "a '{' cannot open a scope by itself; [help] write 'scope { ... }' to open a scope"},
     {.ParserErrCatchElse,                          "parser_err_catch_else",                             .Error,   "'catch' does not accept 'else'; [help] write 'orelse <value>' for a replacement value, or put a handler block directly after the operand"},
     {.ParserErrCatchAsOwner,                       "parser_err_catch_as_owner",                         .Error,   "'as' gives the error a new name and cannot name an existing place; [help] write 'into <owner>' to retain the error in an existing 'Swag.Error' variable"},
@@ -694,6 +708,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserNoteControlledStatement,               "parser_note_controlled_statement",                  .Note,    "the controlled statement starts here"},
     {.ParserNoteNoMatchingOpening,                 "parser_note_no_matching_opening",                   .Note,    "no matching '{expect-tok}' is open in this scope"},
     {.ParserNoteNextStatement,                     "parser_note_next_statement",                        .Note,    "next statement starts here"},
+    {.ParserNoteListStartsHere,                    "parser_note_list_starts_here",                      .Note,    "this {what} starts here"},
     {.ParserNoteBlockStartsHere,                   "parser_note_block_starts_here",                     .Note,    "block starts here"},
     {.ParserNoteSwitchBodyStartsHere,              "parser_note_switch_body_starts_here",               .Note,    "switch body starts here"},
     {.ParserNoteNextSwitchSectionStartsHere,       "parser_note_next_switch_section_starts_here",       .Note,    "next switch section starts here"},
@@ -913,6 +928,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrImplNotStruct,                        "sema_err_impl_not_struct",                          .Error,   "implementation block needs a struct, but '{sym}' is {a-sym-fam}; [help] name a struct after 'impl'"},
     {.SemaErrTooManyArguments,                     "sema_err_too_many_arguments",                       .Error,   "call to '{sym}' accepts {what}, found {value}"},
     {.SemaErrTooManyArguments,                     "sema_err_too_many_arguments",                       .Error,   "call accepts {what}, found {value}"},
+    {.SemaErrNoReceiver,                           "sema_err_no_receiver",                              .Error,   "'{sym}' does not accept a receiver; [help] call it without the value and its dot, or through the type that declares it"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call to '{sym}' is missing required parameter '{param}'; it needs {what}, found {value}"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call to '{sym}' needs {what}, found {value}"},
     {.SemaErrTooFewArguments,                      "sema_err_too_few_arguments",                        .Error,   "call needs {what}, found {value}"},

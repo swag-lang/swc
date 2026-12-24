@@ -69,7 +69,7 @@ func noteCondition(body: *const Body, node: NodeId, isTrue: bool)
     let program = body.program
     if program.facts and program.quiet == 0 and isOfModule(program, body.unit)
     {
-        let key     = factKey(body.unit - 1, node)
+        let key     = factKey(sourceOf(program, body.unit), node)
         let outcome = isTrue ? Outcome.Yes : .No
         let known   = program.facts.conditions.tryFind(key)
         if known == null
@@ -104,7 +104,7 @@ func noteFieldTypes(program: *Program)
 
         for ref field in program.types.fields.toSlice()[layout.firstField until layout.firstField + layout.fieldCount]
         {
-            let key = factKey(symbol.unit - 1, field.token)
+            let key = factKey(sourceOf(program, symbol.unit), field.token)
             if field.name != 0 and not facts.fields.contains(key)
             {
                 var text: String
@@ -123,7 +123,7 @@ private func noteName(body: *const Body, facts: *SourceFacts, node: NodeId, name
         return
     }
 
-    let key   = factKey(body.unit - 1, node)
+    let key   = factKey(sourceOf(program, body.unit), node)
     let known = facts.names.tryFind(key)
     if known == null
     {

@@ -474,10 +474,7 @@ func proveCases(body: *Body, path: u32, type: TypeId, members: [..] const u32)
 private func excludeCase(body: *Body, path, member: u32)
 {
     let mark = addPath(body, path, CaseMark | member)
-    if not body.checked.contains(mark)
-    {
-        body.checked.add(mark)
-    }
+    prove(body, mark)
 }
 
 // Adds what the outcome of `value is .Case` proves.
@@ -485,6 +482,7 @@ func proveTested(body: *Body, node: NodeId, isTrue: bool)
     where ends body.checked
     where ends body.paths
     where ends body.variablePaths
+    where ends any PartFacts.proven
 {
     let index = findCaseTest(body, node)
     if index != 0
@@ -512,7 +510,10 @@ func proveCompared(body: *Body, left, right: NodeId, isTrue: bool)
     let mark    = body.builder.mark()
     let tried   = beginAttempt(program)
     let facts   = saveFacts(body)
-    let value   = evaluateValue(body, first != 0 ? right : left, tag)
+    let noted   = body.noted
+    body.noted = null
+    let value = evaluateValue(body, first != 0 ? right : left, tag)
+    body.noted = noted
     restoreFacts(body, ref facts)
     endAttempt(program, tried)
     body.builder.rewind(mark)
@@ -543,7 +544,7 @@ private func proveOutcome(body: *Body, test: CaseTest, member: u32, isTrue: bool
 func proveWritten(body: *Body, node: NodeId, target, value: Operand, valueNode: NodeId)
 {
     let program = body.program
-    let path    = body.checked.count == 0 and not isTagged(program, target.type) ? 0_u32 : pathOf(body, node)
+    let path    = body.checked.isEmpty() and not isTagged(program, target.type) ? 0_u32 : pathOf(body, node)
     if path == 0
     {
         return

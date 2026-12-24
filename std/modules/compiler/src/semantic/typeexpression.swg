@@ -313,15 +313,21 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
     {
         completeType(program, value.type)
         let layout = program.types.enumOf(value.type)
+
+        // The members can be written in any order.
+        var known: Array!{bool}
+        known.resize(layout.memberCount)
         for i in layout.memberCount
         {
-            // The members can be written in any order.
-            var isFound: bool
-            for j in layout.memberCount
+            let bits = program.types.members[layout.firstMember + i].bits
+            if bits < layout.memberCount
             {
-                isFound = isFound or program.types.members[layout.firstMember + j].bits == i
+                known[bits] = true
             }
+        }
 
+        for isFound in known
+        {
             if not isFound
             {
                 let last = Format.toString("%", layout.memberCount - 1)
@@ -660,7 +666,8 @@ private func sizedLike(body: *Body, type, given: TypeId)->TypeId
     let source = deref body.typeOf(given)
     if source.kind != .Array
     {
-        return types.arrayOf(wanted.element, 1, wanted.flags & .Const)
+        // Nothing but an array has a size to give, and the conversion refuses the rest.
+        return type
     }
 
     // The elements can be arrays too, whose sizes the value also gives.

@@ -3480,8 +3480,8 @@ done
 ```
 
 The streams below exercise the tools of the Baseline and Extended profiles, base views, and separate
-colour planes. FFmpeg 6.1.1 reads neither slice groups nor data partitions nor separate planes, so the
-digests in `conformance.swg` come from elsewhere:
+colour planes. FFmpeg 6.1.1 reads neither slice groups nor data partitions nor separate planes, and
+decodes SP slices as P slices, so the digests in `conformance.swg` come from elsewhere:
 
 - `fate-data-partitioning*.h264` and `fate-mvc-2view*.h264` are whole files that the FFmpeg test suite
   serves in its `h264` folder. Their digests are of the pictures of libavcodec 63.24 (PyAV 19.1.0).
@@ -3497,8 +3497,20 @@ digests in `conformance.swg` come from elsewhere:
   the plane number into each slice header. The digest is of the three streams as libavcodec 63.24
   decodes them alone.
 - `jvt-fm2-sva-b.h264` and `jvt-fm2-sva-c.h264` are `FM2_SVA_B` and `FM2_SVA_C` of the JVT conformance
-  suite, as the FFmpeg test suite serves them. No independent decoder at hand reads them: their
-  digests are this decoder's own and only guard against changes.
+  suite, as the FFmpeg test suite serves them. The pictures of the second one have the MD5 digest of
+  the official ones, `2ca2331ff02689d0cc036935a7f0d4bf`. No official picture of the first one, which
+  the suite replaced, is at hand: its digest is this decoder's own.
+- `jvt-sp1-bt-a-start.h264` and `jvt-sp2-bt-b-start.h264` are the first pictures of `SP1_BT_A` and
+  `sp2_bt_b` of the same suite. The 400 pictures of each whole stream have the MD5 digest of the
+  official ones, `ca0b3580f448cc1e07f81a4756273b59` and `77fef826070d3d17174529b16765bb24`.
+- `h264-raw-slice-groups-fields.h264` and `h264-raw-slice-groups-pairs.h264` do for interlaced streams
+  what `h264-raw-slice-groups.h264` does, with 3 by 8 macroblocks in a frame.
+  `ffmpeg-h264-slice-groups-pairs.h264` is a libx264 stream of adaptive frames whose slices hold one
+  macroblock pair each. Its slices were shuffled like those of `ffmpeg-h264-slice-groups.h264`.
+- `ffmpeg-h264-separate-planes-pairs-*.h264` join monochrome streams like the progressive ones above.
+- A script wrote `h264-raw-partitions.h264`, `h264-separate-planes-fields.h264` and
+  `h264-sp-secondary.h264` bit by bit. The digests are of the pictures it computed from the samples,
+  whole-sample vectors and single level it stored.
 
 | Local file | What it exercises | Size | SHA-256 |
 | --- | --- | --- | --- |
@@ -3513,6 +3525,16 @@ digests in `conformance.swg` come from elsewhere:
 | `fate-mvc-2view-field.h264` | Two views in field pictures, 8 frames in the base one | 12,668 | `44e8a7f4ddcb370837c03d15d21a9b99cefe440f9df055f8d4a72e6c3a76eac3` |
 | `ffmpeg-h264-separate-planes-cavlc-b.h264` | Separate colour planes with CAVLC, B pictures and spatial direct prediction, 9 pictures | 6,885 | `55959d16ca1e4e8ef1b5d6ee24ff1e538e6e7588dbde7ebefc9cf4a0e681eb46` |
 | `ffmpeg-h264-separate-planes-cabac-b.h264` | Separate colour planes with CABAC, two slices, weights, reference B pictures and temporal direct prediction, 12 pictures | 11,732 | `287722f450b2a20a0c61ad83c31eb3bb736f32cc329539e777ea159928b13e5c` |
+| `h264-raw-slice-groups-fields.h264` | The seven map types over the raw macroblocks of field pairs, and two of them over frames, 9 pictures | 83,822 | `a4dc096e2288b9b5d25cc612364c0fa24697a22bcbdadc39e361639519dbd8f9` |
+| `h264-raw-slice-groups-pairs.h264` | Four map types over raw macroblock pairs, some coded as fields, 4 pictures | 37,240 | `8c934679f8dcd8f0abcd0fe49e8e9d97b3dbe95ed5366b90c4853a679375995a` |
+| `ffmpeg-h264-slice-groups-pairs.h264` | Four map types over predicted adaptive frames, 5 pictures | 2,288 | `3e5180b67d33b22b26630f58a40ffd1a66960f58a420d43f1fb49c10f1a29e14` |
+| `h264-raw-partitions.h264` | Raw macroblocks in data partitions, 2 pictures | 3,150 | `e1e3aceeb0b53d98ced98af744372588f86c6c5152b877e1b76024bf274e60fd` |
+| `ffmpeg-h264-separate-planes-pairs-cabac.h264` | Separate colour planes in adaptive frames, CABAC and temporal direct prediction, 8 pictures | 3,662 | `6c1dea19fba5a41dd758bdf80eea907ff36b4a739e099330cdd6182f7871fa5d` |
+| `ffmpeg-h264-separate-planes-pairs-cavlc.h264` | The same with CAVLC and spatial direct prediction, 8 pictures | 3,762 | `d82d67eb3d29d52ff618c82c21893c050cf03fdfea91a916ec8c13faa3d2f6d5` |
+| `h264-separate-planes-fields.h264` | Separate colour planes in I, P and B field pairs, 3 pictures | 6,615 | `5923f6a7eca516b0c8f2fdb90459ef2c9d0eaab5c6c017ec35297ed24d1a4666` |
+| `jvt-sp1-bt-a-start.h264` | SP slices, 40 pictures | 22,276 | `b7ab701422f6e69e4c810ff422af72e31d238735bff4d1d09e10da4c812664fa` |
+| `jvt-sp2-bt-b-start.h264` | SP slices with several quantizers, 60 pictures | 21,789 | `b4ef1f4a21aea1db5c941d5923a2983b89e4a8ac07b3797fcab6472580b0ca4c` |
+| `h264-sp-secondary.h264` | One secondary SP slice and one primary, 4 pictures | 830 | `e88bafbfed80a692e385fe8de820b015251d7282204fcc64336a6fb70437f7c6` |
 
 ```bash
 source="testsrc2=s=64x48:r=25,noise=alls=12:allf=t:all_seed=3"
@@ -3524,6 +3546,17 @@ plane() {     # size, frames, settings, plane
 }
 plane 64x48 9 cabac=0:bframes=3:weightp=0:keyint=12:direct=spatial y      # and u, v
 plane 64x64 12 cabac=1:bframes=3:weightp=2:keyint=12:direct=temporal:ref=3:slices=2:b-pyramid=normal y
+ffmpeg -f lavfi -i "testsrc2=s=64x64:r=25,noise=alls=12:allf=t:all_seed=3" -frames:v 5 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:cabac=0:bframes=0:8x8dct=0:weightp=0:crf=26:slice-max-mbs=2:scenecut=0:tff=1 pairs.h264
+pair_plane() {     # source, settings, file
+    ffmpeg -f lavfi -i "$1,tinterlace=interleave_top,fieldorder=tff" -frames:v 8 -pix_fmt gray -c:v libx264 \
+        -x264-params "tff=1:bframes=2:b-adapt=0:b-pyramid=0:weightb=0:$2:threads=1:weightp=0:crf=24:scenecut=0:keyint=50:ref=2" $3
+}
+for settings in cabac=1:8x8dct=1:direct=temporal cabac=0:8x8dct=0:direct=spatial; do
+    pair_plane "testsrc2=s=64x64:r=25" $settings y.h264
+    pair_plane "testsrc=s=64x64:r=25,hue=s=0" $settings u.h264
+    pair_plane "mandelbrot=s=64x64:r=25:start_scale=0.4" $settings v.h264
+done
 ```
 
 `ffmpeg-h264-lost-first-slice.h264` (2,387 bytes, SHA-256

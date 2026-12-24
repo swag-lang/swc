@@ -99,8 +99,11 @@ impl Emitter
         return next
     }
 
-    // Tells whether the code goes on without block `index`, which is not written yet.
-    mtd const isLeftOut(index: u32)->bool => .labels[index] != NoLabel or not .isSkipped.isEmpty() and .isSkipped[index]
+    // Tells whether the code goes on without block `index`: it only leads to another one, or to the epilogue.
+    mtd const isLeftOut(index: u32)->bool
+    {
+        return .epilogue != NoLabel and .labels[index] == .epilogue or not .isSkipped.isEmpty() and .isSkipped[index]
+    }
 
     // Makes what goes to the blocks that only return, and that are not written yet, go to the epilogue just written.
     mtd leaveFromReturns()

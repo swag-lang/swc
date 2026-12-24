@@ -56,16 +56,22 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.012 — Reach the speed of the best native compilers
 
-- Evidence: with `-bc release`, on a shared machine, over about 30 programs written like real ones (codecs, hashes,
-  parsers, containers, images), clang 18 `-O2` is 1.12 times faster, mostly where it vectorizes and this module does
-  not: a color conversion, an image resize and ChaCha20.
+- Evidence: with `-bc release`, on a shared machine with interleaved runs, 13 small programs written like real ones
+  (codecs, hashes, parsers, containers, images, matrices) take 0.98 times the time of clang 18 `-O2` and 0.68 times that
+  of `swc-cpp`, as a geometric mean. The largest gaps with clang are a JSON reader (59.7 against 32.5 ms), a product of
+  a matrix and a vector (38.3 against 24.4) and a UTF-8 decoder (45.4 against 33.4). ChaCha20 (261 against 226) and an
+  image resize (236 against 204) are behind too. The JSON reader is also behind `swc-cpp` (52.5).
+- Evidence: a matrix applied to the elements of an array stays scalar, since the matrix and the array can be the same
+  memory; clang tests it once before the loop. The short sides of a loop, as in a decoder, all jump to the same end,
+  where clang repeats it.
+- Evidence: the copies of variables that go to a function by address stay, since nothing tells whether the function
+  keeps the address. In swagvault, about 800 copies stayed for this reason.
 - Evidence: short loops over a few elements and a `switch` over a short sequence that repeats, which jumps through a
-  table, can be 1.5 times slower than a chain of comparisons.
+  table, could be 1.5 times slower than a chain of comparisons. They were not measured again.
 - Evidence: the video decoders of `bench/video-benchmark` and the automaton of `Parser.RegExp` were not measured with
   this compiler.
-- Next: measure all of it again, with these programs, on a quiet machine, with the runs of the compilers interleaved: one
-  measure on a loaded machine is wrong by up to 40%. Then take the largest gap first, and add the transformation
-  that closes it.
+- Next: take the largest gap first, and add the transformation that closes it. Measure with the runs of the compilers
+  interleaved: one measure on a loaded machine is wrong by up to 40%.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the best C compiler, or an entry
   of this file explains the gap.
 
@@ -135,10 +141,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
-- Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
+- Evidence: the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
   applications and `swc` give no false error, in `release` and in `devmode`.
-- Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
-  an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
 - Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
   `verify_expectations` of `bin/unittests/workspace`, expects it.
 - Evidence: a function that stores the address of its own variable in the memory of its caller, then clears it, is
@@ -769,3 +773,13 @@ that `swc` has to reach, not work on `swc-cpp`.
   installs none for it.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
+
+### std.compiler.087 — Refuse a constant computed from the digits of an address
+
+- Evidence: a constant that holds a whole address as a number is refused. One computed from it is not when it has other
+  bits: `const A = cast(u64, "abc".buffer) >> 4`, or the low half of an address that a `#run` returns, depend on where the
+  compiler put the text, without a message.
+- Next: when a short evaluation converts an address to a number, run it again with its data elsewhere, and refuse a result
+  that changes. A remainder by the alignment and a comparison with null then stay constants.
+- Done when: both constants are errors, and the semantic pass of `std` costs no more time.
+- Related: std.compiler.036

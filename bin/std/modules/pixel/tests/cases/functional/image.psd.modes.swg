@@ -135,7 +135,11 @@ private func requireLayer(reader: *ImageReader, index: u32, format: PixelFormat)
 // A bitmap document keeps black as set bits. ImageMagick ends its PackBits rows with a no-op byte.
 #test
 {
-    let image = expect Image.load(getTestFixturePath("composite-bitmap.psd"))
+    var reader = loadFixture("composite-bitmap.psd")
+    let image  = expect reader.read(0)
+    let layer  = expect reader.read(1)
+    Swag.require(reader.info.frames.count == 2 and reader.info.frames[1].name == "L1")
+    Swag.require(layer.pixelFormat == .Gray8 and Slice.equals(layer.pixels.toSlice(), image.pixels.toSlice()))
     Swag.require(image.width == Width and image.height == Height and image.pixelFormat == .Gray8)
     Swag.require(image.pixelColor(3, 0) == Color.fromRgb(255, 255, 255))
     Swag.require(image.pixelColor(3, Height - 1) == Color.fromRgb(0, 0, 0))

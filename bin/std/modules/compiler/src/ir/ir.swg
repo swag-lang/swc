@@ -149,8 +149,8 @@ struct IrInst
     public a:        u32        // First operand
     public b:        u32        // Second operand
     public position: u32        // Byte offset in the source it comes from
-    public imm:      u64        // Constant operand
     public detail:   u32        // What a `Vector` or a `Packed` does, from [[Compiler.vectorDetail]] or [[Compiler.packedDetail]]
+    public imm:      u64        // Constant operand
 }
 
 // Holds a run of instructions entered at its first one and left by its last one.

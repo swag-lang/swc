@@ -504,7 +504,7 @@ private impl LoadForwarder
                 for k in from until next where .carried[k].load == at
                 {
                     let load = .code.backPtr()
-                    deref load = IrInst{.Copy, load.type, load.dst, .carried[k].value, NoValue, load.position, 0}
+                    deref load = IrInst{.Copy, load.type, load.dst, .carried[k].value, NoValue, load.position}
                 }
             }
 
@@ -512,7 +512,7 @@ private impl LoadForwarder
             {
                 let it     = ref .carried[k]
                 let source = ref function.code[it.from]
-                .code.add(IrInst{.Copy, source.type, it.value, valueOf(function, it.from), NoValue, source.position, 0})
+                .code.add(IrInst{.Copy, source.type, it.value, valueOf(function, it.from), NoValue, source.position})
             }
 
             .code.add(function.code[last])
@@ -561,27 +561,27 @@ private impl LoadForwarder
             switch part.kind
             {
             case .Value:    break
-            case .Unsigned: term = .emit(function, IrInst{.ExtendU, .I64, NoValue, part.value, NoValue, position, 0})
-            case .Signed:   term = .emit(function, IrInst{.ExtendS, .I64, NoValue, part.value, NoValue, position, 0})
-            case .Slot:     term = .emit(function, IrInst{.SlotAddress, .I64, NoValue, part.value, NoValue, position, 0})
-            case .Data:     term = .emit(function, IrInst{.GlobalAddress, .I64, NoValue, NoValue, NoValue, position, 0})
+            case .Unsigned: term = .emit(function, IrInst{.ExtendU, .I64, NoValue, part.value, NoValue, position})
+            case .Signed:   term = .emit(function, IrInst{.ExtendS, .I64, NoValue, part.value, NoValue, position})
+            case .Slot:     term = .emit(function, IrInst{.SlotAddress, .I64, NoValue, part.value, NoValue, position})
+            case .Data:     term = .emit(function, IrInst{.GlobalAddress, .I64, NoValue, NoValue, NoValue, position})
             }
 
             if part.factor != 1
             {
-                let factor = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, part.factor})
-                term = .emit(function, IrInst{.Mul, .I64, NoValue, term, factor, position, 0})
+                let factor = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: part.factor})
+                term = .emit(function, IrInst{.Mul, .I64, NoValue, term, factor, position})
             }
 
-            sum = sum == NoValue ? term : .emit(function, IrInst{.Add, .I64, NoValue, sum, term, position, 0})
+            sum = sum == NoValue ? term : .emit(function, IrInst{.Add, .I64, NoValue, sum, term, position})
         }
 
         if sum == NoValue
         {
-            sum = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, 0})
+            sum = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position})
         }
 
-        .code.add(IrInst{.Load, it.start.type, it.value, sum, NoValue, position, it.start.offset})
+        .code.add(IrInst{.Load, it.start.type, it.value, sum, NoValue, position, imm: it.start.offset})
     }
 
     // Adds an instruction that computes a new value.

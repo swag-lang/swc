@@ -136,7 +136,7 @@ private impl IndexSimplifier
 
     mtd constant(function: *IrFunction, bits: u64, position: u32)->u32
     {
-        return .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, bits})
+        return .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: bits})
     }
 
     // Calls `stmt` for every instruction, to write what replaces it in `code`.
@@ -440,7 +440,7 @@ private impl IndexSimplifier
                .wide[inst.a] != NoValue and
                (inst.op == .ExtendU or .mostOf(function, graph, inst.a, MaxSteps) <= cast(u64, Swag.S32.Max))
             {
-                .code.add(IrInst{.Copy, .I64, inst.dst, .wide[inst.a], NoValue, inst.position, 0})
+                .code.add(IrInst{.Copy, .I64, inst.dst, .wide[inst.a], NoValue, inst.position})
             }
             else
             {
@@ -453,7 +453,7 @@ private impl IndexSimplifier
                     let a    = .widen(function, inst.a, inst.position)
                     let less = .decreaseOf(function, ref inst)
                     let b    = less ? .constant(function, 0 - #wrap less, inst.position) : .widen(function, inst.b, inst.position)
-                    .wide[inst.dst] = .emit(function, IrInst{inst.op, .I64, NoValue, a, b, inst.position, 0})
+                    .wide[inst.dst] = .emit(function, IrInst{inst.op, .I64, NoValue, a, b, inst.position})
                     found = true
                 }
             }
@@ -480,7 +480,7 @@ private impl IndexSimplifier
         }
 
         let known = .wide[value]
-        return known != NoValue ? known : .emit(function, IrInst{.ExtendU, .I64, NoValue, value, NoValue, position, 0})
+        return known != NoValue ? known : .emit(function, IrInst{.ExtendU, .I64, NoValue, value, NoValue, position})
     }
 }
 
@@ -592,7 +592,7 @@ private impl IndexSimplifier
 
             if isExtension(function, ref inst) and .wideOf(inst.a) != NoValue
             {
-                copy = IrInst{.Copy, .I64, inst.dst, .wide[inst.a], NoValue, inst.position, 0}
+                copy = IrInst{.Copy, .I64, inst.dst, .wide[inst.a], NoValue, inst.position}
             }
             else if not .compareWide(function, graph, ref copy, block)
             {
@@ -600,7 +600,7 @@ private impl IndexSimplifier
                 {
                     if .wideOf(deref operand) != NoValue
                     {
-                        deref operand = .emit(function, IrInst{.Truncate, .I32, NoValue, .wide[deref operand], NoValue, inst.position, 0})
+                        deref operand = .emit(function, IrInst{.Truncate, .I32, NoValue, .wide[deref operand], NoValue, inst.position})
                     }
                 }
             }
@@ -608,7 +608,7 @@ private impl IndexSimplifier
             deref append(ref .code) = copy
             if writesValue(ref inst) and .wideOf(inst.dst) != NoValue
             {
-                .code.add(IrInst{.ExtendU, .I64, .wide[inst.dst], inst.dst, NoValue, inst.position, 0})
+                .code.add(IrInst{.ExtendU, .I64, .wide[inst.dst], inst.dst, NoValue, inst.position})
             }
         }
     }
@@ -616,7 +616,7 @@ private impl IndexSimplifier
     // Writes only the 64-bit form of what `inst` gives to a counter, and returns whether it can be.
     mtd writeWide(function: *IrFunction, inst: *const IrInst)->bool
     {
-        var result = IrInst{inst.op, .I64, .wide[inst.dst], NoValue, NoValue, inst.position, 0}
+        var result = IrInst{inst.op, .I64, .wide[inst.dst], NoValue, NoValue, inst.position}
         switch inst.op
         {
         case .Const:
@@ -666,7 +666,7 @@ private impl IndexSimplifier
         // Both forms of the counter are the same, since it is not negative when a signed test reads it.
         let extension = inst.op == .LtS or inst.op == .LeS ? IrOp.ExtendS : IrOp.ExtendU
         inst.a    = .wide[inst.a]
-        inst.b    = .emit(function, IrInst{extension, .I64, NoValue, inst.b, NoValue, inst.position, 0})
+        inst.b    = .emit(function, IrInst{extension, .I64, NoValue, inst.b, NoValue, inst.position})
         inst.type = .I64
         return true
     }
@@ -826,7 +826,7 @@ private impl IndexSimplifier
         for term in .terms
         {
             let part = .scale(function, term, position)
-            sum = sum == NoValue ? part : .emit(function, IrInst{.Add, .I64, NoValue, sum, part, position, 0})
+            sum = sum == NoValue ? part : .emit(function, IrInst{.Add, .I64, NoValue, sum, part, position})
         }
 
         if not offset
@@ -835,7 +835,7 @@ private impl IndexSimplifier
         }
 
         let last = .constant(function, offset, position)
-        return .emit(function, IrInst{.Add, .I64, NoValue, sum, last, position, 0})
+        return .emit(function, IrInst{.Add, .I64, NoValue, sum, last, position})
     }
 
     // Returns whether the address of access `at` already adds one part that changes to all the others.
@@ -910,7 +910,7 @@ private impl IndexSimplifier
 
         let isShift = isPowerOfTwo(term.factor)
         let factor  = .constant(function, isShift ? Swag.trailingZeros(term.factor) : term.factor, position)
-        return .emit(function, IrInst{isShift ? .Shl : .Mul, .I64, NoValue, term.value, factor, position, 0})
+        return .emit(function, IrInst{isShift ? .Shl : .Mul, .I64, NoValue, term.value, factor, position})
     }
 
     // Finds in `terms`, and in `offset` for its constant part, what the address of access `at` adds up.

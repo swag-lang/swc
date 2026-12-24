@@ -1,4 +1,4 @@
-//! Format: JPEG XL modular still images (ISO/IEC 18181-1).
+//! Format: JPEG XL modular images (ISO/IEC 18181-1).
 //! Supported: 8- and 16-bit grayscale and RGB, with optional alpha.
 //! Role: Writes a lossless modular frame, its table of contents, and entropy-coded groups.
 
@@ -105,21 +105,49 @@ func writeDepth(output: *BitOutput, wide: bool)
     }
 }
 
-func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orientation: u32, alpha, wide, associated: bool, profile: [..] const u8) fail
+// What every frame of a codestream shares.
+internal struct CodestreamSettings
 {
+    width, height, channels:    u32
+    gamma, loops:               u32
+    orientation:                u32 = 1
+    wide, associated, animated: bool
+    profile:                    [..] const u8
+}
+
+internal func writeImageHeader(output: *BitOutput, settings: *const CodestreamSettings) fail
+{
+    let gamma  = settings.gamma
+    let wide   = settings.wide
+    let hasIcc = settings.profile.count != 0
+    let rgb    = settings.channels >= 3
+    let alpha  = settings.channels == 2 or settings.channels == 4
     output.put(16, 0x0AFF)
     output.put(1, 0)     // Full-range dimensions.
-    try output.tier(height - 1, SizeTiers)
+    try output.tier(settings.height - 1, SizeTiers)
     output.put(3, 0)     // Explicit aspect ratio.
-    try output.tier(width - 1, SizeTiers)
+    try output.tier(settings.width - 1, SizeTiers)
 
     output.put(1, 0)     // Explicit image metadata.
-    let oriented = orientation != 1
-    output.put(1, cast(u32, oriented))
-    if oriented
+    let extended = settings.orientation != 1 or settings.animated
+    output.put(1, cast(u32, extended))
+    if extended
     {
-        output.put(3, orientation - 1)
-        output.put(3, 0)     // No intrinsic size, preview, or animation.
+        output.put(3, settings.orientation - 1)
+        output.put(2, 0)     // No intrinsic size or preview.
+        output.put(1, cast(u32, settings.animated))
+        if settings.animated
+        {
+            output.put(2, 1)     // A thousand ticks
+            output.put(2, 0)     // each second.
+            output.put(2, settings.loops ? 3_u32 : 0_u32)
+            if settings.loops
+            {
+                output.put(32, settings.loops)
+            }
+
+            output.put(1, 0)     // No time codes.
+        }
     }
 
     writeDepth(output, wide)
@@ -127,7 +155,7 @@ func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orient
     output.put(2, cast(u32, alpha))
     if alpha
     {
-        let defaults = not (wide or associated)
+        let defaults = not (wide or settings.associated)
         output.put(1, cast(u32, defaults))
         if not defaults
         {
@@ -135,13 +163,11 @@ func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orient
             writeDepth(output, wide)
             output.put(2, 0)     // Full-resolution alpha.
             output.put(2, 0)     // Empty name.
-            output.put(1, cast(u32, associated))
+            output.put(1, cast(u32, settings.associated))
         }
     }
 
     output.put(1, 0)     // Samples use their declared RGB color space.
-    let rgb          = channels >= 3
-    let hasIcc       = profile.count != 0
     let defaultColor = rgb and not gamma and not hasIcc
     output.put(1, cast(u32, defaultColor))
     if not defaultColor
@@ -171,7 +197,7 @@ func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orient
         }
     }
 
-    if oriented
+    if extended
     {
         output.put(1, 1)     // Default SDR tone mapping.
     }
@@ -180,13 +206,36 @@ func writeImageHeader(output: *BitOutput, width, height, channels, gamma, orient
     output.put(1, 1)     // Default transform data.
     if hasIcc
     {
-        try writeIcc(output, profile)
+        try writeIcc(output, settings.profile)
     }
 
     output.align()
 }
 
-func writeFrameHeader(output: *BitOutput, alpha: bool)
+// The place of a frame in an animation. A still image is one last frame that covers the canvas.
+internal struct FrameSettings
+{
+    animated:   bool
+    last:       bool = true
+    durationMs: u32
+    area:       AnimationArea
+    isCropped, isReference: bool
+}
+
+// The slot that keeps the canvas for the frames that replace a part of it. Slot 0 keeps nothing
+// from a frame that has a duration.
+const CanvasSlot = 1_u32
+
+func writeBlend(output: *BitOutput, frame: *const FrameSettings)
+{
+    output.put(2, 0)     // Replace blending.
+    if frame.isCropped
+    {
+        output.put(2, CanvasSlot)
+    }
+}
+
+internal func writeFrameHeader(output: *BitOutput, frame: *const FrameSettings, alpha: bool) fail
 {
     output.put(1, 0)     // Explicit frame parameters.
     output.put(2, 0)     // Regular frame.
@@ -201,14 +250,39 @@ func writeFrameHeader(output: *BitOutput, alpha: bool)
 
     output.put(2, 1)     // 256-square groups.
     output.put(2, 0)     // Single pass.
-    output.put(1, 0)     // Canvas size and origin.
-    output.put(2, 0)     // Replace blending.
-    if alpha
+    output.put(1, cast(u32, frame.isCropped))
+    if frame.isCropped
     {
-        output.put(2, 0)
+        // The origin is signed, with the sign in the lowest bit.
+        const CropTiers: [4] Tier = [{8, 0}, {11, 256}, {14, 2304}, {30, 18688}]
+        try output.tier(2 * frame.area.x, CropTiers)
+        try output.tier(2 * frame.area.y, CropTiers)
+        try output.tier(frame.area.width, CropTiers)
+        try output.tier(frame.area.height, CropTiers)
     }
 
-    output.put(1, 1)     // Last frame.
+    writeBlend(output, frame)
+    if alpha
+    {
+        writeBlend(output, frame)
+    }
+
+    if frame.animated
+    {
+        output.put(2, 3)
+        output.put(32, frame.durationMs)
+    }
+
+    output.put(1, cast(u32, frame.last))
+    if not frame.last
+    {
+        output.put(2, frame.isReference ? CanvasSlot : 0_u32)
+        if frame.isReference and not frame.isCropped
+        {
+            output.put(1, 0)     // Kept after the color transform.
+        }
+    }
+
     output.put(2, 0)     // Empty frame name.
     output.put(1, 0)     // Explicit loop filter options.
     output.put(1, 0)     // Gaborish disabled.
@@ -608,11 +682,11 @@ func writeGroups!{T}(work: *const GroupWriteWork)
     writeGroupLane!{T}(work, 0, lanes)
 }
 
-func writePayload!{T}(output: *ConcatBuffer, header: *BitOutput, source: *const Image, palette: *const PaletteImage, channels: u32, swapped: bool, width, height, columns: u32, groupCount, dcCount: u64) fail
+func writePayload!{T}(output: *ConcatBuffer, source: *const Image, palette: *const PaletteImage, channels: u32, swapped: bool, width, height, columns: u32, groupCount, dcCount: u64) fail
 {
     let indexed        = palette.count != 0
     let sampleChannels = indexed ? 1_u32 : channels
-    var globalGroup: BitOutput
+    var header, globalGroup: BitOutput
     let models         = makeModels!{T}(source, sampleChannels)
     writeTree(ref globalGroup, ref models)
     if indexed
@@ -678,13 +752,12 @@ func writePayload!{T}(output: *ConcatBuffer, header: *BitOutput, source: *const 
     }
 }
 
-func writeImage!{T}(output: *ConcatBuffer, image: *const Image, gamma, orientation: u32, profile: [..] const u8) fail
+// Writes the table of contents and the groups that follow a frame header.
+func writeSections!{T}(output: *ConcatBuffer, image: *const Image, channels: u32) fail
 {
-    let width    = cast(u32, image.width)
-    let height   = cast(u32, image.height)
-    let channels = cast(u32, image.pixelFormat.bitsPerPixel() / (8 * #sizeof(T)))
-    let alpha    = channels == 2 or channels == 4
-    let swapped  = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
+    let width   = cast(u32, image.width)
+    let height  = cast(u32, image.height)
+    let swapped = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
     var palette: PaletteImage
     #static if T == u8
     {
@@ -696,35 +769,106 @@ func writeImage!{T}(output: *ConcatBuffer, image: *const Image, gamma, orientati
     let rows       = (height + GroupSide - 1) / GroupSide
     let groupCount = cast(u64, columns) * rows
     let dcCount    = cast(u64, (width + DcGroupSide - 1) / DcGroupSide) * ((height + DcGroupSide - 1) / DcGroupSide)
-    if groupCount + dcCount + 2 > 65536
-    {
-        fail UnsupportedFormatError{"JPEG XL frame exceeds the group count limit"}
-    }
-
-    var header: BitOutput
-    try writeImageHeader(ref header, width, height, channels, gamma, orientation, alpha, T == u16, image.alphaMode == .Premultiplied, profile)
-    writeFrameHeader(ref header, alpha)
     if indexed and palette.count > 256
     {
-        try writePayload!{u16}(output, ref header, ref palette.indices, ref palette, channels, false,
+        try writePayload!{u16}(output, ref palette.indices, ref palette, channels, false,
                                width, height, columns, groupCount, dcCount)
     }
     else
     {
         let source = indexed ? ref palette.indices : image
-        try writePayload!{T}(output, ref header, source, ref palette, channels, swapped,
+        try writePayload!{T}(output, source, ref palette, channels, swapped,
                              width, height, columns, groupCount, dcCount)
+    }
+}
+
+internal func checkFrameSize(width, height: u32) fail
+{
+    let groups    = cast(u64, (width + GroupSide - 1) / GroupSide) * ((height + GroupSide - 1) / GroupSide)
+    let lowGroups = cast(u64, (width + DcGroupSide - 1) / DcGroupSide) * ((height + DcGroupSide - 1) / DcGroupSide)
+    if groups + lowGroups + 2 > 65536
+    {
+        fail UnsupportedFormatError{"JPEG XL frame exceeds the group count limit"}
+    }
+}
+
+internal func sampleBytes(format: PixelFormat)->u32 fail
+{
+    switch format
+    {
+    case .Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8: return 1
+    case .Gray16, .GrayAlpha16, .RGB16, .RGBA16: return 2
+    default: fail UnsupportedFormatError{"JPEG XL output requires unsigned 8- or 16-bit grayscale or RGB"}
+    }
+}
+
+internal func writeFrameData(output: *ConcatBuffer, image: *const Image) fail
+{
+    let bytes    = try sampleBytes(image.pixelFormat)
+    let channels = cast(u32, image.pixelFormat.bitsPerPixel()) / (8 * bytes)
+    if bytes == 1
+    {
+        try writeSections!{u8}(output, image, channels)
+    }
+    else
+    {
+        try writeSections!{u16}(output, image, channels)
     }
 }
 
 func writeCodestream(output: *ConcatBuffer, image: *const Image, gamma, orientation: u32, profile: [..] const u8) fail
 {
-    switch image.pixelFormat
+    let bytes    = try sampleBytes(image.pixelFormat)
+    let settings = CodestreamSettings{
+        width: cast(u32, image.width),
+        height: cast(u32, image.height),
+        channels: cast(u32, image.pixelFormat.bitsPerPixel()) / (8 * bytes),
+        gamma: gamma,
+        orientation: orientation,
+        wide: bytes == 2,
+        associated: image.alphaMode == .Premultiplied,
+        profile: profile}
+    try checkFrameSize(settings.width, settings.height)
+
+    var header: BitOutput
+    try writeImageHeader(ref header, ref settings)
+    let frame: FrameSettings
+    try writeFrameHeader(ref header, ref frame, settings.channels == 2 or settings.channels == 4)
+    output.addBytes(header.bytes.toSlice())
+    try writeFrameData(output, image)
+}
+
+// The metadata records that change what the encoder writes.
+internal struct EncodeMetadata
+{
+    exif, profile: [..] const u8
+    gamma:         u32
+}
+
+internal func readEncodeMetadata(image: *const Image)->EncodeMetadata
+{
+    var result = EncodeMetadata{exif: [], profile: []}
+    for ref record in image.metadata
     {
-    case .Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8: try writeImage!{u8}(output, image, gamma, orientation, profile)
-    case .Gray16, .GrayAlpha16, .RGB16, .RGBA16: try writeImage!{u16}(output, image, gamma, orientation, profile)
-    default: fail UnsupportedFormatError{"JPEG XL output requires unsigned 8- or 16-bit grayscale or RGB"}
+        if (record.isTag("EXIF") or record.isTag("Exif")) and record.value.count
+        {
+            result.exif = record.value.toSlice()
+        }
+        else if record.isTag("ICC") and record.value.count
+        {
+            result.profile = record.value.toSlice()
+        }
+        else if record.isTag("gAMA") and record.value.count == 4
+        {
+            let value = boxWord(record.value.storage())
+            if value <= 100_000
+            {
+                result.gamma = value * 100
+            }
+        }
     }
+
+    return result
 }
 
 internal struct Encoder {}
@@ -740,38 +884,16 @@ internal impl IImageEncoder for Encoder
             fail BadParameterError{"JPEG XL modular encoding does not take options"}
         }
 
-        var exif:    [..] const u8 = []
-        var profile: [..] const u8 = []
-        var gamma:   u32
-        for ref record in image.metadata
-        {
-            if (record.isTag("EXIF") or record.isTag("Exif")) and record.value.count
-            {
-                exif = record.value.toSlice()
-            }
-            else if record.isTag("ICC") and record.value.count
-            {
-                profile = record.value.toSlice()
-            }
-            else if record.isTag("gAMA") and record.value.count == 4
-            {
-                let value = boxWord(record.value.storage())
-                if value <= 100_000
-                {
-                    gamma = value * 100
-                }
-            }
-        }
-
+        let records     = readEncodeMetadata(ref image)
         let orientation = Exif.orientationOf(image.metadata.toSlice())
-        if not exif.count
+        if not records.exif.count
         {
-            try writeCodestream(buffer, ref image, gamma, orientation, profile)
+            try writeCodestream(buffer, ref image, records.gamma, orientation, records.profile)
             return
         }
 
         var codestream: ConcatBuffer
-        try writeCodestream(ref codestream, ref image, gamma, orientation, profile)
-        writeContainer(buffer, exif, ref codestream)
+        try writeCodestream(ref codestream, ref image, records.gamma, orientation, records.profile)
+        writeContainer(buffer, records.exif, ref codestream)
     }
 }

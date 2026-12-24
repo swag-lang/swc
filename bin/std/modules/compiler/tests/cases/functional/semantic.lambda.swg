@@ -132,7 +132,7 @@
     expectMessages("func go(v: s32, f: func(s32)->s32)->s32 => f(v)\n#main { var k = 3\n k += 1\n Swag.print(go(4, func(x) => x * k)) }",
                    "4:34 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'k'; [help] use a closure expression if you need to capture outer locals\n2:13 sema_note_capture_source_declared_here: outer-scope variable 'k' is declared here")
     expectMessages("func go(v: s32, f: func(s32)->s32)->s32 => f(v)\nfunc bad(v: s32)->s32 fail { if v == 1 { fail \"no\" }\n return v }\n#main { Swag.print(go(1, ref bad)) }",
-                   "4:26 sema_err_cannot_cast: argument 2 for call to 'go' has type 'func(s32)->s32 fail', but parameter 'f' needs 'func(s32)->s32'\n1:17 sema_note_parameter_declared_here: parameter 'f' of 'go' is declared here")
+                   "4:26 sema_err_cannot_cast: argument 2 for call to 'go' has type 'func(v: s32)->s32 fail', but parameter 'f' needs 'func(s32)->s32'\n1:17 sema_note_parameter_declared_here: parameter 'f' of 'go' is declared here")
     expectMessages("#main { let f: func(s32)->s32 fail = func(x) { if x > 3 { fail \"a\" }\n return x }\n Swag.print(expect f(1)) }",
                    "1:59 sema_err_fail_outside_fallible_context: 'fail' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here")
 }
@@ -215,7 +215,7 @@
                discard d
            }"""
     let expected =
-        """11:11 sema_err_binary_operand_type: binary operator '+=' cannot be applied to types 'Sig' and 'func(*Button)'
+        """11:11 sema_err_binary_operand_type: binary operator '+=' cannot be applied to types 'Sig' and 'func(b: *Button)'
            11:5 sema_note_operand_has_type: operand has type 'Sig'
            12:13 sema_err_cannot_copy_signal: cannot copy signal 'Sig', because its callbacks belong to the object that owns it; [help] connect the callbacks again on the new owner
            13:13 sema_err_cannot_copy_signal: cannot copy a value of type 'Icon', because its signal 'Sig' keeps its callbacks with this object; [help] transfer ownership with '#move', or connect the callbacks again on the new owner"""

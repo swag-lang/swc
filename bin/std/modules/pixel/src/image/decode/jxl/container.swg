@@ -10,12 +10,61 @@ const SignatureBox: [12] u8 = [0, 0, 0, 12, 'J', 'X', 'L', ' ', 13, 10, 0x87, 10
 const CompleteBox = 0x6A786C63_u32     // jxlc
 const PartialBox  = 0x6A786C70_u32     // jxlp
 const ExifBox     = 0x45786966_u32
+const XmpBox      = 0x786D6C20_u32     // "xml " box.
+const JpegBox     = 0x6A627264_u32     // jbrd
+const BrotliBox   = 0x62726F62_u32     // brob, a compressed box of another type.
 const FirstBox    = 0x4A584C20_u32     // The signature of another file.
 
-struct CodestreamView
+const MaxMetadataBytes = 64_u64 * 1024 * 1024
+
+internal struct CodestreamView
 {
     bytes: [..] const u8 = ""
-    exif:  [..] const u8 = ""
+    exif:  Array!{u8}     // A TIFF block.
+    xmp:   Array!{u8}
+    jpeg:  [..] const u8 = ""     // What the original JPEG has beyond the picture.
+}
+
+// Keeps the metadata of a box, which can be compressed. A damaged one does not prevent reading the picture.
+func readMetadataBox(view: *CodestreamView, kind: u32, body: [..] const u8)
+{
+    var source = kind
+    var plain  = body
+    var unpacked: Array!{u8}
+    if kind == BrotliBox
+    {
+        if body.count < 4
+        {
+            return
+        }
+
+        source = boxWord(body.buffer)
+        if source != ExifBox and source != XmpBox
+        {
+            return
+        }
+
+        unpacked = catch Compress.Brotli.decompress(body[4 to], MaxMetadataBytes) { return; }
+        plain    = unpacked.toSlice()
+    }
+
+    switch source
+    {
+    case ExifBox:
+        if plain.count >= 4
+        {
+            let tiff = cast(u64, boxWord(plain.buffer)) + 4
+            if tiff < plain.count
+            {
+                view.exif.clear()
+                view.exif.add(plain[tiff to])
+            }
+        }
+
+    case XmpBox:
+        view.xmp.clear()
+        view.xmp.add(plain)
+    }
 }
 
 #[Swag.Inline]
@@ -106,15 +155,11 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
                 finished     = true
             }
 
-        case ExifBox:
-            if body.count >= 4
-            {
-                let tiff = cast(u64, boxWord(body.buffer)) + 4
-                if tiff < body.count
-                {
-                    result.exif = body[tiff to]
-                }
-            }
+        case ExifBox, XmpBox, BrotliBox:
+            readMetadataBox(ref result, kind, body)
+
+        case JpegBox:
+            result.jpeg = body
         }
 
         offset += size

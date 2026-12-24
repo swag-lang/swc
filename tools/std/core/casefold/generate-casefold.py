@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_SOURCE = Path(__file__).resolve().parent / "data/CaseFolding.txt"
-DEFAULT_OUTPUT = REPO_ROOT / "bin/std/modules/core/src/text/casefoldtables.swg"
+DEFAULT_OUTPUT = REPO_ROOT / "std/modules/core/src/text/casefoldtables.swg"
 EXPECTED_VERSION = "CaseFolding-17.0.0.txt"
 MAX_MAPPING_LENGTH = 3
 

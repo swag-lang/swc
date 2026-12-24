@@ -18,7 +18,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-DEFAULT_OUTPUT = REPO_ROOT / "bin/apps/modules/swagscope/src/viewers/font/unicoderanges.data.swg"
+DEFAULT_OUTPUT = REPO_ROOT / "apps/modules/swagscope/src/viewers/font/unicoderanges.data.swg"
 UNICODE_VERSION = "17.0.0"
 LAST_CODEPOINT = 0x10FFFF
 UNASSIGNED = "Zzzz"

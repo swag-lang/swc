@@ -50,7 +50,7 @@ def build(repo, work, source):
     command = [compiler, "build", "-d", work / "src", "--module-file", work / "module.swg",
                "-n", "bistrobench", "-bc", "release", "--out-dir", work / "out",
                "--work-dir", work / "work"]
-    subprocess.run(command, cwd=work, env=dict(os.environ, SWAG_PATH=str(repo / "bin")), check=True)
+    subprocess.run(command, cwd=work, env=dict(os.environ, SWAG_PATH=str(repo)), check=True)
     return work / "out/bistrobench.exe"
 
 

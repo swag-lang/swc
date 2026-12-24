@@ -20,10 +20,10 @@ historical context unless the prompt says otherwise; measure again when a campai
 Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
 cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
 must not cost memory and memory must not cost speed, so measure both before claiming a
-quantitative win. Campaign 7 covers `bin/runtime/` and the standard modules used by shipped
+quantitative win. Campaign 7 covers `runtime/` and the standard modules used by shipped
 applications, in substance and presentation alike; a formatter pass alone completes neither.
 
-The compiler of every campaign is `swc`, written in Swag: its module is `bin/std/modules/compiler` and its
+The compiler of every campaign is `swc`, written in Swag: its module is `std/modules/compiler` and its
 program is `tools/compiler/swc`. `python tools/tool.py swc` builds it with its predecessor, in release and in
 devmode, and the other commands of `tools/tool.py` use it. Open work of the compiler is in
 [std.compiler.md](std.compiler.md).
@@ -53,7 +53,7 @@ These rules apply to every campaign. A prompt that departs from one says so expl
   and do not park it in the backlog or the report. A prompt's restrictions on planned work never
   prevent such a repair. A failed idea with no defect is simply reverted. A genuine external
   blocker is described precisely and does not complete the campaign.
-- Keep the build number of `bin/std/modules/compiler/src/version.swg` unchanged: only
+- Keep the build number of `std/modules/compiler/src/version.swg` unchanged: only
   `python tools/tool.py swc published` increments it, once a release is public. Clear the kept code of the scripts with
   `swc clean --cache` when an older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
   outside the checkout.
@@ -70,7 +70,7 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
 Validate the repository on Windows first, then on native Linux. Use the release swc for
-campaign builds and tests under bin/. On Windows, validate both release and devmode program
+campaign builds and tests in the Swag workspaces. On Windows, validate both release and devmode program
 configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
 program configuration as independent choices when diagnosing a failure.
 
@@ -82,7 +82,7 @@ Execution order
    guidance in tools/README.md. Work in the main checkout on master. Record the starting
    commit, git status, existing local changes, and toolchain versions. Preserve local work.
    Keep logs outside the checkout.
-   Review the dependency layers described in bin/PORTABILITY.md when a change touches native imports.
+   Review the dependency layers described in docs/portability.md when a change touches native imports.
 
    For a local Windows session, including a resumed campaign, keep the unlocked desktop
    available throughout each validation phase. Run the long commands through
@@ -96,7 +96,7 @@ Execution order
    Record the hash of the release swc of each host. Build both from the same committed sources, each
    one in its own checkout, and keep each host's build outputs and caches separate.
 
-2. On Windows, run shared step A to build swc and the bin/ workspaces.
+2. On Windows, run shared step A to build swc and the Swag workspaces.
    Also compile the core standard module once with `--debug` to verify debug output generation;
    this is a compilation check, not an additional test pass.
 3. Run repository maintenance once with the release swc. Rebuild only targets whose
@@ -244,8 +244,8 @@ Repository maintenance
    - Run python tools/tool.py format. Review the diff and verify that a second pass changes nothing.
    - Run python tools/tool.py docs -bc release to generate std and reference help. Review the diff and
      verify idempotence with a second generation. On a Linux-only host, use Release format
-     -d bin and doc --workspace <bin/std or bin/reference>
-     --doc-output-dir bin/help -bc release for target-specific validation. The
+     -d <workspace> and doc --workspace <std or reference>
+     --doc-output-dir site -bc release for target-specific validation. The
      canonical help publication also needs the mixed-target sequence in python tools/tool.py docs.
    - Review backlog entries and actionable TODO/FIXME/HACK/XXX markers. Keep the backlog
       limited to unresolved outcomes and remove completed or disproved entries. Clean only
@@ -368,10 +368,10 @@ Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
 points to first, then docs/design/compiler/README.md, backlog/std.compiler.md, and the language
-reference page bin/reference/modules/language/src/013_004_borrowing.swg, which states what the
+reference page reference/modules/language/src/013_004_borrowing.swg, which states what the
 language currently guarantees.
 
-Keep durable module-boundary probes in bin/unittests. For an outside scratch module, verify the
+Keep durable module-boundary probes in tests. For an outside scratch module, verify the
 selected compiler and its resource root so `swag@std` resolves to the intended checkout.
 
 Use the latest accepted green campaign as the starting correctness reference. Begin with the
@@ -396,12 +396,12 @@ The classes that must be caught at compile time, with no annotation:
 
 The current tests exercise all four classes. Open ownership, escape and invalidation cases are
 tracked in backlog/std.compiler.md and backlog/language.design.md. The borrow rules live in
-bin/std/modules/compiler/src/analysis (borrowanalyzer.swg and its neighbours), are always on, and consult no attribute and no build
+std/modules/compiler/src/analysis (borrowanalyzer.swg and its neighbours), are always on, and consult no attribute and no build
 configuration - they are the language, and the reference says so. What stays under
 #[Swag.Sanity] is the other half: the analyses of the IR that PROVE a runtime fault (division by
 zero, overflow, null dereference, constant out-of-bounds, undefined read, use after free, use
-after move), in valueanalyzer.swg and releaseanalyzer.swg of the same directory. Tests live in bin/unittests/sanity - borrow_escape,
-borrow_invalidation, collection_mutation - and bin/unittests/safety.
+after move), in valueanalyzer.swg and releaseanalyzer.swg of the same directory. Tests live in tests/sanity - borrow_escape,
+borrow_invalidation, collection_mutation - and tests/safety.
 
 Read those entries before choosing a round. Exercise both missed faults and incorrect rejections.
 
@@ -409,7 +409,7 @@ THE LOOP
 
 For each coherent batch of related checks, in this order, and do not skip step 1:
 
-  1. Write the tests first, both halves. The positives that MUST fire, in bin/unittests/sanity,
+  1. Write the tests first, both halves. The positives that MUST fire, in tests/sanity,
      and - this is the half that decides whether the check is usable - the negatives that must
      stay SILENT: an interface or pointer to the value itself, a method that only reads or assigns
      fields, a view rebound after the container grew, a container of views whose owner outlives
@@ -422,7 +422,7 @@ For each coherent batch of related checks, in this order, and do not skip step 1
      the rule works across the repository, sweep the whole tree for false positives: python tools/tool.py build, python tools/tool.py std, python tools/tool.py apps, python tools/tool.py examples, and python tools/tool.py reference. Include test bodies: a build-only sweep misses them, including the
      standard-library cases that have exposed false positives. A clean sweep becomes evidence only
      after the check is proved to fire.
-  4. Triage every hit, one at a time, into exactly one of two buckets: a real defect in bin/ (fix
+  4. Triage every hit, one at a time, into exactly one of two buckets: a real defect in the Swag workspaces (fix
      it, it is a genuine find) or a false positive (fix the analysis). There is no third bucket.
   5. Never silence a false positive by narrowing the check until it stops firing. That is how a
      check ends up complete and useless, firing on nothing. If a shape genuinely cannot be judged,
@@ -432,7 +432,7 @@ For each coherent batch of related checks, in this order, and do not skip step 1
 
 DO NOT STOP AT THE FIRST FAILURE
 
-A new check that lights up forty call sites across bin/ has not failed - it has just started. Work
+A new check that lights up forty call sites across the Swag workspaces has not failed - it has just started. Work
 the list down. Expect several rounds where the analysis gets weaker before it gets stronger, and
 expect at least one shape that needs a piece of information sema does not currently keep. When
 that happens, the answer is usually to extend the summary that already crosses module boundaries
@@ -450,7 +450,7 @@ RULES
     is out of scope - say so and record why.
   - False positives are the only thing that can kill this. Weigh every design choice by what it
     would reject that is correct.
-  - Test summaries that cross a module boundary with fixtures under bin/unittests and verify
+  - Test summaries that cross a module boundary with fixtures under tests and verify
     the standard-library resolution for outside scratch probes.
   - A clean sweep is only evidence once you have proved the check fires. Plant a deliberate fault
     in a module that imports std, watch it be reported, then remove it - a check that silently
@@ -463,7 +463,7 @@ RULES
     `-bc release` and `-bc devmode` explicitly.
   - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
     Measure it.
-  - Every defect the analysis finds in bin/ gets fixed in the same campaign. That is the proof the
+  - Every defect the analysis finds in the Swag workspaces gets fixed in the same campaign. That is the proof the
     check is worth having.
 
 REPORT
@@ -683,7 +683,7 @@ RULES
   - Peak working set is the number, not allocations or bytes requested.
   - Compile time is a hard constraint. Measure it alongside memory when judging a retained memory
     gain, using order-alternated medians for quantitative claims rather than timing every edit.
-  - Check the allocators that the compiler uses, those of `bin/runtime` and of Core. Track address
+  - Check the allocators that the compiler uses, those of `runtime` and of Core. Track address
     reservations, committed pages and working set separately, including pages that have been decommitted.
   - Coordinate with campaign 4 on parallel stages: each one can multiply the peak by the number of its
     threads. Evaluate its structural changes together with this campaign's at
@@ -713,7 +713,7 @@ validating the source still follows the common repair rule.
 
 SCOPE
 
-Restrict edits to bin/std/modules/compiler, its tests and helpers, and tools/compiler/swc. Exclude
+Restrict edits to std/modules/compiler, its tests and helpers, and tools/compiler/swc. Exclude
 language behavior, the public API of the module, diagnostic wording, command-line behavior, serialized
 formats, ABI, runtime contracts and cache formats.
 
@@ -858,8 +858,8 @@ result. Report structural dependency counts when useful, but no timing or memory
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
 
-You are running the Swag code-health campaign for `bin/runtime/` and the standard modules under
-`bin/std/modules/` that shipped applications use, directly or through module dependencies. Improve
+You are running the Swag code-health campaign for `runtime/` and the standard modules under
+`std/modules/` that shipped applications use, directly or through module dependencies. Improve
 both their substance and presentation, just as prompt 6 cleans up swc itself. Read AGENTS.md, then
 the skills modify-swag-codebase, validate-swag-changes, write-idiomatic-swag-code and its
 references/readability.md, design-swag-bin-modules, and write-swag-public-api-docs. Read
@@ -883,9 +883,9 @@ of their own. Keep already clear code unchanged; do not manufacture churn to dem
 
 SCOPE: RUNTIME AND STANDARD MODULES USED BY APPS
 
-The in-scope code is `bin/runtime/`, its tests and helpers under `bin/unittests/native/runtime/`,
-and the transitive dependency closure of the `bin/std/modules/` modules imported by shipped
-applications in `bin/apps/`. Determine that closure from application module descriptors and
+The in-scope code is `runtime/`, its tests and helpers under `tests/native/runtime/`,
+and the transitive dependency closure of the `std/modules/` modules imported by shipped
+applications in `apps/`. Determine that closure from application module descriptors and
 sources, then follow declared and conditional imports among standard modules. Record the resulting
 module list in campaign state so the scope is reproducible. The current shipped-app closure is
 `core`, `pixel`, `gui`, `audio`, `video`, `truetype`, `net`, `screen`, `win32`, and `linux`;
@@ -1059,14 +1059,14 @@ IMPROVE THE PLATFORM WHEN IT GETS IN THE WAY
 
 When idiomatic Swag is awkward because of a library defect, compiler defect, or missing language
 capability, investigate the cause. Fix discovered defects with focused regression coverage under
-the common rules; do not spread local workarounds across bin/. Surface syntax changes require
+the common rules; do not spread local workarounds across the Swag workspaces. Surface syntax changes require
 reference and editor updates. If a missing capability requires a design decision, keep that
 separate from a concrete defect and do not claim the affected area is complete until the decision
 and implementation are resolved.
 
 THE CAMPAIGN MAY END ONLY WHEN
 
-  - Every project-owned Swag source and public API family in `bin/runtime/`, its runtime-owned
+  - Every project-owned Swag source and public API family in `runtime/`, its runtime-owned
     tests and helpers, and the recorded app-used standard-module dependency closure has received
     semantic and visual review, with explicit per-file coverage and justified exclusions for
     generated or upstream material and intentional fixtures. No in-scope directory is silently

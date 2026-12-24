@@ -209,7 +209,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Next: choose flat dotted names or document the folders as the module convention, name the test
   files one way, merge the helpers into one `GoldenRig` over `renderScene`, remove the
   configuration branch, and describe the golden tests, the reduced BRDF table (std.prism.validation.008) and
-  the first-frame cost in `bin/std/modules/prism/tests/README.md` and `tools/README.md`.
+  the first-frame cost in `std/modules/prism/tests/README.md` and `tools/README.md`.
 - Done when: a reader finds a Prism golden by the same rule as a `gui` golden and the module has
   one golden helper.
 - Related: std.prism.validation.005, std.prism.validation.008

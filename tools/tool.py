@@ -99,8 +99,8 @@ def module_names(workspace):
     return sorted(path.name for path in (workspace / 'modules').iterdir() if path.is_dir())
 
 
-def source_stages(compiler, bin_root, suite, options, output_root=None):
-    output_root = output_root or bin_root / 'unittests/.output'
+def source_stages(compiler, source_root, suite, options, output_root=None):
+    output_root = output_root or source_root / 'tests/.output'
     flags = {'lexer': ['--lex-only'], 'parser': ['--syntax-only'], 'sema': ['--sema-only'],
              'jit': ['--no-output'], 'safety': ['--no-output', '--tag', 'Swag.AllocatorSafety'],
              'sanity': ['--no-output'], 'native': []}[suite]
@@ -118,7 +118,7 @@ def source_stages(compiler, bin_root, suite, options, output_root=None):
         # An expected-error fixture holds no test: natively it would link a program without '#main'.
         if directory.startswith('errors/native'):
             stage_options = [option for option in stage_options if option != '--no-test-jit']
-        command = [str(compiler), 'test', '--directory', str(bin_root / 'unittests' / directory),
+        command = [str(compiler), 'test', '--directory', str(source_root / 'tests' / directory),
                    '--module-namespace', suite.capitalize(), '--artifact-kind', 'executable',
                    '--num-cores', workers, *flags,
                    '--out-dir', str(output_root / 'out' / directory),
@@ -127,8 +127,8 @@ def source_stages(compiler, bin_root, suite, options, output_root=None):
     return stages
 
 
-def workspace_stages(compiler, bin_root, options, *, windows=False, modules=None, script=True, execution=None):
-    workspace = bin_root / 'unittests/workspace'
+def workspace_stages(compiler, source_root, options, *, windows=False, modules=None, script=True, execution=None):
+    workspace = source_root / 'tests/workspace'
     cfg = option_value(options, ('-bc', '--build-cfg'), 'devmode')
     workers = option_value(options, ('-j', '--num-cores'), '0')
     extension = '.dll' if windows else '.so'
@@ -195,8 +195,8 @@ VULKAN_TAG = 'integration.renderer.vulkan'
 LONG_VULKAN_TAG = VULKAN_TAG + '.long'
 
 
-def module_stage(compiler, bin_root, workspace, action, module, options, *, child_compiler=False):
-    command = [str(compiler), action, '--workspace', str(bin_root / workspace)]
+def module_stage(compiler, source_root, workspace, action, module, options, *, child_compiler=False):
+    command = [str(compiler), action, '--workspace', str(source_root / workspace)]
     if module:
         command += ['--workspace-module', module]
     if action == 'test':
@@ -211,24 +211,24 @@ def module_stage(compiler, bin_root, workspace, action, module, options, *, chil
     return Stage(workspace + ('-' + module if module else ''), [*command, '--num-cores', '0', *options])
 
 
-def compiler_stages(compiler, bin_root, suite, options, *, devmode=False, windows=False):
+def compiler_stages(compiler, source_root, suite, options, *, devmode=False, windows=False):
     stages = []
     for name in COMPILER_SUITES if suite is None else (suite,):
         if name == 'workspace':
-            stages += workspace_stages(compiler, bin_root, options, windows=windows)
+            stages += workspace_stages(compiler, source_root, options, windows=windows)
         elif name in SOURCE_SUITES:
-            stages += source_stages(compiler, bin_root, name, options)
+            stages += source_stages(compiler, source_root, name, options)
         else:
             raise ValueError(f'unknown compiler suite {name!r}; choose from {", ".join(COMPILER_SUITES)}')
     return stages
 
 
-def tagged_modules(bin_root, *, windows, files=()):
+def tagged_modules(source_root, *, windows, files=()):
     foreign_suffix = '.linux.swg' if windows else '.win32.swg'
     foreign_os = ('#os == Swag.TargetOs.Linux', 'LINUX') if windows else ('#os == Swag.TargetOs.Windows', 'WINDOWS')
     files = tuple(part.replace('\\', '/').lower() if windows else part for part in files)
     for workspace in WORKSPACES:
-        for cases in sorted((bin_root / workspace / 'modules').glob('*/tests/cases')):
+        for cases in sorted((source_root / workspace / 'modules').glob('*/tests/cases')):
             tags = set()
             for case in cases.rglob('*.swg'):
                 path = case.as_posix().lower() if windows else case.as_posix()
@@ -266,9 +266,9 @@ def default_integration_tags(windows):
             'integration.application.journey', 'integration.desktop.input')
 
 
-def list_integrations(bin_root, *, windows):
+def list_integrations(source_root, *, windows):
     modules_by_tag = {}
-    for workspace, module, tags in tagged_modules(bin_root, windows=windows):
+    for workspace, module, tags in tagged_modules(source_root, windows=windows):
         for tag in tags:
             if tag.startswith('integration.'):
                 modules_by_tag.setdefault(tag, []).append(f'{workspace}/{module}')
@@ -278,28 +278,28 @@ def list_integrations(bin_root, *, windows):
         print(f'{tag} [{mode}]: {", ".join(modules)}')
 
 
-def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows):
+def test_pass_stages(compiler, source_root, test_pass, options, *, devmode, windows):
     selected_tags = tuple(dict.fromkeys(option_values(options, ('--test-tag',))))
     if selected_tags and test_pass != 'integrations':
         raise ValueError(f'the {test_pass!r} pass selects its own test tags')
 
     if test_pass == 'functional':
-        stages = compiler_stages(compiler, bin_root, None, options, devmode=devmode, windows=windows)
-        golden_workspaces = {workspace for workspace, _, tags in tagged_modules(bin_root, windows=windows)
+        stages = compiler_stages(compiler, source_root, None, options, devmode=devmode, windows=windows)
+        golden_workspaces = {workspace for workspace, _, tags in tagged_modules(source_root, windows=windows)
                              if 'golden' in tags}
         functional_options = [*options, '--test-tag', '!golden']
         # An explicit filter that selects zero tests fails. Some workspaces only compile examples.
-        return stages + [module_stage(compiler, bin_root, workspace, 'test', None,
+        return stages + [module_stage(compiler, source_root, workspace, 'test', None,
                                       functional_options if workspace in golden_workspaces else options)
                          for workspace in WORKSPACES]
 
     if test_pass == 'smoke':
         stages = []
         if windows:
-            for script in sorted((bin_root / 'examples/scripts').glob('*.swgs')):
+            for script in sorted((source_root / 'examples/scripts').glob('*.swgs')):
                 command = [str(compiler), 'smoke', '-f', str(script), '--num-cores', '0', *options]
                 stages.append(Stage(f'smoke-{script.stem}', command))
-        return stages + [module_stage(compiler, bin_root, workspace, 'smoke', None, options)
+        return stages + [module_stage(compiler, source_root, workspace, 'smoke', None, options)
                          for workspace in ('examples', 'apps')]
 
     if test_pass == 'goldens':
@@ -320,7 +320,7 @@ def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows
     files = tuple(option_values(options, ('--test-file',)))
     stages = []
     found = set()
-    for workspace, module, available in tagged_modules(bin_root, windows=windows, files=files):
+    for workspace, module, available in tagged_modules(source_root, windows=windows, files=files):
         module_tags = [tag for tag in tags if tag in available]
         if module_tags:
             found.update(module_tags)
@@ -328,7 +328,7 @@ def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows
             if not windows and any(tag in module_tags for tag in (VULKAN_TAG, LONG_VULKAN_TAG)) and \
                option_value(options, ('--run-timeout',), None) is None:
                 filters += ['--run-timeout', str(LAVAPIPE_TEST_TIMEOUT_SECONDS)]
-            stages.append(module_stage(compiler, bin_root, workspace, 'test', module, [*options, *filters]))
+            stages.append(module_stage(compiler, source_root, workspace, 'test', module, [*options, *filters]))
     for tag in selected_tags:
         if tag not in found:
             raise ValueError(f'no integration tests declare {tag!r} in the selected files on this host')
@@ -337,7 +337,7 @@ def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows
     return stages
 
 
-def coverage_stages(compiler, bin_root, options, *, devmode, windows):
+def coverage_stages(compiler, source_root, options, *, devmode, windows):
     parser = argparse.ArgumentParser(prog='tool.py coverage')
     parser.add_argument('--suite', choices=('functional', 'goldens', 'parity', 'fast', 'full'), default='functional')
     parser.add_argument('--workspace', choices=('all', 'std', 'apps'), default='all')
@@ -358,53 +358,53 @@ def coverage_stages(compiler, bin_root, options, *, devmode, windows):
     flags = ['-bc', config, '--num-cores', str(args.workers)]
     flags += [arg for file in args.test_file for arg in ('--test-file', file)]
     if suite == 'goldens' and args.workspace == 'all' and not args.test_file:
-        return test_pass_stages(compiler, bin_root, 'goldens', flags, devmode=devmode, windows=windows)
+        return test_pass_stages(compiler, source_root, 'goldens', flags, devmode=devmode, windows=windows)
     workspaces = ('std', 'apps') if args.workspace == 'all' else (args.workspace,)
     if suite in ('goldens', 'parity'):
         tag = 'golden' if suite == 'goldens' else 'integration.renderer.opengl'
         owners = ([(args.workspace, args.module)] if args.module else
                   [(workspace, module) for workspace, module, tags in
-                   tagged_modules(bin_root, windows=windows, files=args.test_file)
+                   tagged_modules(source_root, windows=windows, files=args.test_file)
                    if workspace in workspaces and tag in tags])
         if not owners:
             raise ValueError(f'no tests tagged {tag!r} match the selected workspaces and files')
-        return [module_stage(compiler, bin_root, workspace, 'test', module, [*flags, '--test-tag', tag])
+        return [module_stage(compiler, source_root, workspace, 'test', module, [*flags, '--test-tag', tag])
                 for workspace, module in owners]
     if suite == 'functional' or config == 'devmode':
         flags += ['--test-tag', '!golden']
-    return [module_stage(compiler, bin_root, workspace, 'test', args.module, flags) for workspace in workspaces]
+    return [module_stage(compiler, source_root, workspace, 'test', args.module, flags) for workspace in workspaces]
 
 
-def documentation_stages(compiler, bin_root, options):
+def documentation_stages(compiler, source_root, options):
     workspace = option_value(options, ('--workspace',), 'all')
     module = option_value(options, ('--workspace-module',), None)
     if workspace not in ('all', 'std', 'reference'):
         raise ValueError('docs accepts --workspace std or reference')
     if module and workspace == 'all':
         raise ValueError('--workspace-module needs --workspace std or reference')
-    output = option_value(options, ('--doc-output-dir',), str(bin_root / 'help'))
+    output = option_value(options, ('--doc-output-dir',), str(source_root / 'site'))
     forwarded = without_options(options, ('--workspace', '--workspace-module', '--doc-output-dir'))
     common = ['--doc-output-dir', str(Path(output).resolve()), *forwarded]
     stages = []
     if workspace in ('all', 'std'):
         if module in (None, 'linux'):
             linux_options = without_options(common, ('--os',))
-            stages.append(Stage('docs-linux', [str(compiler), 'doc', '--workspace', str(bin_root / 'std'),
+            stages.append(Stage('docs-linux', [str(compiler), 'doc', '--workspace', str(source_root / 'std'),
                                               '--workspace-module', 'linux', '--num-cores', '0',
                                               *linux_options, '--os', 'linux']))
         if module != 'linux':
-            stages.append(module_stage(compiler, bin_root, 'std', 'doc', module, common))
+            stages.append(module_stage(compiler, source_root, 'std', 'doc', module, common))
     if workspace in ('all', 'reference'):
-        stages.append(module_stage(compiler, bin_root, 'reference', 'doc', module, common))
+        stages.append(module_stage(compiler, source_root, 'reference', 'doc', module, common))
     return stages
 
 
-def script_stages(compiler, bin_root, options):
+def script_stages(compiler, source_root, options):
     options = list(options)
     action = 'run'
     if options and options[0] in ('run', 'smoke'):
         action = options.pop(0)
-    folder = bin_root / 'examples/scripts'
+    folder = source_root / 'examples/scripts'
     if options and not options[0].startswith('-'):
         name = options.pop(0).removesuffix('.swgs')
         path = folder / (name + '.swgs')
@@ -418,29 +418,29 @@ def script_stages(compiler, bin_root, options):
                                              '--num-cores', '0', *options]) for script in scripts]
 
 
-def package_vault(bin_root, module, options, *, before_run=False, output=None):
+def package_vault(source_root, module, options, *, before_run=False, output=None):
     if module and module != 'swagvault':
         return
     cfg = option_value(options, ('-bc', '--build-cfg'), 'devmode')
     if '--debug' in options:
         cfg += '-debug'
     if output is None:
-        output = bin_root / 'apps/.output/swagvault/executable' / cfg / 'x86_64'
+        output = source_root / 'apps/.output/swagvault/executable' / cfg / 'x86_64'
     if not before_run and not (output / 'swagvault.exe').is_file():
         return
     output.mkdir(parents=True, exist_ok=True)
-    app = bin_root / 'apps/modules/swagvault'
+    app = source_root / 'apps/modules/swagvault'
     for source in (app / 'vendor/winfsp/runtime/winfsp-x64.dll', app / 'vendor/winfsp/runtime/winfsp-x64.sys',
                    app / 'LICENCE.md', app / 'THIRDPARTY.md'):
         shutil.copy2(source, output / source.name)
     shutil.copy2(app / 'vendor/winfsp/winfsp-2.2.26215.msi', output / 'winfsp.msi')
 
 
-def run_vault_integration(compiler, bin_root, options, environment):
+def run_vault_integration(compiler, source_root, options, environment):
     if options:
         raise ValueError('vault accepts only the compiler selection dm')
     build_options = ['-bc', 'release']
-    module = bin_root / 'apps/modules/swagvault'
+    module = source_root / 'apps/modules/swagvault'
     with tempfile.TemporaryDirectory(prefix='swagvault-integration-') as scratch:
         directory = Path(scratch) / 'output'
         work = Path(scratch) / 'work'
@@ -451,7 +451,7 @@ def run_vault_integration(compiler, bin_root, options, environment):
         result = execute([integration], environment)
         if result:
             return result
-        package_vault(bin_root, 'swagvault', build_options, before_run=True, output=directory)
+        package_vault(source_root, 'swagvault', build_options, before_run=True, output=directory)
         result = subprocess.call([str(directory / 'swagvault.exe')], cwd=directory, env=environment)
         report = directory / 'integration-result.txt'
         if report.is_file():
@@ -480,10 +480,10 @@ def execute(stages, environment, *, keep_going=False):
     return first_failure
 
 
-def accept_goldens(bin_root):
+def accept_goldens(source_root):
     """Promote reviewed pending text and image snapshots using the same rule on both hosts."""
     accepted = 0
-    for actual in sorted(bin_root.rglob('*')):
+    for actual in sorted(path for name in (*WORKSPACES, 'tests') for path in (source_root / name).rglob('*')):
         if not actual.is_file() or not actual.name.endswith(('.actual.txt', '.actual.png')):
             continue
         golden = actual.with_name(actual.name.removesuffix(actual.suffix).removesuffix('.actual') + actual.suffix)
@@ -525,9 +525,9 @@ def main(arguments=None):
         return 0
     keep_going = '--keep-going' in arguments
     arguments = [argument for argument in arguments if argument != '--keep-going']
-    bin_root = root / 'bin'
+    source_root = root
     if tool == 'goldens' and len(arguments) == 1 and arguments[0].lower() == 'accept':
-        return accept_goldens(bin_root)
+        return accept_goldens(source_root)
     if tool == 'vault' and not windows:
         raise ValueError('the Vault integration needs Windows and WinFsp')
     test_pass = None
@@ -544,7 +544,7 @@ def main(arguments=None):
         print(__doc__)
         return 0
     if test_pass == 'integrations' and arguments == ['--list']:
-        list_integrations(bin_root, windows=windows)
+        list_integrations(source_root, windows=windows)
         return 0
     default = default_compiler(root, devmode=devmode, windows=windows)
     compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
@@ -555,31 +555,31 @@ def main(arguments=None):
     environment = os.environ.copy()
     action, module = 'test', None
     if tool == 'vault':
-        return run_vault_integration(compiler, bin_root, arguments, environment)
+        return run_vault_integration(compiler, source_root, arguments, environment)
     if tool == 'coverage':
-        stages = coverage_stages(compiler, bin_root, arguments, devmode=devmode, windows=windows)
+        stages = coverage_stages(compiler, source_root, arguments, devmode=devmode, windows=windows)
         # A nonzero coverage result records any failed owner while still running its peers.
         environment.setdefault('SWAG_RUNTIME_THREADS', runtime_workers(stages[0].command if stages else ()))
         return int(bool(execute(stages, environment, keep_going=True)))
     if tool == 'build':
         action = 'build'
-        stages = [module_stage(compiler, bin_root, workspace, action, None, arguments) for workspace in WORKSPACES]
+        stages = [module_stage(compiler, source_root, workspace, action, None, arguments) for workspace in WORKSPACES]
     elif tool == 'format':
         action = 'format'
-        stages = [Stage('format', [str(compiler), 'format', '-d', str(bin_root), '--num-cores', '0', *arguments])]
+        stages = [Stage('format', [str(compiler), 'format', '-d', str(source_root), '--num-cores', '0', *arguments])]
     elif tool == 'docs':
         action = 'doc'
-        stages = documentation_stages(compiler, bin_root, arguments)
+        stages = documentation_stages(compiler, source_root, arguments)
     elif tool == 'scripts':
         action = 'run'
-        stages = script_stages(compiler, bin_root, arguments)
+        stages = script_stages(compiler, source_root, arguments)
     elif test_pass:
-        stages = test_pass_stages(compiler, bin_root, test_pass, arguments, devmode=devmode, windows=windows)
+        stages = test_pass_stages(compiler, source_root, test_pass, arguments, devmode=devmode, windows=windows)
         action = 'smoke' if test_pass == 'smoke' else 'test'
         keep_going = keep_going or test_pass in ('goldens', 'integrations')
     elif tool == 'unittests':
         suite = arguments.pop(0) if arguments and not arguments[0].startswith('-') else None
-        stages = compiler_stages(compiler, bin_root, suite, arguments, devmode=devmode, windows=windows)
+        stages = compiler_stages(compiler, source_root, suite, arguments, devmode=devmode, windows=windows)
     else:
         action = 'test' if tool == 'reference' else 'build'
         if arguments and arguments[0] in ('build', 'test', 'run', 'smoke'):
@@ -588,14 +588,14 @@ def main(arguments=None):
             module = arguments.pop(0).strip('"')
         if tool == 'apps' and action == 'run' and not module:
             raise ValueError('running an application needs its name')
-        stages = [module_stage(compiler, bin_root, tool, action, module, arguments)]
+        stages = [module_stage(compiler, source_root, tool, action, module, arguments)]
     if action == 'test':
         environment.setdefault('SWAG_RUNTIME_THREADS', runtime_workers(arguments))
     if windows and tool == 'apps' and action == 'run':
-        package_vault(bin_root, module, arguments, before_run=True)
+        package_vault(source_root, module, arguments, before_run=True)
     result = execute(stages, environment, keep_going=keep_going)
     if result == 0 and windows and tool in ('apps', 'build') and action == 'build':
-        package_vault(bin_root, module, arguments)
+        package_vault(source_root, module, arguments)
     return int(bool(result)) if tool == 'goldens' else result
 
 

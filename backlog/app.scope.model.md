@@ -1,7 +1,7 @@
 # Swag Scope 3D Model Viewer Backlog
 
 Swag Scope shows glTF, Wavefront OBJ, FBX, COLLADA, 3D Studio, USD and 3MF scenes in a model viewer under
-`bin/apps/modules/swagscope/src/viewers/model/`; STL and PLY meshes open too. Import, the scene model, and rendering belong to the `std/prism` module in
+`apps/modules/swagscope/src/viewers/model/`; STL and PLY meshes open too. Import, the scene model, and rendering belong to the `std/prism` module in
 [std.prism.md](std.prism.md); the viewer owns navigation, inspection, and presentation. Like every
 Scope surface it follows the Silence charter: nothing on screen but the model, every command in
 the lens.

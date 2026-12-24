@@ -1,6 +1,6 @@
 ---
 name: reflect-swag-syntax-changes
-description: Keep the Swag language reference in sync whenever the language's SURFACE SYNTAX changes. Use whenever a keyword, modifier, operator, intrinsic, token spelling, or literal form is added, removed, or renamed in the compiler (typically an edit to the token table or the parser under bin/std/modules/compiler/src/syntax).
+description: Keep the Swag language reference in sync whenever the language's SURFACE SYNTAX changes. Use whenever a keyword, modifier, operator, intrinsic, token spelling, or literal form is added, removed, or renamed in the compiler (typically an edit to the token table or the parser under std/modules/compiler/src/syntax).
 ---
 
 # Reflect Swag Syntax Changes
@@ -9,11 +9,11 @@ Update the reference documentation whenever the compiler changes what the langua
 
 Trigger this whenever you add, remove, or rename any of: a keyword, a `#` modifier, an
 `@` intrinsic, an operator, a token spelling, or a literal form. Editing
-the token table under `bin/std/modules/compiler/src/syntax` is the strongest signal.
+the token table under `std/modules/compiler/src/syntax` is the strongest signal.
 
 ## Update The Language Reference
 
-The reference lives in `bin/reference/modules/language/src/` and is COMPILED AND TESTED
+The reference lives in `reference/modules/language/src/` and is COMPILED AND TESTED
 (each `#test` block runs). So documentation drift is a test failure waiting to happen.
 
 - Update the prose AND the runnable examples for the changed construct in the relevant

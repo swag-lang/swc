@@ -102,5 +102,5 @@ replace the allocator; a similar architecture alone does not establish comparabl
   and one loop of `core.swg` (`for x in g.count`) never reads `x`. A compiler that reports unused names has
   to make an exception for the runtime, as `swc` does now.
 - Next: discard the parameter where the check is off, and write the loop without a name.
-- Done when: `swc sema -d bin/runtime` reports nothing with the exception removed.
+- Done when: `swc sema -d runtime` reports nothing with the exception removed.
 - Related: std.compiler.009

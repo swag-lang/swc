@@ -1,7 +1,3 @@
-bin/*.exe
-bin/swc
-bin/swc.*
-bin/*.pdb
 .tmp/
 .output/
 .dep/
@@ -18,4 +14,4 @@ __pycache__/
 *.actual.txt
 
 # Pictures the Prism development oracle records to compare by hand.
-/bin/std/modules/prism/tests/goldens/scratch/
+/std/modules/prism/tests/goldens/scratch/

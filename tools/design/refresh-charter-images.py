@@ -1,7 +1,7 @@
 """Refresh the Scope pictures of the Silence charter from the golden renders.
 
 The pictures in docs/design/silence/imgs/ named below are the golden images written by
-bin/apps/modules/swagscope/tests/cases/golden/charter.swg (and the home golden), so they
+apps/modules/swagscope/tests/cases/golden/charter.swg (and the home golden), so they
 cannot drift from the implementation. Run the goldens first, then this script:
 
     python3 tools/tool.py apps test swagscope --test-file charter.swg --test-tag golden -bc release
@@ -17,7 +17,7 @@ import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-GOLDENS = ROOT / "bin" / "apps" / "modules" / "swagscope" / "tests" / "goldens"
+GOLDENS = ROOT / "apps" / "modules" / "swagscope" / "tests" / "goldens"
 IMAGES = ROOT / "docs" / "design" / "silence" / "imgs"
 
 # Charter picture -> golden it is copied from.

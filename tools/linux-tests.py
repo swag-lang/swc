@@ -219,13 +219,13 @@ def main():
     if args.timeout <= 0:
         parser.error('--timeout needs a positive number of seconds')
     if args.execution and args.suite not in ('native', *WORKSPACES, 'dynamic-library'):
-        parser.error('--execution only applies to native or a bin workspace')
+        parser.error('--execution only applies to native or a Swag workspace')
     if (args.module or args.test_file or args.test_tag) and args.suite not in (*WORKSPACES, 'workspace'):
         parser.error('--module, --test-file and --test-tag need a workspace suite')
     if args.file_filter is not None and (args.suite not in SOURCE_SUITES or not args.file_filter):
         parser.error('--file-filter needs a nonempty standalone source-suite filter')
     if args.module:
-        directory = root / 'bin' / ('unittests/workspace' if args.suite == 'workspace' else args.suite)
+        directory = root / ('tests/workspace' if args.suite == 'workspace' else args.suite)
         if Path(args.module).name != args.module or args.module in ('.', '..') or not (directory / 'modules' / args.module / 'module.swg').is_file():
             parser.error('--module needs an existing module in the selected workspace')
     for executable in (args.compiler,):
@@ -244,14 +244,14 @@ def main():
     import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     # Mirror the checkout so relative paths in tests resolve.
-    tree = scratch / 'bin'
+    tree = scratch / 'tree'
     tree.mkdir()
     compiler = tree / args.compiler.name
     shutil.copy2(args.compiler.resolve(), compiler)
-    # Keep the installed bin layout, including data and golden fixtures. Exclude only
+    # Keep the layout of the checkout, including data and golden fixtures. Exclude only
     # generated workspace output and caches; never select a subset of source files.
-    for name in ('runtime', 'unittests', 'std', *(WORKSPACES[1:] if args.suite == 'all' else (args.suite,) if args.suite in WORKSPACES[1:] else ())):
-        shutil.copytree(root / 'bin' / name, tree / name, ignore=shutil.ignore_patterns('.output', '.tmp'))
+    for name in ('runtime', 'tests', 'std', *(WORKSPACES[1:] if args.suite == 'all' else (args.suite,) if args.suite in WORKSPACES[1:] else ())):
+        shutil.copytree(root / name, tree / name, ignore=shutil.ignore_patterns('.output', '.tmp'))
     (scratch / 'temp').mkdir()
     (scratch / 'logs').mkdir()
     environment = os.environ.copy()

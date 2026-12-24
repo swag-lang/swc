@@ -207,7 +207,7 @@ Each case measured 125 steady frames, with 120 GPU samples per listed pass. Alph
 
 At 16 bytes per pixel, exact alpha storage needs 33,177,600 bytes at 1920 × 1080 and 33,732,864 bytes at 1936 × 1089. The 32 MiB cap selects the sorted path at the larger size. Four samples select the sorted path regardless of that cap.
 
-The mixed suite used an unlit gray wall at `z = -2`, two overlapping panes with half-sizes 0.69 and 1.05 at `z = -0.24` and `0.24`, and 50% alpha cards behind, between and in front of them. The third pane, when present, has half-size 0.8 at `z = 0.1`. The panels and cards face +Z. This follows the layering setup of the [Vulkan transmission integration](../../../bin/std/modules/prism/tests/cases/integration/transmission.swg). Render from the origin-facing camera with `-target 0 0 0 -distance 3 -radius 1.4 -yaw 0 -pitch 0 -environment-intensity 0 -shadows false -screen-space false`.
+The mixed suite used an unlit gray wall at `z = -2`, two overlapping panes with half-sizes 0.69 and 1.05 at `z = -0.24` and `0.24`, and 50% alpha cards behind, between and in front of them. The third pane, when present, has half-size 0.8 at `z = 0.1`. The panels and cards face +Z. This follows the layering setup of the [Vulkan transmission integration](../../../std/modules/prism/tests/cases/integration/transmission.swg). Render from the origin-facing camera with `-target 0 0 0 -distance 3 -radius 1.4 -yaw 0 -pitch 0 -environment-intensity 0 -shadows false -screen-space false`.
 
 | Scene | Target | Samples | Second transmission depth | Between-panes alpha resolve | Sum of transparency pass medians | GPU span |
 |---|---|---:|---:|---:|---:|---:|

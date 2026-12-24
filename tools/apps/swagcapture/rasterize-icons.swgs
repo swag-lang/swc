@@ -5,7 +5,7 @@ using Core, Pixel
 
 #main
 {
-    let folder  = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../../../bin/apps/modules/swagcapture/datas")
+    let folder  = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../../../apps/modules/swagcapture/datas")
     let source  = try File.readAllText(Path.combine(folder.toString(), "icons.svg"))
     let drawing = try Svg.Drawing.parse(source.toString())
     for size in [32, 40]

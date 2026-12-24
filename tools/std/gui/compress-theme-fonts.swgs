@@ -6,7 +6,7 @@ using Core
 
 #main
 {
-    let folder = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../../../bin/std/modules/gui/src/theme")
+    let folder = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../../../std/modules/gui/src/theme")
     for name in [
         "inter-regular.ttf", "inter-bold.ttf", "inter-bolditalic.ttf", "inter-italic.ttf", "inter-light.ttf", "inter-semibold.ttf",
         "liberation-serif-regular.ttf", "liberation-serif-bold.ttf", "liberation-serif-bolditalic.ttf", "liberation-serif-italic.ttf",

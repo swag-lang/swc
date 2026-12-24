@@ -4,7 +4,7 @@ This backlog covers the module-wide rendering, effects, image transformations, s
 texture-sampling, vector-output, and geometry contracts of `std/pixel`. Image decoding, encoding,
 metadata, multi-image input, and SVG decoding live in [std.pixel.image.md](std.pixel.image.md).
 
-Evidence, investigations, and intended outcomes owned by `bin/std/modules/pixel` stay together in
+Evidence, investigations, and intended outcomes owned by `std/modules/pixel` stay together in
 these two scopes. Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). Font parsing and shaping belongs in
 [std.truetype.md](std.truetype.md). Platform renderer selection belongs in
@@ -578,14 +578,3 @@ ships; history lives in Git, not here.
 - Done when: a shaded surface and deformed texture render consistently on the CPU and GPU,
   and degenerate meshes, invalid indices and incompatible texture resources have defined results.
 - Related: std.pixel.004, std.pixel.046
-
-### std.pixel.052 — Use the installed fonts for a missing character on Linux
-
-- Evidence: on Linux, `tests/cases/integration/text.fallback.system.swg` fails at line 17 on a machine whose fonts have
-  the arrow U+2192. `Font.resolveRune` calls `FontFamily.findSystemFallback` under `#static if` for Windows only, while
-  that function is also written for Linux, and the test says that it covers both.
-- Next: decide between two outcomes. Either call the search on Linux too, and check what the first missing character
-  costs with hundreds of installed fonts, or keep it for Windows and restrict the test to that system.
-- Done when: `integration.fonts` passes on Linux, or its test does not claim Linux and the documentation of
-  `Font.resolveRune` states the difference.
-- Related: std.pixel.027

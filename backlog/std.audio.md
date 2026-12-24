@@ -5,7 +5,7 @@ competes with: miniaudio, SoLoud, OpenAL Soft, and the commercial tier of FMOD a
 
 Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). This file keeps the evidence, investigations, and intended outcomes
-owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole layout.
+owned by `std/modules/audio` together. [README.md](README.md) has the whole layout.
 
 
 ## Entries

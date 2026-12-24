@@ -2276,7 +2276,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   averages 0.372 code with either shader. The mean error against the common reference at
   those transitions goes from 0.358 to 0.372 code. Interpolating the history state in the
   same footprint as radiance reduced the jumps slightly but increased the reference error
-  further. [Vulkan regression](../bin/std/modules/prism/tests/cases/integration/finalgather.scale.swg).
+  further. [Vulkan regression](../std/modules/prism/tests/cases/integration/finalgather.scale.swg).
 - Evidence: a shared ArcadeGlow tape compares Prism with NRD RELAX 4.18.0 in Vulkan Release. The
   filters are close at frame 16. RELAX has lower late pixel error and Prism has lower frame-to-frame
   variation through the six forced scale changes. GPU timestamps include each filter's passes and
@@ -2314,7 +2314,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   wall pixels more than eight levels too dark from 2.58 to 1.02 % over the first ten frames after
   a 22-degree turn. A faster 40-degree turn goes from 3.21 to 1.53 %, with some more bright outliers.
   The mean gradient of the settled image stays within the spread of two baseline runs.
-  [Camera-motion regression](../bin/std/modules/prism/tests/cases/integration/finalgather.motion.swg).
+  [Camera-motion regression](../std/modules/prism/tests/cases/integration/finalgather.motion.swg).
 - Evidence: the length of a history grows to its maximum during a motion whose weight averages
   about 15 frames. Bounding the length by the inverse of that weight, or by twice it, changes
   nothing after the stop (1.70 and 1.69 against 1.70): the histories of `temporal.comp` are not

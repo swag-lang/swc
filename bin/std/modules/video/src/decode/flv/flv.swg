@@ -37,10 +37,18 @@ impl StreamIndex
         try .openTracks(source)
     }
 
+    // The header tells what the file holds, and so does a picture track that has no decoder.
+    mtd const holdsSoundAlone()->bool
+    {
+        let pictures = ref .tags.pictures
+        return pictures.isFound ? not pictures.unsupported.isEmpty() : .tags.isSoundOnly
+    }
+
     mtd estimateEnd(source: *ByteSource)->f64 fail
     {
-        let last = try .tags.lastTime(source) - .pictures.origin
-        return last <= 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + 1 / .info.frameRate.framesPerSecond()
+        let last   = try .tags.lastTime(source) - .pictures.origin
+        let period = .info.frameRate.isValid() ? 1 / .info.frameRate.framesPerSecond() : 0
+        return last <= 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + period
     }
 
     // Reads the pictures shown from `first` to `last`.
@@ -233,6 +241,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameCount()->u64        => .index.whole.frameCount()
     mtd impl frameRate()->FrameRate   => .index.whole.frameRate()
     mtd impl durationInSeconds()->f64 => .index.whole.durationInSeconds()
+    mtd impl isIndexing()->bool       => .index.whole.isGrowing()
     mtd impl requestCancel() { .index.whole.requestCancel() }
 }
 

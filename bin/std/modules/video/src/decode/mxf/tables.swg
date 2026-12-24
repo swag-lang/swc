@@ -333,6 +333,36 @@ impl IndexTables
         return {false, 0, 0}
     }
 
+    // Lists where every edit unit starts in the essence container, up to `limit` of them.
+    mtd const unitOffsets(source: *ByteSource, limit: u64)->Array!{u64} fail
+    {
+        var result: #returntype
+        for segment in .segments where segment.start == result.count
+        {
+            // Units of a constant size go on up to the end of the essence.
+            var count = segment.count
+            if segment.unitBytes
+            {
+                let room = source.size() / segment.unitBytes + 1
+                count = count ? Math.min(count, room) : room
+            }
+
+            for index in Math.min(count, limit - result.count)
+            {
+                if segment.unitBytes
+                {
+                    result.add((segment.start + index) * segment.unitBytes)
+                    continue
+                }
+
+                try source.seek(segment.entries + index * segment.entrySize)
+                result.add(readInteger((try source.peek(EntrySize))[3 until EntrySize]))
+            }
+        }
+
+        return result
+    }
+
     private mtd const place(source: *const ByteSource, offset, keyDistance: u64)->{ isFound: bool, position, keyDistance: u64 }
     {
         var result: #returntype

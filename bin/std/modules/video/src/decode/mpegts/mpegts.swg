@@ -807,6 +807,9 @@ impl StreamIndex
         return cast(u32, result)
     }
 
+    // A program without pictures is indexed whole at once.
+    mtd const holdsSoundAlone()->bool => false
+
     mtd const endInSeconds()->f64        => cast(f64, .duration) / cast(f64, ClockRate)
     mtd const syncRankAt(rank: u64)->u64 => rank >= .info.frameCount ? .info.frameCount : Math.min(.video.syncRankAt(rank), .info.frameCount)
 
@@ -945,6 +948,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameCount()->u64        => .index.frameCount()
     mtd impl frameRate()->FrameRate   => .index.frameRate()
     mtd impl durationInSeconds()->f64 => .index.durationInSeconds()
+    mtd impl isIndexing()->bool       => .index.isGrowing()
     mtd impl requestCancel() { .index.requestCancel() }
 }
 

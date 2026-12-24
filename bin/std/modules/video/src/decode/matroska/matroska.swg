@@ -4205,6 +4205,8 @@ impl IDeferredDecoder for Decoder
 
     mtd impl durationInSeconds()->f64 => .edition.isEmpty() ? .durationSeconds : .edition.duration
 
+    mtd impl isIndexing()->bool => .fileIndex != null and Atomic.get(ref .fileIndex.soundStatus) == SoundIndexRunning
+
     mtd impl requestCancel()
     {
         if .fileIndex

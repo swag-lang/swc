@@ -91,6 +91,7 @@ func noteFieldTypes(program: *Program)
         return
     }
 
+    let facts = program.facts
     for ref layout in program.types.structs where layout.symbol != 0
     {
         let symbol = ref program.symbols[layout.symbol]
@@ -104,11 +105,11 @@ func noteFieldTypes(program: *Program)
         for ref field in program.types.fields.toSlice()[layout.firstField until layout.firstField + layout.fieldCount]
         {
             let key = factKey(symbol.unit - 1, field.token)
-            if field.name != 0 and not program.facts.fields.contains(key)
+            if field.name != 0 and not facts.fields.contains(key)
             {
                 var text: String
                 program.types.appendName(ref text, field.type, ref program.names, program)
-                program.facts.fields.add(key, text)
+                facts.fields.add(key, text)
             }
         }
     }

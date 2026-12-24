@@ -30,6 +30,7 @@ private const SourcePackageKind   = 0x37_u8
 private const TrackKind           = 0x3B_u8
 private const FirstDescriptorKind = 0x25_u8
 private const LastDescriptorKind  = 0x2F_u8
+private const Vc1DescriptorKind   = 0x5F_u8     // SMPTE ST 2037 table 6.
 
 // Kinds of essence items, ST 379-1 table 4 and ST 379-2 table 5. The two numbers are those of a
 // content package and of a generic container.
@@ -38,6 +39,10 @@ private const PackageSound    = 0x06_u8
 private const GenericPicture  = 0x15_u8
 private const GenericSound    = 0x16_u8
 private const GenericCompound = 0x18_u8
+
+// The structures B and C of SMPTE ST 421 annex J, tables 261 and 263. The second one sets the decoder up.
+private const Vc1SetupSize = 16_u64
+const Vc1DecoderSetupAt    = 12_u64
 
 // Identifies a metadata set.
 struct Identifier
@@ -79,6 +84,8 @@ struct MetadataSet
     // The size of the stored pictures, and the part of them that is shown.
     storedWidth:  u32
     storedHeight: u32
+    setup:        Array!{u8}     // Setup headers that the stream itself may lack.
+    vc1Setup:     Array!{u8}     // What SMPTE ST 421 annex J states about simple and main profile pictures.
     shown:        PictureArea
 }
 
@@ -170,6 +177,7 @@ struct Index
     tracks:      Array!{*EssenceTrack}     // In the order of the file.
     sets:        Array!{*MetadataSet}
     skipsSounds: bool
+    vc1SetupTag: u16     // Tag of that property in the sets of the current partition, or zero.
 
     containers: Array!{ContainerState}
     current:    u64     // The container that the last partition continues.
@@ -215,6 +223,16 @@ func isPartition(key: [..] const u8)->bool =>
     key[12] == 1 and
     key[13] >= 2 and
     key[13] <= 4
+
+private func isPrimer(key: [..] const u8)->bool =>
+    key[4] == 2 and
+    key[5] == 5 and
+    key[8] == 0x0D and
+    key[9] == 1 and
+    key[10] == 2 and
+    key[11] == 1 and
+    key[12] == 1 and
+    key[13] == 5
 
 // Reads the key and the length of the packet at `position`.
 func readPacket(source: *ByteSource, position: u64)->Packet fail
@@ -284,6 +302,55 @@ impl Index
     {
         try .readPackets(source, null, 0, isPrefix)
         .link()
+    }
+
+    // Cuts the one element of `track`, which holds a whole clip without start codes, into its edit units. Only the
+    // index tables say where they are, SMPTE ST 2037 clause 7.2.
+    mtd splitClip(source: *ByteSource, track: *EssenceTrack) fail
+    {
+        var tables: IndexTables
+
+        // A file that stops before its footer has lost them.
+        catch tables.read(source, .origin, track.bodySid, null)
+        let offsets = try tables.unitOffsets(source, MaxElements)
+        if offsets.isEmpty() or tables.parts.isEmpty()
+        {
+            fail UnsupportedFormatError{"MXF clip of VC-1 pictures has no index table"}
+        }
+
+        // Some writers count from the content of the clip and not from its key.
+        let first = tables.parts[0]
+        let body  = track.elements[0].offset
+        let end   = body + track.elements[0].size
+        let start = offsets[0] == first.stream ? body : first.stored
+        track.elements.clear()
+        for offset, unit in offsets
+        {
+            if offset < first.stream or offset - first.stream >= end - start
+            {
+                break
+            }
+
+            let place = start + (offset - first.stream)
+            if place < body
+            {
+                break
+            }
+
+            // A picture that repeats the one before can take no byte.
+            if not track.elements.isEmpty()
+            {
+                let previous = ref track.elements[track.elements.count - 1]
+                if place < previous.offset
+                {
+                    fail InvalidFormatError{"MXF index table is not in the order of its essence"}
+                }
+
+                previous.size = place - previous.offset
+            }
+
+            track.elements.add({place, end - place, unit})
+        }
     }
 
     // Reads the packets from `position` on, where the edit unit `unit` of the track `known` starts, up to the
@@ -438,6 +505,13 @@ impl Index
             return true
         }
 
+        if isPrimer(packet.key) and packet.size <= MaxSetSize
+        {
+            try source.seek(packet.body)
+            .readPrimer((try source.peek(packet.size))[until packet.size])
+            return true
+        }
+
         // Sets of properties with tags of two bytes.
         if key[4] == 2 and
            key[5] == 0x53 and
@@ -463,6 +537,32 @@ impl Index
         }
 
         return true
+    }
+
+    // Reads which tag stands for the VC1InitializationMetadata of SMPTE ST 2037 clause 10.1. The primer pack, ST 377-1
+    // clause 9.2, gives the full label of every tag of a partition.
+    private mtd readPrimer(bytes: [..] const u8)
+    {
+        const HeadSize  = 8_u64
+        const ItemSize  = 18_u64
+        const SetupName = [0x04_u8, 0x01, 0x06, 0x04, 0x01, 0, 0, 0]
+        .vc1SetupTag = 0
+        if bytes.count < HeadSize or readInteger(bytes[4 until HeadSize]) != ItemSize
+        {
+            return
+        }
+
+        var at = HeadSize
+        while at + ItemSize <= bytes.count
+        {
+            if startsKey(bytes[at + 2 to ]) and Slice.equals(bytes[at + 10 until at + ItemSize], SetupName)
+            {
+                .vc1SetupTag = Math.make16(bytes[at], bytes[at + 1])
+                return
+            }
+
+            at += ItemSize
+        }
     }
 
     private mtd openContainer(bodySid: u32)
@@ -573,7 +673,14 @@ impl Index
                 break
             }
 
-            set.readProperty(tag, bytes[at until at + size])
+            let value = bytes[at until at + size]
+            if tag and tag == .vc1SetupTag and size == Vc1SetupSize
+            {
+                set.vc1Setup.clear()
+                set.vc1Setup.add(value)
+            }
+
+            set.readProperty(tag, value)
             at += size
         }
 
@@ -684,11 +791,24 @@ impl Index
 
 impl MetadataSet
 {
-    mtd const isPicture()->bool => (.kind >= 0x27 and .kind <= 0x29) or .kind == 0x51
+    mtd const isPicture()->bool => (.kind >= 0x27 and .kind <= 0x29) or .kind == 0x51 or .kind == Vc1DescriptorKind
 
     // Takes the property `tag`, ST 377-1 annexes A to F.
     private mtd readProperty(tag: u16, value: [..] const u8)
     {
+        // The header metadata gives the tags from 8000h on their meaning, ST 377-1 clause 9.2. No label of a public
+        // register names this property: writers use one of their own, and it holds an MPEG-4 Part 2 object or layer.
+        const FirstDynamicTag = 0x8000_u16
+        let isSetup = tag >= FirstDynamicTag and value.count > 4 and readInteger(value[until 3]) == 1
+        if isSetup and
+           (value[3] <= 0x2F or
+            value[3] == Mpeg4.CodeVideoObjectSequence or
+            value[3] == Mpeg4.CodeVisualObject)
+        {
+            .setup.clear()
+            .setup.add(value)
+        }
+
         switch value.count
         {
         case 1, 2:

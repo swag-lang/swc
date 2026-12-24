@@ -108,6 +108,7 @@ func requireRow(source: string, colors: [..] const Argb)
 }
 
 // Every attribute condition of the language, on values with blanks and references.
+// A line feed written as a reference is not a blank.
 #test
 {
     const Source = """
@@ -139,7 +140,7 @@ func requireRow(source: string, colors: [..] const Argb)
           <rect x="190" width="10" height="10" data-c='x&#10;y'/>
         </svg>
         """
-    requireRow(Source, [Argb.Red, Argb.Red, Argb.Lime, Argb.Black, Argb.Blue, Argb.Cyan, Argb.Black, Argb.Magenta, Argb.Magenta, Argb.Black, Argb.Orange, Argb.Black, Argb.Olive, Argb.Teal, Argb.Navy, Argb.Black, Argb.Black, Argb.Green, Argb.Purple, Argb.Blue])
+    requireRow(Source, [Argb.Red, Argb.Red, Argb.Lime, Argb.Black, Argb.Blue, Argb.Cyan, Argb.Black, Argb.Magenta, Argb.Magenta, Argb.Black, Argb.Orange, Argb.Black, Argb.Olive, Argb.Teal, Argb.Navy, Argb.Black, Argb.Black, Argb.Green, Argb.Purple, Argb.Black])
 }
 
 // Sibling combinators skip comments, and combine with ancestors and with the place of an element.

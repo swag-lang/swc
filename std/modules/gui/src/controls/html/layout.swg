@@ -202,6 +202,7 @@ impl HtmlLayout
 
     // Breaks ordinary flow at laid-out line boundaries; complex or oversized content stays in flow.
     mtd paginate(pageWidth, pageHeight: f32)->bool
+        where ends .pages
     {
         .pages.clear()
         if pageWidth <= 0 or pageHeight <= 0
@@ -2046,6 +2047,8 @@ impl HtmlLayout
 
     // Places one block-level box, given the position its collapsed top margin already produced.
     mtd layoutBlockBox(box: u32, originX, originY, containingWidth: f32, containing: HtmlContainingBlock, flexBorderWidth = -1.0_f32)
+        where ends .floats
+        where ends .outOfFlow
     {
         let styleIndex = .boxes[box].style
         let style      = ref .styles[styleIndex]

@@ -51,6 +51,7 @@ impl SectionReader
 {
     // Takes one packet and leaves the sections it completes in `sections`.
     mtd accept(packet: *const Packet)
+        where ends .sections
     {
         .sections.clear()
         if packet.hasError or packet.isScrambled or not packet.payload.count

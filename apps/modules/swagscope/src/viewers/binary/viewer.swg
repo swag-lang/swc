@@ -158,6 +158,7 @@ impl Panel
 
     // Empties the tree so that [[Panel.fillListStep]] rebuilds it from the first report row.
     mtd beginFillList()
+        where ends .rowLines
     {
         .list.clear()
         .rowLines.clear()
@@ -304,6 +305,7 @@ impl Panel
     // This is what turns a file offset into a place in the file's layout. Group rows carry the range
     // they cover, so an offset deep inside a section's payload still lands on that section.
     mtd revealOffset(offset: u64)->bool
+        where ends any ListCtrl
     {
         let index = .doc.report.rowAt(offset)
         if index == Swag.U64.Max
@@ -448,6 +450,7 @@ impl Panel
     // The decoded report is searched rather than the raw bytes, so every match is text the reader can
     // see.
     mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
+        where ends result
     {
         var matcher = catch Viewer.createNameMatcher(text, options) { return; }
         for row, rowIndex in .doc.report.rows where .filterIncluded.isEmpty() or .filterIncluded[rowIndex]
@@ -466,6 +469,7 @@ impl Panel
 
     // Selects the row of `match` and outlines its text, and returns whether it could be revealed.
     mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool
+        where ends any ListCtrl
     {
         if match.major >= .doc.report.rows.count or match.minor > cast(u64, Column.Detail)
         {
@@ -701,6 +705,7 @@ impl Panel
     // `text` follows the go-to grammar every viewer shares; a signed offset and `caret` refer to the
     // selected row.
     mtd goToTypedOffset(text: string)->bool
+        where ends any ListCtrl
     {
         let target = parseFileOffset(text, .selectedOffset(), .doc.image.fileSize)
         if target == Swag.U64.Max
@@ -714,6 +719,7 @@ impl Panel
     // Extracts the attachments of the opened mail message into the folder named by `folder:`, or
     // into the folder a dialog asks for when there is no argument, and says how it went.
     mtd extractAttachmentsCommand(arguments: [..] const string)
+        where ends .children
     {
         if .doc.report.attachments.isEmpty()
         {
@@ -813,6 +819,8 @@ impl Panel
 
     // Creates the popup menu that offers every command of the viewer.
     mtd createCommandMenu()->*MenuCtrl
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         with let menu = MenuCtrl.createPopup(me, owner: me)
         {
@@ -834,6 +842,8 @@ impl Panel
 
     // Shows the command menu at `surfacePos`, in surface coordinates.
     mtd showContextMenu(surfacePos: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let menu = .createCommandMenu()
         discard menu.doModal(surfacePos, .TopLeft, autoDestroy: true)
@@ -871,6 +881,7 @@ impl Panel
 
     // Shows a card above the report for every image the document extracted.
     mtd fillPreviews()
+        where ends .children
     {
         if .doc.previews.isEmpty()
         {
@@ -1181,6 +1192,7 @@ impl Panel
 {
     // Writes the column headers again in the active language.
     mtd retranslate()
+        where ends any Header.items
     {
         let texts = texts()
         .list.header.itemAt(cast(u32, Column.Field)).name  = texts.ui_ColField
@@ -1282,6 +1294,8 @@ impl Panel
 
     // Asks the background read to stop, and returns whether it has ended so the viewer can be released.
     mtd retire()->bool
+        where ends any Application
+        where ends any Timer
     {
         if .retired
         {
@@ -1314,6 +1328,8 @@ impl Panel
 
     // Gives the lens the way back and forward through the report.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         entries.addPositionCommand("scope.binary.menuGoTo",
                                    texts().ui_MenuGoTo,
@@ -1462,6 +1478,7 @@ impl Panel
 {
     // Describes the binary in the information sheet: the structure its report recognized.
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         if .doc.report.summary.isEmpty()
         {

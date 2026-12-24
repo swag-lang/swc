@@ -391,6 +391,8 @@ impl Label
     // `flags` controls wrapping, automatic sizing, emphasis, ellipsis, and link actions.
     #[Swag.Discardable]
     func create(parent: *Wnd, name: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null, flags: LabelFlags = .None)->*Label
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position
@@ -416,6 +418,8 @@ impl Label
     // See [[Gui.Label.setMarkup]] for what the sentence may contain.
     #[Swag.Discardable]
     func createMarkup(parent: *Wnd, markup: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null, flags: LabelFlags = .None)->*Label
+        where result from nothing
+        where ends parent.children
     {
         let lbl = create(parent, null, position, id, flags)
         lbl.setMarkup(markup)
@@ -443,6 +447,7 @@ impl Label
     // remains alive that long. A later call to [[Gui.Label.setText]], [[Gui.Label.setMarkup]],
     // or [[Gui.Label.setRichText]] detaches the binding.
     mtd setLocalizedText(source: *const string)
+        where .localizedTextSource keeps source
     {
         Swag.assert(source != null, "localized text source is required")
         .localizedTextSource = source
@@ -454,6 +459,7 @@ impl Label
     // See [[Pixel.RichString.setMarkup]] for the markup, and pass outside text through
     // [[Pixel.RichString.escape]] before formatting it into the sentence.
     mtd setMarkup(markup: maybe string)
+        where ends .name
     {
         .localizedTextSource = null
         .name.setMarkup(markup)
@@ -744,6 +750,7 @@ impl Label
 
     // Changes the displayed icon and updates layout and automatic height.
     mtd setIcon(icon: Icon)
+        where .icon.imageList keeps icon
     {
         .icon = icon
         .invalidate()

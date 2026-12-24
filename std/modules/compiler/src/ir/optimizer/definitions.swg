@@ -259,6 +259,8 @@ impl MergePlacer
 
     // States that `block` writes `variable`. The definitions of one block must be added together.
     mtd addDefinition(variable, block: u32)
+        where ends .definitions
+        where ends .variables
     {
         let head = .definitionHead[variable]
         if head == NoValue
@@ -276,6 +278,7 @@ impl MergePlacer
 
     // States that `block` reads the value that `variable` has when it starts.
     mtd addRead(variable, block: u32)
+        where ends .reads
     {
         let head = .readHead[variable]
         if head == NoValue or .reads[head].value != block
@@ -290,6 +293,8 @@ impl MergePlacer
     // The entry block implicitly defines every variable, with the value of a parameter or with none.
     // `onlyLive` leaves out most of the blocks from which no read added before can be reached.
     mtd place(graph: *const FlowGraph, onlyLive: bool)
+        where ends .merges
+        where ends .work
     {
         for variable in .variables
         {

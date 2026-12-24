@@ -148,6 +148,12 @@ struct PropertiesItem
 internal impl PropertiesItem
 {
     mtd initialize(line: *Wnd, type: maybe typeinfo, typeValue: Swag.TypeValue, data: maybe *u8, parent: maybe *PropertiesItem)
+        where .data keeps data
+        where .line keeps line
+        where .parent keeps parent
+        where .type keeps type
+        where .typeValue.name keeps typeValue
+        where .typeValue.pointedType keeps typeValue
     {
         .line      = line
         .type      = type
@@ -167,6 +173,7 @@ internal impl PropertiesItem
     }
 
     mtd assignLabel(label: *Label)
+        where .label keeps label
     {
         .label = label
     }
@@ -177,6 +184,7 @@ internal impl PropertiesItem
     }
 
     mtd assignDescriptionLabel(label: *Label)
+        where .labelDesc keeps label
     {
         .labelDesc = label
     }
@@ -188,26 +196,31 @@ internal impl PropertiesItem
     }
 
     mtd assignValidationLabel(label: *Label)
+        where .validationLabel keeps label
     {
         .validationLabel = label
     }
 
     mtd assignEditBox(edit: *EditBox)
+        where .editBox keeps edit
     {
         .editBox = edit
     }
 
     mtd assignCheckBox(check: *CheckButton)
+        where .checkBox keeps check
     {
         .checkBox = check
     }
 
     mtd assignComboBox(combo: *ComboBox)
+        where .comboBox keeps combo
     {
         .comboBox = combo
     }
 
     mtd assignSliderBox(slider: *SliderCtrl)
+        where .sliderBox keeps slider
     {
         .sliderBox = slider
     }

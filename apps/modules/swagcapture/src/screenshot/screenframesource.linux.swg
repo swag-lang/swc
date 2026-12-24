@@ -65,6 +65,7 @@ impl ScreenFrameSource
 
     // Writes bottom-up BGRA8 into `target`, retaining its allocation at a fixed size.
     mtd grabInto(target: *Image, copyUnchanged: bool = true) fail
+        where ends .source
     {
         .fresh = false
         if .x != .sourceX or .y != .sourceY
@@ -77,6 +78,7 @@ impl ScreenFrameSource
 
     // Reconnects after the display server or its capture connection is lost.
     mtd reopen() fail
+        where ends .source
     {
         if .x != .sourceX or .y != .sourceY
         {

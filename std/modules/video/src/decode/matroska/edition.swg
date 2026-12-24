@@ -67,6 +67,7 @@ impl Edition
     // `mediaEnd` is where the stored media ends, or zero when the file does not say. A chapter that plays nothing,
     // since it is disabled or in another file, keeps its place in the order and lasts no time.
     func create(chapters: *Array!{ChapterInfo}, mediaEnd: f64)->Edition
+        where ends chapters
     {
         var result: #returntype
         if chapters.isEmpty() or chapters[0].edition or not chapters[0].isOrdered
@@ -250,6 +251,7 @@ impl StoredSound
 {
     // `track` has at least one packet.
     func create(track: *const Audio.Matroska.Track, path: string, bytes: [..] const u8, origin: s64)->StoredSound fail
+        where result from track
     {
         // The sound knows what the container leaves out at its start.
         let sound   = try track.openSound(path, bytes, origin)
@@ -339,6 +341,8 @@ impl JoinedSound
 
     // Adds what `sound` plays during `part`. A place without sound is silent.
     mtd append(sound: *const StoredSound, part: EditionPart) fail
+        where ends .inflated
+        where ends .packets
     {
         let begin = cast(s64, Math.round(part.start * sound.rate))
         var left  = cast(u64, Math.max(cast(s64, Math.round(part.end() * sound.rate)) - begin, 0))
@@ -411,6 +415,8 @@ impl JoinedSound
 
     // Opens the joined sound. `track` states the codec, and its packets are replaced.
     mtd open(track: *Audio.Matroska.Track, path: string, bytes: [..] const u8)->SoundFile fail
+        where track.audioPackets keeps me
+        where track.inflatedSizes keeps me
     {
         if track.isZlib
         {

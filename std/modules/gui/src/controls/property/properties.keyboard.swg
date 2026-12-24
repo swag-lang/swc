@@ -393,6 +393,7 @@ private impl Properties
 
     // Set the selected (highlighted) row, scroll it into view and repaint.
     internal mtd setSelItem(item: maybe *PropertiesItem)
+        where .selItem keeps item
     {
         .selItem = item
         if item

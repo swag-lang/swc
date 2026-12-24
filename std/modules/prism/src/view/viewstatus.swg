@@ -103,6 +103,7 @@ internal impl ViewActivityLog
     mtd const activePipeline()->string => .pipelineWork.isEmpty() ? "" : .pipelineWork.backPtr().name.toString()
 
     mtd showCooks(failedPipeline: string = "")
+        where ends any DebugDraw.Hud.groups
     {
         if .logs and .hud
         {
@@ -131,6 +132,7 @@ internal func reportViewAccelerationRestore(log: maybe *ViewActivityLog)
 
 // Counts one cook event of `kind` and logs the counts of its kind on the HUD.
 internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event: ViewCookEvent, format = TextureFormat.Rgba8)
+    where ends any DebugDraw.Hud.groups
 {
     if not log
     {
@@ -174,6 +176,8 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
 
 // Counts the shared job, including jobs abandoned before their decode can start.
 internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivityLog, kind: ViewCook, retry: bool)
+    where desc.queued keeps log
+    where desc.skipped keeps log
 {
     if not log
     {
@@ -219,6 +223,7 @@ internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, messa
 
 // Counts shader compilations since `base` for cook diagnostics.
 internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
+    where ends any DebugDraw.Hud.groups
 {
     Sync.scopedLock(ref log.mutex)
     let count  = ref log.cooks[cast(u32, ViewCook.Shaders)]
@@ -257,6 +262,8 @@ internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string, queue
 }
 
 internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeeded: bool)
+    where ends any DebugDraw.Hud.groups
+    where ends log.pipelineWork
 {
     if not log
     {
@@ -292,6 +299,7 @@ internal func endViewPipeline(log: maybe *ViewActivityLog, ticket: u64, succeede
 // A completed decode may still wait for device memory or transfer bandwidth.
 // Report drawable assets separately from the cumulative cook counters.
 internal func reportViewResidency(log: *ViewActivityLog, memory: RendererMemory)
+    where ends any DebugDraw.Hud.groups
 {
     Sync.scopedLock(ref log.mutex)
     let meshes = updateResidency(ref log.cooks[cast(u32, ViewCook.Geometry)], memory.meshVisible, memory.meshMissing)
@@ -317,6 +325,7 @@ private func updateResidency(count: *ViewCookCount, visible, missing: u32)->bool
 
 // Forgets cooks whose requests were released before decoding once the loaders are idle.
 internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool)
+    where ends any DebugDraw.Hud.groups
 {
     if not loadersIdle
     {
@@ -339,6 +348,7 @@ internal func settleViewCooks(log: *ViewActivityLog, loadersIdle: bool)
 
 // Forgets the counts of the previous scene. Native work on this device can still be active.
 internal func resetViewCooks(log: *ViewActivityLog)
+    where ends any DebugDraw.Hud.groups
 {
     Sync.scopedLock(ref log.mutex)
     log.bc1 = 0

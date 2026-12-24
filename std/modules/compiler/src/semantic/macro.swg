@@ -99,6 +99,7 @@ struct MixinName
 
 // Adds a macro or a mixin after the others of its name.
 func addMixin(program: *Program, name: NameId, function: u32)
+    where ends program.mixins
 {
     let place = program.mixins.count
     program.mixins.add({name, function})
@@ -135,6 +136,8 @@ func siteOf(body: *const Body)->CodeSite
 
 // Goes on with code written somewhere else.
 func enterSite(body: *Body, site: *const CodeSite)
+    where body.subjects keeps site
+    where ends body.builder.marks.expansions
 {
     enterExpansion(body, site.expansion)
     body.view       = site.view
@@ -146,6 +149,7 @@ func enterSite(body: *Body, site: *const CodeSite)
 
 // Goes on with the code of another function.
 func enterExpansion(body: *Body, index: u32)
+    where ends body.builder.marks.expansions
 {
     if index == body.expansion
     {
@@ -170,6 +174,7 @@ func enterExpansion(body: *Body, index: u32)
 
 // Makes the names declared from now on hide those met since there were `resume` of them.
 func openView(body: *Body, resume: u64, parent: u32)
+    where ends body.views
 {
     body.views.add({body.locals.count, resume, parent})
     body.view = cast(u32, body.views.count)
@@ -512,6 +517,7 @@ func lowerReplaced(body: *Body, index: u64, isContinue: bool)
 
 // Remembers the function around, which the code given to a macro goes back to.
 func startExpansions(body: *Body)
+    where ends body.expansions
 {
     if not body.expansions.isEmpty()
     {
@@ -1018,6 +1024,7 @@ func evaluateOutside(body: *Body, node: NodeId)->Operand
 //
 // They only have one while its code is lowered, which a `defer` statement does again later.
 func swapParamNames(body: *Body, names: *Array!{NameId})
+    where ends names
 {
     let known = ref body.expansions[body.expansion]
     let info  = body.program.function(known.function)

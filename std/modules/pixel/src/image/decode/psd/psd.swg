@@ -91,6 +91,7 @@ internal struct Decoder
 
 // Returns the content of a section with a 32-bit size and moves `offset` after it.
 func readSection(buffer: [..] const u8, offset: *u64)->[..] const u8 fail
+    where result from buffer
 {
     if deref offset > buffer.count or buffer.count - deref offset < 4
     {
@@ -278,6 +279,7 @@ impl Header
 
     // Returns the layer and mask information, and moves `offset` after it.
     mtd const readLayerSection(buffer: [..] const u8, offset: *u64)->[..] const u8 fail
+        where result from buffer
     {
         if not .big
         {
@@ -305,6 +307,7 @@ impl Header
 
     // Uses the profile of a CMYK document. Without a usable one, inks filter the light evenly.
     mtd readInks(resources: [..] const u8, storage: *Icc.Transform)
+        where .layout.inks keeps storage
     {
         .layout.inks = null
         if .layout.mode != ModeCmyk

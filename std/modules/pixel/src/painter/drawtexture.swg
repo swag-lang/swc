@@ -9,6 +9,10 @@ impl Painter
     // `color` tints the texture; the default white leaves it unchanged. The overloads without a
     // size draw at the texture's own size, or at the size of `srcRect`.
     mtd drawTexture(x, y, width, height: f32, texture: Texture, color: Color = Color.fromArgb(Argb.White))
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(color)
         {
@@ -20,11 +24,19 @@ impl Painter
     }
 
     mtd drawTexture(rect: Math.Rectangle, texture: Texture, color: Color = Color.fromArgb(Argb.White))
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         .drawTexture(rect.x, rect.y, rect.width, rect.height, texture, color)
     }
 
     mtd drawTexture(x, y: f32, texture: Texture, color: Color = Color.fromArgb(Argb.White))
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         if .isInvisible(color)
         {
@@ -37,6 +49,10 @@ impl Painter
 
     // Draws the `srcRect` texel rectangle of a texture stretched over a destination rectangle.
     mtd drawTexture(x, y, width, height: f32, srcRect: Math.Rectangle, texture: Texture, color: Color = Color.fromArgb(Argb.White))
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         if srcRect.isEmpty() or width == 0 or height == 0 or .isInvisible(color)
         {
@@ -48,11 +64,19 @@ impl Painter
     }
 
     mtd drawTexture(dstRect, srcRect: Math.Rectangle, texture: Texture, color: Color = Color.fromArgb(Argb.White))
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         .drawTexture(dstRect.x, dstRect.y, dstRect.width, dstRect.height, srcRect, texture, color)
     }
 
     mtd drawTexture(x, y: f32, srcRect: Math.Rectangle, texture: Texture, color: Color = Color.fromArgb(Argb.White))
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         if srcRect.isEmpty() or .isInvisible(color)
         {

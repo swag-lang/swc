@@ -501,6 +501,9 @@ impl CaptureSaveQueue
     mtd writing(file: string)->bool => (.pending and .pending.file == file) or .metadataTargets(file)
 
     mtd adoptMetadata(job: *CaptureMetadataJob)
+        where .metadataPending keeps job
+        where .metadataWaiting keeps job
+        where ends .metadataWaiting
     {
         .metadataWaiting.add(job)
         .startMetadata()
@@ -521,6 +524,7 @@ impl CaptureSaveQueue
 
     // The timer or a synchronous flush lands one result and advances the serial queue.
     mtd finishMetadata()
+        where ends any LibraryWnd
     {
         let job = .metadataPending
         if not job or not job.task.isDone()
@@ -546,6 +550,7 @@ impl CaptureSaveQueue
     // Adopts one snapshot the caller has already submitted. The caller collected or flushed
     // the previous save first, so the slot holds one writer per file at all times.
     mtd adopt(job: *CaptureSaveJob)
+        where .pending keeps job
     {
         Swag.assert(not .pending)
         .pending = job
@@ -774,6 +779,7 @@ impl CaptureClipboardForm
 impl CaptureClipboardForms
 {
     mtd add(itf: IForm)
+        where ends .forms
     {
         var item: CaptureClipboardForm
         item.add(itf)
@@ -884,6 +890,7 @@ impl Capture
     // Attaches the capture to `view`, and makes a drag of the canvas gizmo resize the canvas as
     // one undo step.
     mtd setup(view: *EditView)
+        where .editView keeps view
     {
         .editView         = view
         .gizmo.sigChanged = func|capture = me|(g, _, _)

@@ -75,6 +75,9 @@ internal struct WindowLineCount
 internal impl WindowLineCount
 {
     mtd count(owner: *Wnd, fileName: string, counter: *LineCounter, offset: u64, encoding: Text.Encoding, contentStart, scanLimit: u64)->u64
+        where .task keeps counter
+        where .task keeps fileName
+        where .task keeps owner
     {
         discard .retire()
         let {start, line} = counter.anchorAt(offset, contentStart)
@@ -97,6 +100,9 @@ internal impl WindowLineCount
     mtd const handles(evt: *TaskEvent)->bool => evt.task == ref .task
 
     mtd collect(owner: *Wnd, fileName: string, counter: *LineCounter, line: *u64)->bool
+        where .task keeps counter
+        where .task keeps fileName
+        where .task keeps owner
     {
         if not .task.isDone()
         {

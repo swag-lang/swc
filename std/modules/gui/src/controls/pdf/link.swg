@@ -75,6 +75,7 @@ internal func validLinkBounds(rect: Math.Rectangle)->bool
 }
 
 internal func readUriBase(parser: *PdfParser)->String
+    where ends parser
 {
     return String.from(parser.stringValue(parser.dict(parser.dict(parser.catalogId, "URI"), "Base")))
 }
@@ -115,6 +116,7 @@ private func readLinkAddress(parser: *PdfParser, action, actionOwner: u32)->Stri
 }
 
 internal func decodePageLinks(parser: *PdfParser, pageId: u32, region: PageRegion, sources: [..] const PageSource, destinations: *DestinationResolver)->Array!{PageLink}
+    where ends parser
 {
     var result: #returntype
     let rawAnnotations = parser.dictRaw(pageId, "Annots")

@@ -153,6 +153,7 @@ private func detectProgramSource(bytes: [..] const u8)->{ source: OutlineSource,
 }
 
 func loadFaceBytes(bytes: [..] const u8, faceIndex: u32, fallbackFamilyName: string, allocator: maybe IAllocator, fileName: maybe string = null, source: maybe *const FontSource = null)->*Face fail
+    where result from nothing
 {
     let allocationAllocator = unwrap (allocator orelse Swag.getContext().allocator)
     let faceData = Memory.new!{FaceImpl}(allocationAllocator)
@@ -336,7 +337,8 @@ public impl Face
     // let face  = try TrueType.Face.load(bytes.toSlice())
     // defer face.destroy()
     // ```
-    func load(bytes: [..] const u8, allocator: maybe IAllocator = null)->*Face fail => try Face.loadAt(bytes, 0, allocator)
+    func load(bytes: [..] const u8, allocator: maybe IAllocator = null)->*Face fail
+        where result from nothing => try Face.loadAt(bytes, 0, allocator)
 
     // Loads a rendering-only TrueType subset from an in-memory font program.
     //
@@ -351,6 +353,7 @@ public impl Face
     //
     // Ownership and cleanup match [[TrueType.Face.load]].
     func loadSubset(bytes: [..] const u8, familyName: string, allocator: maybe IAllocator = null)->*Face fail
+        where result from nothing
     {
         if not familyName.count
         {
@@ -377,7 +380,8 @@ public impl Face
     //     defer face.destroy()
     // }
     // ```
-    func loadAt(bytes: [..] const u8, faceIndex: u32, allocator: maybe IAllocator = null)->*Face fail => try loadFaceBytes(bytes, faceIndex, "", allocator)
+    func loadAt(bytes: [..] const u8, faceIndex: u32, allocator: maybe IAllocator = null)->*Face fail
+        where result from nothing => try loadFaceBytes(bytes, faceIndex, "", allocator)
 
     // Loads one face from a font file into storage owned by the face.
     //
@@ -385,7 +389,8 @@ public impl Face
     // Later writes or removal of the file do not affect the loaded face. File errors, invalid
     // indices and unsupported or malformed font data fail. The accepted formats, allocator
     // and cleanup follow [[TrueType.Face.load]].
-    func loadFile(fileName: string, faceIndex: u32 = 0, allocator: maybe IAllocator = null)->*Face fail =>
+    func loadFile(fileName: string, faceIndex: u32 = 0, allocator: maybe IAllocator = null)->*Face fail
+        where result from nothing =>
         try loadFaceBytes("", faceIndex, "", allocator, fileName)
 
     // Returns how many faces an in-memory font file holds.
@@ -467,6 +472,7 @@ public impl Face
     // The pointer and all strings, outlines, and bitmaps obtained from it become
     // invalid immediately. Call this method exactly once.
     mtd destroy()
+        where ends me
     {
         let faceData  = faceImpl(me)
         let allocator = faceData.allocationAllocator
@@ -687,7 +693,9 @@ public impl Face
     // Composite document fonts address a CID-keyed program by identifier rather than by
     // glyph index, and the two coincide only when the font says so. Zero is returned for
     // any face that is not CID-keyed.
-    mtd glyphIndexByCid(cid: u32)->u32 => faceImpl(me).glyphIndexByCid(cid)
+    mtd glyphIndexByCid(cid: u32)->u32
+        where ends .familyName
+        where ends any Face.size.face => faceImpl(me).glyphIndexByCid(cid)
 
     // Returns whether this face stores its outlines as PostScript charstrings.
     mtd const isPostScript()->bool
@@ -725,6 +733,8 @@ public impl Face
     // from this face are invalidated. Add `.Render` to produce a grayscale bitmap
     // in the same operation, using [[TrueType.Face.renderGlyph]].
     mtd loadGlyph(glyphIndex: u32, loadFlags = LoadFlag.Default) fail
+        where ends .familyName
+        where ends .glyph.bitmap.pitch
     {
         try loadGlyphInternal(me, glyphIndex)
         if loadFlags.has(.Render)
@@ -738,6 +748,8 @@ public impl Face
     // This is equivalent to combining [[TrueType.Face.glyphIndex]] and
     // [[TrueType.Face.loadGlyph]], except lookup failures are reported.
     mtd loadChar(charCode: rune, loadFlags = LoadFlag.Default) fail
+        where ends .familyName
+        where ends .glyph.bitmap.pitch
     {
         let idx = try lookupGlyphIndex(faceImpl(me), cast(u32, charCode))
         try .loadGlyph(idx, loadFlags)
@@ -753,6 +765,8 @@ public impl Face
     // outline and bitmap, like [[TrueType.Face.loadGlyph]]. It fails if the glyph has
     // no layers through [[TrueType.Face.getColorLayers]].
     mtd loadColorGlyph(baseGlyph: u32, paletteIndex: u16 = 0, foregroundArgb: u32 = 0xFF000000) fail
+        where ends .familyName
+        where ends .glyph.bitmap.pitch
     {
         try renderColorGlyph(me, baseGlyph, paletteIndex, foregroundArgb)
     }

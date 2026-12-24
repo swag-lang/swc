@@ -247,6 +247,8 @@ impl Decoder
     // Adds the interface variable `id` to a task or mesh entry point when it lives in the workgroup
     // memory, and returns whether it does.
     mtd addMeshInterface(entry: *EntryPoint, id: u32)->bool fail
+        where ends any Module.meshRanges
+        where ends entry.leaves
     {
         let variable = .ids[id]
         let storage  = .typeOf(variable.type).storage
@@ -308,6 +310,8 @@ impl Decoder
 
     // Emits `OpEmitMeshTasksEXT`, which ends the invocation, or `OpSetMeshOutputsEXT`.
     mtd emitMeshInstruction(at, len: u32, opcode: SpvOp)
+        where ends any Module.code
+        where ends any Module.sites
     {
         if opcode == SpvOp.SetMeshOutputsEXT
         {
@@ -327,6 +331,7 @@ impl Machine
     //
     // The first invocation gives the counts. A mesh shader never emits more than its arrays hold.
     mtd declareMesh(mod: *const Module, pc: u32)->u32
+        where ends .faults
     {
         let rec     = mod.code.storage() + pc
         let tasks   = cast(Ins, rec[0]) == Ins.MeshTasks
@@ -392,6 +397,7 @@ impl Machine
     // Checks a write of `words` words at `at` of the workgroup memory against the vertices and the
     // primitives that a mesh shader declared.
     mtd checkMeshWrite(mod: *const Module, lane: *Lane, at, words: u32)
+        where ends .faults
     {
         for ref range in mod.meshRanges
         {
@@ -424,6 +430,7 @@ impl Machine
     //
     // A vertex that no primitive names, and a culled primitive, draw nothing: they may hold anything.
     mtd checkMeshOutputs(mod: *const Module, entry: *const EntryPoint)
+        where ends .faults
     {
         if .mesh.unknown
         {
@@ -490,6 +497,7 @@ impl Machine
 
     // Reports an output of the vertex or primitive `element` that is left without a value.
     mtd checkMeshLeaf(mod: *const Module, lane: *Lane, leaf: *const InterfaceLeaf, element: u32)
+        where ends .faults
     {
         for i in leaf.words where .sharedUnset[leaf.slot + element * leaf.stride + i] != 0
         {
@@ -598,6 +606,9 @@ public impl Module
     // [[Prism.SoftGpu.Spirv.Module.runCompute]]. The caller runs the grid with
     // [[Prism.SoftGpu.Spirv.Module.runMesh]].
     mtd runTask(entry: *const EntryPoint, bindings: IBindings, place: MeshGroup, outputs: *TaskOutputs)
+        where ends .machine.faults
+        where ends outputs.payload
+        where ends outputs.payloadUnset
     {
         .beginGroup(entry, bindings, place)
         let state = ref .machine.mesh
@@ -634,6 +645,9 @@ public impl Module
     // shader. A workgroup that does not execute `OpSetMeshOutputsEXT` emits nothing. The outputs that
     // the shader leaves unwritten read zero, and the point size one.
     mtd runMesh(entry: *const EntryPoint, bindings: IBindings, place: MeshGroup, task: maybe *const TaskOutputs, outputs: *MeshOutputs)
+        where ends .machine.faults
+        where ends outputs.primitives
+        where ends outputs.vertices
     {
         .beginGroup(entry, bindings, place)
         .machine.mesh.limits = [entry.maxVertices, entry.maxPrimitives, 0]

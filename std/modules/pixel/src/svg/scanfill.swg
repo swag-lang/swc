@@ -61,6 +61,7 @@ struct ScanFill
 impl ScanFill
 {
     mtd measureGeometry(paths: *const LinePathList)
+        where ends .bands
     {
         let count = paths.paths.count
         if count < ScanBandSize * 8
@@ -259,6 +260,7 @@ impl ScanFill
 
     // Blends one solid fill into a bitmap that contains only ink of this color.
     mtd blend(paths: *LinePathList, transform: Transform2, result: *Image, scratch: *ScanScratch, tileSide: s32, color: Color, evenOdd: bool)
+        where ends scratch.rows
     {
         if not color.a
         {
@@ -360,6 +362,7 @@ impl ScanFill
     }
 
     mtd const blendPreparedRows(paths: *LinePathList, transform: Transform2, result: *Image, scratch: *ScanScratch, tile: Rectangle, color: Color, evenOdd: bool, first, end: s32)
+        where ends scratch.rows
     {
         .writeCoverage(paths, transform, 1, tile, color, evenOdd, scratch, result, true, true, first, end)
     }

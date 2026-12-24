@@ -584,6 +584,7 @@ private func describeSourceColorCodes(sheet: *InfoSheet, primaries, transfer, ma
 }
 
 internal func describeIsoBmffColor(sheet: *InfoSheet, color: IsoBmffColorDescription)
+    where ends sheet
 {
     if color.kind == .None
     {
@@ -602,6 +603,7 @@ internal func describeIsoBmffColor(sheet: *InfoSheet, color: IsoBmffColorDescrip
 impl Panel
 {
     mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         .information.describe(sheet)
 
@@ -864,6 +866,7 @@ impl Panel
 
     // Remembers one deliberate jump; decoder resync, looping and state restoration bypass it.
     mtd jumpTo(seconds: f64)
+        where ends .seekHistory.backVisits
     {
         if not .hasFrame
         {
@@ -968,6 +971,7 @@ impl Panel
 
     // Returns to where the last jump left from; [[Panel.redoSeek]] comes back.
     mtd undoSeek()
+        where ends .seekHistory.forwardVisits
     {
         if .hasFrame and .seekHistory.canGoBack()
         {
@@ -977,6 +981,7 @@ impl Panel
 
     // Comes back to where the last return left from.
     mtd redoSeek()
+        where ends .seekHistory.backVisits
     {
         if .hasFrame and .seekHistory.canGoForward()
         {
@@ -985,12 +990,15 @@ impl Panel
     }
 
     mtd seekRelative(seconds: f64)
+        where ends .children
+        where ends .seekHistory.backVisits
     {
         .jumpTo(.currentSeconds() + seconds)
         .showSeekFeedback(seconds)
     }
 
     mtd showSeekFeedback(seconds: f64)
+        where ends .children
     {
         if not .seekOverlay
         {
@@ -1700,6 +1708,8 @@ private impl Panel
 
     // Gives the lens the transport, the frame steps, the sound and the options of the film.
     internal mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         let texts = appStrings()
         let ready = .playButton.isEnabled()

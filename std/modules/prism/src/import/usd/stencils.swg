@@ -39,6 +39,8 @@ impl Stencils
     // Adds a term to the row being written.
     #[Swag.Inline]
     mtd add(source: u64, weight: f32)
+        where ends .sources
+        where ends .weights
     {
         if source >= .inputCount
         {
@@ -50,7 +52,8 @@ impl Stencils
         .weights.add(weight)
     }
 
-    mtd endRow() { .starts.add(cast(u32, .sources.count)) }
+    mtd endRow()
+        where ends .starts { .starts.add(cast(u32, .sources.count)) }
 
     // Returns the rows of `values`, which holds `width` numbers per input.
     mtd const apply(values: [..] const f32, width: u64)->Array!{f32}

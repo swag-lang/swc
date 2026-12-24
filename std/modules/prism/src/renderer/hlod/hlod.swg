@@ -34,6 +34,7 @@ internal impl HlodOutput
 {
     // Single-material blocks with one layout need no hash allocation.
     mtd partFor(key, sets: u64)->u64
+        where ends .mesh.primitives
     {
         let index = .mesh.primitives.count
         if not index

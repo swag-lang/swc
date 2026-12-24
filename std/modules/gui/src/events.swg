@@ -51,6 +51,7 @@ struct CommandEvent
 impl CommandEvent
 {
     internal mtd setArguments(arguments: [..] const string)
+        where ends .arguments
     {
         for argument in arguments
         {

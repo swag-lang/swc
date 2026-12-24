@@ -311,6 +311,7 @@ private func finishVideoThumbnail(image: *Image, reader: *Reader, duration: f64)
 
 // Carries stream facts through the thumbnail cache to the explorer's technical reading.
 func labelVideoInformation(image: *Image, reader: *Reader)
+    where ends image
 {
     addVideoInformation(image, VideoInfoFormatTag, reader.streamFormat().name)
     if reader.streamInfo().codecName.count

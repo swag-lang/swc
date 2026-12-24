@@ -27,6 +27,7 @@ impl ExplorerGridFlow
     // Lays `count` cells out under `groups`. `inset` is the air left around the page, and kept
     // under a label when the cells need it for their ring.
     mtd arrange(groups: [..] const ListSection, count: u64, headingHeight, inset: f32, insetLines: bool)
+        where ends .bands
     {
         .bands.clear()
         .headingHeight = groups.count ? headingHeight : 0

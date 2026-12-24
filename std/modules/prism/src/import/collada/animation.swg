@@ -279,6 +279,7 @@ impl AnimationSet
     // Converts the animations to clips: one for each `animation_clip`, and one for the animations that
     // no clip plays.
     mtd bake(builder: *SceneBuilder) fail
+        where ends any Document.overrides
     {
         let document = .document
         .builder = builder

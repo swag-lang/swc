@@ -50,6 +50,9 @@ impl Decoder
 
     // Emits `OpPtrEqual`, `OpPtrNotEqual` or `OpPtrDiff`.
     mtd emitPointerCompare(at: u32, opcode: SpvOp) fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let dst = .operand(at, 2)
         let a   = .word(at, 3)
@@ -80,6 +83,7 @@ impl Machine
     // Reports a pointer that an `OpPtrAccessChain` moves out of the workgroup memory. The access itself
     // checks a pointer to a buffer, whose size the chain does not know.
     mtd checkMovedPointer(mod: *const Module, lane: *Lane, pointer, offset: u32)
+        where ends .faults
     {
         if mod.sites[lane.site].opcode != cast(u32, SpvOp.PtrAccessChain) or (lane.mem[pointer] & 15) != SpaceShared
         {

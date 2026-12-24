@@ -294,6 +294,7 @@ impl Index
     //
     // With `allocations`, reads file allocation and hard-link metadata as well.
     mtd begin(root: string, allocations = false) fail
+        where ends .entries
     {
         let info = try File.info(root)
         if not info.isDirectory() or info.attributes.has(.ReparsePoint)
@@ -312,6 +313,7 @@ impl Index
     //
     // When supplied, `visitDirectory` can exclude a directory's contents from the scan.
     mtd advance(visitDirectory: maybe func||(string)->bool = null)->bool
+        where ends .entries
     {
         .failure.clear()
         if not .active
@@ -384,6 +386,7 @@ impl Index
     // When supplied, `onFailure` receives each failed directory identifier and message.
     mtd advanceBatch(visitDirectory: maybe func||(string)->bool = null,
                      onFailure: maybe func||(u32, string) = null)->bool
+        where ends .entries
     {
         const DirectoryLimit = 32
         .failure.clear()
@@ -716,6 +719,7 @@ impl Index
     }
 
     internal mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp, checkpoint: maybe Checkpoint = null)->bool
+        where ends records
     {
         // An entry identifier has 32 bits, and one value stands for a missing parent.
         if records.count >= NoParent - 1
@@ -1139,6 +1143,7 @@ impl Index
     // The limit bounds returned identifiers. Set `countAll` to false to stop at the limit.
     // When supplied, `accept` can exclude a matching entry by its identifier before it is counted.
     mtd const search(query: string, results: *Array!{u32}, limit = Swag.U64.Max, countAll = true, accept: maybe func||(u32)->bool = null)->u64
+        where ends results
     {
         results.clear()
         let folded = String.toLower(query)

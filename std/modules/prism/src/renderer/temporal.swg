@@ -179,6 +179,9 @@ impl TemporalState
     // `world`, so that the next frame knows where its instances were. Only the slots the world's
     // change log names are copied, unless the log does not answer for the snapshot.
     mtd finish(world: *const RenderWorld)
+        where ends .previousChanges
+        where ends .previousGenerations
+        where ends .previousTransforms
     {
         let revision = world.placementRevision
         if not revision or revision != .previousRevision

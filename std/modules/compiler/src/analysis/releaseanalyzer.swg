@@ -368,6 +368,12 @@ impl ReleaseAnalyzer
     // Judges a function whose blocks are complete. Returns false when its paths are too intricate, and then
     // nothing is known of it. `uses` are those of the module.
     mtd analyze(module: *IrModule, function: *IrFunction, marks: *const KeptMarks, summaries: *const Array!{ReleaseSummary}, lost: *const Array!{bool}, uses: *VariableUses)->bool
+        where .function keeps function
+        where .lost keeps lost
+        where .marks keeps marks
+        where .module keeps module
+        where .summaries keeps summaries
+        where .uses keeps uses
     {
         const MaxVisits = 8
         .module    = module

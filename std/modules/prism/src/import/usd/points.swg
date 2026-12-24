@@ -12,6 +12,7 @@ impl SceneReader
     //
     // `clip` receives the weights of the targets of a cloud whose points or widths are animated.
     mtd readPoints(prim: u32, clip: *AnimationSampler)->Array!{Primitive} fail
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         var result: #returntype
         let builder = .builder

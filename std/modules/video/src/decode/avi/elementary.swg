@@ -85,6 +85,8 @@ impl ElementaryTrack
     //
     // This track must stay where it is from then on.
     mtd open(source: *ByteSource, frames: [..] const FrameEntry, width, height: s32) fail
+        where ends .layout.extents
+        where ends .layout.marks
     {
         switch .kind
         {

@@ -761,6 +761,7 @@ impl Layout
 {
     // Keeps a text track whose samples can still be indexed within the bounds of one file.
     mtd addTextTrack(track: *Track)
+        where ends .textTracks
     {
         if .textTracks.count >= MaxTextTracks or track.sizes.count > MaxTextSamples - .textSampleCount
         {
@@ -852,6 +853,8 @@ impl Decoder
 {
     // Lists the subtitle tracks stored as pictures, default ones first.
     mtd openPictureSubtitles(source: *ByteSource, layout: *Layout, movieOrigin: f64)
+        where ends .container.pictureSubtitleTracks
+        where ends .pictureSubtitles
     {
         for wantDefault in [true, false]
         {

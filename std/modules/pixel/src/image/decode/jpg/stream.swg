@@ -253,6 +253,7 @@ impl Decoder
 
     #[Discardable]
     mtd processMarkers()->Marker fail
+        where ends .metadata
     {
         for
         {
@@ -300,6 +301,7 @@ impl Decoder
 
     // Keeps a comment under the name that PNG gives it.
     mtd readComment() fail
+        where ends .metadata
     {
         var left = .getBits1(16)
         if left < 2
@@ -607,6 +609,7 @@ impl Decoder
     }
 
     mtd readAppMarker(marker: Marker) fail
+        where ends .metadata
     {
         var left = .getBits1(16)
         if left < 2
@@ -793,6 +796,7 @@ impl Decoder
     }
 
     mtd locateSosMarker()->bool fail
+        where ends .metadata
     {
         let c = try .processMarkers()
         if c == .M_EOI
@@ -842,6 +846,7 @@ impl Decoder
     }
 
     mtd locateSofMarker() fail
+        where ends .metadata
     {
         try .locateSoiMarker()
         let c = try .processMarkers()

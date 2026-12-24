@@ -71,6 +71,9 @@ impl BodyGroups
 
     // Finds the function declarations that follow each other.
     mtd findFunctions(model: *const Model, mode: AlignMode)
+        where ends .bodies
+        where ends .candidates
+        where ends .ends
     {
         .clear()
         if not isAligned(mode)
@@ -88,6 +91,10 @@ impl BodyGroups
 
     // Finds the closures that statements in a row assign, then the ones that are items of one list.
     mtd findClosures(model: *const Model, mode: AlignMode)
+        where ends .bodies
+        where ends .candidates
+        where ends .ends
+        where ends .items
     {
         .clear()
         if not isAligned(mode)

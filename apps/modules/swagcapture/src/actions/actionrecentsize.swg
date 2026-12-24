@@ -116,6 +116,7 @@ impl MainWnd
 
     // Sets the height of the recent strip, sliding to it when `animated`.
     mtd setBottomSize(bottomSize: BottomSize, animated = true)
+        where ends any Application.animator
     {
         .bottomSize = bottomSize
         let height = .bottomHeight()

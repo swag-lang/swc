@@ -93,6 +93,7 @@ impl UndoManager
     // the command's `redo` runs right away to make the change effective; pass false when the
     // caller has already applied it.
     mtd pushCmd(cmd: IUndoCommand, serial: u64 = 0, apply = true)
+        where ends .steps
     {
         // Discard the redo tail.
         while .steps.count > .next

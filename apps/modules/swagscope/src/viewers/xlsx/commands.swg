@@ -69,6 +69,7 @@ internal func pivotArguments(pivot: u64, value: string = "", sheet: u64 = 0)->Ar
 impl Panel
 {
     mtd addWorkbookCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         let local = texts()
         .addSheetCommands(entries)
@@ -134,6 +135,7 @@ impl Panel
     }
 
     mtd addSheetCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false, argumentHelp: "Use sheet: with the one-based number of a visible sheet.", argumentType: SheetOptions)
         entries.add(appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|() { view.sheetStrip.showMore() }, disabled: not .sheetStrip.more.isLocallyVisible(), bindId: WorkbookCommands.MoreSheets)
@@ -342,6 +344,7 @@ impl Panel
 }
 
 func addPivotInvocation(entries: *Viewer.LensEntries, id: WndId, sheet, pivot: u64, value, title: string, icon: ThemeIcons = .Filter, checked = false, disabled = false)->maybe *Lens.Entry
+    where result from nothing
 {
     let owned = pivotArguments(pivot, value, sheet + 1)
     let args  = CommandLine.argumentViews(owned.toSlice())
@@ -356,6 +359,7 @@ func filterArguments(address: Address)->Array!{String}
 }
 
 func addChoiceArguments(arguments: *Array!{String}, choices: [..] const u32)
+    where ends arguments
 {
     if choices.count
     {
@@ -368,6 +372,7 @@ func addChoiceArguments(arguments: *Array!{String}, choices: [..] const u32)
 }
 
 func addPivotMenuChoice(menu: *MenuCtrl, label: string, id: WndId, pivot: u64, value: string, checked: bool)
+    where ends menu.items
 {
     let options   = pivotArguments(pivot, value)
     let arguments = CommandLine.argumentViews(options.toSlice())

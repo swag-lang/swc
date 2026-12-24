@@ -171,6 +171,7 @@ impl SplineReader
 impl SplineSet
 {
     internal mtd read(input: *BitInput, pixels: u64) fail
+        where ends .curves
     {
         const ChannelUnits: [3] f32 = [0.0042, 0.075, 0.07]
         const WidthUnit = 0.3333_f32

@@ -17,6 +17,8 @@ impl Panel
     // Follows a link of the page. A local page and a fragment open here and can be returned to;
     // another kind of local file opens in its own viewer. The rest is left to the host.
     internal mtd followLink(url: string)->bool
+        where ends .children
+        where ends any Application
     {
         let target = .view.localLinkFile(url)
         if not target.isEmpty() and not .isPage(target.toString())

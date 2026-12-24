@@ -39,6 +39,7 @@ struct LiveScan
 impl LiveScan
 {
     mtd watch(model: *Model, root: u32)
+        where ends .volumes
     {
         let entry = ref model.entries[root]
         let mount = FileIndex.volumeLocation(entry.path)

@@ -74,6 +74,7 @@ internal impl TileLevel
     }
 
     mtd const payload(bytes: [..] const u8, index, stride, maxBytes: u64)->[..] const u8 fail
+        where result from bytes
     {
         var input: Input = {bytes, .table + index * stride}
         let offset       = try input.offset(stride)
@@ -191,6 +192,7 @@ private func decodeRle(source: [..] const u8, target: [*] u8, pixels, pixelBytes
 internal impl Tile
 {
     mtd load(bytes: [..] const u8, level: *const TileLevel, index, pixels, pixelBytes: u64, layout: *const Layout, zlib: maybe *Compress.ZLib) fail
+        where zlib keeps bytes
     {
         let size = pixels * pixelBytes
         .pixelStride = layout.compression == .Rle ? 1 : pixelBytes

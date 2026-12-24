@@ -496,6 +496,7 @@ impl Painter
     // Change it only when no recording is active and no renderer-owned resource is
     // referenced by the painter.
     mtd setRenderer(renderer: IRenderer)
+        where .rendererItf keeps renderer
     {
         Swag.assert(not .drawingBegin)
         Swag.assert(not .submissionPending or (.scanContourEnds.isEmpty() and .scanClipShapes.isEmpty()))
@@ -640,6 +641,7 @@ impl Painter
 
     // Queues a transient texture for release after every preceding command has consumed it.
     internal mtd releaseTexture(texture: Texture)
+        where ends .transientTextures
     {
         .transientTextures.add(texture)
     }
@@ -1295,6 +1297,7 @@ impl Painter
     // A previous scope must have ended. Existing commands and vertices are discarded.
     // Set `layoutOnly` to compute layout without emitting text geometry.
     mtd begin(layoutOnly = false)
+        where ends .commandBuffer
     {
         .discardPendingSubmission()
 
@@ -1328,6 +1331,7 @@ impl Painter
 
     // Ends the active recording scope.
     mtd end()
+        where ends .commandBuffer
     {
         Swag.assert(.drawingBegin)
         for texture in .transientTextures
@@ -1349,12 +1353,14 @@ impl Painter
     // The current clipping rectangle and color mask apply. Enable alpha writes before clearing
     // when later blend equations need the cleared color to be an opaque backdrop.
     mtd clear(color: Color)
+        where ends .commandBuffer
     {
         .putCommand(.Clear{color})
     }
 
     // Restores default transform, clipping, blending, interpolation, and color masks.
     mtd resetState()
+        where ends .commandBuffer
     {
         let previousColorMask = .curState.colorMask
         with me.curState
@@ -1376,6 +1382,7 @@ impl Painter
 
     // Replaces the current drawing state and emits its renderer-visible changes.
     mtd setState(state: PaintState)
+        where ends .commandBuffer
     {
         let hadClippingRect   = .curState.clippingRectOn
         let previousClipRect  = .curState.clippingRect
@@ -1428,6 +1435,7 @@ impl Painter
 
     // Pops and restores the most recently pushed drawing state.
     mtd popState()
+        where ends .commandBuffer
     {
         let state = .stackState.popBack()
         .setState(state)
@@ -1496,6 +1504,7 @@ impl Painter
 
     // Appends a translation, in path-space pixels, to the current transform.
     mtd translateTransform(x, y: f32)
+        where ends .commandBuffer
     {
         if isZeroEpsilon(x) and isZeroEpsilon(y)
         {
@@ -1509,6 +1518,7 @@ impl Painter
 
     // Appends a rotation around the path-space origin.
     mtd rotateTransform(angle: Math.Angle)
+        where ends .commandBuffer
     {
         if isZeroEpsilon(angle.radians)
         {
@@ -1522,6 +1532,7 @@ impl Painter
 
     // Appends a rotation around the specified path-space center.
     mtd rotateTransform(angle: Math.Angle, centerX, centerY: f32)
+        where ends .commandBuffer
     {
         if isZeroEpsilon(angle.radians)
         {
@@ -1537,6 +1548,7 @@ impl Painter
     //
     // The pivot is the transform's translation, so a shape placed there turns on the spot.
     mtd rotateTransformInPlace(angle: Math.Angle)
+        where ends .commandBuffer
     {
         if isZeroEpsilon(angle.radians)
         {
@@ -1550,6 +1562,7 @@ impl Painter
 
     // Appends independent horizontal and vertical scale factors.
     mtd scaleTransform(x, y: f32)
+        where ends .commandBuffer
     {
         if isZeroEpsilon(x - 1) and isZeroEpsilon(y - 1)
         {
@@ -1563,6 +1576,7 @@ impl Painter
 
     // Appends a uniform scale factor.
     mtd scaleTransform(x: f32)
+        where ends .commandBuffer
     {
         if isZeroEpsilon(x - 1)
         {
@@ -1576,18 +1590,21 @@ impl Painter
 
     // Pushes a copy of the current transform.
     mtd pushTransform()
+        where ends .stackTransform
     {
         .stackTransform.add(.curState.transform)
     }
 
     // Pops and restores the most recently pushed transform.
     mtd popTransform()
+        where ends .commandBuffer
     {
         .setTransform(.stackTransform.popBack())
     }
 
     // Restores the identity transform.
     mtd resetTransform()
+        where ends .commandBuffer
     {
         .curState.transform.setIdentity()
         .emitTransform()
@@ -1595,6 +1612,7 @@ impl Painter
 
     // Replaces the current path-to-surface transform.
     mtd setTransform(tr: Transform2)
+        where ends .commandBuffer
     {
         .curState.transform = tr
         .emitTransform()
@@ -1641,12 +1659,14 @@ impl Painter
     // The rectangle is used as given: it is neither transformed nor intersected with the
     // previous clip. Use [[Pixel.Painter.pushClippingRect]] to nest clips.
     mtd setClippingRect(x, y, width, height: f32)
+        where ends .commandBuffer
     {
         .setClippingRect({x, y, width, height})
     }
 
     // Replaces the current clipping rectangle with a surface-space rectangle.
     mtd setClippingRect(rect: Math.Rectangle)
+        where ends .commandBuffer
     {
         if .curState.clippingRect == rect and .curState.clippingRectOn
         {
@@ -1665,6 +1685,7 @@ impl Painter
 
     // Disables rectangular clipping and forgets every pushed clipping rectangle.
     mtd resetClippingRect()
+        where ends .commandBuffer
     {
         if .curState.clippingRectOn
         {
@@ -1676,6 +1697,8 @@ impl Painter
 
     // Pushes the intersection of a surface-space rectangle and the current clip.
     mtd pushClippingSurfaceRect(rect: Math.Rectangle)
+        where ends .commandBuffer
+        where ends .curState.stackClipRect
     {
         .pushClippingRect(rect, true)
     }
@@ -1686,6 +1709,8 @@ impl Painter
     // the current transform; rotation and scale are ignored. The result is rounded to whole
     // pixels. Restore the previous clip with [[Pixel.Painter.popClippingRect]].
     mtd pushClippingRect(rect: Math.Rectangle, isSurfacePos = false)
+        where ends .commandBuffer
+        where ends .curState.stackClipRect
     {
         var rrect = rect
         if not isSurfacePos
@@ -1712,6 +1737,7 @@ impl Painter
     //
     // Popping the outermost rectangle disables rectangular clipping.
     mtd popClippingRect()
+        where ends .commandBuffer
     {
         if .curState.stackClipRect.isEmpty()
         {
@@ -1758,6 +1784,7 @@ impl Painter
     // painter.resetClippingRegion()
     // ```
     mtd startClippingRegion(mode = ClippingMode.Set)
+        where ends .commandBuffer
     {
         .putCommand(.StartClippingRegion{mode}, true)
         .lastBlendModeValid = false
@@ -1765,6 +1792,7 @@ impl Painter
 
     // Changes how what is drawn next joins the region being written.
     mtd setClippingRegionMode(mode: ClippingMode)
+        where ends .commandBuffer
     {
         .putCommand(.SetClippingRegionMode{mode}, true)
         .lastBlendModeValid = false
@@ -1772,6 +1800,7 @@ impl Painter
 
     // Finishes the region and puts it into effect.
     mtd endClippingRegion()
+        where ends .commandBuffer
     {
         .putCommand(.EndClippingRegion, true)
         .lastBlendModeValid = false
@@ -1779,6 +1808,7 @@ impl Painter
 
     // Lifts the clipping region.
     mtd resetClippingRegion()
+        where ends .commandBuffer
     {
         .putCommand(.ResetClippingRegion, true)
         .lastBlendModeValid = false
@@ -1791,6 +1821,7 @@ impl Painter
     // [[Pixel.BlendingMode.Max]] remain raw component equations and therefore differ from
     // [[Pixel.BlendingMode.Darken]] and [[Pixel.BlendingMode.Lighten]] when alpha is partial.
     mtd setBlendingMode(mode: BlendingMode)
+        where ends .commandBuffer
     {
         .curState.blendingMode = mode
         if .lastBlendModeValid and .lastBlendMode == mode
@@ -1822,6 +1853,7 @@ impl Painter
 
     // Sets the writable framebuffer channels from a mask value.
     mtd setColorMask(cm: ColorMask)
+        where ends .commandBuffer
     {
         .putCommand(.ColorMask{cm}, true)
         .curState.colorMask = cm
@@ -1829,18 +1861,22 @@ impl Painter
 
     // Sets the writable red, green, blue, and alpha channels.
     mtd setColorMask(r, g, b, a: bool)
+        where ends .commandBuffer
     {
         .setColorMask(ColorMask{r, g, b, a})
     }
 
     // Enables writes to RGB and disables writes to alpha.
-    mtd setColorMaskColor() => .setColorMask(true, true, true, false)
+    mtd setColorMaskColor()
+        where ends .commandBuffer => .setColorMask(true, true, true, false)
 
     // Enables writes to all color channels.
-    mtd setColorMaskFull() => .setColorMask(true, true, true, true)
+    mtd setColorMaskFull()
+        where ends .commandBuffer => .setColorMask(true, true, true, true)
 
     // Enables writes only to alpha.
-    mtd setColorMaskAlpha() => .setColorMask(false, false, false, true)
+    mtd setColorMaskAlpha()
+        where ends .commandBuffer => .setColorMask(false, false, false, true)
 
     // Redirects subsequent drawing to an off-screen target and saves the drawing state.
     //
@@ -1849,6 +1885,10 @@ impl Painter
     // must be meaningful afterwards: the renderer then rebuilds the alpha channel by replaying
     // the draws recorded while the target was bound.
     mtd bindRenderTarget(tgt: *RenderTarget, paintAlpha = false)
+        where .curRT keeps tgt
+        where ends .commandBuffer
+        where ends .stackPaintAlpha
+        where ends .stackRT
     {
         // The backend recomputes its model matrix when the target changes.
         .lastTransformValid = false
@@ -1872,6 +1912,7 @@ impl Painter
 
     // Restores the target and drawing state active before the matching [[Pixel.Painter.bindRenderTarget]].
     mtd unbindRenderTarget()
+        where ends .commandBuffer
     {
         // Unbinding recalculates the backend matrix before `popState` restores this one.
         .lastTransformValid = false
@@ -1901,6 +1942,10 @@ impl Painter
     // the release is appended after the commands already recorded. Between submissions, the
     // target is returned to the renderer immediately.
     mtd releaseRenderTarget(tgt: maybe *RenderTarget)
+        where .commandBuffer keeps tgt
+        where .transientTargets keeps tgt
+        where ends .commandBuffer
+        where ends .transientTargets
     {
         if not tgt
         {
@@ -1925,6 +1970,7 @@ impl Painter
     //
     // Custom shaders are OpenGL programs; submitting one to [[Pixel.RenderCpu]] is a programmer error.
     mtd setShader(shader: maybe *ShaderBase = null)
+        where ends .commandBuffer
     {
         .usesDefaultShader = shader == null
         .texture0Dirty     = true
@@ -1936,6 +1982,7 @@ impl Painter
     // Use [[Pixel.Painter.setBlurShader]] or [[Pixel.Painter.setResolveShader]]
     // for the parameterized programs.
     mtd setDefaultShader(shader: DefaultShaderId = .Default)
+        where ends .commandBuffer
     {
         Swag.assert(shader == .Default or shader == .Simple)
         .usesDefaultShader = shader == .Default
@@ -1948,6 +1995,7 @@ impl Painter
     // `axis` is `0` for horizontal sampling and `1` for vertical sampling.
     // `radius` must be positive.
     mtd setBlurShader(axis: s32, radius: f32)
+        where ends .commandBuffer
     {
         Swag.assert((axis == 0 or axis == 1) and radius > 0)
         .usesDefaultShader = false
@@ -1964,6 +2012,7 @@ impl Painter
     }
 
     internal mtd captureBackdrop(target: *RenderTarget, rect: Math.Rectangle)
+        where ends .commandBuffer
     {
         .putCommand(.CaptureBackdrop{target, rect}, true)
     }
@@ -1977,6 +2026,7 @@ impl Painter
     // region, or an invalid destination, returns false without recording a command. Backend
     // failures are reported by [[Pixel.IRenderer.draw]].
     mtd tryCopyTargetRegion(target: *RenderTarget, sourcePixels: Math.Rectangle)->bool
+        where ends .commandBuffer
     {
         var aligned = sourcePixels
         aligned.round()
@@ -1997,6 +2047,7 @@ impl Painter
     }
 
     internal mtd setBackdropShader(params: BackdropPass)
+        where ends .commandBuffer
     {
         .usesDefaultShader = false
         .texture0Dirty     = true
@@ -2007,6 +2058,7 @@ impl Painter
     //
     // `factor` must be between `1` and `8`, inclusive.
     mtd setResolveShader(factor: s32)
+        where ends .commandBuffer
     {
         Swag.assert(factor >= 1 and factor <= 8)
         .usesDefaultShader = false
@@ -2016,6 +2068,7 @@ impl Painter
 
     // Records a new value for one uniform of the current custom shader.
     mtd setShaderParam(param: ShaderParamHandle, val: s32)
+        where ends .commandBuffer
     {
         .lastTransformValid = false
         .lastBlendModeValid = false
@@ -2024,6 +2077,7 @@ impl Painter
 
     // Records a new floating-point value for one uniform of the current custom shader.
     mtd setShaderParam(param: ShaderParamHandle, val: f32)
+        where ends .commandBuffer
     {
         .lastTransformValid = false
         .lastBlendModeValid = false

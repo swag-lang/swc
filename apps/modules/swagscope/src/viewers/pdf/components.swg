@@ -76,6 +76,7 @@ func attachmentFileNames(attachments: [..] const Pdf.Attachment)->Array!{String}
 //
 // Existing files are never replaced: the call fails before writing when any target exists.
 func saveAttachments(view: *PdfView, inventory: *const Pdf.Inventory, folder: string)->u64 fail
+    where ends view
 {
     let names = attachmentFileNames(inventory.attachments.toSlice())
     for name in names
@@ -111,6 +112,7 @@ func imageExtension(encoding: Pdf.ImageEncoding)->string
 //
 // Images in other encodings are samples rather than image files and are skipped.
 func saveImages(view: *PdfView, pageIndex: u64, stem, folder: string)->u64 fail
+    where ends view
 {
     let images = try view.loadPageImages(pageIndex)
     var targets: Array!{String}
@@ -291,6 +293,7 @@ impl Panel
     }
 
     mtd describeAnnotations(sheet: *InfoSheet, inventory: *const Pdf.Inventory)
+        where ends sheet
     {
         if inventory.annotations.isEmpty()
         {
@@ -347,6 +350,7 @@ impl Panel
     }
 
     mtd describeMoreRows(sheet: *InfoSheet, total: u64)
+        where ends sheet
     {
         if total > MaxComponentRows
         {

@@ -150,6 +150,7 @@ impl Decoder
 
     // Reserves words in the invocation memory and returns the first one.
     mtd alloc(count: u32)->u32
+        where ends any Module.template
     {
         let slot = cast(u32, .mod.template.count)
         .mod.template.resize(.mod.template.count + count)
@@ -158,6 +159,7 @@ impl Decoder
 
     // Defines the value of an instruction result and reserves its words.
     mtd defineValue(typeId, id: u32)
+        where ends any Module.template
     {
         let type = .ids[typeId].type
         .ids[id].kind = .Value
@@ -168,12 +170,14 @@ impl Decoder
     // Appends one word of code.
     #[Swag.Inline]
     mtd emit(value: u32)
+        where ends any Module.code
     {
         .mod.code.add(value)
     }
 
     // Returns the site of the instruction being emitted.
     mtd site()->u32
+        where ends any Module.sites
     {
         if .curSite == NoValue
         {
@@ -188,6 +192,8 @@ impl Decoder
     // Appends an operation of the decoded program, after its check in a checked module.
     #[Swag.Inline]
     mtd op(value: Ins)
+        where ends any Module.code
+        where ends any Module.sites
     {
         if value == Ins.Atomic64 or (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
         {
@@ -206,6 +212,8 @@ impl Decoder
 
     // Appends an operation and its operands.
     mtd emitIns(ins: Ins, operands: [..] const u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         .op(ins)
         for value in operands
@@ -216,6 +224,8 @@ impl Decoder
 
     // Emits a copy of words, in its short form for one word.
     mtd emitCopy(dst, src, words: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         if words == 1
         {
@@ -229,6 +239,7 @@ impl Decoder
 
     // Marks words of the initial memory as holding no value, in a checked module.
     mtd markUnset(first, count: u32)
+        where ends any Module.unset
     {
         if .mod.checked
         {
@@ -239,6 +250,7 @@ impl Decoder
 
     // Copies words of the initial memory.
     mtd copyTemplate(dst, src, count: u32)
+        where ends any Module.unset
     {
         Memory.copy(.mod.template.storage() + dst, .mod.template.storage() + src, count * 4)
         if .mod.checked
@@ -250,6 +262,8 @@ impl Decoder
 
     // Checks an index against the number of elements of what it indexes, in a checked module.
     mtd emitIndexCheck(indexId, count: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         let index = ref .ids[indexId]
         if not .mod.checked or (index.constant and index.cv < count)
@@ -380,6 +394,7 @@ impl Decoder
 
     // Records the decoration at word `first` of the instruction at `at`.
     mtd addDeco(at, first, member: u32)
+        where ends .decos
     {
         let target = .word(at, 1)
         let value  = (.words[at] >> 16) > first + 1 ? .word(at, first + 1) : 0

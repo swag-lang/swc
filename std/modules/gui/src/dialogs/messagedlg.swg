@@ -278,6 +278,12 @@ public impl MessageDlg
 
     // Docks one extension below the message content.
     mtd setExtension(wndExtension: *Wnd)
+        where .extension keeps wndExtension
+        where me keeps wndExtension
+        where wndExtension.parent keeps me
+        where ends any Theme
+        where ends any ThemeStyleRef
+        where ends any Wnd.children
     {
         Swag.assert(.extension == null)
         Swag.assert(.contentView != null, "a message dialog needs its content view before adding an extension")
@@ -314,6 +320,7 @@ public impl MessageDlg
     // `defaultId` must match an action this box offers.
     // Another ID leaves Enter without a default action.
     func okCancel(from: *Surface, message: string, defaultId = Dialog.BtnCancel, options: MessageDlgOptions = {})->WndId
+        where result from nothing
     {
         var opt = options
         if not opt.title.count
@@ -340,6 +347,7 @@ public impl MessageDlg
     // `defaultId` must match an action this box offers.
     // Another ID leaves Enter without a default action.
     func yesNo(from: *Surface, message: string, defaultId = Dialog.BtnNo, options: MessageDlgOptions = {})->WndId
+        where result from nothing
     {
         var opt = options
         if not opt.title.count
@@ -366,6 +374,7 @@ public impl MessageDlg
     // `defaultId` must match an action this box offers.
     // Another ID leaves Enter without a default action.
     func yesNoCancel(from: *Surface, message: string, defaultId = Dialog.BtnCancel, options: MessageDlgOptions = {})->WndId
+        where result from nothing
     {
         var opt = options
         if not opt.title.count
@@ -395,6 +404,7 @@ public impl MessageDlg
     // `question` is set under `message` as its own paragraph; when it is `null`, the standard
     // confirmation line is set there in bold.
     func confirm(from: *Surface, message: string, question: maybe string = null, defaultId = Dialog.BtnNo, options: MessageDlgOptions = {})->WndId
+        where result from nothing
     {
         // The box is composed as one markup sentence, so the standard line can be set in bold;
         // literal text given by the caller is escaped into it.

@@ -698,6 +698,7 @@ const GL_SYNC_CL_EVENT_COMPLETE_ARB = 0x8241
 internal alias extType_glCreateSyncFromCLeventARB = func(context: maybe *GLclContext, event: maybe *GLclEvent, flags: GLbitfield)->GLsync
 internal var ext_glCreateSyncFromCLeventARB: maybe extType_glCreateSyncFromCLeventARB
 public func glCreateSyncFromCLeventARB(context: maybe *GLclContext, event: maybe *GLclEvent, flags: GLbitfield)->GLsync
+    where result from nothing
 {
     let exfn_ = unwrap ext_glCreateSyncFromCLeventARB
     return exfn_(context, event, flags)

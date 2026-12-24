@@ -430,6 +430,7 @@ impl ScrollWnd
     }
 
     mtd hitTest(surfacePos: Math.Point)
+        where ends any Application.animator.animations
     {
         let pos       = .surfaceToLocal(surfacePos)
         let wasThumbV = .isHotV
@@ -531,6 +532,7 @@ impl ScrollWnd
 
     // Expands the painted bar after the pointer enters its larger hit target.
     mtd animateBarExpansion(wasHotV: bool, wasHotH: bool)
+        where ends any Application.animator.animations
     {
         if wasHotV != (.isHotV or .isHotBarV)
         {
@@ -700,6 +702,7 @@ public impl ScrollWnd
     // rather than restarting at each of them. Read [[Gui.ScrollWnd.scrollTarget]] to compose the
     // next step on top of the one in flight.
     mtd smoothScrollTo(pt: Math.Point)
+        where ends any Application.animator.animations
     {
         let target   = .clampedScrollPos(pt.x, pt.y)
         let origin   = .view.scrollPos

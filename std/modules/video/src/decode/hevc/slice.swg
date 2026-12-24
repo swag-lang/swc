@@ -181,6 +181,7 @@ impl SliceHeader
 {
     // Returns the reference picture set this slice uses.
     mtd const activeRps(sps: *const Sps)->*const ShortTermRps
+        where result from me or sps
     {
         if .usesLocalRps
         {
@@ -291,6 +292,7 @@ impl SliceHeader
     // `previous` is the independent slice segment header this picture is already using, which a
     // dependent segment inherits everything but its own address from.
     mtd read(reader: *BitReader, sps: *const Sps, pps: *const Pps, nalType: u32, previous: *const SliceHeader) fail
+        where ends .entryPointOffsets
     {
         .firstSliceInPic = reader.bit() != 0
         if isIrapNal(nalType)

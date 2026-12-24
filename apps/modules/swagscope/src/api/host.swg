@@ -271,9 +271,11 @@ interface Host
 
     // Creates and registers the plugin's compact action-bar group.
     mtd createActionGroup(width: f32)->*Wnd
+        where ends any Wnd.children
 
     // Creates and registers the plugin's compact information-bar group.
     mtd createInfoGroup(width: f32)->*Wnd
+        where ends any Wnd
 
     // Creates a reading in the information group, before its controls, that gives way to the
     // file details, and requires the group created first.
@@ -287,6 +289,7 @@ interface Host
 
     // Creates and registers the plugin's full-width lower command group.
     mtd createCommandGroup(width: f32)->*Wnd
+        where ends any Wnd.children
 
     // Creates an optional side panel and its host-positioned toggle.
     //
@@ -299,6 +302,7 @@ interface Host
 
     // Attaches the document view produced by the plugin.
     mtd attachView(view: *Wnd)
+        where me keeps view
 
     // Sets the short format-specific summary shown by the host.
     mtd setDetails(details: string)
@@ -317,23 +321,27 @@ interface Host
     // Callbacks capture their concrete viewer pointer by value. The host copies the callbacks
     // and keeps the attached view alive until retirement; no callback may outlive that view.
     mtd setSearch(api: SearchApi)
+        where me keeps api
 
     // Replaces the progressive-loading and retirement callbacks for the attached view.
     //
     // Each callback borrows the attached view through its captured concrete pointer.
     mtd setLifecycle(api: LifecycleApi)
+        where me keeps api
 
     // Provides the viewer's actions for GUI command routing and lens presentation.
     //
     // The callback captures its concrete viewer pointer by value; the host keeps the attached
     // view alive for as long as it may call it.
     mtd setLensSource(source: LensSource)
+        where me keeps source
 
     // Provides module commands for the attached view while it can accept calls.
     //
     // The host passes the current document label. The source supplies stable target identifiers
     // and may borrow the attached view until the synchronous tool call ends.
     mtd setCommandSource(source: CommandSource)
+        where me keeps source
 }
 
 // Registers a viewer's available module command targets using the host's document label.

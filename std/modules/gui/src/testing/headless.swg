@@ -303,6 +303,8 @@ impl HeadlessHost
     // options) while events flow through the host; both applications then share the host's
     // CPU renderer, theme, and style instead of rebuilding resources.
     mtd bindApplication(app: *Application)
+        where app keeps me
+        where ends any Theme
     {
         app.setRenderer(.app.renderer)
         app.theme = .theme
@@ -317,6 +319,7 @@ impl HeadlessHost
     // under test opens would spin until the run times out. The host refuses it after a frame or
     // two instead, with its title and its message; the trace of the panic leads to the test.
     internal mtd refuseUnansweredDialog(surface: *Surface)->String
+        where .modalWaitedOn keeps surface
     {
         var result: #returntype
         let view = surface.view()
@@ -595,6 +598,10 @@ impl HeadlessHost
     // within `maxFrames` frames, the pending loop is cancelled, `autoHandled` stays false, and
     // `autoFailure` says what was missing.
     mtd clickModalButtonWhenShown(button: WndId, maxFrames: u32 = 60)
+        where .autoStages keeps button
+        where ends .app
+        where ends .autoButtonIds
+        where ends .autoStages
     {
         .armAutoDriver(maxFrames)
         discard .addAutoStage(.ModalButton, button)
@@ -605,6 +612,10 @@ impl HeadlessHost
     // The folder part of `fileName` is browsed to first and must exist; the name part is typed
     // into the name editor.
     mtd acceptModalFileDialog(fileName: string, button: WndId = Dialog.BtnOk, maxFrames: u32 = 60)
+        where .autoStages keeps button
+        where ends .app
+        where ends .autoButtonIds
+        where ends .autoStages
     {
         .armAutoDriver(maxFrames)
         let stage = .addAutoStage(.ModalButton, button)
@@ -616,6 +627,10 @@ impl HeadlessHost
     //
     // This is how a test answers a context menu opened by a right-click.
     mtd clickPopupMenuItemWhenShown(id: WndId, maxFrames: u32 = 60)
+        where .autoStages keeps id
+        where ends .app
+        where ends .autoButtonIds
+        where ends .autoStages
     {
         .armAutoDriver(maxFrames)
         discard .addAutoStage(.PopupItem, id)
@@ -623,6 +638,9 @@ impl HeadlessHost
 
     // Arms the auto UI driver to open the submenu labelled `label` of the captured popup menu as soon as it exists.
     mtd openPopupSubMenuWhenShown(label: string, maxFrames: u32 = 60)
+        where ends .app
+        where ends .autoButtonIds
+        where ends .autoStages
     {
         .armAutoDriver(maxFrames)
         discard .addAutoStage(.PopupSubMenu, label: label)
@@ -635,6 +653,9 @@ impl HeadlessHost
     // `step` is the direction of a stepper row. Chain more rows with
     // [[Gui.Testing.HeadlessHost.thenActivateOptionRow]]; the sheet closes after the last one.
     mtd activateOptionRowWhenShown(label: string, step: s32 = 0, maxFrames: u32 = 60)
+        where ends .app
+        where ends .autoButtonIds
+        where ends .autoStages
     {
         .armAutoDriver(maxFrames)
         let stage = .addAutoStage(.OptionRow, label: label)
@@ -643,6 +664,7 @@ impl HeadlessHost
 
     // Appends a step that activates the row worded `label` of the option sheet, such as a row of the page the previous step opened.
     mtd thenActivateOptionRow(label: string, step: s32 = 0)
+        where ends .autoStages
     {
         Swag.require(.autoArmed)
         let stage = .addAutoStage(.OptionRow, label: label)
@@ -653,6 +675,8 @@ impl HeadlessHost
     //
     // A nested overwrite confirmation after accepting a file dialog is the typical case.
     mtd thenClickModalButton(button: WndId)
+        where .autoStages keeps button
+        where ends .autoStages
     {
         Swag.require(.autoArmed)
         discard .addAutoStage(.ModalButton, button)
@@ -662,6 +686,8 @@ impl HeadlessHost
     //
     // The folder part of `fileName` is browsed to first and must exist; the name part is typed into the name editor.
     mtd thenAcceptModalFileDialog(fileName: string, button: WndId = Dialog.BtnOk)
+        where .autoStages keeps button
+        where ends .autoStages
     {
         Swag.require(.autoArmed)
         let stage = .addAutoStage(.ModalButton, button)
@@ -671,6 +697,8 @@ impl HeadlessHost
 
     // Appends a step that clicks item `id` of the captured popup menu, such as an item of the submenu the previous step opened.
     mtd thenClickPopupMenuItem(id: WndId)
+        where .autoStages keeps id
+        where ends .autoStages
     {
         Swag.require(.autoArmed)
         discard .addAutoStage(.PopupItem, id)
@@ -678,6 +706,7 @@ impl HeadlessHost
 
     // Appends a step that opens the submenu labelled `label` of the captured popup menu.
     mtd thenOpenPopupSubMenu(label: string)
+        where ends .autoStages
     {
         Swag.require(.autoArmed)
         discard .addAutoStage(.PopupSubMenu, label: label)
@@ -723,6 +752,7 @@ impl HeadlessHost
 
     // Records commands and closes the host when `cmdId` reaches the root.
     mtd closeOnCommand(cmdId: WndId)
+        where .root.hookOnEvent keeps cmdId
     {
         .root.hookOnEvent = func|host = me, cmdId|(_, evt)
         {
@@ -904,6 +934,7 @@ impl HeadlessHost
 
     // Fires one active timer immediately and drains resulting queues.
     mtd fireTimer(timer: maybe *Timer)
+        where ends .app
     {
         .tickTimer(timer)
         .pump()
@@ -915,6 +946,7 @@ impl HeadlessHost
     // task it submitted, waits for the next [[Gui.Testing.HeadlessHost.pump]]. A test uses it to
     // observe the state between a tick and a worker it started, however fast that worker runs.
     mtd tickTimer(timer: maybe *Timer)
+        where ends .app
     {
         // A preceding callback may have destroyed this timer's target and flushed the timer
         // before a test reaches it in a snapshot. Establish ownership without dereferencing the
@@ -940,6 +972,7 @@ impl HeadlessHost
 
     // Fires every currently registered timer once.
     mtd fireTimers()
+        where ends .app
     {
         let timers = .app.timers
         for timer in timers
@@ -1244,6 +1277,7 @@ impl HeadlessHost
     // The sheet first settles: a page still sliding arrives, and a choice still showing its check
     // moves on. `step` is the direction of a stepper row.
     mtd activateOptionRow(label: string, step: s32 = 0)->bool
+        where ends .app
     {
         let sheet = .capturedOptionSheet()
         if not sheet
@@ -1343,6 +1377,7 @@ impl HeadlessHost
 
     // Opens a captured popup submenu found by label.
     mtd openPopupSubMenu(label: string)->bool
+        where ends .app
     {
         let menu = .capturedPopupMenu()
         if not menu
@@ -1409,6 +1444,7 @@ impl HeadlessHost
     // The gesture goes through the same routing a native drag does, so entering and leaving are
     // derived here too: calling this twice over two windows tells the first it was left.
     mtd dragFilesOver(pt: Math.Point, files: [..] const string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
+        where ends .dragData.files
     {
         .dragData.clear()
         for f in files
@@ -1421,6 +1457,7 @@ impl HeadlessHost
 
     // Releases a simulated drag carrying `files` on a screen position and returns the effect the window under it performed.
     mtd dropFiles(pt: Math.Point, files: [..] const string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
+        where ends .dragData.files
     {
         .dragData.clear()
         for f in files
@@ -1450,6 +1487,7 @@ impl HeadlessHost
     // aiming at. The event still bubbles from there, so a window that declines hands it to its
     // parent exactly as a real drop does.
     mtd dropFilesOnWnd(wnd: *Wnd, files: [..] const string, allowed = DropEffect.Copy, modifiers: Input.KeyModifiers = None)->DropEffect
+        where ends .dragData.files
     {
         Swag.require(wnd != null)
 
@@ -1498,6 +1536,7 @@ impl HeadlessHost
 
     // Places the keyboard focus on `wnd` directly, without the focus events and checks of [[Gui.Wnd.setFocus]].
     mtd focus(wnd: *Wnd)
+        where .app keeps wnd
     {
         .app.updateKeyboardFocus(wnd, .app.focusVisible)
     }
@@ -1644,6 +1683,7 @@ impl HeadlessHost
 
     // Drains pending window-destruction events.
     mtd pumpDestroyEvents()
+        where ends .app
     {
         let copy = .app.postDestroy
         .app.postDestroy.clear()
@@ -1656,6 +1696,7 @@ impl HeadlessHost
 
     // Applies deferred timer additions and removals.
     mtd pumpTimerQueues()
+        where ends .app
     {
         for timer in .app.timersToAdd
         {

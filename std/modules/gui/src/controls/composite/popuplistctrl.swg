@@ -109,6 +109,7 @@ public impl PopupListCtrl
 
     // Replaces an entry's icon after it has been added, then refreshes the visible popup.
     mtd setItemIcon(index: u32, icon: Icon)
+        where .items keeps icon
     {
         if index >= .items.count
         {
@@ -517,6 +518,7 @@ impl PopupListCtrl
 {
     // Creates a hidden popup list owned by the top view of `owner`.
     func create(owner: *Wnd)->*PopupListCtrl
+        where ends any Wnd
     {
         with let popup = Wnd.create!{PopupListCtrl}(owner.topView(), owner.position, owner.id)
         {
@@ -634,6 +636,7 @@ impl PopupListCtrl
     // Appends a selectable item and returns its stable heap object.
     #[Swag.Discardable]
     mtd addItem(name: string, id: maybe WndId = null, icon: Icon = {}, userData0: maybe *void = null, userData1: maybe *void = null)->*PopupListCtrlItem
+        where ends .items
     {
         with let item = .items.allocate()
         {
@@ -658,6 +661,7 @@ impl PopupListCtrl
     // Appends a non-selectable separator and returns its stable heap object.
     #[Swag.Discardable]
     mtd addSeparator()->*PopupListCtrlItem
+        where ends .items
     {
         let item = .items.allocate()
         item.isSeparator = true

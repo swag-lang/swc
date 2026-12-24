@@ -141,6 +141,7 @@ impl DebugWriter
     mtd const hasVariables()->bool => not .program.module.shown.types.isEmpty()
 
     mtd writeLines()
+        where ends .result.lineFields
     {
         const Version = 4_u16
         const Lengths: [12] u8 = [0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1]     // Operands of each operation
@@ -171,6 +172,7 @@ impl DebugWriter
 
     // Writes the lines of a function, unless none of its code comes from the sources.
     mtd writeSequence(range: Native.Range)
+        where ends .result.lineFields
     {
         if not .places.startOf(range).file
         {
@@ -337,6 +339,7 @@ impl DebugWriter
     }
 
     mtd field(target: DebugTarget, addend: u32)
+        where ends .result.infoFields
     {
         let bytes = ref .result.info
         .result.infoFields.add(DebugField{cast(u32, bytes.count), addend, target})

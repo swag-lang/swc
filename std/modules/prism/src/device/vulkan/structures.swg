@@ -236,6 +236,8 @@ impl VulkanDevice
     }
 
     mtd proxyRecordingComplete(recording: *VulkanProxyRecording)->bool fail
+        where ends any ProfileSnapshot.pipelineSpans
+        where ends any ProfileSnapshot.streaming
     {
         if recording.work.isPending()
         {
@@ -345,6 +347,7 @@ impl VulkanDevice
     // Prime the streamed bottom-level builder after the presenter has drawn a frame. The
     // recording goes on the same executor as real proxies and retires without GPU submission.
     mtd prepareStreamedProxyWarmup(preferFastBuild: bool, profile: maybe *ProfileSnapshot) fail
+        where ends .retiredProxyRecordings
     {
         if not .warmAcceleration or
            not .rayQuery or

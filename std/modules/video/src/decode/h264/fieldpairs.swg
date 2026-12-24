@@ -49,7 +49,8 @@ private struct StoredSample
 impl FieldPairing
 {
     // Reads the `avcC` record of the track. Until then, no sample is examined.
-    mtd configure(record: [..] const u8) fail => try .probe.configure(record)
+    mtd configure(record: [..] const u8) fail
+        where ends .probe => try .probe.configure(record)
 
     // Whether a sequence of the track can code fields. A track that cannot needs no pairing.
     mtd const codesFields()->bool
@@ -69,6 +70,7 @@ impl FieldPairing
     //
     // A damaged sample counts as a frame, so that decoding it reports the damage in its place.
     mtd readSample(source: *ByteSource, entry: SampleEntry, prefix: [..] const u8 = [])->SampleContent
+        where ends .probe
     {
         let content = catch .examine({source, entry, prefix}) orelse .Frame
         .awaitsField = content == .FirstField

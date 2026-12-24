@@ -387,6 +387,9 @@ private impl OutlookMessage
 // whether `directory` is one. The message is shown through the same envelope, text and attachment
 // groups as a MIME message; the directory catalog still follows it.
 func reportOutlookMessage(directory: *CfbDirectory, report: *Report)->bool
+    where ends directory.miniFat
+    where ends report.attachments
+    where ends report.rows
 {
     var reader = OutlookMessage{directory, report}
     let root   = catch reader.open(0, MsgRootHeader)

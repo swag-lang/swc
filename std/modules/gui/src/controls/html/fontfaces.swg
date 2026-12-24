@@ -45,6 +45,7 @@ impl HtmlFontFaces
     // Reads the descriptors of one `@font-face` rule. A rule with no family or no local source
     // leaves the document's fonts unchanged.
     mtd add(body: string, media: u32, origin: HtmlStyleSource)
+        where ends .faces
     {
         const FaceLimit = 256_u64
         if .faces.count >= FaceLimit

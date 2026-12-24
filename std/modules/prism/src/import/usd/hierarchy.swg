@@ -241,6 +241,8 @@ impl SceneReader
 
     // Adds a node named `name` for `prim`, linked to no parent.
     mtd addNode(name: string, prim: u32)->u32 fail
+        where ends any SceneBuilder.nodePrims
+        where ends any SceneBuilder.scene.nodes
     {
         let builder = .builder
         if builder.scene.nodes.count >= builder.options.maxNodes
@@ -262,6 +264,8 @@ impl SceneReader
     // Gives node `index` the transform of `prim` and its animation. Returns the transform at the
     // first second.
     mtd placeNode(index, prim: u32, transform: LocalTransform)->Affine fail
+        where ends .animation.channels
+        where ends .animation.samplers
     {
         let builder = .builder
         if transform.isIdentity()
@@ -325,6 +329,8 @@ impl SceneReader
 
     // Drives the property `path` of node `node` with the keyframes `sampler`.
     mtd addTrack(node: u32, path: AnimationPath, sampler: *AnimationSampler)
+        where ends .animation.channels
+        where ends .animation.samplers
     {
         .animation.channels.add({node, path, cast(u32, .animation.samplers.count)})
         .animation.samplers.add(#move deref sampler)
@@ -398,6 +404,7 @@ impl SceneReader
 
     // Gives `mesh` to node `index`, with the animation of its points.
     mtd placeMesh(index, mesh: u32)
+        where ends .animation.channels
     {
         let node = ref .builder.scene.nodes[index]
         node.mesh = mesh

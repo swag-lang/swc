@@ -67,6 +67,7 @@ private func addRegistryFontFiles(files: *Array!{InstalledFontFile}, root: HKEY,
 
 // Adds one declared file, or its title to the file when several values declare the same path.
 internal func addInstalledFontFile(files: *Array!{InstalledFontFile}, title, path, fontDirectory: string)
+    where ends files
 {
     // The suffix names a format, and `@` marks the vertical alias of a face.
     var names  = title

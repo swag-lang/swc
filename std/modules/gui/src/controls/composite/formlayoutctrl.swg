@@ -301,6 +301,8 @@ impl FormLayoutCtrl
     // Creates an empty form layout inside `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, options: FormLayoutOptions = {}, position: Math.Rectangle = {})->*FormLayoutCtrl
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{FormLayoutCtrl}(parent, null, position)
@@ -316,6 +318,8 @@ impl FormLayoutCtrl
     // directly available to the caller through the pointer passed here.
     #[Swag.Discardable]
     mtd addField(label: string, field: *Wnd, action: maybe *Wnd = null, help: maybe string = null)->u64
+        where ends .children
+        where ends .rows
     {
         Swag.assert(field.parent == me, "form field needs the form as its parent")
         Swag.assert(not action or action.parent == me, "form action needs the form as its parent")
@@ -344,6 +348,9 @@ impl FormLayoutCtrl
     //
     // `icon` is displayed inside the editor when it refers to a valid atlas frame.
     mtd addTextField(label: string, text: string = "", placeholder: maybe string = null, help: maybe string = null, icon: Icon = {}, id: maybe WndId = null)->*EditBox
+        where ends .children
+        where ends .rows
+        where ends me
     {
         let result = EditBox.create(me, text, id: id)
         result.setPlaceholder(placeholder)
@@ -361,6 +368,8 @@ impl FormLayoutCtrl
     // `flags` defaults to [[Gui.PasswordEditFlags.RevealButton]]; pass
     // [[Gui.PasswordEditFlags.None]] for a permanently masked field.
     mtd addPasswordField(label: string, placeholder: maybe string = null, help: maybe string = null, icon: Icon = {}, id: maybe WndId = null, flags: PasswordEditFlags = .RevealButton)->*PasswordEdit
+        where ends .children
+        where ends .rows
     {
         let result = PasswordEdit.create(me, id: id, flags: flags)
         result.setPlaceholder(placeholder)
@@ -378,6 +387,8 @@ impl FormLayoutCtrl
     // The combo box starts empty and without a selection. Fill it with
     // [[Gui.ComboBox.addItem]], then select the entry the form should open on.
     mtd addChoiceField(label: string, help: maybe string = null, id: maybe WndId = null)->*ComboBox
+        where ends .children
+        where ends .rows
     {
         let result = ComboBox.create(me, id: id)
         discard .addField(label, result, null, help)
@@ -391,6 +402,8 @@ impl FormLayoutCtrl
     // twice. The box therefore lines up under the fields rather than under their names, which is
     // where the reader is already looking.
     mtd addOptionField(text: string, help: maybe string = null, id: maybe WndId = null)->*CheckButton
+        where ends .children
+        where ends .rows
     {
         let result = CheckButton.create(me, text, id: id)
         discard .addField("", result, null, help)
@@ -403,6 +416,7 @@ impl FormLayoutCtrl
     // single trailing control, so this cannot follow [[Gui.FormLayoutCtrl.addRowChoice]] on
     // the same row.
     mtd addRowAction(text: string, icon: Icon = {}, id: maybe WndId = null)->*PushButton
+        where ends .children
     {
         let result = PushButton.create(me, text, {}, id)
         if icon.isValid()
@@ -419,6 +433,7 @@ impl FormLayoutCtrl
     // Use it for the unit or qualifier of a value the field itself holds, such as the size
     // unit beside a capacity. A row holds a single trailing control.
     mtd addRowChoice(id: maybe WndId = null)->*ComboBox
+        where ends .children
     {
         let result = ComboBox.create(me, id: id)
         .attachToLastRow(result)

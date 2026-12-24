@@ -485,6 +485,9 @@ impl Renderer
     // Pack meshes use the new materials of the pack. HLOD regions bind to the
     // original scene's material slots and read ordinary file ranges.
     internal mtd appendStreamedMeshes(scene: *const Scene, firstMaterial: u32, materialCount: u64, source: maybe Streaming.ISource, ownedMeshes: [..] Mesh = [])
+        where ends .deformation.primitives
+        where ends .meshFirst
+        where ends .primitives
     {
         let firstPrimitive = cast(u32, .primitives.count)
         discard .meshFirst.popBack()

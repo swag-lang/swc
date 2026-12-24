@@ -61,6 +61,7 @@ impl QuickStyle
     }
 
     func deleteOne(itf: IForm)
+        where ends itf
     {
         Memory.delete(itf.buffer, Swag.kindOf(itf))
     }
@@ -99,6 +100,8 @@ impl QuickStyle
 
     // Removes the preset `itf`, keeping the order of the others.
     mtd remove(itf: IForm)
+        where ends .names
+        where ends itf
     {
         let index = .indexOf(itf)
         if index >= .forms.count
@@ -121,6 +124,7 @@ impl QuickStyle
     }
 
     mtd clear()
+        where ends .names
     {
         for i in .forms
         {
@@ -167,6 +171,7 @@ impl QuickStyle
 
     // Names preset `index`.
     mtd setName(index: u64, name: string)
+        where ends .names
     {
         .names.resize(.forms.count)
         if index < .names.count
@@ -489,6 +494,7 @@ impl QuickStylePaintForm
 
     // Frees the copy. A second call does nothing.
     mtd release()
+        where ends .itf
     {
         if .itf
         {
@@ -801,6 +807,7 @@ impl QuickWnd
     }
 
     mtd describePresetCommands(results: *Lens.Results)
+        where ends results.sections
     {
         let style = .currentStyle
         if not style or .main.libraryMode or not .main.getCapture() or style.forms.isEmpty()
@@ -843,6 +850,8 @@ impl QuickWnd
     // Builds the quick style strip: one row of preset chips, scrolling sideways when they outnumber
     // the width of the column, and the chip that keeps the current style as a preset.
     func create(parent: *Wnd, main: *MainWnd)->*QuickWnd
+        where result from nothing
+        where ends parent.children
     {
         let metrics    = parent.themeMetrics()
         with let quick = Wnd.create!{QuickWnd}(parent, {0, 0, 0, QuickChipHeight + metrics.inspector_RowGap})
@@ -1318,6 +1327,7 @@ impl QuickWnd
 
     // Puts back the shipped quick styles of the active tool, after the reader confirms it.
     mtd resetQuickStyles()
+        where ends any QuickStyle.names
     {
         if not .currentStyle
         {
@@ -1547,6 +1557,7 @@ impl QuickWnd
     // Paints what a mask of `kind` does, in the middle of `cell`: the pixels of a pixelation,
     // the soft pixels of a blur, a solid picture, a magnifier, a captured window.
     func paintMaskPattern(painter: *Painter, cell: Math.Rectangle, kind: FormImageKind, colors: *ThemeColors)
+        where ends painter
     {
         let frame = Math.Rectangle{Math.round(cell.horzCenter() - QuickMaskWidth * 0.5), Math.round(cell.vertCenter() - QuickMaskHeight * 0.5), QuickMaskWidth, QuickMaskHeight}
         let dark  = colors.softText
@@ -1596,6 +1607,7 @@ impl QuickWnd
     // Paints the save chip, a hairline cell and its "+", or the chip opening every preset and
     // its "•••".
     func paintAddPreset(painter: *Painter, btnp: *QuickButton, more = false)
+        where ends painter
     {
         let colors  = btnp.themeColors()
         let metrics = btnp.themeMetrics()
@@ -1611,6 +1623,9 @@ impl QuickWnd
     // the tool and to the selection.
     #[Swag.Discardable]
     mtd addPresetButton(form: IForm, parent: maybe *Wnd = null, isTransient = false)->*QuickButton
+        where me keeps parent
+        where ends any Wnd.children
+        where ends parent.children
     {
         with let button = Wnd.create!{QuickButton}(parent orelse me.layout, null, {0, 0, QuickChipWidth, QuickChipHeight})
         {
@@ -1966,6 +1981,9 @@ impl QuickWnd
     // when null.
     #[Swag.Discardable]
     mtd addModelButton(form: IForm, parent: maybe *Wnd = null)->*QuickButton
+        where me keeps parent
+        where ends any Wnd.children
+        where ends parent.children
     {
         with let btn = Wnd.create!{QuickButton}(parent orelse me.layout, null, {0, 0, QuickChipWidth, QuickChipHeight})
         {

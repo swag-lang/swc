@@ -96,18 +96,24 @@ impl Decoder
 
     // Emits a 64-bit integer instruction `[op, sub, d, a, b, lanes, bStride]`.
     mtd emitWide(sub: Wide, d, a, b, lanes, bStride: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         .emitIns(.Int64, [cast(u32, sub), d, a, b, lanes, bStride])
     }
 
     // Emits a conversion from or to 64-bit integers.
     mtd emitWideConversion(at: u32, sub: Wide)
+        where ends any Module.code
+        where ends any Module.sites
     {
         .emitWide(sub, .operand(at, 2), .operand(at, 3), .operand(at, 3), .componentsOf(.word(at, 3)), 1)
     }
 
     // Emits the instructions that work on 64-bit integers, and returns whether `opcode` is one.
     mtd emitWideInstruction(at, len: u32, opcode: SpvOp)->bool fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         switch opcode
         {

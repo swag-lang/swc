@@ -122,6 +122,7 @@ private var g_EmbeddedFontFacesLock: Swag.Mutex
 // to the bundle can override any of these names while a bare application keeps the
 // compiled-in theme without any configuration.
 internal func registerDefaultThemeResources(bundle: *Resources.Bundle)
+    where ends bundle.embedded
 {
     bundle.addEmbedded(ResImageName, DefaultImage)
     bundle.addEmbedded(ResIconsName, DefaultIcons)
@@ -529,6 +530,7 @@ impl Theme
     }
 
     internal mtd freeDefault()
+        where ends any ThemeImages
     {
         .res.icons.free()
         .res.icons.atlas = null
@@ -548,6 +550,7 @@ impl Theme
     // throw that work away on every scaled display. Fonts and vector art resolve through
     // `resources`; an unreadable or malformed disk override falls back to its embedded source.
     internal mtd setupDefault(renderer: IRenderer, resources: *const Resources.Bundle, dpiScale = 1.0_f32)
+        where .res.icons.renderer keeps renderer
     {
         .initialized = true
         .fonts       = renderer.fontCache()
@@ -628,6 +631,18 @@ impl Theme
 
     // Sets up document fonts without creating a graphics surface to measure text.
     internal mtd setupDocumentFonts(fonts: *FontCache)
+        where .fonts keeps fonts
+        where .res.fontDefault.bold keeps fonts
+        where .res.fontDefault.boldItalic keeps fonts
+        where .res.fontDefault.italic keeps fonts
+        where .res.fontDefault.light keeps fonts
+        where .res.fontDefault.regular keeps fonts
+        where .res.fontDefault.semiBold keeps fonts
+        where .res.fontDefaultFs.bold keeps fonts
+        where .res.fontDefaultFs.boldItalic keeps fonts
+        where .res.fontDefaultFs.italic keeps fonts
+        where .res.fontDefaultFs.regular keeps fonts
+        where ends fonts
     {
         .fonts = fonts
         .setLight()
@@ -639,6 +654,22 @@ impl Theme
     // Borrows the typefaces of `other` to measure text against another font storage, such as the
     // one a worker owns. Typefaces are shared by every thread; the fonts made from them are not.
     internal mtd shareTypeFaces(other: *const Theme, fonts: *FontCache)
+        where .fonts keeps fonts
+        where .res.cjkTypeFace keeps other
+        where .res.defaultFsTypeFaceB keeps other
+        where .res.defaultFsTypeFaceBI keeps other
+        where .res.defaultFsTypeFaceI keeps other
+        where .res.defaultFsTypeFaceR keeps other
+        where .res.defaultSerifTypeFaceB keeps other
+        where .res.defaultSerifTypeFaceBI keeps other
+        where .res.defaultSerifTypeFaceI keeps other
+        where .res.defaultSerifTypeFaceR keeps other
+        where .res.defaultTypeFaceB keeps other
+        where .res.defaultTypeFaceBI keeps other
+        where .res.defaultTypeFaceI keeps other
+        where .res.defaultTypeFaceL keeps other
+        where .res.defaultTypeFaceR keeps other
+        where .res.defaultTypeFaceSB keeps other
     {
         .fonts                      = fonts
         .metrics                    = other.metrics
@@ -706,6 +737,7 @@ impl Theme
 
     // Creates the interface font family at `size`.
     mtd createDefaultFontFamily(size: u32)->FontFamily
+        where ends any FontCache
     {
         var result: #returntype
         result.regular    = .fonts.createFont(.res.defaultTypeFaceR, size)
@@ -719,6 +751,7 @@ impl Theme
 
     // Creates the serif family used by document text that asks for a serif face.
     mtd createDefaultSerifFont(size: u32, style = FontFamilyStyle.Regular, mode = FontRenderMode.Auto)->*Font
+        where ends any FontCache
     {
         switch #complete style
         {
@@ -738,6 +771,7 @@ impl Theme
     // family still carries, which sets one word of a line in another typeface at another size,
     // and lands it on another optical center than the words beside it.
     mtd createDefaultFontFamilyFs(size: u32)->FontFamily
+        where ends any FontCache
     {
         var result: #returntype
         result.regular    = .fonts.createFont(.res.defaultFsTypeFaceR, size)
@@ -756,6 +790,7 @@ impl Theme
     // [[Pixel.TextEffect]] outline or shadow needs `.Msdf`: an automatic font draws bitmap
     // glyphs at small sizes, and bitmap glyphs ignore every effect.
     mtd createDefaultFont(size: u32, style = FontFamilyStyle.Regular, mode = FontRenderMode.Auto)->*Font
+        where ends any FontCache
     {
         switch #complete style
         {
@@ -772,12 +807,14 @@ impl Theme
     // the face of a text drawn on a picture; the theme keeps it with its own fonts.
     //
     // See [[Gui.Theme.createDefaultFont]] for `mode`.
-    mtd createFont(typeFace: *TypeFace, size: u32, mode = FontRenderMode.Auto)->*Font => .fonts.createFont(typeFace, size, mode)
+    mtd createFont(typeFace: *TypeFace, size: u32, mode = FontRenderMode.Auto)->*Font
+        where ends any FontCache => .fonts.createFont(typeFace, size, mode)
 
     // Creates the `style` face of the fixed-width font at `size`, rasterized as `mode` asks.
     //
     // See [[Gui.Theme.createDefaultFont]].
     mtd createDefaultFontFs(size: u32, style = FontFamilyStyle.Regular, mode = FontRenderMode.Auto)->*Font
+        where ends any FontCache
     {
         switch #complete style
         {
@@ -798,6 +835,7 @@ impl Theme
     // allowing document readers to render Japanese, Chinese, and Korean source text. A minimal
     // installation falls back to the default face instead of making opening a document fail.
     internal mtd createCjkFont(size: u32, style = FontFamilyStyle.Regular)->*Font
+        where ends any FontCache
     {
         if not .res.cjkTypeFaceResolved
         {

@@ -550,6 +550,8 @@ impl ImageView
     // Creates an empty image viewer.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ImageView
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{ImageView}(parent, null, position, id)
@@ -582,6 +584,7 @@ impl ImageView
 
     // Releases renderer-owned content and restores an empty fitted view.
     mtd clear()
+        where ends .movie.cachedFrames
     {
         .resetFittedPreview()
         if .uploadedTexture.isValid()
@@ -614,6 +617,7 @@ impl ImageView
     // view.setDrawing(try Svg.Drawing.parse(source))
     // ```
     mtd setDrawing(drawing: Svg.Drawing, displayCache: Image = {})
+        where ends .movie.cachedFrames
     {
         let uploaded = displayCache.isValid() ? .app().renderer.addImage(displayCache) : Texture{}
         .clear()
@@ -626,6 +630,7 @@ impl ImageView
     //
     // Keeps the current image when the renderer cannot allocate a texture.
     mtd setImage(image: Image)
+        where ends .movie.cachedFrames
     {
         if not image.isValid()
         {
@@ -677,6 +682,8 @@ impl ImageView
     // be decoded regionally or the overview cannot be uploaded. On failure both values stay
     // unchanged. On success the view fits the new picture to the viewport.
     mtd takeImageReader(reader: *ImageReader, index: u32, overview: maybe *const Image = null)->bool
+        where .regionReader keeps reader
+        where ends .movie.cachedFrames
     {
         if not reader.canReadRegion(index)
         {
@@ -856,6 +863,8 @@ impl ImageView
     // independent image. A valid `overview` covering the whole image enables on-demand upload
     // of visible tiles. The view borrows the overview only during this call.
     mtd takeImage(image: *Image, overview: maybe *const Image = null)
+        where .image keeps image
+        where ends .movie.cachedFrames
     {
         if not image.isValid()
         {
@@ -884,6 +893,8 @@ impl ImageView
     // format differ from the current still image, this behaves like [[Gui.ImageView.setImage]]
     // and fits the replacement to the viewport. An animated image is replaced by a still one.
     mtd updateImage(image: *const Image)
+        where .image keeps image
+        where ends .movie.cachedFrames
     {
         if not image.isValid()
         {
@@ -955,6 +966,7 @@ impl ImageView
     // view.updateVideoFrame(ref planes)
     // ```
     mtd updateVideoFrame(view: *const YuvPlanarView)
+        where ends .movie.cachedFrames
     {
         if view.width <= 0 or view.height <= 0
         {
@@ -1001,6 +1013,7 @@ impl ImageView
     //
     // It behaves as the overload for a [[Pixel.YuvPlanarView]], for the high dynamic range films of a player.
     mtd updateVideoFrame(view: *const HdrPlanarView)
+        where ends .movie.cachedFrames
     {
         if view.width <= 0 or view.height <= 0
         {
@@ -1061,6 +1074,9 @@ impl ImageView
     // view.exchangeImage(ref frame)     // `frame` now owns the picture that just left the screen
     // ```
     mtd exchangeImage(image: *Image)
+        where .image keeps image
+        where image keeps me
+        where ends .movie.cachedFrames
     {
         if not image.isValid()
         {
@@ -1116,6 +1132,7 @@ impl ImageView
     // view.replaceImage(sharper, newScale / oldScale)
     // ```
     mtd replaceImage(image: Image, scaleRatio: f32)
+        where ends .movie.cachedFrames
     {
         if scaleRatio <= 0 or not image.isValid()
         {
@@ -1142,6 +1159,8 @@ impl ImageView
     // tiled upload as in [[Gui.ImageView.takeImage]]. The caller keeps its image if texture
     // allocation fails.
     mtd takeReplacementImage(image: *Image, scaleRatio: f32, overview: maybe *const Image = null)
+        where .image keeps image
+        where ends .movie.cachedFrames
     {
         if scaleRatio <= 0 or not image.isValid()
         {

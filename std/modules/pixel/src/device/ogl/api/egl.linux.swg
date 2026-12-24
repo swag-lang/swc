@@ -99,8 +99,10 @@ func eglBindAPI(api: EGLenum)->EGLBoolean                                       
 func eglQueryAPI()->EGLenum                                                                                       => (unwrap g_eglQueryAPI)()
 func eglChooseConfig(display: EGLDisplay, attributes: maybe *const EGLint, configs: maybe *EGLConfig, size: EGLint, count: *EGLint)->EGLBoolean => (unwrap g_eglChooseConfig)(display, attributes, configs, size, count)
 func eglGetConfigAttrib(display: EGLDisplay, config: EGLConfig, attribute: EGLint, value: *EGLint)->EGLBoolean    => (unwrap g_eglGetConfigAttrib)(display, config, attribute, value)
-func eglCreatePbufferSurface(display: EGLDisplay, config: EGLConfig, attributes: maybe *const EGLint)->EGLSurface => (unwrap g_eglCreatePbufferSurface)(display, config, attributes)
-func eglCreateContext(display: EGLDisplay, config: EGLConfig, shared: EGLContext, attributes: maybe *const EGLint)->EGLContext => (unwrap g_eglCreateContext)(display, config, shared, attributes)
+func eglCreatePbufferSurface(display: EGLDisplay, config: EGLConfig, attributes: maybe *const EGLint)->EGLSurface
+    where result from nothing => (unwrap g_eglCreatePbufferSurface)(display, config, attributes)
+func eglCreateContext(display: EGLDisplay, config: EGLConfig, shared: EGLContext, attributes: maybe *const EGLint)->EGLContext
+    where result from nothing => (unwrap g_eglCreateContext)(display, config, shared, attributes)
 func eglDestroyContext(display: EGLDisplay, context: EGLContext)->EGLBoolean                                      => (unwrap g_eglDestroyContext)(display, context)
 func eglDestroySurface(display: EGLDisplay, surface: EGLSurface)->EGLBoolean                                      => (unwrap g_eglDestroySurface)(display, surface)
 func eglMakeCurrent(display: EGLDisplay, draw: EGLSurface, read: EGLSurface, context: EGLContext)->EGLBoolean     => (unwrap g_eglMakeCurrent)(display, draw, read, context)

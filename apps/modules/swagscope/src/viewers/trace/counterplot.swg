@@ -50,6 +50,8 @@ impl Timeline
     }
 
     mtd paintCounter(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32)
+        where ends any FontCache
+        where ends painter
     {
         let track  = ref .document.tracks[row.track]
         let size   = .themeMetrics()

@@ -69,12 +69,19 @@ impl NameTerm
 
     // Returns whether the term occurs in `candidate`, regardless of [[Core.Text.NameTerm.excluded]].
     mtd isMatch(candidate: string)->bool
+        where .matcher keeps candidate
+        where ends .matcher
+        where ends any Parser.RegExp
     {
         return .wildcard ? .matchesPattern(candidate) : .matcher.isMatch(candidate)
     }
 
     // Appends the ranges matched in `candidate`. A matching wildcard pattern covers the whole candidate.
     mtd appendMatches(candidate: string, spans: *Array!{NameSpan})
+        where .matcher keeps candidate
+        where ends .matcher
+        where ends any Parser.RegExp
+        where ends spans
     {
         if not .wildcard
         {
@@ -249,6 +256,7 @@ impl NameFilter
     //
     // Different texts can answer different terms. An excluded term rejects the item when any text contains it.
     mtd isMatch(candidates: [..] const string)->bool
+        where .terms keeps candidates
     {
         var at: u64
         while at < .terms.count
@@ -274,6 +282,7 @@ impl NameFilter
     //
     // The ranges describe each term independently of whether the whole filter accepts `candidate`.
     mtd findAll(candidate: string)->Array!{NameSpan}
+        where .terms keeps candidate
     {
         var found: Array!{NameSpan}
         for ref term in .terms where not term.excluded

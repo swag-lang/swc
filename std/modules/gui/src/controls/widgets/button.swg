@@ -89,6 +89,7 @@ impl Button
     // writing the runs of `name`, a [[Pixel.RichString]]. A button carrying no explicit width
     // follows its label, so re-labelling one after a language switch is enough to size it again.
     mtd setText(text: maybe string)
+        where ends .name
     {
         .name.set(text)
         .invalidate()
@@ -100,6 +101,7 @@ impl Button
 
     // Replaces the displayed icon and repaints the button.
     mtd setIcon(icon: Icon)
+        where .icon.imageList keeps icon
     {
         if .icon == icon
         {
@@ -159,6 +161,7 @@ impl Button
     // Returns the value that belongs to the interaction state: a disabled button shows no other, and
     // a press outranks the pointer standing on the button.
     internal mtd const forState!{T}(disabled: bool, rest, hot, pressed, unavailable: T)->T
+        where result from rest or hot or pressed or unavailable
     {
         switch
         {
@@ -180,6 +183,7 @@ impl Button
 
     // Draws `icon` and the caption in `rect`.
     internal mtd paintCaption(painter: *Painter, rect: Math.Rectangle, icon: Icon, color: Color, alignment: StringHorzAlignment, bold = false)
+        where ends painter
     {
         var format: RichStringFormat
         .theme().setTextColors(ref format, color)

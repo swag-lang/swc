@@ -90,6 +90,8 @@ impl RowRing
 {
     // Copies the rows owned by the neighbors of the strip before any strip changes them.
     internal mtd open(plane: *const FloatPlane, start, end, border: u32)
+        where ends .rows
+        where ends .tail
     {
         .border = border
         .slots  = 2 * border + 1

@@ -75,6 +75,7 @@ impl Scene
     // mixed levels, levels above 30 or an exhausted mesh index range. Geometry settings
     // and errors follow [[Prism.Scene.buildHlod]]. A failure leaves the scene unchanged.
     mtd buildHlodLevel(cells: [..] const HlodCell, cellSize: u32, ratio: f32 = 0.25, maxError: f32 = Swag.F32.Max, storagePath: string = "", maxIndexBytes: u64 = 64 * 1024 * 1024, cook: CookOptions = {}, cookStats: maybe *Cook.CacheStats = null, stagingBytes: u64 = 8 * 1024 * 1024)->Array!{HlodCell} fail
+        where ends .meshes
     {
         if not cells.count or not cellSize or cells[0].level > 30
         {

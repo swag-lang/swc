@@ -32,6 +32,9 @@ struct ExplorerListingDetails
 impl ExplorerListingDetails
 {
     mtd start(explorer: *Explorer)
+        where .owner keeps explorer
+        where .task keeps explorer
+        where ends .source
     {
         .revision = explorer.listingRevision
         .source.clear()

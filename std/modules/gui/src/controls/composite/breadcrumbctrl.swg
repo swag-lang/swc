@@ -81,6 +81,8 @@ impl BreadcrumbCtrl
     // Creates an empty breadcrumb control.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*BreadcrumbCtrl
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position
@@ -96,6 +98,7 @@ impl BreadcrumbCtrl
 
     // Removes every level and clears pointer interaction state.
     mtd clear()
+        where ends .items
     {
         .items.clear()
         .hotItem    = Swag.U64.Max
@@ -110,6 +113,7 @@ impl BreadcrumbCtrl
     // Appends a level and returns its index.
     #[Swag.Discardable]
     mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: maybe string = null)->u64
+        where ends .items
     {
         let index = .items.count
         with var it: BreadcrumbItem
@@ -136,6 +140,7 @@ impl BreadcrumbCtrl
 
     // Removes `index` and every level after it.
     mtd removeItemsFrom(index: u64)
+        where ends .items
     {
         Swag.assert(index <= .items.count, "breadcrumb item index is out of range")
         while .items.count > index
@@ -287,6 +292,8 @@ impl BreadcrumbCtrl
     // [[Gui.BreadcrumbCtrl.sigFillMenu]] fills the menu first; an empty menu is not shown. A chosen
     // command is emitted through [[Gui.BreadcrumbCtrl.sigMenuSelected]].
     mtd openMenu(index: u64)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         if index >= .items.count
         {

@@ -13,6 +13,8 @@ internal struct MathView
 internal impl MathView
 {
     func create(owner: *View, parent: *Wnd, source: string)->maybe *MathView
+        where result from nothing
+        where ends parent.children
     {
         let expression = catch MathExpression.parse(source) { return null }
 
@@ -24,6 +26,7 @@ internal impl MathView
     }
 
     mtd preferredHeight()->f32
+        where ends any FontCache
     {
         let metrics = .expression.measure(.theme().createDefaultFont(.owner.documentStyle.mathFontSize))
         return Math.max(metrics.height() + 28, 64)

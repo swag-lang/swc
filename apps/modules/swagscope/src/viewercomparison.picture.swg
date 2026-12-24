@@ -105,6 +105,8 @@ impl SceneComparison
     }
 
     mtd paintPictures(painter: *Painter, area: Math.Rectangle)
+        where ends any FontCache
+        where ends painter
     {
         let left   = .pictureView(0)
         let right  = .pictureView(1)

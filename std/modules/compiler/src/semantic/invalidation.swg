@@ -92,6 +92,10 @@ impl ViewChanges
     // to the callers of the function. `isHeld` tells that the receiver owns these blocks, or that its end would end them,
     // and `isNamed` that the caller gave the address of the one that ends.
     mtd end(analyzer: *BorrowAnalyzer, set, receiver: PlaceSet, isHeld = false, isNamed = false)
+        where ends .changes
+        where ends .kept
+        where ends .pending
+        where ends .visited
     {
         let table = ref analyzer.table
         let isEnd = (unwrap analyzer.marks).changes.isBlockEnd(analyzer.at)

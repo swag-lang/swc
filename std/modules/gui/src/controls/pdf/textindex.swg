@@ -472,6 +472,7 @@ impl TextIndex
 
     // Appends the page-space rectangles covering a byte range of the page text.
     mtd const rangeRects(start, end: u64, rects: *Array!{Rectangle})
+        where ends rects
     {
         if end <= start
         {

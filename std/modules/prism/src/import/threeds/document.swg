@@ -149,6 +149,8 @@ private const MaxKeys = 16_u64 * 1024 * 1024
 impl Document
 {
     mtd read(bytes: [..] const u8) fail
+        where ends .ignored
+        where ends .materials
     {
         var file = ChunkReader{bytes: bytes}
         if bytes.count < 6 or try file.readU16() != 0x4D4D
@@ -171,6 +173,7 @@ impl Document
     }
 
     mtd ignore(name: string)
+        where ends .ignored
     {
         for known in .ignored where known.toString() == name
         {

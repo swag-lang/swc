@@ -208,6 +208,8 @@ internal struct WorldLights
 internal impl WorldLights
 {
     mtd add(light: Light, transform: Matrix4x4)->LightHandle
+        where ends .generations
+        where ends .records
     {
         var slot: u32
         if .freeSlots.isEmpty()
@@ -237,6 +239,7 @@ internal impl WorldLights
     }
 
     mtd remove(light: LightHandle)
+        where ends .freeSlots
     {
         .records[light.slot].live = false
         .freeSlots.add(light.slot)
@@ -260,6 +263,8 @@ impl RenderWorld
     // The light shines from the origin of the transform along its -Z axis, as the node of a
     // [[Prism.Scene]] places a [[Prism.Light]].
     mtd addLight(light: Light, transform: Matrix4x4)->LightHandle
+        where ends .lights.generations
+        where ends .lights.records
     {
         let handle = .lights.add(light, transform)
         .noteLightingChange()
@@ -291,6 +296,7 @@ impl RenderWorld
 
     // Removes the light `light`; its handle no longer names anything.
     mtd removeLight(light: LightHandle)
+        where ends .lights.freeSlots
     {
         Swag.assert(.lights.contains(light), "the light was removed")
         .lights.remove(light)
@@ -334,6 +340,9 @@ internal impl RenderWorld
     // Places, moves or removes the light of node `index` of `scene`, now at `world`, shown or
     // hidden by `shown`.
     mtd placeNodeLight(scene: *const Scene, index: u32, world: Matrix4x4, shown: bool)
+        where ends .lights.freeSlots
+        where ends .lights.generations
+        where ends .lights.records
     {
         let node   = ref scene.nodes[index]
         let handle = .lights.nodeLights[index]

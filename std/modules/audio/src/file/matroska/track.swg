@@ -363,6 +363,9 @@ impl Track
     // Adds the packets of one block to the sound. `declared` is the time the container gives the block, in
     // nanoseconds, and `laceSizes` cuts it from `payload` on into packets.
     mtd addSoundBlock(bytes: [..] const u8, payload: u64, laceSizes: [..] const u64, declared, discardPadding: s64) fail
+        where ends .audioPackets
+        where ends .durationProbe
+        where ends .inflatedSizes
     {
         // The timestamp is the one of the first sample of the block, before any is left out.
         let timestamp = declared - Math.min(discardPadding, 0)

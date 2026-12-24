@@ -686,6 +686,7 @@ impl Panel
     // Describes the presentation in the information sheet with what its package says of it, read
     // with the slides on the loading worker.
     internal mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         var data: MediaInfoData
         .presentation.properties.describe(ref data)

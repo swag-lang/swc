@@ -22,6 +22,13 @@ impl RecursionRemover
 {
     // Rewrites the calls that function `index` makes to itself, and tells whether there was one.
     mtd run(function: *IrFunction, index: u32)->bool
+        where .blocks keeps function
+        where .code keeps function
+        where function.blocks keeps me
+        where function.code keeps me
+        where ends .blocks
+        where ends .code
+        where ends function.values
     {
         // A stack variable would be another one in each call.
         if not function.slots.isEmpty() or not .findCalls(function, index)

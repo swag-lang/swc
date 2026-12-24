@@ -109,6 +109,10 @@ impl BackgroundOperation
     // `executor` keeps work on its own thread; its owner starts it before submission and closes it
     // after this operation has finished.
     mtd submit(body: func||(), owner: maybe *Wnd = null, priority = Swag.TaskPriority.Normal, executor: maybe *Swag.Executor = null)
+        where .owner keeps owner
+        where .task keeps body
+        where .task keeps owner
+        where executor keeps me
     {
         Swag.assert(not .started)
         .started = true
@@ -266,6 +270,8 @@ impl BackgroundLoad
 
 // Creates a centered loading message that fills its parent until the reader has content.
 func createLoadingLabel(parent: *Wnd, message: string)->*Label
+    where result from nothing
+    where ends parent.children
 {
     with let label = Label.create(parent, message, {}, null, .WordWrap)
     {

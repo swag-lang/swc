@@ -213,6 +213,7 @@ private func normalizedSoundCorrelation(first, second: [..] const f32, lag: s32,
 impl ViewerWorkspace
 {
     mtd alignSceneSound()
+        where ends .children
     {
         let scene = .scene()
         if not scene or not .isMediaScene() or .alignSound.started

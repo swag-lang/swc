@@ -28,6 +28,7 @@ impl VideoAudioPump
 {
     // Binds one PCM queue to an empty AAC track with the same sample rate and channels.
     func create(session: *VideoCaptureSession, queue: *CaptureQueue, trackIndex: u32)->VideoAudioPump fail
+        where result from session or queue
     {
         if trackIndex >= session.audioConfigs.count
         {
@@ -64,6 +65,7 @@ impl VideoAudioPump
     // Repeated calls resume a partially consumed queue block without losing its samples. Zero
     // means no sound is available yet. The per-call bound is 1 through 65536 sample frames.
     mtd pump(maxFrames: u32 = 4_096)->u64 fail
+        where ends .samples
     {
         if not maxFrames or maxFrames > 65_536
         {

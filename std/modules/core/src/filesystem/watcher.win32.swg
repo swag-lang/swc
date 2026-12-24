@@ -118,6 +118,7 @@ internal impl Watcher
     }
 
     mtd closeNative()
+        where ends .native
     {
         if not .native
         {

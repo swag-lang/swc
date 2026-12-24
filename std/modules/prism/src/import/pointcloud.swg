@@ -11,6 +11,8 @@ private const CancellationPoints = 65536_u64
 // `cloud` holds at least one position, and one color per position or none. `format` names the file
 // format in a failure.
 func addCloud(mesh: *Mesh, cloud: #move Primitive, format: string, options: ImportOptions) fail
+    where ends mesh.marks
+    where ends mesh.primitives
 {
     if cloud.colors.isEmpty()
     {

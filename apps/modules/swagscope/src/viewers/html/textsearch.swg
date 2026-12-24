@@ -5,6 +5,7 @@ using Core, Gui
 
 // Appends the matches of a literal query in a page's text, ignoring case in every alphabet.
 func collectPageMatches(content: *const HtmlDocumentText, query: string, options: Viewer.SearchOptions, major: u64, matches: *Array!{Viewer.SearchMatch})
+    where ends matches
 {
     var matcher = catch Text.NameMatcher.create(query, {matchCase: options.matchCase, wholeWord: options.wholeWord, comparisonType: .UnicodeNoCase}) { return; }
     Viewer.collectTextMatches(content.text.toString(), ref matcher, major, 0, 0, matches)
@@ -24,6 +25,7 @@ impl PageSearch
     // The page is searched as it reads, so markup is never matched and a phrase may cross it. A page
     // still arriving answers once it is complete, because a match can span two of its pieces.
     mtd collect(query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})->bool
+        where ends matches
     {
         .report = {}
         if not .view or .view.isLoading()

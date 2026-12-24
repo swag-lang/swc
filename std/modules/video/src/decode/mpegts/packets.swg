@@ -152,6 +152,7 @@ impl PacketReader
 {
     // Reads the next intact packet. It borrows the buffer until the next call.
     mtd next(source: *ByteSource, packet: *Packet)->bool fail
+        where packet.payload keeps me
     {
         let stride = .framing.stride
         while .position < .storedSize and .storedSize - .position >= PacketBytes
@@ -283,6 +284,7 @@ impl PayloadReader
 
     // Takes one packet of the stream and reports whether it delivers bytes.
     mtd accept(packet: *const Packet, resyncs: u32, span: *PayloadSpan)->bool
+        where span.bytes keeps packet
     {
         if resyncs != .seenResyncs
         {

@@ -137,6 +137,7 @@ impl Panel
     }
 
     mtd setNamedSubtitleStyle(arguments: [..] const string)
+        where ends any Theme
     {
         var options: SubtitleStyleOptions
         let parsed = catch Commands.parse(ref options, arguments) { return; }
@@ -182,6 +183,7 @@ impl Panel
     }
 
     mtd describeSubtitleStyleCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         let local = texts()
         entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false, argumentHelp: "Use font, size, effect, position or color: with a style name, or delay: with a number of seconds.", argumentType: SubtitleStyleOptions)
@@ -233,6 +235,7 @@ impl Panel
     }
 
     mtd describeTrackCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         let local = texts()
         let ready = .playButton.isEnabled()

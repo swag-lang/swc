@@ -70,6 +70,7 @@ public impl Decoder
     //
     // The decoder owns a copy of `buffer`; the caller may release its input after this call.
     mtd open(buffer: [..] const u8) fail
+        where ends .frame
     {
         var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, {})
         Swag.drop(me, 1)
@@ -79,6 +80,9 @@ public impl Decoder
 
     #[Swag.Propagate]
     internal mtd init(buffer: [..] const u8) fail
+        where .gct.colors keeps buffer
+        where .stream keeps buffer
+        where ends .frame
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)

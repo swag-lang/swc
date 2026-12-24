@@ -207,6 +207,7 @@ impl Frame
 
     // Forgets every record, and takes `budget` for the next ones.
     mtd reset(budget: Budget)
+        where ends .blocks
     {
         let capacity = budget.blockCount()
         if capacity > .blocks.count
@@ -441,6 +442,7 @@ internal impl Writer
 
     // Keeps `block` open, in a free place or in place of the oldest one.
     mtd place(block: *Block)
+        where .frame keeps block
     {
         for i in OpenBlocks
         {

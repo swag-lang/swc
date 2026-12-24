@@ -62,6 +62,7 @@ impl TileDescription
 {
     // Lists every stored level in offset table order and returns the number of tiles they hold.
     mtd const listLevels(width, height: u64, levels: *Array!{Level})->u64
+        where ends levels
     {
         let rounding  = .rounding
         var count:    u64
@@ -213,6 +214,7 @@ func checkWindow(window: Window, format: PixelFormat, options: DecodeOptions) fa
 }
 
 func readText(buffer: [..] const u8, offset: *u64)->string fail
+    where result from buffer
 {
     let start = deref offset
     if start >= buffer.count
@@ -913,6 +915,7 @@ struct Part
 impl Part
 {
     func parse(buffer: [..] const u8, offset: *u64, multipart, tiledVersion: bool, options: DecodeOptions)->Part fail
+        where result from buffer
     {
         var result: #returntype
         result.compression = 255
@@ -1166,6 +1169,7 @@ impl Part
 
     // An interrupted writer leaves zeros in the table, whose offsets come from the chunks instead.
     mtd prepareFoundOffsets(buffer: [..] const u8)->bool
+        where ends .foundOffsets
     {
         for index in .tableChunkCount
         {
@@ -1288,6 +1292,8 @@ impl Part
 
     #[Swag.Inline]
     mtd const readScanlineChunk(buffer: [..] const u8, chunkIndex: u64, index: u32, multipart: bool, linesPerChunk: u64, seenRows: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
+        where result from buffer
+        where ends seenRows
     {
         var chunkOffset = .chunkOffset(buffer, chunkIndex)
         let headerSize  = multipart ? 12_u64 : 8_u64
@@ -1360,6 +1366,8 @@ impl Part
 
     #[Swag.Inline]
     mtd const readTileChunk(buffer: [..] const u8, level: Level, chunkIndex: u64, index: u32, multipart: bool, seenTiles: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
+        where result from buffer
+        where ends seenTiles
     {
         var chunkOffset = .chunkOffset(buffer, level.firstChunk + chunkIndex)
         let headerSize  = multipart ? 24_u64 : 20_u64
@@ -1442,6 +1450,7 @@ impl Part
     // Restores the bytes of a RLE, ZIPS or ZIP chunk, whose byte planes are still predicted.
     #[Swag.Inline]
     mtd const unpackBytes(chunk: ScanlineChunk, scratch: *ScanlineScratch) fail
+        where scratch.zlib keeps chunk
     {
         scratch.unpacked.clear()
         if .compression == RleCompression
@@ -1531,6 +1540,7 @@ impl Part
 
     #[Swag.Inline]
     mtd const writeScanlineChunk(image: *Image, chunk: ScanlineChunk, layout: ScanlineLayout, scratch: *ScanlineScratch) fail
+        where scratch.zlib keeps chunk
     {
         let group = layout.group
 
@@ -1589,6 +1599,7 @@ impl Part
 
     #[Swag.Inline]
     mtd const decodeScanlineChunk(image: *Image, chunk: ScanlineChunk, layout: ScanlineLayout, scratch: *ScanlineScratch) fail
+        where scratch.zlib keeps chunk
     {
         let packedSize = chunk.pixels.count
         let smallBlock = packedSize < chunk.expected / 4
@@ -1713,6 +1724,8 @@ impl Part
 
     // Locates one chunk of a level and rejects a chunk that `seenChunks` already holds.
     mtd const readChunk(buffer: [..] const u8, level: Level, chunkIndex: u64, index: u32, multipart: bool, linesPerChunk: u64, seenChunks: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
+        where result from buffer
+        where ends seenChunks
     {
         if .tiled
         {
@@ -1723,6 +1736,7 @@ impl Part
     }
 
     mtd const decodeChunk(image: *Image, chunk: ScanlineChunk, layout: ScanlineLayout, scratch: *ScanlineScratch) fail
+        where scratch.zlib keeps chunk
     {
         if .tiled
         {
@@ -1734,6 +1748,7 @@ impl Part
     }
 
     mtd const decodeBatches(buffer: [..] const u8, level: Level, index: u32, multipart: bool, linesPerChunk: u64, largePacking: bool, options: DecodeOptions, image: *Image, layout: *const ScanlineLayout, seenChunks: *Array!{bool}) fail
+        where ends seenChunks
     {
         let count = .levelChunkCount(level)
         var chunks: Array!{ScanlineChunk}
@@ -2068,6 +2083,7 @@ func readVersion(buffer: [..] const u8)->u32 fail
 
 // Parses the header and offset table of every part.
 func readParts(buffer: [..] const u8, version: u32, options: DecodeOptions, parts: *Array!{Part}) fail
+    where ends parts
 {
     let multipart = (version & MultipartFlag) != 0
     var offset    = 8_u64

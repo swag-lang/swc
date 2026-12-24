@@ -250,6 +250,8 @@ impl Machine
 
     // Gives a lane its initial memory and positions it at the start of an entry function.
     mtd start(mod: *const Module, lane: *Lane, entry: u32)
+        where ends lane.mem
+        where ends lane.unset
     {
         .resetMemory(mod, lane)
         lane.pc         = mod.functions[entry].entryPc
@@ -269,6 +271,7 @@ impl Machine
 
     // Returns the slot of the buffer bound to an element of a descriptor array variable.
     mtd resolveBuffer(mod: *const Module, bindings: IBindings, variable, index: u32)->u32
+        where ends .bufs
     {
         let key  = (cast(u64, variable) << 32) | index | (.cacheGen << 48)
         let hash = cast(u32, ((cast(u64, variable) * 0x9E3779B1) ^ (cast(u64, index) * 0x85EBCA77)) & 255)
@@ -418,6 +421,7 @@ impl Machine
 
     // Returns the word that an atomic operation reads and writes, or a sink for an access outside the memory.
     mtd atomicWord(mod: *const Module, lane: *Lane, w0, w1: u32)->*u32
+        where result from me or lane
     {
         switch w0 & 15
         {

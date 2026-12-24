@@ -102,6 +102,7 @@ func layerOf(coordinate: f32, count: u32)->u32
 // Decides the filtering of a sample: the coordinates and face, the level of detail and the
 // anisotropic taps.
 func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleRequest)->Plan
+    where result from texture or sampler
 {
     var probe: Probe = {
         texture: texture,

@@ -62,6 +62,7 @@ impl RichEditCtrl
 
     // Binds `key` and `modifiers` to `cmd`; existing entries are retained.
     mtd addMapping(key: Input.Key, modifiers: Input.KeyModifiers, cmd: RichEditCommand)
+        where ends .mapping
     {
         var m: RichEditMapping
         m.key       = key
@@ -86,6 +87,7 @@ impl RichEditCtrl
 
     // Replaces all mappings with the editor's conventional shortcut table.
     mtd setDefaultMapping()
+        where ends .mapping
     {
         .clearMapping()
         .addMapping(.Left, .None, .CursorLeft)
@@ -493,6 +495,8 @@ impl RichEditCtrl
     // and every entry routes through [[Gui.RichEditCtrl.executeCommand]], which keeps the menu and the shortcut
     // table two spellings of the same operations.
     mtd showContextMenu(surfacePos: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let readOnly = .isReadOnly()
         let hasSel   = not .isSelectionEmpty()

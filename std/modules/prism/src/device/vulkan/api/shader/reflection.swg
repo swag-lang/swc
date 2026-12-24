@@ -352,6 +352,9 @@ internal impl SpirvParser
     //
     // Fails when the words are not a SPIR-V module or an instruction runs past their end.
     mtd scan() fail
+        where ends .ids
+        where ends .members
+        where ends .variables
     {
         let words = .words
         if words.count < 5 or words[0] != SpirvMagic
@@ -515,6 +518,7 @@ internal impl SpirvParser
     }
 
     mtd decorateMember(at: u32)
+        where ends .members
     {
         let decoration = .words[at + 3]
         if decoration != Spv.DecorationOffset and decoration != Spv.DecorationMatrixStride
@@ -534,6 +538,7 @@ internal impl SpirvParser
     }
 
     mtd memberOf(structId, member: u32)->*MemberInfo
+        where ends .members
     {
         for ref info in .members where info.structId == structId and info.member == member
         {

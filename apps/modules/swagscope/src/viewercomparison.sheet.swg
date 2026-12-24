@@ -28,6 +28,7 @@ impl ComparisonSheet
     const LaneWidth = 420.0     // Width of the lane it takes beside the scene.
 
     func create(workspace: *ViewerWorkspace)->*ComparisonSheet
+        where ends workspace.children
     {
         let panel = FloatingPanel.create(workspace, id: "scope.scene.information")
         panel.padding = {}

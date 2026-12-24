@@ -29,6 +29,7 @@ private func sameAttributeType(left: maybe typeinfo, right: maybe typeinfo)->boo
 // Returns null when `type` is null, does not carry `attribute`, or the attribute has no such parameter.
 #[ConstExpr]
 func attributeValue(type: maybe *const Swag.TypeValue, attribute: maybe typeinfo, value: maybe string)->maybe any
+    where result from type
 {
     return attributeValue(Reflection.attribute(type, attribute), value)
 }
@@ -46,6 +47,7 @@ func attributeValue!{T}(type: maybe *const Swag.TypeValue, attribute: maybe type
 // Returns the parameter named `value` of the `attribute` attached to a function, struct, or enum type, or null.
 #[ConstExpr]
 func attributeValue(type: maybe typeinfo, attribute: maybe typeinfo, value: maybe string)->maybe any
+    where result from nothing
 {
     return attributeValue(Reflection.attribute(type, attribute), value)
 }
@@ -53,6 +55,7 @@ func attributeValue(type: maybe typeinfo, attribute: maybe typeinfo, value: mayb
 // Returns the parameter named `value` of a reflected attribute, or null.
 #[ConstExpr]
 func attributeValue(attribute: maybe *const Swag.Attribute, value: maybe string)->maybe any
+    where result from attribute
 {
     if not attribute
     {
@@ -70,6 +73,7 @@ func attributeValue(attribute: maybe *const Swag.Attribute, value: maybe string)
 // Returns every instance of `attribute` attached to a reflected field or value.
 #[ConstExpr]
 func attributes(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
+    where result from nothing
 {
     if not value
     {
@@ -82,6 +86,7 @@ func attributes(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->
 // Returns every instance of `attribute` attached to a borrowed field.
 #[ConstExpr]
 func attributes(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
+    where result from nothing
 {
     if not field
     {
@@ -106,6 +111,7 @@ private func attributesFromSlice(attributes: maybe [..] const Swag.Attribute, at
 // Returns the first instance of `attribute` attached to a reflected field or value, or null.
 #[ConstExpr]
 func attribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->maybe *const Swag.Attribute
+    where result from value
 {
     if not value
     {
@@ -122,6 +128,7 @@ func hasAttribute(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)
 // Returns the first instance of `attribute` on a borrowed field, or null.
 #[Swag.Inline, ConstExpr]
 func attribute(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->maybe *const Swag.Attribute
+    where result from field
 {
     if not field
     {
@@ -134,6 +141,7 @@ func attribute(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->m
 // Returns the first matching attribute in the supplied slice, or null.
 #[ConstExpr]
 func attributeFromSlice(attributes: maybe [..] const Swag.Attribute, attribute: maybe typeinfo)->maybe *const Swag.Attribute
+    where result from attributes
 {
     for ref it in attributes where sameAttributeType(attribute, it.type)
     {
@@ -150,6 +158,7 @@ func hasAttribute(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)
 // Returns the named parameter from the field's attribute, or null.
 #[ConstExpr]
 func attributeValue(field: maybe *const Swag.TypeField, attribute: maybe typeinfo, name: maybe string)->maybe any
+    where result from field
 {
     return attributeValue(Reflection.attribute(field, attribute), name)
 }
@@ -158,6 +167,7 @@ func attributeValue(field: maybe *const Swag.TypeField, attribute: maybe typeinf
 // The caller guarantees that `T` matches the declared parameter type.
 #[ConstExpr]
 func attributeValue!{T}(field: maybe *const Swag.TypeField, attribute: maybe typeinfo, name: maybe string, defaultValue: T)->T
+    where result from field or defaultValue
 {
     let found = attributeValue(field, attribute, name)
     return found == null ? defaultValue : assume cast(T, found)
@@ -168,6 +178,7 @@ func attributeValue!{T}(field: maybe *const Swag.TypeField, attribute: maybe typ
 // Only function, struct, and enum types carry attributes; any other type returns an empty array.
 #[ConstExpr]
 func attributes(type: maybe typeinfo, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
+    where result from nothing
 {
     return attributesFromSlice(typeAttributes(type), attribute)
 }
@@ -177,6 +188,7 @@ func attributes(type: maybe typeinfo, attribute: maybe typeinfo)->Array!{*const 
 // Only function, struct, and enum types carry attributes; any other type returns null.
 #[ConstExpr]
 func attribute(type: maybe typeinfo, attribute: maybe typeinfo)->maybe *const Swag.Attribute
+    where result from nothing
 {
     return attributeFromSlice(typeAttributes(type), attribute)
 }

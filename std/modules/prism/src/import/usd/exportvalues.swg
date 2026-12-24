@@ -75,6 +75,7 @@ impl Prim
     // Appends an attribute and returns it, valid until the next property is added.
     #[Swag.Discardable]
     mtd author(name, typeName: string, value: #fwd Value)->*Property
+        where ends .properties
     {
         var property: Property
         property.name     = name
@@ -85,12 +86,14 @@ impl Prim
     }
 
     mtd authorToken(name, token: string, uniform = false)
+        where ends .properties
     {
         .author(name, "token", Value.ofToken(token)).uniform = uniform
     }
 
     // Appends an attribute without value that takes the one of `source`, an attribute path.
     mtd connect(name, typeName: string, source: string)
+        where ends .properties
     {
         let property = .author(name, typeName, Value{})
         property.targets.isExplicit = true
@@ -98,6 +101,7 @@ impl Prim
     }
 
     mtd authorRelationship(name: string, targets: [..] const String)
+        where ends .properties
     {
         var property: Property
         property.name               = name
@@ -110,6 +114,7 @@ impl Prim
 
     // Applies the API schema `name`, once.
     mtd applySchema(name: string)
+        where ends .apiSchemas.prepended
     {
         for applied in .apiSchemas.prepended where deref applied == name
         {
@@ -123,6 +128,7 @@ impl Prim
 impl Property
 {
     mtd addMetadata(name: string, value: Value)
+        where ends .metadata
     {
         .metadata.add(Field{name, value})
     }

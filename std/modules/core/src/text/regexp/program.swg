@@ -148,6 +148,7 @@ impl Program
     }
 
     mtd addInst(inst: Inst)->u32 fail
+        where ends .insts
     {
         try .chargeExpansion()
         .insts.add(inst)
@@ -160,6 +161,8 @@ impl Program
     // instruction already knows where it continues and nothing has to be patched later. The
     // two repetition forms that need a cycle are the only exception.
     mtd emit(ast: *const Ast, node: u32, next: u32)->u32 fail
+        where ends .byteSets
+        where ends .insts
     {
         try .chargeExpansion()
         let current = ast.nodes[node]
@@ -235,12 +238,14 @@ impl Program
 
     // Puts one more branch in front of an alternation; 'NoNode' stands for an empty one.
     mtd addBranch(branch, others: u32)->u32 fail
+        where ends .insts
     {
         return others == NoNode ? branch : try .addInst({kind: .Split, next: branch, alt: others})
     }
 
     // Emits one scalar value as the bytes of its UTF-8 encoding.
     mtd emitLiteral(value: rune, next: u32)->u32 fail
+        where ends .insts
     {
         var sequence: ByteSequence
         sequence.count = Utf8.encodeRune(sequence.lo, value)
@@ -254,6 +259,8 @@ impl Program
     // they become one set instruction, so that reading a byte against them costs one bit test
     // whatever the class looks like.
     mtd emitClass(value: *const RuneClass, next: u32)->u32 fail
+        where ends .byteSets
+        where ends .insts
     {
         var sequences: Array!{ByteSequence}
         for ref r in value.ranges
@@ -309,6 +316,7 @@ impl Program
     }
 
     mtd emitSequence(sequence: ByteSequence, next: u32)->u32 fail
+        where ends .insts
     {
         var pc = next
         for i in sequence.count
@@ -323,6 +331,8 @@ impl Program
     // Emits a repetition. The counted forms unroll, which is what keeps the machine free of
     // counters: a program is a graph of positions, and every engine is a walk over it.
     mtd emitRepeat(ast: *const Ast, node: u32, next: u32)->u32 fail
+        where ends .byteSets
+        where ends .insts
     {
         let current = ast.nodes[node]
         let child   = ast.kids[current.first]
@@ -449,6 +459,7 @@ impl Program
     // continue at the same place, so that what one offset accepts never constrains another.
     // `ab|cd` fails that test, which is why it is not enough to collect the sets.
     mtd const fixedSetSequence(sets: *Array!{ByteSet}, maxLength: u32)->bool
+        where ends sets
     {
         var root = .start
         for depth in 0 to maxLength
@@ -757,6 +768,7 @@ struct ByteSequence
 // but it is a small alternation of them. The split is the classic one — cut at every length
 // boundary, then at every position where the trailing bytes do not span their whole range.
 func appendUtf8Sequences(out: *Array!{ByteSequence}, lowValue, highValue: rune)
+    where ends out
 {
     var lo = lowValue
     var hi = highValue

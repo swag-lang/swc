@@ -157,6 +157,8 @@ impl ResidentPanel
     }
 
     func create(parent: *Wnd, main: *MainWnd, placement: ResidentPanelPlacement, otherCaptures = false)->*ResidentPanel
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{ResidentPanel}(parent)
         {
@@ -174,6 +176,8 @@ impl ResidentPanel
     }
 
     mtd close()
+        where ends any Application
+        where ends any Timer
     {
         .stopTimer(ref .watch)
         if .placement == .Centered and .floating
@@ -199,6 +203,10 @@ impl ResidentPanel
 
     // Dispatches after the input event. Options and a failed tray registration keep the window.
     mtd choose(id: maybe WndId)
+        where ends any Application
+        where ends any MainWnd
+        where ends any Timer
+        where ends id
     {
         if id == MoreCaptures or id == BackToCaptures
         {

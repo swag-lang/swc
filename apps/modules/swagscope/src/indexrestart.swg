@@ -142,6 +142,7 @@ impl ViewerWorkspace
     }
 
     mtd captureIndexRestart(document: *ViewerWindow)->IndexRestartSession
+        where ends document.privacy
     {
         let surface    = unwrap .surface
         let fullScreen = .primary.fullScreen
@@ -255,6 +256,7 @@ enum IndexRestartStatus
 impl ViewerWindow
 {
     mtd registerIndexRestartCommand(catalog: *Commands.Catalog) fail
+        where ends catalog
     {
         if not .workspace
         {
@@ -280,6 +282,7 @@ impl ViewerWindow
     }
 
     mtd showIndexRestartFailure(detail: string)
+        where ends any ViewerWorkspace.children
     {
         let workspace = unwrap .workspace
         if not workspace.indexRestart.toast

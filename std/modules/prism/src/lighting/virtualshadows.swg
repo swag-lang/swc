@@ -583,6 +583,8 @@ impl VirtualShadowMaps
     // Starts building the pipelines of the passes on the shared task pool of `device`, so that the
     // first frame that shadows through the pages compiles nothing on its thread.
     func queuePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let features = device.caps
         if not features.compute or not features.sampledDepth
@@ -643,6 +645,7 @@ impl VirtualShadowMaps
     // Returns the pipeline that copies the staging tiles into the depth pool, or into the filter
     // pools when `filters`.
     func copyDesc(vertex, fragment: string, filters: bool)->PipelineDesc
+        where result from vertex or fragment
     {
         if filters
         {
@@ -665,6 +668,7 @@ impl VirtualShadowMaps
     // Creates the pipelines of the passes, the state the GPU keeps across frames, the marks and the
     // frame records of the page slots.
     mtd prepareGpu(device: IDevice) fail
+        where ends .recordEntries
     {
         if not .markPipeline.isValid()
         {
@@ -881,6 +885,7 @@ impl VirtualShadowMaps
     // second filter pool peel the tints of the first. The slot keeps the counters the CPU knows
     // until it is submitted ([[VirtualShadowMaps.submitted]]).
     mtd capture(device: IDevice, slot: u32, template: FrameRecord, frameIndex: u64 = 0, frameStart: u64 = 0, profile: maybe *ProfileSnapshot = null)->u32 fail
+        where ends .frames
     {
         if .frames.count <= slot
         {
@@ -1139,6 +1144,7 @@ impl VirtualShadowMaps
 
     // Drops the pages of every light, for a frame without virtual shadow maps.
     mtd disable()
+        where ends .deferred
     {
         for ref light, slot in .lights where light.active
         {
@@ -1169,6 +1175,7 @@ impl VirtualShadowMaps
     // Bound a burst of streamed changes to an 8 by 8 grid per light, level and layer.
     // Two changes at opposite ends of a street must not invalidate everything between them.
     mtd mergeInvalidations()
+        where ends .invalidations
     {
         const Across = 8
         const Side   = cast(s32, PagesAcross) / Across
@@ -1266,6 +1273,7 @@ impl VirtualShadowMaps
     // and returns its first texel in `words`. The page tables of its levels, which the GPU writes
     // each frame (shaders/virtualpages.comp), follow one another from texel `tables` of `words`.
     mtd const writeRecord(slot: u32, words: *Array!{u32}, settings: ShadowSettings, tables: u32)->u32
+        where ends words
     {
         let light  = ref .lights[slot]
         let first  = cast(u32, words.count / 4)
@@ -2373,6 +2381,7 @@ impl VirtualPagePass
 
     // Records a dispatch of `groups` workgroups of mode `mode` of shaders/virtualpages.comp.
     mtd const dispatchPages(commands: *CommandList, mode: u32, groups: u32, buffers: [4] u32, params: [4] u32 = [0, 0, 0, 0])
+        where ends commands.commands
     {
         commands.setPipeline(.pagePipelines[mode])
         commands.setPushConstants(VirtualPageConstants{buffers, params})
@@ -2382,6 +2391,8 @@ impl VirtualPagePass
     // Clears the counters, or the whole state, and the marks, then frees and invalidates the pages
     // the input says. The marks of the frame follow.
     mtd const recordStart(commands: *CommandList, state, marks: BufferHandle)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         let first = .clear ? 0 : VirtualShadowMaps.Counters
         let count = .clear ? VirtualShadowMaps.StateWords : VirtualShadowMaps.CounterWords
@@ -2397,6 +2408,8 @@ impl VirtualPagePass
     // pages and page slots, writes the frame record of each slot, culls the casters of each slot
     // against its page into the slot's draws, then writes the page tables of the light data.
     mtd const recordAllocation(commands: *CommandList, state, records: BufferHandle)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         let buffers: [4] u32 = [.state, .input, .marks, .records]
         .dispatchPages(commands, 2, VirtualShadowMaps.MarkWords / 64, buffers, [.lateEntry, 0, 0, 0])
@@ -2417,6 +2430,7 @@ impl VirtualPagePass
 
     // Copies the counters of the frame from `state` into `readback`.
     mtd const recordReadback(commands: *CommandList, state, readback: BufferHandle)
+        where ends commands.commands
     {
         let words = cast(u64, VirtualShadowMaps.CounterWords)
         commands.copyBuffer(state, cast(u64, VirtualShadowMaps.Counters) * #sizeof(u32), readback, 0, words * #sizeof(u32))

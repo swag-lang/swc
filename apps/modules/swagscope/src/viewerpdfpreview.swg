@@ -22,6 +22,8 @@ impl ViewerPdfPreview
     const SourceLimit = 128 * 1024 * 1024_u64
 
     mtd request(fileName: string, owner: *Wnd)
+        where .owner keeps owner
+        where .task keeps owner
     {
         if .started or not .failure.isEmpty() or (.count and .pages.count >= Math.min(.count, PageLimit))
         {

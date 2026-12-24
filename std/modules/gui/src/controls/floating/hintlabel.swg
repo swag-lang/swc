@@ -39,6 +39,8 @@ impl HintLabel
     // Creates an empty line of hints in `parent`, at the height one line takes.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*HintLabel
+        where result from nothing
+        where ends parent.children
     {
         let height = parent.themeMetrics().hintLine_Height
         with let result = Wnd.create!{HintLabel}(parent, null, {0, 0, 0, height}, id)
@@ -51,6 +53,7 @@ impl HintLabel
 
     // Appends a key and what it does; an empty `key` shows words alone.
     mtd addHint(key, text: string)
+        where ends .hints
     {
         .hints.add(HintLineItem{key, text})
         .invalidate()
@@ -58,6 +61,7 @@ impl HintLabel
 
     // Removes every hint.
     mtd clearHints()
+        where ends .hints
     {
         .hints.clear()
         .invalidate()
@@ -67,6 +71,8 @@ impl HintLabel
     // coordinates of `wnd`. A hint that does not fit is left out whole. The words are drawn in the
     // faint ink, or with the keys in `ink` when given.
     func paint(wnd: *Wnd, painter: *Painter, rect: Math.Rectangle, hints: [..] const HintLineItem, ink: Color = {})
+        where ends any FontCache
+        where ends painter
     {
         let metrics = wnd.themeMetrics()
         let font    = wnd.theme().createDefaultFont(metrics.hintLine_FontSize)
@@ -91,6 +97,7 @@ impl HintLabel
 
 // Returns the width of one hint: its keys, the air after them, and its words.
 internal func hintWidth(wnd: *Wnd, hint: *const HintLineItem)->f32
+    where ends any FontCache
 {
     let metrics = wnd.themeMetrics()
     let keys    = keyCapsWidth(wnd, hint.key)

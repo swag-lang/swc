@@ -292,6 +292,7 @@ struct MaterialLibrary
 impl MaterialLibrary
 {
     func create(baseDirectory: maybe string, options: ImportOptions, documentBytes: u64)->MaterialLibrary
+        where result from options
     {
         with var result: #returntype
         {

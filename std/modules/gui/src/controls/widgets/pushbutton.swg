@@ -181,7 +181,8 @@ private impl PushButton
 impl PushButton
 {
     // Replaces the displayed icon.
-    mtd setIcon(icon: Icon) => .button.setIcon(icon)
+    mtd setIcon(icon: Icon)
+        where .icon.imageList keeps icon => .button.setIcon(icon)
 
     // Removes the displayed icon.
     mtd clearIcon() => .button.clearIcon()
@@ -195,6 +196,8 @@ impl PushButton
     // and then follows the caption, keeping the theme width as a floor.
     #[Swag.Discardable]
     func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, form = PushButtonForm.Normal)->*PushButton
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position

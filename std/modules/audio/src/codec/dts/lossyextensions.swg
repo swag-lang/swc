@@ -119,6 +119,7 @@ func placeCore(speakers, stated: u32)->u32
 
 // Returns the X96 extension inside a core frame, which ends with it, or nothing.
 func embeddedRate(packet: [..] const u8, header: *const FrameHeader, isSwapped: bool)->[..] const u8
+    where result from packet
 {
     const HeaderBytes = 6_u64
     if header.extension != RateExtension
@@ -183,6 +184,7 @@ impl Codec
 {
     // Decodes the channels of an XXCh extension after the ones of the core.
     mtd decodeAddedChannels(bytes: [..] const u8, header: *const FrameHeader, first: u32)->AddedChannels fail
+        where ends .subbands
     {
         let sets = try readAddedHeader(bytes)
         var result: AddedChannels
@@ -374,6 +376,7 @@ impl Codec
 
     // Decodes an X96 extension: 64 bands of each channel, with the ones of the core added to the lower half.
     mtd decodeDoubledRate(bytes: [..] const u8, header: *const FrameHeader, channels: u32, isEmbedded, isSwapped: bool) fail
+        where ends .refinement.bands
     {
         var top   = BitReader{data: bytes.buffer, byteSize: bytes.count, littleEndianWords: isSwapped}
         var sets  = 1_u32

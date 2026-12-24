@@ -123,6 +123,7 @@ impl Page
 
     // Records a construct the decoder skipped, keeping the rest of the page.
     internal mtd addOmission(kind: PageOmissionKind, name: string, outcome: *const Swag.Error, bounds: Math.Rectangle)
+        where ends .omissions
     {
         let error = outcome.value()
         let cause = error is Core.Errors.UnsupportedFormatError ? PageOmissionCause.Unsupported : .Damaged
@@ -130,6 +131,7 @@ impl Page
     }
 
     internal mtd addOmission(kind: PageOmissionKind, name: string, cause: PageOmissionCause, message: string, bounds = Math.Rectangle{})
+        where ends .omissions
     {
         var entry: PageOmission
         entry.kind    = kind
@@ -151,6 +153,7 @@ impl Page
     // faces every reader provides; the writer accepts the characters Windows-1252 can
     // represent. Use [[Gui.Pdf.StandardFont.textWidth]] to measure the run before placing it.
     mtd addText(text: string, x, y, size: f32, color = Color.fromArgb(Argb.Black), font = StandardFont.Helvetica)
+        where ends .items
     {
         Swag.assert(size > 0 and Math.isFinite(size) and Math.isFinite(x) and Math.isFinite(y), "invalid text placement")
         with var item = Item.createText()
@@ -171,6 +174,7 @@ impl Page
     // one must be enabled. `strokeStyle` selects the cap, join, miter, and dash
     // geometry when stroking. Path coordinates and dash data are copied into the page.
     mtd addPath(path: LinePathList, fill = true, fillColor = Color.fromArgb(Argb.Black), stroke = false, strokeColor = Color.fromArgb(Argb.Black), strokeWidth = 1.0, strokeStyle: PathStrokeStyle = {})
+        where ends .items
     {
         Swag.assert(fill or stroke, "path has no paint operation")
         Swag.assert(not stroke or (strokeWidth >= 0 and Math.isFinite(strokeWidth)), "invalid stroke width")
@@ -195,6 +199,7 @@ impl Page
     // The image pixels are copied. `width` and `height` are expressed in PDF
     // points and must be positive.
     mtd addImage(image: Image, x, y, width, height: f32)
+        where ends .items
     {
         Swag.assert(image.isValid(), "invalid image")
         Swag.assert(width > 0 and
@@ -218,6 +223,7 @@ impl Page
     //
     // Use a nonempty URI reference. The document may supply a base for relative references.
     mtd addUriLink(bounds: Math.Rectangle, uri: string)
+        where ends .links
     {
         Swag.assert(validLinkBounds(bounds) and uri.count, "invalid URI link")
         .links.add(PageLink{bounds: bounds, kind: .Uri, uri: String.from(uri)})
@@ -228,6 +234,7 @@ impl Page
     // `pageIndex` starts at zero and `position` is measured from that page's top-left.
     // The destination index must be valid when the document is saved.
     mtd addPageLink(bounds: Math.Rectangle, pageIndex: u64, position: Math.Point = {})
+        where ends .links
     {
         Swag.assert(validLinkBounds(bounds) and Math.isFinite(position.x) and Math.isFinite(position.y), "invalid PDF page link")
         .links.add(PageLink{bounds: bounds, kind: .Page, pageIndex: pageIndex, position: position})
@@ -235,6 +242,7 @@ impl Page
 
     // Removes the item at `index` and preserves the paint order of the rest.
     mtd removeItem(index: u64)
+        where ends .items
     {
         Swag.assert(index < .items.count, "item index out of range")
         .items.removeAt(index)
@@ -621,6 +629,7 @@ internal impl Page
     }
 
     mtd removeLinkDestination(index: u64)
+        where ends .links
     {
         var remaining = .links.count
         while remaining
@@ -648,6 +657,7 @@ internal impl Page
     // it costs a clipping pass per item and cuts the antialiased fringe of the very shape it
     // bounds, which is what makes a page of small text read as rough.
     mtd appendItem(item: #move Item)
+        where ends .items
     {
         item.refreshPaintBounds()
 
@@ -667,6 +677,7 @@ internal impl Page
 
     // Removes the items after a retained prefix, preserving the page's auxiliary resources.
     mtd removeItemTail(count: u64)
+        where ends .items
     {
         .items.resize(count)
     }
@@ -703,6 +714,7 @@ internal impl Page
 
     // Records one clip shape and returns the index items name it by.
     mtd addClipPath(path: #move LinePathList, evenOdd: bool, parent: u32)->u32
+        where ends .clipPaths
     {
         let clip = .clipPaths.addNew()
         clip.path    = #move path

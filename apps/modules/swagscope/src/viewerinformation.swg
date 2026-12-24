@@ -408,6 +408,8 @@ impl ViewerInformation
     // Refresh only after the viewer has finished handling its event, so retirement cannot
     // destroy a viewer while one of its own callbacks is still on the stack.
     mtd postRefresh()
+        where ends any Application
+        where ends me
     {
         if .refreshPosted
         {
@@ -877,6 +879,7 @@ impl ViewerInformation
     // Adds the readings of the file of the chosen item: its name when the sheet is titled by
     // what it holds, and when it changed.
     mtd describeSelectedFile(sheet: *InfoSheet)
+        where ends sheet
     {
         if not .hasSubject
         {

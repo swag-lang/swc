@@ -30,6 +30,7 @@ func libraryWndOf(cxt: ActionContext)->maybe *LibraryWnd
 }
 
 func registerLibraryActions(target: *Wnd)
+    where ends target.actions
 {
     target.registerAction!{ActionLibSort}()
     target.registerAction!{ActionLibFilter}()
@@ -69,6 +70,7 @@ struct CmdDesc
 // Returns false when the command is not in the table, so the caller can handle
 // its custom commands afterwards.
 func updateFromTable(cxt: ActionContext, evt: *CommandStateEvent, table: [..] const CmdDesc)->bool
+    where evt.icon.imageList keeps table
 {
     for ref d in table where d.id == cxt.id
     {

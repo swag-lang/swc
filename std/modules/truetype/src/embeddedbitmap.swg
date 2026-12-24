@@ -179,6 +179,7 @@ private func findEmbeddedBitmapInStrike(indices, images: [..] const u8, count: u
 }
 
 func renderEmbeddedBitmap(faceData: *FaceImpl, slot: *GlyphSlot)
+    where slot.bitmap.buffer keeps faceData
 {
     let size = faceData.emptyOutlineSize
     if not size

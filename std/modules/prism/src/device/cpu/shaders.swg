@@ -100,6 +100,7 @@ impl CpuDevice
 
     // Returns the cook source of a stage whose text [[Prism.CpuDevice.stageText]] returned.
     mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
+        where result from me or glsl or fileName
     {
         return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, features: .shaderFeatures}
     }
@@ -159,6 +160,7 @@ impl CpuDevice
 
     // Appends the faults of a stage to `text`: those of its module, then of the copies that share its work.
     func takeStageFaults(text: *String, name: string, module: *SoftGpu.Spirv.Module, copies: [..] SoftGpu.Spirv.Module)
+        where ends module.machine.faults
     {
         takeFaults(text, name, module)
         for ref copy in copies
@@ -170,6 +172,7 @@ impl CpuDevice
     // Appends the faults of `module` to `text`, one per line, and forgets them. The modules that share
     // the work of a stage often meet the same one: a line that `text` holds is not repeated.
     func takeFaults(text: *String, name: string, module: *SoftGpu.Spirv.Module)
+        where ends module.machine.faults
     {
         for ref fault in module.faults()
         {
@@ -341,6 +344,7 @@ impl CpuDevice
 
     // Gives a pipeline its fragment stage.
     mtd setFragment(pipeline: *CpuPipeline, words: [..] const u32) fail
+        where ends pipeline.fragmentWords
     {
         try parseStage(words, ref pipeline.fragment, ref pipeline.fragmentEntry, ref .counters, .checkShaders)
         pipeline.fragmentPure = not scanStage(words).stores
@@ -350,6 +354,7 @@ impl CpuDevice
 
     // Creates the record of a pipeline with the fixed-function state of `desc`.
     mtd makePipeline(desc: PipelineDesc)->*CpuPipeline fail
+        where ends .pipelines
     {
         let result = .pipelines.take()
         with result
@@ -421,6 +426,7 @@ impl CpuDevice
 
     // Compiles the stage of a compute pipeline and creates it.
     mtd createCompute(desc: ComputePipelineDesc)->PipelineHandle fail
+        where ends .pipelines
     {
         try desc.shaders.checkName()
         try checkPushConstants(desc.pushConstantBytes)
@@ -432,6 +438,7 @@ impl CpuDevice
 
     // Creates a compute pipeline that runs the SPIR-V `stageWords`.
     mtd createComputeOf(desc: ComputePipelineDesc, stageWords: [..] const u32)->PipelineHandle fail
+        where ends .pipelines
     {
         let stage = try Vulkan.Shader.Reflection.parse(stageWords)
         let stages: [1] Vulkan.Shader.Reflection = [stage]

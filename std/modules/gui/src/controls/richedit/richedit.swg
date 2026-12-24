@@ -357,6 +357,8 @@ impl RichEditCtrl
     // Creates a rich-text editor as a child of the requested window.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*RichEditCtrl
+        where result from nothing
+        where ends parent
     {
         var pos = position
         if pos.height == 0
@@ -670,6 +672,7 @@ impl RichEditCtrl
 
     // Installs `lex` as the lexer and lets it set up its styles for the current theme.
     mtd setLexer(lex: IRichEditLexer)
+        where .lexer keeps lex
     {
         .lexer = lex
         .lexer.setup(me)

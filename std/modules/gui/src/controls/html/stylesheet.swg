@@ -212,6 +212,12 @@ impl HtmlMatchContext
     // large parent's children. Stored previous-element indices are offset by one, leaving zero as
     // the sentinel for nodes without a previous element.
     mtd prepare(document: *HtmlDocument)
+        where .document keeps document
+        where ends .elementCount
+        where ends .elementIndex
+        where ends .previousElement
+        where ends .typeCount
+        where ends .typeIndex
     {
         .document = document
         .elementIndex.clear()
@@ -379,6 +385,7 @@ impl HtmlStyleSheet
 
     // Collects every rule that can apply to an element, in source order.
     mtd const candidates(document: *const HtmlDocument, element: u32, output: *Array!{u32})
+        where ends output
     {
         output.clear()
         let id = document.id(element)
@@ -868,12 +875,15 @@ impl HtmlStyleSheet
 {
     // Appends a stylesheet's rules under its optional media condition.
     mtd parse(source: string, mediaQuery: string = "", origin: HtmlStyleSource = {})
+        where ends .media
     {
         .parseSource(source, mediaQuery, HtmlNoNode, origin)
     }
 
     // Reads a linked or imported sheet in place, before following rules enter the cascade.
     mtd appendStyleResource(location, query: string, origin: HtmlStyleSource, parent = HtmlNoNode)
+        where ends .media
+        where ends any HtmlStyleFiles.active
     {
         let attached = origin.files
         if not attached

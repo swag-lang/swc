@@ -89,6 +89,7 @@ func msdfTangent(dx0, dy0, dx1, dy1, chordX, chordY: f64)->{x: f64, y: f64}
 }
 
 func addEdge(segs: *Array!{MsdfSeg}, x0, y0, x1, y1: f64, color = MSDF_BLACK)
+    where ends segs
 {
     if isDegenerateSegment(x0, y0, x1, y1)
     {
@@ -234,6 +235,8 @@ private func msdfElement(segs: *const Array!{MsdfSeg}, firstSeg: u64, x0, y0, cx
 // `segs` receives every segment of the outline, whose nonzero winding is the glyph's fill.
 // `edges` receives the boundary of that fill, which is what distances are measured to.
 func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
+    where ends edges
+    where ends segs
 {
     let commands  = buildOutlineCommands(outline)
     let tolerance = 0.20 / OVERSAMPLE
@@ -415,6 +418,7 @@ func msdfFillSide(segs: [..] const MsdfSeg, x0, y0, x1, y1: f64)->s32
 
 // Cuts `s` at a point already known to lie on its line, when the point falls inside it.
 func msdfCutAt(s: *const MsdfSeg, index: u32, x, y: f64, cuts: *Array!{MsdfCut})
+    where ends cuts
 {
     let t = ((x - s.x0) * s.abx + (y - s.y0) * s.aby) / s.ab2
     if t > MsdfCutMargin and t < 1 - MsdfCutMargin
@@ -425,6 +429,7 @@ func msdfCutAt(s: *const MsdfSeg, index: u32, x, y: f64, cuts: *Array!{MsdfCut})
 
 // Records the cuts two segments make in each other.
 func msdfCutPair(a, b: *const MsdfSeg, ia, ib: u32, cuts: *Array!{MsdfCut})
+    where ends cuts
 {
     let qpx   = b.x0 - a.x0
     let qpy   = b.y0 - a.y0
@@ -492,6 +497,7 @@ func msdfCutPair(a, b: *const MsdfSeg, ia, ib: u32, cuts: *Array!{MsdfCut})
 //
 // A clean outline is its own boundary, and `edges` then receives `segs` unchanged.
 func msdfResolveBoundary(segs: [..] const MsdfSeg, contourStarts: [..] const u32, edges: *Array!{MsdfSeg})
+    where ends edges
 {
     var sweep: Array!{MsdfSweep}
     sweep.reserve(segs.count)

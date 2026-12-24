@@ -36,6 +36,7 @@ impl WorksheetChart
     }
 
     mtd const paintLegendEntry(painter: *Painter, font: *Font, index: u64, x, y: f32, ink: Color)
+        where ends painter
     {
         let series = ref .series[index]
         let color  = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
@@ -59,6 +60,7 @@ impl WorksheetChart
 
     // Spreads the entries over the box the author gave the legend, one equal share each.
     mtd const paintManualLegend(painter: *Painter, outer: Math.Rectangle, font: *Font)
+        where ends painter
     {
         let box   = .legendBox
         let count = cast(f32, .series.count)
@@ -75,6 +77,8 @@ impl WorksheetChart
 
     // Paints the legend as one column at the left edge, centered on the height, and returns its width.
     mtd const paintLeftLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32
+        where ends any FontCache
+        where ends painter
     {
         var width = 0_f32
         for ref series in .series
@@ -97,10 +101,14 @@ impl WorksheetChart
         return width + 8 * .zoom
     }
 
-    mtd const paintBottomLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32 => .paintLegendStrip(painter, bounds, font, false, 0)
+    mtd const paintBottomLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32
+        where ends any FontCache
+        where ends painter => .paintLegendStrip(painter, bounds, font, false, 0)
 
     // Paints the legend as centered rows, either from `topY` or ending at the bottom of `bounds`, and returns their height.
     mtd const paintLegendStrip(painter: *Painter, bounds: Math.Rectangle, font: *Font, atTop: bool, topY: f32)->f32
+        where ends any FontCache
+        where ends painter
     {
         let z         = .zoom
         let fullWidth = bounds.width - 16 * z

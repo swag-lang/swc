@@ -124,6 +124,8 @@ public struct Voice
 impl Voice
 {
     mtd recycle()
+        where ends .codec
+        where ends .packetCodec
     {
         .file              = null
         .sourceVersion     = {}
@@ -447,6 +449,9 @@ public impl Voice
     // If the active play flags include
     // [[Audio.VoicePlayFlags.DestroyOnStop]], this also schedules destruction.
     mtd stop() fail
+        where ends .codec
+        where ends .packetCodec
+        where ends .stream
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
@@ -728,6 +733,7 @@ public impl Voice
     // the route remains changed and some destinations may have received the new pan. Retry
     // [[Audio.Voice.setPan]] after handling the error to apply the current pan to every route.
     mtd setRouting(buses: [..] const (*Bus)) fail
+        where .allocationAllocator keeps buses
     {
         if not .handle
         {

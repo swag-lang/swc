@@ -260,6 +260,11 @@ impl Inliner
 
     // Does the same for the calls of function `index` that were found since, and the other ones left.
     mtd runAgain(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies, reads: *Array!{u32})->bool
+        where .blocks keeps module
+        where .code keeps module
+        where module.functions keeps me
+        where ends .blocks
+        where ends .code
     {
         let function = ref module.functions[index]
         .budget   = Swag.max(function.code.count, MinGrowthBudget)

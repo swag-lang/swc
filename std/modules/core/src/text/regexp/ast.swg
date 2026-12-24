@@ -169,6 +169,7 @@ impl Ast
     //
 
     mtd addNode(node: Node)->u32
+        where ends .nodes
     {
         .nodes.add(node)
         return cast(u32, .nodes.count) - 1
@@ -176,6 +177,7 @@ impl Ast
 
     // Adds a child list and returns the index of its first entry.
     mtd addChildren(children: [..] const u32)->u32
+        where ends .kids
     {
         .kids.add(children)
         return cast(u32, (.kids.count - children.count))
@@ -186,6 +188,8 @@ impl Ast
 
     // Wraps a list of nodes into one node of 'kind', collapsing the trivial cases.
     mtd addList(kind: NodeKind, children: [..] const u32)->u32
+        where ends .kids
+        where ends .nodes
     {
         if children.count == 0
         {
@@ -218,6 +222,7 @@ impl Ast
     // Folds the case of a class when the flags ask for it, then negates it. In that order:
     // `[^a]` with case folding rejects both spellings of the letter.
     mtd const finishClass(value: *RuneClass, negated: bool)
+        where ends value.ranges
     {
         if .flags.ignoreCase
         {
@@ -236,6 +241,7 @@ impl Ast
 
     // Consumes the character that spells an assertion, and adds its node.
     mtd addAssertion(assertion: AssertKind)->u32
+        where ends .nodes
     {
         .advance()
         return .addNode({kind: .Assert, assertion: assertion})
@@ -243,6 +249,7 @@ impl Ast
 
     // Adds a literal node, which becomes a class when the flags fold its case.
     mtd addLiteralNode(value: rune)->u32
+        where ends .nodes
     {
         if not .flags.ignoreCase
         {
@@ -260,6 +267,8 @@ impl Ast
     //
 
     mtd parseAlternate()->u32 fail
+        where ends .kids
+        where ends .nodes
     {
         var branches: Array!{u32}
         branches.add(try .parseConcat())
@@ -274,6 +283,8 @@ impl Ast
     }
 
     mtd parseConcat()->u32 fail
+        where ends .kids
+        where ends .nodes
     {
         var items: Array!{u32}
         while not .atEnd() and .peek() != '|' and .peek() != ')'
@@ -290,6 +301,8 @@ impl Ast
 
     // Parses one item and the repetition operators applied to it.
     mtd parseRepeat()->u32 fail
+        where ends .kids
+        where ends .nodes
     {
         var current = try .parseSingle()
         if current == NoNode
@@ -416,6 +429,7 @@ impl Ast
     // Parses one item. Returns 'NoNode' when the construct produces nothing, as an inline
     // flag group does.
     mtd parseSingle()->u32 fail
+        where ends .nodes
     {
         switch .peek()
         {
@@ -551,6 +565,7 @@ impl Ast
     }
 
     mtd newCapture(name: String)->u32
+        where ends .captureNames
     {
         .captureCount += 1
         .captureNames.add(name)
@@ -628,6 +643,7 @@ impl Ast
     //
 
     mtd parseEscape()->u32 fail
+        where ends .nodes
     {
         .advance()
         if .atEnd()
@@ -1049,6 +1065,8 @@ impl Ast
     // Only a run of literals directly inside the top-level concatenation qualifies: those are
     // the ones no repetition or alternation can make optional.
     mtd extractInnerLiteral()->{ found: bool, bytes: Array!{u8}, prefixRoot: u32 }
+        where ends .kids
+        where ends .nodes
     {
         var result: #returntype
 

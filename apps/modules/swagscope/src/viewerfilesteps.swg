@@ -75,6 +75,8 @@ impl ViewerFileSteps
     }
 
     mtd widthFor(room: f32)->f32
+        where ends any FontCache
+        where ends any Theme
     {
         let buttons = Viewer.ReadingCellSize * 2
         let gap     = .themeMetrics().action_Gap

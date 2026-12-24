@@ -44,6 +44,7 @@ impl GlassRefractionPass
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32)
+        where ends graph
     {
         let spanX = .region.right - .region.left
         let spanY = .region.bottom - .region.top

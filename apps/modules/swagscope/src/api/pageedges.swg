@@ -55,6 +55,11 @@ impl PageEdges
     // The stage's own events reach the zones through its event hook. A stage whose page view is a
     // child also calls [[Viewer.PageEdges.claim]] first from its child hook.
     mtd attach(stage: *Wnd, steps: *PageSteps, page: func||()->Math.Rectangle)
+        where .page keeps page
+        where .stage keeps stage
+        where .steps keeps steps
+        where stage.hookOnEvent keeps me
+        where ends stage.children
     {
         Swag.assert(stage.hookOnEvent == null)
         .stage = stage

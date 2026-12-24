@@ -354,6 +354,7 @@ impl RichEditCtrl
 
     // Deletes the selection or the word immediately before the cursor.
     mtd deleteWordLeft()
+        where ends .undoMgr
     {
         .pushUndo()
         .deleteSelection()
@@ -365,6 +366,7 @@ impl RichEditCtrl
 
     // Deletes the selection or the word immediately after the cursor.
     mtd deleteWordRight()
+        where ends .undoMgr
     {
         .pushUndo()
         .deleteSelection()
@@ -401,6 +403,7 @@ impl RichEditCtrl
 
     // Replaces the selection with text from the active clipboard backend.
     mtd pasteFromClipboard()
+        where ends .undoMgr
     {
         let txt = Clipboard.getString()
         .registerClipboardFormat()

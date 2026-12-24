@@ -57,6 +57,7 @@ impl StringBuilder
 
     // Writes a zero byte after the content without counting it, making the active bytes contiguous and zero-terminated.
     mtd zeroTerminate()
+        where ends any ConcatBufferBucket
     {
         let count = .buffer.count()
         .buffer.addNative(0_u8)
@@ -72,5 +73,6 @@ impl StringBuilder
     // Returns the content as a [[Core.String]], taking over the storage when it is a single bucket.
     //
     // See [[Core.ConcatBuffer.moveToString]] for what remains in the builder.
-    mtd moveToString()->String => .buffer.moveToString()
+    mtd moveToString()->String
+        where ends any ConcatBufferBucket => .buffer.moveToString()
 }

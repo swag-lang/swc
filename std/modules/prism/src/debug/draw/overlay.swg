@@ -150,6 +150,8 @@ impl Overlay
 
     // Adds an emitter, which must live until it is removed or the overlay is released.
     mtd addEmitter(emitter: IEmitter)
+        where .emitters keeps emitter
+        where ends .emitters
     {
         Sync.scopedLock(ref .mutex)
         .emitters.add(emitter)
@@ -175,6 +177,7 @@ impl Overlay
     // Its edges are its outline and its creases: faces that lie in one plane draw no edge between
     // them. The mesh is copied, and drawn from the next frame on. Any thread may register.
     mtd registerShape(positions: [..] const Vector3, indices: [..] const u32)->Shape
+        where ends .shapes
     {
         let geometry = Memory.new!{ShapeGeometry}()
         buildMesh(geometry, positions, indices)
@@ -208,6 +211,7 @@ impl Overlay
     // Every writer of `frame` must have finished; the frame stays the caller's, and may be reset
     // and written again. Any thread may add a batch.
     mtd addBatch(frame: *const Frame, visible: bool = true)->Batch
+        where ends .batches
     {
         let batch  = Memory.new!{RetainedBatch}()
         let blocks = cast(u64, frame.blockCount())
@@ -227,6 +231,7 @@ impl Overlay
 
     // Removes a batch: it is not drawn from the next frame on.
     mtd removeBatch(batch: Batch)
+        where ends .removed
     {
         Sync.scopedLock(ref .mutex)
         if batch.id == 0 or batch.id > .batches.count

@@ -339,6 +339,11 @@ impl View
     // content. `owner`, or `parent` when omitted, routes its commands.
     #[Swag.Discardable]
     func create(parent: *Wnd, build: Builder, owner: maybe *Wnd = null)->*View
+        where result from nothing
+        where ends any SurfaceWnd
+        where ends any Wnd
+        where ends owner
+        where ends parent
     {
         Swag.assert(parent != null)
         with let result = Wnd.create!{View}(parent.popupParent(), null, {})
@@ -360,6 +365,7 @@ impl View
     // half of the window, and below it otherwise. When `autoDestroy` is true, the sheet destroys
     // itself once closed.
     mtd doModal(button: *IconButton, autoDestroy = false)
+        where .anchorButton keeps button
     {
         let returnFocus = button.hasFocus()
         let focused     = .focusedWindow()
@@ -391,6 +397,8 @@ impl View
 
     // Closes the sheet and ends its modal loop.
     mtd close()
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         .removePendingTimer()
         .ended = true
@@ -407,6 +415,7 @@ impl View
     // Call it when something other than the sheet changed what the page shows. The focus stays on
     // the same row when the page still has it.
     mtd refresh()
+        where ends any Application.animator.animations
     {
         .rebuild()
         .fitHeight(animate: .isVisible())

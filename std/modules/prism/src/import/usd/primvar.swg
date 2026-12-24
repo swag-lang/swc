@@ -168,6 +168,7 @@ impl SceneBuilder
     //
     // It keeps the values it starts with, and is listed as ignored when they change.
     mtd primvar(name: string, minWidth: u64, domain: PrimvarDomain)->Primvar
+        where ends .scene.ignoredExtensions
     {
         for property in .primvarInputs(name) where property.varies()
         {

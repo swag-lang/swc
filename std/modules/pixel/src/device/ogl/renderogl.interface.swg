@@ -34,6 +34,8 @@ internal impl NativeRenderOgl
 internal impl RenderOgl
 {
     mtd registerContext(ogl: OglContext, renderHandle: maybe *const void)->RenderContext
+        where result from renderHandle
+        where ends .contexts
     {
         let storage = Memory.new!{OglContext}()
         deref storage = ogl

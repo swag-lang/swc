@@ -115,6 +115,7 @@ impl XmlReader
     // Starts reading `bytes`, which must outlive the reader. `source` names the document in
     // failure messages. Fails when the document is not UTF-8.
     func open(bytes: [..] const u8, source: string)->XmlReader fail
+        where result from bytes or source
     {
         if not Utf8.isValid(bytes)
         {
@@ -176,6 +177,7 @@ impl XmlReader
     // Advances to the next child of the element open at `parentDepth`, skipping what is left of
     // the child before it. Returns false once that element closes.
     mtd nextChild(parentDepth: u64)->bool fail
+        where ends .texts
     {
         while true
         {
@@ -225,6 +227,7 @@ impl XmlReader
 
     // Advances to the next element start or end.
     mtd next()->XmlEvent fail
+        where ends .texts
     {
         .texts.clear()
         if .closing

@@ -39,6 +39,8 @@ impl PopupMenuSurface
     // The visible menu body meets the anchor, excluding its shadow. A point menu flips left
     // or above the pointer when the corresponding screen edge leaves too little room.
     func show(view: *Wnd, menu: *MenuCtrl, anchor: Math.Rectangle, placement: PopupMenuSurfacePlacement, monitorPoint: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd.children
     {
         let surface = unwrap view.surface
         menu.updateState()

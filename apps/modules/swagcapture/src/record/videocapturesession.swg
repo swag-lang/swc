@@ -83,6 +83,7 @@ impl VideoCaptureSession
     // It does not select a target bitrate.
     // `sliceCount` divides a picture into 1 to 8 independently coded row bands.
     func create(path: string, area: Math.Rectangle, rate: FrameRate, drawCursor: bool, audioConfigs: [..] const Mp4.SoftwareAudioConfig = [], minimumFreeSpace: u64 = 64 * 1_024 * 1_024, quantizationQp: u32 = 0, sliceCount: u32 = 1, window: u64 = 0)->VideoCaptureSession fail
+        where result from nothing
     {
         let absolutePath    = try Path.absolute(path)
         let outputDirectory = unwrap Path.directoryName(absolutePath.toString())
@@ -170,6 +171,8 @@ impl VideoCaptureSession
     // clock starts. DXGI device creation and its first readback can take several
     // frame periods; charging that setup to slot zero would manufacture drops.
     mtd primeSource()
+        where ends .source
+        where ends any Source
     {
         let target = .scaled ? ref .sourcePicture : ref .picture
         catch .source.grabInto(target, copyUnchanged: false)
@@ -365,12 +368,14 @@ impl VideoCaptureSession
 
     // Completes every audio track and closes the fragmented MP4 file.
     mtd end() fail
+        where ends .encoder
     {
         try .encoder.finish()
         try .recording.end()
     }
 
     mtd startEncoder() fail
+        where ends .encoder
     {
         if .submittedFrames or .encoder.enabled
         {

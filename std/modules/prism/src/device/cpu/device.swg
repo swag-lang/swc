@@ -354,6 +354,7 @@ impl CpuDevice
 
     // Releases a device and every resource it owns.
     func close(device: *CpuDevice)
+        where ends device
     {
         Memory.delete(device)
     }
@@ -649,6 +650,7 @@ internal impl CpuDevice
 
     // Gives a range of fake device addresses to `buffer`, which keeps it as long as it lives.
     mtd addAddress(buffer: *CpuBuffer)
+        where ends .addresses
     {
         let size = (buffer.desc.size + 255) & ~255_u64
         buffer.address = .nextAddress

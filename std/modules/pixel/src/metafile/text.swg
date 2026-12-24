@@ -238,10 +238,13 @@ impl Device
     }
 
     // The measures of a face, at `GlyphSize` pixels.
-    mtd measures(face: *TypeFace)->*Font => .fonts.createFont(face, GlyphSize, .Bitmap)
+    mtd measures(face: *TypeFace)->*Font
+        where ends .fonts => .fonts.createFont(face, GlyphSize, .Bitmap)
 
     // The font itself, or another face that holds a character missing from it.
     mtd faceFor(code: u32, face: *TypeFace)->maybe *TypeFace
+        where result from me or face
+        where ends .fonts
     {
         let character = cast(rune, code)
         if .measures(face).glyphIndex(character)
@@ -486,6 +489,10 @@ impl Device
 
 // Adds the curves of a glyph, measured at `GlyphSize` pixels.
 func appendGlyphCurves(ink: *Outline, face: *TypeFace, glyph: u32, place: Matrix)
+    where ends any Face.familyName
+    where ends any Face.glyph.bitmap.pitch
+    where ends ink.points
+    where ends ink.verbs
 {
     func at(place: *const Matrix, point: Math.Vector2)->Spot => place.apply({cast(f64, point.x), cast(f64, point.y)})
 

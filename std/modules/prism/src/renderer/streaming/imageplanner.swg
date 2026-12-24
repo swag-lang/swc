@@ -110,6 +110,7 @@ impl ImageStreaming
     }
 
     mtd rankImageUploads(output: *Array!{StreamingUpload})->bool
+        where ends output
     {
         var baseReady = false
         for raise, index in .raises
@@ -142,6 +143,7 @@ impl ImageStreaming
     }
 
     mtd startPlan(memoryBudget, uploadBudget: u64, trim, viewDemandOnly: bool)
+        where ends any ImagePlanner.sample
     {
         if .active.items.isEmpty()
         {
@@ -213,6 +215,9 @@ impl ImageStreaming
     }
 
     mtd buildPlan(planner: *ImagePlanner, memoryBudget, uploadBudget: u64)
+        where ends .drops
+        where ends planner.drops
+        where ends planner.uploads
     {
         planner.planning       = true
         planner.budget         = memoryBudget

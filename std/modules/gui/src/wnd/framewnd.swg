@@ -127,6 +127,8 @@ impl FrameWnd
     // Creates and attaches a typed child as this frame's view.
     #[Swag.Discardable]
     mtd createView!{T}(hook: maybe HookEvent = null)->*T
+        where ends .children
+        where ends me
     {
         // The view is born at its final laid-out rectangle — the frame minus its
         // caption and border paddings — because a hook may lay out its content from
@@ -140,6 +142,12 @@ impl FrameWnd
 
     // Replaces and destroys the current view, then attaches `what` to this frame.
     mtd setView(what: *Wnd)
+        where .children keeps what
+        where .view keeps what
+        where what.parent keeps me
+        where ends .children
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         if .view != null and .view == what
         {

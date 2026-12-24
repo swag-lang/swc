@@ -139,6 +139,7 @@ impl ViewerInformation
     }
 
     mtd describeDigest(sheet: *InfoSheet)
+        where ends sheet
     {
         if not .digestMatchesFile() or not Path.equals(.entry.path, .digest.fileName)
         {

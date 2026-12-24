@@ -198,6 +198,7 @@ private func scatterLabel(scale: *const ScatterScale, ratio: f64, axis: *const S
 }
 
 func drawChartMarker(painter: *Painter, marker: ChartMarker, point: Math.Vector2, ink: Color)
+    where ends painter
 {
     let color = marker.color ? Color.fromArgb(marker.color) : ink
     let size  = marker.size

@@ -251,6 +251,7 @@ impl Prediction
     mtd const areCorrectionsPositive()->bool => .transform != TransformWrap
 
     mtd setParent(parent: ParentAttribute) fail
+        where .parent.values keeps parent
     {
         if parent.components != 3
         {
@@ -262,6 +263,8 @@ impl Prediction
 
     // Reads the data of the scheme, then the data of its transform.
     mtd decodeData(reader: *Reader) fail
+        where .flips.data keeps reader
+        where ends .orientations
     {
         switch .method
         {
@@ -466,6 +469,9 @@ impl Prediction
 
     // Decodes `size` values in place: on entry they hold corrections, on return original values.
     mtd computeOriginalValues(values: [*] s32, size: u64, entryToPoint: [..] const u32) fail
+        where ends .positions
+        where ends .predictions
+        where ends .zero
     {
         let components = cast(u64, .components)
         .zero.resize(components)
@@ -660,6 +666,7 @@ impl Prediction
     // Reads the portable position of the point that holds each entry of the attribute, once for
     // every prediction that reads them. An entry that has no position reads as zeros.
     mtd cachePositions(entryToPoint: [..] const u32)
+        where ends .positions
     {
         let count = entryToPoint.count
         .positionCount = cast(u32, count)
@@ -693,6 +700,7 @@ impl Prediction
     // Predicts texture coordinates by projecting the entry's position on the edge of the two known
     // corners of its triangle, with the side of the edge the encoder recorded.
     mtd texCoords(values: [*] s32, mapSize: u64, entryToPoint: [..] const u32) fail
+        where ends .positions
     {
         if .components != 2
         {
@@ -812,6 +820,7 @@ impl Prediction
 
     // Predicts normals from the area-weighted normals of the faces around the entry's vertex.
     mtd geometricNormal(values: [*] s32, mapSize: u64, entryToPoint: [..] const u32) fail
+        where ends .positions
     {
         if .components != 2
         {

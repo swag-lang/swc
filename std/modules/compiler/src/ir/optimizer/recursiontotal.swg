@@ -23,6 +23,8 @@ impl RecursionTotal
 {
     // Looks for the total of function `index`.
     mtd find(function: *IrFunction, index: u32)
+        where ends .reads
+        where ends .writes
     {
         .value = .candidateOf(function)
         if .value == NoValue

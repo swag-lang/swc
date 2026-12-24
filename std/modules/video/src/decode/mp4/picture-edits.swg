@@ -65,6 +65,7 @@ private func showsWholeFilm(times: [..] const s64, ranks: [..] const u32, shown:
 impl Decoder
 {
     mtd applyPictureEdits(source: *ByteSource, box: Box, movieScale: u32, mediaEnd: s64) fail
+        where ends .editedPictureRanks
     {
         if not movieScale or not .presentationTimescale or box.end - box.data < 8
         {

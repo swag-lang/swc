@@ -747,6 +747,8 @@ impl AnalysisOperation
     // The operation must not be started already: the previous result has to be collected with
     // [[AnalysisOperation.finish]] or discarded by [[AnalysisOperation.retire]] first.
     mtd start(fileName: string, range: AnalysisRange, owner: maybe *Wnd = null, algorithms: AnalysisAlgorithms = {})
+        where .owner keeps owner
+        where .task keeps owner
     {
         Swag.assert(not .started)
         .fileName   = fileName

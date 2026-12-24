@@ -56,6 +56,7 @@ struct ParagraphFormat
 impl ParagraphFormat
 {
     mtd overlay(other: *const ParagraphFormat)
+        where .alignment keeps other
     {
         if not other.alignment.isEmpty()
         {

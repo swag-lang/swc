@@ -234,6 +234,7 @@ impl HtmlDocument
 {
     // Collect the raw text of one style element in document order.
     mtd const appendInlineStyleSheet(node: u32, sheet: *HtmlStyleSheet, origin: HtmlStyleSource = {})->bool
+        where ends sheet.media
     {
         var css: String
         for child in .children(node) where .constNode(child).kind == .Text
@@ -573,6 +574,7 @@ impl HtmlDocument
 
     // Releases every node while keeping the document node.
     mtd clear()
+        where ends .nodes
     {
         .nodes.clear()
         .attributePool.clear()
@@ -679,6 +681,7 @@ impl HtmlDocument
     // the footprint of the other. What it removes is the long series of early reallocations of an
     // array that ends up tens of megabytes long.
     mtd reserveForSource(bytes: u64)
+        where ends .nodes
     {
         const SourceBytesPerNode = 48_u64
         const MaxReservedNodes   = 4_000_000_u64
@@ -773,6 +776,7 @@ impl HtmlDocument
     // needs that tag before the node exists, and resolving a name is a string comparison per
     // known tag.
     mtd addElement(parent: u32, name: HtmlRange, tag: HtmlTag, sourceOffset: u64)->u32
+        where ends .nodes
     {
         var node: HtmlNode
         node.kind         = .Element
@@ -794,6 +798,7 @@ impl HtmlDocument
     // A source read in pieces then produces the same tree as the whole source: two adjacent runs
     // of character data are one text node, which is what the parsing model says they are.
     mtd appendText(parent: u32, text: HtmlRange, sourceOffset: u64)
+        where ends .nodes
     {
         let last = .nodes[parent].lastChild
         if last != HtmlNoNode and .nodes[last].kind == .Text
@@ -826,6 +831,7 @@ impl HtmlDocument
 
     // Appends a text node under `parent`.
     mtd addText(parent: u32, text: HtmlRange, sourceOffset: u64)
+        where ends .nodes
     {
         var node: HtmlNode
         node.kind         = .Text
@@ -850,6 +856,7 @@ impl HtmlDocument
     // This is the foster-parenting insertion the table recovery relies on. Node indices stop
     // following document order here, which nothing reads: the children arrays carry the order.
     mtd insertElementBefore(sibling: u32, name: HtmlRange, tag: HtmlTag, sourceOffset: u64)->u32
+        where ends .nodes
     {
         let parent = .nodes[sibling].parent
         var node: HtmlNode
@@ -870,6 +877,7 @@ impl HtmlDocument
     // Inserts text just before `sibling`, joining the text node already sitting there when one
     // does, so a fostered run fed in several pieces stays one node.
     mtd insertTextBefore(sibling: u32, text: HtmlRange, sourceOffset: u64)
+        where ends .nodes
     {
         let previous = .nodes[sibling].prevSibling
         if previous != HtmlNoNode and .nodes[previous].kind == .Text
@@ -894,6 +902,8 @@ impl HtmlDocument
     // An element's attributes are read in one run, so they extend the pool where the element's own
     // range already ends; nothing else may take an attribute in between.
     mtd addAttribute(element: u32, name: HtmlRange, value: HtmlRange)
+        where ends .attributePool
+        where ends .classPool
     {
         let node = ref .nodes[element]
         Swag.assert(node.attributes.start + node.attributes.count == cast(u32, .attributePool.count), "an element's attributes must stay contiguous")

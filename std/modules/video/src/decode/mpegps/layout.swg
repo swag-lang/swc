@@ -31,6 +31,8 @@ impl StreamLayout
 {
     // Takes the next packet of the stream.
     mtd append(packet: Packet)
+        where ends .extents
+        where ends .marks
     {
         if not .count
         {

@@ -120,6 +120,7 @@ impl Machine
     // Records a fault of the instruction that `lane` executes, and returns it when it is a new one,
     // so that the caller describes it. A helper lane has no effect and reports nothing.
     mtd report(mod: *const Module, lane: *Lane, kind: FaultKind)->maybe *Fault
+        where ends .faults
     {
         if lane.helper
         {
@@ -157,6 +158,7 @@ impl Machine
 
     // Reports a use of a value that was never set.
     mtd reportUnset(mod: *const Module, lane: *Lane, detail: string)
+        where ends .faults
     {
         if let fault = .report(mod, lane, .Unset)
         {
@@ -166,6 +168,7 @@ impl Machine
 
     // Checks an index of an array, a vector or a matrix of `count` elements.
     mtd checkIndex(mod: *const Module, lane: *Lane, site, slot, count: u32)
+        where ends .faults
     {
         lane.site = site
         let index = lane.mem[slot]
@@ -182,6 +185,7 @@ impl Machine
 
     // Checks an access of `bytes` bytes through a pointer to a buffer or to the push constants.
     mtd checkRange(mod: *const Module, lane: *Lane, w0, w1: u32, bytes: u64)
+        where ends .faults
     {
         var size = 0_u64
         discard .bytesOf(w0, ref size)
@@ -200,6 +204,7 @@ impl Machine
     // Returns the masks of the words that a pointer designates, or null for a buffer, whose content
     // always holds a value, and for an address outside the memory.
     mtd unsetAt(lane: *Lane, w0, w1, words: u32)->maybe [*] u32
+        where result from me or lane
     {
         switch w0 & 15
         {
@@ -225,6 +230,7 @@ impl Machine
     // Checks a load of `words` words through the pointer at `p`, `bytes` of them in a buffer, and
     // writes the masks of the value to `dst`.
     mtd checkLoad(mod: *const Module, lane: *Lane, p, words: u32, bytes: u64, dst: [*] u32)
+        where ends .faults
     {
         let mem = lane.mem.storage()
         if (lane.unset[p] | lane.unset[p + 1]) != 0
@@ -254,6 +260,7 @@ impl Machine
     // Checks a store of `words` words through the pointer at `p`, `bytes` of them in a buffer, whose
     // value has the masks at `src`.
     mtd checkStore(mod: *const Module, lane: *Lane, p, words: u32, bytes: u64, src: [*] u32)
+        where ends .faults
     {
         let mem = lane.mem.storage()
         if (lane.unset[p] | lane.unset[p + 1]) != 0
@@ -287,6 +294,7 @@ impl Machine
     // `operand` is the mask of its operands, `d` the first word of its result or `NoValue`.
     // `replaces` tells an exchange or a store, whose operand is the new value, and `writes` is unset for a load.
     mtd checkAtomic(mod: *const Module, lane: *Lane, d, p, words, operand: u32, replaces, writes: bool)
+        where ends .faults
     {
         let unset = lane.unset.storage()
         if (unset[p] | unset[p + 1]) != 0
@@ -329,6 +337,7 @@ impl Machine
 
     // Reports a division of integers by zero, or one whose quotient does not fit.
     mtd checkDivision(mod: *const Module, lane: *Lane, zero, overflow: bool)
+        where ends .faults
     {
         if not zero and not overflow
         {
@@ -343,6 +352,7 @@ impl Machine
 
     // Reports a shift of a value of `width` bits by `amount`.
     mtd checkShift(mod: *const Module, lane: *Lane, amount: u64, width: u32)
+        where ends .faults
     {
         if amount < width
         {
@@ -357,6 +367,7 @@ impl Machine
 
     // Checks the bit field at `offset` and `count`, two slots, and returns whether one is unset.
     mtd checkBitField(mod: *const Module, lane: *Lane, offset, count: u32)->bool
+        where ends .faults
     {
         if (lane.unset[offset] | lane.unset[count]) != 0
         {
@@ -482,6 +493,8 @@ impl Machine
     // Checks the decoded instruction `rec`, and writes the masks of its results.
     #[Swag.Safety(.All, false)]
     mtd checkInstruction(mod: *const Module, lane: *Lane, site: u32, rec: [*] u32)
+        where ends .faults
+        where ends lane.queries
     {
         let mem   = lane.mem.storage()
         let memf  = asF32(mem)
@@ -849,6 +862,7 @@ impl Machine
 
     // Checks an `Ins.Int64` instruction, `[op, sub, d, a, b, lanes, bStride]`.
     mtd checkInt64(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
     {
         let op     = cast(Wide, rec[1])
         let d      = rec[2]
@@ -906,6 +920,7 @@ impl Machine
 
     // Checks an `Ins.ExtInst` instruction, `[op, d, glslOp, resultWords, argCount, (slot, words)*]`.
     mtd checkExtInst(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
     {
         let op    = cast(GlslOp, rec[2])
         let mem   = lane.mem.storage()
@@ -1030,6 +1045,7 @@ impl Machine
     // Checks an image instruction, see imageops.swg. The coordinates of the neighbors that an
     // implicit level of detail reads are those of [[Prism.SoftGpu.Spirv.Machine.checkQuad]].
     mtd checkImage(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
     {
         let unset    = lane.unset.storage()
         let op       = cast(SpvOp, rec[ImgSpvOp])
@@ -1089,6 +1105,7 @@ impl Machine
     //
     // Its result depends on every lane, and is undefined when one of them took another path.
     mtd checkQuad(mod: *const Module, pc: u32)
+        where ends .faults
     {
         let rec = mod.code.storage() + pc
         let ins = cast(Ins, rec[0])
@@ -1146,6 +1163,7 @@ impl Machine
     //
     // A built-in that a shader declares without writing it only counts when the pipeline reads it.
     mtd checkOutputs(mod: *const Module, entry: *const EntryPoint)
+        where ends .faults
     {
         for l in .laneCount
         {

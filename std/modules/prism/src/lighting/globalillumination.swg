@@ -482,6 +482,8 @@ impl GlobalIllumination
 
     // Queues the trace selected by the uploaded scene alongside its other frame pipelines.
     internal func prepareTracePipeline(device: *VulkanDevice, scene: *const RayScene, rayQueries: bool)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let defines = traceDefines(rayQueries, diffuseTrace(scene))
         let text    = stageSource(defines, TraceSource, true)
@@ -496,6 +498,8 @@ impl GlobalIllumination
     // Starts building the probe passes that every scene uses. Only the scene can select the
     // trace pipeline, so its native compilation is requested when that variant is needed.
     internal func preparePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         func prepare(device: *VulkanDevice, name, define: string, stage: string)
         {
@@ -702,6 +706,9 @@ impl GlobalIllumination
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
     // The trace uses `top` when present, or the scene's BVH.
     mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource, asyncUpdate: bool)->ProbeResources
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         var result: #returntype
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)
@@ -846,6 +853,9 @@ impl GlobalIllumination
 
     // Return the volume before shading reads it and the inputs before the next graphics upload.
     mtd finishAsyncUpdate(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource)
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         if not probes.constants.isValid()
         {
@@ -870,6 +880,7 @@ impl GlobalIllumination
 
     // Returns the resources of the volume in `graph` for a frame that does not update it.
     mtd declareRead(graph: *RenderGraph)->ProbeResources
+        where ends graph
     {
         var result: #returntype
         result.irradiance = graph.importTexture("probe irradiance", .irradiance, .ShaderRead)

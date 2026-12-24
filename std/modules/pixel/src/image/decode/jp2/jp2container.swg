@@ -1041,6 +1041,7 @@ private func readMainHeader(data: *Cursor, result: *Stream) fail
 }
 
 internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = false, embedded: maybe *const EmbeddedHeader = null, directComponents = 0_u32)->Stream fail
+    where result from input or embedded
 {
     if options.maxInputBytes and input.count > options.maxInputBytes
     {
@@ -1264,6 +1265,7 @@ internal struct TilePart
 }
 
 internal func readTilePart(input: *Cursor, stream: *const Stream)->TilePart fail
+    where result from input
 {
     if (try input.marker()) != 0xFF90
     {

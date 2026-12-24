@@ -40,6 +40,7 @@ private func isCaughtError(program: *Program, type: TypeId)->bool
 
 // Tells the same for a parameter. The value of the caller serves when it is in memory.
 func nameParam(body: *Body, local: *const Local, isCopied: bool)
+    where ends body.builder.marks.places
 {
     if local.value.kind != .Place or local.token == NoToken
     {
@@ -56,6 +57,7 @@ func nameParam(body: *Body, local: *const Local, isCopied: bool)
 
 // Tells that the error at `state` lives as long as the handler that names it.
 func nameState(body: *Body, state: IrValue, token: TokenId)
+    where ends body.builder.marks.places
 {
     let source   = ref body.program.units[body.unit]
     let position = source.base + source.syntax.tokens.items[token].start
@@ -80,6 +82,7 @@ func isNumber(program: *const Program, type: TypeId)->bool
 // Tells that a call wrote its result in `place`: a structure ends with the statement that built it, and an
 // array stays as long as the variables of the block.
 func nameResult(body: *Body, place: Operand)
+    where ends body.builder.marks.places
 {
     if place.kind != .Place or place.first == body.resultAddress or not body.isAggregate(place.type)
     {

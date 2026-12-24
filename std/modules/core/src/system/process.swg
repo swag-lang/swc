@@ -72,6 +72,7 @@ impl ProcessEnvironment
 
     // Removes every variable, leaving the environment empty.
     mtd clear()
+        where ends .variables
     {
         .variables.clear()
     }

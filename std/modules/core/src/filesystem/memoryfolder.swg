@@ -25,6 +25,7 @@ impl MemoryFolder
     // Every component must be a basename. Dot segments, rooted paths and duplicate entries fail
     // with [[Core.Errors.BadParameterError]]. The caller serializes changes to this owner.
     mtd add(relative: string, bytes: #move Array!{u8}) fail
+        where ends .files
     {
         var file = try MemoryFile.publish(try .entryPath(relative), #move bytes)
         .files.add(#move file)
@@ -33,6 +34,7 @@ impl MemoryFolder
     // Removes the named entry. A missing entry has no effect. Existing streams and mappings
     // remain valid.
     mtd remove(relative: string) fail
+        where ends .files
     {
         let path = try .entryPath(relative)
         for ref file, index in .files where file.path() == path

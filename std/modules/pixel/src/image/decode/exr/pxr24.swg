@@ -53,6 +53,7 @@ func restorePxr24Integer(planes: [*] const u8, output: [*] u8, width: u64)
 }
 
 func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [..] const ChunkPlane, scratch: *ScanlineScratch) fail
+    where scratch.zlib keeps packed
 {
     // Only FLOAT samples drop their lowest byte.
     var encodedBytes = expected

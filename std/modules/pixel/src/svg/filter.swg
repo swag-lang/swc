@@ -509,6 +509,8 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
 impl Drawing
 {
     internal mtd indexFilterScopes()
+        where ends .filterStarts
+        where ends .paintUse
     {
         for ref effectRange, index in .filterScopes
         {

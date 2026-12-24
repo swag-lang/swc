@@ -49,6 +49,8 @@ impl TimedSound
 
     // Appends a packet that the container places at `seconds`.
     mtd add(packet: SoundPacket, seconds: f64)
+        where ends .anchors
+        where ends .packets
     {
         if .anchors.isEmpty() or Math.abs(seconds - .expected) > MaxDrift
         {

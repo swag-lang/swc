@@ -97,6 +97,7 @@ impl Panel
     }
 
     mtd stopPlayback()
+        where ends any Voice
     {
         if .canPlay()
         {
@@ -153,6 +154,7 @@ impl Panel
 
     // Applies what the play mode of the window calls for once the score has been played through.
     mtd finishPlayback()
+        where ends any Voice
     {
         let continuation = .services.finished(me)
         .stopPlayback()
@@ -315,6 +317,7 @@ impl Panel
 
     // Opens the prompt for a time, without a change to whether the score plays.
     mtd promptGoToTime()
+        where ends any Surface
     {
         if .surface and .canPlay()
         {
@@ -323,12 +326,15 @@ impl Panel
     }
 
     mtd createTimeDialog()->*EditDlg
+        where ends any Surface
     {
         let strings = Sound.texts()
         return Viewer.createTimeDialog(me, .playback.position(), .playback.duration, strings.cmd_GoToTime, strings.ui_TimeHelp, texts().ui_TimeError, strings.ui_Go, func(view, target) { view.jumpTo(target) })
     }
 
     mtd describeTransportCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
     {
         let strings = appStrings()
         let sounds  = Sound.texts()

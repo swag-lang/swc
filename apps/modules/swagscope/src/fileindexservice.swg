@@ -104,6 +104,7 @@ private struct IndexedMatchGroup
 impl IndexedFiles
 {
     mtd const readPage(offset, size: u64, entries: *Array!{IndexedFile})
+        where ends entries
     {
         entries.clear()
         var skip = offset

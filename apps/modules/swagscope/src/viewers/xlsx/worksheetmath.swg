@@ -230,6 +230,7 @@ impl WorksheetMath
     }
 
     mtd read(scan: *Package.Scanner)
+        where ends .nodes
     {
         if .root == NoMathNode
         {
@@ -365,6 +366,8 @@ impl WorksheetMath
     }
 
     mtd const paint(painter: *Painter, box: Math.Rectangle, theme: *Theme, size: f32, ink: Color, clip = true)
+        where ends any FontCache
+        where ends painter
     {
         if .isEmpty() or box.isEmpty()
         {

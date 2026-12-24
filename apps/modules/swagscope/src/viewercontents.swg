@@ -14,6 +14,7 @@ struct ViewerContentsProbe
 impl ViewerContentsProbe
 {
     mtd request(path: string, owner: *Wnd)
+        where .load keeps owner
     {
         .fileName = path
         .found    = Viewers.Archive.contentsKind(path).isPackage()
@@ -34,6 +35,7 @@ impl ViewerContentsProbe
 
     // Takes the answer, or asks again when another file was opened in the meantime.
     mtd finish(owner: *Wnd)
+        where .load keeps owner
     {
         var found: bool
         let current = .load.fileName == .fileName

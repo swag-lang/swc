@@ -334,6 +334,7 @@ impl Document
     }
 
     mtd finish() fail
+        where ends .tracks
     {
         try checkCancelled()
         if not .count
@@ -540,6 +541,7 @@ impl Builder
     }
 
     mtd track(key: u64, process: u32, trackId: string)->u32
+        where ends .document.tracks
     {
         if let prior = .trackIds.tryFind(key)
         {

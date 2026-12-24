@@ -188,6 +188,7 @@ impl CommandList
 
     // Starts drawing into `target` after clearing its color and depth.
     mtd beginPass(target: TargetHandle, clearColor: Vector4, clearDepth: f32 = 1)
+        where ends .commands
     {
         .commands.add(Command{kind: .BeginPass, target: target, clearColor: clearColor, clearDepth: clearDepth})
     }
@@ -198,6 +199,7 @@ impl CommandList
     // The viewport covers the region, and draws are clipped to it, so that several views draw
     // into the tiles of one target.
     mtd beginRegionPass(target: TargetHandle, region: PassRegion, clearColor: Vector4, clearDepth: f32 = 1)
+        where ends .commands
     {
         Swag.assert(region.width != 0 and region.height != 0, "a region pass draws into a region of at least one texel")
         .commands.add(Command{kind: .BeginPass, target: target, clearColor: clearColor, clearDepth: clearDepth, region: region})
@@ -205,12 +207,14 @@ impl CommandList
 
     // Starts drawing into `target`, keeping the color and depth earlier passes left in it.
     mtd resumePass(target: TargetHandle)
+        where ends .commands
     {
         .commands.add(Command{kind: .BeginPass, target: target, keep: true})
     }
 
     // Starts drawing into `target`, keeping its color and clearing its depth to `clearDepth`.
     mtd resumePass(target: TargetHandle, clearDepth: f32)
+        where ends .commands
     {
         .commands.add(Command{kind: .BeginPass, target: target, keep: true, clearKeptDepth: true, clearDepth: clearDepth})
     }
@@ -218,6 +222,7 @@ impl CommandList
     // Finishes the pass started by the last [[Prism.CommandList.beginPass]],
     // [[Prism.CommandList.resumePass]] or [[Prism.CommandList.beginTexturePass]].
     mtd endPass()
+        where ends .commands
     {
         .commands.add(Command{kind: .EndPass})
     }
@@ -225,23 +230,27 @@ impl CommandList
     // Selects the graphics pipeline of following draws, or the compute pipeline of following
     // dispatches.
     mtd setPipeline(pipeline: PipelineHandle)
+        where ends .commands
     {
         .commands.add(Command{kind: .SetPipeline, pipeline: pipeline})
     }
 
     internal mtd setMaterialPipeline(pipeline: PipelineHandle, mirrored: bool)
+        where ends .commands
     {
         .commands.add(Command{kind: .SetPipeline, pipeline: pipeline, slot: cast(u32, mirrored)})
     }
 
     // Binds `buffer` to vertex buffer `slot`, with `stride` bytes between vertices.
     mtd setVertexBuffer(slot: u32, buffer: BufferHandle, stride: u32, offset: u64 = 0)
+        where ends .commands
     {
         .commands.add(Command{kind: .SetVertexBuffer, slot: slot, buffer: buffer, stride: stride, offset: offset})
     }
 
     // Binds the index buffer of following indexed draws.
     mtd setIndexBuffer(buffer: BufferHandle, format: IndexFormat, offset: u64 = 0)
+        where ends .commands
     {
         .commands.add(Command{kind: .SetIndexBuffer, buffer: buffer, indexFormat: format, offset: offset})
     }
@@ -251,6 +260,7 @@ impl CommandList
     // `T` is at most the `pushConstantBytes` of the pipeline, and follows the std430 layout of the
     // shader's push constant block. Descriptor indices among them are `u32` values.
     mtd setPushConstants!{T}(value: T)
+        where ends .commands
     {
         let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
         .commands.add(Command{kind: .SetPushConstants, dataOffset: dataOffset, dataSize: #sizeof(T)})
@@ -261,6 +271,7 @@ impl CommandList
     // A pipeline without vertex attributes draws from no buffer: its vertex shader builds each
     // vertex from its index, as a full-screen pass does.
     mtd draw(vertexCount: u32, first: u32 = 0)
+        where ends .commands
     {
         .commands.add(Command{kind: .Draw, count: vertexCount, first: first})
     }
@@ -269,6 +280,7 @@ impl CommandList
     //
     // The vertex stage tells the instances apart by `gl_InstanceIndex`, from zero.
     mtd drawIndexed(indexCount: u32, first: u32 = 0, baseVertex: s32 = 0, instances: u32 = 1)
+        where ends .commands
     {
         .commands.add(Command{kind: .DrawIndexed, count: indexCount, first: first, baseVertex: baseVertex, instances: instances})
     }
@@ -281,6 +293,7 @@ impl CommandList
     // The pass has no depth image, and the viewport covers the whole level. Draws of the pass
     // must not sample the texture they draw into.
     mtd beginTexturePass(view: TextureView, clearColor: Vector4)
+        where ends .commands
     {
         .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, clearColor: clearColor})
     }
@@ -293,6 +306,8 @@ impl CommandList
     // depth image of the same size is loaded for read-only depth tests. Otherwise the pass has
     // no depth image.
     mtd beginTexturePass(views: [..] const TextureView, clearColor: Vector4, depthTarget: TargetHandle = {})
+        where ends .commands
+        where ends .viewData
     {
         Swag.assert(views.count > 0 and views.count <= MaxColorImages, "a texture pass draws into one to four color images")
         let view = views[0]
@@ -308,11 +323,13 @@ impl CommandList
     // draw several views into one texture; their pipelines state an attachment layout without
     // color.
     mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1, keep = false)
+        where ends .commands
     {
         .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, region: region, clearDepth: clearDepth, keep: keep})
     }
 
     internal mtd beginShadowDepthPass(view: TextureView, region: PassRegion, bias: Vector2, keep = false)
+        where ends .commands
     {
         .beginDepthPass(view, region, keep: keep)
         let command = .commands.backPtr()
@@ -324,6 +341,7 @@ impl CommandList
     // the scissor, as the region of a depth pass sets them. The depths outside it are untouched,
     // so one pass can draw several tiles of its target in turn.
     mtd setRegion(region: PassRegion)
+        where ends .commands
     {
         .commands.add(Command{kind: .SetRegion, region: region})
     }
@@ -332,6 +350,7 @@ impl CommandList
     //
     // Recorded outside a pass, after the passes that draw the first level.
     mtd generateMipmaps(texture: TextureHandle)
+        where ends .commands
     {
         .commands.add(Command{kind: .GenerateMipmaps, texture: texture})
     }
@@ -344,6 +363,8 @@ impl CommandList
     // Recorded outside a pass. Consecutive barriers are kept together, so that a backend issues
     // them as one batch.
     mtd barrier(barrier: Barrier)
+        where ends .barrierData
+        where ends .commands
     {
         .extendBarrierBatch(1)
         .barrierData.add(barrier)
@@ -351,6 +372,8 @@ impl CommandList
 
     // Records every barrier of `barriers`, in order.
     mtd barriers(barriers: [..] const Barrier)
+        where ends .barrierData
+        where ends .commands
     {
         if not barriers.count
         {
@@ -378,6 +401,7 @@ impl CommandList
     //
     // Recorded outside a pass.
     mtd dispatch(groupsX: u32, groupsY: u32 = 1, groupsZ: u32 = 1)
+        where ends .commands
     {
         .commands.add(Command{kind: .Dispatch, groups: [groupsX, groupsY, groupsZ]})
     }
@@ -385,6 +409,7 @@ impl CommandList
     // Runs the bound compute pipeline on the grid whose three `u32` sizes are at byte `offset` of
     // `buffer`, in the `IndirectArgument` state.
     mtd dispatchIndirect(buffer: BufferHandle, offset: u64 = 0)
+        where ends .commands
     {
         .commands.add(Command{kind: .DispatchIndirect, buffer: buffer, offset: offset})
     }
@@ -395,6 +420,7 @@ impl CommandList
     // instance, the layout of Vulkan and Direct3D 12. The buffer is in the
     // `IndirectArgument` state.
     mtd drawIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 16)
+        where ends .commands
     {
         .commands.add(Command{kind: .DrawIndirect, buffer: buffer, offset: offset, count: drawCount, stride: stride})
     }
@@ -404,6 +430,7 @@ impl CommandList
     // Each argument record holds five 32-bit values: index count, instance count, first index,
     // vertex offset as `s32`, and first instance.
     mtd drawIndexedIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 20)
+        where ends .commands
     {
         .commands.add(Command{kind: .DrawIndexedIndirect, buffer: buffer, offset: offset, count: drawCount, stride: stride})
     }
@@ -414,6 +441,7 @@ impl CommandList
     // Recorded inside a pass, on a device with [[Prism.DeviceFeatures.meshShaders]]; each size is
     // at most [[Prism.DeviceFeatures.maxMeshTaskGroups]] along X.
     mtd drawMeshTasks(groupsX: u32, groupsY: u32 = 1, groupsZ: u32 = 1)
+        where ends .commands
     {
         .commands.add(Command{kind: .DrawMeshTasks, groups: [groupsX, groupsY, groupsZ]})
     }
@@ -423,6 +451,7 @@ impl CommandList
     //
     // The buffer is in the `IndirectArgument` state.
     mtd drawMeshTasksIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 12)
+        where ends .commands
     {
         .commands.add(Command{kind: .DrawMeshTasksIndirect, buffer: buffer, offset: offset, count: drawCount, stride: stride})
     }
@@ -432,6 +461,7 @@ impl CommandList
     //
     // Both buffers are in the `IndirectArgument` state.
     mtd drawMeshTasksIndirectCount(buffer: BufferHandle, offset: u64, countBuffer: BufferHandle, countOffset: u64, maxDrawCount: u32, stride: u32 = 12)
+        where ends .commands
     {
         .commands.add(Command{kind: .DrawMeshTasksIndirectCount, buffer: buffer, offset: offset, destination: countBuffer, countOffset: countOffset, count: maxDrawCount, stride: stride})
     }
@@ -442,6 +472,7 @@ impl CommandList
     // The argument records are those of [[Prism.CommandList.drawIndexedIndirect]]. Both buffers
     // are in the `IndirectArgument` state. Needs [[Prism.DeviceFeatures.indirectCount]].
     mtd drawIndexedIndirectCount(buffer: BufferHandle, offset: u64, countBuffer: BufferHandle, countOffset: u64, maxDrawCount: u32, stride: u32 = 20)
+        where ends .commands
     {
         .commands.add(Command{kind: .DrawIndexedIndirectCount, buffer: buffer, offset: offset, destination: countBuffer, countOffset: countOffset, count: maxDrawCount, stride: stride})
     }
@@ -451,6 +482,7 @@ impl CommandList
     //
     // Recorded outside a pass. The ranges must not overlap when both buffers are the same.
     mtd copyBuffer(source: BufferHandle, sourceOffset: u64, destination: BufferHandle, destinationOffset, size: u64)
+        where ends .commands
     {
         .commands.add(Command{kind: .CopyBuffer, buffer: source, offset: sourceOffset, destination: destination, dataOffset: destinationOffset, size: size})
     }
@@ -461,6 +493,7 @@ impl CommandList
     // Recorded outside a pass. The bytes follow the texel layout of the texture's format, as
     // [[Prism.IDevice.writeTexture]] takes them, and `sourceOffset` is a multiple of 16.
     mtd copyBufferToTexture(source: BufferHandle, sourceOffset: u64, view: TextureView)
+        where ends .commands
     {
         .commands.add(Command{kind: .CopyBufferToTexture, buffer: source, offset: sourceOffset, texture: view.texture, level: view.level, face: view.face, layer: view.layer})
     }
@@ -469,6 +502,7 @@ impl CommandList
     //
     // Read it with [[Prism.IDevice.readTimestamps]] after the submission is complete.
     mtd writeTimestamp(pool: QueryPoolHandle, index: u32)
+        where ends .commands
     {
         .commands.add(Command{kind: .WriteTimestamp, pool: pool, first: index})
     }
@@ -479,6 +513,7 @@ impl CommandList
     // it reads in `AccelerationInput`; a top level reads its bottom levels in `AccelerationRead`.
     // A top level builds from its first `instanceCount` instances, zero for its `maxInstances`.
     mtd buildAccelerationStructure(structure: AccelerationStructureHandle, instanceCount: u32 = 0)
+        where ends .commands
     {
         .commands.add(Command{kind: .BuildAccelerationStructure, structure: structure, count: instanceCount})
         .builds += 1
@@ -489,6 +524,7 @@ impl CommandList
     //
     // Recorded outside a pass, in the states of [[Prism.CommandList.buildAccelerationStructure]].
     mtd updateAccelerationStructure(structure: AccelerationStructureHandle, instanceCount: u32 = 0)
+        where ends .commands
     {
         .commands.add(Command{kind: .BuildAccelerationStructure, structure: structure, count: instanceCount, keep: true})
         .builds += 1
@@ -498,6 +534,7 @@ impl CommandList
     //
     // Vulkan needs a query reset before each reuse; other devices do nothing.
     mtd resetQueries(pool: QueryPoolHandle, first, count: u32)
+        where ends .commands
     {
         .commands.add(Command{kind: .ResetQueries, pool: pool, first: first, count: count})
     }

@@ -70,6 +70,7 @@ struct StreamIndex
 impl StreamIndex
 {
     mtd build(source: *ByteSource, isPrefix: bool, options: IndexOptions, cancel: maybe *u32) fail
+        where .cancel keeps cancel
     {
         .options  = options
         .isPrefix = isPrefix

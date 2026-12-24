@@ -76,6 +76,7 @@ private impl IWnd for Panel
 impl Panel
 {
     func create(host: Viewer.Host, reveal: func||(u64, u64), dialect: Dialect = .Ini)->*Panel
+        where result from nothing
     {
         registerTexts(host.application())
         let outline     = DocumentOutline.create(host)

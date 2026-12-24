@@ -50,6 +50,7 @@ impl ShapeGeometry
 {
     // Adds the edge from `a` to `b`.
     mtd edge(a, b: Vector3)
+        where ends .edges
     {
         .edges.add(a)
         .edges.add(b)
@@ -57,6 +58,7 @@ impl ShapeGeometry
 
     // Adds the face `a`, `b`, `c`, unless it has no area.
     mtd triangle(a, b, c: Vector3)
+        where ends .triangles
     {
         if (b - a).cross(c - a).lengthSquared() <= 1e-12
         {
@@ -71,6 +73,7 @@ impl ShapeGeometry
     // Adds the edges of the arc `center + cos(t) * u + sin(t) * v`, for `t` from zero to
     // `turn` times a full circle.
     mtd arc(center, u, v: Vector3, turn: f32, segments: u32)
+        where ends .edges
     {
         let step     = Math.ConstF32.TwoPi * turn / cast(f32, segments)
         var previous = center + u
@@ -237,6 +240,8 @@ private func buildPlane(geometry: *ShapeGeometry)
 // first, and an edge between two faces that lie in one plane is left out, so that a box made of
 // twelve triangles draws twelve edges. Faces with an index out of range or no area are skipped.
 func buildMesh(geometry: *ShapeGeometry, positions: [..] const Vector3, indices: [..] const u32)
+    where ends geometry.edges
+    where ends geometry.triangles
 {
     // Merges the corners at one position into one vertex.
     var merged: Array!{u32}

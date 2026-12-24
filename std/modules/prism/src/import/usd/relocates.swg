@@ -25,6 +25,7 @@ impl Relocates
     // Completes `relocates` with a pair of a layer. The first one of a source wins, so the
     // strongest layer comes first. Returns why a pair is not valid by itself, empty when it is.
     mtd add(source, target: string)->string
+        where ends .pairs
     {
         if parentPath(source) == "/"
         {

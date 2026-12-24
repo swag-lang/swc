@@ -74,6 +74,7 @@ private func panicAllocationFailure(operation: string, request: *AllocatorReques
 //
 // A null `allocator` selects the context allocator. A null `buffer` performs no check.
 func assertIsAllocated(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
+    where ends buffer
 {
     if not buffer
     {
@@ -96,6 +97,7 @@ func assertIsAllocated(buffer: maybe [*] void, size: u64, allocator: maybe IAllo
 // A null `allocator` selects the context allocator. A null `buffer` does nothing.
 #[Swag.Inline]
 func free(buffer: maybe [*] void, size: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
+    where ends buffer
 {
     if not buffer
     {
@@ -222,6 +224,7 @@ func alloc(size: u64, allocator: maybe IAllocator = null, alignment: u32 = 0, hi
 // A zero `size` or an allocation failure raises a panic, so the result is never null. The bytes
 // stay allocated until [[Core.Memory.releaseTemporaryAllocations]].
 func tempAlloc(size: u64, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->[*] void
+    where result from nothing
 {
     with var req: AllocatorRequest
     {

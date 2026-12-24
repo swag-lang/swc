@@ -26,6 +26,7 @@ impl WorksheetRequests
     }
 
     mtd add(range: WorksheetVector)
+        where ends .ranges
     {
         if not range.rows or
            not range.cols or

@@ -31,6 +31,8 @@ func zoomOut(percent: u32)->u32 => percent > MinZoom + ZoomStep ? percent - Zoom
 // Creates the zoom readout a viewer shows in its information group `info`: a menu button that reads
 // the level in use, `100 %` until the viewer sets one. The caller connects what pressing it does.
 func createZoomButton(info: *Wnd, id, toolTip: string, width = ZoomButtonWidth)->*IconButton
+    where result from nothing
+    where ends info.children
 {
     let button = IconButton.create(info, {}, Math.Rectangle{0, 0, width, ReadingCellSize}, id)
     configureZoomButton(button, toolTip)
@@ -136,6 +138,8 @@ private const ZoomPresets: [5] ZoomPreset = [
 // Shows the zoom menu of a reading viewer beside `anchor`, with the level in use checked, and
 // returns the level the reader picked, or 0 when the menu closed without a choice.
 func pickZoom(owner: *Wnd, anchor: *IconButton, current: u32)->u32
+    where ends any SurfaceWnd.children
+    where ends any Wnd
 {
     return zoomChoice(createZoomMenu(owner, current).doModal(anchor, autoDestroy: true, dispatchCommand: false))
 }
@@ -143,12 +147,16 @@ func pickZoom(owner: *Wnd, anchor: *IconButton, current: u32)->u32
 // Shows the same zoom menu at the surface point `at`, placed around it as `pos` says: where the
 // lens stood, for a viewer whose window shows no zoom control to open it beside.
 func pickZoom(owner: *Wnd, at: Math.Point, pos: PopupPosition, current: u32)->u32
+    where ends any SurfaceWnd.children
+    where ends any Wnd
 {
     return zoomChoice(createZoomMenu(owner, current).doModal(at, pos, autoDestroy: true, dispatchCommand: false))
 }
 
 // Posts the selected percentage to the same named command used by the lens.
 internal func showZoomChoices(owner: *Wnd, anchor: *IconButton, current: u32, id: WndId, option = "percent")
+    where ends any SurfaceWnd.children
+    where ends any Wnd
 {
     let menu = MenuCtrl.createPopup(owner, owner: owner)
     for preset in ZoomPresets
@@ -172,6 +180,7 @@ internal func sendZoomCommand(owner: *Wnd, id: WndId, percent: u32)
 }
 
 internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current: u32, view: *T, apply: func(*T, u32))
+    where entries.invoke keeps view
 {
     entries.addArgumentCommand(id,
                                appStrings().cmd_ZoomMenu,

@@ -396,11 +396,14 @@ internal impl TileData
     }
 
     mtd const parametersOf(stream: *const Stream)->*const Parameters
+        where result from me or stream
     {
         return .hasParameters ? ref .parameters : ref stream.parameters
     }
 
     mtd append(part: *const TilePart, stream: *const Stream) fail
+        where .first keeps part
+        where ends .progression
     {
         // Some encoders count the parts from zero, so that the last number equals the count.
         let isExtra = part.total != 0 and part.number == part.total

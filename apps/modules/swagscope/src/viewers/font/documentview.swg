@@ -70,6 +70,7 @@ func characterPage(face: *Face, start: u32, pageSize = CharacterPageSize)->{char
 
 // Builds the page starts and the first mapped character of each glyph in a single visit.
 func buildCharacterIndex(face: *Face, pages: *Array!{u32}, glyphCharacters: *Array!{rune})
+    where ends glyphCharacters
 {
     pages.clear()
     glyphCharacters.clear()
@@ -148,6 +149,7 @@ struct GlyphName
 }
 
 func buildGlyphNameIndex(face: *Face, names: *Array!{GlyphName})
+    where ends names
 {
     names.clear()
     for glyphIndex in face.glyphCount
@@ -217,6 +219,7 @@ private impl DocumentView
 
     // Choose examples from the face itself, including faces that have no Latin letters.
     internal mtd prepareSpecimen()
+        where ends .specimenGlyphs
     {
         .specimenGlyphs.clear()
         let latinMark = .face!.hasChar('A') and .face.hasChar('a')
@@ -664,6 +667,7 @@ impl DocumentView
 
     // Shows the page of mapped characters that begins at or after `start`, one cell per character.
     mtd loadPage(start: u32)
+        where ends .cells
     {
         let page = characterPage(unwrap .face, start)
         .pageStart = not page.characters.isEmpty() ? cast(u32, page.characters[0]) : start
@@ -685,6 +689,7 @@ impl DocumentView
     }
 
     mtd nextPage()
+        where ends .cells
     {
         if not .hasNext
         {
@@ -697,6 +702,7 @@ impl DocumentView
     }
 
     mtd previousPage()
+        where ends .cells
     {
         if not .pageIndex or .pageStarts.isEmpty()
         {
@@ -709,6 +715,7 @@ impl DocumentView
     }
 
     mtd goToCharacterPage(start: u32)
+        where ends .cells
     {
         if .pageStarts.isEmpty()
         {

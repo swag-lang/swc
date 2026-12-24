@@ -47,6 +47,8 @@ impl State
 
     // Counts the pending request down, and turns it into a tip when its delay runs out.
     mtd update(dt: f32)
+        where ends .pending.shortcut
+        where ends .pending.str
     {
         let pending = .pending
         if not pending
@@ -67,6 +69,7 @@ impl State
 
     // Hides the visible tip and drops any request waiting on its delay.
     public mtd hide()
+        where ends .pending
     {
         .current?.destroy()
 
@@ -80,6 +83,7 @@ impl State
 
     // Hides the tip if `owner` is the window it belongs to.
     mtd hideOwnedBy(owner: *Wnd)
+        where ends .pending
     {
         let pending = .pending
         if pending and pending.owner == owner
@@ -96,6 +100,7 @@ impl State
     // annotates or holds goes with it. A request outliving its owner would show its tip over a
     // freed window once its delay ran out.
     mtd forget(wnd: *Wnd)
+        where ends .pending
     {
         if .current and (wnd == .current or wnd.isOwnerOf(.current))
         {
@@ -153,6 +158,7 @@ impl State
     // `from` is only ever compared, never read: the window the pointer left may already be on its
     // way out by the time this runs.
     mtd pointerMoved(from: maybe *Wnd, onto: maybe *Wnd)
+        where ends .pending
     {
         if .contains(onto)
         {
@@ -369,6 +375,7 @@ public func showMarkup(owner: *Wnd, surfacePos: Math.Point, markup: maybe string
 
 // Hides `owner`'s tip, if it is the one showing.
 public func hide(owner: *Wnd)
+    where ends any Application.toolTip
 {
     owner.app().toolTip.hideOwnedBy(owner)
 }

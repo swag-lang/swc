@@ -160,6 +160,7 @@ internal impl VisualBlock
 
     // Reports the highlighted range in surface coordinates.
     mtd searchMatchRect(result: *Math.Rectangle)->bool
+        where ends any ThemeStyleRef
     {
         if .inline
         {
@@ -725,6 +726,7 @@ private impl View
     }
 
     internal mtd layoutDocument(preservePosition = false)
+        where ends any Application
     {
         let viewport = .scroll.paddedClientRect()
         if viewport.width <= 0
@@ -960,6 +962,7 @@ private impl View
     // Source bytes do not bound decoded SVG memory. Keep two prefetch reserves behind the
     // reader and release older windows without moving any surviving block or rebuilding it.
     internal mtd retireDistantBlocks()
+        where ends .blocks
     {
         if not .fileSize or
            .loadsWholeSource() or
@@ -1600,6 +1603,8 @@ private impl View
 
     // Adds one text view to the reading order and returns the index it took.
     internal mtd registerInline(view: *InlineView)->u64
+        where .inlineOrder keeps view
+        where ends .inlineOrder
     {
         .inlineOrder.add(view)
         return .inlineOrder.count - 1
@@ -1724,6 +1729,7 @@ private impl View
 internal impl View
 {
     mtd documentFont(kind: BlockKind, size: u32, style = FontFamilyStyle.Regular)->*Font
+        where ends any FontCache
     {
         let slot = cast(u32, style)
         if kind == .Code or kind == .Metadata
@@ -1980,6 +1986,7 @@ impl View
     // `fenceHighlighter` can assign syntax colors to supported code fences. The view keeps
     // the callback for its lifetime. Any context it borrows must live at least as long as the view.
     func createText(contentParent: *Wnd, source: string, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
+        where result from nothing
     {
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter
@@ -2008,6 +2015,7 @@ impl View
     // offsets. `fenceHighlighter` follows the same lifetime contract as
     // [[Gui.Markdown.View.createText]].
     func createSource(contentParent: *Wnd, source: #move Source, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
+        where result from nothing
     {
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter
@@ -2025,6 +2033,7 @@ impl View
     // [[Gui.Markdown.View.failureReason]] and [[Gui.Markdown.View.sigLoadFailed]].
     // `fenceHighlighter` follows the same lifetime contract as [[Gui.Markdown.View.createText]].
     func createFile(contentParent: *Wnd, fileName: string, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
+        where result from nothing
     {
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter
@@ -2093,6 +2102,8 @@ impl View
 
     // Empties the selection.
     mtd clearSelection()
+        where ends any Application
+        where ends any Timer
     {
         let range = .selectionRange()
         .selAnchor       = {}
@@ -2318,6 +2329,7 @@ impl View
     //
     // A selection made with Select Loaded Text displays its source range before copying.
     mtd copySelection()->bool
+        where ends .children
     {
         if not .hasSelection()
         {
@@ -2887,6 +2899,8 @@ internal impl View
 
     // Starts a selection drag at one position of one text view.
     mtd beginSelection(view: *InlineView, offset: u64)
+        where ends any Application
+        where ends any Timer
     {
         // Retained windows still paint, but their reading-order indices belong to the old
         // document. Do not let a click address an unrelated, unpublished replacement inline.
@@ -2933,6 +2947,9 @@ internal impl View
 
     // Selects the word around one position, the double-click gesture.
     mtd selectWordAt(view: *InlineView, offset: u64)
+        where ends any Application
+        where ends any Painter
+        where ends any Timer
     {
         if not .retainedBlocks.isEmpty()
         {

@@ -90,6 +90,7 @@ struct Document
 impl Document
 {
     func read(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Document fail
+        where result from options
     {
         with var result: #returntype
         {

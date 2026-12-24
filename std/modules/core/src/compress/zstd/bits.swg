@@ -55,6 +55,7 @@ struct ReverseBits
 impl ReverseBits
 {
     mtd init(bytes: [..] const u8) fail
+        where .source keeps bytes
     {
         if not bytes.count or not bytes[bytes.count - 1]
         {

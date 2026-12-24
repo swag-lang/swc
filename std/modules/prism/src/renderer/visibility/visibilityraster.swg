@@ -314,6 +314,9 @@ impl VisibilityRaster
     // triangles, which the software rasterization classifies when `software` is set, among the
     // masked chunks when `masked` is set; returns its first chunk.
     mtd addChunks(position: u32, count: u32, triangles: u32, software, masked: bool)->u32
+        where ends .chunkWords
+        where ends .maskedWords
+        where ends .workWords
     {
         let first = cast(u32, .chunkWords.count)
         for count
@@ -351,6 +354,9 @@ impl VisibilityRaster
     // Copies the chunk table and the work list to the GPU for a frame of `buckets` bucket records,
     // or turns the frame back to the hardware when its chunks do not fit in a payload.
     mtd write(device: IDevice, buckets: u32) fail
+        where ends .chunkWords
+        where ends .maskedWords
+        where ends .workWords
     {
         if not .active
         {
@@ -461,6 +467,7 @@ impl VisibilityRaster
     // Returns the pipeline of the tail, which draws both faces, as its fragments decide, into the
     // visibility texture, from the stages `vertex` and `fragment` of the tail.
     func tailDesc(vertex, fragment: string)->PipelineDesc
+        where result from vertex or fragment
     {
         return {shaders: {vertex, fragment, name: "visibilitytail"},
                 cullMode: .None,
@@ -482,6 +489,8 @@ impl VisibilityRaster
     // Starts building the pipelines on the shared task pool of `device`, when it can rasterize in
     // software, so that the first frame that does takes them built.
     func queuePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let features = device.caps
         if not features.primitiveIds or
@@ -791,6 +800,7 @@ func recordVisibilityTail(renderer: *const Renderer,
                           frameRecord: u32,
                           tail: GraphResource,
                           second: bool)
+    where ends commands.commands
 {
     let draws     = ref renderer.recordedDraws
     let raster    = ref renderer.visibilityRaster
@@ -871,6 +881,9 @@ impl Renderer
                                 inputTextures: [..] const GraphResource,
                                 width,
                                 height: u32)->VisibilityRasterFrame fail
+        where recorders keeps passes
+        where ends graph
+        where ends recorders
     {
         let raster = ref .visibilityRaster
         if not raster.active
@@ -933,6 +946,9 @@ impl Renderer
                                       culled: GraphResource,
                                       raster: VisibilityRasterFrame,
                                       inputTextures: [..] const GraphResource)->GraphResource fail
+        where recorders keeps passes
+        where ends graph
+        where ends recorders
     {
         let software = ref .visibilityRaster
         if not raster.isValid() or not software.secondTailCapacity
@@ -967,6 +983,9 @@ impl Renderer
                                passes: *VisibilityRasterPasses,
                                target: GraphResource,
                                raster: VisibilityRasterFrame)
+        where recorders keeps passes
+        where ends graph
+        where ends recorders
     {
         with ref passes.merge
         {
@@ -992,6 +1011,8 @@ impl Renderer
                                passes: *VisibilityRasterPasses,
                                raster: VisibilityRasterFrame,
                                sceneColor: GraphResource)->*VisibilityDepthPass
+        where result from passes
+        where ends graph
     {
         passes.depth = VisibilityDepthPass{.visibilityRaster.depth, raster.texels, raster.width, sceneColor}
         let pass = graph.addPass("depth copy")
@@ -1004,6 +1025,7 @@ impl Renderer
 // Declares that the visibility pass `pass` draws the hardware tail of `raster`, when the frame
 // rasterizes in software.
 func readVisibilityTail(graph: *RenderGraph, pass: GraphPass, raster: VisibilityRasterFrame)
+    where ends graph
 {
     if raster.isValid()
     {

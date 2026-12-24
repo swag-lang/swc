@@ -141,6 +141,8 @@ impl FrameStats
 
     // Replaces the content with a copy of `other`, reusing the storage already held.
     mtd copyFrom(other: *const FrameStats)
+        where ends .jobs
+        where ends .passes
     {
         .jobs.clear()
         .passes.clear()

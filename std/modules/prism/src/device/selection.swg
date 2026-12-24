@@ -24,6 +24,8 @@ struct DeviceOptions
 func openDevice(options: DeviceOptions = {})->IDevice fail => try openObservedDevice(options, null)
 
 internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->IDevice fail
+    where result from nothing
+    where ends profile.startupWork
 {
     let validation      = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
     let device: IDevice = try VulkanDevice.openObserved({validation: validation, shaderFallbacks: options.shaderFallbacks}, onCompile, profile)
@@ -32,6 +34,7 @@ internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||
 
 // Releases a device opened by [[Prism.openDevice]] and every resource it owns.
 func closeDevice(device: IDevice)
+    where ends device
 {
     switch device
     {

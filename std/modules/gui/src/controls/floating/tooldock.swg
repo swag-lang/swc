@@ -138,6 +138,8 @@ impl ToolDock
     // Creates an empty dock floating over `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*ToolDock
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{ToolDock}(parent, null, {}, id)
         {
@@ -155,6 +157,8 @@ impl ToolDock
     // the dock writes no word beside a glyph. The first tool added becomes the active one.
     #[Swag.Discardable]
     mtd addTool(icon: Icon, id: maybe WndId = null, toolTip: maybe string = null)->*IconButton
+        where ends .children
+        where ends .tools
     {
         let metrics = .themeMetrics()
         var glyph   = icon
@@ -190,6 +194,10 @@ impl ToolDock
     // command and key; the dock shows it in the cell when it becomes active through them
     // ([[Gui.ToolDock.selectTool]]).
     mtd addToGroup(cell: *IconButton, icon: Icon, id: maybe WndId = null, toolTip: maybe string = null)
+        where .groups keeps cell
+        where .groups keeps icon
+        where cell.hookOnEvent keeps me
+        where ends .groups
     {
         Swag.assert(.tools.contains(cell), "the cell belongs to another dock")
         if not .groupOf(cell)
@@ -293,6 +301,10 @@ impl ToolDock
     // This puts the tool in the cell, activates it, and posts its command, as choosing it from
     // the group list does.
     mtd chooseInGroup(cell: *IconButton, id: WndId)
+        where id keeps cell
+        where ends any Application.postedEvents
+        where ends cell
+        where ends id
     {
         let group = .groupOf(cell)
         if not group

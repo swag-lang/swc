@@ -22,6 +22,13 @@ impl VectorLifter
 {
     // Rewrites `function`, and tells whether it had such operations.
     mtd run(module: *const IrModule, function: *IrFunction)->bool
+        where .code keeps function
+        where .data keeps module
+        where .target keeps function
+        where function.code keeps me
+        where ends .code
+        where ends .definition
+        where ends function.values
     {
         var isFound = false
         for ref inst in function.code where (inst.op == .Vector or inst.op == .MemCopy) and .isLifted(inst)

@@ -27,6 +27,7 @@ enum CrossReferenceFormat
 }
 
 internal func readXmpPacket(parser: *PdfParser, maxBytes = Swag.U64.Max)->Array!{u8} fail
+    where ends parser
 {
     let id = parser.dict(parser.catalogId, "Metadata")
     if id == InvalidNode or
@@ -105,6 +106,7 @@ impl Document
 
     // Appends a page and transfers its owned content into the document.
     mtd addPage(page: #move Page)
+        where ends .pages
     {
         Swag.assert(page.width > 0 and
                     page.height > 0 and
@@ -119,6 +121,7 @@ impl Document
     // Links to the removed page are removed. A bookmark to the removed page keeps its title and
     // children. Links and bookmarks to later pages follow their destinations.
     mtd removePage(index: u64)
+        where ends .pages
     {
         Swag.assert(index < .pages.count, "page index out of range")
         .pages.removeAtOrdered(index)

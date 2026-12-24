@@ -49,6 +49,7 @@ impl BottomLevel
     // A ray query commits the triangles of an `opaque` geometry by itself, and hands the others to
     // the shader as candidates. It always hands it the boxes.
     mtd addGeometry(opaque: bool, boxes: bool = false)
+        where ends .geometries
     {
         .geometries.add(Geometry{opaque: opaque, boxes: boxes})
     }
@@ -56,6 +57,7 @@ impl BottomLevel
     // Adds a triangle to the last geometry. It is inactive when a coordinate is not
     // finite, or is beyond 1e18.
     mtd addTriangle(a, b, c: [3] f32)
+        where ends .primitives
     {
         Swag.assert(not .geometries.isEmpty() and not .geometries.back().boxes, "a triangle is added to a geometry of triangles")
         .addPrimitive([a, b, c])
@@ -64,6 +66,7 @@ impl BottomLevel
     // Adds a box to the last geometry, between its lowest and highest corners. It is inactive when a
     // coordinate is not finite, or is beyond 1e18, or when `lo` is above `hi`.
     mtd addBox(lo, hi: [3] f32)
+        where ends .primitives
     {
         Swag.assert(not .geometries.isEmpty() and .geometries.back().boxes, "a box is added to a geometry of boxes")
         .addPrimitive([lo, hi, hi])
@@ -166,6 +169,7 @@ impl TopLevel
 
     // Adds an instance. Its index is the number of instances added before it.
     mtd addInstance(instance: Instance)
+        where ends .instances
     {
         .instances.add(instance)
         let added = .instances.backPtr()

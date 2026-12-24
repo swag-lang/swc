@@ -261,6 +261,7 @@ impl EncodedPage
 
     // Adds the metadata that the page keeps. The EXIF density gives way to the one that has priority.
     mtd const addDescription(fields: *Exif.Fields, image: Image)
+        where ends fields.image
     {
         let metadata    = image.metadata.toSlice()
         let orientation = Exif.orientationOf(metadata)
@@ -294,6 +295,7 @@ impl EncodedPage
 
     // Adds the fields that locate and describe the strip, which starts at `start`.
     mtd const addStorage(fields: *Array!{Exif.Field}, image: Image, start: u64)
+        where ends fields
     {
         let samples   = cast(u32, image.pixelFormat.channels())
         let grayscale = samples <= 2

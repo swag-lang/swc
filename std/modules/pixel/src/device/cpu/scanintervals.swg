@@ -56,6 +56,7 @@ private func compareSwapIntervals(intervals: [*] ScanInterval, first, second: u6
 internal impl ScanScratch
 {
     mtd startIntervalRows(height: s32)->[..] StrokeIntervalRow
+        where ends .intervalRows
     {
         let count = cast(u64, height) * VerticalSamples
         .intervalRows.growResize(count)
@@ -69,6 +70,7 @@ internal impl ScanScratch
     }
 
     mtd resolveIntervals(rows: [..] StrokeIntervalRow, row, width: s32)->{values: [*] f32, first, end: u64}
+        where ends .coverage
     {
         .coverage.growResize(cast(u64, width))
         let coverage = .coverage.storage()

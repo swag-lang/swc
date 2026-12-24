@@ -586,6 +586,8 @@ impl Slider
     // Creates a horizontal slider, optionally configured for ranges or vertical layout.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null, range = false, vertical = false)->*Slider
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position

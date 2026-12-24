@@ -14,6 +14,8 @@ struct TrackMix
 impl TrackMix
 {
     mtd resize(trackCount: u64)
+        where ends .muted
+        where ends .soloed
     {
         .muted.resize(trackCount)
         .soloed.resize(trackCount)
@@ -26,6 +28,8 @@ impl TrackMix
     mtd const isAudible(track: u32)->bool => not .isMuted(track) and (.isSoloed(track) or not .hasSolo())
 
     mtd reset()
+        where ends .muted
+        where ends .soloed
     {
         let trackCount = .muted.count
         .muted.clear()

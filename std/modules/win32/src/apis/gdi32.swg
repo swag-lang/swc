@@ -709,6 +709,7 @@ internal namespace Gdi32Priv
     }
 
     func CreateDIBSection(hdc: HDC, pbmi: *const BITMAPINFO, usage: UINT, ppvBits: *maybe *void, hSection: HANDLE, offset: DWORD)->HBITMAP fail
+        where result from nothing
     {
         let res = Gdi32Priv.CreateDIBSection(hdc, pbmi, usage, ppvBits, hSection, offset)
         if res == null

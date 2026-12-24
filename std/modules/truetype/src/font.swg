@@ -447,6 +447,8 @@ impl FaceImpl
 
     // Returns the character identifier map of a CID-keyed CFF, or nothing for another font.
     mtd glyphIndexByCid(cid: u32)->u32
+        where ends .cff.denseCidToGid
+        where ends any CffFont.denseCidToGid
     {
         if .outlineSource != .Cff
         {

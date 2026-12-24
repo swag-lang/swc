@@ -1,6 +1,7 @@
 using Swag, Core
 
 func parsePost(faceData: *FaceImpl, allowMissing: bool) fail
+    where ends faceData
 {
     if allowMissing and not findTable(faceData, TAG_POST).tag
     {
@@ -104,6 +105,7 @@ func styleOf(bold, italic: bool)->StyleFlag
 // stated inside the charstring itself. Resolving it stops at the first stack-clearing
 // operator, so this costs a fraction of interpreting the outline.
 func buildCharstringMetrics(faceData: *FaceImpl, advances: *Array!{u16}) fail
+    where ends advances
 {
     let glyphCount = faceData.face.glyphCount
     advances.resize(glyphCount)

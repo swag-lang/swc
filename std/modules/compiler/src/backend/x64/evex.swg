@@ -11,6 +11,7 @@ impl Assembler
     //
     // A displacement of one byte would count in vectors: the ones here always take four.
     mtd evex(wide: bool, prefix: VexPrefix, map: VexMap, opcode: u8, dst, src1: Reg, src2: Operand, trail: u8 = 0, w = false)
+        where ends .fixups
     {
         // The prefix holds every register bit inverted, and the ones of the last sixteen registers are set.
         let high  = ((dst & 8) >> 1) | (src2.reg != NoReg ? (src2.reg & 8) >> 3 : highBits(src2.mem))
@@ -38,6 +39,7 @@ impl Emitter
 {
     // `dst = a rotated right by count`, on the lanes of registers.
     mtd rotateLanes(isWide: bool, lane: IrType, dst, a: Reg, count: u8)
+        where ends .asm.fixups
     {
         // The field of the first operand tells the operation, and the prefix has the register it writes.
         .asm.evex(isWide, .P66, .Op0F, 0x72, 0, dst, regOperand(a), 1, lane == .I64)
@@ -46,12 +48,16 @@ impl Emitter
 
     // `dst += a * b`, on 52 bits.
     mtd addProducts(isWide: bool, op: IrVector, dst, a: Reg, b: Operand)
+        where ends .asm.fixups
     {
         .asm.evex(isWide, .P66, .Op0F38, op == .MulAdd52Low ? 0xB4 : 0xB5, dst, a, b, w: true)
     }
 
     // Writes one of these operations on vector values.
     mtd emitExtendedValue(inst: *const Inst, op: IrVector, isWide: bool, lane: IrType, selector: u8)
+        where ends .asm.fixups
+        where ends .pool
+        where ends .requests
     {
         let scratch = .abi.floatScratch
         var target  = .floatTarget(inst.dst)

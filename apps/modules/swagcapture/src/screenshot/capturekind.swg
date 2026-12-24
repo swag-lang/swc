@@ -18,6 +18,7 @@ func kindName(media: CaptureMedia)->string
 
 // Returns the glyph that identifies a capture kind in its menu and on the zone.
 func kindIcon(main: *MainWnd, theme: *Theme, media: CaptureMedia)->Icon
+    where result from main or theme
 {
     let size = theme.metrics.menuPopup_IconSize
     switch #complete media
@@ -30,6 +31,8 @@ func kindIcon(main: *MainWnd, theme: *Theme, media: CaptureMedia)->Icon
 
 // The widget owns painting, pointer capture, keyboard activation and checked state.
 func createRecordOption(parent: *Wnd, icon: Icon, label: string, checked: bool, enabled = true, toggle = true)->*IconButton
+    where result from nothing
+    where ends parent
 {
     let metrics     = parent.themeMetrics()
     with let result = IconButton.create(parent, icon, {0, 0, 0, metrics.miniBar_ButtonSize}, flags: toggle ? .Toggle : .None)
@@ -51,6 +54,7 @@ func createRecordOption(parent: *Wnd, icon: Icon, label: string, checked: bool, 
 
 // Returns the width of the video quality choice, wide enough for each of its names.
 func qualityOptionWidth(theme: *Theme)->f32
+    where ends any FontCache
 {
     var widest = 0_f32
     for quality in [VideoQuality.Maximum, .Balanced, .Compact]
@@ -64,6 +68,8 @@ func qualityOptionWidth(theme: *Theme)->f32
 // Creates the video quality choice of a recording about to start. A press moves to the next
 // quality, and the button always names the one the recording will use.
 func createQualityOption(parent, target: *Wnd, options: *CaptureOptions)->*IconButton
+    where result from nothing
+    where ends any FontCache
 {
     let label       = Format.toString(appStrings().ui_AimQuality, options.recordVideoQuality.label())
     with let result = createRecordOption(parent, parent.theme().icon(.Options), label, false, toggle: false)
@@ -85,6 +91,7 @@ const RecordDotSize = 8.0
 
 // Returns the width of the Record button: the dot of a recording, small beside the word.
 func recordButtonWidth(theme: *Theme)->f32
+    where ends any FontCache
 {
     let metrics = ref theme.metrics
     let font    = theme.createDefaultFont(metrics.defaultFontSize)
@@ -108,6 +115,7 @@ func createRecordButton(parent: *Wnd)->*PushButton
 
 // Reserve the same content width before the preparation window creates its buttons.
 func recordOptionWidth(theme: *Theme, label: string)->f32
+    where ends any FontCache
 {
     let metrics = ref theme.metrics
     let font    = theme.createDefaultFont(metrics.defaultFontSize)

@@ -227,6 +227,9 @@ impl BeamTessellator
     // Appends the positions, normals and indices of a beam. Its first end comes first. Returns the
     // index of the first vertex of the second end.
     mtd const addBeam(primitive: *Primitive, beam: BeamShape)->u64
+        where ends primitive.indices
+        where ends primitive.normals
+        where ends primitive.positions
     {
         let along  = beam.ends[1] - beam.ends[0]
         let length = along.length()
@@ -257,6 +260,9 @@ impl BeamTessellator
     }
 
     mtd const addBall(primitive: *Primitive, center: Vector3, radius: f32)
+        where ends primitive.indices
+        where ends primitive.normals
+        where ends primitive.positions
     {
         let frame = RoundFrame.around({0, 0, 1})
         .addHemisphere(primitive, center, radius, frame, isForward: false)
@@ -295,6 +301,7 @@ impl BeamTessellator
 
     // Lists the planes of the solid between the ends of `beam`, without its caps.
     mtd const listBeamPlanes(beam: BeamShape, planes: *Array!{ClipPlane})
+        where ends planes
     {
         planes.clear()
         let along  = beam.ends[1] - beam.ends[0]
@@ -316,6 +323,7 @@ impl BeamTessellator
 
     // Lists the planes of the cap that `addCap` gives to the end `end` of `beam`, or of its inner half.
     mtd const listCapPlanes(beam: BeamShape, end: u32, isInner: bool, planes: *Array!{ClipPlane})
+        where ends planes
     {
         let along = beam.ends[1] - beam.ends[0]
         let frame = RoundFrame.around(along * (1 / along.length()))
@@ -324,6 +332,7 @@ impl BeamTessellator
 
     // Lists the planes of one half of the ball that `addBall` appends.
     mtd const listBallPlanes(center: Vector3, radius: f32, isForward: bool, planes: *Array!{ClipPlane})
+        where ends planes
     {
         .listHemispherePlanes(center, radius, RoundFrame.around({0, 0, 1}), isForward, planes)
     }

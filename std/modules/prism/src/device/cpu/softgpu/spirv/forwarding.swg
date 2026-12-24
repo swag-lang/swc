@@ -55,6 +55,9 @@ impl Decoder
     // mention of it is in its own block, and the words that it reads are not written between its
     // definition and its last mention.
     mtd analyzeFunction(at, index: u32)
+        where ends .hazards
+        where ends .spans
+        where ends .stores
     {
         // Define the values first: a phi may mention a value that comes later.
         .stampValues(at, index)
@@ -108,6 +111,8 @@ impl Decoder
     // Finds the mentions of the values of a function, the pointers that reach each variable, the reads and
     // the writes.
     mtd collectMentions(at, index: u32)
+        where ends .hazards
+        where ends .stores
     {
         .hazards.clear()
         .stores.clear()
@@ -208,6 +213,8 @@ impl Decoder
     // Finds the values that can compute into the variable that they are stored to: they have no other
     // mention, and nothing touches the variable between the two.
     mtd findRetargets(index: u32)
+        where ends .hazards
+        where ends .spans
     {
         .spans.clear()
         for site in .stores

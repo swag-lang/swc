@@ -84,6 +84,7 @@ impl Prediction
     }
 
     mtd decodePicture(state: *Webp.Vp8Decoder, current: u8) fail
+        where ends .above
     {
         let savedTokens        = state.tokenProb
         let savedProbabilities = .probabilities

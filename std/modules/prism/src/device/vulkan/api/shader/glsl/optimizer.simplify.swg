@@ -282,6 +282,8 @@ impl Optimizer
 
     // Returns the constant scalar or vector of `type` that has these components.
     mtd makeConstant(type: TypeId, parts: [*] const u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         let kind = .types.get(type)
         if kind.kind == .Scalar

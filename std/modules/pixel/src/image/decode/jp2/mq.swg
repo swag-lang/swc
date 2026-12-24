@@ -28,6 +28,8 @@ internal impl Coder
     }
 
     mtd start(bytes: [..] const u8, raw: bool)
+        where .bytes keeps bytes
+        where .decoder.bytes keeps bytes
     {
         .raw = raw
         if raw

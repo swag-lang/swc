@@ -174,6 +174,10 @@ impl CodeView
 
     // Describes a function with its variables, and returns the place of its record.
     mtd writeFunction(bytes: *Array!{u8}, fields: *Array!{SymbolField}, range: Native.Range, index: u64)->u32
+        where ends .typeHashes
+        where ends .typePlaces
+        where ends .waiting
+        where ends fields
     {
         const CodeField = 28_u32     // Place of the address in the content
 
@@ -274,6 +278,10 @@ impl CodeView
 
     // Describes a variable of the module, whose place is `offset` bytes after the start of section `section`.
     mtd writeGlobal(bytes: *Array!{u8}, fields: *Array!{SymbolField}, variable: *const IrShownGlobal, section: u16, offset: u32)->u32
+        where ends .typeHashes
+        where ends .typePlaces
+        where ends .waiting
+        where ends fields
     {
         var content: Array!{u8}
         content.addLittleEndian(.typeOf(variable.type))
@@ -287,6 +295,7 @@ impl CodeView
 
     // Writes the lines of each function.
     mtd writeLines(bytes: *Array!{u8}, fields: *Array!{SymbolField})
+        where ends fields
     {
         for range in .program.code.functions where range.size
         {
@@ -412,6 +421,9 @@ impl CodeView
 
     // Writes the fields of what the other records only name.
     mtd settleTypes()
+        where ends .typeHashes
+        where ends .typePlaces
+        where ends .waiting
     {
         while not .waiting.isEmpty()
         {

@@ -140,6 +140,7 @@ impl SymbolScan
 
     // Reads every line, then ends what the source leaves open.
     mtd run()
+        where ends .scopes
     {
         var previousLine: RichEditLine
         var first     = 0_u64

@@ -134,6 +134,7 @@ internal impl Decoder
     // Restarts the decoder on borrowed entropy bytes. Keep them alive until the last decision.
     // The byte reader supplies virtual termination bytes at the end of the slice.
     mtd start(bytes: [..] const u8)
+        where .bytes keeps bytes
     {
         .bytes            = bytes
         .offset           = 0

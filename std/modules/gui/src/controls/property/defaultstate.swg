@@ -49,6 +49,8 @@ internal impl Properties
     // point every such row's defaultData into it. Called right after assignInstances, so it uses
     // the same fixed-offset trick: a field at offset O from the struct base sits at defBase + O.
     mtd assignDefaults(fromIdx: u64, rootType: typeinfo, base0: [*] u8)
+        where .defaultRoots keeps rootType
+        where ends .defaultRoots
     {
         if rootType.kind != Swag.TypeInfoKind.Struct
         {

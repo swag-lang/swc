@@ -51,6 +51,7 @@ public struct Outline
 public impl Outline
 {
     internal func borrowed(points: maybe [*] Vector, tags: maybe [*] u8, contours: maybe [*] s16, pointCount, contourCount: s16)->Outline
+        where result from points or tags or contours
     {
         with var result: #returntype
         {
@@ -70,6 +71,9 @@ public impl Outline
     }
 
     internal mtd setView(points: maybe [*] Vector, tags: maybe [*] u8, contours: maybe [*] s16, pointCount, contourCount: s16)
+        where .contours keeps contours
+        where .points keeps points
+        where .tags keeps tags
     {
         .points       = points
         .tags         = tags
@@ -191,6 +195,7 @@ func isOnCurve(tag: u8)->bool => (tag & CURVE_TAG_ON) != 0
 func isCubicControl(tag: u8)->bool => (tag & (CURVE_TAG_ON | CURVE_TAG_CUBIC)) == CURVE_TAG_CUBIC
 
 func buildOutlineCommandsInto(outline: *const Outline, commands: *Array!{OutlineCommand})
+    where ends commands
 {
     commands.clear()
     if outline.contourCount <= 0 or outline.pointCount <= 0

@@ -207,6 +207,9 @@ impl Body
 
     // Converts a numeric value to a numeric type of the same shape, whatever the scalar types are.
     mtd convertValue(id: Ref, from, target: TypeId)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
+        where ends any FunctionIr.code.words
     {
         if from == target
         {
@@ -287,11 +290,17 @@ impl Body
     #[Swag.Inline]
     {
         mtd operation(op: SpvOp, type: TypeId, a: Ref)->Ref
+            where ends any ConstantTable.constants
+            where ends any ConstantTable.parts
+            where ends any FunctionIr.code.words
         {
             return isConstant(a) ? .constants.operation(type, op, [a]) : .emit(op, type, a)
         }
 
         mtd operation(op: SpvOp, type: TypeId, a, b: Ref)->Ref
+            where ends any ConstantTable.constants
+            where ends any ConstantTable.parts
+            where ends any FunctionIr.code.words
         {
             return isConstant(a) and isConstant(b)
                    ? .constants.operation(type, op, [a, b])
@@ -299,6 +308,9 @@ impl Body
         }
 
         mtd operation(op: SpvOp, type: TypeId, a, b, c: Ref)->Ref
+            where ends any ConstantTable.constants
+            where ends any ConstantTable.parts
+            where ends any FunctionIr.code.words
         {
             return isConstant(a) and isConstant(b) and isConstant(c)
                    ? .constants.operation(type, op, [a, b, c])
@@ -307,10 +319,14 @@ impl Body
     }
 
     // Returns the zero of a scalar or vector type.
-    mtd zeroOf(type: TypeId)->Ref => .splat(type, 0)
+    mtd zeroOf(type: TypeId)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts => .splat(type, 0)
 
     // Returns the scalar or vector whose components are one.
     mtd one(type: TypeId)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         with var result: Folded
         {
@@ -327,6 +343,9 @@ impl Body
 
     // Repeats a scalar in every component of a vector type.
     mtd smear(id: Ref, type: TypeId)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
+        where ends any FunctionIr.code.words
     {
         let parts: [4] Ref = [id, id, id, id]
         return .compose(type, parts[0 until rowsOf(type)])
@@ -334,6 +353,9 @@ impl Body
 
     // Returns the vector, matrix, array or struct of these constituents.
     mtd compose(type: TypeId, parts: [..] const Ref)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
+        where ends any FunctionIr.code.words
     {
         for part in parts
         {
@@ -348,6 +370,9 @@ impl Body
 
     // Returns constituent `index` of a composite value.
     mtd extract(id: Ref, type: TypeId, index: u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
+        where ends any FunctionIr.code.words
     {
         let part = .partType(type, index)
         if not isConstant(id)

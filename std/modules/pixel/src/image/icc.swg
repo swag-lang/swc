@@ -147,6 +147,7 @@ internal func inkProfileRecord(profile: #move Array!{u8})->ImageMetadata
 }
 
 internal func removeProfile(metadata: *Array!{ImageMetadata})
+    where ends metadata
 {
     var index = metadata.count
     while index
@@ -174,6 +175,7 @@ public impl Image
     // that holds nothing but grays. The image and its metadata stay unchanged
     // then. The decoders of CMYK pictures apply the ink profile themselves and keep it as `ICC.CMYK`.
     mtd convertIccToSrgb() fail
+        where ends .metadata
     {
         let encodedProfile = try profileBytes(.metadata.toSlice())
         let profile        = try Transform.parse(encodedProfile.toSlice())

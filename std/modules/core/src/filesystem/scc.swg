@@ -922,6 +922,7 @@ impl Writer
 {
     // Initializes this writer as an empty container for `containerKind`.
     mtd initialize(containerKind: Guid128, limits: WriteLimits = {})
+        where ends .chunks
     {
         Swag.assert(not containerKind.isNull())
         .header = {}
@@ -955,7 +956,9 @@ impl Writer
     }
 
     // Registers a borrowed custom chunk codec.
-    mtd registerCodec(codec: ICodec) => addCodec(ref .codecs, codec)
+    mtd registerCodec(codec: ICodec)
+        where .codecs keeps codec
+        where ends .codecs => addCodec(ref .codecs, codec)
 
     private mtd const checkNewChunk(id: Guid128) fail
     {
@@ -1027,6 +1030,7 @@ impl Writer
 
     // Adds an independently addressable payload and returns its stable chunk identifier.
     mtd addChunk(source: [..] const u8, options: ChunkOptions)->Guid128 fail
+        where ends .chunks
     {
         func encodePayload(codecs: Array!{ICodec}, codecId: Guid128, source: [..] const u8)->Array!{u8} fail
         {
@@ -1094,6 +1098,7 @@ impl Writer
 
     // Restores the pending chunk list after a caller stages temporary metadata chunks.
     internal mtd truncateChunks(count: u64)
+        where ends .chunks
     {
         Swag.assert(count <= .chunks.count)
         while .chunks.count > count
@@ -1109,6 +1114,7 @@ impl Writer
     // blocks when the container is saved. The source must remain unchanged until saveAtomic
     // completes; a changed source fails the save and leaves the destination untouched.
     mtd addChunkFromFile(fileName: string, options: ChunkOptions)->Guid128 fail
+        where ends .chunks
     {
         if options.flags.has(.Mutable)
         {
@@ -1165,6 +1171,7 @@ impl Writer
     // assigns a new offset on [[Core.Scc.Writer.saveAtomic]]. All other chunk metadata,
     // including an unknown codec identifier, is preserved.
     mtd addStoredChunk(source: [..] const u8, info: *const ChunkInfo) fail
+        where ends .chunks
     {
         if info.id.isNull()
         {
@@ -1199,6 +1206,7 @@ impl Writer
     // The source file must remain unchanged until `saveAtomic` completes. The stored bytes are
     // verified while copying, and all chunk metadata including an unknown codec is preserved.
     mtd addStoredChunkFrom(reader: *Reader, id: Guid128) fail
+        where ends .chunks
     {
         let info = try .openSource(reader, id)
         try .checkStoredSize(info)
@@ -1239,6 +1247,7 @@ impl Writer
     // keeps the chunk size unchanged; `saveAtomic` checks the source again while copying and
     // verifies the patched bytes against the new checksum before publishing the container.
     mtd addPatchedChunkFrom(reader: *Reader, id: Guid128, offset: u64, replacement: [..] const u8) fail
+        where ends .chunks
     {
         let info = try .openSource(reader, id)
         if not info.codecId.isNull() or info.decodedSize != info.storedSize
@@ -1676,7 +1685,9 @@ impl Reader
     }
 
     // Registers a borrowed custom chunk codec.
-    mtd registerCodec(codec: ICodec) => addCodec(ref .codecs, codec)
+    mtd registerCodec(codec: ICodec)
+        where .codecs keeps codec
+        where ends .codecs => addCodec(ref .codecs, codec)
 
     // Returns the container profile identifier.
     mtd const kind()->Guid128 => .header.containerKind

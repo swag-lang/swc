@@ -15,6 +15,9 @@ impl Body
     // Compiles a call of the built-in function `name`. The arguments are loaded, except those
     // [[builtinPlaceArguments]] tells to leave as places.
     mtd callBuiltin(name: NameId, arguments: [..] Operand, line: u32)->Operand fail
+        where ends any FunctionIr.capabilities
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
     {
         let word     = cast(Word, name)
         let function = ref Builtins.functions[name - cast(u32, FirstBuiltin)]
@@ -186,6 +189,7 @@ impl Body
 
     // Emits an instruction of the GLSL.std.450 set.
     mtd emitExtInst(code: GlslOp, type: TypeId, arguments: [..] const u32)->Ref
+        where ends any FunctionIr.code.words
     {
         let id = .code.newId()
         .code.code.addList(.ExtInst, [type, id, .unit.module.extInstSet, cast(u32, code)], arguments)
@@ -208,6 +212,9 @@ impl Body
 
     // Stores a result of `type` in the place given for an output parameter.
     mtd storeOutput(place: Operand, type: TypeId, id: Ref) fail
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
+        where ends any FunctionIr.code.words
     {
         try .storeId(place, .convertValue(id, type, place.type))
     }

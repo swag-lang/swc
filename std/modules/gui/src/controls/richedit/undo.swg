@@ -98,6 +98,7 @@ impl RichEditCtrl
 
     // Closes the undo group [[Gui.RichEditCtrl.pushUndo]] opened and commits the edits recorded in it.
     mtd popUndo()
+        where ends .undoMgr
     {
         Swag.assert(.undoCounter != 0)
         .undoCounter -= 1

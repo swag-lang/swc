@@ -40,6 +40,8 @@ func isIconContainer(image: *BinaryImage)->bool
 //
 // A preview decodes a one-image file with a rebuilt directory. Its size is a derived value.
 func reportIconContainer(image: *BinaryImage, report: *Report, previews: *Array!{Preview})
+    where ends previews
+    where ends report.rows
 {
     image.bigEndian = false
     let count             = cast(u64, image.u16At(4))
@@ -148,6 +150,7 @@ private func addCaptureImage(reader: *Scc.Reader, chunk: *const Scc.ChunkInfo, l
 // deflate step first, so compressed background and original images reach the same decoder as stored
 // ones.
 func loadSccImagePreviews(fileName: string, previews: *Array!{Preview})
+    where ends previews
 {
     var reader: Scc.Reader
     var openErrorOutcome: Swag.Error

@@ -501,6 +501,7 @@ impl OutlinePen
 
     // Moves the contours drawn so far to a part of the outline.
     mtd finishPart(outline: *Outline, filled = true, stroked = true, shade = 0.0_f32)
+        where ends outline.parts
     {
         outline.open = outline.open or .leftOpen or .drawn
         if .segments and (filled or stroked)

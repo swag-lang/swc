@@ -128,6 +128,7 @@ impl ViewerWindow
     // starts with it already taken. The round is not persisted: a shuffle is a walk through a
     // folder, not a property of it.
     mtd pickShuffled(files: [..] const String, current: u64)->u64
+        where ends .folderReadingFiles
     {
         .trackFolderReading(.Shuffle)
 
@@ -194,6 +195,7 @@ impl ViewerWindow
     // A progressive viewer may report before the window has committed to it; the commit then
     // starts the count, so the order of the two does not matter.
     mtd showStill(view: *Wnd)
+        where .stillView keeps view
     {
         if .acceptsViewerReport(view)
         {
@@ -226,6 +228,8 @@ impl ViewerWindow
     }
 
     mtd stopSlide()
+        where ends any Application
+        where ends any Timer
     {
         if not .slideTimer
         {
@@ -277,6 +281,8 @@ impl ViewerWindow
     }
 
     mtd setPicturePlaying(playing: bool, restart = false)
+        where ends any Application
+        where ends any Timer
     {
         .sceneSlidesPaused = not playing
         if .currentView is Viewers.Picture.Panel as picture where picture.imageView.movie.isAnimated()

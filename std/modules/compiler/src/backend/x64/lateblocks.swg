@@ -14,6 +14,7 @@ impl Emitter
 {
     // Finds these sides in the function that was prepared, once its jumps have their last targets.
     mtd findLateBlocks()
+        where ends .isLate
     {
         .isLate.clear()
         let count = cast(u32, .body.blocks.count)

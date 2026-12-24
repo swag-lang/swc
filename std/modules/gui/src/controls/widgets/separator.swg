@@ -56,6 +56,8 @@ impl Separator
     // caller passes no measurement of its own.
     #[Swag.Discardable]
     func create(parent: *Wnd, dock: DockStyle, id: maybe WndId = null)->*Separator
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         Swag.assert(dock == .Top or dock == .Bottom or dock == .Left or dock == .Right, "a separator docks against one edge")

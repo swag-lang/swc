@@ -65,6 +65,7 @@ interface IEncoder
     // The writer has already checked that the image is valid and has the geometry the stream was
     // opened with. Fail for what only the format knows, such as a pixel format it cannot encode.
     mtd addFrame(sink: *ByteSink, image: Image) fail
+        where ends me
 
     // Finishes the stream, writing whatever trailer the format needs.
     mtd end(sink: *ByteSink) fail
@@ -192,6 +193,7 @@ impl Writer
     // try writer.end()
     // ```
     func create(fileName: string, width, height: s32, frameRate: FrameRate, options: maybe any = null)->Writer fail
+        where result from nothing
     {
         var result: #returntype
         try result.validate(fileName, width, height, frameRate)
@@ -214,6 +216,7 @@ impl Writer
     // must stay valid until the writer is ended, and holds the whole encoded stream, so this
     // is for a stream a caller already knows is bounded.
     func createMemory(fileName: string, buffer: *ConcatBuffer, width, height: s32, frameRate: FrameRate, options: maybe any = null)->Writer fail
+        where result from buffer
     {
         var result: #returntype
         try result.validate(fileName, width, height, frameRate)
@@ -311,6 +314,7 @@ impl Writer
     // Only a stream that ended without failing is complete. Repeated calls after success do
     // nothing; calls after failed finalization re-raise that failure.
     mtd end() fail
+        where ends .encoder
     {
         if .isEnded
         {

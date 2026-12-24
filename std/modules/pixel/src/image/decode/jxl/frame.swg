@@ -42,6 +42,7 @@ internal struct FrameWork
 }
 
 internal func readFrameEntry(input: *BitInput, image: *const ImageHeader, preview: bool)->FrameEntry fail
+    where result from nothing
 {
     var result: FrameEntry
     result.header = try readFrameHeader(input, image, preview)

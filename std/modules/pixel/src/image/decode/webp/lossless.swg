@@ -153,6 +153,7 @@ struct LosslessHuffmanGroup
 impl LosslessHuffmanGroup
 {
     mtd buildLiteralTable()
+        where ends .literalTable
     {
         const PrefixBits = 8_u32
         let maxBits = .trees[LOSSLESS_HUFF_RED].maxLength +
@@ -366,6 +367,8 @@ impl LosslessHuffmanTree
     }
 
     mtd build(codeLengths: [..] const u32) fail
+        where ends .nodes
+        where ends .tails
     {
         var symbolCount: u32
         var lastSymbol:  u32
@@ -546,6 +549,7 @@ impl LosslessHuffmanTree
     }
 
     mtd buildSimple(symbolCount: u32, symbols: [2] u32, alphabetSize: u32) fail
+        where ends .nodes
     {
         .maxLength = symbolCount - 1
         .tails.clear()
@@ -752,6 +756,8 @@ func losslessDecodeCodeLengths(reader: *LosslessBitReader, destination: [..] u32
 
 #[Swag.Propagate]
 func losslessDecodeHuffmanTree(reader: *LosslessBitReader, tree: maybe *LosslessHuffmanTree, alphabetSize: u32) fail
+    where ends tree.nodes
+    where ends tree.tails
 {
     if reader.read(1)
     {
@@ -795,6 +801,8 @@ func losslessDecodeHuffmanTree(reader: *LosslessBitReader, tree: maybe *Lossless
 
 #[Swag.Propagate]
 func losslessDecodeHeader(reader: *LosslessBitReader, source: [..] const u8, width: *s32, height: *s32) fail
+    where reader.last keeps source
+    where reader.ptr keeps source
 {
     reader.ptr   = source.buffer
     reader.last  = reader.ptr + source.count
@@ -880,6 +888,7 @@ func losslessDecodeTransform(reader: *LosslessBitReader, transform: *LosslessTra
 }
 
 func losslessDecodeHuffmanGroups(reader: *LosslessBitReader, groups: *Array!{LosslessHuffmanGroup}, huffmanPixels: *Array!{u8}, huffmanBits: *u32, width, height: s32, topLevel: bool, colorCacheBits: u32) fail
+    where ends groups
 {
     var mapping:       Array!{s16}
     var maxGroupIndex: s32

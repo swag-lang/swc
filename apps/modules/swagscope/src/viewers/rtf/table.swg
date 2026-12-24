@@ -61,6 +61,7 @@ impl RowFormat
 {
     // Applies a row or cell control. Returns false when `word` is not one.
     mtd read(word: string, number: s32)->bool
+        where ends .cells
     {
         let distance = Math.clamp(number, -31680, 31680)
         switch word

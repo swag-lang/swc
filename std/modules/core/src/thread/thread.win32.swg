@@ -16,6 +16,7 @@ func yieldNative()
 }
 
 func createSuspendedNative(entry: LPTHREAD_START_ROUTINE, param: *void, id: *u64)->ThreadHandle fail
+    where result from nothing
 {
     var nativeId: DWORD
     let handle = try CreateThread(null, 0, entry, param, CREATE_SUSPENDED, ref nativeId)

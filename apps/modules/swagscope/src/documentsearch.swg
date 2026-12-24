@@ -68,6 +68,8 @@ impl DocumentSearch
     // Names the content to search from now on, and forgets the text of the previous one. A search that
     // still runs may call the previous reader once more: [[DocumentSearch.stop]] waits for it.
     mtd open(owner: *Wnd, readText: ReadSearchText)
+        where .nextReader keeps readText
+        where .owner keeps owner
     {
         .clear()
         .owner      = owner
@@ -76,6 +78,7 @@ impl DocumentSearch
 
     // Answers [[Viewer.CollectSearchMatches]] with what the worker has found since the last call.
     mtd collect(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
+        where ends matches
     {
         if not .owner
         {

@@ -78,6 +78,8 @@ impl ThumbnailWorker
 
     // Draws a studio-lit overview of the scene on the preview worker.
     mtd render(fileName: string, maxSide: u32)->Image fail
+        where ends .device
+        where ends any Prism.Renderer
     {
         if not maxSide or Swag.isCancelled()
         {

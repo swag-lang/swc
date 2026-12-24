@@ -80,6 +80,7 @@ impl Bitmap
     }
 
     mtd set(rows, width: u32, pitch: s32, buffer: maybe [*] u8, pixelMode: PixelMode)
+        where .buffer keeps buffer
     {
         .rows      = rows
         .width     = width

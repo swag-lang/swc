@@ -332,6 +332,7 @@ impl LinePathList
 
     // Releases and removes all owned paths.
     mtd clear()
+        where ends .fillCache
     {
         .invalidateFillCache()
         for p in .paths
@@ -345,6 +346,7 @@ impl LinePathList
 
     // Allocates, owns, and returns a new empty path.
     mtd newPath()->*LinePath
+        where ends .paths
     {
         let ptr = Memory.new!{LinePath}()
         .paths.add(ptr)

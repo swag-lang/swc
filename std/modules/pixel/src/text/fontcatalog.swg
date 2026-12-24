@@ -153,6 +153,7 @@ public impl FontCatalog
     // distinct. All metadata is parsed before the catalog changes: file or metadata errors
     // leave it intact. Adding a file invalidates previously borrowed face pointers and slices.
     mtd addFile(path: string)->u32 fail
+        where ends .entries
     {
         let count = try .appendFileFaces(path)
         if count
@@ -176,6 +177,7 @@ public impl FontCatalog
 
     // Appends the faces of an absolute path the catalog does not hold yet, without sorting.
     internal mtd appendNewFile(path: string)->u32 fail
+        where ends .entries
     {
         let faces = try Face.readFileMetadata(path)
         for ref metadata, index in faces
@@ -196,6 +198,7 @@ public impl FontCatalog
     // use [[Pixel.FontCatalog.addFile]] when each file's failure must be reported. A directory
     // enumeration failure leaves this catalog unchanged. Repeated paths add no duplicate faces.
     mtd addDirectory(path: string)->u64 fail
+        where ends .entries
     {
         var added = 0_u64
         for ref file in try fontFilesIn(path)
@@ -212,7 +215,8 @@ public impl FontCatalog
     }
 
     // Removes all metadata and invalidates previously borrowed face pointers and slices.
-    mtd clear() => .entries.clear()
+    mtd clear()
+        where ends .entries => .entries.clear()
 
     // Borrows all faces, sorted by family name, path, and collection index.
     //

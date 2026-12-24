@@ -41,6 +41,7 @@ impl CodedUnitSplitter
 {
     // Takes bytes from the front of `bytes` until they complete a unit.
     mtd next(bytes: *[..] const u8, unit: *CodedUnit)->bool
+        where unit.head keeps me
     {
         var input  = deref bytes
         var offset = 0_u64
@@ -109,6 +110,7 @@ impl CodedUnitSplitter
     // Completes the unit in progress where the stream ends or breaks off. The next one needs a
     // whole start code after this point.
     mtd finish(unit: *CodedUnit)->bool
+        where unit.head keeps me
     {
         let end = .position - .zeros
         .zeros = 0

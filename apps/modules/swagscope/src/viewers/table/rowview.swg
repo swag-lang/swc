@@ -235,6 +235,7 @@ impl Panel
 
     // Orders the rows the keys in force leave equal by `column`, or turns that key over.
     mtd addSort(column: u32, descending: bool)
+        where ends .thenBy
     {
         if .sortColumn >= .document.columns.count or .sortColumn == column
         {
@@ -298,6 +299,7 @@ impl Panel
     // Keeps the rows whose cell in `column` answers `text`, on top of the filters in force.
     // Reports whether `text` reads as a filter for that column.
     mtd addFilter(column: u32, text: string)->bool
+        where ends .filters
     {
         if column >= .document.columns.count
         {
@@ -326,6 +328,7 @@ impl Panel
     }
 
     mtd removeFilter(index: u64)
+        where ends .filters
     {
         if index < .filters.count
         {
@@ -335,6 +338,7 @@ impl Panel
     }
 
     mtd clearFilters()
+        where ends .filters
     {
         if not .filters.isEmpty()
         {

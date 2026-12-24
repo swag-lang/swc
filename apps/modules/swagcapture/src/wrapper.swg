@@ -49,6 +49,7 @@ func formDescIndexOfMode(mode: EditMode)->u64
 impl MainWnd
 {
     mtd updateModelValues(f: IForm)
+        where .mdlFormStep keeps f
     {
         switch f
         {

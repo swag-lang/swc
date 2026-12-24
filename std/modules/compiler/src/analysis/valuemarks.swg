@@ -178,6 +178,7 @@ struct FunctionMarks
 impl FunctionMarks
 {
     mtd clear()
+        where ends .scopes
     {
         .ranges.clear()
         .values.clear()

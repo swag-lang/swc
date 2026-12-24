@@ -336,6 +336,8 @@ public impl Json
     // or container delimiters. A missing property or a scope other than an object returns null.
     // The current read position is preserved.
     mtd objectPropertySource(name: string)->maybe string fail
+        where ends .containerRanges
+        where ends .stringRanges
     {
         if not .isInObject()
         {
@@ -500,6 +502,7 @@ public impl Json
     }
 
     internal mtd readString(result: maybe *String) fail
+        where ends .stringRanges
     {
         let start = .stream.position()
         try .expectByte('"', "JSON string is missing its opening quote")
@@ -665,6 +668,8 @@ public impl Json
     }
 
     internal mtd skipValue(depth: u32) fail
+        where ends .containerRanges
+        where ends .stringRanges
     {
         if depth >= 64
         {
@@ -1051,6 +1056,9 @@ public impl Json
 
     // Starts reading a borrowed JSON buffer.
     mtd startRead(input: [..] const u8) fail
+        where .input keeps input
+        where .stream.readBuffer keeps input
+        where ends .objects
     {
         .stream = ByteStream.openRead(input)
         .input  = Swag.makeSlice(.stream.data(), .stream.length())
@@ -1290,6 +1298,11 @@ public impl Json
     // With no early stop, validates the whole root and returns whether the array was found.
     // A named property must occur at most once and must be an array.
     mtd visitArray(input: [..] const u8, property: string, visit: func||(*Json)->bool fail)->bool fail
+        where .input keeps input
+        where .stream.readBuffer keeps input
+        where ends .containerRanges
+        where ends .objects
+        where ends .stringRanges
     {
         try .startRead(input)
         .zapBlanks()
@@ -1373,6 +1386,7 @@ public impl Json
 
     // Begins an array.
     mtd beginSequence(type: maybe typeinfo, data: maybe *u8, count: *u64)->bool fail
+        where ends data
     {
         .zapBlanks()
         try .expectByte('[', "JSON array is missing its opening bracket")
@@ -1423,6 +1437,7 @@ public impl Json
 
     // Ends an object section.
     mtd endSection() fail
+        where ends .objects
     {
         let object = .objects.backPtr()
         .stream.setPosition(object.endPosition)
@@ -1439,7 +1454,8 @@ public impl Json
     }
 
     // Ends a reflected struct object.
-    mtd endStruct() fail => try .endSection()
+    mtd endStruct() fail
+        where ends .objects => try .endSection()
 
     // Finds a property by name in the current object.
     mtd beginElement(val: TypeValue)->bool fail
@@ -1477,6 +1493,7 @@ public impl Json
     // instead of by its name.
     #[Swag.NoDoc]
     mtd matchPlanFields(plan: *const Plan)
+        where ends .fieldPositions
     {
         let object = .objects.backPtr()
         let base   = object.fieldBase
@@ -1628,6 +1645,7 @@ public impl Json
 
     // Reads a native value at the current JSON position.
     mtd readNative!{NT}()->NT fail
+        where ends .stringRanges
     {
         .zapBlanks()
         #static switch NT

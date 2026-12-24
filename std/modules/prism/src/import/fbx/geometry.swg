@@ -253,6 +253,7 @@ impl GeometrySource
 {
     // Decodes the mesh `object`. Two-corner polygons, which are loose edges, are left out.
     func read(graph: *const ObjectGraph, object: u32, options: ImportOptions)->GeometrySource fail
+        where result from nothing
     {
         if graph.classOf(object) == "NurbsSurface"
         {
@@ -315,6 +316,7 @@ impl GeometrySource
 
     // Reads the polylines of the `Line` object `object`, each as a polygon that stays open.
     func readLines(graph: *const ObjectGraph, object: u32, options: ImportOptions)->GeometrySource fail
+        where result from nothing
     {
         var result: #returntype
         result.object = object
@@ -330,6 +332,7 @@ impl GeometrySource
     // Cuts the `NurbsSurface` object `object` into polygons, by the steps the file asks for each span.
     // Its coordinates go from 0 to 1 along both directions.
     func readSurface(graph: *const ObjectGraph, object: u32, options: ImportOptions)->GeometrySource fail
+        where result from nothing
     {
         let document = graph.document
         var result: #returntype
@@ -562,6 +565,7 @@ impl GeometrySource
     // Polygons outside those slots share the part of slot `slotCount`. `slots` receives the slot
     // of each part.
     mtd const build(slotCount: u32, slots: *Array!{u32}, budget: *MeshBudget)->Array!{MeshPart} fail
+        where ends slots
     {
         // Group the polygons by slot, in file order, with a counting sort.
         var polygonSlots: Array!{u32}

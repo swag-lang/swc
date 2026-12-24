@@ -10,7 +10,8 @@ internal impl Properties
     // The window into which a row's trailing action widgets are placed. Grid docks them on the row
     // cell; list places them on the name label in local content coordinates. Null for rows with no
     // label in list mode.
-    mtd rowActionArea(item: *PropertiesItem)->maybe *Wnd => .isGridLike() ? item.line : cast(maybe *Wnd, item.label)
+    mtd rowActionArea(item: *PropertiesItem)->maybe *Wnd
+        where result from item => .isGridLike() ? item.line : cast(maybe *Wnd, item.label)
 }
 
 impl Properties
@@ -37,6 +38,8 @@ impl Properties
     // The closed value follows the condensed pitch. Opening it gives the standard-height
     // field and its keyboard focus outline room before the drop-down is anchored.
     internal mtd adaptCondensedCombo(item: *PropertiesItem, combo: *ComboBox)
+        where combo.popupLayout keeps item
+        where combo.popupLayout keeps me
     {
         if .kind != .Condensed
         {
@@ -231,6 +234,7 @@ internal impl Properties
     // The panel's single-line composites own their visible captions. The hidden field label
     // still carries the reflected name, but it has no place in the rendered row.
     mtd panelCaption(item: *PropertiesItem)->maybe *Label
+        where result from item
     {
         if item.sliderBox != null
         {
@@ -388,6 +392,7 @@ internal impl Properties
     // itemLabelGutter so mark-less depths don't reserve triangle room. Cheap (one pass, tiny
     // depths), so it just runs on every structural update.
     mtd computeLevelMarks()
+        where ends .gridLevelHasMark
     {
         .gridLevelHasMark.clear()
         if not .isGridLike()

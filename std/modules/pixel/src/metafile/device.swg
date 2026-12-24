@@ -174,6 +174,7 @@ impl Device
     }
 
     mtd save()
+        where ends .saved
     {
         if .saved.count >= SavedStateLimit
         {
@@ -186,6 +187,7 @@ impl Device
 
     // Goes back to a saved state: a positive number counts from the first, a negative one from the last.
     mtd restore(which: s32)
+        where ends .saved
     {
         let count = cast(s32, .saved.count)
         if which == 0 or which > count or which < -count
@@ -201,6 +203,7 @@ impl Device
 
     // Puts an object in the first free place of the table, as a 16-bit metafile numbers its objects.
     mtd addObject(object: #move MetaObject)
+        where ends .objects
     {
         for index in .objects.count where .objects[index].kind == .Empty
         {
@@ -216,6 +219,7 @@ impl Device
 
     // Puts an object at the place that a 32-bit record states.
     mtd setObject(index: u32, object: #move MetaObject)
+        where ends .objects
     {
         if not index or index >= 65536
         {
@@ -259,6 +263,7 @@ impl Device
     // Keeps a bitmap that a brush repeats, and returns the brush. The two colors of a `stencil` are those of the text and
     // the paper when it draws.
     mtd tileBrush(tile: #move Dib, stencil = false)->Brush
+        where ends .tiles
     {
         if not tile.isValid() or .tiles.count >= TileLimit
         {
@@ -299,6 +304,7 @@ private func nonZero(value: f64)->f64 => value == 0 ? 1.0 : value
 impl Device
 {
     mtd brushPaint(code: u32)->Paint
+        where ends .tiles
     {
         let brush = ref .state.brush
         var paint = Paint{code: code, color: brush.color, hatch: brush.hatch}
@@ -390,6 +396,8 @@ impl Device
 
     // Draws a shape given in logical units, or adds it to the path that a record opened.
     mtd draw(shape: *const Outline, filled = true)
+        where ends .path.points
+        where ends .path.verbs
     {
         if .inPath
         {
@@ -404,6 +412,8 @@ impl Device
     }
 
     mtd drawPolygon(points: [..] const Spot)
+        where ends .path.points
+        where ends .path.verbs
     {
         if points.count > 1
         {
@@ -414,6 +424,8 @@ impl Device
     }
 
     mtd drawLine(points: [..] const Spot)
+        where ends .path.points
+        where ends .path.verbs
     {
         if points.count > 1
         {
@@ -431,6 +443,8 @@ impl Device
 
     // Draws from the current position along `line`, whose first point is that position, and moves to its end.
     mtd continueLine(line: *const Outline)
+        where ends .path.points
+        where ends .path.verbs
     {
         if line.points.count < 2
         {
@@ -457,6 +471,8 @@ impl Device
 
     // Draws from the current position through `points`, and moves there.
     mtd lineTo(points: [..] const Spot)
+        where ends .path.points
+        where ends .path.verbs
     {
         var shape: Outline
         shape.move(.state.position)
@@ -470,6 +486,8 @@ impl Device
 
     // Draws cubic curves from the current position, three points each, and moves to the last one.
     mtd curveTo(points: [..] const Spot)
+        where ends .path.points
+        where ends .path.verbs
     {
         var shape: Outline
         shape.move(.state.position)
@@ -494,9 +512,13 @@ enum ArcKind
 // Rectangles, ellipses and their parts.
 impl Device
 {
-    mtd drawBox(box: Box) => .drawPolygon(box.corners())
+    mtd drawBox(box: Box)
+        where ends .path.points
+        where ends .path.verbs => .drawPolygon(box.corners())
 
     mtd drawRoundBox(box: Box, width, height: f64)
+        where ends .path.points
+        where ends .path.verbs
     {
         let across = Math.min(Math.abs(width), Math.abs(box.width())) / 2
         let down   = Math.min(Math.abs(height), Math.abs(box.height())) / 2
@@ -551,6 +573,8 @@ impl Device
     }
 
     mtd drawArc(box: Box, from, last: Spot, kind: ArcKind)
+        where ends .path.points
+        where ends .path.verbs
     {
         var shape: Outline
         if kind == .ArcTo
@@ -580,6 +604,8 @@ impl Device
 
     // A line to the start of a circular arc, then the arc. The angles are in degrees, counterclockwise.
     mtd drawAngleArc(center: Spot, radius, start, sweep: f64)
+        where ends .path.points
+        where ends .path.verbs
     {
         const Degree = 0.017453292519943295_f64
         if not Math.isFinite(start) or not Math.isFinite(sweep)
@@ -596,6 +622,9 @@ impl Device
 
     // Fills a box with one color, without an outline.
     mtd fillBox(box: Box, color: u32)
+        where ends .canvas.boxes
+        where ends .canvas.layers
+        where ends .canvas.patterns
     {
         let outline = .boxOutline(box)
         .canvas.fill(ref outline, false, Paint{color: color}, ref .state.clip)
@@ -603,6 +632,9 @@ impl Device
 
     // A pixel takes the size that a thin line has.
     mtd drawPixel(at: Spot, color: u32)
+        where ends .canvas.boxes
+        where ends .canvas.layers
+        where ends .canvas.patterns
     {
         let center = .transform.apply(at)
         let half   = .canvas.unit / 2
@@ -625,18 +657,22 @@ impl Device
 impl Device
 {
     mtd clipBox(box: Box, mode: ClipMode)
+        where ends .canvas.layers
     {
         let outline = .boxOutline(box)
         .clipOutline(ref outline, false, mode)
     }
 
-    mtd clipOutline(outline: *const Outline, evenOdd: bool, mode: ClipMode) => .clipRegion(.canvas.regionOf(outline, evenOdd), mode)
+    mtd clipOutline(outline: *const Outline, evenOdd: bool, mode: ClipMode)
+        where ends .canvas.layers => .clipRegion(.canvas.regionOf(outline, evenOdd), mode)
 
-    mtd clipRegion(region: Clip, mode: ClipMode) { .state.clip = .canvas.combine(.state.clip, region, mode) }
+    mtd clipRegion(region: Clip, mode: ClipMode)
+        where ends .canvas.layers { .state.clip = .canvas.combine(.state.clip, region, mode) }
 
     mtd resetClip() { .state.clip = .whole }
 
     mtd offsetClip(move: Spot)
+        where ends .canvas.layers
     {
         let origin = .transform.apply({})
         let end    = .transform.apply(move)
@@ -667,12 +703,16 @@ impl Device
     }
 
     mtd selectRegion(index: u32)
+        where ends .canvas.layers
     {
         let region = .regionOutline(index)
         .clipOutline(ref region, false, .Copy)
     }
 
     mtd invertRegion(region: *const Outline)
+        where ends .canvas.boxes
+        where ends .canvas.layers
+        where ends .canvas.patterns
     {
         const Invert = 0x55
         .canvas.fill(region, false, Paint{code: Invert}, ref .state.clip)
@@ -680,6 +720,7 @@ impl Device
 
     // Fills the part of a region that lies near its border, as wide as `size` in logical units.
     mtd frameRegion(region: *const Outline, size: Spot)
+        where ends .canvas.layers
     {
         let origin = .transform.apply({})
         let end    = .transform.apply({Math.max(Math.abs(size.x), 1), Math.max(Math.abs(size.y), 1)})
@@ -720,6 +761,8 @@ impl Device
     // Copies the part of a bitmap that starts at (`x`, `y`) from its top left corner into a parallelogram, given by its
     // corners that match the top left, the top right and the bottom left of the part.
     mtd transfer(bitmap: *const Dib, x, y, width, height: f64, corners: [3] Spot, paint: *const Transfer)
+        where ends .canvas.boxes
+        where ends .canvas.transfer.changes
     {
         if not bitmap.isValid() or not width or not height
         {
@@ -778,6 +821,8 @@ impl Device
 
     // Copies a part of a bitmap into a box.
     mtd transferBox(bitmap: *const Dib, x, y, width, height: f64, box: Box, paint: *const Transfer)
+        where ends .canvas.boxes
+        where ends .canvas.transfer.changes
     {
         .transfer(bitmap, x, y, width, height, [{box.left, box.top}, {box.right, box.top}, {box.left, box.bottom}], paint)
     }

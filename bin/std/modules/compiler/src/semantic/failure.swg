@@ -77,11 +77,14 @@ private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
 
 func noteFunction(body: *Body, info: FunctionInfo)
 {
-    let symbol = deref ref body.program.symbols[info.symbol]
-    if symbol.unit == body.unit
+    if info.isLambda
     {
-        body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
+        // It has no name to show.
+        return
     }
+
+    let symbol = deref ref body.program.symbols[info.symbol]
+    body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
 }
 
 // Reports a call that can fail and says nothing about it.
@@ -239,7 +242,8 @@ func markVariable(body: *Body, tokens: [..] const u32, init: NodeId)
     let kind     = body.tree().kindOf(init)
     let canStart = body.errorAddress != NoValue and body.expansion == 0 and not body.isDeferring and name != 0
     if not canStart or
-       kind != .CallExpr and kind != .ErrorManagementExpr or
+       kind != .CallExpr and
+       kind != .ErrorManagementExpr or
        program.units[body.unit].isOwn or
        not makesMessages(program)
     {
@@ -298,7 +302,9 @@ private func firstMark(body: *Body, valueNode, node: NodeId)->MessageMark
         for i in body.messageMarks.count
         {
             let mark = body.messageMarks[i]
-            if mark.errors == body.errors.count and isLastMark(body, i) and namesLocal(body, valueNode, mark)
+            if mark.errors == body.errors.count and
+               isLastMark(body, i) and
+               namesLocal(body, valueNode, mark)
             {
                 return mark
             }
@@ -349,7 +355,7 @@ func lowerFail(body: *Body, node: NodeId)
     let program   = body.program
     let valueNode = body.tree().child(node, Slot.FailExpr.Value)
     let isMaking  = body.tree().kindOf(insideParens(body.tree(), valueNode)) != .Identifier and makesMessages(program)
-    let mark     = isMaking ? firstMark(body, valueNode, node) : MessageMark{}
+    let mark      = isMaking ? firstMark(body, valueNode, node) : MessageMark{}
 
     let value = settle(body, evaluateGiven(body, valueNode), valueNode)
     if value.isError()
@@ -996,12 +1002,9 @@ private func checkNewName(body: *Body, token: TokenId)
     }
 
     program.reportToken(body.unit, .SemaErrCatchAsNamesVariable, token, {"tok", program.names.get(name)})
-    let unit = local != 0 ? body.locals[local - 1].source : program.symbols[symbol].unit
-    if local != 0 or unit == body.unit
-    {
-        let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
-        program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})
-    }
+    let unit  = local != 0 ? body.locals[local - 1].source : program.symbols[symbol].unit
+    let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
+    program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})
 }
 
 // Declares the name a handler gives to its error.

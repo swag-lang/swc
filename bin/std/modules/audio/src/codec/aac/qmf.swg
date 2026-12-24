@@ -8,7 +8,7 @@
 
 using Core, Core.Math
 
-const QmfSlots   = 32     // Columns one access unit fills: each holds one sample of every band.
+const QmfSlots   = 32     // Most columns one access unit fills: each holds one sample of every band.
 const QmfHistory = 8      // Columns kept from the access unit before.
 const QmfColumns = QmfHistory + QmfSlots
 const QmfStride  = 68     // Bands of a stored column, padded for whole vectors that start at any band.
@@ -175,17 +175,17 @@ struct SynthesisBank
 
 impl SynthesisBank
 {
-    // Writes `Bands` samples for every column of `input`.
-    mtd process!{Bands: u64}(input: *const QmfGrid, output: [*] f32)
+    // Writes `Bands` samples for each of the first `slots` columns of `input`.
+    mtd process!{Bands: u64}(input: *const QmfGrid, slots: u64, output: [*] f32)
     {
         const Step = 2 * Bands
         const Tail = 9 * Step
         var line: [Tail + QmfSlots * Step] f32
-        Memory.copy(ref line[QmfSlots * Step], ref .tail[0], Tail * #sizeof(f32))
-        for slot in QmfSlots
+        Memory.copy(ref line[slots * Step], ref .tail[0], Tail * #sizeof(f32))
+        for slot in slots
         {
             // Columns go down in memory, so the window reads from the newest to the oldest.
-            let newest = cast([*] f32, ref line[(QmfSlots - 1 - slot) * Step])
+            let newest = cast([*] f32, ref line[(slots - 1 - slot) * Step])
             modulate!{Bands}(ref input.re[slot, 0], ref input.im[slot, 0], newest)
 
             let samples = output + slot * Bands

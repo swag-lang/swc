@@ -6,11 +6,11 @@ const Rate = 44_100_u32
 
 func readSeconds(player: *Midi.SequencePlayer, from, seconds: f64)->Array!{s16}
 {
-    var result: #returntype
-    result.resize(cast(u64, seconds * Rate) * 2)
+    var samples: Array!{f32}
+    samples.resize(cast(u64, seconds * Rate) * 2)
     let source: ISampleSource = player
-    source.readFrames(cast(u64, from * Rate), result.toSlice())
-    return result
+    source.readFrames(cast(u64, from * Rate), samples.toSlice())
+    return audioRoundToPcm16(samples.toSlice())
 }
 
 // Returns the pitch of the left channel from the times it crosses zero upward.
@@ -92,11 +92,11 @@ func failsCreate(events: #move Array!{Midi.Event}, seconds: f64)->bool
     var at    = 0_u64
     while at < whole.count
     {
-        var piece:  [606] s16
+        var piece:  [606] f32
         let count = Math.min(cast(u64, piece.count), whole.count - at)
         let source: ISampleSource = ref other
         source.readFrames(at / 2, piece[until count])
-        Swag.require(Slice.equals(piece[until count], whole.toSlice()[at until at + count]))
+        Swag.require(Slice.equals(audioRoundToPcm16(piece[until count]).toSlice(), whole.toSlice()[at until at + count]))
         at += count
     }
 }
@@ -138,7 +138,7 @@ func failsCreate(events: #move Array!{Midi.Event}, seconds: f64)->bool
     var player = melody()
     let sound  = expect player.sound()
     Swag.require(sound.sampleFrameCount() == 5 * Rate and sound.durationInSeconds() == 5)
-    Swag.require(sound.numChannels() == 2 and sound.sampleEncoding() == .Pcm16 and not sound.isDataPreloaded())
+    Swag.require(sound.numChannels() == 2 and sound.sampleEncoding() == .Float32 and not sound.isDataPreloaded())
 
     let voice = expect Voice.create(ref sound)
     defer voice.destroy()
@@ -150,4 +150,49 @@ func failsCreate(events: #move Array!{Midi.Event}, seconds: f64)->bool
     requireError(try sound.readPayload(0, 16), Errors.UnsupportedFormatError)
     requireError(try SoundFile.fromSource(ref player, 0, 2, 100), Errors.BadParameterError)
     requireError(try SoundFile.fromSource(ref player, Rate, 9, 100), Errors.BadParameterError)
+}
+
+// Gives samples under one step of 16 bits, and one beyond full scale at the start of each second.
+struct QuietSource {}
+
+func quietSample(at: u64)->f32 => at % 48_000 ? cast(f32, at % 255) / 8_388_608 : 1.5
+
+impl ISampleSource for QuietSource
+{
+    mtd impl readFrames(firstFrame: u64, samples: [..] f32)
+    {
+        for index in samples.count
+        {
+            samples[index] = quietSample(firstFrame + index)
+        }
+    }
+}
+
+// A voice plays the samples of a source as they are.
+#test
+{
+    discard expect createNoSoundEngine()
+    defer destroyEngine()
+    var source: QuietSource
+    var sound = expect SoundFile.fromSource(ref source, 48_000, 1, 100_000)
+    let voice = expect Voice.create(ref sound)
+    defer voice.destroy()
+    expect voice.seekSampleFrame(10_000)
+    var played: Array!{f32}
+    for
+    {
+        let {buffer, size} = expect voice.readBuffer()
+        if not size
+        {
+            break
+        }
+
+        played.add(audioVoiceSamples(voice, buffer, size).toSlice())
+    }
+
+    Swag.require(played.count == 90_000)
+    for sample, index in played
+    {
+        Swag.require(sample == quietSample(10_000 + index))
+    }
 }

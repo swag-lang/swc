@@ -881,12 +881,12 @@ private struct Ac3PreparedFrame
 internal const Ac3PipelineFrames  = BlocksPerAc3Frame * SamplesPerBlock
 private const Ac3PipelineCapacity = 16_u64
 
-internal struct Ac3DecodeBatch
+internal struct Ac3DecodeBatch!{T}
 {
     private headers:     [Ac3PipelineCapacity] Ac3PreparedFrame
     private spectra:     Array!{f64}
     private packetLimit: u64
-    pcm:                 Array!{s16}
+    pcm:                 Array!{T}
     count:               u64
 }
 
@@ -925,7 +925,7 @@ internal impl Ac3DecodePipeline
         try .codec.decodeFrame(packet, output)
     }
 
-    mtd prepareFrame!{FixedChannels: u32}(batch: *Ac3DecodeBatch, packet: [..] const u8) fail
+    mtd prepareFrame!{T, FixedChannels: u32}(batch: *Ac3DecodeBatch!{T}, packet: [..] const u8) fail
     {
         var reader = .codec.preparePacketBits(packet)
         let header = ref batch.headers[batch.count]
@@ -945,19 +945,19 @@ internal impl Ac3DecodePipeline
         batch.count += 1
     }
 
-    mtd prepare(batch: *Ac3DecodeBatch, packet: [..] const u8) fail
+    mtd prepare!{T}(batch: *Ac3DecodeBatch!{T}, packet: [..] const u8) fail
     {
         if .codec.channels == 2
         {
-            try .prepareFrame!{2}(batch, packet)
+            try .prepareFrame!{T, 2}(batch, packet)
         }
         else
         {
-            try .prepareFrame!{0}(batch, packet)
+            try .prepareFrame!{T, 0}(batch, packet)
         }
     }
 
-    mtd synthesizeFrames!{FixedChannels: u32}(batch: *Ac3DecodeBatch)
+    mtd synthesizeFrames!{T, FixedChannels: u32}(batch: *Ac3DecodeBatch!{T})
     {
         let channels = FixedChannels ? FixedChannels : .codec.channels
         let spectra  = batch.spectra.storage()
@@ -975,15 +975,15 @@ internal impl Ac3DecodePipeline
         }
     }
 
-    mtd synthesize(batch: *Ac3DecodeBatch)
+    mtd synthesize!{T}(batch: *Ac3DecodeBatch!{T})
     {
         if .codec.channels == 2
         {
-            .synthesizeFrames!{2}(batch)
+            .synthesizeFrames!{T, 2}(batch)
         }
         else
         {
-            .synthesizeFrames!{0}(batch)
+            .synthesizeFrames!{T, 0}(batch)
         }
     }
 }

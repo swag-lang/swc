@@ -17,6 +17,13 @@ func sampleStep(bits: u32)->f32 => cast #bit(f32, (128 - bits) << 23)
 #[Swag.Inline]
 func finiteSample(sample: f32)->f32 => (cast #bit(u32, sample) & 0x7F80_0000) == 0x7F80_0000 ? 0 : sample
 
+// Returns the integer nearest to `sample` where full scale is `peak`, a power of two.
+//
+// Samples beyond full scale saturate, and one that is infinite or not a number is silence.
+#[Swag.Inline]
+func quantizeSample(sample: f32, peak: f64)->s32
+    => cast(s32, Math.clamp(Math.round(cast(f64, finiteSample(sample)) * peak), -peak, peak - 1))
+
 func widenPcm16(destination: [*] f32, source: [..] const s16)
 {
     let step = sampleStep(16)

@@ -748,7 +748,7 @@ func lowerAssignment(body: *Body, node: NodeId)
 
         if value.flags & .Temporary and body.kindOf(value.type) == .Struct
         {
-            body.report(.SemaErrAssignToTemporary, left)
+            discard rejectTemporary(body, left)
             discard evaluateQuietly(body, right)
             return
         }
@@ -1058,7 +1058,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     {
         if target.flags & .Temporary
         {
-            return body.reject(.SemaErrAssignToTemporary, node)
+            return rejectTemporary(body, node)
         }
 
         return target
@@ -1125,7 +1125,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 
     if target.flags & .Temporary
     {
-        return body.reject(.SemaErrAssignToTemporary, node)
+        return rejectTemporary(body, node)
     }
 
     return target.kind == .Place or isConstElement(body, node)

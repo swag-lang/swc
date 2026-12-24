@@ -39,9 +39,11 @@ BUILD_NUMBER = re.compile(r'(?<=const CompilerBuildNum = )\d+')
 FIRST_BUILD_NUMBER = 1197
 # swcs finds the runtime and `std` from the directories above its own.
 OUTPUT = SOURCES / '.output'
-SYSTEMS = {'windows': 'swcs-windows-x86_64.exe', 'linux': 'swcs-linux-x86_64'}
+SYSTEMS = ('windows', 'linux')
 APPLICATIONS = ('swagcapture', 'swagscope', 'swagvault')
 ARCHIVE_WORKERS = 6
+# What a user reads first, in each archive and on the page of the release.
+TEXTS = ROOT / 'tools/compiler/release'
 # Files of a Windows build that the same directory can hold on Linux.
 FOREIGN = ('.exe', '.dll', '.sys', '.msi', '.pdb')
 # The base gives the code of its own generation to the first result, so the second one can differ
@@ -63,8 +65,21 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def extract(archive, member, target):
+    """Write the file `member` of a release archive to `target`."""
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as files, files.open(member) as source, target.open('wb') as copy:
+            shutil.copyfileobj(source, copy)
+        return
+    with tarfile.open(archive) as files, files.extractfile(member) as source, target.open('wb') as copy:
+        shutil.copyfileobj(source, copy)
+
+
 def pinned_base(pin, output):
-    """Return the base that `pin` names, from `output` when its content is the expected one."""
+    """Return the base that `pin` names, from `output` when its content is the expected one.
+
+    It is the compiler of the archive that users download.
+    """
     release = json.loads(pin.read_text(encoding='utf-8'))
     asset = release['assets'].get(host())
     if asset is None:
@@ -73,10 +88,12 @@ def pinned_base(pin, output):
     if target.is_file() and digest(target) == asset['sha256']:
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + '.partial')
+    partial, archive = target.with_name(target.name + '.partial'), target.with_name('archive.partial')
     print(f'download {release["tag"]} {asset["url"]}', flush=True)
-    with urllib.request.urlopen(asset['url'], timeout=60) as source, partial.open('wb') as copy:
+    with urllib.request.urlopen(asset['url'], timeout=60) as source, archive.open('wb') as copy:
         shutil.copyfileobj(source, copy)
+    extract(archive, asset['program'], partial)
+    archive.unlink()
     if digest(partial) != asset['sha256']:
         partial.unlink()
         raise ValueError(f'the content of {asset["url"]} is not the one that {pin.name} pins')
@@ -184,16 +201,25 @@ def version_in(source=VERSION):
 
 
 def library_files():
-    """Return the sources that a compiler needs beside it: the runtime and the standard modules."""
-    listed = subprocess.run(['git', 'ls-files', '-z', 'bin/runtime', 'bin/std/modules', 'bin/std/module.swg'], cwd=ROOT,
+    """Return the whole `bin/` of the repository, which a user of the compiler needs beside it."""
+    listed = subprocess.run(['git', 'ls-files', '-z', 'bin'], cwd=ROOT,
                             stdout=subprocess.PIPE, check=True).stdout.decode('utf-8').split('\0')
-    return [(ROOT / name, name[len('bin/'):]) for name in listed if name and '/tests/' not in name]
+    return [(ROOT / name, name[len('bin/'):]) for name in listed if name]
 
 
 def program_files(directory):
     """Return what a build left for its user in `directory`: the program, its symbols and its libraries."""
     return [(path, path.name) for path in sorted(directory.iterdir())
             if path.is_file() and not path.name.startswith('.') and path.suffix != '.swgsrc']
+
+
+def guide(name, version, directory):
+    """Write the text `name` of the release for its version, and return its path."""
+    text = (TEXTS / f'{name}.md').read_text(encoding='utf-8').replace('{version}', version)
+    target = directory / f'{name}.md'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding='utf-8', newline='\n')
+    return target
 
 
 def write_archive(target, name, files, programs):
@@ -226,11 +252,15 @@ def archive_jobs(directory, version, system, configuration, app, files):
 
 def package_programs(compiler, output, version, system_builds):
     """Archive the compilers of `system_builds`, and the applications built for this system."""
-    directory = output / 'package'
+    directory, texts = output / 'package', output / 'texts'
     jobs = []
     library = library_files() if system_builds else []
-    for (system, configuration), built in system_builds.items():
-        jobs.append(archive_jobs(directory, version, system, configuration, 'swcs', program_files(built) + library))
+    for system in {system: None for system, _ in system_builds}:
+        # `devmode/swcs` finds the runtime and the modules in the folder above it.
+        checked = [(path, 'devmode/' + name) for path, name in program_files(system_builds[system, 'devmode'])]
+        files = [*program_files(system_builds[system, 'release']), *checked, (guide('swag', version, texts), 'README.md'), *library]
+        target, name, files, _ = archive_jobs(directory, version, system, 'release', 'swag', files)
+        jobs.append((target, name, files, {'swcs'}))
     for configuration in ('release', 'devmode'):
         # An application evaluates code of its system while it compiles, so each system builds its own.
         subprocess.run([str(compiler), 'build', '--workspace', str(ROOT / 'bin/apps'), '-bc', configuration], cwd=ROOT,
@@ -242,6 +272,7 @@ def package_programs(compiler, output, version, system_builds):
                 from tool import package_vault
                 package_vault(ROOT / 'bin', app, ['-bc', configuration])
             files = [entry for entry in program_files(built) if host() == 'windows' or not entry[1].endswith(FOREIGN)]
+            files.append((guide(app, version, texts), 'README.md'))
             jobs.append(archive_jobs(directory, version, host(), configuration, app, files))
     with ThreadPoolExecutor(ARCHIVE_WORKERS) as pool:
         list(pool.map(lambda job: write_archive(*job), jobs))
@@ -257,17 +288,18 @@ def package(compiler, output, version, number):
     tag = 'swcs-' + version
     pin = {'tag': tag, 'build': number, 'assets': {}}
     builds = {}
-    for system, name in SYSTEMS.items():
+    for system in SYSTEMS:
         for configuration in ('release', 'devmode'):
             place = output / f'stage-{system}-{configuration}'
             shutil.rmtree(place, ignore_errors=True)
             source = build(compiler, False, place, configuration, system)
             builds[system, configuration] = place
             if configuration == 'release':
-                shutil.copy2(source, directory / name)
-        pin['assets'][system] = {'url': f'https://github.com/swag-lang/swc/releases/download/{tag}/{name}',
-                                 'sha256': digest(directory / name)}
+                target, name, *_ = archive_jobs(directory, version, system, configuration, 'swag', [])
+                pin['assets'][system] = {'url': f'https://github.com/swag-lang/swc/releases/download/{tag}/{target.name}',
+                                         'program': f'{name}/{source.name}', 'sha256': digest(source)}
     (directory / PIN.name).write_text(json.dumps(pin, indent=4) + '\n', encoding='utf-8', newline='\n')
+    guide('page', version, output / 'texts')
     package_programs(compiler, output, version, builds)
     print(f'packaged {tag} in {directory}', flush=True)
     print(f'commit {VERSION.relative_to(ROOT).as_posix()}, add the archives of the other system, publish the release on that '

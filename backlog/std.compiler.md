@@ -20,9 +20,12 @@ that `swcs` has to reach, not work on `swc`.
   Left: 3 rejected of `jit`, 4 rejected of `sema`, 5 of `safety`, 7 of `native`, 2 wrong of `errors/native`
   (`sema_err_constant_storage_not_static` never comes) and 15 of `sanity`.
 - Evidence: the suite compares the identifier and the line of a message only. A throwaway script compared the rest with
-  the errors of `swc` on `errors/sema`. Of 1220 errors, 86 have another text, 194 have other notes, 10 have other helps
-  and 101 start at another place. Some of them are choices, which the design document lists; most are not.
-- Next: align these texts and notes, report `sema_err_constant_storage_not_static`, then take the other sources one by one.
+  the errors of `swc` on `errors/sema`. Of 1220 errors, 47 have another text, 41 have other notes, 4 have other helps
+  and 93 start at another place of the line. About half of them are choices, which the design document lists.
+- Next: report `sema_err_constant_storage_not_static`. Then say what is still missing: the chain of a cyclic dependency
+  with its notes, the note of an attribute that the runtime declares, what a function that is not constant reads,
+  the `const` of a value that a cast would lose, the names of the parameters in the type of a function, the type of
+  a `#code` parameter, and the `typeinfo` of a compared type.
 - Done when: the tool reports every source as passed, except those that the design document lists.
 - Related: std.compiler.022, std.compiler.028, std.compiler.036
 
@@ -32,8 +35,6 @@ that `swcs` has to reach, not work on `swc`.
   `borrow_field_consumer`, `owns_field_consumer` and `verify_expectations` expect messages of std.compiler.022.
   In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
   the shared context does not hold. `runtime_context_dynamic_consumer` is in std.compiler.026.
-- Evidence: the C++ part of `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the
-  output directory while the program of `swcs run` starts in the current one.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
@@ -128,13 +129,16 @@ that `swcs` has to reach, not work on `swc`.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools, its backlog
   and its coding rules. Outside it, `tools/tool.py`, `tools/linux.py`, `tools/linux-tests.py`, `tools/windows_tools.py`,
   `tools/setup.sh` and `tools/README.md` still name it.
-- Evidence: `python tools/tool.py setup` adds `bin` to the `PATH` on Windows, and only finds `bin/swc` on Linux
-  without `--compiler`. Both need the directory of the installed `swcs`.
+- Evidence: `python3 tools/tool.py setup` only finds `bin/swc` on Linux without `--compiler`. It needs the directory of
+  the installed `swcs`.
 - Evidence: `performance.md` and the table of `README.md` give figures measured with the C++ compiler, and link to its
   backlog, as `why-swag.md` does. `why-swag.md` shows `sanity_err_collection_mutated`, which `swcs` does not find
   yet (std.compiler.022).
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
+- Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
+  `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
+  before the rename, which needs every session to pause.
 - Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools. Measure the figures of
   `performance.md` again with `swcs`.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swcs` and every
@@ -768,3 +772,11 @@ that `swcs` has to reach, not work on `swc`.
 - Done when: a module can keep its rounding in a program that fuses, or the reference says that `Swag.StrictFloat` is the
   way, and `Prism.SoftGpu` uses it.
 - Related: std.compiler.034, std.softgpu.007
+
+### std.compiler.086 — End a script with a window on SIGTERM
+
+- Evidence: on 2026-12-24, in WSL, `swcs examples/scripts/flappy.swgs` stays open after SIGTERM, with `timeout 8`, and only
+  SIGKILL ends it. `/proc/<pid>/status` shows that a handler catches the signal, although `backend/faults.linux.swg`
+  installs none for it.
+- Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
+- Done when: SIGTERM ends a script and a native program with a window.

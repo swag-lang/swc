@@ -94,9 +94,8 @@ impl Program
             values.add(DiagnosticArgument{value.name, value.text})
         }
 
-        let list = .units[item.unit].diagnostics()
-        list.report(item.id, item.start, item.length, values.toSlice())
-        list.items.backPtr().isBare = item.id == .SemaNoteGenericInstantiatedWith
+        .addNote(item.unit, item.id, item.start, item.length, values.toSlice())
+        .units[.notedUnit].diagnostics().items.backPtr().isBare = item.id == .SemaNoteGenericInstantiatedWith
     }
 }
 

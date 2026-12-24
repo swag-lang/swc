@@ -353,9 +353,7 @@ private impl Writer
             }
             else
             {
-                let peak   = .sampleBytes == 3 ? 8_388_608.0_f64 : 32_768.0
-                let scaled = Math.round(cast(f64, finiteSample(sample)) * peak)
-                value = cast(s32, Math.clamp(scaled, -peak, peak - 1))
+                value = quantizeSample(sample, .sampleBytes == 3 ? 8_388_608.0 : 32_768.0)
             }
 
             for index in .sampleBytes

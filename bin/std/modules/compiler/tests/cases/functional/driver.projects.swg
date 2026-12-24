@@ -108,3 +108,22 @@ using Core
     work.require("info -w x", "error[cmd_err_invalid_folder]: cannot use folder 'x': path does not exist\nexit 1\n")
     work.require("info -m a", "error[cmd_err_workspace_module_requires_workspace]: argument '--workspace-module' needs '--workspace'\nexit 1\n")
 }
+
+// A note stays with its error when it shows another source, and what an operand is stays under the error.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "#main { f(\"x\"); let r = 1 / 0 }\n")
+    work.add("b.swg", "\nfunc f(value: s32) { discard value }\n")
+    let output = work.run("sema -f a.swg -f b.swg")
+    const Expected =
+        """a.swg:1:11-14: error[sema_err_cannot_cast]: argument 1 for call to 'f' has type 'string', but parameter 'value' needs 's32'
+               #main { f("x"); let r = 1 / 0 }
+           b.swg:2:8-13: note: parameter 'value' of 'f' is declared here
+               func f(value: s32) { discard value }
+           a.swg:1:27-28: error[safety_err_division_zero]: division by zero
+               #main { f("x"); let r = 1 / 0 }
+               1:29-30: zero divisor is here
+           """
+    Swag.require(Utf8.startsWith(cast([..] const u8, output), Expected), output.toString())
+}

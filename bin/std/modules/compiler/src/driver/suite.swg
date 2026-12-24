@@ -358,6 +358,11 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         }
     }
 
+    for ref other in units
+    {
+        expected.meetNotes(ref file, other.diagnostics.items.toSlice())
+    }
+
     let list  = ref unit.diagnostics
     var first = 0_u64
     while first < list.items.count

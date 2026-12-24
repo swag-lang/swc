@@ -35,6 +35,10 @@ private struct SlotState
     isKept:     bool     // The slot must stay in memory
     isCleared:  bool     // Some of it is cleared as raw memory
     isReceiver: bool     // Some of it comes from a copy
+    isMixed:    bool     // Some of it comes from a copy of something else than constant data
+    isFilled:   bool     // Scalars cover the bytes that only a copy accesses
+    storeCount: u32      // Scalars that the function writes
+    exitCount:  u32      // Copies that read it
     firstPiece: u32 = NoValue
     pieceCount: u32
 }
@@ -50,6 +54,7 @@ private struct SlotPiece
 
 private const MaxPieces       = 64     // More than that is an array
 private const MaxCopiedPieces = 8      // More than that is cheaper to copy as memory
+private const MaxBuiltPieces  = 24     // The same for what the function writes field by field
 
 impl SlotPromoter
 {
@@ -152,6 +157,17 @@ private impl SlotPromoter
                function.code[.definition[value]].op == .Const
     }
 
+    mtd isConstantData(function: *IrFunction, value: u32)->bool
+    {
+        if .writes[value] != 1 or .definition[value] == NoValue
+        {
+            return false
+        }
+
+        let inst = ref function.code[.definition[value]]
+        return inst.op == .GlobalAddress and inst.detail == 1
+    }
+
     // Finds the scalars of each slot, and the slots whose address goes elsewhere.
     mtd findAccesses(function: *IrFunction)
     {
@@ -190,6 +206,11 @@ private impl SlotPromoter
                 if inst.op == .Store
                 {
                     .keep(inst.b)
+                    let origin = .origins[inst.a]
+                    if origin.slot != NoValue
+                    {
+                        .slots[origin.slot].storeCount += 1
+                    }
                 }
 
             case .MemZero:
@@ -207,7 +228,14 @@ private impl SlotPromoter
                 let source = .origins[inst.b]
                 if target.slot != NoValue
                 {
-                    .slots[target.slot].isReceiver = true
+                    let state = ref .slots[target.slot]
+                    state.isReceiver = true
+                    state.isMixed    = state.isMixed or not .isConstantData(function, inst.b)
+                }
+
+                if source.slot != NoValue
+                {
+                    .slots[source.slot].exitCount += 1
                 }
 
                 if target.slot != NoValue or source.slot != NoValue
@@ -480,12 +508,74 @@ private impl SlotPromoter
                 // Bytes that no scalar covers can only be left out when they hold nothing.
                 let promoted = keepsTarget ? source : target
                 let state    = ref .slots[promoted.slot]
-                let covered  = .coverageOf(promoted, inst.imm)
-                if covered.count > MaxCopiedPieces or keepsTarget and covered.size != inst.imm and state.isReceiver
+
+                // The function writes the fields in any case: in the destination, they need no copy.
+                let isBuilt = keepsTarget and state.exitCount == 1 and state.storeCount > 1 and not state.isMixed
+                if isBuilt and not state.isFilled
+                {
+                    state.isFilled = true
+                    if state.isReceiver
+                    {
+                        .fill(promoted, inst.imm)
+                        for other in .copies
+                        {
+                            .checkBorders(function.code[other].a, function.code[other].imm)
+                        }
+                    }
+                }
+
+                if state.isKept
+                {
+                    changed = true
+                    continue
+                }
+
+                let covered = .coverageOf(promoted, inst.imm)
+                if covered.count > (isBuilt ? MaxBuiltPieces : MaxCopiedPieces) or keepsTarget and covered.size != inst.imm and state.isReceiver
                 {
                     state.isKept = true
                     changed      = true
                 }
+            }
+        }
+    }
+
+    // Adds scalars where a range has none.
+    mtd fill(origin: SlotOrigin, size: u64)
+    {
+        let end = origin.offset + size
+        var at  = origin.offset
+        while at < end
+        {
+            // The first scalar from there on.
+            var next = end
+            var item = .slots[origin.slot].firstPiece
+            while item != NoValue
+            {
+                let piece = ref .pieces[item]
+                if piece.offset <= at and at < piece.offset + sizeOf(piece.type)
+                {
+                    at   = piece.offset + sizeOf(piece.type)
+                    next = end
+                    item = .slots[origin.slot].firstPiece
+                    continue
+                }
+
+                if piece.offset > at
+                {
+                    next = Math.min(next, piece.offset)
+                }
+
+                item = piece.next
+            }
+
+            while at < next
+            {
+                let type: IrType = at % 8 == 0 and next - at >= 8 ? .I64 :
+                    at % 4 == 0 and next - at >= 4 ? .I32 :
+                    at % 2 == 0 and next - at >= 2 ? .I16 : .I8
+                discard .addPiece(origin.slot, cast(u32, at), type)
+                at += sizeOf(type)
             }
         }
     }

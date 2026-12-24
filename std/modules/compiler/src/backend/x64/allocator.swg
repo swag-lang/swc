@@ -130,6 +130,7 @@ struct Allocator
         crossing:  Array!{u32}     // Values that cross blocks
         groups:    Array!{LiveGroup}
         exits:     Array!{BlockExit}
+        costs:     Array!{f32}     // How often each block runs for one run of the function, more or less
         nearest:   Array!{u32}     // First block that goes to each block, or `NoValue`
         farthest:  Array!{u32}     // Last block that goes to each block, or zero
         liveIn:    Array!{u64}     // For the group being solved, values alive at the start of each block
@@ -152,6 +153,7 @@ impl Allocator
     mtd run(body: *Body, abi, entry: *const Abi)
     {
         .reset(body)
+        .estimateCosts(body)
         .findCrossing(body, abi)
         .solveLiveness(body)
         .buildRanges(body, abi)
@@ -192,6 +194,89 @@ private impl Allocator
         {
             .heads[i] = NoValue
         }
+    }
+
+    // Estimates how often each block runs, from the loops around it and from the conditions that lead to it.
+    //
+    // A call that is made once in a while must not cost its registers to a whole loop.
+    mtd estimateCosts(body: *const Body)
+    {
+        const Rarest = 1_f32 / 64
+
+        let count = cast(u32, body.blocks.count)
+        .costs.clear()
+        .costs.resize(count)
+        .costs[0] = 1
+        for ref block, index in body.blocks
+        {
+            let k    = cast(u32, index)
+            let part = Math.clamp(.costs[k], Rarest, 1)
+            .costs[k] = part * loopCost(block.depth)
+            let last = ref body.insts[block.end - 1]
+            if last.op == .Jump and last.form == .Table
+            {
+                let table = body.tables[last.b]
+                let share = part / cast(f32, table.entryCount)
+                for i in table.entryCount
+                {
+                    .addPath(k, body.tableEntries[table.firstEntry + i], share)
+                }
+            }
+            else if last.op == .Jump
+            {
+                .addPath(k, last.a, part)
+            }
+            else if last.op == .Branch
+            {
+                let chance = .chanceOf(body, k, last)
+                .addPath(k, last.a, part * chance)
+                .addPath(k, last.b, part * (1 - chance))
+            }
+        }
+    }
+
+    // Records that `share` of the turns, or of the runs, go from a block to a next one.
+    mtd addPath(from, target: u32, share: f32)
+    {
+        if target > from
+        {
+            .costs[target] += share
+        }
+    }
+
+    // Returns how often the branch `last`, at the end of block `from`, goes to its first target.
+    mtd chanceOf(body: *const Body, from: u32, last: *const Inst)->f32
+    {
+        const Rare = 0.25_f32
+
+        // A loop goes on until it ends, and what comes next runs as often as what comes before.
+        let depth = body.blocks[from].depth
+        if last.a <= from or last.b <= from
+        {
+            return last.a <= from ? 0 : 1
+        }
+
+        let isInside = body.blocks[last.a].depth >= depth
+        if isInside != (body.blocks[last.b].depth >= depth)
+        {
+            return isInside ? 1 - Rare : Rare
+        }
+
+        let isCalling = body.hasCall(last.a, last.a)
+        if isCalling != body.hasCall(last.b, last.b)
+        {
+            return isCalling ? Rare : 1 - Rare
+        }
+
+        // Two values that can be anything are rarely equal.
+        let test = ref body.insts[last.c]
+        if (last.flags & .Fused) and last.form == .None and (test.op == .Eq or test.op == .Ne) and test.form == .None and
+           not (test.type == .I8 and (test.flags & .ImmB) and test.imm < 2)
+        {
+            return (test.op == .Eq) == (last.flags & .Invert == .Zero) ? 0.35 : 0.65
+        }
+
+        return 0.5
     }
 
     // Records the first reference of `value` in `block`.
@@ -267,7 +352,7 @@ private impl Allocator
                 let mask = clobbersOf(body, inst, abi)
                 if mask
                 {
-                    .clobbers.add(Clobber{i * 4 + 2, mask, loopCost(block.depth)})
+                    .clobbers.add(Clobber{i * 4 + 2, mask, .costs[index]})
                     .used |= mask & abi.calleeSaved
                 }
             }
@@ -542,7 +627,7 @@ private impl Allocator
             k -= 1
             let block = body.blocks[k]
             let from  = block.first * 4
-            let cost  = loopCost(block.depth)
+            let cost  = .costs[k]
             for group, w in .groups where k >= group.first and k <= group.last
             {
                 var live = .liveOut[group.base + k - group.first]

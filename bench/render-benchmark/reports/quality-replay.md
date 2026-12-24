@@ -1,5 +1,7 @@
 # Prism rendering quality and regression checks
 
+Compiler: version 0.1.1194, older than the current `swc`. Not measured again since.
+
 Produced by [`bench/render-benchmark`](../README.md).
 
 The local companion archive is `../bench/render-benchmark/quality-2026-12-16` relative to the

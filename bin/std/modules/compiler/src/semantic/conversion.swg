@@ -94,7 +94,7 @@ private func planStrict(program: *Program, value: Operand, target: TypeId, conte
                     not types.allowsNull(opened.type) and
                     types.withFlags(opened.type, .Maybe) == target
 
-    // As in `swc-cpp`, a strict name of `string` is still a `string` for who takes one.
+    // A strict name of `string` is still a `string` for who takes one.
     let isText    = target == Native.String and opened.type == Native.String
     let isAllowed = context.role == .Explicit or
                     isKept or

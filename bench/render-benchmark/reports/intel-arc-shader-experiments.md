@@ -1,5 +1,7 @@
 # Prism shader experiments on Intel Arc
 
+Compiler: version 0.1.1193, older than the current `swc`. Not measured again since.
+
 Produced by [`bench/render-benchmark`](../README.md).
 
 Release `prismbench`, based on `f9fef785e1`, on Windows 11 build 26300 with the integrated

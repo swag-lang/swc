@@ -2,9 +2,7 @@
 
 This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` and the program
 `tools/compiler/swc`. Its design and its contracts are in
-[docs/design/compiler/README.md](../docs/design/compiler/README.md). Only std.compiler.020 and 042 concern
-`swc-cpp`, the C++ compiler it replaces, until `src/` is deleted. Where an evidence names `swc-cpp`, it is a result
-that `swc` has to reach, not work on `swc-cpp`.
+[docs/design/compiler/README.md](../docs/design/compiler/README.md).
 
 ### std.compiler.003 — Report where a syntax error came from
 
@@ -52,10 +50,9 @@ that `swc` has to reach, not work on `swc-cpp`.
 ### std.compiler.012 — Reach the speed of the best native compilers
 
 - Evidence: with `-bc release`, on a shared machine with interleaved runs, 13 small programs written like real ones
-  (codecs, hashes, parsers, containers, images, matrices) take 0.98 times the time of clang 18 `-O2` and 0.68 times that
-  of `swc-cpp`, as a geometric mean. The largest gaps with clang are a JSON reader (59.7 against 32.5 ms), a product of
+  (codecs, hashes, parsers, containers, images, matrices) take 0.98 times the time of clang 18 `-O2`, as a geometric mean. The largest gaps with clang are a JSON reader (59.7 against 32.5 ms), a product of
   a matrix and a vector (38.3 against 24.4) and a UTF-8 decoder (45.4 against 33.4). ChaCha20 (261 against 226) and an
-  image resize (236 against 204) are behind too. The JSON reader is also behind `swc-cpp` (52.5).
+  image resize (236 against 204) are behind too.
 - Evidence: a matrix applied to the elements of an array stays scalar, since the matrix and the array can be the same
   memory; clang tests it once before the loop. The short sides of a loop, as in a decoder, all jump to the same end,
   where clang repeats it.
@@ -107,28 +104,20 @@ that `swc` has to reach, not work on `swc-cpp`.
   let the suite count apart a source that its `#global if` leaves out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
 
-### std.compiler.020 — Retire the C++ sources
+### std.compiler.020 — Delete the retired sources
 
-- Evidence: decisions of the owner. The compiler written in Swag is `swc`, the name that the C++ one had, which is now `swc-cpp`. It fuses the
-  multiplications in `release`, and records every golden image. `src/` stays as a fallback until the known
-  differences are settled, then goes away. No compiler is stored in the repository: a published release holds the
-  base that builds the current sources, `tools/compiler/swc-base.json` pins it, and it is replaced only when
-  the sources need a newer one.
-- Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools, its backlog
-  and its coding rules. Outside it, `tools/tool.py`, `tools/linux.py`, `tools/linux-tests.py`, `tools/windows_tools.py`,
-  `tools/setup.sh` and `tools/README.md` still name it.
+- Evidence: decision of the owner: `src/` goes away. `swc` builds itself from a published release, which
+  `tools/compiler/swc-base.json` pins, and no tool builds anything from `src/` any more.
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
-- Evidence: the pages of `bin/help` were not written again since `swc` became the compiler of the repository.
 - Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
   `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
   before the rename, which needs every session to pause.
 - Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
   It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.036, 038, 039 and 040, then these tools.
-- Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swc` and every
-  workspace.
-- Related: std.compiler.035, std.compiler.042
+- Next: settle std.compiler.036, 038 and 040, then delete `src/` and the rules that only serve it.
+- Done when: `src/` is removed, and a clean checkout builds `swc` and every workspace.
+- Related: std.compiler.035
 
 ### std.compiler.024 — Run long compile-time evaluations as machine code
 
@@ -221,8 +210,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 - Evidence: decision of the owner: `release` fuses the multiplications, and every golden reference comes from `swc`.
   210 references were recorded again on Linux: `pixel` 1, `gui` 42, `swagvault` 9,
-  `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion,
-  `swc` and `swc-cpp` gave the same pixels on every image compared that way, 5 of `prism` among them. The light image
+  `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion, every image compared with the references of before was
+  the same, 5 of `prism` among them. The light image
   `spot` and the text `graph/lod.clusters` of `prism` were not compared without it.
 - Evidence: three of the references of `prism` have a second version for Windows (`upscale-30`, `sky-noon` and
   `graph/lod.clusters`), and `swc` on Linux now gives exactly that version.
@@ -247,9 +236,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
 
-- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB, against 43.8 MB with `swc-cpp`. The code is
-  close, 31.9 MB and 26.1 MB. The constants are not: `.const` has 54.7 MB, against 15.3 MB.
-  `swagcapture` has 33.4 MB and 25.0 MB for the same reason, and `swagvault` is smaller with `swc`, 9.3 MB and 15.1 MB.
+- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB, of which 31.9 MB of code and 54.7 MB of `.const`.
+  `swagcapture` has 33.4 MB for the same reason, and `swagvault` 9.3 MB.
 - Evidence: about 36 MB of these constants, from the third to the 38th megabyte of `.const`, are zeros for 81 to 96 %.
   Runs of zeros of the same length come back many times: at least eleven of 51567 bytes, one every 3.7 MB for most,
   and at least eight of 49391 bytes. The section compresses to 6 MB. The likely cause is the initial value of large
@@ -265,7 +253,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
   `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
   Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` failed once with `each run keeps blocks`
+- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
   in the whole suite of `prism`, and passes alone.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
@@ -276,14 +264,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   [[Net.NetworkError]]` at line 176 with `swc`, on Windows 11 in release.
 - Next: print the code of the error, then compare the call of WinHTTP that fails.
 - Done when: `python tools/tool.py std test net -bc release` passes.
-
-### std.compiler.042 — Keep the outputs of the two compilers apart
-
-- Evidence: `swc-cpp` and `swc` write a module in the same `.output` directory. After `swc` built `std`, `swc-cpp` takes the
-  library of `win32` for its own and stops with `cannot resolve external symbol '__swc_rt_stage_c26d131b'`, even with
-  `--rebuild`. It passes once `bin/std/.output/win32` is removed.
-- Next: use one compiler in a checkout until `src/` is removed.
-- Done when: `src/` is removed.
 
 ### std.compiler.044 — State what a foreign function without a borrow summary does
 
@@ -737,16 +717,23 @@ that `swc` has to reach, not work on `swc-cpp`.
   standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
   `getting-started.md`.
 
-### std.compiler.091 — Bring the checks of the CPU shaders to the speed of `swc-cpp`
+### std.compiler.091 — Bring the checks of the CPU shaders to the speed they had
 
 - Evidence: `cpu.gi.emissive` and `cpu.gi.sky` of prism took 105 s and 117 s of processor time with `swc` in release on
-  Linux, and 87 s and 90 s with `swc-cpp`. Without the checks of the shaders (`PRISM_CPU_UNCHECKED=1`) they took 30 to
-  32 s and 32 s with `swc`, and 29 to 30 s and 28 s with `swc-cpp`. The machine was loaded, so a tenth means nothing.
+  Linux, against 87 s and 90 s with the earlier code generator. Without the checks of the shaders
+  (`PRISM_CPU_UNCHECKED=1`) they took 30 to 32 s and 32 s, against 29 to 30 s and 28 s. The machine was loaded, so a
+  tenth means nothing.
 - Evidence: in 60 samples of the first part of `cpu.gi.emissive`, `Machine.checkFlow` of
   `bin/std/modules/prism/src/device/cpu/softgpu/spirv/checks.swg` held 43 of the 96 that did not wait. 27 of them were on
-  its two lines that read the arrays of a lane, before the `switch` in the loop over the lanes. The code of the two
-  compilers was not compared.
-- Next: compare the machine code of `checkFlow` from both compilers: the reads of the two arrays, then the `switch` whose
-  value does not change in the loop.
-- Done when: both tests take no more processor time with `swc` than with `swc-cpp`, measured on a quiet machine.
+  its two lines that read the arrays of a lane, before the `switch` in the loop over the lanes. Its machine code was not read.
+- Next: read the machine code of `checkFlow`: the reads of the two arrays, then the `switch` whose value does not
+  change in the loop.
+- Done when: the two tests take 87 s and 90 s of processor time or less, measured on a quiet machine.
 - Related: std.softgpu.006
+
+### std.compiler.092 — Infer the size of an array of constant elements
+
+- Evidence: `let a: [?] const u32 = [1, 2, 3]` stops with `sema_err_array_cast_too_many_values`, cannot cast from
+  `[3] u32` to `[?] const u32`. `swc` accepts `[?] u32`, and the prefix form in a parser test.
+- Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
+- Done when: the declaration compiles in a local, a global and a field, and a test covers it.

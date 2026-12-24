@@ -1,5 +1,7 @@
 # Prism and NRD RELAX on ArcadeGlow
 
+Compiler: version 0.1.1195, older than the current `swc`. Not measured again since.
+
 Both filters processed a single 344-frame capture of the adaptive diffuse gather in
 `arcade-glow.glb`. The camera and exposure were fixed. A native Vulkan Release build on an
 NVIDIA GeForce RTX 4050 Laptop GPU produced the capture once. RELAX replayed it with zero

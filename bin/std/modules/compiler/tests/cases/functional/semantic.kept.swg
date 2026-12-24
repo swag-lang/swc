@@ -1,4 +1,4 @@
-// Checks programs whose results come from a choice of this compiler, or that the C++ compiler does not confirm in full.
+// Checks programs whose results come from a choice of this compiler, and that nothing else confirms in full.
 
 #test
 {

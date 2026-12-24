@@ -1,0 +1,246 @@
+using Core, Core.Math
+
+// GPU and CPU times of the frames of one part of a motion measure.
+struct MotionTimings
+{
+    // Times of one pass or job, one sample per frame.
+    struct Track
+    {
+        name:    String
+        samples: Array!{f64}
+    }
+
+    gpu:    Array!{f64}     // GPU extent of each frame, in milliseconds.
+    cpu:    Array!{f64}     // CPU time of the working jobs of each frame, in milliseconds.
+    passes: Array!{Track}
+    last:   u64             // One more than the index of the last frame added.
+}
+
+impl MotionTimings
+{
+    // Adds the last frame `stats` completed, once.
+    mtd add(stats: *const Prism.FrameStats)
+    {
+        if not stats.gpuTimed or stats.frameIndex + 1 <= .last
+        {
+            return
+        }
+
+        .last = stats.frameIndex + 1
+        .gpu.add(stats.gpuMs)
+        .cpu.add(stats.jobsMs)
+        for pass, index in stats.passes
+        {
+            // Passes of one name count as one, their sum, at the first of them.
+            var first = true
+            for before in index
+            {
+                first = first and stats.passes[before].name != pass.name
+            }
+
+            if not first
+            {
+                continue
+            }
+
+            let time = stats.passMs(pass.name)
+            var known = false
+            for ref track in .passes where track.name == pass.name
+            {
+                track.samples.add(time)
+                known = true
+                break
+            }
+
+            if not known
+            {
+                var track = Track{name: pass.name}
+                track.samples.add(time)
+                .passes.add(#move track)
+            }
+        }
+    }
+
+    // Returns the lowest, median and 95th percentile time of the frames and of each pass, as JSON.
+    mtd toJson()->String
+    {
+        func summary(samples: *Array!{f64})->String
+        {
+            samples.sort()
+            let count = samples.count
+            return count == 0 ? String.from("null") : Format.toString("{\"min\":%{f4},\"median\":%{f4},\"p95\":%{f4},\"samples\":%}",
+                                                          samples[0], samples[count / 2], samples[(count - 1) * 95 / 100], count)
+        }
+
+        var result = Format.toString("{\"gpu\":%,\"cpu\":%,\"passes\":{", summary(ref .gpu), summary(ref .cpu))
+        for ref track, index in .passes
+        {
+            result += Format.toString("%\"%\":%", index ? "," : "", track.name, summary(ref track.samples))
+        }
+
+        result += "}}"
+        return result
+    }
+}
+
+// Measures the stability of the image and the cost of the frames with a still camera, along a
+// path, and after the camera stops.
+//
+// Every frame has its own pose, so two builds render the same path whatever their speed. The
+// images are saved beside `output`, whose stem names them:
+// - `<stem>.still.<i>.png`: consecutive frames after `frames` still ones;
+// - `<stem>.move.<k>.png`: frames of the path, in pairs of consecutive poses;
+// - `<stem>.stop.<n>.png`: the frame drawn `n` frames after the last pose was first drawn;
+// - `<stem>.settled.<k>.png`: the pose of `move.<k>` drawn again until it settles, its reference.
+//
+// Prints a line `motion` with the timings of each part, then the `ok` line of the measure.
+func measureMotion(path, output: string, width, height, frames: u32, options: Options, stage: *string) fail
+{
+    const StillImages   = 12_u32
+    const SettledFrames = 64_u32
+    const Pairs         = 4_u32
+    const Background    = Vector4{0.05, 0.05, 0.06, 1}
+    let stops: [?] u32 = [0, 1, 2, 4, 8, 16, 32, 80]
+
+    deref stage = "import"
+    let streamed = options.load == .Streamed or options.deferMeshes
+    var scene    = try Prism.Scene.load(path, {deferMeshBuffers: options.deferMeshes, deferImageFiles: streamed})
+    var start    = try placeCamera(scene, options)
+    let summary  = Prism.SceneSummary.of(scene)
+    var pose     = summary.cameras.createPose()
+
+    deref stage = "device"
+    let view = try Prism.View.open(shaderFallbacks: false)
+    defer Prism.View.close(view)
+    view.setHud({visible: false})
+    var settings = renderSettings(options)
+
+    // The adaptation of the exposure follows the clock: it would tie the image to the speed of the build.
+    settings.autoExposure.adaptationSpeed = 0
+    view.setRenderSettings(settings)
+    if not options.environment.isEmpty()
+    {
+        view.setEnvironment(try Pixel.Image.load(options.environment.toString()))
+    }
+
+    view.setScene(#move scene)
+
+    // Returns the camera of frame `index` of the path, and poses the scene there.
+    let place = func|view, pose = ref pose, summary = ref summary, options = ref options, start = ref start|(index: u32)->Prism.OrbitCamera
+    {
+        var camera = deref start
+        if options.clip >= 0
+        {
+            let seconds = options.clipTime + (options.motion == .Clip ? index / 30.0_f32 : 0)
+            let player  = Prism.AnimationPlayer{clip: cast(u32, options.clip), time: seconds, paused: true}
+            view.setAnimation([player])
+            pose.players.clear()
+            pose.players.add(player)
+            pose.evaluateNodes()
+            if options.cameraIndex >= 0
+            {
+                camera = summary.cameras.frame(cast(u32, options.cameraIndex), pose)
+            }
+        }
+
+        if options.motion == .Turn
+        {
+            // The orbit turns about the target: move the target so that the eye stays in place.
+            let eye = camera.position()
+            camera.orbit(Angle.fromDegrees(options.motionYaw * index), Angle.fromDegrees(0))
+            camera.target += eye - camera.position()
+        }
+        else if options.motion == .Travel
+        {
+            camera.target += camera.axes().right * (options.motionTravel * camera.distance * index)
+        }
+
+        return camera
+    }
+
+    let stem = String.from(output[0 until output.count - (Path.extension(output) orelse "").count])
+    var timings:   MotionTimings
+    var stats:     Prism.FrameStats
+    let save = func|stem = ref stem|(image: *const Pixel.Image, name: string, index: u32) fail
+    {
+        try image.save(Format.toString("%.%.%.png", deref stem, name, index))
+    }
+
+    // The first frames load the scene; the still ones follow once nothing cooks or streams.
+    deref stage = "load"
+    var watch: Time.Stopwatch
+    watch.start()
+    var image = try view.render(place(0), width, height, Background)
+    let first = watch.elapsedMicroseconds()
+    var quiet = 0_u32
+    while quiet < 8 and watch.elapsedMicroseconds() < 400_000_000
+    {
+        image = try view.render(place(0), width, height, Background)
+        let cooks  = view.cookStats()
+        let memory = view.memoryReport()
+        let busy   = cooks.textures.cooking + cooks.textures.queued + cooks.meshes.cooking + cooks.meshes.queued + cooks.pipelines.cooking + cooks.pipelines.queued
+        let ready  = busy == 0 and memory.imageMissing == 0 and memory.meshMissing == 0 and memory.imageSettled >= memory.imageVisible
+        quiet = ready ? quiet + 1 : 0
+    }
+
+    let loaded = watch.elapsedMicroseconds()
+
+    deref stage = "still"
+    for frames
+    {
+        image = try view.render(place(0), width, height, Background)
+        stats = view.frameStats()
+        timings.add(ref stats)
+    }
+
+    for index in StillImages
+    {
+        image = try view.render(place(0), width, height, Background)
+        try save(ref image, "still", index)
+    }
+
+    let still = timings.toJson()
+
+    // The first frames of the path start from settled histories: the saved ones come after them.
+    deref stage = "motion"
+    timings = {last: timings.last}
+    var saved: Array!{u32}
+    for index in options.motionFrames
+    {
+        image = try view.render(place(index), width, height, Background)
+        stats = view.frameStats()
+        timings.add(ref stats)
+        let step = Math.max(1, options.motionFrames / Pairs)
+        if index % step + 2 >= step
+        {
+            try save(ref image, "move", index)
+            saved.add(index)
+        }
+    }
+
+    let moving = timings.toJson()
+    deref stage = "stop"
+    let final = options.motionFrames - 1
+    for frame in 1 to 80
+    {
+        image = try view.render(place(final), width, height, Background)
+        for stop in stops where stop == frame
+        {
+            try save(ref image, "stop", stop)
+        }
+    }
+
+    deref stage = "settled"
+    for index in saved
+    {
+        for SettledFrames
+        {
+            image = try view.render(place(index), width, height, Background)
+        }
+
+        try save(ref image, "settled", index)
+    }
+
+    Console.println("motion {\"still\":", still, ",\"moving\":", moving, "}")
+    Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet)
+}

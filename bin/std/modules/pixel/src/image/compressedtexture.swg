@@ -79,20 +79,13 @@ private func flipBcColorRows(block: [*] u8)
 
 private func flipBcChannelRows(block: [*] u8)
 {
-    var indices = 0_u64
-    for byte in 0 until 6
-    {
-        indices |= cast(u64, block[2 + byte]) << (byte * 8)
-    }
-
+    let bits    = Math.readLittleEndian!{u64}(block)
+    let indices = bits >> 16
     let flipped = ((indices & 0xFFF_u64) << 36) |
                   ((indices & (0xFFF_u64 << 12)) << 12) |
                   ((indices & (0xFFF_u64 << 24)) >> 12) |
                   ((indices & (0xFFF_u64 << 36)) >> 36)
-    for byte in 0 until 6
-    {
-        block[2 + byte] = cast(u8, (flipped >> (byte * 8)) & 0xFF)
-    }
+    Math.writeLittleEndian(block, (bits & 0xFFFF) | (flipped << 16))
 }
 
 // Maximum supported payload size for an image with these dimensions; BC2/BC3/BC5/BC7, ASTC, and ETC2 RGBA use 16 bytes per block.
@@ -157,14 +150,11 @@ impl CompressedTextureSource
             let opposite = rows - row - 1
             for column in columns
             {
-                let first  = (row * columns + column) * blockSize
-                let second = (opposite * columns + column) * blockSize
-                for byte in blockSize
+                let first  = cast([*] u64, bytes + (row * columns + column) * blockSize)
+                let second = cast([*] u64, bytes + (opposite * columns + column) * blockSize)
+                for word in blockSize / 8
                 {
-                    let offset = cast(u64, byte)
-                    let value  = bytes[first + offset]
-                    bytes[first + offset]  = bytes[second + offset]
-                    bytes[second + offset] = value
+                    swap(ref first[word], ref second[word])
                 }
             }
         }

@@ -616,7 +616,7 @@ private impl TaskChecker
     {
         for ref loan, i in .loans where .live[i] and not loan.isShared and (isWrite or loan.isWrite)
         {
-            for ref origin in .others[first until .others.count] where meets(loan, origin, offset, size)
+            for ref origin in .others.toSlice()[first until .others.count] where meets(loan, origin, offset, size)
             {
                 .reportOnce(.StrictErrLentStorage, at, loan)
                 return

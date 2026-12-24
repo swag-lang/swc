@@ -220,13 +220,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the start of the program is not slower.
 - Related: std.compiler.020
 
-### std.compiler.040 — Follow an HTTP redirect on Windows
-
-- Evidence: `std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
-  [[Net.NetworkError]]` at line 176 with `swc`, on Windows 11 in release.
-- Next: print the code of the error, then compare the call of WinHTTP that fails.
-- Done when: `python tools/tool.py std test net -bc release` passes.
-
 ### std.compiler.044 — State what a foreign function without a borrow summary does
 
 - Evidence: a call follows the `returns`, `stores`, `into`, `frees` masks and their indirect forms that

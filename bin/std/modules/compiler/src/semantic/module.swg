@@ -85,6 +85,15 @@ func withoutModule(program: *const Program, symbol: SymbolId, name: string)->Str
     return String.from(name[count until name.count])
 }
 
+// Returns the name of a declaration for a message about a source, with its module only when it is another one.
+func nameFor(program: *const Program, unit: u32, symbol: SymbolId)->String
+{
+    let name = program.fullName(symbol)
+    return program.units[program.symbols[symbol].unit].module == program.units[unit].module
+           ? withoutModule(program, symbol, name.toString())
+           : name
+}
+
 // Returns the name of the module of a source. A script has the one of its file, or of the first of them.
 func moduleName(program: *Program, unit: u32)->String
 {

@@ -63,6 +63,30 @@ func rejectFamily(body: *Body, id: DiagnosticId, value: Operand, node: NodeId)->
            : body.reject(id, node, {"sym", what.name}, {"a-sym-fam", what.family})
 }
 
+// Reports an expression that is not a type, with what the name at its end stands for.
+func rejectNotType(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let tree = body.tree()
+    if value.kind == .Scope or value.kind == .Functions or not value.isValue()
+    {
+        return rejectFamily(body, .SemaErrNotType, value, node)
+    }
+
+    let isPath = tree.kindOf(node) == .MemberAccessExpr
+    let last   = isPath ? tree.child(node, Slot.MemberAccessExpr.Name) : node
+    if tree.kindOf(last) != .Identifier
+    {
+        return body.reject(.SemaErrNotType, node)
+    }
+
+    let name   = body.nameOf(last)
+    let symbol = isPath or body.findLocal(name) != 0 ? 0_u32 : findSymbol(body, name)
+    let isEnum = isPath and value.isKnown() and body.kindOf(value.type) == .Enum
+    let what   = isEnum ? "an enum value" : isPath ? "a value" : "a variable"
+    let family = symbol != 0 ? articleOf(body.program.symbols[symbol].kind) : String.from(what)
+    return body.reject(.SemaErrNotType, node, {"sym", body.program.names.get(name)}, {"a-sym-fam", family})
+}
+
 // Returns the call, or the overloaded operator, whose result a place is a part of.
 private func makerOf(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
@@ -121,14 +145,20 @@ func rejectAddress(body: *Body, asked, node: NodeId)->Operand
     return Operand.error()
 }
 
-// Reports an expression that only the running program knows, with the variable that it reads.
-func rejectNotConst(body: *Body, node: NodeId)->Operand
+// Reports an expression that only the running program knows, with the variable that it reads. `used` is the one that the
+// functions it calls read, or zero.
+func rejectNotConst(body: *Body, node: NodeId, used: SymbolId = 0)->Operand
 {
     body.report(.SemaErrExprNotConst, node)
     let name = variableIn(body, node)
     if name != 0
     {
         body.report(.SemaNoteNotConstant, name, {"sym", body.program.names.get(body.nameOf(name))}, {"a-sym-fam", "a variable"})
+    }
+    else if used != 0
+    {
+        let symbol = deref ref body.program.symbols[used]
+        body.program.reportToken(symbol.unit, .SemaNoteNotConstant, symbol.token, {"sym", body.program.names.get(symbol.name)}, {"a-sym-fam", "a variable"})
     }
 
     return Operand.error()

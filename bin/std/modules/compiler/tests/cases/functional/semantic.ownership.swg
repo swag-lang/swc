@@ -704,8 +704,8 @@
             a = #relocate #move b
             a = #nodrop #relocate b }"""
     let expected =
-        """3:22 sema_err_relocate_modifier_conflict: '#relocate' cannot be combined with '#move' or '#nodrop'; [help] '#relocate' already implies an uninitialized target and an abandoned source
-           4:24 sema_err_relocate_modifier_conflict: '#relocate' cannot be combined with '#move' or '#nodrop'; [help] '#relocate' already implies an uninitialized target and an abandoned source"""
+        """3:6 sema_err_relocate_modifier_conflict: '#relocate' cannot be combined with '#move' or '#nodrop'; [help] '#relocate' already implies an uninitialized target and an abandoned source
+           4:14 sema_err_relocate_modifier_conflict: '#relocate' cannot be combined with '#move' or '#nodrop'; [help] '#relocate' already implies an uninitialized target and an abandoned source"""
     expectMessages(source, expected)
 }
 

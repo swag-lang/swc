@@ -789,12 +789,13 @@ private impl BorrowAnalyzer
 
                 let region = .table.regions[place.region]
                 let goal   = .table.placesOf(gap.goal)[0]
-                let field  = goal.offset + #wrap (region.offset - #wrap gap.offset)
-                var next   = .table.content({goal.region, goal.stride, goal.stride == 0 ? field : field % goal.stride}, true)
+                var next   = .table.content(goal.after({0, 0, region.offset - #wrap gap.offset}), true)
                 if next.stride == 0
                 {
                     next.stride = place.stride
                     next.offset = place.offset
+                    next.first  = place.first
+                    next.last   = place.last
                 }
 
                 place = next
@@ -1032,7 +1033,7 @@ private impl BorrowAnalyzer
     {
         if first < last and .table.regions[place.region].kind != .Slot
         {
-            let from = BorrowPlace{place.region, place.stride, place.offset + #wrap first}
+            let from = place.after({region: 0, stride: 0, offset: first})
             .addPiece(BorrowPiece{first, last - first, .table.only(from), true, isWeak})
         }
     }
@@ -1348,11 +1349,13 @@ private impl BorrowAnalyzer
 
                 // A value that can be one of several, and one of any variable, can also end with the function.
                 let isGuess = isCall ? .isUnsure : count > 1 and .table.isAnywhere(place.region)
-                let offset  = place.offset + #wrap piece.offset
+                let part    = place.after({0, 0, piece.offset})
                 let entry   = BorrowEntry{
                     region: place.region,
                     stride: place.stride,
-                    offset: place.stride == 0 ? offset : offset % place.stride,
+                    offset: part.offset,
+                    first: part.first,
+                    last: part.last,
                     size: piece.size,
                     set: Math.max(piece.set, NullPlace),
                     isRange: piece.isRange,
@@ -2069,14 +2072,22 @@ private impl BorrowAnalyzer
         }
         else if first > NullPlace
         {
-            result = .table.moved(first, distance, right.scale)
+            result = .stepped(first, distance, right.scale, inst.dst)
         }
         else if second > NullPlace and not isLess
         {
-            result = .table.moved(second, left.bits, left.scale)
+            result = .stepped(second, left.bits, left.scale, inst.dst)
         }
 
         .setFact(inst.dst, result)
+    }
+
+    // Returns the addresses `offset` bytes after others, plus any number of times `stride`, for the value that a sum is.
+    mtd stepped(set: PlaceSet, offset: u64, stride: u32, value: IrValue)->PlaceSet
+    {
+        // The offset is part of the index, so it does not move the bounds of the array.
+        let room = stride != 0 ? (unwrap .marks).roomOf(value) : 0
+        return .table.movedBy(set, {0, stride, offset, 0, room})
     }
 
     mtd scale(inst: *const IrInst)
@@ -2355,7 +2366,7 @@ private impl BorrowAnalyzer
                 continue
             }
 
-            let address = .table.moved(.mapped[region.parent], region.offset, region.stride)
+            let address = .table.movedBy(.mapped[region.parent], region.place())
             let found   = .read(address, region.isOwned)
             .mapped.add(found)
         }
@@ -2454,7 +2465,7 @@ private impl BorrowAnalyzer
                           ? NullPlace
                           : entry.region == ContextEntry
                           ? .table.only({ContextRegion, 0, 0})
-                          : .table.moved(.mapped[entry.region], entry.offset, entry.stride)
+                          : .table.movedBy(.mapped[entry.region], entry.place())
             if entry.region != NoValue and (address <= NullPlace or entry.isWeak and all.isDoubtful(summary, entry))
             {
                 continue
@@ -2810,7 +2821,7 @@ private impl BorrowAnalyzer
         for i in count
         {
             let place = (unwrap .summaries).places[first + i]
-            result = .table.join(result, .table.moved(.mapped[place.region], place.offset, place.stride))
+            result = .table.join(result, .table.movedBy(.mapped[place.region], place))
         }
 
         return result

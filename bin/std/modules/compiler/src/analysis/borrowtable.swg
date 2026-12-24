@@ -26,6 +26,8 @@ struct BorrowRegion
     parent:     u32
     stride:     u32     // As in [[Compiler.BorrowPlace]]
     offset:     u64
+    first:      u32
+    last:       u32
     firstChild: u32      = NoValue
     next:       u32      = NoValue     // Another content of the same parent
     contents:   u32                    // Regions that this root leads to
@@ -35,11 +37,15 @@ struct BorrowRegion
 }
 
 // Holds an address: `offset` bytes after the start of a region, plus any number of times `stride`.
+//
+// The element of an array whose length is known is between two offsets, so it is never a field beside the array.
 struct BorrowPlace
 {
     region: u32
     stride: u32     // Zero when the offset is known
     offset: u64
+    first:  u32     // Lowest offset of the address, with a stride and a known end
+    last:   u32     // The one just after its highest offset, or zero when nothing tells the end
 }
 
 impl BorrowPlace
@@ -47,6 +53,59 @@ impl BorrowPlace
     // Returns whether an address can be stored there: what is read at any byte is text or numbers.
     #[Swag.Inline]
     mtd const isWord()->bool => (.stride | .offset) & 7 == 0
+
+    // Returns whether the address can be at any word of its region.
+    #[Swag.Inline]
+    mtd const isWhole()->bool => .stride == AnyWord and .offset == 0 and .last == 0
+
+    // Returns whether `size` bytes there and `otherSize` ones at another address of the region are always apart, as
+    // far as the bounds tell.
+    mtd const isApart(size: u64, other: BorrowPlace, otherSize: u64)->bool
+    {
+        if .last == 0 and other.last == 0 or .stride != 0 and .last == 0 or other.stride != 0 and other.last == 0
+        {
+            return false
+        }
+
+        // An offset below the start of the region is a very large one.
+        let low      = .last != 0 ? .first : .offset
+        let high     = .last != 0 ? cast(u64, .last) : .offset + #wrap 1
+        let otherLow = other.last != 0 ? other.first : other.offset
+        let otherEnd = other.last != 0 ? cast(u64, other.last) : other.offset + #wrap 1
+        if Math.max(low, otherLow) > Swag.U32.Max
+        {
+            return false
+        }
+
+        return high - 1 + #wrap size <= otherLow or otherEnd - 1 + #wrap otherSize <= low
+    }
+
+    // Returns the address as far from this one as `by` is from the start of its region.
+    mtd const after(by: BorrowPlace)->BorrowPlace
+    {
+        let sum = .offset + #wrap by.offset
+        if (.stride | by.stride) == 0
+        {
+            return {.region, 0, sum}
+        }
+
+        let step   = commonStride(.stride, by.stride)
+        var result = BorrowPlace{.region, step, sum % step}
+        if .last == 0 and by.last == 0 or .stride != 0 and .last == 0 or by.stride != 0 and by.last == 0
+        {
+            return result
+        }
+
+        let low  = (.last != 0 ? .first : .offset) + #wrap (by.last != 0 ? by.first : by.offset)
+        let room = (.last != 0 ? .last - .first : 1_u32) + #wrap (by.last != 0 ? by.last - by.first : 1_u32) - #wrap 1
+        if low <= Swag.U32.Max and low + room <= Swag.U32.Max
+        {
+            result.first = cast(u32, low)
+            result.last  = cast(u32, low + room)
+        }
+
+        return result
+    }
 
     // Returns whether another address is one of these. Bytes do not stand for words.
     #[Swag.Inline]
@@ -56,6 +115,9 @@ impl BorrowPlace
                ? .offset == other.offset and other.stride == 0
                : other.stride % .stride == 0 and
                  other.offset % .stride == .offset and
+                 (.last == 0 or
+                  other.last != 0 and other.first >= .first and other.last <= .last or
+                  other.stride == 0 and other.offset >= .first and other.offset < .last) and
                  (.isWord() or not other.isWord())
     }
 
@@ -63,7 +125,11 @@ impl BorrowPlace
     {
         func opEquals(me, other: BorrowPlace)->bool
         {
-            return .region == other.region and .stride == other.stride and .offset == other.offset
+            return .region == other.region and
+                   .stride == other.stride and
+                   .offset == other.offset and
+                   .first == other.first and
+                   .last == other.last
         }
     }
 
@@ -75,7 +141,11 @@ impl BorrowPlace
                ? .isWord()
                : .offset != other.offset
                ? .offset < other.offset
-               : .stride < other.stride
+               : .stride != other.stride
+               ? .stride < other.stride
+               : .first != other.first
+               ? .first < other.first
+               : .last < other.last
     }
 }
 
@@ -321,19 +391,21 @@ impl BorrowTable
     }
 
     // Returns the addresses `offset` bytes after others, plus any number of times `stride`.
-    mtd moved(set: PlaceSet, offset: u64, stride: u32 = 0)->PlaceSet
+    #[Swag.Inline]
+    mtd moved(set: PlaceSet, offset: u64, stride: u32 = 0)->PlaceSet => .movedBy(set, {0, stride, offset, 0, 0})
+
+    // Returns the addresses as far from others as `by` is from the start of its region.
+    mtd movedBy(set: PlaceSet, by: BorrowPlace)->PlaceSet
     {
-        if set <= NullPlace or offset == 0 and stride == 0
+        if set <= NullPlace or by.offset == 0 and by.stride == 0
         {
             return set
         }
 
         .work.clear()
-        for place in .placesOf(set)
+        for ref place in .placesOf(set)
         {
-            let step = commonStride(place.stride, stride)
-            let sum  = place.offset + #wrap offset
-            .work.add(BorrowPlace{place.region, step, step != 0 ? sum % step : sum})
+            .work.add(place.after(by))
         }
 
         return .keep()
@@ -411,7 +483,7 @@ impl BorrowTable
             return {place.region, AnyWord, 0}
         }
 
-        if root.kind == .Global and place.stride != 0 and (place.stride != AnyWord or place.offset != 0)
+        if root.kind == .Global and place.stride != 0 and not place.isWhole()
         {
             return .content({place.region, AnyWord, 0}, isOwned)
         }
@@ -422,14 +494,12 @@ impl BorrowTable
             return {place.region, AnyWord, 0}
         }
 
-        if level == .Folded and
-           parent.kind == .Content and
-           (place.stride != AnyWord or place.offset != 0)
+        if level == .Folded and parent.kind == .Content and not place.isWhole()
         {
             return .content({place.region, AnyWord, 0}, false)
         }
 
-        if level == .Merged and (place.region != parent.root or place.stride != AnyWord)
+        if level == .Merged and (place.region != parent.root or place.stride != AnyWord or place.last != 0)
         {
             // What an owned part owns is owned too, and nothing else is.
             let isPart = isOwned and (parent.kind != .Content or parent.isOwned)
@@ -442,6 +512,8 @@ impl BorrowTable
             let known = ref .regions[child]
             if known.offset == place.offset and
                known.stride == place.stride and
+               known.first == place.first and
+               known.last == place.last and
                known.isOwned == isOwned
             {
                 return {child, .restStride(child), 0}
@@ -474,6 +546,8 @@ impl BorrowTable
             parent: place.region,
             stride: place.stride,
             offset: place.offset,
+            first: place.first,
+            last: place.last,
             next: next})
         return {result, .restStride(result), 0}
     }
@@ -514,7 +588,7 @@ impl BorrowTable
         let known  = ref .regions[place.region]
         let root   = .regions[known.root].kind
         let isDeep = known.depth >= (root == .Slot or root == .Parameter ? MaxDepth : 1_u8)
-        return isDeep and place.stride == AnyWord and place.offset == 0
+        return isDeep and place.isWhole()
     }
 
     private mtd const levelOf(root: u32)->MergeLevel => root < .merged.count and .merged[root] > .lowest ? .merged[root] : .lowest
@@ -571,6 +645,7 @@ impl BorrowTable
             let offset = cast(u32, place.offset & 0xFFFF_FFFF) ^ cast(u32, place.offset >> 32)
             hash = (hash ^ place.region) * #wrap 16777619
             hash = (hash ^ place.stride) * #wrap 16777619
+            hash ^= place.first * #wrap 31 + #wrap place.last
             hash = (hash ^ offset) * #wrap 16777619
         }
 
@@ -603,7 +678,8 @@ impl BorrowTable
         return result
     }
 
-    // Sorts `work` and removes what it holds twice. Many offsets of one region become one with a stride.
+    // Sorts `work` and removes what it holds twice. Many offsets of one region become one with a stride, and without
+    // bounds: those of an address that a loop moves would never stop to grow.
     private mtd settle()
     {
         if .work.count < 2
@@ -639,7 +715,7 @@ impl BorrowTable
                     break
                 }
 
-                isWhole = isWhole or .work[i].stride == AnyWord and .work[i].offset == 0
+                isWhole = isWhole or .work[i].isWhole()
                 isByte  = isByte or not .work[i].isWord()
             }
 
@@ -702,6 +778,8 @@ impl BorrowTable
                 if count > MaxOffsets
                 {
                     whole.offset %= whole.stride
+                    whole.first  = 0
+                    whole.last   = 0
                     .chosen.add(whole)
                     continue
                 }

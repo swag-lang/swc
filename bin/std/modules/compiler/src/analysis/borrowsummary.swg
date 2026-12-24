@@ -9,7 +9,15 @@ struct SummaryRegion
     index:   u32     // Number of the parameter
     stride:  u32
     offset:  u64
+    first:   u32
+    last:    u32
     isOwned: bool     // As in [[Compiler.BorrowRegion]]
+}
+
+impl SummaryRegion
+{
+    #[Swag.Inline]
+    mtd const place()->BorrowPlace => {.parent, .stride, .offset, .first, .last}
 }
 
 // Place of the context of the thread, in a summary.
@@ -27,6 +35,8 @@ struct SummaryEntry
     region:     u32     // In the summary, or `NoValue` when the caller does not know the place
     stride:     u32
     offset:     u64
+    first:      u32
+    last:       u32
     size:       u64
     firstPlace: u32
     placeCount: u32
@@ -34,6 +44,12 @@ struct SummaryEntry
     fix:        u8       // The same
     isWeak:     bool     // The function does not always write them
     isOther:    bool     // They are an address that the caller does not know
+}
+
+impl SummaryEntry
+{
+    #[Swag.Inline]
+    mtd const place()->BorrowPlace => {.region, .stride, .offset, .first, .last}
 }
 
 // Tells what a function does with the addresses that its caller gives it.
@@ -265,7 +281,7 @@ impl BorrowSummaries
         var right = .regions[otherFirst + other]
         while left.parent != NoValue and right.parent != NoValue
         {
-            if left.offset != right.offset or left.stride != right.stride
+            if left.offset != right.offset or left.stride != right.stride or left.first != right.first or left.last != right.last
             {
                 return false
             }
@@ -488,6 +504,8 @@ impl BorrowSummaries
                 region: isParam ? .keepRegion(table, entry.region) : isContext ? ContextEntry : NoValue,
                 stride: entry.stride,
                 offset: entry.offset,
+                first: entry.first,
+                last: entry.last,
                 size: entry.size,
                 firstPlace: first,
                 placeCount: count,
@@ -509,7 +527,8 @@ impl BorrowSummaries
 
         for word in analyzer.trapped
         {
-            let shown = BorrowPlace{.keepRegion(table, word.shown.region), word.shown.stride, word.shown.offset}
+            var shown = word.shown
+            shown.region = .keepRegion(table, shown.region)
             .trapped.add(TrappedWord{.keepRegion(table, word.region), word.offset, shown})
         }
 
@@ -584,6 +603,8 @@ impl BorrowSummaries
                region.parent == entry.region and
                region.offset == entry.offset and
                region.stride == entry.stride and
+               region.first == entry.first and
+               region.last == entry.last and
                place.offset == 0
     }
 
@@ -637,8 +658,9 @@ impl BorrowSummaries
         var count = 0_u32
         for place in table.placesOf(set) where .known[place.region] != NoValue or table.regions[table.regions[place.region].root].kind == .Parameter
         {
-            let region = .keepRegion(table, place.region)
-            .places.add(BorrowPlace{region, place.stride, place.offset})
+            var kept: BorrowPlace = place
+            kept.region = .keepRegion(table, place.region)
+            .places.add(kept)
             count += 1
         }
 
@@ -655,7 +677,7 @@ impl BorrowSummaries
         let item   = table.regions[region]
         let parent = item.kind == .Content ? .keepRegion(table, item.parent) : NoValue
         let result = cast(u32, .regions.count) - .owner.firstRegion
-        .regions.add(SummaryRegion{parent, item.index, item.stride, item.offset, item.isOwned})
+        .regions.add(SummaryRegion{parent, item.index, item.stride, item.offset, item.first, item.last, item.isOwned})
         .known[region] = result
         return result
     }
@@ -684,6 +706,8 @@ impl BorrowSummaries
                left.index != right.index or
                left.stride != right.stride or
                left.offset != right.offset or
+               left.first != right.first or
+               left.last != right.last or
                left.isOwned != right.isOwned
             {
                 return false
@@ -697,6 +721,8 @@ impl BorrowSummaries
             if left.region != right.region or
                left.stride != right.stride or
                left.offset != right.offset or
+               left.first != right.first or
+               left.last != right.last or
                left.size != right.size or
                left.isRange != right.isRange or
                left.isWeak != right.isWeak or

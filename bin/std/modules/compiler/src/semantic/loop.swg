@@ -592,7 +592,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
     if names.count != 0 and names[0] != NoToken and flags & NodeFlag.LoopIndexOnly == 0
     {
         let distance = size == 1 ? index : builder.compute(.Mul, .I64, index, builder.constant(.I64, size))
-        let address  = builder.compute(.Add, .I64, first, distance)
+        let address  = builder.markElement(builder.compute(.Add, .I64, first, distance), record.kind == .Array ? record.count : 0, size)
         let kind     = types.kindOf(element)
         let byRef    = flags & NodeFlag.LoopByAddress != 0
         let name     = body.program.nameOf(body.unit, names[0])

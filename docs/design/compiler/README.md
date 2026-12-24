@@ -371,6 +371,9 @@ it, so discuss the contract before the code.
 - An address is a region and an offset. A region is a stack variable, what a parameter shows, a variable of the
   module, or what an address read in another region shows. `BorrowTable` keeps each set of addresses once, so
   two sets are compared by their number.
+- `BorrowPlace` is an offset in a region, or any multiple of a stride. When an array with a known length is indexed,
+  it also has the bounds of the array, so an element is never taken for a field beside it. An address without bounds
+  can be anywhere in its region.
 - `FunctionMarks` says what the IR does not: the name of a stack variable, the block or statement that ends it,
   whether something runs at its end, the fields that own what they point to, and the values that leave by `fail`.
   A place without a mark never gives a message.

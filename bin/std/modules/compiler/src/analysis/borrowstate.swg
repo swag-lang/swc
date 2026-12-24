@@ -10,6 +10,8 @@ struct BorrowEntry
     region:   u32
     stride:   u32     // As in [[Compiler.BorrowPlace]]
     offset:   u64
+    first:    u32
+    last:     u32
     size:     u64
     set:      PlaceSet     // What the word is, or the places that the bytes were copied from when `isRange` is set
     isRange:  bool
@@ -26,7 +28,7 @@ struct BorrowEntry
 impl BorrowEntry
 {
     #[Swag.Inline]
-    mtd const place()->BorrowPlace => {.region, .stride, .offset}
+    mtd const place()->BorrowPlace => {.region, .stride, .offset, .first, .last}
 
     mtd const isBefore(other: *const BorrowEntry)->bool
     {
@@ -38,6 +40,10 @@ impl BorrowEntry
                ? .size < other.size
                : .stride != other.stride
                ? .stride < other.stride
+               : .first != other.first
+               ? .first < other.first
+               : .last != other.last
+               ? .last < other.last
                : not .isRange and other.isRange
     }
 
@@ -48,6 +54,8 @@ impl BorrowEntry
                .offset == other.offset and
                .size == other.size and
                .stride == other.stride and
+               .first == other.first and
+               .last == other.last and
                .isRange == other.isRange
     }
 
@@ -56,7 +64,7 @@ impl BorrowEntry
     // An element that shows itself, at an index that is not known, says nothing of the fields around it.
     mtd const shownTo(table: *BorrowTable, place: BorrowPlace)->PlaceSet
     {
-        let isElsewhere = .stride != 0 and not .isRange and (.stride != place.stride or .offset != place.offset)
+        let isElsewhere = .stride != 0 and not .isRange and .place() != place
         return isElsewhere ? table.without(.set, table.only(.place()), 8) : .set
     }
 
@@ -68,11 +76,50 @@ impl BorrowEntry
             return .offset < place.offset + #wrap size and place.offset < .offset + #wrap .size
         }
 
+        if (.last | place.last) != 0 and .place().isApart(.size, place, size)
+        {
+            return false
+        }
+
         // The start of the one can be anywhere in a period of the other.
         let step  = cast(u64, commonStride(.stride, place.stride))
         let ahead = (place.offset - #wrap .offset) % step
         return ahead < .size or step - ahead < size
     }
+}
+
+// Returns the place that the word at `place` was copied from. `entry` holds the copy, and `source` is the first place
+// of the copied bytes.
+private func copiedPlace(entry: *const BorrowEntry, source, place: BorrowPlace)->BorrowPlace
+{
+    let distance = place.offset - #wrap entry.offset
+    var result   = BorrowPlace{source.region, 0, source.offset + #wrap distance}
+    if entry.stride != 0
+    {
+        return result
+    }
+
+    // Both places are known, but for the element that is read, or for the one that was copied.
+    if place.stride == 0
+    {
+        return source.after({0, 0, distance})
+    }
+
+    if source.stride != 0 or place.last == 0 or source.offset > Swag.U32.Max
+    {
+        return result
+    }
+
+    // Only the bytes of the copy count.
+    let low  = Math.max(cast(u64, place.first), entry.offset) - entry.offset + source.offset
+    let high = Math.min(cast(u64, place.last), entry.offset + entry.size) - #wrap entry.offset + #wrap source.offset
+    if low < high and high <= Swag.U32.Max
+    {
+        result.first = cast(u32, low)
+        result.last  = cast(u32, high)
+    }
+
+    return result
 }
 
 // The entries of one region at different offsets from which those that are weak are one.
@@ -220,6 +267,11 @@ impl BorrowState
 
                 let step = commonStride(commonStride(from.stride, entry.stride), place.stride)
                 from.offset += #wrap (place.offset - #wrap entry.offset)
+                if from.last != 0 or place.last != 0
+                {
+                    from = copiedPlace(entry, table.placesOf(entry.set)[i], place)
+                }
+
                 from.stride = step
                 from.offset = step != 0 ? from.offset % step : from.offset
                 if from.isWord()
@@ -360,6 +412,8 @@ impl BorrowState
             {
                 added.stride = AnyWord
                 added.offset = 0
+                added.first  = 0
+                added.last   = 0
                 added.size   = 8
                 if entry.isRange
                 {

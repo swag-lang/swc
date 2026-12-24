@@ -678,19 +678,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
 
-### std.compiler.088 — Keep a field apart from the elements of an array beside it
-
-- Evidence: add `keepsInks: bool` after `hasCmykColorKey` in `Decoder` of
-  `bin/std/modules/pixel/src/image/decode/jpg/jpg.swg`. `swc sema --module bin/std/modules/pixel` then reports a false
-  `sanity_err_borrow_escape` at `return try decoder.renderImage(buffer)`, which the change does not touch.
-- Evidence: the analysis of the views writes the address of `items[i].field` as a step and an offset modulo this step,
-  and forgets where the array starts and ends. With a step of 32, the pointer of the field `metadata` has the same
-  offset as a pointer of the elements, so it seems to show the decoder.
-- Next: keep the bounds of the array with the step in `BorrowPlace`, from the type that the index is applied to. An
-  address without known bounds stays as today.
-- Done when: the change above compiles, and the time of `swc sema` on `gui` does not grow.
-- Related: std.compiler.045
-
 ### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
 
 - Evidence: in a loop of one block, `f(i + 1)` can receive `i` in release code. It comes from 3517b923, which is in the
@@ -729,3 +716,12 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   moving them to the root of the repository asks for no new base. This was read in the code, not tried.
 - Next: the owner chooses the root of the repository or another name, then moves them while no other session works.
 - Done when: the sources are at their final place, or the owner keeps `bin/`.
+
+### std.compiler.094 — Explain the check of a borrowed value that did not come once
+
+- Evidence: `bin/unittests/safety/value_borrow_allocator.swg` was reported once with "expected 'safety_err_runtime' did
+  not come", in release, on a loaded machine. The folder then ran 60 times without it, and 60 times with the compiler from
+  before the change that was being tested. A safety check that can be missed is a defect even when it is rare.
+- Next: run this file alone in a loop on a loaded machine, and keep the whole output of a run that fails. The
+  allocation and the check run in a `#run`: look at what its result can owe to time or to another thread.
+- Done when: the cause is known and corrected, or 1000 runs under load give no miss.

@@ -90,6 +90,13 @@ struct ContextMark
     value: IrValue     // Address of the context
 }
 
+// Tells that a value is the address of an element of an array whose length is known.
+struct ElementMark
+{
+    value: IrValue     // The address of the array, plus some elements
+    room:  u32         // Bytes from the first element to the last one, plus one
+}
+
 // Tells that a value has just taken the bytes of another one, and that its type has put them right.
 struct TakeMark
 {
@@ -150,6 +157,7 @@ struct FunctionMarks
     owned:          Array!{OwnedMark}
     leaves:         Array!{LeaveMark}     // In the order of the instructions
     contexts:       Array!{ContextMark}
+    elements:       Array!{ElementMark}       // In the order of the values
     takes:          Array!{TakeMark}
     renewals:       Array!{u32}               // Calls that put right a value just copied or moved, by index
     ends:           Array!{u32}               // Calls that run what a value does at its end, by index
@@ -220,6 +228,28 @@ impl FunctionMarks
         return false
     }
 
+    // Returns how far the element that a value shows can be from the first one of its array, plus one, or zero when
+    // nothing tells it.
+    mtd const roomOf(value: IrValue)->u32
+    {
+        var low, high = 0_u64
+        high = .elements.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .elements[middle].value < value
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low < .elements.count and .elements[low].value == value ? .elements[low].room : 0
+    }
+
     mtd clear()
     {
         .ranges.clear()
@@ -230,6 +260,7 @@ impl FunctionMarks
         .owned.clear()
         .leaves.clear()
         .contexts.clear()
+        .elements.clear()
         .takes.clear()
         .renewals.clear()
         .ends.clear()
@@ -264,6 +295,11 @@ impl FunctionMarks
         while .leaves.count != 0 and .leaves.back().at >= count
         {
             .leaves.removeBack()
+        }
+
+        while .elements.count != 0 and .elements.back().value >= values
+        {
+            .elements.removeBack()
         }
 
         while .counts.count != 0 and .counts.back() >= values

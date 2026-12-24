@@ -129,7 +129,7 @@ impl BorrowAnalyzer
         for i in summary.trappedCount
         {
             let word   = all.trapped[summary.firstTrapped + i]
-            let shown  = .table.moved(.mapped[word.shown.region], word.shown.offset, word.shown.stride)
+            let shown  = .table.movedBy(.mapped[word.shown.region], word.shown)
             let target = .table.moved(.mapped[word.region], word.offset)
             if .table.placesOf(target).count != 1 or .table.placesOf(target)[0].stride != 0
             {

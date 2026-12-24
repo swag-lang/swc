@@ -444,6 +444,18 @@ impl FunctionBuilder
         }
     }
 
+    // Tells the analysis of the views that a value is the address of one of the `count` elements of an array, which
+    // take `size` bytes each, and returns it.
+    mtd markElement(value: IrValue, count, size: u64)->IrValue
+    {
+        if not .isDead and count != 0 and size != 0 and count <= Swag.U32.Max / size
+        {
+            .marks.elements.add(ElementMark{value, cast(u32, (count - 1) * size + 1)})
+        }
+
+        return value
+    }
+
     // Tells the analysis of the views that a word is a number, and returns it.
     mtd markCount(value: IrValue)->IrValue
     {

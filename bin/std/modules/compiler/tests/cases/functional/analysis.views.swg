@@ -737,3 +737,37 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
     Swag.require(unit.diagnostics.items.count == 0)
     Swag.require(program.errorCount == 0)
 }
+
+// An element at an index that is not known can be any element of its array, and never a field beside it.
+#test
+{
+    const Types = """struct E { p: maybe *const s32, q: maybe *const s32, n: u64, m: u64 }
+struct B { head: maybe *const s32, items: [4] E, tail: maybe *const s32, h: [3] u64, far: maybe *const s32 }
+struct N { rows: [3] B }
+func first(b: *const B, i: u64)->maybe *const s32 => b.items[i].p
+#main { discard get(1) }
+"""
+    for body in ["b.items[i].p = ref x; return b.items[3].p",
+                 "b.items[3].p = ref x; return b.items[i].p",
+                 "b.items[3].p = ref x; return first(ref b, i)",
+                 "b.items[1].q = ref x; let c = b.items[i]; return c.q",
+                 "b.items[2].p = ref x; for e in b.items where e.n == i { return e.p }; return null",
+                 "var n: N; n.rows[2].items[3].p = ref x; return n.rows[i].items[i].p"]
+    {
+        expectEscape(Format.toString("%func get(i: u64)->maybe *const s32 { var x = 1; var b: B; b.h[0] = i; % } //!\n", Types, body).toString(),
+                     .SanityErrBorrowEscape)
+    }
+
+    for body in ["b.tail = ref x; discard b.tail; return b.items[i].p",
+                 "b.far = ref x; discard b.far; return b.items[i].p",
+                 "b.far = ref x; discard b.far; return first(ref b, i)",
+                 "b.far = ref x; discard b.far; for e in b.items where e.n == i { return e.p }; return null"]
+    {
+        let source = Format.toString("%func get(i: u64)->maybe *const s32 { var x = 1; var b: B; b.h[0] = i; % }\n", Types, body)
+        var file = SourceFile.fromText("t.swg", source.toString())
+        var unit: SyntaxUnit
+        unit.parse(ref file)
+        let program = lowerSources([LoweringSource{ref file, ref unit}])
+        Swag.require(program.errorCount == 0, body)
+    }
+}

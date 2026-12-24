@@ -17,6 +17,7 @@ struct EffectReader
         found:      Array!{FoundEffects}     // Of each function of the module, once it was read
         graph:      FlowGraph
         prover:     GuardProver
+        writes:     WriteReader
     }
 }
 
@@ -28,7 +29,7 @@ private struct FoundEffects
 }
 
 // Everything that a clause can deny.
-private const AllEffects = Effects.Panics | .Allocates | .Locks | .Waits | .Recurses | .Varies | .Disk | .Network | .Process
+private const AllEffects = Effects.Panics | .Allocates | .Locks | .Waits | .Recurses | .Varies | .Writes | .Disk | .Network | .Process
 
 impl EffectReader
 {
@@ -91,6 +92,10 @@ private impl EffectReader
             .graph.build(ref code)
         }
 
+        var isSeen: Array!{bool}
+        .writes.read(ref code, ref .program!.marks[target], ref isSeen)
+
+        // What a call does can read another body, with the same graph.
         var blocks = .graph.order
         blocks.sort()
         for index in blocks
@@ -99,7 +104,7 @@ private impl EffectReader
             for at in block.first until block.first + block.count
             {
                 let inst    = ref code.code[at]
-                let effects = .effectsOf(target, inst)
+                let effects = .effectsOf(target, at, inst) | (isSeen[at] ? Effects.Writes : .Zero)
                 if effects != .Zero
                 {
                     #inject(stmt, at = at, inst = inst, effects = effects)
@@ -109,7 +114,7 @@ private impl EffectReader
     }
 
     // Returns what one operation of the function `owner` can do.
-    mtd effectsOf(owner: u32, inst: *const IrInst)->Effects
+    mtd effectsOf(owner, at: u32, inst: *const IrInst)->Effects
     {
         switch inst.op
         {
@@ -120,6 +125,20 @@ private impl EffectReader
             return .Varies
 
         case .CallIndirect:
+
+            // An allocation writes what nobody had before.
+            let marks   = ref .program!.marks[owner]
+            let request = marks.requestAt(at)
+            if request and request.kind == .Make
+            {
+                return AllEffects & ~Effects.Writes
+            }
+
+            for ref mark in marks.methods where mark.at == at
+            {
+                return AllEffects & ~.signatures!.of(mark.function).never
+            }
+
             return AllEffects
 
         case .CallHost:
@@ -198,6 +217,9 @@ private impl EffectReader
 
         case .CallIndirect:
             return "call through a function value"
+
+        case .Store, .MemCopy, .MemZero, .Vector:
+            return "store that the caller can see"
 
         case .CallHost:
             return Format.toString("call to '%'", program.module.hosts[inst.a].name)

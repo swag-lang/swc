@@ -27,9 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: seven [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. Two are left: whether code
-  that is not strict stays in the language at the end, and an effect `never writes` that keeps what is known of memory.
-- Next: the owner chooses the first one before step 6, and the second one before the conditions on values are checked.
+- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+  that is not strict stays in the language at the end.
+- Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 
@@ -120,8 +120,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `Swag.Safety` turns off inside a function that never panics is not seen: this should be an operation of trusted code.
 - Evidence: a test on a value in memory, such as `if i < list.count { list.items[i] }` with two reads of the count, is not
   proven yet. `where <condition>` on a value that is only known when the program runs is still refused.
-- Question: a call forgets what is known of memory, so `inALoop` of `values.condition.later.swg` will be refused. An effect
-  `never writes` would answer it, found by the compiler for private functions. Count how often it matters on real code.
+- Evidence: a function that never writes can write its own variables, its result and its error, and nothing else. A store in a block
+  that it just allocated is refused too: such a block is not told from the storage of the caller yet.
 - Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
   Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
   or an integer that is not proven keeps its test, and is an error only where `never panics` is.

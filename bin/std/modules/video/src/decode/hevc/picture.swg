@@ -361,7 +361,6 @@ impl Decoder
         Memory.set(.cbfLuma.storage(), 0, blocks)
         Memory.set(.edgeFlags.storage(), 0, blocks)
         Memory.set(.qpY.storage(), 0, blocks)
-        Swag.init(.motion.storage(), blocks)
 
         if sps.saoEnabled
         {
@@ -518,11 +517,12 @@ impl Decoder
                 let source = ref .motion[block]
                 let slice  = ref .sliceParams[.sliceOfBlock(block)]
 
+                // An intra block stores no motion, so its place holds that of an earlier picture.
                 var record: ColMotion
-                record.predFlags = source.predFlags
+                record.predFlags = .predMode[block] == ModeIntra ? 0_u8 : source.predFlags
                 for list in ListCount
                 {
-                    if (cast(u32, source.predFlags) & (1_u32 << list)) == 0
+                    if (cast(u32, record.predFlags) & (1_u32 << list)) == 0
                     {
                         continue
                     }
@@ -904,8 +904,6 @@ impl Decoder
         worker.usesMissingReference = false
         worker.cuChromaQpOffset     = [0, 0]
 
-        worker.zScan.buffer         = .zScan.buffer
-        worker.zScan.count          = .zScan.count
         worker.ctbRsToTs.buffer     = .ctbRsToTs.buffer
         worker.ctbRsToTs.count      = .ctbRsToTs.count
         worker.ctbTsToRs.buffer     = .ctbTsToRs.buffer
@@ -941,7 +939,6 @@ impl Decoder
     // Removes borrowed array headers before normal Decoder destruction sees the worker.
     private mtd detachWavefrontWorker(worker: *Decoder)
     {
-        worker.zScan.buffer         = null
         worker.ctbRsToTs.buffer     = null
         worker.ctbTsToRs.buffer     = null
         worker.tileId.buffer        = null

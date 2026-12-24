@@ -8,6 +8,7 @@ struct ApplicationNative
 {
     nativeKeyPresses:       [256]Input.Key
     nativeKeyDown:          [256]bool
+    nativeKeyHeldOver:      [256]bool     // Keys pressed in one surface and still held after the focus moved.
     public hotKeysDisabled: bool
     lastClickTime:          [Input.MouseButton]u32
     lastClickPosition:      [Input.MouseButton]Math.Point
@@ -415,10 +416,18 @@ impl Application
             switch kind
             {
             case Linux.XCB_KEY_PRESS, Linux.XCB_KEY_RELEASE:
-                if not surface.isDisabled
+                let packet  = cast(*Linux.xcb_key_press_event_t, cast(*void, event))
+                let pressed = kind == Linux.XCB_KEY_PRESS
+
+                // One press belongs to the surface that had the focus: its repeats and its release
+                // do not start another action in the surface that takes the focus after it.
+                if surface.app.nativeKeyHeldOver[packet.detail]
                 {
-                    let packet = cast(*Linux.xcb_key_press_event_t, cast(*void, event))
-                    LinuxDesktop.dispatchKey(context, surface, packet, kind == Linux.XCB_KEY_PRESS)
+                    surface.app.nativeKeyHeldOver[packet.detail] = pressed
+                }
+                else if not surface.isDisabled
+                {
+                    LinuxDesktop.dispatchKey(context, surface, packet, pressed)
                 }
 
             case Linux.XCB_BUTTON_PRESS, Linux.XCB_BUTTON_RELEASE:

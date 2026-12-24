@@ -52,7 +52,7 @@ impl BorrowAnalyzer
                 let inst = ref function.code[i]
                 if writesValue(inst)
                 {
-                    values[inst.dst] = valueOf(inst, values.toSlice())
+                    values[inst.dst] = inst.op == .Load ? .loadedBy(inst, values[inst.a]) : valueOf(inst, values.toSlice())
                 }
                 else if inst.op != .Nop
                 {
@@ -90,6 +90,31 @@ impl BorrowAnalyzer
         }
 
         return NoPlace
+    }
+
+    // Returns a number that a load reads in the description of a type.
+    private mtd const loadedBy(inst: *const IrInst, address: ViewerValue)->ViewerValue
+    {
+        let data   = ref (unwrap .module).data
+        let size   = cast(u64, sizeOf(inst.type))
+        let offset = address.number + #wrap inst.imm
+        if address.kind != .Data or
+           size > 4 or
+           offset >= data.count or
+           size > data.count - offset or
+           (unwrap .summaries).isVariable(offset)
+        {
+            // An address takes eight bytes, and is not written in the data yet.
+            return {}
+        }
+
+        var number: u64
+        for i in size
+        {
+            number |= cast(u64, data[offset + i]) << cast(u32, i * 8)
+        }
+
+        return {.Number, number}
     }
 
     // Returns where the description of a type is in the data, or `Swag.U64.Max`.
@@ -135,11 +160,18 @@ private func valueOf(inst: *const IrInst, values: [..] const ViewerValue)->Viewe
         let b = values[inst.b]
         return a.kind == .Subject and b.kind == .Number ? ViewerValue{.Subject, a.number + #wrap b.number} : ViewerValue{}
 
+    case .And:
+        let a = values[inst.a]
+        let b = values[inst.b]
+        return a.kind == .Number and b.kind == .Number ? ViewerValue{.Number, a.number & b.number} : ViewerValue{}
+
     case .Eq, .Ne:
         let a      = values[inst.a]
         let b      = values[inst.b]
-        let isSame = a.number == b.number
-        return a.kind == b.kind and
+        let isSame = a.kind == b.kind and a.number == b.number
+        let isNull = a.kind == .Data and b.kind == .Number and b.number == 0
+        return isNull or
+               a.kind == b.kind and
                a.kind != .Unknown
                ? ViewerValue{.Number, isSame == (inst.op == .Eq) ? 1_u64 : 0}
                : ViewerValue{}

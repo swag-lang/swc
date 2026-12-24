@@ -242,10 +242,15 @@ in the `compiler.*` files.
   `tools/windows_tools.py`. These name them and need an edit: `tools/tool.py`, `tools/linux-tests.py`,
   `tools/setup.sh`, `tools/linux.py`, `tools/README.md`, `AGENTS.md`, five skills with their `cpp-coding-rules.md`,
   `bin/PORTABILITY.md` and `how-to-build-swag.md`. No test reads `src/` any more.
+- Evidence: decisions of the owner: no compiler is published in a release of the repository, the compilers at the
+  root of `bin/` go away, and the golden images are recorded again with `swcs`. About 52 of them differ from those of
+  `swc` by one level of color.
 - Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
-  `tools/tool.py` at `swcs`. Decide where the first `swcs` comes from once `src/` is gone, since the repository holds
-  no executable: a release of the repository can hold one for each system. Read the entries of `compiler.*.md` once:
-  each one either still holds for `swcs` or goes with the C++ sources.
+  `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
+  that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the
+  result in an ignored output directory instead of the root of `bin/`, where the compiler looks for the modules today.
+  Record the golden images that differ by one level only, and explain any other one before it is accepted. Read the
+  entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019

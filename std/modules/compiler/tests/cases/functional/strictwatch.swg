@@ -207,7 +207,7 @@ private const Programs: [..] const {wanted: string, source: string} = [
 private const Judged: [..] const {fault: StrictFault, isJudged: bool} = [
     {.EndedView, false},
     {.Released,  false},
-    {.Race,      false},
+    {.Race,      true},
     {.Deadlock,  true},
     {.LockOrder, true}]
 
@@ -269,7 +269,9 @@ private func attack(campaign: *Campaign, seed, count: u32)
             var watcher = StrictWatcher{module: ref program.module, schedule: cast(u64, turn & 3) * 0x5555_5555_5555_5555}
             Swag.require(watcher.start())
             watcher.run(index, seed * #wrap 31 + #wrap turn * 0x1234_5677)
-            Swag.require(watcher.stopped.isEmpty() or watcher.stopped == StoppedByCheck or watcher.stopped == StoppedByLimit)
+            Swag.require(watcher.stopped.isEmpty() or
+                         watcher.stopped == StoppedByCheck or
+                         watcher.stopped == StoppedByLimit)
             fault = watcher.fault
         }
 

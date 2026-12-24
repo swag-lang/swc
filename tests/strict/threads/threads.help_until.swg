@@ -21,7 +21,7 @@ func underALock(low: *Low)
 
 private func helps()
 {
-    Swag.helpUntil(func() => isDone())
+    Swag.helpUntil(func() => isDone())     // swc-expected-error {{strict_err_unbounded_wait}}
 }
 
 func underALockByAFunction(low: *Low)

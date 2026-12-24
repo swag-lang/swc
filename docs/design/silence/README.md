@@ -785,7 +785,9 @@ the screen to its work.
 - Panes: every Scope pane, Explorer or viewer, carries one top bar, 40 high: the **Tree · Folder ·
   File** selector, the pane's navigation and path, then link, add pane and close, with View As,
   Contents and Information for a file. It alone names the file and carries its cross: no chip, no
-  title-strip duplicate. The bottom line keeps the state and the viewer's own actions. A narrow
+  title-strip duplicate. A glyph on the edge two panes share cuts or restores their link, and a
+  drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
+  the viewer's own actions. A narrow
   pane folds the selector into one button and drops readings before it cuts the name. Over a film,
   and in full screen, the bar floats and comes and goes with the viewer's commands. The
   [pane design](../multiview/panes.md) holds the rest.

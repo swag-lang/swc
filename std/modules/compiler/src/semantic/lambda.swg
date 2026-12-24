@@ -23,7 +23,8 @@ struct ClosureCapture
     token:     TokenId          // Name in the source
     type:      TypeId           // Type of the value, or of the variable at the captured address
     offset:    u64              // Place among the captured bytes
-    isAddress: bool             // Captured with `ref`
+    isAddress: bool             // Captured with `ref` or `const`
+    isLent:    bool             // Captured with `const`: the closure only reads it
     flags:     OperandFlags     // What the closure can do with it
     isFixed:   bool             // The name itself cannot be written, although its fields can
 }
@@ -84,7 +85,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
         let isOwn   = not isGiven or tree.child(child, Slot.LambdaParam.Type) != 0
         var param   = readParam(ref inner, child, isOwn ? statedNode(tree, children, i) : 0_u32, isGiven ? program.types.paramOf(expected, i + skipped) : Native.Invalid)
         param.isMove = param.isMove or not isOwn and program.types.movesParam(expected, i + skipped)
-        isWrong = isWrong or param.type == Native.Invalid
+        isWrong      = isWrong or param.type == Native.Invalid
         params.add(param)
     }
 
@@ -163,7 +164,8 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
         let last    = tree.kindOf(node) == .MemberAccessExpr ? tree.child(node, Slot.MemberAccessExpr.Name) : node
         let token   = renamed != NoToken ? renamed : tree.node(last).token
         var item    = ClosureCapture{name: program.nameOf(body.unit, token), token: token}
-        item.isAddress = flags & NodeFlag.CaptureAddress != 0
+        item.isLent    = flags & NodeFlag.CaptureConst != 0
+        item.isAddress = item.isLent or flags & NodeFlag.CaptureAddress != 0
         let text = program.names.get(item.name)
         for ref known in deref captures where known.name == item.name
         {
@@ -188,10 +190,13 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
 
         item.type    = value.type
         item.isFixed = not item.isAddress and flags & NodeFlag.CaptureVar == 0
-        let isOwn = item.isAddress and value.flags & .Parameter != .Zero and not body.isAggregate(value.type)
+        let isOwn = item.isAddress and
+                    not item.isLent and
+                    value.flags & .Parameter != .Zero and
+                    not body.isAggregate(value.type)
         item.flags = isOwn or item.isFixed and body.isAggregate(value.type) or flags & NodeFlag.CaptureVar != 0
                      ? .Mutable
-                     : item.isAddress ? value.flags & (OperandFlags.Mutable | .Parameter) : .Parameter
+                     : item.isLent ? .Zero : item.isAddress ? value.flags & (OperandFlags.Mutable | .Parameter) : .Parameter
         let record = deref body.typeOf(value.type)
         let size   = item.isAddress ? 8_u64 : record.size
         let align  = item.isAddress ? 8_u64 : Math.max(cast(u64, record.align), 1)
@@ -252,15 +257,19 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
 
     if item.isAddress
     {
-        if value.flags & .Let
+        if value.flags & .Let and not item.isLent
         {
             return body.rejectToken(.SemaErrClosureCaptureLetByRef, node, {"sym", program.names.get(body.nameOf(node))})
         }
 
         // What holds the address can change the place without being seen.
-        forgetPath(body, value.path)
         let path = value.path != 0 ? value.path : pathOf(body, node)
-        if path != 0
+        if not item.isLent
+        {
+            forgetPath(body, value.path)
+        }
+
+        if path != 0 and not item.isLent
         {
             body.locals[rootOf(body, path) - 1].isShared = true
         }

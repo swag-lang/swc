@@ -416,9 +416,16 @@ impl MemoryChecker
         let types = ref .program!.types
         var slotOf: Array!{u32}
         reset(ref slotOf, code.values.count, NoValue)
-        for ref inst in code.code where inst.op == .SlotAddress and inst.imm == 0 and .writes[inst.dst] == 1
+        for ref inst in code.code where inst.dst != NoValue and .writes[inst.dst] == 1
         {
-            slotOf[inst.dst] = inst.a
+            if inst.op == .SlotAddress and inst.imm == 0
+            {
+                slotOf[inst.dst] = inst.a
+            }
+            else if inst.op == .Copy
+            {
+                slotOf[inst.dst] = slotOf[inst.a]
+            }
         }
 
         for i in code.slots.count

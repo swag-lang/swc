@@ -252,7 +252,9 @@ impl MemoryChecker
         }
     }
 
-    // An error that a call raises can show all that the call received.
+    // An error that a call raises can show the texts that the call received.
+    //
+    // The object of a pointer is not one of them: the code that raises an error cannot say yet that this one shows it.
     private mtd readError(info: *const FunctionInfo, args: [..] const IrValue, params: [..] const MemoryPlace)
     {
         if not info.isFallible or args.count == 0 or not .isAddress(args[args.count - 1])
@@ -260,8 +262,9 @@ impl MemoryChecker
             return
         }
 
+        let program = unwrap .program
         var shown: Array!{MemoryPlace}
-        for i in params.count where params[i].region != NoValue and .types.hasView(.program!.params[info.firstParam + i].type)
+        for i in params.count where params[i].region != NoValue and canSay(program.types.storageKind(program.types.plainOf(program.params[info.firstParam + i].type)))
         {
             shown.add(params[i])
         }
@@ -701,3 +704,6 @@ impl MemoryChecker
         }
     }
 }
+
+// Returns whether a parameter is something that an error says, as a name or a text.
+private func canSay(kind: TypeKind)->bool => kind == .String or kind == .CString or kind == .Slice or kind == .Any

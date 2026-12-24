@@ -406,7 +406,7 @@ impl MemoryChecker
             return
         }
 
-        for i in .graph.regions.count where .graph.regions[i].up == i
+        for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isShowing
         {
             if .outside[i] + kind > 2 and .types.ownsInside(type, .graph.regions[i].type) and (i != region or kind == OfOthers)
             {

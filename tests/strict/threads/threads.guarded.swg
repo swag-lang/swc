@@ -69,7 +69,6 @@ func globalAlone()
 }
 
 func addsWithTheLock(cache: *Cache)
-    where ends cache.items
     where holds cache.lock
 {
     cache.items.add(String.from("a"))

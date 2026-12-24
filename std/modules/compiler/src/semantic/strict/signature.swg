@@ -166,10 +166,7 @@ impl StrictSignatures
             {
                 item.clauses = program.clauses[info.firstClause until info.firstClause + info.clauseCount]
             }
-            else if program.units[info.unit].isStrict and isOnlyInSource(program, info)
-            {
-                item.isInferred = true
-            }
+            item.isInferred = program.units[info.unit].isStrict and isOnlyInSource(program, info) and not saysMemory(item.clauses)
 
             readResult(me, program, info, item)
             let isMethod = info.container != 0 and
@@ -273,6 +270,17 @@ impl StrictSignatures
             return false
         }
     }
+}
+
+// Returns whether one of the clauses is about storage: the others say nothing of what the body does with it.
+private func saysMemory(clauses: [..] const Clause)->bool
+{
+    for ref clause in clauses where clause.kind == .Result or clause.kind == .Keeps or clause.kind == .Ends or clause.kind == .Drops
+    {
+        return true
+    }
+
+    return false
 }
 
 // Returns whether only the source of a function can call it.

@@ -66,6 +66,10 @@ func videoRequirePicture(picture: *const PlanarFrame, name: string, index: u64)
 func videoRequireNearbyPictures(path, name: string, count, pieceCount: u64, isPlaced: bool)
 {
     const Checks = 5_u64
+    // Held, the index of the whole file cannot arrive before the first answer does. A file that does not say where
+    // its pictures are waits for that index, so it stays free.
+    Atomic.exchange(ref g_HoldIndexing, isPlaced ? 1 : 0)
+    defer Atomic.exchange(ref g_HoldIndexing, 0)
     var reader = expect Reader.open(path)
     let total  = count * pieceCount
     let isLong = not reader.frameCount()
@@ -86,10 +90,8 @@ func videoRequireNearbyPictures(path, name: string, count, pieceCount: u64, isPl
 
     // The first one was asked for before anything else could be read.
     Swag.require(not isLong or not isPlaced or positions[0].isProvisional)
-    while not reader.frameCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    Atomic.exchange(ref g_HoldIndexing, 0)
+    reader.waitForIndex()
 
     Swag.require(reader.frameCount() == total)
     for position, index in positions
@@ -298,13 +300,7 @@ impl EncodedStreamCheck
 // Waits until the Matroska reader has indexed its sound tracks, which it does in the background.
 func waitForMatroskaAudio(reader: *Reader, count: u32)
 {
-    var attempts: u32
-    while reader.audioTrackCount() != count and attempts < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        attempts += 1
-    }
-
+    reader.waitForIndex()
     Swag.require(reader.audioTrackCount() == count)
 }
 

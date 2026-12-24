@@ -109,14 +109,7 @@ using Core, Ogl, Win32
     defer gpu.end()
     defer gpu.removeTexture(ref texture)
     defer fence.release()
-    var watch: Time.Stopwatch
-    watch.start()
-    while fence.poll() == .Pending and watch.elapsedMilliseconds() < 5_000
-    {
-        Sleep(1)
-    }
-
-    Swag.require(fence.poll() == .Complete)
+    Swag.require(fence.wait() and fence.poll() == .Complete)
     var target = gpu.createRenderTarget(32, 24)
     defer gpu.deleteRenderTarget(ref target)
     var painter = Painter.create(gpu)

@@ -520,6 +520,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameRate()->FrameRate   => .index.whole.frameRate()
     mtd impl durationInSeconds()->f64 => .index.whole.durationInSeconds()
     mtd impl isIndexing()->bool       => .index.whole.isGrowing()
+    mtd impl waitForIndex() { .index.whole.waitForIndex() }
     mtd impl requestCancel() { .index.whole.requestCancel() }
 }
 

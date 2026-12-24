@@ -118,6 +118,9 @@ internal interface IDeferredDecoder
 
     // Whether another thread still indexes the stream.
     mtd isIndexing()->bool
+
+    // Returns once no other thread indexes the stream.
+    mtd waitForIndex()
     mtd requestCancel()
 }
 
@@ -812,6 +815,19 @@ impl Reader
     // index stopped at damage or because of [[Video.Reader.requestCancel]], and before a Matroska file, which starts
     // its index with the first frame, has decoded one.
     mtd const isIndexing()->bool => .deferred ? .deferred.isIndexing() : false
+
+    // Waits until the stream is indexed, on other threads included.
+    //
+    // Then [[Video.Reader.frameCount]], the duration and the tracks no longer change until a later decode asks for
+    // another part of the sound. This also waits for the sound that opening a Matroska file reads beside the
+    // pictures. An index stopped by damage or by [[Video.Reader.requestCancel]] ends the wait too, and leaves the
+    // frame count at zero.
+    //
+    // Call it from the thread that decodes. It returns at once for a stream that nothing indexes.
+    mtd waitForIndex()
+    {
+        .deferred?.waitForIndex()
+    }
 
     // Requests cancellation of deferred container indexing.
     //

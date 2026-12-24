@@ -977,8 +977,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
         try verifyStrips(input, truncated)
     })
 
-    let completed = expect finished.waitFor(Time.Duration.fromSeconds(10))
-    Swag.require(completed)
+    finished.wait()
     expect group.join()
 }
 

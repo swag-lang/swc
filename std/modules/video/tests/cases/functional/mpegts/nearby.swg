@@ -180,6 +180,9 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
         }
 
         let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-ts-avc-open-gop-wrap.sha256"))
+        // Held, the index cannot reach the end of the file before the answers that do not have it.
+        Atomic.exchange(ref g_HoldIndexing, 1)
+        defer Atomic.exchange(ref g_HoldIndexing, 0)
         var reader = expect Reader.open(file.path)
         let end    = cast(f64, total) * FixtureSeconds
         Swag.require(Math.abs(reader.durationInSeconds() - end) < 0.1)
@@ -245,10 +248,7 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
         Swag.require(Math.abs((position.seconds - FixtureLead) * 25 - cast(f64, rank)) < 0.01)
     }
 
-    while not reader.frameCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    reader.waitForIndex()
 
     for position, index in positions
     {
@@ -290,10 +290,7 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
         Swag.require(Math.abs(position.seconds - seconds) < end / 50)
     }
 
-    while not reader.frameCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    reader.waitForIndex()
 
     var picture: PlanarFrame
     for position, index in positions

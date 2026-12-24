@@ -175,81 +175,39 @@ impl IAllocator for AudioTeardownAllocator
 
     var file  = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"))
     let voice = expect Voice.create(ref file)
-    var recycledWhileLocked = false
-    scope {
-        voice.dataMutex.lock()
-        defer voice.dataMutex.unlock()
-        voice.destroy()
-
-        // Wait until the update thread has taken the queued registration and destroy commands.
-        var commandsPending = true
-        var attempt         = 0
-        while attempt < 1000
-        {
-            attempt += 1
-            g_Driver.mutexVoicesToUpdate.lock()
-            commandsPending = not g_Driver.voicesToUpdate.isEmpty()
-            g_Driver.mutexVoicesToUpdate.unlock()
-            if not commandsPending
-            {
-                break
-            }
-
-            Threading.Thread.sleep(1_ms)
-        }
-
-        Swag.require(not commandsPending, "audio update thread did not take the destroy command")
-
-        // Keep waking the worker so a completed destroy reaches the visible recycler list.
-        attempt = 0
-        while attempt < 1000
-        {
-            attempt += 1
-            g_Driver.wakeupUpdate.signal()
-            Threading.Thread.sleep(1_ms)
-            g_Driver.mutexRecycleVoices.lock()
-            for recycledVoice in g_Driver.toRecycleVoices
-            {
-                if recycledVoice == voice
-                {
-                    recycledWhileLocked = true
-                }
-            }
-
-            g_Driver.mutexRecycleVoices.unlock()
-            if recycledWhileLocked
-            {
-                break
-            }
-        }
-    }
-
-    Swag.require(not recycledWhileLocked, "voice was recycled while its data mutex was held")
-
-    var recycledAfterUnlock = false
-    var attempt = 0
-    while attempt < 1000
+    // The update thread moves a destroyed voice to the recycle list on the pass that follows its destruction.
+    func isRecycled(voice: *Voice)->bool
     {
-        attempt += 1
         g_Driver.wakeupUpdate.signal()
-        Threading.Thread.sleep(1_ms)
         g_Driver.mutexRecycleVoices.lock()
+        defer g_Driver.mutexRecycleVoices.unlock()
         for recycledVoice in g_Driver.toRecycleVoices
         {
             if recycledVoice == voice
             {
-                recycledAfterUnlock = true
+                return true
             }
         }
 
-        g_Driver.mutexRecycleVoices.unlock()
-        if recycledAfterUnlock
-        {
-            break
-        }
+        return false
     }
 
-    Swag.require(recycledAfterUnlock, "voice was not recycled after releasing its data mutex")
+    scope
+    {
+        voice.dataMutex.lock()
+        defer voice.dataMutex.unlock()
+        Atomic.exchange(ref g_DriverBlockedDestroys, 0)
+        voice.destroy()
+
+        Threading.waitUntil("the audio update thread to wait for the voice it destroys", func|voice|()->bool
+        {
+            return Atomic.get(ref g_DriverBlockedDestroys) != 0 or isRecycled(voice)
+        })
+
+        Swag.require(Atomic.get(ref g_DriverBlockedDestroys) != 0 and not isRecycled(voice), "voice was recycled while its data mutex was held")
+    }
+
+    Threading.waitUntil("the voice to be recycled after its data mutex is released", func|voice|()->bool => isRecycled(voice))
 }
 
 // Repeated destroy requests queue one destruction for a voice.

@@ -36,14 +36,6 @@ func repeatFixture(name: string, tail: [..] const u8 = [])->LongFile
     return result
 }
 
-func waitForIndex(reader: *Reader)
-{
-    while not reader.frameCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-}
-
 func requirePicture(reader: *Reader, hashes: *const Array!{u8}, index: u64)
 {
     var picture: PlanarFrame
@@ -81,6 +73,9 @@ func requirePicture(reader: *Reader, hashes: *const Array!{u8}, index: u64)
 
     // The last picture of the file is not known before all of it is read.
     requirePicture(ref reader, ref hashes, total - 1)
+
+    // The picture can be there a moment before the index says that it is whole.
+    reader.waitForIndex()
     Swag.require(reader.frameCount() == total)
     Swag.require((unwrap reader.audioTrack(0)).durationInSeconds() > expected * 0.9)
     for index in [17_u64, total / 2 + 13, 9]
@@ -104,10 +99,8 @@ func requirePicture(reader: *Reader, hashes: *const Array!{u8}, index: u64)
     let first = unwrap index.windows[0]
     let known = first.info.frameCount
     Swag.require(first.isPrefix and known > 40 and known < file.copies * 40 / 2)
-    while not index.frameCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    index.waitForIndex()
+    Swag.require(index.frameCount() != 0)
 
     let whole = index.latest()
     Swag.require(whole != first and not whole.isPrefix)
@@ -136,7 +129,7 @@ func requirePicture(reader: *Reader, hashes: *const Array!{u8}, index: u64)
         var picture: PlanarFrame
         expect reader.decodeFramePlanesInto(ref picture, 0)
         Swag.require(reader.audioTrackCount() == cast(u32, isProgram))
-        waitForIndex(ref reader)
+        reader.waitForIndex()
         Swag.require(reader.frameCount() == total)
         expect reader.decodeFramePlanesInto(ref picture, total - 1)
     }
@@ -162,17 +155,20 @@ func hasToneAt(sound: *const SoundFile, seconds, expected: f64)->bool
 // Opens the long sound `path`, which lasts `duration` seconds, and requires that its beginning plays first.
 func requireLongSound(path: string, duration: f64, tolerance = 0.05)
 {
-    let reader = expect Reader.open(path)
+    // Held, the index of the whole file cannot arrive before the one of the beginning is looked at.
+    Atomic.exchange(ref g_HoldIndexing, 1)
+    defer Atomic.exchange(ref g_HoldIndexing, 0)
+    var reader = expect Reader.open(path)
     Swag.require(reader.width() == 0 and reader.frameCount() == 0 and reader.audioTrackCount() == 1)
 
     // The index of the beginning stays with the reader.
     let first = unwrap reader.audioTrack(0)
     Swag.require(Math.abs(reader.durationInSeconds() - duration) < duration / 100)
     Swag.require(hasToneAt(first, 1, 440))
-    while reader.isIndexing()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    Swag.require(reader.isIndexing())
+    Atomic.exchange(ref g_HoldIndexing, 0)
+    reader.waitForIndex()
+    Swag.require(not reader.isIndexing())
 
     let whole = unwrap reader.audioTrack(0)
     Swag.require(first != whole and first.sampleFrameCount() < whole.sampleFrameCount() / 2)
@@ -294,15 +290,16 @@ func writeLongFile(bytes: [..] const u8, extension: string)->LongFile
 #test
 {
     let file   = repeatFixture("ffmpeg-ts-avc-open-gop-wrap.ts")
+    // Held, the background pass cannot complete before the cancellation.
+    Atomic.exchange(ref g_HoldIndexing, 1)
+    defer Atomic.exchange(ref g_HoldIndexing, 0)
     var reader = expect Reader.open(file.path)
+    Swag.require(reader.frameCount() == 0)
     reader.requestCancel()
-    if not reader.frameCount()
-    {
-        var rejected: Swag.Error
-        var picture:  PlanarFrame
-        discard catch reader.decodeFramePlanesInto(ref picture, file.copies * 40 - 1) into rejected
-        Swag.require(rejected.value() != null)
-    }
 
+    var rejected: Swag.Error
+    var picture:  PlanarFrame
+    discard catch reader.decodeFramePlanesInto(ref picture, file.copies * 40 - 1) into rejected
+    Swag.require(rejected.value() != null)
     reader.close()
 }

@@ -164,26 +164,26 @@ func referenceImage(name: string)->Image
     var path  = videoFixturePath(GridPicture)
     let bytes = expect File.readAllBytes(path)
     let input = bytes.toSlice()
-    var entered, ready: Swag.AtomicFlag
-    var task: Swag.Task!{Image}
+    var entered, ready: Sync.Event
+    entered.init()
+    ready.init()
+
+    // A thread of its own, so that no worker count can make the submission run here and wait for itself. The task
+    // comes first, to outlive the thread that runs it.
+    var task:   Swag.Task!{Image}
+    var worker: Swag.Executor
+    worker.start()
     task.submit(func|ref path, input, ref entered, ref ready|()->Image fail
     {
-        discard entered.raise()
-        while not ready.isRaised()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
+        entered.signal()
+        ready.wait()
         Swag.require(Swag.isCancelled())
         return try Image.decode(path, input)
-    })
+    },
+                executor: ref worker)
 
-    while not entered.isRaised()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
+    entered.wait()
     task.cancel()
-    discard ready.raise()
+    ready.signal()
     requireError(try task.take(), Heif.DecodeCancelledError)
 }

@@ -416,6 +416,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameRate()->FrameRate   => .index.frameRate()
     mtd impl durationInSeconds()->f64 => .index.durationInSeconds()
     mtd impl isIndexing()->bool       => .index.isGrowing()
+    mtd impl waitForIndex() { .index.waitForIndex() }
     mtd impl requestCancel() { .index.requestCancel() }
 }
 

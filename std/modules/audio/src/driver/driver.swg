@@ -10,6 +10,9 @@ using Core, Core.Errors
     }
 
     var g_DriverCreateFailure: DriverCreateFailure
+
+    // Destroy commands that found the voice in use and had to wait for it.
+    var g_DriverBlockedDestroys: u32
 }
 
 enum UpdateCommand
@@ -111,7 +114,19 @@ internal func updateThreadProc(th: *const Threading.Thread)
 
             case .Destroy:
                 scope {
-                    voice.dataMutex.lock()
+                    #static if #command == Swag.CompilerCommand.Test
+                    {
+                        if not voice.dataMutex.tryLock()
+                        {
+                            Atomic.add(ref g_DriverBlockedDestroys, 1)
+                            voice.dataMutex.lock()
+                        }
+                    }
+                    else
+                    {
+                        voice.dataMutex.lock()
+                    }
+
                     defer voice.dataMutex.unlock()
                     voice.setState(.PendingDestroy)
                     catch voice.stopNative()

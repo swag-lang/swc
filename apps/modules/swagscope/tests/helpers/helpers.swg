@@ -325,6 +325,23 @@ func completeViewerRetirement(host: *Testing.HeadlessHost, window: *ViewerWindow
     }
 }
 
+// Delivers the ends of the work that a closed viewer still had, until its window is empty.
+//
+// Closing puts the empty window off while a viewer retires, however short its work: always call this before looking at
+// the window.
+func completeViewerClosing(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    for 4_096 where not window.pendingEmpty.isEmpty()
+    {
+        Swag.drainWork()
+        host.pump()
+        host.fireTimer(window.startupTimer)
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(window.pendingEmpty.isEmpty(), "the viewer did not retire")
+}
+
 func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     defer completeContentsProbe(host, window)

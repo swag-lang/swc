@@ -125,7 +125,7 @@ func tokenLocation(program: *Program, unit: u32, token: TokenId, function: strin
 }
 
 // Returns the source that holds a position, or `unit` when there is none.
-private func unitAt(program: *const Program, position, unit: u32)->u32
+func unitAt(program: *const Program, position, unit: u32)->u32
 {
     if holds(ref program.units[0], position)
     {

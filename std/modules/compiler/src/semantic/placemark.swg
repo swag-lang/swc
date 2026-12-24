@@ -104,10 +104,26 @@ func keepInFrame(body: *Body, place: Operand)
     }
 }
 
-// Tells whether what a field points to ends with the value around it: such is the buffer of a type that
-// releases it, and what the program says with `Swag.Owns`.
+// Tells the analyses which field of a value the code names.
+//
+// What the field points to ends with the value around it when it is the buffer of a type that releases it, or when the program
+// says so with `Swag.Owns`.
 func nameField(body: *Body, subject: Operand, field: *const Field)
 {
+    if body.builder.isStrict and subject.kind == .Place
+    {
+        body.builder.markField({
+            at: cast(u32, body.builder.target.code.count),
+            address: subject.first,
+            offset: subject.bits + field.offset,
+            place: field.offset,
+            owner: subject.type,
+            type: field.type,
+            name: field.name,
+            uses: field.uses,
+            position: body.builder.position})
+    }
+
     let program = body.program
     let kind    = program.types.kindOf(field.type)
     let owner   = program.types.kindOf(subject.type)

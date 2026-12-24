@@ -27,9 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. Three are left: whether code
-  that is not strict stays in the language at the end, `lends <place>` alone, and a capture `|#move name|`.
-- Next: the owner chooses the first one before step 6, and the two others before the tasks of `pixel` and `core` are strict.
+- Evidence: ten [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+  that is not strict stays in the language at the end.
+- Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 
@@ -112,10 +112,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   wants a time limit elsewhere: `threads.help_until.swg`.
 - Hole, found by the generator: the call of a closure is not seen as a use of what it captured by reference. A task and a closure
   of the same function then race: `threads.lend_closure.swg`.
-- Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
-  moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
-- Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
-  loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
+- Evidence: `lends <place>` alone and `func|#move name|` are in the language since 2026-12-24. Nothing checks yet the first one
+  against the loops of the body, nor takes a moved capture as storage of the task alone.
 - Question: the design does not say what a lock without a level is. Taken: it is right alone or under a lock of a module that imports
   this one, and refused with any other one.
 - Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.

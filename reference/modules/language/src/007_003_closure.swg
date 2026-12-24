@@ -9,8 +9,8 @@ their surrounding scope. Up to 64 bytes can be captured without heap allocation.
 A by-value capture is a plain byte copy into the closure: the closure never runs
 'opPostCopy' on the way in and never drops the captured value. Only simple types
 (without 'opDrop', 'opPostCopy', or 'opPostMove', and not marked '#[Swag.NoCopy]')
-can therefore be captured by value; other types must be captured by address
-with 'ref'.
+can therefore be captured by value; other types are captured by address with 'ref',
+or taken with '#move'.
 
 The copy is read-only unless the capture is written 'var'. Because the copy is
 storage of the closure's own, the capture list states its mutability rather than
@@ -186,4 +186,60 @@ first assignment. Use 'ref' instead of 'var' to write the outer variable itself.
     writable()
     Swag.require(counter == 1)
     Swag.require(readOnly() == 0)     // The read-only capture copied the original value
+}
+
+/**
+# Taking a Value with '#move'
+
+A '#move' capture gives the variable to the closure, whatever its type is. The variable is
+then moved, as after any '#move'. The closure can change the value, keeps it from a call to the
+next one, and releases it at its own end.
+
+Such a closure is a 'Swag.MovedFunc!{F}', where 'F' is the type that it would have without
+'#move'. It is called like any closure and cannot be copied: hand it over with '#move'. A
+'parallel for' cannot take a value this way, because several tasks run its body.
+*/
+#test
+{
+    var count = 0
+
+    struct Owner
+    {
+        count: maybe *s32
+        value: s32
+    }
+
+    impl Owner
+    {
+        mtd opDrop()
+        {
+            if .count
+            {
+                deref .count += 1
+            }
+        }
+    }
+
+    func run(work: #move Swag.MovedFunc!{func||()->s32})->s32 => work() + work()
+
+    var owner = Owner{ref count, 10}
+    let sum   = run(func|#move owner|()->s32
+        {
+            owner.value += 1
+            return owner.value
+        })
+
+    Swag.require(sum == 11 + 12)
+    Swag.require(count == 1)
+}
+
+/**
+A task owns what its closure took, and releases it once the closure has run.
+*/
+#test
+{
+    var values = [1, 2, 3]
+    var task: Swag.Task!{s32}
+    task.submit(func|#move values|() => values[0] + values[1] + values[2])
+    Swag.require(assume task.take() == 6)
 }

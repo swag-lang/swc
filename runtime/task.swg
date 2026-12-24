@@ -143,6 +143,9 @@ struct Task!{T = void}
     // The work itself, when it can fail.
     fallibleBody: maybe func||()->T fail
 
+    // Releases what the body owns once it has run, or null.
+    release: maybe func(*void)
+
     // The error the last run raised, if it failed.
     failure: Error
 
@@ -199,6 +202,34 @@ impl Task
         .prepare(notify, priority)
         .plainBody    = null
         .fallibleBody = body
+
+        let task = me
+        .run = func|task|() { task.runFallibleBody() }
+        dispatchWork(ref .node, priority, executor)
+    }
+
+    // Submits `body` for one execution.
+    //
+    // The task owns what the closure captured with `#move`, and releases it once `body` has run.
+    mtd submit(body: #move MovedFunc!{func||()->T}, notify: maybe func||() = null, priority = TaskPriority.Normal, executor: maybe *Executor = null)
+    {
+        .prepare(notify, priority)
+        .fallibleBody = null
+        .release      = body.moveInto(cast(*func||()->T, ref .plainBody))
+
+        let task = me
+        .run = func|task|() { task.runPlainBody() }
+        dispatchWork(ref .node, priority, executor)
+    }
+
+    // Submits a `body` that can fail for one execution; [[Swag.Task.take]] raises its error.
+    //
+    // The task owns what the closure captured with `#move`, and releases it once `body` has run.
+    mtd submit(body: #move MovedFunc!{func||()->T fail}, notify: maybe func||() = null, priority = TaskPriority.Normal, executor: maybe *Executor = null)
+    {
+        .prepare(notify, priority)
+        .plainBody = null
+        .release   = body.moveInto(cast(*func||()->T fail, ref .fallibleBody))
 
         let task = me
         .run = func|task|() { task.runFallibleBody() }
@@ -287,39 +318,52 @@ private impl Task
     // Runs a body that cannot fail and stores its value.
     mtd runPlainBody()
     {
-        let body = .plainBody
-        if not body
+        if .plainBody == null
         {
             return
         }
 
+        // The body is called where it is, since the call can change what it owns.
         #static if T == void
         {
-            body()
+            .plainBody()
         }
         else
         {
-            .result = body()
+            .result = .plainBody()
         }
+
+        runRelease(ref .release, ref .plainBody)
     }
 
     // Runs a body that can fail and stores its value or its error.
     mtd runFallibleBody()
     {
-        let body = .fallibleBody
-        if not body
+        if .fallibleBody == null
         {
             return
         }
 
         #static if T == void
         {
-            catch body() as e { .failure.capture(e) }
+            catch .fallibleBody() as e { .failure.capture(e) }
         }
         else
         {
-            catch { .result = try body() } as e { .failure.capture(e) }
+            catch { .result = try .fallibleBody() } as e { .failure.capture(e) }
         }
+
+        runRelease(ref .release, ref .fallibleBody)
+    }
+}
+
+// Releases what a closure owns, after its call.
+internal func runRelease(release: *maybe func(*void), body: *void)
+{
+    if let run = deref release
+    {
+        deref release = null
+        run(captureOf(body))
     }
 }
 
@@ -391,6 +435,7 @@ struct GroupChild
     using node:   WorkNode                // Scheduler state and dynamic identity.
     body:         maybe func||()          // The child's work, when it cannot fail.
     fallibleBody: maybe func||() fail     // The child's work, when it can fail.
+    release:      maybe func(*void)       // Releases what the body owns once it has run, or null.
     group:        maybe *TaskGroup        // The group the child belongs to.
 }
 
@@ -503,6 +548,28 @@ impl TaskGroup
         let child = .prepareChild()
         child.body         = null
         child.fallibleBody = body
+        submitWork(ref child.node)
+    }
+
+    // Creates a child task running `body`, and submits it.
+    //
+    // The child owns what the closure captured with `#move`, and releases it once `body` has run.
+    mtd spawn(body: #move MovedFunc!{func||()})
+    {
+        let child = .prepareChild()
+        child.fallibleBody = null
+        child.release      = body.moveInto(cast(*func||(), ref child.body))
+        submitWork(ref child.node)
+    }
+
+    // Creates a child task running `body`, which can fail, and submits it.
+    //
+    // The child owns what the closure captured with `#move`, and releases it once `body` has run.
+    mtd spawn(body: #move MovedFunc!{func||() fail})
+    {
+        let child = .prepareChild()
+        child.body    = null
+        child.release = body.moveInto(cast(*func||() fail, ref child.fallibleBody))
         submitWork(ref child.node)
     }
 
@@ -656,6 +723,13 @@ private func groupChildEntry(node: *WorkNode)
         return
     }
 
+    if child.release
+    {
+        // What the body owns is changed and released in the storage of the child.
+        runInScope(ref group.cancelScope, func|child|() { runOwningChild(child) })
+        return
+    }
+
     if let body = child.body
     {
         runInScope(ref group.cancelScope, body)
@@ -664,6 +738,19 @@ private func groupChildEntry(node: *WorkNode)
 
     // A body that can fail runs inside its own handler, so its error reaches the group.
     runInScope(ref group.cancelScope, func|child|() { runFallibleChild(child) })
+}
+
+private func runOwningChild(child: *GroupChild)
+{
+    if child.body != null
+    {
+        child.body()
+        runRelease(ref child.release, ref child.body)
+        return
+    }
+
+    catch (unwrap child.fallibleBody)() as e { child.group!.recordFailure(e) }
+    runRelease(ref child.release, ref child.fallibleBody)
 }
 
 private func runFallibleChild(child: *GroupChild)

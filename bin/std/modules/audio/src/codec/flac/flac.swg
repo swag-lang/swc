@@ -1742,4 +1742,4 @@ internal func sampleBits(config: [..] const u8)->u32 fail
     return codec.info.bitsPerSample
 }
 
-internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, decodeRange: ref tryDecodeFlacRange, canWriteFloat32: true)
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, canWriteFloat32: true)

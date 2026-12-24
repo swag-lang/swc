@@ -138,6 +138,9 @@ that `swcs` has to reach, not work on `swc`.
   yet (std.compiler.022).
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
+- Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
+  `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
+  before the rename, which needs every session to pause.
 - Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools. Measure the figures of
   `performance.md` again with `swcs`.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swcs` and every

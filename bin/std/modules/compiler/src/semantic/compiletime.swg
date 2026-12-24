@@ -1344,6 +1344,12 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     let place = cast(u32, image.sources.count)
     image.places.add(target, place)
     image.sources.add(target)
+    if program.evaluated.count <= target
+    {
+        program.evaluated.resize(target + 1)
+    }
+
+    program.evaluated[target] = true
     image.versions.add(info.version)
 
     // This one can be written again while the others are.

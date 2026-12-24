@@ -323,7 +323,7 @@ Operating-system integrations, including native accessibility and input methods,
   changing raster caching.
 - Done when: the normal path meets its measured usable-frame target with both palettes, mixed
   DPI and SVG overrides. Include explicit files, large libraries and unreadable saved selections.
-- Related: std.gui.054, std.gui.057, std.gui.059, compiler.codegen.017
+- Related: std.gui.054, std.gui.057, std.gui.059
 
 ### std.gui.063 — Copied files have not been pasted into a Linux file manager
 

@@ -622,7 +622,10 @@ internal func refreshKeyboardMap(context: *Context)->bool
             discard Linux.dlclose(context.keyboardLibrary)
         }
 
-        context.xcb_disconnect(unwrap context.connection)
+        // The renderer of the application can still hold its context.
+        let connection = unwrap context.connection
+        Pixel.Ogl.Platform.Xcb.releaseConnection(connection)
+        context.xcb_disconnect(connection)
         discard Linux.dlclose(unwrap context.library)
         Memory.delete(context)
         g_Context = null

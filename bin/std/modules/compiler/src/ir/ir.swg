@@ -245,6 +245,7 @@ struct IrHostFunction
     public params:     Array!{IrType}        // Type of each parameter
     public library:    String                // Shared library that holds it, such as `libc.so.6`, or nothing when the caller of the compiler provides it
     public archive:    String                // Archive or object that a file takes it from, or nothing; only [[Compiler.compileProgram]] uses it
+    public isShared:   bool                  // `library` is one that this compiler made, whose functions only a program can call
 
     // Types of the two registers of a structure that it returns, `I64` or `F64`, or `Void` for none.
     //

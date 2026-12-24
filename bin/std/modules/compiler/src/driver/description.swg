@@ -105,6 +105,10 @@ impl Description
         appendField(text, "Module file", placeOf(options, options.moduleFile))
         appendField(text, "Output directory", placeOf(options, options.outputDirectory))
         appendField(text, "Work directory", placeOf(options, options.workDirectory))
+        appendField(text, "Export API directory", placeOf(options, options.exportDirectory))
+        appendList(text, "Import API modules", options.importModules.toSlice())
+        appendList(text, "Import API directories", options.importDirs.toSlice())
+        appendList(text, "Import API files", options.importFiles.toSlice())
         appendList(text, "Source directories", options.directories.toSlice())
         appendList(text, "Source files", options.files.toSlice())
     }

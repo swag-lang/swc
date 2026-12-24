@@ -602,7 +602,7 @@ impl MemoryChecker
         {
             for ref clause in signature.clauses where clause.kind == .Result
             {
-                for ref written in .program!.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+                for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
                     let known = placeOf(.program, info, written)
                     let place = .resolveKnown(ref known)
@@ -710,7 +710,7 @@ impl MemoryChecker
                     continue
                 }
 
-                for ref written in .program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+                for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
                     isSaid = isSaid or written.root == .Param and written.index == root.index
                 }

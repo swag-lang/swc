@@ -332,7 +332,7 @@ impl MemoryChecker
         let signature = .signatures!.of(.index)
         for ref clause in signature.clauses where clause.kind == .Ends
         {
-            for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
                 let place = placeOf(program, info, written)
                 if place.root == .Class

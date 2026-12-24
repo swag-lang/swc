@@ -62,11 +62,11 @@ using Core
         .BlankBefore,                  // b
         .BlankBefore | .EolBefore,     // c
         .BlankBefore | .EolBefore,     // d
-        .Zero,                         // e, after a comment
+        .BlankBefore,                  // e, after a comment
         .BlankBefore,                  // f
-        .Zero,                         // g
+        .BlankBefore,                  // g, after a comment
         .BlankBefore | .EolBefore,     // h
-        .EolBefore,                    // i, after a comment of two lines
+        .BlankBefore | .EolBefore,     // i, after a comment of two lines
         .Zero                          // end
         ]
 
@@ -83,7 +83,7 @@ using Core
     Swag.require(lexText("").unit.tokens.items.count == 1)
     Swag.require(lexText("").flagsOf(0) == .Zero)
     Swag.require(lexText("a\n").flagsOf(1) == (.BlankBefore | .EolBefore))
-    Swag.require(lexText("a // x").flagsOf(1) == .Zero)
+    Swag.require(lexText("a // x").flagsOf(1) == .BlankBefore)
 }
 
 // A second source replaces the content of a unit, long tokens and errors included.

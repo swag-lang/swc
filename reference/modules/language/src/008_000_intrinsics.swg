@@ -108,6 +108,10 @@ verdict stops the program, so a failure is never lost.
 A 'Swag.assert' written directly in a '#test' body raises 'sema_warn_assert_in_test'. A function
 or closure declared in that body keeps its own assertions, and a test about the assertion itself
 disables the warning with '#[Swag.Warning("sema_warn_assert_in_test", .Disable)]'.
+
+'Swag.prove(condition)' writes a step of a proof. In a file with 'Swag.StrictSafety', the compiler proves it from what
+comes before or refuses it, and nothing stays in the program. Elsewhere it is a test that no configuration
+removes. It never says that something is true without a proof.
 */
 
 #test

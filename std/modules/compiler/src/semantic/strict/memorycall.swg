@@ -71,7 +71,7 @@ impl MemoryChecker
 
         for ref clause in signature.clauses where clause.kind == .Ends
         {
-            for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
                 let place = placeOf(program, info, written)
                 .addEnd(at, callee, ref place, params.toSlice(), isDropping)
@@ -88,7 +88,7 @@ impl MemoryChecker
         {
             let subject = placeOf(program, info, ref clause.subject)
             let target  = .resolve(ref subject, params.toSlice())
-            for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
                 let place  = placeOf(program, info, written)
                 let source = .resolve(ref place, params.toSlice())
@@ -186,7 +186,7 @@ impl MemoryChecker
         {
             for ref clause in signature.clauses where clause.kind == .Result
             {
-                for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
                     let known = placeOf(program, info, written)
                     let place = .resolve(ref known, params)
@@ -420,7 +420,7 @@ impl MemoryChecker
                 let signature = .signatures.of(ender)
                 for ref clause in signature.clauses where clause.kind == .Ends
                 {
-                    for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+                    for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
                     {
                         let known = placeOf(program, info, written)
                         if known.root == .Class

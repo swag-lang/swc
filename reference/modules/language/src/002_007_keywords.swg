@@ -115,7 +115,7 @@ Type, value, lifecycle, and control intrinsics:
 Swag.assert  Swag.breakpoint  Swag.check  Swag.compilerError  Swag.compilerWarning
 .count  .buffer  Swag.drop  Swag.getContext  Swag.init
 Swag.kindOf  Swag.makeAny  Swag.makeInterface  Swag.makeSlice  Swag.makeString  Swag.panic
-Swag.postCopy  Swag.postMove  Swag.print  Swag.require  Swag.safetyPanic  Swag.setContext
+Swag.postCopy  Swag.postMove  Swag.print  Swag.prove  Swag.require  Swag.safetyPanic  Swag.setContext
 Swag.stringCmp  Swag.tableOf  Swag.typeCmp
 ```
 

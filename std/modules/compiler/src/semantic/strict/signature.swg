@@ -202,7 +202,7 @@ impl StrictSignatures
             let info  = ref program.functions[index]
             for ref clause in .items[index].clauses where clause.kind == .Ends
             {
-                for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
                     let place   = placeOf(program, info, written)
                     let isOther = place.root != .Param or place.count != 0 and types.wordAt(layout.type, place.steps[0].first).use == .View
@@ -270,13 +270,6 @@ impl StrictSignatures
             return false
         }
     }
-}
-
-// Returns `count` elements of an array, which can be none of them.
-func rangeOf!{T}(list: *const Array!{T}, first, count: u64)->[..] const T
-    where result from list
-{
-    return count != 0 ? list[first until first + count] : []
 }
 
 // Returns whether one of the clauses is about storage: the others say nothing of what the body does with it.
@@ -370,7 +363,7 @@ private func readResult(signatures: *const StrictSignatures, program: *const Pro
     for ref clause in item.clauses where clause.kind == .Result
     {
         item.hasResult = true
-        for ref place in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount] where place.root == .Param
+        for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param
         {
             item.result |= 1_u64 << Math.min(place.index, 63)
         }

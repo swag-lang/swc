@@ -237,6 +237,9 @@ impl StreamIndex
         return cast(f64, last) / cast(f64, ClockRate) - cast(f64, .start) / cast(f64, Mpeg2.TimesPerSecond) + period
     }
 
+    // A program without pictures is indexed whole at once.
+    mtd const holdsSoundAlone()->bool => false
+
     mtd const endInSeconds()->f64            => cast(f64, .end - .start) / cast(f64, Mpeg2.TimesPerSecond)
     mtd const syncRankAt(rank: u64)->u64     => .video.IPictureTrack.syncRankAt(rank)
     mtd const frameTimestamp(rank: u64)->f64 => cast(f64, .video.IPictureTrack.presentationTimeAtRank(rank) - .start) / cast(f64, Mpeg2.TimesPerSecond)
@@ -313,6 +316,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameCount()->u64        => .index.frameCount()
     mtd impl frameRate()->FrameRate   => .index.frameRate()
     mtd impl durationInSeconds()->f64 => .index.durationInSeconds()
+    mtd impl isIndexing()->bool       => .index.isGrowing()
     mtd impl requestCancel() { .index.requestCancel() }
 }
 

@@ -576,12 +576,12 @@ func marked() {}
 // A member of a value whose type the text does not give is left to a compilation.
 #test
 {
+    var known = KnownNames{}
     var sample: DocSample
     sample.add("a.swg", "#global public\nconst X: s32 = #run { let a = other(); return a.count(.Fast) }")
     Swag.require(Doc.makeModel(ref sample.input).unknown == 2)
     requireNoPart(sample.makePage(), "\">count</a>")
 
-    var known = KnownNames{}
     sample.input.semantics = cast(Doc.ISemantics, ref known)
     let model = Doc.makeModel(ref sample.input)
     Swag.require(model.unknown == 0 and model.items[0].declarations[0].references[1].name == "Known.Target")

@@ -88,6 +88,8 @@ impl HeldImports
         .path  = Path.combine(options.cacheDirectory, "imports", Format.toString("%", Hash.xxHash64(cast([..] const u8, place.toString()))))
         if options.isRebuild
         {
+            // The use can come out the same, and the next build would then take this memory again.
+            discard catch File.delete(.file("held"))
             return
         }
 

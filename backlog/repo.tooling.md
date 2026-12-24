@@ -80,3 +80,22 @@ being compiled by it.
 - Done when: both hosts emit the same schema with exact commands, durations, outcome and log
   paths for attempted stages, and a partial run identifies every remaining stage.
 - Related: std.compiler.061, platform.portability.001
+
+### repo.tooling.016 — Make `batches` run every test that it counts
+
+- Evidence: `python3 tools/tool.py batches --module std/truetype` prints `32 passed, 0 failed`, and the module has 252
+  tests. The tool builds the test program with one file as filter, then chooses the others when it runs. A program
+  that `swc` builds holds only the tests chosen at build time, and ignores `swag.test-file=` and `swag.test-tag=`. The
+  Vulkan pass of `prism` uses this tool: do not trust it before this is corrected.
+- Next: make the test programs obey these two arguments, natively and with the JIT. Build with all the tests, and fail
+  when the batches together do not run them all.
+- Done when: the tool runs the 252 tests, and fails when a batch chooses nothing.
+
+### repo.tooling.017 — Check on Windows the programs that end their global variables
+
+- Evidence: the `opDrop` of the global variables runs at the end of the program. On Linux this showed that `audio`
+  left its engine running, which blocked the program. Nothing ran on Windows with this change.
+- Next: with the compiler of `master`, close `swagcapture`, `swagvault` and `swagscope`, and run their tests. Load and
+  close a DLL that has a global variable with `opDrop`.
+- Done when: each of them ends by itself, without an error.
+- Related: std.compiler.099

@@ -16,7 +16,11 @@ struct ModuleNames
     // What the data names, once [[Compiler.ModuleNames.readLinks]] is called.
     links: LinkOwners
 
-    private storage: Array!{Array!{ModuleName}}     // Where the lists are
+    private
+    {
+        storage:   Array!{Array!{ModuleName}}     // Where the lists are
+        lentCount: u32     // Functions whose code is to be copied
+    }
 }
 
 // An instruction that names something: a `Call`, a `FuncAddress`, a `CallHost`, a `HostAddress` or a `GlobalAddress`.
@@ -36,12 +40,17 @@ struct NameList
 impl ModuleNames
 {
     // Reads all the code of `module`, with at most `workers` threads, or one per processor when it is zero.
-    mtd read(module: *IrModule, workers = 0_u32)
+    //
+    // The first `lentCount` functions get a copy of their code. It is in the memory of a file, where the first change of each
+    // page would stop all the threads.
+    mtd read(module: *IrModule, workers = 0_u32, lentCount = 0_u32)
     {
-        .workers = workersFor(module, workers)
+        .lentCount = lentCount
+        .workers   = workersFor(module, workers)
         .lists.clear()
         .storage.clear()
         .readMore(module)
+        .lentCount = 0
     }
 
     // Finds the values that the addresses in the data are in, and lead to.
@@ -61,7 +70,15 @@ impl ModuleNames
             var ends:  [GroupSize] u64
             for i in start until end
             {
-                addNames(module, ref module.functions[first + i], ref names)
+                let function = ref module.functions[first + i]
+                if first + i < me.lentCount
+                {
+                    var code: Array!{IrInst}
+                    code.add(function.code.toSlice())
+                    function.code = #move code
+                }
+
+                addNames(module, function, ref names)
                 ends[i - start] = names.count
             }
 

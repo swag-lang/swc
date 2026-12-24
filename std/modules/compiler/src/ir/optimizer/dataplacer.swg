@@ -23,7 +23,9 @@ func placeData(module: *IrModule, workers = 0_u32)->u64
 }
 
 // Does it for a module whose names and links are known. No name has a value afterwards.
-internal func placeData(module: *IrModule, names: *ModuleNames)->u64
+//
+// `placed` receives where the values are.
+internal func placeData(module: *IrModule, names: *ModuleNames, placed: maybe *Array!{KeptPlace} = null)->u64
 {
     if module.variables.isEmpty()
     {
@@ -31,7 +33,7 @@ internal func placeData(module: *IrModule, names: *ModuleNames)->u64
     }
 
     var placer = DataPlacer{owners: ref names.links}
-    return placer.run(module, names)
+    return placer.run(module, names, placed)
 }
 
 // Makes room for `size` bytes that the program never writes before the module data, and returns how many were
@@ -115,7 +117,7 @@ private struct DataPlacer
 
 private impl DataPlacer
 {
-    mtd run(module: *IrModule, names: *ModuleNames)->u64
+    mtd run(module: *IrModule, names: *ModuleNames, placed: maybe *Array!{KeptPlace})->u64
     {
         for place in [module.interpreted, module.sources] where place != 0 and findVariable(module, place - 1) == NoValue
         {
@@ -148,6 +150,11 @@ private impl DataPlacer
                 let gap    = part == .Zero and it.size >= PageSize ? ArrayGap : 0
                 let place  = Memory.align(data.count + gap, isWide ? Math.max(it.align, cast(u32, VectorSize)) : it.align)
                 .places[i] = place
+                if placed
+                {
+                    placed.add({place, it.size})
+                }
+
                 data.resize(place)
                 if part == .Zero
                 {

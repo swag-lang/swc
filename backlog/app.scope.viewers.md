@@ -525,6 +525,22 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 - Done when: a flat and a template fixture of each family open in the reader of their packaged form,
   with the same limits and with macros and external resources inert.
 
+### app.scope.viewers.024 — Let the tests of the model view pass on a loaded machine
+
+- Evidence: `modelreopen.swg:42` stops with `did not present a model frame` in both configurations with the software
+  Vulkan driver, on a machine of 4 cores with a load of 11 to 14. Its limit is 8 s. With a limit of 120 s it passes, and
+  its three frames come after 13.4, 11.7 and 11.2 s in devmode, 8.7, 6.4 and 8.0 s in release. Seen on 872b3a68d. The
+  memory access violation that followed this stop on 69d6b51c2 did not come back in 4 stopped runs.
+- Evidence: `navigation.swg:192` stops in the same runs. `awaitRequestedFrame` takes the second frame back as the one that it
+  asked for, but two frames can already be on their way: a run had asked for 11 and received 9. `navigation.swg:45`,
+  `viewer.swg:127` and `helpers.swg:512` stopped too, not each time. A compiler of 842d5e720 gives the same failures.
+- Evidence: `value is null` in `Application.postEvent`, came at the test `explorer.swg:767` on 69d6b51c2, and at
+  `routes.swg:5` the day before, each time just after a stopped test of the same process, whose threads could still run. Each stopped test now has its process, since
+  39b9056e2. On 872b3a68d all the tests of `swagscope` passed on Linux with the JIT: 2653 in release, and 2250 in devmode
+  without the goldens. Those that ask for Vulkan ran apart.
+- Next: wait in `awaitRequestedFrame` for the frame whose number was asked for, and count frames instead of milliseconds.
+- Done when: the tests tagged `integration.renderer.vulkan` pass in both configurations beside four other heavy programs.
+
 ## Format coverage
 
 `Today` uses **full** for a dedicated renderer, **structure** for a decoded `Binary` tree,

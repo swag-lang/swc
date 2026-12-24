@@ -1076,9 +1076,9 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 
             if bucket.chunk != ClusterPagePool.NoChunk
             {
-                // Each cluster is one draw of the corners of its page, from the corner address of the
+                // Each cluster is one draw of the indices of its page, from the corner address of the
                 // page, whose first instance is its place in the slots of the bucket.
-                commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
+                commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
 
                 // A draw of a second list names the place of the cluster in the first list as its
                 // first instance, whose slot and identifier it takes.

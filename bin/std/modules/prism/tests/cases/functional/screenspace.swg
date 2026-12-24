@@ -95,8 +95,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(Math.isEqualEpsilon(TemporalState.halton(5, 3), 7.0 / 9.0, 1e-6))
 }
 
-// The jitter stays within half a pixel, repeats after its phases, and averages near the pixel
-// center over them.
+// The jitter stays within half a pixel, repeats after its phases, and averages to the pixel center
+// over them, however many they are.
 #test
 {
     let width  = 640_u32
@@ -111,7 +111,21 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
         Swag.require(again.x == jitter.x and again.y == jitter.y)
     }
 
-    Swag.require(Math.abs(sum.x / TemporalState.JitterPhases) < 0.07 and Math.abs(sum.y / TemporalState.JitterPhases) < 0.07)
+    Swag.require(Math.abs(sum.x) < 1e-4 and Math.abs(sum.y) < 1e-4)
+
+    let counts: [?] u32 = [9, 13, 18, 32, TemporalState.MaxJitterPhases]
+    for phases in counts
+    {
+        var upscaled: Vector2
+        for frame in phases
+        {
+            let jitter = TemporalState.jitterOf(frame, width, height, phases)
+            Swag.require(Math.abs(jitter.x * width * 0.5) < 0.5 and Math.abs(jitter.y * height * 0.5) < 0.5)
+            upscaled += {jitter.x * width * 0.5, jitter.y * height * 0.5}
+        }
+
+        Swag.require(Math.abs(upscaled.x) < 1e-3 and Math.abs(upscaled.y) < 1e-3)
+    }
 }
 
 // A jittered projection moves the image by the same clip offset at every depth, and a frame

@@ -229,6 +229,132 @@ internal impl Renderer
         }
     }
 
+    // Leaves retained, among the planned views of the shadow atlas, those that show what a new
+    // draw would: an arrival of streamed geometry or of a texture that masks or filters light
+    // draws the views that see its casters again, and so does a change of the texels their
+    // levels are chosen from.
+    //
+    // A caster asks for its geometry where it is drawn. The views of a streamed scene thus draw
+    // [[ShadowView.SettledDraws]] frames before they are retained, together again every
+    // [[ShadowView.RetainedPlans]] plans, which keeps that demand alive, and always while a
+    // cluster waits for its read or the mesh memory is tight.
+    mtd retainSettledShadows(world: *const RenderWorld)
+    {
+        if not .viewPreparation.retainShadows
+        {
+            return
+        }
+
+        let shadows   = ref .shadows
+        let views     = shadows.views.toSlice()[0 until shadows.viewCount]
+        let short     = shadows.castersShort
+        let streaming = .meshStreaming
+        let streams   = streaming and streaming.active.items.count != 0
+        shadows.castersShort = false
+        if streams
+        {
+            let stale = short or
+                        shadows.cutsOnGpu != .gpuCulling.cutsOnGpu or
+                        shadows.levelError != .meshShadowError or
+                        .isMeshMemoryTight()
+            shadows.cutsOnGpu  = .gpuCulling.cutsOnGpu
+            shadows.levelError = .meshShadowError
+            for ref view in views where not view.paged
+            {
+                let texels = shadowTexels(view).pixels
+                if stale or view.texels != texels
+                {
+                    view.draws = 0
+                }
+
+                view.texels = texels
+            }
+
+            .improvedCasters()
+        }
+
+        .dropChangedCasters(world, views)
+        let settled = streams ? ShadowView.SettledDraws : 1
+        let plan    = streams ? streaming!.plans : 0
+        var due     = false
+        for ref view in views where not view.paged
+        {
+            view.retained = view.retained and view.draws >= settled
+            due = due or (view.retained and streams and plan - view.drawnPlan >= ShadowView.RetainedPlans)
+        }
+
+        due = due or (streams and shadows.retainsViews() and streaming!.awaitsClusterReads())
+        for ref view in views where not view.paged
+        {
+            view.retained = view.retained and not due
+            if not view.retained
+            {
+                view.draws     += 1
+                view.drawnPlan = plan
+            }
+        }
+    }
+
+    // Lists in `shadows.changedCasters` the primitives whose streamed geometry improved since the
+    // last call.
+    private mtd improvedCasters()
+    {
+        let shadows   = ref .shadows
+        let streaming = unwrap .meshStreaming
+        shadows.geometry.resize(streaming.meshes.count)
+        for ref mesh, index in streaming.meshes where mesh.primitive < .primitives.count
+        {
+            let gpu  = ref .primitives[mesh.primitive]
+            let next = CasterGeometry{gpu.levelResident, gpu.indexCount, mesh.clusters.residency}
+            if shadows.geometry[index].improves(next)
+            {
+                discard shadows.changedCasters.add(mesh.primitive)
+            }
+
+            shadows.geometry[index] = next
+        }
+    }
+
+    // Makes `views` draw again where they see a caster of `shadows.changedCasters` or one of a
+    // material of `retexturedCasters`, and clears both.
+    private mtd dropChangedCasters(world: *const RenderWorld, views: [..] ShadowView)
+    {
+        let changed    = ref .shadows.changedCasters
+        let retextured = ref .retexturedCasters
+        if not changed.count and not retextured.count
+        {
+            return
+        }
+
+        for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
+        {
+            var casts = false
+            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where primitive < .primitives.count
+            {
+                let material = .primitives[primitive].material
+                casts = casts or
+                        (not .materials[material].castsNoShadow and
+                         (changed.contains(primitive) or retextured.contains(material)))
+            }
+
+            if not casts
+            {
+                continue
+            }
+
+            for ref view in views where view.draws and not view.paged
+            {
+                if view.planes.classify(world.boxes[slot]) != .Outside
+                {
+                    view.draws = 0
+                }
+            }
+        }
+
+        changed.clear()
+        retextured.clear()
+    }
+
     mtd uploadLights(world: *const RenderWorld, views: u64) fail
     {
         for index in views
@@ -422,7 +548,7 @@ internal impl Renderer
             return false
         }
 
-        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware)
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null)
         return true
     }
 
@@ -552,6 +678,11 @@ private impl Renderer
             {
                 let level = .shadowLevel(world, view, item.instance, item.primitive)
                 .addShadowCaster(view, deref item, pipeline, level.level, level.offset, filters, moving: moving)
+            }
+            else
+            {
+                // The view shows this caster once its pipeline is ready.
+                view.draws = 0
             }
         }
     }

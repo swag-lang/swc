@@ -42,8 +42,8 @@ func qualityGolden(name: string, quality: RenderQuality)
     qualityGolden("graph/quality.ultrahigh", .UltraHigh)
 }
 
-// The graph of `High` over a dense surface whose clusters stream, on a device with mesh shaders as
-// well: the clusters of the cut are drawn by mesh task draws in the passes of the camera instead
+// The graph of `High` with `meshShaders` over a dense surface whose clusters stream, on a device
+// that runs them: the clusters of the cut are drawn by mesh task draws in the passes of the camera instead
 // of indexed draws. The cut is the CPU's: the recording device runs no compute shader, so a GPU
 // cut would never ask for a cluster. The resources and barriers are left out: the sizes of the
 // cluster pages follow the program configuration, the passes and their draws do not.
@@ -71,7 +71,8 @@ func qualityGolden(name: string, quality: RenderQuality)
     let gpu: IDevice = ref device
     var renderer     = expect Renderer.create(gpu, {quality: .High, cook: {directory: directory, racyWindow: 0}})
     renderer.settings.resolution.maxPixels = 0
-    renderer.settings.gpuCulling = false
+    renderer.settings.gpuCulling  = false
+    renderer.settings.meshShaders = true
     expect renderer.upload(ref scene)
     renderer.setMeshLevelError(0)
     renderer.setMeshLevelFade(0)

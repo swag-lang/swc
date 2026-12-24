@@ -40,11 +40,15 @@ struct GlobalIllumination
     irradianceStore: Descriptor             // The irradiance atlas as a storage image.
     visibilityStore: Descriptor             // The distance atlas as a storage image.
     trace:           TraceConstants         // Tables of the traced scene of the frame, for the trace.
-    pipelines:       [6] PipelineHandle     // By ProbeStage.
+    hits:            BufferHandle           // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
+    hitsEntry:       Descriptor
+    pipelines:       [7] PipelineHandle     // By ProbeStage.
     tracePipelines:  [4] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
+    lightPipelines:  [2] PipelineHandle     // Lighting of the deferred hits, for the general then the diffuse hardware trace.
+    defersLight:     bool                   // Whether the trace of the frame leaves the light of its hits to a pass of its own.
     traceVariant:    ProbeTraceVariant
     traceRayQuery:   bool
-    passes:          [6] ProbePass
+    passes:          [7] ProbePass
     graphicsHandoff: GraphBarrierPass
     debug:           ProbeDebug     // The debug view of the settings.
     active:          bool           // Whether the shading of the frame reads the probes.
@@ -72,6 +76,7 @@ enum ProbeStage
 {
     Schedule       // Lists the probes the frame updates.
     Trace          // Traces the rays of the probes of the update.
+    Light          // Lights the hits the hardware trace deferred.
     Cache          // Adds their radiance and hit positions to the world-space cache.
     Relocate       // Moves the probes out of walls, and sleeps those far from any surface.
     Irradiance     // Blends the radiance of the rays into the irradiance maps.
@@ -104,13 +109,19 @@ impl IRenderPass for ProbePass
     {
         let probes = unwrap .probes
         var push   = ProbePushConstants{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0, probes.cache.descriptor.index}
-        commands.setPipeline(.stage == .Trace ? probes.tracePipelines[cast(u32, probes.traceVariant)] : probes.pipelines[cast(u32, .stage)])
+        switch .stage
+        {
+        case .Trace: commands.setPipeline(probes.tracePipelines[cast(u32, probes.traceVariant)])
+        case .Light: commands.setPipeline(probes.lightPipelines[cast(u32, probes.traceVariant == .DiffuseHardware)])
+        default:     commands.setPipeline(probes.pipelines[cast(u32, .stage)])
+        }
 
         // The schedule pass writes the arguments of the dispatches of the others: `shaders/probecommon.glsl`.
         const ArgumentBytes = 16_u64
         switch .stage
         {
         case .Schedule:
+            push.target     = probes.defersLight ? probes.hitsEntry.index : 0
             push.maxFull    = probes.volume.dispatchLimits.full
             push.maxPartial = probes.volume.dispatchLimits.partial
             push.maxListed  = probes.volume.dispatchLimits.listed
@@ -123,13 +134,20 @@ impl IRenderPass for ProbePass
             // tables, the last one telling the dispatch of the probes that trace their fixed rays
             // only.
             var constants = probes.trace
-            constants.passTables    = [push.volume, push.rays, push.data, 0]
-            constants.passParams[0] = probes.cache.descriptor.index
+            constants.passTables = [push.volume, push.rays, push.data, 0]
+            constants.passParams = [probes.cache.descriptor.index, 0, 0, probes.defersLight ? probes.hitsEntry.index : 0]
             commands.setPushConstants(constants)
             commands.dispatchIndirect(probes.schedule, 0)
             constants.passTables[3] = 1
             commands.setPushConstants(constants)
             commands.dispatchIndirect(probes.schedule, ArgumentBytes)
+
+        case .Light:
+            var constants = probes.trace
+            constants.passTables = [push.volume, push.rays, push.data, 0]
+            constants.passParams = [0, 0, 0, probes.hitsEntry.index]
+            commands.setPushConstants(constants)
+            commands.dispatchIndirect(probes.hits, 0)
 
         case .Cache:
 
@@ -164,6 +182,7 @@ struct ProbeResources
     cache:      GraphResource
     rays:       GraphResource
     schedule:   GraphResource
+    hits:       GraphResource     // Hits the trace leaves to the lighting pass.
     constants:  GraphResource     // The constants passed between queues during an asynchronous update.
 }
 
@@ -206,6 +225,7 @@ impl GlobalIllumination
         destroy(device, .scheduleEntry)
         destroy(device, .constantEntry)
         destroy(device, .raysEntry)
+        destroy(device, .hitsEntry)
         destroy(device, .irradianceStore)
         destroy(device, .visibilityStore)
         .cache.release(device)
@@ -223,6 +243,11 @@ impl GlobalIllumination
             device.destroyPipeline(pipeline)
         }
 
+        for pipeline in .lightPipelines where pipeline.isValid()
+        {
+            device.destroyPipeline(pipeline)
+        }
+
         device.destroyTexture(.irradiance)
         device.destroyTexture(.visibility)
         device.destroySampler(.sampler)
@@ -230,6 +255,7 @@ impl GlobalIllumination
         device.destroyBuffer(.schedule)
         device.destroyBuffer(.constantBuffer)
         device.destroyBuffer(.rays)
+        device.destroyBuffer(.hits)
         .irradiance      = {}
         .visibility      = {}
         .sampler         = {}
@@ -244,10 +270,14 @@ impl GlobalIllumination
         .scheduleEntry   = {}
         .constantEntry   = {}
         .raysEntry       = {}
+        .hits            = {}
+        .hitsEntry       = {}
         .irradianceStore = {}
         .visibilityStore = {}
-        .pipelines       = [{}, {}, {}, {}, {}, {}]
+        .pipelines       = [{}, {}, {}, {}, {}, {}, {}]
         .tracePipelines  = [{}, {}, {}, {}]
+        .lightPipelines  = [{}, {}]
+        .defersLight     = false
         .traceVariant    = .Software
         .traceRayQuery   = false
         .active          = false
@@ -368,6 +398,12 @@ impl GlobalIllumination
         .schedule       = try device.createBuffer(BufferDesc{size: scheduleSize, usage: .Storage | .Indirect | .CopySource}, zeros[0 until scheduleSize])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])
+        if device.features().rayQuery
+        {
+            .hits      = try device.createBuffer(BufferDesc{size: (cast(u64, .volume.rayCapacity()) * 3 + 1) * 16, usage: .Storage | .Indirect}, [])
+            .hitsEntry = try device.createBufferDescriptor(.hits, 0, 0)
+        }
+
         if settings.useRadianceCache
         {
             try .cache.prepare(device)
@@ -392,7 +428,7 @@ impl GlobalIllumination
         .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "proberelocate.comp", "", RelocateSource, false)
         .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", UpdateSource, false)
         .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "probeupdate.comp", "", UpdateSource, false)
-        .passes = [{me, .Schedule}, {me, .Trace}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
+        .passes = [{me, .Schedule}, {me, .Trace}, {me, .Light}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
     }
 
     // Each stage is the shared probe code followed by its own; the trace starts with the traced scene.
@@ -433,6 +469,14 @@ impl GlobalIllumination
         return result
     }
 
+    // Returns the source of the pass that lights the hits the hardware trace deferred.
+    private func lightSource(diffuse: bool)->String
+    {
+        var defines = traceDefines(true, diffuse)
+        defines += "#define PROBE_LIGHTS\n"
+        return stageSource(defines, TraceSource, true)
+    }
+
     private func diffuseTrace(scene: *const RayScene)->bool => not scene.advancedProbeSurfaces and not scene.hasLights()
 
     // Queues the trace selected by the uploaded scene alongside its other frame pipelines.
@@ -441,6 +485,11 @@ impl GlobalIllumination
         let defines = traceDefines(rayQueries, diffuseTrace(scene))
         let text    = stageSource(defines, TraceSource, true)
         device.prepareComputePipeline({shaders: {glslCompute: text, name: "probetrace.comp"}})
+        if rayQueries
+        {
+            let light = lightSource(diffuseTrace(scene))
+            device.prepareComputePipeline({shaders: {glslCompute: light, name: "probelight.comp"}})
+        }
     }
 
     // Starts building the probe passes that every scene uses. Only the scene can select the
@@ -565,6 +614,34 @@ impl GlobalIllumination
             compiled       = true
         }
 
+        // Until the lighting pass is ready, the trace lights its hits itself.
+        let light = ref .lightPipelines[cast(u32, diffuse)]
+        if .traceRayQuery and not light.isValid()
+        {
+            let source = lightSource(diffuse)
+            let desc   = ComputePipelineDesc{shaders: {glslCompute: source, name: "probelight.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+            if interactive
+            {
+                deref light = interactive.adoptCompute(desc)
+            }
+            else
+            {
+                // A streamed scene goes on tracing while a worker builds the pass.
+                var ready = true
+                if device is VulkanDevice as vulkan where deferHardware and Swag.workerCount()
+                {
+                    ready = vulkan.preparedComputeReady(desc)
+                }
+
+                if ready
+                {
+                    deref light = try device.createComputePipeline(desc)
+                }
+            }
+        }
+
+        .defersLight = .traceRayQuery and light.isValid()
+
         // The probes restart their irradiance blend at an edit, including a batch of streamed
         // geometry changes. Camera movement and the noise of a ray batch cannot restart it.
         let lights = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
@@ -619,6 +696,11 @@ impl GlobalIllumination
         result.data       = graph.importBuffer("probe data", .data)
         result.rays       = graph.importBuffer("probe rays", .rays)
         result.schedule   = graph.importBuffer("probe schedule", .schedule)
+        if .defersLight
+        {
+            result.hits = graph.importBuffer("probe hits", .hits)
+        }
+
         if asyncUpdate
         {
             result.constants = graph.importBuffer("probe constants", .constantBuffer)
@@ -650,6 +732,11 @@ impl GlobalIllumination
         readConstants(graph, scheduled, probes)
         graph.write(scheduled, probes.data)
         graph.write(scheduled, probes.schedule)
+        if probes.hits.isValid()
+        {
+            graph.write(scheduled, probes.hits)
+        }
+
         recorders.add(ref .passes[cast(u32, ProbeStage.Schedule)])
 
         let traced = graph.addPass(.traceRayQuery ? "probe trace (hardware)" : "probe trace", .Compute, queue)
@@ -668,7 +755,29 @@ impl GlobalIllumination
         }
 
         graph.write(traced, probes.rays)
+        if probes.hits.isValid()
+        {
+            graph.write(traced, probes.hits)
+        }
+
         recorders.add(ref .passes[cast(u32, ProbeStage.Trace)])
+        if probes.hits.isValid()
+        {
+            let lit = graph.addPass("probe light (hardware)", .Compute, queue)
+            readUpdateInputs(graph, lit, probes)
+            graph.read(lit, probes.irradiance)
+            graph.read(lit, probes.visibility)
+            graph.read(lit, probes.data)
+            graph.read(lit, probes.hits)
+            graph.use(lit, probes.hits, .IndirectArgument)
+            if top.isValid()
+            {
+                graph.read(lit, top)
+            }
+
+            graph.write(lit, probes.rays)
+            recorders.add(ref .passes[cast(u32, ProbeStage.Light)])
+        }
 
         if probes.cache.isValid()
         {
@@ -738,7 +847,7 @@ impl GlobalIllumination
         let handoff   = graph.addPass(name, .Barriers)
         let tracedTop = .traceRayQuery ? top : GraphResource{}
         for resource in [probes.constants, probes.rays, probes.schedule, probes.irradiance, probes.visibility,
-                         probes.data, probes.cache, tracedTop] where resource.isValid()
+                         probes.data, probes.cache, probes.hits, tracedTop] where resource.isValid()
         {
             graph.use(handoff, resource, .ImportState)
         }

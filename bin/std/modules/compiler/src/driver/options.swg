@@ -87,6 +87,7 @@ struct Options
         outputDirectory: String                          // Directory of the file, or nothing for `.output`
         workDirectory:   String                          // Directory that the setup of a module reads as `workDir`, or nothing; the compiler writes nothing there
         configuration:   BuildConfiguration              // Choices about the generated code
+        hasDebugInfo:    bool                            // Let a debugger show the lines and the variables, whatever the configuration
         hasLevel:        bool                            // Take `level` instead of the choice of the configuration and of the setup
         level:           OptimizationLevel               // Work of the optimizer
         cpu:             String                          // Value of `#cpu`, or nothing for `x86_64`
@@ -187,6 +188,7 @@ private enum OptionKind: u8
     ArtifactName
     ModuleNamespace
     BuildCfg
+    Debug
     Arch
     OutDir
     WorkDir
@@ -259,6 +261,7 @@ private const Specs: [?] OptionSpec = [
     {"--artifact-name",         "-n",   .ArtifactName,    "",                                         "sema, doc, test, build, run",               "Set the name of the file, without its extension"},
     {"--module-namespace",      "",     .ModuleNamespace, "",                                         "sema, doc, test, build, run, suite",        "Set the name of the module of the sources, which holds their declarations"},
     {"--build-cfg",             "-bc",  .BuildCfg,        "devmode, release-safe, release",           "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code"},
+    {"--debug",                 "",     .Debug,           "",                                         "test, build, run, suite",                   "Let a debugger show the lines and the variables of the written files, kept under '<config>-debug' directories"},
     {"--arch",                  "-a",   .Arch,            "x86_64",                                   "!clean, new, fix, info",                    "Set the processor that the program is made for"},
     {"--out-dir",               "-od",  .OutDir,          "",                                         "sema, doc, build, run, test, suite, clean", "Set the directory of the written files"},
     {"--work-dir",              "-wd",  .WorkDir,         "",                                         "!new, fix, info",                           "Set the work directory that the setup of a module reads; this compiler writes no intermediate file"},
@@ -745,6 +748,7 @@ private impl ArgumentReader
         {
         case .PageOutput:    .options.hasPages = isOn
         case .DryRun:        .options.isDryRun = isOn
+        case .Debug:         .options.hasDebugInfo = isOn
         case .ShowConfig:    .options.showsOptions = isOn
         case .DumpConfig:    .options.showsLayout = isOn
         case .VerboseVerify: .options.showsExpected = isOn
@@ -974,8 +978,9 @@ private func isFlag(kind: OptionKind)->bool
 {
     switch kind
     {
-    case .PageOutput, .DryRun, .Cache, .Rebuild, .RebuildModule, .Silent, .LexOnly, .SyntaxOnly,
-         .SemaOnly, .TestJit, .TestNative, .Output, .ShowConfig, .DumpConfig, .VerboseVerify:
+    case .PageOutput, .DryRun, .Cache, .Rebuild, .RebuildModule, .Silent,
+         .LexOnly, .SyntaxOnly, .SemaOnly, .TestJit, .TestNative,
+         .Output, .ShowConfig, .DumpConfig, .VerboseVerify, .Debug:
         return true
 
     default: return false

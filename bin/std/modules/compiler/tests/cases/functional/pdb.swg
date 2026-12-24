@@ -2,57 +2,11 @@
 
 using Core
 
-const BlockSize = 4096_u64
-
-// Reads the parts of a `.pdb` file, each one in its blocks.
-func partsOf(file: [..] const u8)->Array!{Array!{u8}}
-{
-    func read(file: [..] const u8, list: [..] const u8, size: u64)->Array!{u8}
-    {
-        var result: #returntype
-        var left = size
-        var at   = 0_u64
-        while left
-        {
-            let start = Math.readLittleEndian!{u32}(list, at) * BlockSize
-            let count = Math.min(left, BlockSize)
-            result.add(file[start until start + count])
-            left -= count
-            at   += 4
-        }
-
-        return result
-    }
-
-    Swag.require(cast(string, file[until 24]) == "Microsoft C/C++ MSF 7.00")
-    Swag.require(file.count == Math.readLittleEndian!{u32}(file, 40) * BlockSize)
-    let root      = Math.readLittleEndian!{u32}(file, 52) * BlockSize
-    let directory = read(file, file[root until root + BlockSize], Math.readLittleEndian!{u32}(file, 44))
-    let count     = Math.readLittleEndian!{u32}(directory.toSlice(), 0)
-    var list      = 4 + count * 4_u64
-    var result: #returntype
-    for i in count
-    {
-        let size = cast(u64, Math.readLittleEndian!{u32}(directory.toSlice(), 4 + i * 4_u64))
-        result.add(read(file, directory[list until directory.count], size))
-        list += (size + BlockSize - 1) / BlockSize * 4
-    }
-
-    Swag.require(list == directory.count)
-    return result
-}
-
 // Returns the lines of the function that starts at `start` in the code, each one after its distance to the start.
 func linesOf(module: [..] const u8, start: u32)->String
 {
-    // The symbols end at the first group of lines. Every record is a multiple of four bytes.
-    var at = 4_u64
-    while Math.readLittleEndian!{u16}(module, at + 2) != 0x114C
-    {
-        at += Math.readLittleEndian!{u16}(module, at) + 2_u64
-    }
-
-    at += Math.readLittleEndian!{u16}(module, at) + 2_u64
+    // Every record is a multiple of four bytes.
+    var at = symbolEnd(module)
     var result: String
     while Math.readLittleEndian!{u32}(module, at) == 0xF2
     {

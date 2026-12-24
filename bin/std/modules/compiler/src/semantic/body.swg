@@ -42,6 +42,8 @@ struct Local
     shared:     SymbolId                     // Declaration of a `global` in a function, which the ones inside can use, or zero
     siblings:   [..] const u32 = []          // Statements of its block
     hasEnd:     IrValue        = NoValue     // Whether it received a value, when only the execution tells
+    shown:      u32                          // Place in the shown variables of the function plus one, or zero
+    shownAt:    u32                          // Number of instructions before it was shown
 }
 
 // Names what `break` and `continue` can leave.
@@ -120,6 +122,7 @@ struct ConditionSide
 // the instructions that compute it are already written when it is returned.
 struct Body
 {
+    shown:          ShownCode                    // Variables that a debugger shows
     program:        *Program                     // Whole program
     unit:           u32                          // Source that holds the code
     function:       u32            = NoValue     // Function record, or `NoValue` for a constant expression
@@ -394,6 +397,7 @@ impl Body
         let local = .locals.backPtr()
         local.value.local = cast(u32, .locals.count)
         .placeLocal(local)
+        showLocal(me, local)
         return local
     }
 
@@ -438,6 +442,8 @@ impl Body
     // Forgets the names declared since there were `count` of them, and reports the unused ones.
     mtd dropLocals(count: u64)
     {
+        closeShown(me, count)
+
         // Nothing more is told about the parameters of a function when one of them is wrong.
         var isBroken = false
         for i in count until .locals.count where .locals[i].isParam and .locals[i].value.type == Native.Invalid
@@ -685,6 +691,7 @@ impl Body
                 let parts = .pair(value)
                 .builder.copyTo(target.first, parts.first)
                 .builder.copyTo(target.second, parts.second)
+                updateShown(me, target)
                 return
             }
 
@@ -695,6 +702,7 @@ impl Body
                 .builder.marks.encoded.add(target.first)
             }
 
+            updateShown(me, target)
             return
         }
 

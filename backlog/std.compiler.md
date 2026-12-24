@@ -134,14 +134,15 @@ in the `compiler.*` files.
 
 ### std.compiler.011 — Describe programs to a debugger
 
-- Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
-  It shows no variable, because the IR keeps neither their names nor their types.
-- Evidence: a Windows program built in `devmode` comes with a `.pdb`. Under Wine 9, `winedbg` breaks on a function,
-  steps and shows a source backtrace, and `llvm-pdbutil` reads the file of `swcs` without an error. Visual Studio
-  has not opened one. A COFF object has no debug information.
-- Next: open a program in Visual Studio. Carry the variables of a function and their types from the semantic pass to
-  `debug.swg` and `pdb.swg`. Then describe the COFF objects.
-- Done when: a debugger shows the variables of every type of the language on both hosts.
+- Evidence: with `--debug`, gdb shows the parameters, the locals, the blocks and the globals of a Linux program, in
+  `devmode` and in `release`. `winedbg` shows the same values from the `.pdb` under Wine 9. `lld-link` makes a `.pdb`
+  with these records from a COFF object. Visual Studio has not opened one.
+- Evidence: a debugger that changes a local variable changes a copy, and the program keeps its own value. A block of a
+  `.pdb` is one part of the code, so a name can show in code that the optimizer moved between two parts of the block.
+- Evidence: `llvm-readobj --codeview` stops on the lines of a COFF object, because it accepts one table of lines for
+  each symbol and ours all refer to the section. The linkers accept them.
+- Next: open a program in Visual Studio. Refer to the symbol of each function in the lines of an object.
+- Done when: Visual Studio shows the variables of every type of the language.
 - Related: std.compiler.010
 
 ### std.compiler.012 — Reach the generated code of the C++ backend
@@ -268,6 +269,14 @@ in the `compiler.*` files.
   parser and jit, `reference test`, `examples test`, `tests smoke`, `docs` and `scripts`. The sema, native, safety and
   workspace suites fail on sources that std.compiler.004, 022, 028 and 036 cover. `std test` stops at `net`, whose UDP
   tests need IPv6. `coverage`, `goldens` and `integrations` were not run.
+- Evidence: the switch began on 2026-12-24 by decision of the owner. The Windows session has `tools/` and its README:
+  the cloud session has no unfinished work there. The cloud session keeps the compiler module, std.compiler.036, the
+  golden images, and the texts outside `tools/` (`AGENTS.md`, the skills, the web pages, `bin/PORTABILITY.md`).
+- Evidence: `swcs` finds the runtime and `std` from its own directory and the ones above it, so an ignored directory of
+  the checkout such as `tools/compiler/swcs/.output` works. It does not read `SWAG_PATH`. A machine without a frozen
+  `swcs`, such as a new cloud session, needs the build from the history described below, on Linux too.
+- Evidence: decision of the owner on 2026-12-24: `swcs` keeps the fusion of multiplications, and records every golden
+  image from now on. The Linux session records the shared ones; Windows only records its own, if some differ.
 - Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
   `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
   that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the
@@ -290,9 +299,8 @@ in the `compiler.*` files.
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has all the commands of `swc`. The shared commands still lack `--debug`, which comes with the
-  debug information of std.compiler.011, and `--import-api-module`, `--import-api-dir`, `--import-api-file` and
-  `--export-api-dir`, which come with the published interfaces of std.compiler.026.
+- Evidence: `swcs` has all the commands of `swc`. The shared commands still lack `--import-api-module`,
+  `--import-api-dir`, `--import-api-file` and `--export-api-dir`, which come with the published interfaces of std.compiler.026.
 - Next: add these options with their entries, then run the tasks of `tools/tool.py` with `swcs`.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
@@ -413,19 +421,24 @@ in the `compiler.*` files.
 
 ### std.compiler.035 — Explain the golden images that differ from those of `swc`
 
-- Evidence: most of the images differ by one level of color, and disappear or change when `swcs` does not fuse the
-  multiplications. Without fusion, 56 images of `swagscope` still differ, by 31 levels in the hatches and 28 in
-  `viewer.pptx.charts.areastacked.encre`. `swc` without fusion was not measured, because `-bc release` overrides
-  `backend.math.fma` of `module.swg`, so another numeric fault of `swcs` is neither proven nor excluded.
-- Evidence: `viewer.ods.chartcombos.paper`, `viewer.xlsx.chartcombos.paper` and `viewer.xlsx.chartgroups.encre` print
-  "-0%" in place of "0%" on an axis: `tickValue` in `swagscope/src/viewers/xlsx/chart.swg` computes
-  `.high - cast(f64, tick) * .step`, which `swcs` fuses and `swc` does not.
-- Evidence: `viewer.pptx.charts.doughnut.encre` differs by 20 levels with fusion only, `viewer.odp.hatch.paper` by 31
-  with or without it, and three `commands.*` images of `swagcapture` by 125 on one or two pixels with fusion only.
-- Evidence: `resident.hub.encre.linux` and `resident.hub.keyboard.papier.linux` differ in the same way with `swc`: the
-  images are older than the key caps.
-- Next: run the golden tests with `swc` in a configuration whose `fma` is false, and compare with `swcs` without
-  fusion. Equal images leave fusion as the only cause; otherwise start from the hatches. Then correct the "-0%".
+- Evidence: on be574a2a, 205 images differ on Linux: pixel 1, gui 42, `swagvault` 9, `swagcapture` 55 and `swagscope` 98.
+  The fusion of multiplications is the only cause that is in `swcs`. On e2f2644e, every module was built with `swc` in a configuration that has the
+  values of `release` but `fma`, and with a `swcs` that does not fuse: the images of pixel, gui and `swagcapture` are
+  the same to the bit, and those of `swagscope` too, but for four video images. The hatches (31 levels) and
+  `viewer.pptx.charts.areastacked.encre` (28) are among the equal ones. `swagvault` was only run with `swcs`, which
+  then passes all its images.
+- Evidence: the four video images are `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
+  and `viewer.video.shortcuts.ink`. `swc` misses them by up to 139 levels, with fusion or not, and `swcs` by one.
+- Evidence: `resident.hub.encre.linux` and `resident.hub.keyboard.papier.linux` are older than the key caps: `swc`
+  differs from them in the same way.
+- Evidence: the "-0%" of `viewer.ods.chartcombos.paper`, `viewer.xlsx.chartcombos.paper` and
+  `viewer.xlsx.chartgroups.encre` comes from `c - a * b` where `c` is the rounded product. Two roundings give zero, and
+  one leaves the rounding error. `swc` gives the same remainder when the operands are parameters, and zero when they
+  are fields, so no rule on the source can follow it. A `swcs` that never fuses a subtraction prints "0%", and 204
+  images still differ.
+- Evidence: without any fusion, 90 images differ instead of 205. In `bench/codegen-benchmark`, `nbody` then takes 8%
+  more time, `mandel` 14% less, and the seven other kernels of floats the same time within 4%.
+- Next: decide whether `release` fuses. Without it, `Math.mulAdd` still rounds once, and the "-0%" goes away. Then record the images that differ.
 - Done when: each image that differs has a known cause, and the set is recorded with `swcs`.
 - Related: std.compiler.020, std.compiler.034
 

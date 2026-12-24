@@ -184,7 +184,7 @@ private impl ImageWriter
 
         if .program.sources.count
         {
-            discard .debugInfo(.program, .base + .text)
+            discard .debugInfo(.program, .base + .text, .base + .data)
         }
 
         if .program.hasSymbols

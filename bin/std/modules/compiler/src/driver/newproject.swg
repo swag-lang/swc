@@ -4,20 +4,20 @@
 using Core
 
 private const HelloSource = """\
-                            #main
-                            {
-                                Swag.print("Hello, world!\\n")
-                            }
-                            """
+                               #main
+                               {
+                                   Swag.print("Hello, world!\\n")
+                               }
+                               """
 
 private const SetupSource = """\
-                            #run
-                            {
-                                let itf = Swag.compiler()
-                                let cfg = unwrap itf.getBuildCfg()
-                                cfg.backendKind = .Executable
-                            }
-                            """
+                               #run
+                               {
+                                   let itf = Swag.compiler()
+                                   let cfg = unwrap itf.getBuildCfg()
+                                   cfg.backendKind = .Executable
+                               }
+                               """
 
 // Writes the first sources of a script or of a module, which run as they are.
 //

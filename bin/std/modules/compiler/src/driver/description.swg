@@ -29,6 +29,7 @@ impl Description
         appendField(ref text, "Name", textOf(options.artifactName))
         appendField(ref text, "Module namespace", textOf(options.moduleNamespace))
         appendField(ref text, "Optimization level", Format.toString("O%", cast(u8, options.optimizationLevel())))
+        appendField(ref text, "Debug information", stateOf(options.hasDebugInfo))
         text.append("Modes & Diagnostics:\n")
         appendList(ref text, "Warnings as errors", options.warnAsErrors.toSlice())
         appendList(ref text, "Warnings as warnings", options.warnAsWarnings.toSlice())

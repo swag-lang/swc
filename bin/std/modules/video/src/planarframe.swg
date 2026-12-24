@@ -43,6 +43,11 @@ struct PlanarFrame
         chromaB: Array!{u8}     // Blue-difference chroma.
         chromaR: Array!{u8}     // Red-difference chroma.
 
+        // Opacity of every luma sample from 0 to 255, in rows of `strideLuma`, or empty for an opaque picture.
+        //
+        // Only ProRes 4444 codes one. The colors are not multiplied by it.
+        alpha: Array!{u8}
+
         width:  s32     // Visible picture width in luma samples.
         height: s32     // Visible picture height in luma samples.
 
@@ -104,6 +109,7 @@ impl PlanarFrame
         let lumaSize   = (height - 1) * lumaStride + width
         let chromaSize = (chromaHeight - 1) * chromaStride + chromaWidth
         return .luma.count >= lumaSize and
+               (.alpha.isEmpty() or .alpha.count >= lumaSize) and
                .chromaB.count >= chromaSize and
                .chromaR.count >= chromaSize
     }
@@ -119,6 +125,7 @@ impl PlanarFrame
     // view is in use.
     mtd const view()->Pixel.YuvPlanarView
     {
+        let hasAlpha = not .alpha.isEmpty()
         return {
             luma: .luma.storage(),
             chromaB: .chromaB.storage(),
@@ -130,14 +137,17 @@ impl PlanarFrame
             chromaShift: .chromaShift,
             matrix: .matrix,
             studioRange: .studioRange,
-            fullHeightChroma: .fullHeightChroma}
+            fullHeightChroma: .fullHeightChroma,
+            alpha: hasAlpha ? .alpha.storage() : null,
+            alphaStride: hasAlpha ? cast(u64, .strideLuma) : 0}
     }
 
     // Resizes the planes for a picture of `width` by `height`, keeping the storage it can.
     //
     // Dimensions must be nonnegative. `chromaShift` of zero selects 4:4:4. A shift of one
     // halves both axes for 4:2:0, or only the width for 4:2:2 when `fullHeightChroma` is set.
-    mtd resize(width, height: s32, chromaShift = 1_s32, fullHeightChroma = false)
+    // The picture is opaque unless `hasAlpha` asks for the plane of its opacity.
+    mtd resize(width, height: s32, chromaShift = 1_s32, fullHeightChroma = false, hasAlpha = false)
     {
         Swag.assert(width >= 0 and height >= 0, "planar frame dimensions cannot be negative")
         Swag.assert(chromaShift == 0 or chromaShift == 1, "planar frame chroma shift must be zero or one")
@@ -158,6 +168,7 @@ impl PlanarFrame
             .luma.resize(lumaSize)
         }
 
+        .alpha.resize(hasAlpha ? lumaSize : 0)
         if .chromaB.count != chromaSize
         {
             .chromaB.resize(chromaSize)

@@ -235,7 +235,7 @@ impl ScriptCache
 // Returns what the options change in the code of a script and in what the compiler says of it.
 private func choicesOf(options: *const Options)->String
 {
-    var result = Format.toString("%\n%\n%", configurationName(options.configuration), cast(u8, options.optimizationLevel()), options.cpuName())
+    var result = Format.toString("%\n%\n%\n%", configurationName(options.configuration), cast(u8, options.optimizationLevel()), options.cpuName(), options.hasDebugInfo)
     for list in [options.warnAsErrors, options.warnAsWarnings, options.warnDisabled]
     {
         result.append("\n")

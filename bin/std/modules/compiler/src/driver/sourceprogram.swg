@@ -423,6 +423,7 @@ impl SourceProgram
             hasNoSandbox: .options.command == .Run and not .options.asksSandbox(),
             isDevmode: .options.configuration != .Release,
             contractsFloats: .config ? .config.backend.math.fma : contractsFloats(.options.configuration),
+            showsVariables: .options.hasDebugInfo,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
             system: .options.os,
@@ -1058,7 +1059,7 @@ impl SourceProgram
             lowering: .loweringOptions(0),
             level: .level(),
             exports: exports.toSlice(),
-            hasDebugInfo: .options.configuration == .DevMode,
+            hasDebugInfo: .options.hasDebugInfo or .options.configuration == .DevMode,
             isTest: artifact == .Test,
             workers: .options.workers,
             native: native}
@@ -1069,7 +1070,7 @@ impl SourceProgram
         {
             var lowering = choices.lowering
             lowering.isFile = true
-            again           = lowerSources(.sources.toSlice(), lowering)
+            again = lowerSources(.sources.toSlice(), lowering)
             if again.errorCount != 0 and not .keepExpected(ref again)
             {
                 return false
@@ -1181,7 +1182,7 @@ impl SourceProgram
                             ".output",
                             Path.fileName(.home.toString()),
                             Kinds[cast(u64, artifact)],
-                            configurationName(.options.configuration),
+                            String.join(configurationName(.options.configuration), .options.hasDebugInfo ? "-debug" : ""),
                             "x86_64")
     }
 

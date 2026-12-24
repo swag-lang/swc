@@ -8,6 +8,7 @@ using Core
     var work: DriverWorkspace
     work.add("keep.swgs", "1")
     work.require("new script", "Created:\n  Script: hello.swgs\n  Run: swc hello.swgs\n  Learn: swc help\ncommand ok: new hello.swgs\nexit 0\n")
+    Swag.require(work.text("hello.swgs") == "#main\n{\n    Swag.print(\"Hello, world!\\n\")\n}\n")
     work.require("hello.swgs", "Hello, world!\nexit 0\n")
     work.require("new script keep", "error[cmd_err_new_target_exists]: cannot create 'keep.swgs': the path already exists\ncommand error: new keep.swgs, 1 error\nexit 4\n")
     work.require("new -s script a.swg", "error[cmd_err_new_kind_missing]: command 'new' needs 'script' or 'module'\n")

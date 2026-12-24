@@ -405,6 +405,7 @@ private func presetOf(options: *const Options)->Swag.Build.Config
     result.safetyGuards = guardsOf(options.configuration)
     let backend = ref result.backend
     backend.inlineMode = .Auto
+    backend.debugInfo  = options.hasDebugInfo
     switch options.optimizationLevel()
     {
     case .None: backend.optimLevel = .O0

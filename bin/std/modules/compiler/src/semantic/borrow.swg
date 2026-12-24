@@ -607,6 +607,11 @@ private impl BorrowReview
         case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Branch, .Trap, .Breakpoint, .LoadThread:
             return false
 
+        case .Store where origins.slotOf(inst.a) != NoValue and code.slots[origins.slotOf(inst.a)].isShown and inst.type == .I64:
+
+            // It tells a debugger where the parameter is.
+            return false
+
         default:
             return origins.paramOf(inst.a) == param or inst.b != NoValue and origins.paramOf(inst.b) == param
         }

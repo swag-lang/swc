@@ -163,8 +163,9 @@ struct IrBlock
 // Describes a stack variable whose address is taken.
 struct IrSlot
 {
-    public size:  u32     // Size in bytes
-    public align: u32     // Alignment in bytes, a power of two up to 16
+    public size:    u32      // Size in bytes
+    public align:   u32      // Alignment in bytes, a power of two up to 16
+    public isShown: bool     // A debugger reads it: the optimizer keeps it and what is written there
 }
 
 // Holds one function.
@@ -189,6 +190,11 @@ struct IrFunction
     public words:         [2] IrType          // Registers of the structure that it returns to C, as `I64` or `F64`, or `Void`. It then returns the address of these words
     public isWindows:     bool                // Its parameters are where the x64 convention of Windows puts them, and it keeps the registers that this one does
     public isStrictFloat: bool                // Floats round after each operation: [[Compiler.contractFloats]] leaves the function as it is
+
+    public shown:       Array!{IrShownVariable}     // Its variables and its parameters, for a debugger, or none
+    public shownResult: u32 = NoValue               // Type of its result in [[Compiler.IrShown.types]], or [[Compiler.NoValue]]
+    public shownFirst:  u32                         // First position of its own code in the sources, when a debugger shows its variables
+    public shownLast:   u32                         // Last one
 }
 
 impl IrFunction
@@ -314,4 +320,6 @@ struct IrModule
     // this function returns. An interpreter does not call it.
     public trapped: u32 = NoValue
     public sources: u64     // Offset plus one in `data` of the lines of the sources, for the reports, or zero
+
+    public shown: IrShown     // Types and variables, for a debugger, or none
 }

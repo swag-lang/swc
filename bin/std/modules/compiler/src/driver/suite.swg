@@ -296,6 +296,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
             safety: safetyOf(options.configuration, true),
             isDevmode: options.configuration != .Release,
             contractsFloats: contractsFloats(options.configuration),
+            showsVariables: options.hasDebugInfo,
             configuration: configurationName(options.configuration),
             needsStart: true,
             modules: space.length ? cast([..] const LoweringModule, modules) : [],
@@ -584,8 +585,10 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
         lowering: {
             safety: safetyOf(options.configuration, isTest),
             configuration: configurationName(options.configuration),
-            contractsFloats: contractsFloats(options.configuration)},
+            contractsFloats: contractsFloats(options.configuration),
+            showsVariables: options.hasDebugInfo},
         level: options.optimizationLevel(),
+        hasDebugInfo: options.hasDebugInfo,
         isTest: isTest,
         workers: 1,
         native: {output: .Executable}}

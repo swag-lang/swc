@@ -612,15 +612,16 @@ private impl LoopFlattener
         for i in .copies.count
         {
             let it = .copies[i]
-            if it.source != source or it.isDone or not .canAdvance(it, k, next)
+            if it.source != source or it.isDone
             {
                 continue
             }
 
-            var done = 0_u32
-            for other in .copies where other.isDone and other.value == it.value and other.source == source
+            // One instruction does the work of several.
+            let done = .advance(it, k, next)
+            if not done
             {
-                done += 1
+                continue
             }
 
             .infos[it.value].left -= done - 1
@@ -628,9 +629,9 @@ private impl LoopFlattener
         }
     }
 
-    // Returns whether nothing reads what the value of `copy` held after instruction `next` of block
-    // `k`. The copies that then have nothing to do are marked.
-    mtd canAdvance(copy: FlatCopy, k, next: u32)->bool
+    // Marks the copies that have nothing to do when `copy` is made before instruction `next` of block `k`, and
+    // returns their number. It is zero when something reads what the value of `copy` held then.
+    mtd advance(copy: FlatCopy, k, next: u32)->u32
     {
         var some  = 1_u32 << k     // Blocks that the old content reaches
         var other = 0_u32          // Blocks that another content reaches too
@@ -652,11 +653,17 @@ private impl LoopFlattener
                 .body().collectUses(inst, ref uses)
                 for u in uses.count where uses.items[u] == copy.value
                 {
-                    return false
+                    return 0
                 }
 
                 if inst.dst == copy.value
                 {
+                    // A copy that was made earlier needs what it wrote.
+                    if inst.op == .Copy and .isCopied(i)
+                    {
+                        return 0
+                    }
+
                     if inst.op == .Copy and inst.a == copy.source and not (other & (1_u32 << block))
                     {
                         found[useless] = i
@@ -670,7 +677,7 @@ private impl LoopFlattener
 
             if not isWritten and block + 1 == .count
             {
-                return false
+                return 0
             }
 
             if block + 1 == .count
@@ -699,15 +706,18 @@ private impl LoopFlattener
             }
         }
 
+        // The first block, which always runs, keeps its copies.
+        var done: u32
         for ref it in .copies
         {
             for n in useless where found[n] == it.at
             {
                 it.isDone = true
+                done      += 1
             }
         }
 
-        return useless > 0
+        return done
     }
 
     mtd copyInst(inst: Inst, mask: u32)

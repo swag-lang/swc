@@ -102,3 +102,19 @@
     let result  = lowerSources(sources)
     Swag.require(result.errorCount == 0)
 }
+
+// A function without a return type that calls itself is a cycle of one link.
+#test
+{
+    let file = SourceFile.fromText("test.swg", "func f() => f()\n#main { f() }\n")
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    discard lowerSources([LoweringSource{ref file, ref unit}])
+    var found = false
+    for ref item in unit.diagnostics.items where item.id == .SemaErrCyclicDependency
+    {
+        found = Utf8.contains(cast([..] const u8, item.message.toString()), "f -> f")
+    }
+
+    Swag.require(found)
+}

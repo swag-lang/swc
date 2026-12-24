@@ -22,7 +22,7 @@ func runAtBuild(program: *Program)
         {
             // What only checks something did it when the module was compiled.
             var used: HashSet!{u64}
-            discard listVariables(program, cast(u32, i), ref used)
+            listVariables(program, cast(u32, i), ref used)
             for start in used where isOfModule(program, start, program.units[info.unit].module)
             {
                 others.add(cast(u32, i))
@@ -38,9 +38,42 @@ func runAtBuild(program: *Program)
     evaluateAll(program, ref others)
     if (program.errors == 0 or program.guardsTests) and not runs.isEmpty()
     {
-        addStarts(program, ref runs)
-        evaluateAll(program, ref runs)
+        // A function that starts a module can need a library that is not here: the others run again without it.
+        let own = #copy runs
+        while true
+        {
+            let count = program.unstarted.count
+            runs = #copy own
+            addStarts(program, ref runs)
+            evaluateAll(program, ref runs)
+            if program.unstarted.count == count
+            {
+                break
+            }
+        }
     }
+}
+
+// Notes that the function which was running starts a module with a library that is not on this machine, if it does.
+//
+// The variables that it would give a value have none, so what reads them cannot run here either.
+func leaveStart(program: *Program, marker: *const void)->bool
+{
+    if program.system == #os or program.runs.isEmpty()
+    {
+        return false
+    }
+
+    let index = program.runs[Math.min(deref cast(*const u32, marker), cast(u32, program.runs.count - 1))]
+    let kind  = program.functions[index].kind
+    if kind != .Init and kind != .PreMain
+    {
+        return false
+    }
+
+    program.unstarted.add(index)
+    listVariables(program, index, ref program.unset, true)
+    return true
 }
 
 // Runs functions in one evaluation, or each one alone in a program of tests when one of them has an error.
@@ -263,7 +296,8 @@ private func addStarts(program: *Program, runs: *Array!{u32})
     {
         for ref info, i in program.functions where info.kind == kind and
                                                    info.target != NoValue and
-                                                   program.units[info.unit].isLazy
+                                                   program.units[info.unit].isLazy and
+                                                   not program.unstarted.contains(cast(u32, i))
         {
             starts.add(cast(u32, i))
         }
@@ -280,7 +314,7 @@ private func addStarts(program: *Program, runs: *Array!{u32})
     isUsed.resize(starts.count)
     for index in runs
     {
-        discard listVariables(program, index, ref used)
+        listVariables(program, index, ref used)
     }
 
     var isDone = false
@@ -290,13 +324,7 @@ private func addStarts(program: *Program, runs: *Array!{u32})
         for index, i in starts where not isUsed[i]
         {
             var own: HashSet!{u64}
-            let isForeign = listVariables(program, index, ref own)
-            if isForeign and program.system != #os
-            {
-                // The libraries that it needs are not on this machine.
-                continue
-            }
-
+            listVariables(program, index, ref own)
             var isShared = false
             for place in own
             {
@@ -327,19 +355,24 @@ private func addStarts(program: *Program, runs: *Array!{u32})
     deref runs = #move all
 }
 
-// Lists the variables, by their place in the data, that a function and those it names use. Returns whether one of them names
-// a function of a library.
-private func listVariables(program: *const Program, index: u32, places: *HashSet!{u64})->bool
+// Lists the variables, by their place in the data, that a function and those it names use, or only those that they can
+// change.
+private func listVariables(program: *const Program, index: u32, places: *HashSet!{u64}, isChanged = false)
 {
-    var isForeign = false
     var waiting: Array!{u32}
     var seen:    HashSet!{u32}
     waiting.add(program.functions[index].target)
     seen.add(program.functions[index].target)
     while not waiting.isEmpty()
     {
-        for ref inst in program.module.functions[waiting.popBack()].code
+        let function = ref program.module.functions[waiting.popBack()]
+        for ref inst in function.code
         {
+            if inst.op == .GlobalAddress and isChanged and isOnlyRead(function, inst.dst)
+            {
+                continue
+            }
+
             if inst.op == .GlobalAddress and inst.imm < program.module.data.count
             {
                 let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
@@ -354,12 +387,30 @@ private func listVariables(program: *const Program, index: u32, places: *HashSet
                 seen.add(inst.a)
                 waiting.add(inst.a)
             }
-            else if inst.op == .CallHost or inst.op == .HostAddress
+        }
+    }
+}
+
+// Tells whether the code only reads what is at the address `value`.
+private func isOnlyRead(function: *const IrFunction, value: IrValue)->bool
+{
+    for ref inst in function.code
+    {
+        switch inst.op
+        {
+        case .Load:
+            break
+
+        case .Jump, .Call, .CallHost, .FuncAddress, .HostAddress, .GlobalAddress, .Const:
+            break
+
+        default:
+            if inst.a == value or inst.b == value
             {
-                isForeign = isForeign or program.module.hosts[inst.a].library.length != 0
+                return false
             }
         }
     }
 
-    return isForeign
+    return not function.arguments.contains(value)
 }

@@ -10,8 +10,7 @@ are supported, as hosts and as targets.
 ## 1. Get the compiler
 
 Download the `swag` archive of your system from the [latest release](https://github.com/swag-lang/swc/releases/latest),
-and extract it where you want to keep it. It holds `swc`, the runtime, the standard modules, the examples and
-these pages. `swc` contains its own linker, so there is nothing else to install.
+and extract it where you want to keep it. It holds `swc`, the runtime, the standard modules and the examples. `swc` contains its own linker, so there is nothing else to install.
 
 Add the folder to your `PATH`, open a new terminal, then check the result:
 
@@ -120,7 +119,8 @@ swc build -w hello -m hello --debug
 so it is the right choice while you write the program. `release` drops the runtime
 guards and favors speed. Neither emits debug information. Add `--debug` when a debugger
 needs symbols and line mappings; the build then keeps its artifacts in a directory of
-its own, so the plain build is never disturbed. `swc help build` lists every option, and
+its own, so the plain build is never disturbed. Release 0.1.1200 has a known defect that can make some
+`release` code wrong: compare a strange result with `devmode`. `swc help build` lists every option, and
 `--show-config` prints the value of every option.
 
 ## Where to go next

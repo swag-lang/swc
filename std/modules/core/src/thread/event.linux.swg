@@ -9,8 +9,8 @@ private struct EventState
     changed:    Linux.pthread_cond_t
     manual:     bool
     signaled:   bool
-    waiters:    u32
-    permits:    u32
+    waiters:    u32     // Threads that wait, those that a signal released and that have not returned included.
+    permits:    u32     // Waiters that a signal released and that have not returned.
     generation: u64
 }
 
@@ -81,6 +81,7 @@ public impl Event
     // Releases the native state; repeated calls do nothing.
     //
     // All waiters must have returned and no thread may access the event during this operation.
+    // Releasing it while a thread still waits for a signal panics: nothing could wake that thread.
     mtd release()
     {
         if not .state
@@ -89,10 +90,31 @@ public impl Event
         }
 
         let state: *EventState = .state
+        if .isAwaited()
+        {
+            // The system would wait here for that thread, without end.
+            Swag.panic("an event is released while a thread waits for it", #curlocation)
+        }
+
         expect eventStatus(Linux.pthread_cond_destroy(ref state.changed)).raise()
         expect eventStatus(Linux.pthread_mutex_destroy(ref state.mutex)).raise()
         Linux.free(state)
         .state = null
+    }
+
+    // Returns whether a thread waits for a signal that has not come.
+    internal mtd isAwaited()->bool
+    {
+        if not .state
+        {
+            return false
+        }
+
+        let state: *EventState = .state
+        expect eventStatus(Linux.pthread_mutex_lock(ref state.mutex)).raise()
+        let result = state.waiters > state.permits
+        expect eventStatus(Linux.pthread_mutex_unlock(ref state.mutex)).raise()
+        return result
     }
 
     // Sets the event to the signaled state, releasing one waiter or all manual-reset waiters.
@@ -145,6 +167,7 @@ public impl Event
         if state.manual
         {
             state.signaled   = true
+            state.permits    = state.waiters
             state.generation += #wrap 1
         }
         else if state.waiters > state.permits
@@ -223,13 +246,13 @@ public impl Event
         // A signal that arrives while the wait expires still counts.
         let failure  = waited == Linux.ETIMEDOUT ? 0 : waited
         let signaled = failure == 0 and isAvailable(state, generation)
-        if signaled and not state.manual
+        if signaled
         {
             if state.permits != 0
             {
                 state.permits -= #wrap 1
             }
-            else
+            else if not state.manual
             {
                 state.signaled = false
             }

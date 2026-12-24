@@ -966,7 +966,7 @@ impl Program
 
     // Reserves zeroed bytes in the module data, for a constant unless `isVariable` is set.
     //
-    // A value of at least one cache line starts on one, as `swc-cpp` guarantees for the globals. It can move,
+    // A value of at least one cache line starts on one, as the globals do. It can move,
     // so the byte after it belongs to no other: the address of an end stays apart from a start.
     mtd addData(size: u64, align: u64, isVariable = false)->u64
     {

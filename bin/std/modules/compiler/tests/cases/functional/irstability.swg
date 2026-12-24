@@ -2,7 +2,7 @@
 
 using Core
 
-// Properties that no single program shows: the C++ compiler lost each of them once.
+// Properties that no single program shows: each of them has been lost once.
 
 // Optimizes `module` with `optimizer`, and returns it as text.
 private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String

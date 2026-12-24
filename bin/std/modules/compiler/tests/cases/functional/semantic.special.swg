@@ -1756,7 +1756,7 @@
 
 #test
 {
-    // The receiver of a generic operator is only checked once an operator asks for it, as `swc-cpp` does.
+    // The receiver of a generic operator is only checked once an operator asks for it.
     let source =
         """struct Point { x: s32 }
            impl Point { func opUnary!{op: Swag.Operator}(me)->Point => {-me.x} }

@@ -7,7 +7,7 @@ in the corresponding domain file in the backlog.
 | --- | --- |
 | [silence/](silence/README.md) | Silence, the GUI charter: themes, controls, dialogs and the three standard applications. Its migration entries are in [design.silence.md](../../backlog/design.silence.md). |
 | [multiview/](multiview/README.md) | Swag Scope with several files: scenes in tabs, split views, comparison and synchronized grids. Its entries are in [design.multiview.md](../../backlog/design.multiview.md). |
-| [compiler/](compiler/README.md) | The compiler written in Swag: layers, contracts and the differences with the C++ one. Its entries are in [std.compiler.md](../../backlog/std.compiler.md). |
+| [compiler/](compiler/README.md) | The compiler written in Swag: layers, contracts and the choices behind them. Its entries are in [std.compiler.md](../../backlog/std.compiler.md). |
 | [softgpu/](softgpu/README.md) | A software GPU for headless rendering. Its entries are in [std.softgpu.md](../../backlog/std.softgpu.md). |
 
 [scope-containers.md](scope-containers.md) lists the container formats that Swag Scope navigates.

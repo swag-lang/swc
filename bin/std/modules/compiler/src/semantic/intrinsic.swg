@@ -424,7 +424,7 @@ private func lowerAssert(body: *Body, node: NodeId, given: *const GivenAssertion
         builder.trap(.Assert)
     }
 
-    // As in `swc-cpp`, the code that follows is never said to be out of reach.
+    // The code that follows is never said to be out of reach.
     let isStopped = not builder.isReached(passed)
     if isStopped
     {

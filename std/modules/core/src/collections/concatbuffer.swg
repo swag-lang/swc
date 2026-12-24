@@ -142,6 +142,7 @@ impl ConcatBuffer
 
     // Ensures all allocated memory is freed when the buffer goes out of scope.
     mtd opDrop()
+        where never writes
     {
         .release()
     }

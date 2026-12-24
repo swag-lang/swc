@@ -70,6 +70,8 @@ impl Children
     }
 
     mtd opDrop()
+        where drops T
+        where never writes
     {
         .unlink()
     }

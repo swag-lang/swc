@@ -252,6 +252,7 @@ impl String
 
     // Releases the allocated storage, if any.
     mtd opDrop()
+        where never writes
     {
         if not .buffer
         {

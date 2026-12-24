@@ -17,6 +17,8 @@ impl ArrayPtr
 {
     // Deletes every pointed-to object.
     mtd opDrop()
+        where drops T
+        where never writes
     {
         ArrayPtr.clear(me)
     }

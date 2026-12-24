@@ -7,15 +7,20 @@ private enum SwitchShape
 {
     Dense
     Ranges
-    Sparse          // Too large for a table
-    Few             // Too few tests
-    SameTarget      // Two targets only
-    Written         // A test changes the integer
-    Storing         // A test writes memory
+    Spread         // Further from each other, but each one leaves the main path
+    Masked         // Each test holds for two values
+    Sparse         // Too large for a table
+    Few            // Too few tests
+    SameTarget     // Two targets only
+    Written        // A test changes the integer
+    Storing        // A test writes memory
 }
 
 private const FirstKept = SwitchShape.Sparse
 private const TestCount = 9_u32
+
+// The bit that the masked tests ignore.
+private const IgnoredBit = 4_u64
 
 // The values from `first`, `count` of them, that lead to one case.
 private struct CaseRange
@@ -63,7 +68,9 @@ private func addSwitch(module: *IrModule, type: IrType, shape: SwitchShape, rang
             b.store(.I64, slot, sum)
         }
 
-        let isInside = range.count == 1 ? b.op(.Eq, type, integer, first)
+        let kept     = b.integer(type, cast #bit(s64, ~IgnoredBit))
+        let isInside = shape == .Masked ? b.op(.Eq, type, b.op(.And, type, integer, kept), b.integer(type, cast #bit(s64, range.first & ~IgnoredBit)))
+                       : range.count == 1 ? b.op(.Eq, type, integer, first)
                        : b.op(.LtU, type, b.op(.Sub, type, integer, first), b.integer(type, range.count))
         b.branch(isInside, shape == .SameTarget ? shared : own, other)
         b.begin(own)
@@ -109,7 +116,9 @@ private func follow(type: IrType, shape: SwitchShape, ranges: [..] const CaseRan
                 stored = sum
             }
 
-            if ((integer - #wrap range.first) & mask) >= range.count
+            let isInside = shape == .Masked ? (integer & ~IgnoredBit) == (range.first & ~IgnoredBit)
+                           : ((integer - #wrap range.first) & mask) < range.count
+            if not isInside
             {
                 continue
             }
@@ -167,7 +176,7 @@ private func countTables(module: *const IrModule)->u64
                 {
                     let place = (i * 4 + 1) % count
                     let size  = shape == .Ranges and i % 3 == 0 ? 4_u32 : 1
-                    let step  = shape == .Sparse ? 25_u64 : 2
+                    let step  = shape == .Sparse ? 25_u64 : shape == .Spread ? 11 : shape == .Masked ? 3 : 2
                     ranges[i] = {(start + #wrap place * step) & mask, size}
                 }
 
@@ -176,7 +185,7 @@ private func countTables(module: *const IrModule)->u64
                 {
                     // What is above the type must not matter.
                     let isNear = i % 4 != 3
-                    let number = isNear ? start + #wrap (i * 7 % 40) - #wrap 8 : cast(u64, i) * #wrap 0x9E37_79B9_7F4A_7C15
+                    let number = isNear ? start + #wrap (i * 7 % 110) - #wrap 8 : cast(u64, i) * #wrap 0x9E37_79B9_7F4A_7C15
                     numbers[i] = number
                 }
 

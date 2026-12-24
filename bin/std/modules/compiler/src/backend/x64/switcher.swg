@@ -17,7 +17,8 @@ struct JumpTable
 // Turns the tests that a switch makes one after the other into a jump through a table.
 //
 // Each test reads one integer and constants only, so the block that every value of the integer reaches
-// can be found here. Past the constants of the tests, all the values reach the same one.
+// can be found here. A test can also hold for two values that differ by one bit. Past the constants of the tests,
+// all the values reach the same one.
 struct Switcher
 {
     private
@@ -43,6 +44,7 @@ private const MaxTests       = 64_u64
 private const MaxTestSize    = 12_u32      // Instructions of a block that holds one, removed ones included
 private const MaxEntries     = 1024_u64
 private const EntriesPerTest = 8_u64
+private const EntriesPerRun  = 12_u64     // Entries for each run of values that leaves the main path
 
 impl Switcher
 {
@@ -300,6 +302,12 @@ private impl Switcher
         if isOutside and isCompare
         {
             var offset: u64
+            let masked = .maskedOf(inst)
+            if masked and .offsetOf(masked.a, ref offset)
+            {
+                return compute(inst, zeroExtend(inst.type, number + #wrap offset) & masked.imm, inst.imm)
+            }
+
             let isPlaced = (inst.flags & .ImmB) and .offsetOf(inst.a, ref offset)
             return isPlaced ? compute(inst, zeroExtend(inst.type, number + #wrap offset), inst.imm) : {}
         }
@@ -368,6 +376,28 @@ private impl Switcher
         return false
     }
 
+    // Returns the `And` of a test such as `(x & ~32) == 91`, which holds for two values.
+    mtd maskedOf(inst: *const Inst)->maybe *const Inst
+    {
+        if (inst.op != .Eq and inst.op != .Ne) or not (inst.flags & .ImmB)
+        {
+            return null
+        }
+
+        let def = .body().onlyDef(inst.a)
+        if not def or
+           def.op != .And or
+           not (def.flags & .ImmB) or
+           not .isPlain(def) or
+           not .isCurrent(inst.a) or
+           Swag.countOnes(zeroExtend(inst.type, ~def.imm)) != 1
+        {
+            return null
+        }
+
+        return def
+    }
+
     // Finds what `value` adds to the integer, if it is such a sum.
     mtd offsetOf(value: u32, offset: *u64)->bool
     {
@@ -430,12 +460,10 @@ private impl Switcher
             }
         }
 
-        let entries = zeroExtend(.type, before - #wrap first)
+        var entries = zeroExtend(.type, before - #wrap first)
         let head    = .chain[0]
         if entries < MinTests or
-           entries > MaxEntries or
-           entries > .chain.count * EntriesPerTest or
-           (.type == .I64 and not fits32(0 - #wrap cast #bit(s64, first)))
+           entries > MaxEntries
         {
             return false
         }
@@ -448,7 +476,9 @@ private impl Switcher
 
         let firstEntry = cast(u32, body.tableEntries.count)
         var targets    = 1_u32
+        var runs       = 0_u64
         var seen       = [other, NoValue]
+        var previous   = other
         for i in entries
         {
             let block = .follow(zeroExtend(.type, first + #wrap i), false)
@@ -458,7 +488,15 @@ private impl Switcher
                 return false
             }
 
+            if block == other and body.tableEntries.count == firstEntry
+            {
+                // The values before the first one that goes elsewhere need no entry.
+                continue
+            }
+
             body.tableEntries.add(block)
+            runs     += block != other and block != previous ? 1 : 0
+            previous = block
             if block != seen[0] and block != seen[1]
             {
                 targets += 1
@@ -466,7 +504,13 @@ private impl Switcher
             }
         }
 
-        if targets < MinTargets
+        first   = zeroExtend(.type, first + #wrap entries - #wrap (cast(u64, body.tableEntries.count) - #wrap firstEntry))
+        entries = body.tableEntries.count - firstEntry
+        let limit = Math.max(.chain.count * EntriesPerTest, runs * EntriesPerRun)
+        if targets < MinTargets or
+           entries < MinTests or
+           entries > limit or
+           (.type == .I64 and not fits32(0 - #wrap cast #bit(s64, first)))
         {
             body.tableEntries.resize(firstEntry)
             return false
@@ -514,6 +558,18 @@ private impl Switcher
         }
 
         var offset: u64
+        let masked = .maskedOf(inst)
+        if masked and .offsetOf(masked.a, ref offset)
+        {
+            for number in [inst.imm, inst.imm ^ ~masked.imm]
+            {
+                .addLimit(number - #wrap offset)
+                .addLimit(number + #wrap 1 - #wrap offset)
+            }
+
+            return
+        }
+
         if not isIntegerCompare(inst.op) or not (inst.flags & .ImmB) or not .offsetOf(inst.a, ref offset)
         {
             return

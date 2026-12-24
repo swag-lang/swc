@@ -139,6 +139,7 @@ struct Track
     isProRes:          bool
     isDnxhd:           bool
     editBoxOffset:     u64
+    readsAuxiliary:    bool     // The samples of an auxiliary track, such as the opacity of pictures, are read too.
 
     properties:      TrackProperties
     infoIndex:       u32     // Entry of the track in the container description.
@@ -559,7 +560,8 @@ impl ITrackReader for Track
 
             if .handler != VideoHandlerId and
                .handler != PictureHandlerId and
-               .handler != AudioHandlerId
+               .handler != AudioHandlerId and
+               not .readsAuxiliary
             {
                 return
             }

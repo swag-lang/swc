@@ -524,6 +524,17 @@ eight.
 
 The files are covered by this repository's licence.
 
+### AV1 image sequences in AVIF
+
+| Local file | Content and encoder | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `avif-libaom-sequence.avifs` | Five 66×42 pictures of moving ramps, YUV 4:2:0 with an alpha track, shown for 100, 40, 250, 100 and 30 ms. Pillow 13.0.0 with libavif 1.4.2, `quality=80, max_threads=1` | 2,542 | `d4a53523811affadc7ed144667c24c1e333e26eead6d72a9f40766cf3b34a205` |
+| `avif-libaom-sequence-pq.avif` | Four 56×24 pictures of the color bars of FFmpeg, ten-bit YUV 4:4:4 with the PQ transfer and the BT.2020 primaries, played twice. FFmpeg 6.1.1, `-c:v libaom-av1 -cpu-used 4 -threads 1 -crf 10 -loop 2` | 1,675 | `71af5164aa8289a08ce8c8e8758af6bfa6a861fe95a3691d8b05edfc0665bac0` |
+| `avif-libaom-sequence-studio-alpha.avif` | Three 64×32 test pictures with a horizontal alpha ramp of limited range, from 16 to 235. FFmpeg 6.1.1, `-pix_fmt:0 yuv420p -pix_fmt:1 gray -color_range tv -c:v libaom-av1 -cpu-used 4 -threads 1 -crf 10` | 2,443 | `15b9baf4f474b0d9a6d7928da47aa238020b3fbad9b7e03f76ac5c9c71ffe16b` |
+| `avif-libaom-sequence.png` | The five pictures libavif 1.4.2 returns for the first file, one below the other | 10,718 | `f0031486bac6ef47b5b241183fee9fb016edf481a20167162a409e9015bbaf31` |
+
+The files are covered by this repository's licence.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.

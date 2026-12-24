@@ -5,9 +5,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.001 — Reduce the remaining serial cost of H.264 decoding
 
-- Evidence: a one-worker, packed-output comparison of 240 exact 1080p pictures gives Swag/FFmpeg
-  9.1 CPU times of 4.48/2.11 ms on Baseline and 8.05/4.72 ms on High. Baseline motion compensation
-  and High CABAC still need profiling outside the IDCT. Callgrind's cache simulation of a
+- Evidence: one worker against single-threaded FFmpeg, in milliseconds of processor time a picture of
+  one camera clip encoded with x264, planar output included here only: 1080p Baseline 5.0/3.6, Main
+  8.8/5.8, High 8.3/6.1 and 4:4:4 13.8/8.7, and 4K High CABAC 35.3/27.0. Only 4K High is within
+  the target. Its largest costs are `compensateChroma` 9 percent, `compensate` 8,
+  `residualCabac` 11, the output copy 6.5, `copyPlane` 3.5, `deblockSamplesMb` 4 and `motionAt` 3.
+  Callgrind's cache simulation of a
   13-picture 1080p extract counts 25.5 million first-level data misses, down from 31.5 million
   under a 1024-byte chrominance stride, with no change in time on a host whose first-level
   cache has twelve ways; `copyPlane` and chrominance interpolation hold the most read misses.
@@ -21,18 +24,27 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.005 — Reduce the remaining serial cost of H.265 decoding
 
-- Evidence: a one-worker comparison with equal packed output gives Swag/FFmpeg 9.1 CPU times
-  of 40.29/31.43 ms for camera Main10 4K and 48.49/28.45 ms for synthetic 3840 × 2076.
-  Those times predate in-place sample offsets, row-by-row filtering on a lone worker, inline
-  significance runs and packed small transforms, which together take 14.7 percent of the
-  instructions off a 1080p extract. What remains is spread over luma and chroma interpolation,
-  luma edge filtering and neighbour availability.
-- Next: remeasure the camera and synthetic 4K streams on a quiet host. Measure significance
-  context selection on motion, all-intra and WPP clips. Keep interpolation at 128 bits
-  unless a wider version beats the observed pack, unpack and shuffle bottleneck. Compare warmed
-  forward runs and measure the threads doing decode work.
-- Done when: serial Main10 decode costs at most four-thirds of FFmpeg on identical output and
-  fixtures, with exact conformance and reference planes.
+- Evidence: one worker against single-threaded FFmpeg, in milliseconds of processor time a picture,
+  output copy included here only: camera Main10 4K 45.8/51.6, camera Main 4K 43.8/38.6, synthetic
+  3840 × 2076 in Main10 70.8/76.4 and in Main 71.6/65.1. The camera clip has 28 Mbit/s at 60 pictures
+  a second and no wavefronts. Four workers decode it in 12.3 ms a picture at real-time priority on a
+  shared host with a load of 14, so 60 pictures a second hold for the decoder alone; perfect sharing
+  gives 11. At normal priority the lanes run below other programs, and 22 to 26 ms were measured there.
+  Remaining serial costs of the camera clip: copying the picture to `DeepFrame` 10 percent,
+  `residualCoding` 11, whole-sample prediction in `interPredict` 10, reference prefetch 8, luma and
+  chroma filters 10, `filterFlaggedEdge` 5.5, inverse transforms 4, block grids (`fillBlocks`,
+  `storeMotion`, `markEdges`) 5. Vectors of 256 bits in the filters gained nothing measurable on 4K,
+  where cache misses dominate. Prefetching 32 to 192 samples ahead gives the same time.
+- Tried: eight lanes in place of six on four cores gain 1.5 to 4 percent of elapsed time at 4K for
+  about 100 MB more. Huge pages for allocations of 4 MB or more, asked in `__hostPageCommit`, save
+  2 percent. A non-temporal copy of a picture takes 3.4 ms against 4.4 for `rep movsb`, and Swag
+  has no such store.
+- Next: avoid the output copy, which the caller's thread pays: let `DeepFrame.hdrView` borrow the
+  decoder's planes, whose padding needs an origin and a stride, until the picture is taken back.
+  Then measure whole playback of a 60 to 100 Mbit/s HDR 4K film with the renderer on a quiet host,
+  and significance contexts on motion, all-intra and wavefront clips.
+- Done when: an HDR 4K film plays at 60 pictures a second on four cores, with exact conformance
+  and reference planes.
 - Related: std.video.001, std.video.009, std.compiler.012
 
 ### std.video.009 — Decode the H.265 formats left outside the common range extensions
@@ -55,9 +67,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: the six-slice 4K High CABAC camera fixture contains 48 pictures and two GOPs of 24.
   Score 42 pictures after six warm-up pictures with identical packed output and CPU affinity.
   Earlier banded parsing/reconstruction spent about half of both workers' samples waiting;
-  one-slice timings cannot establish progress on this shape.
-- Next: measure waits and cache misses across frame lanes. Publishing rows from serial raster
-  reconstruction left the 4K median unchanged; profile current waits before reconsidering it.
+  one-slice timings cannot establish progress on this shape. A six-slice 4K High CABAC encoding of
+  another camera clip, 48 pictures in two GOPs, now takes 9.9 ms a picture on four workers against
+  10.3 for its one-slice encoding, and 32.4 ms of processor time against 32.7 with one worker, so no
+  scheduling overhead shows there.
+- Next: repeat the comparison on the original fixture, and close this entry if it agrees. Otherwise
+  measure waits and cache misses across frame lanes. Publishing rows from serial raster
+  reconstruction left the 4K median unchanged.
 - Done when: the same fixture shows lower scheduling overhead with exact output, bounded queues
   and forward progress, with one-slice performance preserved.
 - Related: std.video.001, language.parallelism.001
@@ -186,18 +202,23 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: end-to-end version 0 decode narrows the gap with byte-exact static, rotating, and
   alternate-reference controls.
 
-### std.video.045 — Write transform-coded AVIF and read its sequences
+### std.video.045 — Write transform-coded AVIF
 
-- Evidence: AVIF stills of the three AV1 profiles decode, with grids, overlays and alpha. The writer
-  still codes palettes only: on two matched-fidelity photos, its compact output was about 2.3–2.5 times
-  the size of libaom output, and it writes no alpha. Image sequences and PQ or HLG stills are refused.
+- Evidence: the AVIF writer codes palettes only: on two matched-fidelity photos, its compact output was
+  about 2.3–2.5 times the size of libaom output, and it writes no alpha.
   [libavif converter and codec support](https://github.com/AOMediaCodec/libavif/blob/main/README.md)
-- Next: give the writer quantized transforms with an alpha item, then open `avis` tracks through the
-  timed AV1 decoder. Confirm the reader with a real 3200 × 2133 High 4:4:4 photograph of 128-pixel
-  superblocks; only synthetic pictures of that shape were compared.
-  [Save In demo AVIF](https://github.com/gyng/save-in/blob/cb9b8a3a4e59b7f88bc24e735dc945481db1e4fd/docs/store/assets/demo-photo.avif)
+- Known: the parts of the native decoder can serve an encoder that reconstructs what it codes:
+  `predictIntra`, `addInverseTransform`, `addChromaFromLuma`, `FrameFilters`, `BlockGrid` and the default
+  `SymbolTables` in `src/decode/av1/`. Those tables hold 32768 minus the cumulative frequency, the reverse of what
+  `SymbolWriter` in `src/encode/avif/bits.swg` takes. Forward transforms, quantization, coefficient coding and the
+  choice of blocks do not exist. The writer has one tile, 4096 samples a side and 8,912,896 pixels, so a picture of
+  12 megapixels needs tiles and a higher level. `writeHeader` in `src/encode/heif/jpeg.swg` writes one item only:
+  alpha needs a second one with `auxC` and an `auxl` reference.
+- Next: write intra blocks with DCT and ADST, adaptive tables and a quality option, in 4:2:0 and 4:4:4, then choose
+  partitions and modes by rate and distortion, then add tiles in parallel and the alpha item. Check every picture
+  with libavif and dav1d, compare the size with libaom at equal PSNR, and time a photograph of 12 megapixels.
 - Done when: RGB and RGBA photos round-trip through dav1d within codec tolerance at a size close to
-  libaom, and an image sequence plays.
+  libaom.
 - Related: std.pixel.image.036, app.scope.viewers.009
 
 ### std.video.049 — Run the rest of the MPEG-2 conformance streams
@@ -268,6 +289,10 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   [libheif write examples](https://github.com/strukturag/libheif/blob/master/README.md)
 - Next: define an explicit HEVC encode option with quality, pixel format and color declarations.
   Write one coded image and its decoder configuration before adding derived and alpha items.
+- Known: the module has no HEVC encoder. The H.264 encoder codes another syntax, and nothing was tried yet. The
+  scans, the CABAC contexts, the intra prediction and the inverse transforms are in `src/decode/hevc/`.
+  Pillow with `pillow_heif` holds libheif with x265 and libde265, and FFmpeg reads the files too: compare size and
+  PSNR with x265, and time a photograph of 12 megapixels.
 - Done when: independently maintained readers open the encoded HEIF still with the requested
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: app.scope.viewers.009

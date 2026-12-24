@@ -814,6 +814,19 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 // previous contents of the shared intra scratch, even at picture boundaries.
 #test
 {
+    // The place of a sample in the z-order of its coding tree block, clause 6.5.2.
+    func zOrder(x, y: s32)->u32
+    {
+        var result: u32
+        for bit in 2 until 6_u32
+        {
+            result |= ((cast(u32, x) >> bit) & 1) << (2 * bit)
+            result |= ((cast(u32, y) >> bit) & 1) << (2 * bit + 1)
+        }
+
+        return result
+    }
+
     var sps: Hevc.Sps
     sps.width                = 64
     sps.height               = 64
@@ -850,7 +863,6 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     decoder.activePps = ref pps
     decoder.current   = ref frame
     decoder.gridWidth = 16
-    decoder.zScan.resize(16 * 16)
     decoder.ctbRsToTs.resize(1)
     decoder.tileId.resize(1)
     decoder.ctbSliceAddr.resize(1)
@@ -860,12 +872,19 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
         let size = 1_u32 << log2Size
         for position in 4_u32
         {
-            let xLuma = (position & 1) != 0 ? 16_s32 : 0_s32
-            let yLuma = (position & 2) != 0 ? 16_s32 : 0_s32
             for component in [0_u32, 1, 2]
             {
-                let x = component == 0 ? xLuma : xLuma / 2
-                let y = component == 0 ? yLuma : yLuma / 2
+                // Blocks lie on the grid of their own size, and only 4:4:4 codes 32 chroma samples.
+                let side = cast(s32, component == 0 ? size : size * 2)
+                if side == 64
+                {
+                    continue
+                }
+
+                let xLuma = (position & 1) != 0 ? Math.max(side, 16) : 0_s32
+                let yLuma = (position & 2) != 0 ? Math.max(side, 16) : 0_s32
+                let x     = component == 0 ? xLuma : xLuma / 2
+                let y     = component == 0 ? yLuma : yLuma / 2
                 var reference: Hevc.IntraReference
                 decoder.gatherReference(ref reference, x, y, xLuma, yLuma, size, component, 8)
                 let step  = component == 0 ? 4_u32 : 2_u32
@@ -873,7 +892,8 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
                 for index in 2 * size
                 {
                     let group     = (index / step) * step
-                    let available = yLuma > 0 and xLuma + cast(s32, group) * scale < 64
+                    let xTop      = xLuma + cast(s32, group) * scale
+                    let available = yLuma > 0 and xTop < 64 and zOrder(xTop, yLuma - 1) < zOrder(xLuma, yLuma)
                     Swag.require(reference.available[2 * size + 1 + index] == available)
                     if available
                     {
@@ -886,7 +906,8 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
                 for index in 2 * size
                 {
                     let group     = (index / step) * step
-                    let available = xLuma > 0 and yLuma + cast(s32, group) * scale < 64
+                    let yLeft     = yLuma + cast(s32, group) * scale
+                    let available = xLuma > 0 and yLeft < 64 and zOrder(xLuma - 1, yLeft) < zOrder(xLuma, yLuma)
                     Swag.require(reference.available[2 * size - 1 - index] == available)
                     if available
                     {

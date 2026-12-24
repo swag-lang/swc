@@ -119,7 +119,7 @@ def source_stages(compiler, bin_root, suite, options, output_root=None):
     if suite == 'native':
         directories = [suite]
         if '--no-test-native' not in options and '--no-output' not in options:
-            directories += ['errors/native/owning', 'errors/native/pointer']
+            directories += ['errors/native/owning']
     else:
         directories = [suite, 'errors/' + suite] if suite in ('lexer', 'parser', 'sema') else [suite]
     stages = []

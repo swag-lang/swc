@@ -127,7 +127,9 @@ impl MemoryChecker
         {
             let type   = .types.targetOf(info.returnType)
             let region = .graph.add(.Zero, 0, type)
+            .graph.regions[region].isEmpty = true
             discard .show(region, type, shown.toSlice(), true)
+            .graph.regions[.graph.find(region)].isEmpty = false
             .bind(inst.dst, region, type != Native.Invalid ? 0_u64 : AnyOffset)
         }
     }
@@ -452,7 +454,9 @@ impl MemoryChecker
         if inst.dst != NoValue and inst.type == .I64 and not Slice.contains(.marks!.counts, inst.dst)
         {
             let region = .graph.add(.Zero, 0, Native.Invalid)
+            .graph.regions[region].isEmpty = true
             discard .show(region, Native.Invalid, shown.toSlice())
+            .graph.regions[.graph.find(region)].isEmpty = false
             .bind(inst.dst, region, AnyOffset)
         }
         else if inst.type == .Void and shown.count < args.count and .isAddress(args[0])
@@ -507,6 +511,7 @@ impl MemoryChecker
             }
 
             let shown = .graph.add(.Zero, 0, word.target)
+            .graph.regions[shown].isEmpty = true
             if .show(shown, word.target, sources)
             {
                 .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee})
@@ -579,7 +584,7 @@ impl MemoryChecker
 
         for part in parts
         {
-            .graph.link(region, {kind: .Inside, region: part.region, first: part.first, size: part.size})
+            .graph.putInside(region, {kind: .Inside, region: part.region, first: part.first, size: part.size})
         }
 
         .graph.regions[.graph.find(region)].isLoose = true

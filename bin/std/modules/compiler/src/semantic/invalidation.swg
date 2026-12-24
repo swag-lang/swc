@@ -38,6 +38,13 @@ struct ChangedVisit
     visit:  u32
 }
 
+// Holds a value of a type with a lifetime that keeps a view given to its `opSet`.
+struct KeptSource
+{
+    at:   u32     // Index of the call
+    type: TypeId
+}
+
 // Finds the views that are read after the storage they show was released, moved, or given to something else.
 //
 // The analysis of the views tells what each variable can show, and gives each change as it meets it. Only a variable
@@ -46,12 +53,14 @@ struct ViewChanges
 {
     views:  Array!{ChangedView}     // Mistakes of the last function
     visits: Array!{ChangedVisit}
+    sets:   Array!{KeptSource}
     ended:  Array!{u32}     // Regions, among those that the caller gave, that the function can end
 
     private
     {
         changes: Array!{ChangedPlace}
         kept:    Array!{KeptView}
+        setting: maybe *const ChangeMark     // The mark of the current call, when it makes a value
         visited: Array!{bool}
         pending: Array!{u32}
     }
@@ -63,12 +72,14 @@ impl ViewChanges
     {
         .views.clear()
         .visits.clear()
+        .sets.clear()
+        .setting = null
         .ended.clear()
         .changes.clear()
         .kept.clear()
     }
 
-    mtd const hasMistakes()->bool => not .views.isEmpty() or not .visits.isEmpty()
+    mtd const hasMistakes()->bool => not .views.isEmpty() or not .visits.isEmpty() or not .sets.isEmpty()
 
     // Tells that the current instruction of `analyzer` ends the blocks that a set of addresses shows.
     //
@@ -93,6 +104,12 @@ impl ViewChanges
     {
         let table   = ref analyzer.table
         let address = table.moved(analyzer.factOf(mark.address), mark.offset)
+        if mark.kind == .Set
+        {
+            .setting = mark
+            return
+        }
+
         if mark.kind == .Drop
         {
             // The storage of the elements stays, and what they were ends.
@@ -143,6 +160,95 @@ impl ViewChanges
 
             child = next
         }
+    }
+
+    // Judges the call that has just made a value, when a mark tells that it does. The value then keeps nothing of what
+    // it was given: the views of a value with a lifetime are its own, and one mistake is enough.
+    #[Swag.Inline]
+    mtd endSet(analyzer: *BorrowAnalyzer, inst: *const IrInst)
+    {
+        if .setting
+        {
+            .judgeSet(analyzer, inst, .setting)
+        }
+    }
+
+    private mtd judgeSet(analyzer: *BorrowAnalyzer, inst: *const IrInst, mark: *const ChangeMark)
+    {
+        .setting = null
+        let table   = ref analyzer.table
+        let targets = table.placesOf(table.moved(analyzer.factOf(mark.address), mark.offset))
+        if analyzer.at != mark.at or targets.count != 1 or targets[0].stride != 0
+        {
+            return
+        }
+
+        let target = targets[0]
+        var isKept = false
+        for i in analyzer.now.find(target.region, 0) until analyzer.now.entries.count
+        {
+            let entry = ref analyzer.now.entries[i]
+            if entry.region != target.region
+            {
+                break
+            }
+
+            if entry.isCall and
+               not entry.isRange and
+               entry.touches(target, mark.size) and
+               .isGiven(analyzer, inst, entry.set)
+            {
+                isKept    = true
+                entry.set = NullPlace
+            }
+        }
+
+        if not isKept
+        {
+            return
+        }
+
+        for ref known in .sets where known.at == mark.at
+        {
+            return
+        }
+
+        .sets.add({mark.at, mark.type})
+    }
+
+    // Returns whether some of the addresses are among those that a call receives after its receiver, or in a value that
+    // it receives. What a variable of the module shows lasts.
+    private mtd const isGiven(analyzer: *BorrowAnalyzer, inst: *const IrInst, set: PlaceSet)->bool
+    {
+        let table    = ref analyzer.table
+        let function = unwrap analyzer.function
+        for i in 1_u64 until inst.imm
+        {
+            let given = analyzer.factOf(function.arguments[inst.b + i])
+            if sharesRegion(table, set, given)
+            {
+                return true
+            }
+
+            for place in table.placesOf(given) where table.regions[place.region].kind == .Slot
+            {
+                for at in analyzer.now.find(place.region, 0) until analyzer.now.entries.count
+                {
+                    let entry = ref analyzer.now.entries[at]
+                    if entry.region != place.region
+                    {
+                        break
+                    }
+
+                    if not entry.isRange and sharesRegion(table, set, entry.set)
+                    {
+                        return true
+                    }
+                }
+            }
+        }
+
+        return false
     }
 
     private mtd checkVisits(analyzer: *BorrowAnalyzer, mark: *const ChangeMark, place: BorrowPlace)
@@ -601,7 +707,8 @@ private impl ViewChanges
 
             // What runs at the end of a value is not in the source, nor is what the checks of the program add.
             if (unwrap analyzer.marks).isEnd(at) or
-               inst.op == .Call and (unwrap analyzer.summaries).watchers.contains(inst.a)
+               inst.op == .Call and
+               (unwrap analyzer.summaries).watchers.contains(inst.a)
             {
                 return false
             }
@@ -807,6 +914,29 @@ private func leadsTo(table: *const BorrowTable, set: PlaceSet, region: u32, isHe
         }
 
         item = ref table.regions[item.parent]
+    }
+
+    return false
+}
+
+// Returns whether two sets lead to one region that can end: a variable of the function, what one owns, or what the
+// caller gave. An address that a variable only holds, such as a text that a call returned, can be one that lasts.
+private func sharesRegion(table: *const BorrowTable, first, second: PlaceSet)->bool
+{
+    for a in table.placesOf(first)
+    {
+        let region = ref table.regions[a.region]
+        let kind   = table.regions[region.root].kind
+        let isHeld = region.kind == .Content and not table.isOwnedByRoot(a.region)
+        if kind != .Parameter and (kind != .Slot or isHeld)
+        {
+            continue
+        }
+
+        for b in table.placesOf(second) where a.region == b.region
+        {
+            return true
+        }
     }
 
     return false

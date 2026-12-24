@@ -78,7 +78,7 @@ rebuild or broader consumer campaign is needed for a corpus-only change.
 | 369 | Integer divide by zero | Proven when constant, **guarded** otherwise |
 | 843 | Type confusion, dynamic half (`any`) | **Guarded** |
 | 672 | Use after move | Proven, plus runtime poison for what it misses |
-| 415, 416 | Double free, use after free | **Proven** through the storage a program actually keeps a pointer in — a parameter, an element of a local table, a field of a local, a field of an OBJECT, a copy into another local — across casts, wrappers and an ordinary call, at the return that would hand a released pointer to the caller, and through ownership: a type declaring `opDrop` states no copy. A release on one path only, and storage a callee could re-establish, are must-analysis misses by design |
+| 415, 416 | Double free, use after free | **Proven** through the storage a program actually keeps a pointer in — a parameter, an element of a local table, a field of a local, a field of an OBJECT, also through another object, a copy into another local or of the struct that holds it — across casts, wrappers and an ordinary call, at the return that would hand a released pointer to the caller, and through ownership: a type declaring `opDrop` states no copy. A release on one path only, and storage a callee could re-establish, are must-analysis misses by design |
 | 843 | Direct cast between unrelated structs | **Rejected** at the cast; related pointers remain accepted |
 | 843 | Reinterpretation through `*void`, inactive union member | **Not judged** — std.compiler.046 |
 | 122, 124, 787, 806, 823 | Faults through `[*] T` and the raw intrinsics | **Not judged** — std.compiler.046 |

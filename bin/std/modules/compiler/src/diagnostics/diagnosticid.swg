@@ -290,6 +290,7 @@ enum DiagnosticId: u16
     SanityErrUseAfterMove
     SanityErrWriteAfterMove
     SanityErrBorrowEscape
+    SanityErrBorrowOwningCast
     SanityErrBorrowScopeEscape
     SanityErrBorrowTemporary
     SanityErrBorrowMaterialized
@@ -912,6 +913,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrWriteAfterMove,                     "sanity_err_write_after_move",                       .Error,   "cannot write through a pointer into moved-from storage; [help] rebind the pointer before writing through it"},
     {.SanityErrBorrowEscape,                       "sanity_err_borrow_escape",                          .Error,   "the value of '{cast}' can refer to storage of this function, and escapes through {what}; [help] convert it to a type known at compile time, or copy the data"},
     {.SanityErrBorrowEscape,                       "sanity_err_borrow_escape",                          .Error,   "borrowed data from local variable '{sym}' escapes through {what}; [help] copy the data or keep '{sym}' alive longer"},
+    {.SanityErrBorrowOwningCast,                   "sanity_err_borrow_owning_cast",                     .Error,   "'opSet' retains borrowed storage in the owning type '{type}'; [help] copy the borrowed data in 'opSet' before storing it"},
     {.SanityErrBorrowScopeEscape,                  "sanity_err_borrow_scope_escape",                    .Error,   "destination '{value}' outlives the storage it borrows from '{sym}'; [help] declare '{sym}' in a scope that outlives '{value}', or copy the data"},
     {.SanityErrBorrowTemporary,                    "sanity_err_borrow_temporary",                       .Error,   "borrowed data from a temporary value escapes through {what}; [help] keep the owner in a scope that outlives the borrow, or return or store an owned copy"},
     {.SanityErrBorrowMaterialized,                 "sanity_err_borrow_materialized",                    .Error,   "borrowed data backed by function-local storage escapes through {what}; [help] copy the data into caller-owned storage"},

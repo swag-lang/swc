@@ -932,11 +932,13 @@ func convertSpecial(body: *Body, value: Operand, target: TypeId, decided: CastPl
     initialize(body, place)
     var site = openSpecial(receiver, node)
     site.arguments.add(CallArgument{node: node, value: value, isEvaluated: true})
+    let first = body.builder.target.code.count
     if callFunction(body, decided.function, ref site).isError()
     {
         return Operand.error()
     }
 
+    markSet(body, place, body.program.function(decided.function), first)
     return ownedStruct(body, place)
 }
 

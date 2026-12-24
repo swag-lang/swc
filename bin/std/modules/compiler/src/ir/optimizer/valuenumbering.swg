@@ -27,6 +27,7 @@ struct ValueNumbering
         buckets:     Array!{u32}      // Table of the expressions available at this point
         undo:        Array!{Undo}
         memory:      u32     // Number that stands for the content of the memory
+        context:     u32     // Number that stands for the calls that can change the context of the thread
         recentLoads: [RecentLoadCount] u32     // Last loads and stores of the block, by number
         recentCount: u32
         unread:      [RecentStoreCount] UnreadStore     // Stores of the block that nothing read yet
@@ -89,8 +90,9 @@ private enum UndoKind: u8
     Spare
     Known
     Equal
-    Bucket     // `index` is a bucket
-    Memory     // The content of the memory
+    Bucket      // `index` is a bucket
+    Memory      // The content of the memory
+    Context     // The context of the thread
 }
 
 private struct Undo
@@ -165,11 +167,12 @@ private impl ValueNumbering
 {
     mtd prepare(function: *IrFunction, graph: *FlowGraph, hasVariables: bool)
     {
-        // The content of the memory is a variable of its own, after the values.
-        let memoryVariable = cast(u32, function.values.count)
+        // The content of the memory is a variable of its own, after the values, then the context of the thread.
+        let memoryVariable  = cast(u32, function.values.count)
+        let contextVariable = memoryVariable + 1
         graph.findFrontiers()
         let hasMerges = graph.hasMerges()
-        .placer.start(function.blocks.count, hasMerges ? function.values.count + 1 : 0)
+        .placer.start(function.blocks.count, hasMerges ? function.values.count + 2 : 0)
         for ref block, i in function.blocks where hasMerges
         {
             if hasVariables
@@ -184,13 +187,16 @@ private impl ValueNumbering
                 }
             }
 
-            for at in block.first until block.first + block.count
+            for at in block.first until block.first + block.count where changesMemory(function.code[at].op)
             {
-                if changesMemory(function.code[at].op)
-                {
-                    .placer.addDefinition(memoryVariable, cast(u32, i))
-                    break
-                }
+                .placer.addDefinition(memoryVariable, cast(u32, i))
+                break
+            }
+
+            for at in block.first until block.first + block.count where .changesContext(ref function.code[at])
+            {
+                .placer.addDefinition(contextVariable, cast(u32, i))
+                break
             }
         }
 
@@ -208,7 +214,8 @@ private impl ValueNumbering
         .facts.clear()
         .undo.clear()
         .code.clear()
-        .memory = .newNumber(.Void)
+        .memory  = .newNumber(.Void)
+        .context = .newNumber(.Void)
         for i in function.paramCount
         {
             discard .numberOf(cast(u32, i))
@@ -230,6 +237,7 @@ private impl ValueNumbering
             case .Equal:   .facts[it.index].equal = it.old
             case .Bucket:  .buckets[it.index] = it.old
             case .Memory:  .memory = it.old
+            case .Context: .context = it.old
             }
         }
     }
@@ -427,6 +435,10 @@ private impl ValueNumbering
             {
                 .changeMemory()
             }
+            else if variable == .variables.count + 1
+            {
+                .changeContext()
+            }
             else if .definitions!.isConstant[variable]
             {
                 // The same constant comes from every way.
@@ -515,6 +527,21 @@ private impl ValueNumbering
         deref append(ref .undo) = Undo{.Memory, 0, .memory}
         .memory = .newNumber(.Void)
     }
+
+    // Forgets the context that a call gave.
+    mtd changeContext()
+    {
+        deref append(ref .undo) = Undo{.Context, 0, .context}
+        .context = .newNumber(.Void)
+    }
+
+    // Returns whether another search for the context of the thread could give another one after `inst`.
+    mtd changesContext(inst: *const IrInst)->bool
+    {
+        return isCall(inst.op) and not .findsContext(inst)
+    }
+
+    mtd findsContext(inst: *const IrInst)->bool => inst.op == .Call and .module!.functions[inst.a].findsContext
 
     mtd visitBlock(index: u32)
     {
@@ -669,6 +696,30 @@ private impl ValueNumbering
 
     mtd visitCall(inst: *IrInst)
     {
+        // It only writes what the program does not read.
+        if .findsContext(inst) and inst.dst != NoValue
+        {
+            let number = .numberOfExpression(.Call, inst.type, inst.type, inst.a, .context)
+            if .holderOf(number) == NoValue
+            {
+                .emit(deref inst)
+                .unreadCount = 0
+                .setCurrent(inst.dst, number)
+                .offerHolder(number, inst.dst)
+            }
+            else
+            {
+                .define(inst.dst, number)
+            }
+
+            return
+        }
+
+        if isCall(inst.op)
+        {
+            .changeContext()
+        }
+
         .emit(deref inst)
         .forgetMemory()
         .unreadCount = 0

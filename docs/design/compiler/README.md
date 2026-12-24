@@ -284,6 +284,9 @@ it, so discuss the contract before the code.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
+- `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
+  runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
+  the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
 - A module lists the values of its data. The ones that the program reaches decide which functions stay, and
   `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
   optimizer, which can compute an address outside of a value.
@@ -412,6 +415,12 @@ it, so discuss the contract before the code.
   function: `PlaceMarkKind.Cast` names it.
 - A summary also tells which address of the caller is in the memory of the caller when a check fails. What a function
   writes later to take the address back does not run then, and the handler of the failure can read it.
+- The address of a variable of the function, stored in memory that stays after it, is wrong when a check can fail
+  before it is taken back. `swc-cpp` refuses every such store; here one that is always taken back is accepted. A
+  check that a configuration leaves out cannot fail there. The context is left out, since `defer` puts it back.
+- A type with a lifetime owns what it holds. When a conversion makes such a value and its `opSet` keeps an address
+  that it was given, the conversion is the mistake, and `ChangeKind.Set` marks its call. The value then shows
+  nothing, so that the mistake is reported once.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
   wrong.
 - After a move or a copy, the new value shows its own content and no longer the old place. A type with
@@ -596,8 +605,8 @@ The semantic layer differs on purpose in these cases:
   program stops with an invalid memory access.
 - The name of a function without a call is an error where its value would be dropped.
 - A struct literal that a function returns is built in the place that receives it, also when the function
-  is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
-  the one that the C++ compiler runs, so it fails here.
+  is expanded in its caller. No `opPostMove` runs, while the C++ compiler runs one:
+  `native/operators/fresh_aggregate_ownership.swg` counts none.
 - A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
 - `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
   `swc-cpp` the write goes to a copy of the argument, and the caller never sees it.

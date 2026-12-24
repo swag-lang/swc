@@ -105,3 +105,40 @@ func waitForFocus(app: *Application, surface: *Surface)
     runFor(ref app, 100)
     Swag.require(presses == 2 and releases >= 1, "a new press of the same key must be seen")
 }
+
+// Without key repetition, a held key writes its character once, however long the server repeats it.
+#[Swag.TestTag("integration.desktop.input")]
+#test
+{
+    var app: Application
+    app.setMotionPreference(.Reduced)
+    let surface = expect app.createSurface(60, 50, 320, 240, surfaceId: "linux-held-character")
+    surface.show()
+    surface.wnd.view.focusPolicy = .Click
+    surface.wnd.view.setFocus()
+    var characters: u32
+    surface.wnd.view.hookOnEvent = func|ref characters|(_, event)->bool
+    {
+        if event is KeyEvent as key where key.kind == .Character
+        {
+            characters += 1
+        }
+
+        return false
+    }
+
+    defer surface.wnd.view.hookOnEvent = null
+    var input = Testing.DesktopInput.create(ref app, surface)
+    waitForFocus(ref app, surface)
+    for repeated in [false, true]
+    {
+        characters = 0
+        app.keyboard.repeatEnabled = repeated
+        input.sendNativeKey(.O, true)
+        runFor(ref app, HoldMs)
+        input.sendNativeKey(.O, false)
+        runFor(ref app, 100)
+        Swag.require(repeated ? characters > 1 : characters == 1,
+                     Format.toString("% characters were written with repetition %", characters, repeated))
+    }
+}

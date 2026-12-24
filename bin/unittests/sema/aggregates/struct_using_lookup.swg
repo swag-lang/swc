@@ -42,7 +42,8 @@ func semaTest001()
 
 func semaTest002()
 {
-    var a: OuterPtr
+    var inner: Inner
+    var a = OuterPtr{ref inner}
     let x = a.x
     #assert(#typeof(x) == s32)
 }

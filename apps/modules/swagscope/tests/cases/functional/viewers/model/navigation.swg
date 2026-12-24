@@ -29,18 +29,20 @@ using Core, Core.Math, Gui, Pixel
 // its way before the paint: the second one back was asked for after it.
 func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView)->Image
 {
+    // Two frames can be on their way: one asked for from now on is the first to show what the test just changed.
+    let asked = view.requestedFrame
     discard host.render(window)
     let first = view.framesShown
-    Threading.waitUntil("the requested frame to be presented", func|host, view, first|()->bool
+    Threading.waitUntil("the requested frame to be presented", func|host, view, asked|()->bool
     {
         host.runFrames(1)
-        return view.framesShown >= first + 2 and
+        return view.collectedFrame > asked and
                view.texture.isValid() and
                not view.stale and
                not view.isLoading()
     })
 
-    Swag.require(view.framesShown >= first + 2 and
+    Swag.require(view.collectedFrame > asked and
                  view.texture.isValid() and
                  not view.stale and
                  not view.isLoading(),

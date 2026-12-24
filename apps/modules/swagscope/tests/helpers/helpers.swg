@@ -813,16 +813,18 @@ func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
 // Waits for the render thread of `view` to present at least `frames` images.
 func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, frames = 1_u64)->Pixel.Image
 {
+    // Two frames can be on their way: one asked for from now on is the first to show what the test just changed.
+    let asked = frames > view.framesShown ? view.requestedFrame : 0_u64
     discard host.render(window)
-    Threading.waitUntil("the model view to present its frames", func|host, view, frames|()->bool
+    Threading.waitUntil("the model view to present its frames", func|host, view, frames, asked|()->bool
     {
-        if view.framesShown >= frames
+        if view.framesShown >= frames and view.collectedFrame > asked
         {
             return true
         }
 
         host.runFrames(1)
-        return view.framesShown >= frames
+        return view.framesShown >= frames and view.collectedFrame > asked
     })
 
     Swag.require(view.texture.isValid())

@@ -234,6 +234,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(window.searchBox.text() == ".txt" and window.searchGroup.isVisible())
     Swag.require(not explorer.searchButton.showsFocusRing())
     window.closeFile()
+    completeViewerClosing(ref host, window)
     Swag.require(not window.explorerActive and window.home.isLocallyVisible())
 }
 
@@ -477,6 +478,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(window.infoSheet.isLocallyVisible())
     Swag.require(Utf8.contains(window.infoSheet.text(), "zip/archive.zip"))
     window.closeFile()
+    completeViewerClosing(ref host, window)
     Swag.require(window.home.isLocallyVisible() and not window.infoSheet.isLocallyVisible())
 }
 

@@ -2197,6 +2197,10 @@ func refreshPictureSubtitle(view: *Film.Panel)
         return view.embeddedSubtitleCount() != 0
     })
 
+    // The index publishes the cues of a window around a position before those of the whole film, and a track is
+    // only valid until the player releases the ones it replaced. Wait for the whole index before keeping one.
+    settleVideo(view)
+    view.video.waitForIndex()
     Swag.require(view.video.subtitleTrackCount() == 0 and view.embeddedSubtitleCount() == 1)
     view.finishSubtitles()
     Swag.require(view.subtitleSource == .Embedded and view.subtitleTrackIndex == 0)

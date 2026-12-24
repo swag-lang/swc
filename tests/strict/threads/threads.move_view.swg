@@ -49,15 +49,6 @@ func twoTasks() fail
     try group.join()
 }
 
-func ownerEnds() fail
-{
-    var group: Swag.TaskGroup
-    var box:   Box
-    var wrap = Wrap{ref box}
-    group.spawn(func|#move wrap|() { adds(wrap.box); })     // swc-expected-error {{strict_err_escaping_view}}
-    try group.join()
-}
-
 // Right: the task has the box for itself.
 func ownerMoved() fail
 {

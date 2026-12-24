@@ -525,9 +525,15 @@ impl CodeView
         case .Bool:      return cast(u16, NativeRecord.Bool)
         case .Character: return cast(u16, NativeRecord.Character)
         case .Text:      return cast(u16, NativeRecord.Text)
-        case .Float:     return cast(u16, type.size == 4 ? NativeRecord.Float32 : .Float64)
-        case .Signed:    return cast(u16, type.size == 1 ? NativeRecord.Signed8 : type.size == 2 ? .Signed16 : type.size == 4 ? .Signed32 : .Signed64)
-        case .Unsigned:  return cast(u16, type.size == 1 ? NativeRecord.Unsigned8 : type.size == 2 ? .Unsigned16 : type.size == 4 ? .Unsigned32 : .Unsigned64)
+        case .Float:     return cast(u16, type.size == 4 ? NativeRecord.Float32 : NativeRecord.Float64)
+        case .Signed:
+            const Signed: [4] NativeRecord = [.Signed8, .Signed16, .Signed32, .Signed64]
+            return cast(u16, Signed[Swag.trailingZeros(type.size)])
+
+        case .Unsigned:
+            const Unsigned: [4] NativeRecord = [.Unsigned8, .Unsigned16, .Unsigned32, .Unsigned64]
+            return cast(u16, Unsigned[Swag.trailingZeros(type.size)])
+
         case .Address:   return .pointerTo(.typeOf(type.element))
         case .Array:
             content.addLittleEndian(.typeOf(type.element))

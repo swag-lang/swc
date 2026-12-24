@@ -369,7 +369,8 @@ private func artifactOf(kind: Swag.Build.BackendKind)->Artifact
     {
     case .Executable:    return .Executable
     case .SharedLibrary: return .SharedLibrary
-    case .StaticLibrary, .Export, .None: return .Object
+    case .StaticLibrary: return .StaticLibrary
+    case .Export, .None: return .Export
     }
 }
 
@@ -379,7 +380,8 @@ private func kindOf(artifact: Artifact)->Swag.Build.BackendKind
     {
     case .Executable, .Test, .Default: return .Executable
     case .SharedLibrary: return .SharedLibrary
-    case .Object:        return .StaticLibrary
+    case .StaticLibrary, .Object: return .StaticLibrary
+    case .Export:        return .Export
     }
 }
 

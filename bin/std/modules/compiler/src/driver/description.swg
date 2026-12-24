@@ -217,7 +217,9 @@ private func artifactText(artifact: Artifact)->string
     case .Default:       return "the one of the module, or an executable"
     case .Executable:    return "executable"
     case .SharedLibrary: return "shared-library"
+    case .StaticLibrary: return "static-library"
     case .Object:        return "object"
+    case .Export:        return "export"
     case .Test:          return "test"
     }
 }

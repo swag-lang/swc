@@ -5,7 +5,7 @@ pkg.go.dev, Doxygen, Sphinx, DocFX, and Zig's autodoc. The compiler that hosts i
 [compiler.build.md](compiler.build.md).
 
 Evidence, investigations, and intended outcomes for the command stay together here.
-[README.md](README.md) has the whole layout.
+[README.md](../../backlog/README.md) has the whole layout.
 
 
 ## Entries
@@ -23,7 +23,7 @@ not the discovery.
 - Evidence: each page prints its own index and inline search script (`DocSearch`), so a page
   stays a single file that reaches nothing. From `std.core.html`, no query reaches
   `Gui.Wnd`. A shared index loaded by every page is the second file that the identity
-  rule refuses ([design-swag-identity](../.agents/skills/design-swag-identity/SKILL.md)).
+  rule refuses ([design-swag-identity](../../.agents/skills/design-swag-identity/SKILL.md)).
 - Next: choose between two options and implement it:
   - a `search.html` that carries the whole workspace index with the same script and is
     linked from the header
@@ -71,7 +71,7 @@ not the discovery.
 
 ### compiler.command.doc.010 — There is no serializable documentation model
 
-- Evidence: the pipeline collects `DocItem`/`DocOverload` ([DocTypes.h](../src/Doc/DocTypes.h))
+- Evidence: the pipeline collects `DocItem`/`DocOverload` ([DocTypes.h](../Doc/DocTypes.h))
   and renders straight to HTML, so nothing else can consume it. `--export-api-dir` publishes
   the public surface as Swag source, but not the items with their documentation and links.
 - Next: publish the collected model with stable item identity, kind, signature, documentation,
@@ -110,7 +110,7 @@ not the discovery.
 - Evidence: every ```` ```swag ```` fence goes through `DocMarkdown::renderCodeBlock`, which
   syntax-colors it and may link type and constant names. Nothing compiles it, so examples such
   as the worked example in the
-  `truetype` module header ([module.swg](../bin/std/modules/truetype/module.swg)) are
+  `truetype` module header ([module.swg](../../bin/std/modules/truetype/module.swg)) are
   unchecked.
 - Next: synthesize one `#test` per documentation example and compile and run it with the
   module's tests. Mark intentionally incomplete or illustrative snippets explicitly. Give

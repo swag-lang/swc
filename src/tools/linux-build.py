@@ -39,7 +39,7 @@ def main():
     windows = args.target == 'windows'
     if windows and (args.configuration != 'release' or args.cxx == 'c++'):
         parser.error('--target windows needs --configuration release and --cxx pointing to LLVM-MinGW x86_64-w64-mingw32-clang++')
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     build = args.build_dir.resolve()
     if windows:
         build /= 'windows'
@@ -50,13 +50,13 @@ def main():
 
     # Keep the compiler's shared source inventory in one place. Only OS adapters differ;
     # Windows object/debug-format emitters remain available for cross-target compilation.
-    manifest = ET.parse(root / 'swc.vcxproj')
+    manifest = ET.parse(root / 'src/swc.vcxproj')
     sources = set()
     for item in manifest.iter('{http://schemas.microsoft.com/developer/msbuild/2003}ClCompile'):
         path = item.get('Include')
         if not path:
             continue
-        path = Path(path.replace('\\', '/'))
+        path = Path('src') / path.replace('\\', '/')
         if path.name == 'pch.cpp':
             continue
         if windows:

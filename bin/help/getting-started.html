@@ -35,7 +35,7 @@
 <h2 id="_1__Get_the_compiler">1. Get the compiler</h2>
 <p>Clone <a href="https://github.com/swag-lang/swc">swag-lang/swc</a>, then build the compiler for your system.</p>
 <p><b>On Windows</b>, install Visual Studio 2026 or its Build Tools with the C++ desktop workload, then build the release configuration and register the checkout:</p>
-<div class="code-block"><span class="SCde">msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64
+<div class="code-block"><span class="SCde">msbuild src/swc.sln /m /p:Configuration=Release /p:Platform=x64
 python tools/tool.py setup</span></div>
 <p><span class="code-inline">python tools/tool.py setup</span> adds the repository's <span class="code-inline">bin</span> directory to your <span class="code-inline">PATH</span> and points <span class="code-inline">SWAG_PATH</span> at it. Open a new terminal afterward.</p>
 <p><b>On Linux</b>, install GCC 14 or later, build the compiler with the supplied script, and register it in your shell profile. Run these from the repository root:</p>

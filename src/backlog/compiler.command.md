@@ -28,7 +28,7 @@ This file owns behavior shared across swc commands, including command effects an
 
 - Evidence: a program run by the JIT writes unframed output to the same stdout as the
   compiler. The current line format is described in
-  [the message guide](../.agents/skills/write-swag-compiler-messages/SKILL.md).
+  [the message guide](../../.agents/skills/write-swag-compiler-messages/SKILL.md).
 - Next: separate the program byte stream from driver records on JIT and native paths.
   Use a distinct channel for runtime output, and attach captured failure output to its
   owning test. Keep one readable compiler format, publish its grammar version in `swc info`

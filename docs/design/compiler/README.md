@@ -455,8 +455,8 @@ The semantic layer differs on purpose in these cases:
 
 ## Defects not to repeat
 
-The [frontend](../../../backlog/compiler.frontend.md) and
-[code generation](../../../backlog/compiler.codegen.md) backlogs of the C++ compiler, and the fixes that
+The [frontend](../../../src/backlog/compiler.frontend.md) and
+[code generation](../../../src/backlog/compiler.codegen.md) backlogs of the C++ compiler, and the fixes that
 closed their entries, show the same few causes again and again. This module is designed against the
 cause, and does not wait for the symptom. The C++ sources stay as they are.
 

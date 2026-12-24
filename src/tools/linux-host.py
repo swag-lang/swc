@@ -16,7 +16,7 @@ def main():
     if sys.platform != 'linux' or platform.machine() != 'x86_64':
         parser.error('the host tests only support Linux x86-64')
 
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     sources = [root / path for path in (
         'src/Backend/Encoder/Frame.DWARF.X64.cpp',
         'src/Backend/JIT/JITMemory.cpp',

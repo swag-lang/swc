@@ -461,3 +461,28 @@ backends are the supported architecture. Refresh measurements before using them 
 - Next: detect the cycle when the dependencies are ordered, before any setup code runs.
 - Done when: the command names the modules of the cycle and the location of each import, and a test
   covers cycles of one, two and three modules.
+
+### compiler.build.128 — An incremental Release build can mix two versions of the diagnostic table
+
+- Evidence: a warm Release object tree linked `SemaClone.obj` older than `Errors.Sema.inc`.
+  Inserting an ID shifted nearby printed diagnostics, and recompiling that translation unit
+  restored them. `DiagnosticTypes.h` includes the ID catalogs, while `.msg` files supply text.
+- Next: reproduce a catalog edit over a warm Release object tree and inspect the MSBuild tracked
+  reads for `DiagnosticTypes.h`, its `.inc` catalogs, and the affected translation units. Distinguish
+  an identifier insertion in `.inc` from a message-only edit in `.msg`, then fix the dependency
+  that fails to invalidate.
+- Done when: an incremental Release build after ids are added to an `.inc` catalog either
+  recompiles what depends on them, or cannot produce a binary whose reported id and printed text
+  disagree.
+
+### compiler.build.129 — Measure Release LTO build cost and compiler throughput
+
+- Evidence: Release currently disables whole-program optimization and link-time code
+  generation (`src/swc.vcxproj`, also documented in `tools/README.md`). Earlier LTCG links took
+  several minutes, including after a change to one semantic-analysis source; those observations
+  are not a current comparison of compiler throughput, memory and incremental build cost.
+- Next: measure compiler throughput, binary size, peak memory and incremental link time with
+  and without LTO under comparable load; consider a separate fast-iteration build if the costs
+  outweigh the measured compiler throughput benefit.
+- Done when: comparable measurements support the Release policy and any fast-iteration option
+  has an explicit place in the build workflow.

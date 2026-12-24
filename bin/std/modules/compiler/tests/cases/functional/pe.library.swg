@@ -47,6 +47,7 @@ const Exports: [3] NativeExport = [{2}, {1, "a_first"}, {0, "Z_last"}]
     let symbols   = file.symbols()
     let text      = file.section(".text")
     let data      = file.section(".data")
+    Swag.require(data.flags & 0x00F0_0000 == 0x0070_0000)     // On 64 bytes
     var sum, slot = Swag.U32.Max
     for ref it, i in symbols
     {
@@ -71,4 +72,53 @@ const Exports: [3] NativeExport = [{2}, {1, "a_first"}, {0, "Z_last"}]
     Swag.require(hasSlot and hasData and data.fieldCount == 1)
     Swag.require(file.read!{u16}(data.fields + 8) == 1 and file.read!{u64}(data.offset + 8) == 16)
     Swag.require(file.section(".pdata").fieldCount % 3 == 0 and file.section(".pdata").fieldCount > 0)
+}
+
+// The archive leads a linker from each name to the record that has it.
+#test
+{
+    for library in ["short.dll", "a_library_with_a_long_name.dll"]
+    {
+        let bytes = buildImportLibrary(library, ["second", "first"])
+        Swag.require(cast(string, bytes[until 8]) == "!<arch>\n")
+
+        // The second list is sorted, and gives the number of the record.
+        let first  = 8_u64 + 60
+        let size   = expect StrConv.toU64(Latin1.trim(cast(string, bytes[first - 12 until first - 2])))
+        let list   = first + size + (size & 1) + 60
+        let count  = Math.readLittleEndian!{u32}(bytes.toSlice(), list)
+        let places = list + 4
+        let names  = places + count * 4_u64 + 4
+        let total  = Math.readLittleEndian!{u32}(bytes.toSlice(), names - 4)
+        Swag.require(count == 3 + 2 and total == 3 + 2 * 2)
+
+        var at       = names + total * 2_u64
+        var previous = ""
+        var found    = 0
+        for i in total
+        {
+            let start = at
+            while bytes[at]
+            {
+                at += 1
+            }
+
+            let name = cast(string, bytes[start until at])
+            at += 1
+            Swag.require(previous.count == 0 or Latin1.compare(previous, name) < 0, name)
+            previous = name
+            if name != "first" and name != "__imp_first"
+            {
+                continue
+            }
+
+            let member = Math.readLittleEndian!{u16}(bytes.toSlice(), names + i * 2_u64) - 1
+            let record = Math.readLittleEndian!{u32}(bytes.toSlice(), places + member * 4_u64) + 60_u64
+            Swag.require(Math.readLittleEndian!{u32}(bytes.toSlice(), record) == 0xFFFF_0000)
+            Swag.require(cast(string, bytes[record + 20 until record + 26 + library.count]) == String.join("first\0", library).toString())
+            found += 1
+        }
+
+        Swag.require(found == 2)
+    }
 }

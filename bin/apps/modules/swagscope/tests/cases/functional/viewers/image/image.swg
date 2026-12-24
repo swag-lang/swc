@@ -816,6 +816,28 @@ var g_ImageDescriptions: u32
     Swag.require(g_ImageDescriptions == 0, Format.toString("%", g_ImageDescriptions))
 }
 
+// The slot belongs to the line of readings, so its fade can end after the picture is closed.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), true)
+    let view   = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
+    let slot   = view.probeLabel
+    host.moveMouse(view.imageView.surfaceRect().center())
+    host.finishAnimations()
+    Swag.require(slot.text().count != 0)
+
+    // The viewer is freed while the reading still fades.
+    host.setReducedMotion(false)
+    host.moveMouse(Math.Point{2, 2})
+    Swag.require(slot.text().count != 0 and host.app.animator.activeCount() != 0)
+    view.destroy()
+    host.pump()
+    Swag.require(not slot.isPendingDestroy)
+    host.finishAnimations()
+    Swag.require(slot.text().count == 0)
+}
+
 // The information sheet says how much of a picture its alpha hides: wholly transparent pixels,
 // pixels that let the ground show through, or none at all.
 #test

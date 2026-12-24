@@ -54,7 +54,7 @@ for agent working files, and do not add ignore rules to hide them.
 
 Keep the project's normal build outputs in their established locations. For a preserved or
 instrumented compiler, place its copy outside the checkout and configure its resource paths
-explicitly; do not put another executable beside `bin/swc.exe` just to inherit resource lookup.
+explicitly; `swcs` finds `bin/` from its own directory or from the current one.
 For a custom MSBuild target, redirect both final outputs (`SwcOutputDir`/`OutDir`) and
 intermediates (`IntDir`) outside the checkout. Changing `TargetName` can create extra `.pch`,
 `.ilk`, and `.recipe` files in `IntDir` even when the executable goes elsewhere. Prefer copying
@@ -95,7 +95,7 @@ release or cache-identity decision, not for each code batch.
 
 When a changed compiler may produce different cached artifacts, isolate or clear the affected
 caches before validating it against an older binary's output. The compiler cache can be cleared
-with `swc clean --cache`; use the checkout-local compiler and avoid deleting another
+with `swcs clean --cache`; use the checkout-local compiler and avoid deleting another
 session's live artifacts. A stable build number alone cannot distinguish those binaries, so do
 not trust a cached result as evidence of the new compiler's behavior.
 
@@ -168,11 +168,12 @@ identifier does not.
 
 ## Keep One Backlog Per Domain
 
-The whole backlog lives in [backlog/](../../../backlog/) — nowhere else. Each domain has one file
+The whole backlog lives in [backlog/](../../../backlog/) — nowhere else, except what concerns only
+the C++ compiler, which lives in [src/backlog/](../../../src/backlog/README.md) and is deleted with its sources. Each domain has one file
 that contains only unresolved outcomes and the minimum evidence needed to act. Read
 [backlog/README.md](../../../backlog/README.md) for the inventory and entry format.
 
-- `backlog/compiler.command.doc.md`, `compiler.optimization.md`, `std.gui.html.md`,
+- `src/backlog/compiler.command.doc.md`, `compiler.optimization.md`, `std.gui.html.md`,
   `app.scope.midi.md`, and their peers are split by the domain where the issue will be
   investigated or fixed, not by the task that noticed it.
 - `backlog/platform.portability.md` is the cross-domain exception: every operating-system backend, product
@@ -334,7 +335,8 @@ finished until they would.
 - Watch it fail without the fix before keeping it. A test that passes either way records nothing.
 - Reduce it to the language construct. A suite source is standalone: a case that still needs
   `gui` to reproduce is a `bin/std` test, not a suite test.
-- Record an entry in [the matching compiler backlog](../../../backlog/README.md#domain-files) when
+- Record an entry in the backlog of the compiler that shows it ([swcs](../../../backlog/std.compiler.md) or
+  [swc](../../../src/backlog/README.md)) when
   the case genuinely does not reduce, saying why. That is the only accepted outcome other than a
   new test.
 

@@ -618,7 +618,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
-| Scenes and meshes | `.gltf` `.glb` `.obj` `.fbx` `.dae` `.3ds` `.usd` `.usda` `.usdc` `.usdz` `.3mf` `.stl` `.ply` | rendered with camera, light and inspection modes, animation clips and thumbnails of triangle scenes | node tree and material facts, animation timeline, point cloud thumbnails | [app.scope.model.003](app.scope.model.md), [app.scope.model.007](app.scope.model.md), [app.scope.model.006](app.scope.model.md) |
+| Scenes and meshes | `.gltf` `.glb` `.obj` `.fbx` `.dae` `.zae` `.3ds` `.usd` `.usda` `.usdc` `.usdz` `.3mf` `.stl` `.ply` | rendered with camera, light and inspection modes, animation clips and thumbnails of triangle scenes | node tree and material facts, animation timeline, point cloud thumbnails | [app.scope.model.003](app.scope.model.md), [app.scope.model.007](app.scope.model.md), [app.scope.model.006](app.scope.model.md) |
 
 #### Binaries, containers, and developer artifacts
 

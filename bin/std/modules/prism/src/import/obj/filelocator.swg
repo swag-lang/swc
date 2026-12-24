@@ -6,9 +6,12 @@ using Core, Core.Math
 //
 // Published files are often written on Windows and name their textures with another case, or with
 // the absolute path they had on the author's machine.
+//
+// The files can also be the parts of a package, which nothing outside of it is then read for.
 struct FileLocator
 {
     baseDirectory: String
+    package:       maybe *const ZipPackage     // Holds the files in place of the directory.
 
     // Entries of each directory searched without regard to case, by path relative to the base.
     private listings: HashTable!{String, Array!{String}}
@@ -52,9 +55,26 @@ impl FileLocator
 
     mtd const fullPath(relative: string)->String => Path.combine(.baseDirectory, relative)
 
+    // Returns the bytes of the file that `locate` found at `relative`. Fails beyond `limit` bytes.
+    mtd const read(relative: string, limit: u64)->Array!{u8} fail
+    {
+        if let package = .package
+        {
+            var budget = limit
+            return try package.read(relative, ref budget)
+        }
+
+        return try File.readAllBytes(.fullPath(relative), limit)
+    }
+
     // Returns `relative` with the case its file has on disk, or an empty string without such a file.
     private mtd existingPath(relative: string)->String
     {
+        if let package = .package
+        {
+            return package.nameOf(relative)
+        }
+
         if File.exists(.fullPath(relative))
         {
             return relative

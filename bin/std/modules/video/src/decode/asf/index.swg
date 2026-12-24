@@ -212,7 +212,7 @@ impl SoundIndex
             .sound.channels   = format.coreChannels
             for mark in .marks
             {
-                .sound.add({mark.offset, mark.size, 1024}, cast(f64, mark.time) / cast(f64, ClockRate))
+                .sound.add({mark.offset, mark.size, format.coreFrames}, cast(f64, mark.time) / cast(f64, ClockRate))
             }
 
             return

@@ -181,10 +181,15 @@ impl Panel
             let width  = Math.max(1, cast(s32, Math.round(cast(f32, source.width) * fit)))
             let height = Math.max(1, cast(s32, Math.round(cast(f32, source.height) * fit)))
             let target = ref .slots[cast(u64, slot)].planes
-            target.resize(width, height, source.chromaShift, fullHeightChroma: source.fullHeightChroma)
+            target.resize(width, height, source.chromaShift, fullHeightChroma: source.fullHeightChroma, hasAlpha: source.alpha != null)
             target.matrix      = source.matrix
             target.studioRange = source.studioRange
             scaleScenePlane(source.luma, source.lumaStride, source.width, source.height, target.luma.toSlice(), width, height)
+            if let alpha = source.alpha
+            {
+                scaleScenePlane(alpha, source.alphaStride, source.width, source.height, target.alpha.toSlice(), width, height)
+            }
+
             let chromaWidth  = cast(s32, target.strideChroma)
             let chromaHeight = target.chromaHeight()
             scaleScenePlane(source.chromaB,

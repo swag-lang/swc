@@ -1,0 +1,234 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Reports the views of the whole program that outlive what they show.
+//
+// The rule belongs to the language: no attribute and no option of the program changes it.
+func reportViews(program: *Program)
+{
+    if program.quiet != 0
+    {
+        return
+    }
+
+    let count = program.module.functions.count
+    program.marks.resize(count)
+
+    // What a function with an error does is not known.
+    var isWrong: Array!{bool}
+    isWrong.resize(count)
+    for ref info in program.functions where info.bodyState == .Failed and info.target < count
+    {
+        isWrong[info.target] = true
+    }
+
+    var summaries: BorrowSummaries
+    var order:     CallGroups
+    var analyzer:  BorrowAnalyzer
+    summaries.start(ref program.module)
+    fixAllocators(program, ref summaries)
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
+    {
+        summaries.markVariable(symbol.value.bits, program.types.get(symbol.type).size)
+    }
+
+    let keep = space != 0 ? program.find(space, program.names.intern("keepError")) : 0_u32
+    if keep != 0
+    {
+        summaries.settled = program.function(program.symbols[keep].index).target
+    }
+
+    order.build(ref program.module, ref summaries)
+    for i in order.starts.count - 1
+    {
+        let group = order.functions.toSlice()[order.starts[i] until order.starts[i + 1]]
+        analyzeGroup(program, group, ref isWrong, ref summaries, ref analyzer)
+    }
+
+    reportReleases(program, ref order, ref isWrong)
+}
+
+// States what the functions that take a request for memory do: a block that is given back is no view.
+private func fixAllocators(program: *Program, summaries: *BorrowSummaries)
+{
+    let space   = program.find(RootSymbol, program.names.intern("Swag"))
+    let request = space != 0 ? program.find(space, program.names.intern("AllocatorRequest")) : 0_u32
+    if request == 0 or program.symbols[request].type == Native.Invalid
+    {
+        return
+    }
+
+    let wanted = program.symbols[request].type
+    let count  = program.module.functions.count
+    for ref info in program.functions where info.target < count and info.bodyState == .Done and info.paramCount != 0 and info.isMethod
+    {
+        let last   = program.params[info.firstParam + info.paramCount - 1].type
+        let record = program.types.get(last)
+        if record.kind == .Pointer and program.types.plainOf(record.element) == wanted
+        {
+            let given = program.module.functions[info.target].paramCount
+            summaries.keepNothing(info.target, info.isMethod ? 1_u32 : 0, given)
+        }
+    }
+}
+
+// Analyzes functions that call each other until what they do for their callers no longer changes.
+//
+// After some turns without an end, nothing is known of them, and their callers report nothing about these calls.
+private func analyzeGroup(program: *Program, group: [..] const u32, isWrong: *const Array!{bool}, summaries: *BorrowSummaries, analyzer: *BorrowAnalyzer)
+{
+    const MaxRounds = 4
+    var isChanged = true
+    var rounds    = 0
+    if group.count > 1
+    {
+        // Each one starts with doing nothing.
+        for function in group
+        {
+            summaries.records[function].isKnown = not isWrong[function]
+        }
+    }
+
+    // What each function gave when it was last analyzed, and the number of the analysis that last changed it.
+    var found:   Array!{Array!{BorrowFinding}}
+    var doneAt:  Array!{u32}
+    var movedAt: Array!{u32}
+    var turn = 1_u32
+    found.resize(group.count)
+    doneAt.resize(group.count)
+    movedAt.resize(group.count)
+    while isChanged and rounds < MaxRounds
+    {
+        isChanged = false
+        rounds    += 1
+        for function, i in group
+        {
+            let code = ref program.module.functions[function]
+            if code.code.isEmpty() or isWrong[function] or doneAt[i] != 0 and not callsChanged(code, group, movedAt.toSlice(), doneAt[i])
+            {
+                continue
+            }
+
+            if group.count == 1
+            {
+                summaries.records[function].isKnown = true
+            }
+
+            turn += 1
+            analyzer.analyze(ref program.module, code, ref program.marks[function], summaries, summaries.levels[function])
+            let isMoved = summaries.keep(function, analyzer)
+            if group.count == 1 and not isRecursive(code, function)
+            {
+                reportFindings(program, function, ref analyzer.findings)
+                return
+            }
+
+            isChanged  = isMoved or isChanged
+            doneAt[i]  = turn
+            movedAt[i] = isMoved ? turn : movedAt[i]
+            found[i]   = analyzer.findings
+        }
+    }
+
+    for function in group where isChanged
+    {
+        summaries.giveUp(function)
+    }
+
+    for function, i in group where doneAt[i] != 0
+    {
+        if isChanged
+        {
+            analyzer.analyze(ref program.module, ref program.module.functions[function], ref program.marks[function], summaries, summaries.levels[function])
+            reportFindings(program, function, ref analyzer.findings)
+        }
+        else
+        {
+            reportFindings(program, function, ref found[i])
+        }
+    }
+}
+
+// Returns whether a function calls one of its group that changed after a turn.
+private func callsChanged(code: *const IrFunction, group: [..] const u32, movedAt: [..] const u32, turn: u32)->bool
+{
+    for ref inst in code.code where inst.op == .Call
+    {
+        for function, i in group where function == inst.a and movedAt[i] >= turn
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+private func isRecursive(code: *const IrFunction, function: u32)->bool
+{
+    for ref inst in code.code where inst.op == .Call and inst.a == function
+    {
+        return true
+    }
+
+    return false
+}
+
+// Returns the macro that the code at a position of the source was written for, or zero.
+private func expansionOf(program: *Program, function, position: u32)->u32
+{
+    let marks = ref program.marks[function]
+    for ref inst, i in program.module.functions[function].code where not marks.expansions.isEmpty() and inst.position == position
+    {
+        return marks.expansionAt(cast(u32, i))
+    }
+
+    return 0
+}
+
+private func reportFindings(program: *Program, function: u32, findings: *const Array!{BorrowFinding})
+{
+    let marks = ref program.marks[function]
+    for ref finding in deref findings
+    {
+        // Several instances of a generic function come from one source.
+        let key = cast(u64, finding.position) << 16 | cast(u16, finding.id)
+        if program.foundValues.contains(key)
+        {
+            continue
+        }
+
+        program.foundValues.add(key)
+        let place = stopPlace(program, finding.position)
+        if place.token == NoToken
+        {
+            continue
+        }
+
+        let expansion = program.expansion
+        defer program.expansion = expansion
+        program.expansion = expansionOf(program, function, finding.position)
+        let source = ref marks.places[finding.source]
+        let name   = program.names.get(source.name)
+        let keeper = finding.destination == NoValue ? "" : program.names.get(marks.places[finding.destination].name)
+        program.reportToken(place.unit, finding.id, place.token, {"sym", name}, {"what", finding.what}, {"value", keeper})
+        let origin = stopPlace(program, source.position)
+        if origin.token != NoToken
+        {
+            let id = source.name != 0
+                     ? DiagnosticId.SemaNoteBorrowSourceDeclaredHere
+                     : DiagnosticId.SemaNoteBorrowTemporaryHere
+            program.reportToken(origin.unit, id, origin.token, {"sym", name})
+        }
+
+        let target = finding.id == .SanityErrBorrowScopeEscape
+                     ? stopPlace(program, marks.places[finding.destination].position)
+                     : StopPlace{}
+        if target.token != NoToken
+        {
+            program.reportToken(target.unit, .SemaNoteBorrowDestinationDeclaredHere, target.token, {"value", keeper})
+        }
+    }
+}

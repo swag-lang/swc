@@ -36,6 +36,74 @@ func addModules(program: *Program, modules: [..] const LoweringModule)
     }
 }
 
+// Returns whether a namespace holds the declarations of a module.
+func isModuleSpace(program: *const Program, space: SymbolId)->bool
+{
+    for ref module in program.modules where module.space == space and space != RootSymbol
+    {
+        return true
+    }
+
+    return false
+}
+
+// Returns the full name of a function, as the programs see it.
+func shownName(program: *const Program, function: SymbolId)->String
+{
+    let name = program.fullName(function)
+    return isHidden(program, function) ? withoutModule(program, function, name.toString()) : name
+}
+
+// Returns whether a declaration, or one that holds it, is only for its own source.
+func isHidden(program: *const Program, symbol: SymbolId)->bool
+{
+    var outer = symbol
+    while outer != 0
+    {
+        if program.symbols[outer].isPrivate
+        {
+            return true
+        }
+
+        outer = program.symbols[outer].parent
+    }
+
+    return false
+}
+
+// Returns the full name `name` of a declaration without the module that holds it.
+func withoutModule(program: *const Program, symbol: SymbolId, name: string)->String
+{
+    var outer = program.symbols[symbol].parent
+    while outer != 0 and not isModuleSpace(program, outer)
+    {
+        outer = program.symbols[outer].parent
+    }
+
+    let count = outer != 0 ? program.names.get(program.symbols[outer].name).count + 1 : 0_u64
+    return String.from(name[count until name.count])
+}
+
+// Returns the name of the module of a source. A script has the one of its file, or of the first of them.
+func moduleName(program: *Program, unit: u32)->String
+{
+    let module = program.units[unit].module
+    if module != NoModule and program.modules[module].space != RootSymbol
+    {
+        return String.from(program.names.get(program.symbols[program.modules[module].space].name))
+    }
+
+    let source = program.units.count > 1 ? ref program.units[1] : ref program.units[0]
+    let path   = source.source.path.toString()
+    var result = String.from(Path.fileNameWithoutExtension(path) orelse "")
+    if result.length and result[0] >= 'a' and result[0] <= 'z'
+    {
+        result[0] = result[0] - ('a' - 'A')
+    }
+
+    return result
+}
+
 // Returns whether the code of a source can name a declaration.
 //
 // A module shows its public declarations to those that need it. The compiler sees everything, and shows everything.

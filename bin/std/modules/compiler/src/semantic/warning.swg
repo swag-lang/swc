@@ -19,14 +19,14 @@ alias WarningLevels = u32
 // The warnings of the language. The first name stands for all of them.
 private const KnownWarnings =
     [
-        "all", "sema_warn_unreachable_code", "sema_warn_assert_in_test", "sema_warn_redundant_try", "sema_warn_compiler_warning"]
+        "all", "sema_warn_unreachable_code", "sema_warn_assert_in_test", "sema_warn_redundant_try", "sema_warn_compiler_warning", "sanity_warn_possible_use_after_free"]
 
 // Sets the level of the warnings that `names` holds, separated by `|`.
 //
-// The names of the other warnings of `swc` change nothing.
+// Other names change nothing.
 func setWarnings(levels: *WarningLevels, names: string, level: WarningLevel)
 {
-    for name in Tokenize.split(names, '|'_u8)
+    for name in Tokenize.splitAny(names, ['|', ','])
     {
         for known, i in KnownWarnings where known == Latin1.trim(name)
         {
@@ -36,8 +36,43 @@ func setWarnings(levels: *WarningLevels, names: string, level: WarningLevel)
     }
 }
 
+// Sets the levels that the options of a build state. A name wins over `all`, whichever list holds it.
+func setWarnings(levels: *WarningLevels, options: *const Swag.Build.Warnings)
+{
+    setWarnings(levels, options.asErrors orelse "", .Error)
+    setWarnings(levels, options.asWarnings orelse "", .Warning)
+    setWarnings(levels, options.disabled orelse "", .Disable)
+}
+
+// Returns the first name of a list, separated by `|`, that is no warning, or nothing.
+func findUnknownWarning(names: string)->string
+{
+    for name in Tokenize.splitAny(names, ['|', ','])
+    {
+        let own = Latin1.trim(name)
+        if own.count and Slice.findLinear(cast([..] const string, KnownWarnings), own) == Swag.U64.Max
+        {
+            return own
+        }
+    }
+
+    return ""
+}
+
+// Returns the warning that a mistyped name probably means, or nothing.
+func suggestWarning(name: string)->string
+{
+    var search = NameSearch{text: name}
+    for known in KnownWarnings
+    {
+        search.add(known)
+    }
+
+    return search.result()
+}
+
 // Returns the level of a warning. An attribute that names it wins over one that names all of them.
-private func levelOf(levels: WarningLevels, id: DiagnosticId)->WarningLevel
+func levelOf(levels: WarningLevels, id: DiagnosticId)->WarningLevel
 {
     let name = id.name()
     for known, i in KnownWarnings where known == name
@@ -62,7 +97,7 @@ private func warnBetween(body: *Body, id: DiagnosticId, first, last: TokenId, ar
 {
     let program = body.program
     let level   = levelOf(body.warnings, id)
-    let list    = ref program.units[body.unit].syntax.diagnostics
+    let list    = program.units[body.unit].diagnostics()
     let count   = list.items.count
     if level == .Disable
     {
@@ -191,7 +226,9 @@ private func findExit(body: *Body, node: NodeId)->FlowExit
             }
         }
 
-        return {.SemaNoteSwitchMissContinues, node, 0}
+        // A `default` can go on in the tests that follow it, which can all fail.
+        let resumed = isCompleteSwitch(body, node) ? lastFallThrough(body, node) : 0_u32
+        return resumed != 0 ? {.SemaNoteFunctionContinues, resumed, 0} : {.SemaNoteSwitchMissContinues, node, 0}
 
     case .WhileStmt where not isTrueLiteral(body, tree.child(node, Slot.WhileStmt.Condition)):
         return {.SemaNoteConditionFalseContinues, tree.child(node, Slot.WhileStmt.Condition), 0}
@@ -316,6 +353,30 @@ private func callsNoReturn(body: *Body, callee: NodeId)->bool
     return symbol != 0 and
            body.program.symbols[symbol].kind == .Function and
            body.program.function(body.program.symbols[symbol].index).attributes.flags & .NoReturn != .Zero
+}
+
+// Returns the last `fallthrough` of the sections of a `switch`, or zero.
+private func lastFallThrough(body: *Body, node: NodeId)->NodeId
+{
+    let tree  = body.tree()
+    var found = 0_u32
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children
+    {
+        let kind = tree.kindOf(child)
+        if kind == .FallThroughStmt
+        {
+            found = child
+        }
+        else if kind != .SwitchStmt
+        {
+            let inner = lastFallThrough(body, child)
+            found = inner != 0 ? inner : found
+        }
+    }
+
+    return found
 }
 
 // Returns the first `break` that leaves the loop around `node`, or the scope `name`, or zero.

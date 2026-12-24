@@ -274,7 +274,7 @@ func collectCompound(path: string, collector: *ContentsCollector) fail
 {
     var image: BinaryImage
     try openContentsImage(path, ref image)
-    let directory = try openCompoundFile(ref image)
+    var directory = try openCompoundFile(ref image)
     let root      = try directory.entryOffset(0)
     let installer = image.guidTextAt(root + 80) == CfbMsiClass
     let slots     = directory.directory.count * (directory.sectorSize / CfbEntrySize)

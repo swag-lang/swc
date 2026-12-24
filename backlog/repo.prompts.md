@@ -268,8 +268,8 @@ Progress and final report
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
-Read AGENTS.md, its applicable skills, and the open work in backlog/compiler.build.md,
-backlog/compiler.codegen.md and backlog/compiler.optimization.md.
+Read AGENTS.md, its applicable skills, and the open work in src/backlog/compiler.build.md,
+src/backlog/compiler.codegen.md and src/backlog/compiler.optimization.md.
 
 Improve the Swag backend until ordinary Swag programs reach or exceed comparable production
 compilers. Choose work by its impact on real callers and by how widely the mechanism applies.
@@ -367,7 +367,7 @@ Git history and the session report.
 Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
-points to first, then backlog/compiler.safety.md, backlog/compiler.build.md, and the language
+points to first, then src/backlog/compiler.safety.md, src/backlog/compiler.build.md, and the language
 reference page bin/reference/modules/language/src/013_004_borrowing.swg, which states what the
 language currently guarantees.
 
@@ -395,7 +395,7 @@ The classes that must be caught at compile time, with no annotation:
     a container store, or a captured closure.
 
 The current tests exercise all four classes. Open ownership, escape and invalidation cases are
-tracked in backlog/compiler.safety.md and backlog/language.design.md. The borrow rules live in
+tracked in src/backlog/compiler.safety.md and backlog/language.design.md. The borrow rules live in
 src/Compiler/Sema/Helpers/SemaEscape.cpp, are always on, and consult no attribute and no build
 configuration - they are the language, and the reference says so. What stays under
 #[Swag.Sanity] is the other half: the backend analyses that PROVE a runtime fault (division by
@@ -488,7 +488,7 @@ investigation when they are needed. If a change needs timing to establish that i
 try a change whose saving can be proved from the code.
 
 You are running a compiler-speed campaign on swc. Read AGENTS.md and the skills it points to first.
-Search `backlog/compiler.build.md` and `backlog/compiler.optimization.md` for unresolved entries
+Search `src/backlog/compiler.build.md` and `src/backlog/compiler.optimization.md` for unresolved entries
 about compilation time or compiler work. Confirm each lead against current code, and check Git
 history and any available prior reports before repeating an experiment. Start editing compiler
 code after this review.
@@ -610,7 +610,7 @@ rejected ideas in a sentence each. Do not commit raw logs or long chronological 
 Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a memory campaign on swc. Read AGENTS.md and the skills it points to first, then
-backlog/compiler.build.md compiler.build.005.
+src/backlog/compiler.build.md compiler.build.005.
 
 Use the last accepted memory and compile-time measurements as context. Start with the highest
 attributed memory cost and edit before launching a broad test or measurement run. When a retained
@@ -1133,7 +1133,7 @@ any remaining blockers or uncertain cases so the whole-tree review can be verifi
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
 Read AGENTS.md, the applicable skills, tools/README.md, and the open work in
-backlog/compiler.build.md, backlog/compiler.codegen.md, backlog/compiler.optimization.md, and the
+src/backlog/compiler.build.md, src/backlog/compiler.codegen.md, src/backlog/compiler.optimization.md, and the
 relevant application and module backlogs.
 
 Reduce the size of Release executables produced by Swag on Linux and Windows. Use all three

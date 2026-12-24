@@ -566,3 +566,116 @@
         """2:2 sema_err_block_after_call_not_code: cannot pass this block to the preceding call, because the call takes no trailing code block; [help] write 'scope { ... }' to open a scope"""
     expectMessages(source, expected)
 }
+
+// A value that no variable holds takes any method, and a function without a receiver calls the others of its type.
+#test
+{
+    let source =
+        #raw """struct C { n: s32 }
+           struct P { n: s32 }
+           impl P
+           {
+               mtd read()->s32 => .n
+               mtd twice()->s32 => .read() * 2
+               func from(n: s32)->P => {n}
+               func one()->C { return .make(1); }
+               func make(n: s32)->C => {n}
+           }
+           #main { Swag.print(P.from(4).read(), P.from(3).twice(), P.one().n, "\n") }"""
+    expectOutput(source, "461\n")
+}
+
+// A function that takes a slice it can write fills an array without a value, and a nested function hides a field.
+#test
+{
+    let source =
+        #raw """struct P { n: string }
+           func fill(p: [..] P)->u64 { for i in p.count { p[i].n = "a" }; return p.count }
+           struct S { inset: s32 }
+           impl S
+           {
+               func make()->S
+               {
+                   var result: S
+                   func inset(a: s32)->s32 => a + 1
+                   result.inset = inset(3)
+                   return result
+               }
+           }
+           #main
+           {
+               var one: [4] P
+               let count = fill(one)
+               Swag.print(count, one[3].n, S.make().inset, "\n")
+           }"""
+    expectOutput(source, "4a4\n")
+}
+
+// A generic function answers for a value when the method of that name of the type around takes something else.
+#test
+{
+    let source =
+        #raw """using Tools
+           #[Swag.EnumFlags]
+           enum F { A, B, C }
+           struct L { f: F, n: s32 }
+           namespace Tools
+           {
+               func add!{T}(flags: *T, value: T) { deref flags = deref flags | value; }
+           }
+           impl L
+           {
+               mtd add(_, _, _: string) { .n += 1; }
+               mtd go()->F { var s: L; s.f.add(F.B); s.f.add(F.C); return s.f }
+           }
+           #main { var l: L; Swag.print(cast(u32, l.go()), "\n") }"""
+    expectOutput(source, "6\n")
+}
+
+// A mixin without arguments declares what it holds in the `impl` that calls it.
+#test
+{
+    let source =
+        #raw """interface I { mtd accept(n: s32)->bool }
+           #[Swag.Mixin]
+           func acceptOwn()
+           {
+               mtd impl accept(n: s32)->bool => n == Id
+           }
+           struct A {}
+           impl I for A
+           {
+               const Id = 3
+               acceptOwn()
+           }
+           #main { var a: A; let i = cast(I, a); Swag.print(i.accept(3), i.accept(4), "\n") }"""
+    expectOutput(source, "truefalse\n")
+}
+
+// The signature of a function and an alias inside another function can name the type of a variable of this one.
+#test
+{
+    let source =
+        """func map(n: s32)->s32 => n
+           #main
+           {
+               var map: [3] s32 = [1, 2, 3]
+
+               alias T = #decltype(map)
+               func first(all: *T)->s32 => (deref all)[0]
+               Swag.print(first(ref map))
+           }"""
+    expectOutput(source, "1")
+}
+
+// A call through a type finds the functions of the scopes around the type.
+#test
+{
+    let source =
+        #raw """namespace Lib { namespace Tool { func make()->s32 => 1; const K = 5 }; struct T { n: s32 = 2; }; func free(a: s32)->s32 => a * 2; private func hid()->s32 => 9; const C = 7; var G = 4; struct Q { a: s32 = 3 }; impl T { func own()->s32 => free(1) + T.free(3) } }
+           using Lib
+           func top()->s32 => 11
+           #main { Swag.print(T.own(), " ", T.free(4), " ", Lib.T.free(4), "\n") }"""
+    expectOutput(source, "8 8 8\n")
+    expectMessages("namespace N { struct T { n: s32 }; const C = 1 }\n#main { Swag.print(N.T.C) }", "2:24 sema_err_unknown_symbol: struct 'T' has no member 'C'")
+}

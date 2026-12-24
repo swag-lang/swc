@@ -124,7 +124,7 @@
                var n = cast(N, g)
                tell(Swag.makeAny(ref n, #typeof(n)))
                tell(g) }"""
-    expectOutput(source, "truetruefalsetrue falsefalsetruefalse falsetruefalsetrue ")
+    expectOutput(source, "truetruefalsetrue falsefalsetruefalse truetruefalsetrue ")
 }
 
 // A range that leaves a fixed array stops the program, and so does an `assume` that finds another whole.
@@ -158,7 +158,7 @@
 #test
 {
     expectMessages("struct V { k: s32 }\nimpl V { mtd opDrop() {} }\nfunc take(v: #move V) { discard v }\n#main { var v: V; take(ref v) }",
-                   "4:24 sema_err_cannot_cast: argument 1 for call to 'take' has type '*V', but parameter 'v' needs '#move V'")
+                   "4:24 sema_err_cannot_cast: argument 1 for call to 'take' has type '*V', but parameter 'v' needs '#move V'\n3:11 sema_note_parameter_declared_here: parameter 'v' of 'take' is declared here")
 }
 
 // A missing `return` tells which way leaves without one.
@@ -207,4 +207,38 @@
            }
            #main { Swag.print(f(1)) }"""
     expectOutput(source, "3")
+}
+
+// The code of an inline function leaves out the checks that its caller leaves out.
+#test
+{
+    let source =
+        """#[Swag.Inline]
+           func low(v: u64)->u32 { return cast(u32, v) }
+           #[Swag.NoInline, Swag.Safety(.Overflow, false)]
+           func quiet(v: u64)->u32 { return low(v) }
+           #[Swag.Inline, Swag.Safety(.Overflow, false)]
+           func own(v: u64)->u32 { return cast(u32, v) }
+           #[Swag.NoInline]
+           func loud(v: u64)->u32 { return own(v) }
+           #main
+           {
+               var v = 0x1_0000_0005_u64
+               v += 1
+               Swag.print(quiet(v), loud(v), "\\n")
+           }"""
+    expectOutput(source, "66\n")
+}
+
+// The code of an inline function keeps the checks that its own attributes ask for.
+#test
+{
+    let source =
+        """#[Swag.Inline, Swag.Safety(.Lifecycle, true), Swag.Sanity(.Lifecycle, false)]
+           func take(v: *V) { let t = #move deref v; discard t }
+           #[Swag.NoInline, Swag.Safety(.Lifecycle, false), Swag.Sanity(.Lifecycle, false)]
+           func quiet(v: *V) { take(v) }
+           struct V { x: s32 }
+           #main { var v = V{5}; quiet(ref v); Swag.print(v.x == 5) }"""
+    expectOutput(source, "false")
 }

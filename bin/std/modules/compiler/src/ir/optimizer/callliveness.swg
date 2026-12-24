@@ -47,19 +47,23 @@ impl CallLiveness
         return .most
     }
 
-    // Returns the floats needed after a call, as bits, among the first ones of `function`.
+    // Returns the floats and the vectors that have to stay somewhere during a call, as bits, among the
+    // first ones of `function`.
+    //
+    // The registers are given for the whole range of instructions that a value covers, so a call between
+    // two of its uses counts, even one on a path that does not need the value any more.
     mtd findKeptFloats(function: *IrFunction, graph: *const FlowGraph)->u64
     {
         reset(ref .isCheap, function.values.count, true)
         for type, i in function.values
         {
-            .isCheap[i] = not isFloat(type)
+            .isCheap[i] = isInteger(type)
         }
 
         .callee = NoValue
         .chooseBits(function)
         .solve(function, graph)
-        return .kept
+        return .kept | .findCovering(function)
     }
 
     // Returns the bit of `value`, or zero.
@@ -95,6 +99,39 @@ private impl CallLiveness
                 }
             }
         }
+    }
+
+    // Returns the values that a call comes between two uses of, in the order of the code.
+    mtd findCovering(function: *IrFunction)->u64
+    {
+        var seen     = 0_u64
+        var before   = 0_u64     // Values seen before the last call
+        var covering = 0_u64
+        for ref inst in function.code
+        {
+            var used = 0_u64
+            visitReads(function, inst)
+            {
+                used |= .maskOf(deref operand)
+            }
+
+            covering |= used & before
+            if isCall(inst.op)
+            {
+                before = seen | used
+            }
+
+            if writesValue(inst)
+            {
+                let written = .maskOf(inst.dst)
+                covering |= written & before
+                used     |= written
+            }
+
+            seen |= used
+        }
+
+        return covering
     }
 
     mtd solve(function: *IrFunction, graph: *const FlowGraph)

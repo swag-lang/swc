@@ -21,6 +21,7 @@ private const Beta =
           mtd sum()->s32 => .x + .y + .z + .r + hidden(0)
           internal mtd low()->s32 => .y
       }
+      public struct Hiding { label: string }
       public enum Color { Red, Green }
       public func bigger!{T}(x: T)->T => hidden(x)
       func hidden!{T}(x: T)->T => x + 1
@@ -82,6 +83,10 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     requireError("func f(p: *Beta.P) { p.r = 1 }\n", "error[")
     requireError("func f()->Beta.P => Beta.P{y: 1}\n", "error[sema_err_struct_cast_field_access]: field 'y' of 'P' cannot be initialized here")
     requireError("func f(p: *Beta.P)->s32 => p.low()\n", "error[sema_err_unknown_public_member]: struct 'P' comes from another module and has no public member 'low'")
+
+    // The field without a value is not named: the module cannot give it one.
+    requireError("func f() { let h = Beta.Hiding{}; discard h }\n", "error[sema_err_type_requires_init]: type 'Hiding' needs complete initialization")
+
     // An `impl` in another module adds functions to a type, and opens nothing.
     requireError("impl Beta.P { mtd more()->s32 => .z }\nfunc f(p: *Beta.P)->s32 => p.more()\n", "error[sema_err_field_private]: field 'z' is private to 'P'")
     requireError("impl Beta.P { mtd more() { .r = 1 } }\nfunc f(p: *Beta.P) { p.more() }\n", "error[")
@@ -100,6 +105,21 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     // Nothing is said twice of a module that others need.
     Swag.require(not Utf8.contains(cast([..] const u8, actual), "module ok: alpha"), actual.toString())
     Swag.require(Utf8.contains(cast([..] const u8, actual), "workspace error: w, 1/3 modules\n"), actual.toString())
+}
+
+// The types of the fields of a public struct can be named, and no other hidden type.
+#test
+{
+    const Types = "#global internal\npublic struct Box { late item: *Hidden }\nstruct Hidden { color: Tint }\nenum Tint { Red }\nstruct Alone { v: s32 }\n"
+    for name in ["Hidden", "Tint", "Alone"]
+    {
+        var work: DriverWorkspace
+        prepare(ref work, Format.toString("func f(_: maybe *Beta.%) {}\n", name))
+        work.add("w/modules/beta/src/c.swg", Types)
+        let actual   = work.run("sema -w w -m alpha")
+        let expected = name == "Alone" ? "namespace 'Beta' has no member 'Alone'" : "workspace ok: w [alpha], 3 modules\n"
+        Swag.require(Utf8.contains(cast([..] const u8, actual), expected), actual.toString())
+    }
 }
 
 // A module is itself before the modules that it needs.
@@ -142,4 +162,14 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     work.add("w/modules/beta/src/i.swg", "var gState: s32\n#init { gState = 7 }\npublic func started()->s32 => gState\n")
     let actual = work.run("run -w w -m alpha")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "done\nrun ok: jit\n"), actual.toString())
+}
+
+// What an unnamed struct or union of a public type borrows is known in the modules that need it.
+#test
+{
+    var work: DriverWorkspace
+    prepare(ref work, "#main { var m: Beta.Many; m.x = 1; m.first.y = 2; Swag.print(m.z == 131073 and m.pair.y == 2 ? \"right\\n\" : \"wrong\\n\") }\n")
+    work.add("w/modules/beta/src/u.swg", "public struct Many { public using first: union { public using pair: struct { public x: s16; public y: s16 }; public z: s32 }; w: s32 }\n")
+    let actual = work.run("run -w w -m alpha")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
 }

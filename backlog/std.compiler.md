@@ -3,7 +3,7 @@
 This file owns `std/compiler`, the Swag compiler written in Swag, until it replaces the C++ compiler
 in `src/`. Its design, its contracts and the stages of the replacement are in
 [docs/design/compiler/README.md](../docs/design/compiler/README.md). Defects of the C++ compiler stay
-in the `compiler.*` files.
+in [src/backlog/](../src/backlog/README.md).
 
 ### std.compiler.001 — Make the comparison with the C++ front end a repository command
 
@@ -14,43 +14,28 @@ in the `compiler.*` files.
 - Next: add a dump of tokens and nodes to `swc syntax`, then a tool under `tools/compiler/` that
   prints the first difference in each file.
 - Done when: the command passes on `bin/` on both hosts, and the known differences are listed in it.
-- Related: std.compiler.002
-
-### std.compiler.002 — Match the last parser diagnostics of the C++ compiler
-
-- Evidence: the errors differ in 3 of the 8367 sources, by the length of the marked range only:
-  `lex_err_string_eol`, `parser_err_empty_case` and `parser_err_unexpected_token` on a string of
-  several lines. In 18 other sources of the error suites, this module also parses after a lexical
-  error, where the C++ compiler stops.
-- Evidence: every source of `bin/unittests/errors/{lexer,parser}` reports its expected identifiers on
-  their lines.
-- Next: decide which range is better in each case and align the other compiler.
-- Done when: the ranges are the same, or the design document lists the ones that differ.
-- Related: std.compiler.001, std.compiler.003
+- Related: std.compiler.003
 
 ### std.compiler.003 — Report where a syntax error came from
 
-- Evidence: the C++ messages carry what this module drops. `parser_err_expected_token` and its family
-  have a `{because}` part that states what was being parsed, and `lex_err_string_eol` has a note at
-  the opening quote.
-- Next: list the messages whose C++ form holds more facts, and restore the note of
-  `lex_err_string_eol` first.
+- Evidence: `parser_err_expected_token` and its family have a `{because}` part in the C++ messages, which states
+  what was being parsed. This module drops it. The 91 sources of `bin/unittests/errors/{lexer,parser}` never fill
+  it: their messages, ranges and notes are the same, except the three helps that the design document lists.
+- Next: find which sources fill `{because}` in the C++ compiler, and list the messages whose C++ form holds more facts.
 - Done when: each syntax error gives at least the facts of its C++ form, and a test compares the
   templates of `src/diagnostics/diagnosticid.swg` with `src/Support/Report/Msg/`.
-- Related: std.compiler.002
+- Related: std.compiler.001
 
-### std.compiler.004 — Measure semantic coverage against the language suite
+### std.compiler.004 — Pass the whole language suite
 
-- Evidence: a throwaway program lowered each source of `bin/unittests/sema`, `jit` and `native` that
-  expects no diagnostic alone, then ran it in the interpreter and as optimized machine code. Of 1976
-  sources, 776 passed with the 1599 tests they hold, none gave a wrong result, and 1200 were refused.
-  The first causes are generics, compile-time execution, type information, interfaces, ownership hooks
-  and macros. The sources of `bin/unittests/errors` were not measured.
-- Next: write the tool that runs the pass on each of these sources and prints one line per file:
-  passed, refused with the first unsupported construct, or wrong. Commit no list of exceptions; the
-  output is the measure.
-- Done when: the tool reports every source as passed, with the expected diagnostics of the error
-  sources.
+- Evidence: `swcs suite -d bin/unittests/<suite> -bc release` is the measure. The 367 sources of `errors/sema` pass.
+  Left: 3 rejected of `jit`, 4 rejected of `sema`, 5 of `safety`, 7 of `native`, 2 wrong of `errors/native`
+  (`sema_err_constant_storage_not_static` never comes) and 15 of `sanity`.
+- Evidence: the suite compares the identifier and the line of a message only. A throwaway script compared the rest with
+  the C++ compiler on `errors/sema`. Of 1220 errors, 86 have another text, 194 have other notes, 10 have other helps
+  and 101 start at another place. Some of them are choices, which the design document lists; most are not.
+- Next: align these texts and notes, report `sema_err_constant_storage_not_static`, then take the other sources one by one.
+- Done when: the tool reports every source as passed, except those that the design document lists.
 - Related: std.compiler.005, std.compiler.006, std.compiler.007, std.compiler.008
 
 ### std.compiler.005 — Instantiate generic functions and types
@@ -100,8 +85,12 @@ in the `compiler.*` files.
   executable, with structures and variable arguments. The sources of `linux` have no error left; its
   tests lack the synchronization types of the runtime.
 - Evidence: a function of the program that follows the C convention cannot take or return a structure,
-  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors, the foreign
-  functions at compile time and the static libraries (`link` and `#foreignlib` name nothing) are missing.
+  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors and the foreign
+  functions at compile time are missing.
+- Evidence: a Linux program holds the C and C++ objects of the archives that `link` names, with their constructors, their
+  destructors and their exceptions, and `-ak static-library` writes an archive. The C++ part of
+  `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the output directory while the
+  program of `swcs run` starts in the current one. A program for Windows with an archive is refused.
 - Evidence: plain and tagged unions are laid out, built, compared and proven. A plain union can have one field
   with a `opDrop`, `opPostCopy` or `opPostMove`, which it always applies; several are refused, and so is a constant
   of a union that replaces only a part of an address (`bin/unittests/native/types/union_constant_relocations.swg`).
@@ -134,14 +123,15 @@ in the `compiler.*` files.
 
 ### std.compiler.011 — Describe programs to a debugger
 
-- Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
-  It shows no variable, because the IR keeps neither their names nor their types.
-- Evidence: a Windows program built in `devmode` comes with a `.pdb`. Under Wine 9, `winedbg` breaks on a function,
-  steps and shows a source backtrace, and `llvm-pdbutil` reads the file of `swcs` without an error. Visual Studio
-  has not opened one. A COFF object has no debug information.
-- Next: open a program in Visual Studio. Carry the variables of a function and their types from the semantic pass to
-  `debug.swg` and `pdb.swg`. Then describe the COFF objects.
-- Done when: a debugger shows the variables of every type of the language on both hosts.
+- Evidence: with `--debug`, gdb shows the parameters, the locals, the blocks and the globals of a Linux program, in
+  `devmode` and in `release`. `winedbg` shows the same values from the `.pdb` under Wine 9. `lld-link` makes a `.pdb`
+  with these records from a COFF object. Visual Studio has not opened one.
+- Evidence: a debugger that changes a local variable changes a copy, and the program keeps its own value. A block of a
+  `.pdb` is one part of the code, so a name can show in code that the optimizer moved between two parts of the block.
+- Evidence: `llvm-readobj --codeview` stops on the lines of a COFF object, because it accepts one table of lines for
+  each symbol and ours all refer to the section. The linkers accept them.
+- Next: open a program in Visual Studio. Refer to the symbol of each function in the lines of an object.
+- Done when: Visual Studio shows the variables of every type of the language.
 - Related: std.compiler.010
 
 ### std.compiler.012 — Reach the generated code of the C++ backend
@@ -209,7 +199,16 @@ in the `compiler.*` files.
   without reading them. No source that both systems compile gives two results.
 - Evidence: under Wine 9, all of them pass since an evaluation at compile time can call a foreign function, and the
   two systems pass the same 405 sources.
-- Next: confirm it on Windows 11. Then let the suite count apart a source that its `#global if` leaves out.
+- Evidence: on 2026-12-24, on Windows 11, the 3230 tests of the module pass in release. `swcs suite` passes 430
+  sources of `bin/unittests/jit` with 4 rejected, 1287 of `native` with 4 rejected and 5 wrong, and 53 of `safety`
+  with 1 refused, 2 rejected and 2 wrong. The compiler that `swc` built and the one that `swcs` built give the same
+  counts, and the first, second and third generations are identical files.
+- Evidence: two of the wrong sources are in no entry of this file: `native/runtime/allocator.swg:672`, and
+  `safety/value_borrow_allocator.swg`, which panics on a write of 32 bytes over 24 borrowed bytes.
+- Evidence: on Linux, `allocator.swg` passes, since the check of line 672 is for a program of Windows only: the call
+  stack that the allocator records there is empty. `value_borrow_allocator.swg` fails on both systems.
+- Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
+  let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
   systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010
@@ -236,21 +235,62 @@ in the `compiler.*` files.
   and the wording of the errors can follow the switch. The three applications were driven on a
   Linux display, compiled by `swcs` in release: `swagvault` creates and mounts a vault that returns the files written
   in it, `swagcapture` captures the screen and draws on it, and `swagscope` shows images, code, Markdown, PDF, fonts,
-  sound, archives and a scene. They end with exit code 0. The programs for Windows were not run.
+  sound, archives and a scene. They end with exit code 0.
+- Evidence: on 2026-12-24, on Windows 11, the three applications build in release with the `swcs` that `swcs` built,
+  start, draw their window and end with exit code 0. `swagscope --review-viewers` opens the fixtures of its 29 viewers.
+  Seven documents (PDF, C++, DOCX, a refused glTF, XLSX, SVG and Markdown) give the same picture as the program of
+  `swc`, on one point in 25, and a glTF scene draws with OpenGL. No vault was mounted, nothing was captured, and the
+  tests of the applications were not run with `swcs`.
+- Evidence: a whole release build on Windows 11, with every module it imports, takes 10 s in place of 80 s for
+  `swagscope`, 3.9 s in place of 49 s for `swagcapture`, and 1.6 s in place of 33 s for `swagvault`. `swc` also
+  writes the shared library of each module during that time.
 - Evidence: these files exist only for the C++ sources: `src/`, `swc.sln`, `swc.vcxproj`, `swc.manifest`,
   `.clang-format`, `tools/linux-build.py`, `tools/linux-host.py` and the `compiler` command of
   `tools/windows_tools.py`. These name them and need an edit: `tools/tool.py`, `tools/linux-tests.py`,
   `tools/setup.sh`, `tools/linux.py`, `tools/README.md`, `AGENTS.md`, five skills with their `cpp-coding-rules.md`,
   `bin/PORTABILITY.md` and `how-to-build-swag.md`. No test reads `src/` any more.
-- Evidence: decisions of the owner: no compiler is published in a release of the repository, the compilers at the
-  root of `bin/` go away, and the golden images are recorded again with `swcs`. About 52 of them differ from those of
-  `swc` by one level of color.
-- Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
-  `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
-  that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the
-  result in an ignored output directory instead of the root of `bin/`, where the compiler looks for the modules today.
-  Record the golden images that differ by one level only, and explain any other one before it is accepted. Read the
-  entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
+- Evidence: decisions of the owner: the compilers at the root of `bin/` go away, and the golden images are recorded
+  again with `swcs`. A release of the repository publishes one frozen `swcs` for each system, which builds the current
+  sources. It is replaced only when the sources need a newer base. This replaces the earlier decision to publish none.
+- Evidence: on 2026-12-24, on Linux in release with the JIT, only golden images fail in the applications: 9 of
+  `swagvault`, 55 of `swagcapture` and 98 of `swagscope`. The functional tests in devmode, the desktop integrations and
+  the applications as native test executables were not run on that commit. std.compiler.035 describes the images.
+- Evidence: on 2026-12-24, with `SWC_COMPILER` set to `swcs`, these commands of `tools/tool.py` pass: `unittests` lexer,
+  parser and jit, `reference test`, `examples test`, `tests smoke`, `docs` and `scripts`. The sema, native, safety and
+  workspace suites fail on sources that std.compiler.004, 022, 028 and 036 cover. `std test` stops at `net`, whose UDP
+  tests need IPv6. `coverage`, `goldens` and `integrations` were not run.
+- Evidence: the switch began on 2026-12-24 by decision of the owner. The Windows session has `tools/` and its README:
+  the cloud session has no unfinished work there. The cloud session keeps the compiler module, std.compiler.036, the
+  golden images, and the texts outside `tools/` (`AGENTS.md`, the skills, the web pages, `bin/PORTABILITY.md`).
+- Evidence: `swcs` finds the runtime and `std` from its own directory and the ones above it, so an ignored directory of
+  the checkout such as `tools/compiler/swcs/.output` works. It does not read `SWAG_PATH`. A machine without a frozen
+  `swcs`, such as a new cloud session, needs the build from the history described below, on Linux too.
+- Evidence: decision of the owner on 2026-12-24: `swcs` keeps the fusion of multiplications, and records every golden
+  image from now on. The Linux session records the shared ones; Windows only records its own, if some differ.
+- Evidence: on 2026-12-24, on be574a2a on Linux, the functional tests of the applications pass as native executables:
+  `swagvault` and `swagcapture` in release and in devmode, and `swagscope` in release, in parts. The test
+  `functional/commandpresentation.swg` of `swagscope` did not always end: a notebook closed while it loads received its
+  document and destroyed a view twice, with `swc` too. `Panel.showReading` now ignores a closed panel. In release,
+  `Wnd.destroyNow` still loops for ever on a window that waits to be destroyed, where devmode only asserts.
+- Evidence: `python tools/tool.py swcs` builds the current sources from the base until two results in a row are
+  identical, then installs them in `tools/compiler/swcs/.output`, which the other commands use by default. On Windows
+  it takes 2.5 s when the base is a `swcs`.
+- Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools in
+  `src/tools/` and its backlog in `src/backlog/`.
+- Evidence: decision of the owner on 2026-12-24: the compiler keeps the name `swcs` after the C++ one is deleted.
+  `AGENTS.md`, the skills, `README.md`, the language reference and the web pages now say so. The names that sources and
+  tools hold do not change: `.swc-format`, `swc-format off`, `swc-expected-error`, `SWC_COMPILER` and the repository.
+- Evidence: the web pages tell to run `tool.py swcs`, then `tool.py setup`. On Windows, `setup` still adds `bin` to the
+  `PATH`, and on Linux it only finds `bin/swc` without `--compiler`: both need the directory of the installed `swcs`.
+- Evidence: `performance.md` and the table of `README.md` still give the figures of `swc`, and `why-swag.md` shows
+  `sanity_err_collection_mutated`, which `swcs` does not find yet: it runs that program instead (std.compiler.022).
+  `bin/help` is generated again when these are settled.
+- Evidence: on 2026-12-24, the release `swcs-0.1.1198` is published from commit `124703986c`, and
+  `tools/compiler/swcs-base.json` pins it, so a clean checkout needs no C++ compiler. Each packaged compiler runs a script that imports `core`, and each application starts and ends
+  with exit code 0, in release and in devmode, on Windows 11 and in WSL.
+- Next: finish the
+  functional tests of the applications and of `std` (std.compiler.038 to 040).
+  Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
@@ -268,10 +308,9 @@ in the `compiler.*` files.
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has no `new`, `fix`, `info` and `smoke`. The shared commands lack `--module-file`,
-  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--debug`, `--config-file` and the
-  `--no-test-jit` of `test`, which `--engine` replaces.
-- Next: add the options that the scripts of `tools/` give, `--no-test-jit` and `--work-dir` first.
+- Evidence: `swcs` has all the commands of `swc`. The shared commands still lack `--import-api-module`,
+  `--import-api-dir`, `--import-api-file` and `--export-api-dir`, which come with the published interfaces of std.compiler.026.
+- Next: add these options with their entries, then run the tasks of `tools/tool.py` with `swcs`.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
 
@@ -304,6 +343,10 @@ in the `compiler.*` files.
   exports 2 symbols and has 550 KB of code. The one that swc writes exports 8499 symbols and has 2.4 MB
   of code. Only `#[Swag.Exported]` functions leave the library of swcs, so no program can link with it.
   A program that swcs builds takes in the sources of the modules it imports, and does not need this.
+- Evidence: a library loaded at run time holds its own runtime, so `Swag.getContext()` is not the one of the program
+  that loads it. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that both share
+  it, and looks for the symbols by the names that swc makes, such as `__swc_api_<module>__ctx_dynamic_read_context`.
+  With the names of swcs and without the comparison of the contexts, it passes on Linux in release and devmode.
 - Next: decide whether a module still needs a library of its own, now that a program with all of core is
   built in two to four seconds. If it does, export the public functions, and the descriptions that an
   importer reads in place of the sources.
@@ -388,3 +431,100 @@ in the `compiler.*` files.
 - Next: find which products of the wavelet of JPEG 2000 are not fused, and why. Decide then whether the tolerance
   of the test, which the exact computation nearly reaches, is too small.
 - Done when: the native tests of `pixel` pass in release with this compiler.
+
+### std.compiler.035 — Explain the golden images that differ from those of `swc`
+
+- Evidence: on be574a2a, 205 images differ on Linux: pixel 1, gui 42, `swagvault` 9, `swagcapture` 55 and `swagscope` 98.
+  The fusion of multiplications is the only cause that is in `swcs`. On e2f2644e, every module was built with `swc` in a configuration that has the
+  values of `release` but `fma`, and with a `swcs` that does not fuse: the images of pixel, gui and `swagcapture` are
+  the same to the bit, and those of `swagscope` too, but for four video images. The hatches (31 levels) and
+  `viewer.pptx.charts.areastacked.encre` (28) are among the equal ones. `swagvault` was only run with `swcs`, which
+  then passes all its images.
+- Evidence: the four video images are `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
+  and `viewer.video.shortcuts.ink`. `swc` misses them by up to 139 levels, with fusion or not, and `swcs` by one.
+- Evidence: `resident.hub.encre.linux` and `resident.hub.keyboard.papier.linux` are older than the key caps: `swc`
+  differs from them in the same way.
+- Evidence: the "-0%" of `viewer.ods.chartcombos.paper`, `viewer.xlsx.chartcombos.paper` and
+  `viewer.xlsx.chartgroups.encre` comes from `c - a * b` where `c` is the rounded product. Two roundings give zero, and
+  one leaves the rounding error. `swc` gives the same remainder when the operands are parameters, and zero when they
+  are fields, so no rule on the source can follow it. A `swcs` that never fuses a subtraction prints "0%", and 204
+  images still differ.
+- Evidence: without any fusion, 90 images differ instead of 205. In `bench/codegen-benchmark`, `nbody` then takes 8%
+  more time, `mandel` 14% less, and the seven other kernels of floats the same time within 4%.
+- Next: decide whether `release` fuses. Without it, `Math.mulAdd` still rounds once, and the "-0%" goes away. Then record the images that differ.
+- Done when: each image that differs has a known cause, and the set is recorded with `swcs`.
+- Related: std.compiler.020, std.compiler.034
+
+### std.compiler.036 — Accept the programs that only `swc` compiles
+
+- Evidence: these sources of `bin/unittests` pass with `swc` and fail here. `execution_lane`: a `#run` that changes a
+  global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
+  64 bits, since `WideInteger` in `src/semantic/constant.swg` holds a magnitude of 64.
+- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `lifecycle_return_storage_local`, `error_storage`, `bound_check` and, in
+  `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a move that
+  `docs/design/compiler/README.md` decides to spare.
+- Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
+  its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
+- Next: correct them in this order, without removing or weakening a test. Several sources also cast the address of a
+  field of a `const` receiver to a pointer that can write, which is refused here: decide whether the reference states
+  that rule, then change the sources or the compiler.
+- Done when: the suites of `bin/unittests` pass, or each source left has its reason in the design document.
+- Related: std.compiler.004, std.compiler.028
+
+### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
+
+- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB with `swcs` and 43.8 MB with `swc`. The code is
+  close, 31.9 MB and 26.1 MB. The constants are not: `.const` has 54.7 MB, and `.rdata` of `swc` 15.3 MB.
+  `swagcapture` has 33.4 MB and 25.0 MB for the same reason, and `swagvault` is smaller with `swcs`, 9.3 MB and 15.1 MB.
+- Evidence: about 36 MB of these constants, from the third to the 38th megabyte of `.const`, are zeros for 81 to 96 %.
+  Runs of zeros of the same length come back many times: at least eleven of 51567 bytes, one every 3.7 MB for most,
+  and at least eight of 49391 bytes. The section compresses to 6 MB. The likely cause is the initial value of large
+  structures, written whole for each structure that holds another one, but no type was identified.
+- Next: name the constants above 64 KB with their type. Then clear the memory and write only the fields that are not
+  zero, or share the image of a structure that another one contains.
+- Done when: `.const` of `swagscope` is not larger than `.rdata` of `swc`, and the start of the program is not slower.
+- Related: std.compiler.020, std.compiler.021
+
+### std.compiler.038 — Release the storage of a caught error on Windows
+
+- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swcs` because blocks remain after a
+  `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
+  `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227). The first one passes with `swc`.
+  Run `python tools/tool.py std test win32 -bc release`.
+- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` failed once with `each run keeps blocks`
+  in the whole suite of `prism`, and passes alone.
+- Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
+- Done when: the three tests pass with `swcs`.
+
+### std.compiler.039 — Index the one-element array that ends a Windows structure
+
+- Evidence: `bin/std/modules/core/src/filesystem/watcher.win32.swg:200` stops with `index is outside the collection` in
+  a program of `swcs`, in release. It takes `ref info.FileName[0]`, where `FileName` is a `[1] WCHAR`. The test
+  `explorer.swg:242` of `swagscope` ends there, and hides the tests that follow it. It passes with `swc`.
+- Next: reduce it to `ref p.items[0]` on a `*const` structure, then look at the bound that the guard compares.
+- Done when: `python tools/tool.py apps test swagscope -bc release --test-file explorer.swg` passes.
+
+### std.compiler.040 — Follow an HTTP redirect on Windows
+
+- Evidence: `bin/std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
+  [[Net.NetworkError]]` at line 176 with `swcs`, on Windows 11 in release. The 28 tests of the file pass with `swc`.
+- Next: print the code of the error, then compare the call of WinHTTP that fails.
+- Done when: `python tools/tool.py std test net -bc release` passes.
+
+### std.compiler.042 — Keep the outputs of the two compilers apart
+
+- Evidence: `swc` and `swcs` write a module in the same `.output` directory. After `swcs` built `std`, `swc` takes the
+  library of `win32` for its own and stops with `cannot resolve external symbol '__swc_rt_stage_c26d131b'`, even with
+  `--rebuild`. It passes once `bin/std/.output/win32` is removed.
+- Next: decide whether to separate the outputs, or to accept this until `src/` is removed.
+- Done when: a build of one compiler never changes the result of the other, or `src/` is removed.
+
+### std.compiler.043 — Take over the entries of `swc` that hold for this compiler
+
+- Evidence: the entries of [src/backlog/](../src/backlog/README.md) are deleted with `src/`. Many describe the C++
+  sources, but others describe the language or a command, whichever compiler offers it: `compiler.command.*`,
+  `compiler.query.*`, compiler.build.005, 016, 027, 083, 119 and 120, compiler.safety.007, 033, 034, 038 to 040 and 044 to 049,
+  compiler.frontend.007 and 017, and compiler.optimization.106 to 124.
+- Next: test each one on `swcs`. Write the ones that hold in this file, and leave the others where they are.
+- Done when: no entry of `src/backlog/` describes a wish or a problem that this file lacks and `swcs` has.
+- Related: std.compiler.020

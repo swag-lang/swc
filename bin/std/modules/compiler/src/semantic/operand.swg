@@ -49,6 +49,10 @@ enum OperandFlags: u16
     // Part of a value that a dot without a name before it gives, which is only read here. It shares the bit of
     // `Loose`, which only marks what a call writes.
     Dotted = Loose
+
+    // Address of a part that is reached by its name alone, which can become one that writes there. It shares the bit
+    // of `Suffixed`, which only marks integers.
+    Unlocked = Suffixed
 }
 
 // Holds the result of an expression.

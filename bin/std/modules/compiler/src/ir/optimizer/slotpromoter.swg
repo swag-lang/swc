@@ -6,7 +6,7 @@ using Core
 //
 // A slot qualifies when its address is only used to access it at offsets known now, and when each of
 // its bytes is always accessed as a part of the same scalar. Every such scalar becomes a value, so an
-// aggregate is split in its fields. Clearing a slot and copying it to or from another place work on
+// aggregate is split in its fields. A lane of a vector is a part of it. Clearing a slot and copying it to or from another place work on
 // the scalars; two slots copied to each other end with the same ones.
 struct SlotPromoter
 {
@@ -158,6 +158,28 @@ private impl SlotPromoter
         .slots.resize(function.slots.count)
         .pieces.clear()
         .copies.clear()
+
+        for ref slot, i in function.slots
+        {
+            .slots[i].isKept = slot.isShown
+        }
+
+        // The widest parts come first, for the other ones to be found inside. A read across two of them comes
+        // after both.
+        if hasVectorValues(function)
+        {
+            for type, turn in [IrType.V256, .V128, .V128]
+            {
+                for ref inst in function.code where (inst.op == .Load or inst.op == .Store) and inst.type == type
+                {
+                    if type == .V256 or (turn == 1) == ((.origins[inst.a].offset + #wrap inst.imm) % 16 == 0)
+                    {
+                        .access(function, inst)
+                    }
+                }
+            }
+        }
+
         for ref inst, i in function.code
         {
             switch inst.op
@@ -260,13 +282,40 @@ private impl SlotPromoter
 
         let offset = origin.offset + #wrap inst.imm
         let limit  = cast(u64, function.slots[origin.slot].size)
-        if offset > limit or sizeOf(inst.type) > limit - offset
+        if offset >= limit
         {
             .slots[origin.slot].isKept = true
             return
         }
 
-        discard .addPiece(origin.slot, cast(u32, offset), inst.type)
+        if inst.op != .Load or inst.type != .V128 or not .isAcross(origin.slot, offset)
+        {
+            discard .addPiece(origin.slot, cast(u32, offset), inst.type)
+        }
+    }
+
+    // Tells whether the 16 bytes at `offset` are the end of a vector and the start of the next one.
+    mtd isAcross(slot: u32, offset: u64)->bool
+    {
+        if offset % 16 == 0
+        {
+            return false
+        }
+
+        var count = 0_u32
+        var at    = .slots[slot].firstPiece
+        while at != NoValue
+        {
+            let piece = ref .pieces[at]
+            if piece.type == .V128 and piece.offset % 16 == 0 and piece.offset < offset + 16 and offset < piece.offset + 16
+            {
+                count += 1
+            }
+
+            at = piece.next
+        }
+
+        return count == 2
     }
 
     // Adds a scalar to a slot, or finds it. Returns true when it is new.
@@ -286,6 +335,14 @@ private impl SlotPromoter
 
             if offset < piece.offset + pieceSize and piece.offset < offset + size
             {
+                if isVector(piece.type) and
+                   offset >= piece.offset and
+                   offset + size <= piece.offset + pieceSize and
+                   (offset - piece.offset) % size == 0
+                {
+                    return false
+                }
+
                 state.isKept = true
                 return false
             }
@@ -329,7 +386,7 @@ private impl SlotPromoter
         }
     }
 
-    // Splits the source of a copy as its destination is, until nothing changes.
+    // Splits the source of a copy as its destination is, and the other way round, until nothing changes.
     mtd shareScalars(function: *IrFunction)
     {
         const MaxTurns = 8
@@ -346,20 +403,12 @@ private impl SlotPromoter
                     continue
                 }
 
-                var at = .slots[target.slot].firstPiece
-                while at != NoValue
-                {
-                    let piece = .pieces[at]
-                    if piece.offset >= target.offset and piece.offset < target.offset + inst.imm
-                    {
-                        let offset = piece.offset - target.offset + source.offset
-                        if .addPiece(source.slot, cast(u32, offset), piece.type)
-                        {
-                            changed = true
-                        }
-                    }
+                changed = .shareRange(target, source, inst.imm) or changed
 
-                    at = piece.next
+                // Writing the fields of a destination in memory only to read it as a whole makes the reader wait.
+                if not .slots[source.slot].isKept
+                {
+                    changed = .shareRange(source, target, inst.imm) or changed
                 }
 
                 .checkBorders(inst.a, inst.imm)
@@ -386,6 +435,26 @@ private impl SlotPromoter
                 .checkBorders(inst.b, inst.imm)
             }
         }
+    }
+
+    // Splits `size` bytes of `into` as the ones of `from` are, and tells whether that adds a scalar.
+    mtd shareRange(from, into: SlotOrigin, size: u64)->bool
+    {
+        var changed = false
+        var at      = .slots[from.slot].firstPiece
+        while at != NoValue
+        {
+            let piece = .pieces[at]
+            if piece.offset >= from.offset and piece.offset < from.offset + size
+            {
+                let offset = piece.offset - from.offset + into.offset
+                changed = .addPiece(into.slot, cast(u32, offset), piece.type) or changed
+            }
+
+            at = piece.next
+        }
+
+        return changed
     }
 
     // Keeps the slots that a copy exchanges with memory in a way the scalars do not cover.
@@ -443,15 +512,52 @@ private impl SlotPromoter
 
     mtd isPromoted(origin: SlotOrigin)->bool => origin.slot != NoValue and not .slots[origin.slot].isKept
 
+    // Returns the scalar, or the vector, that holds byte `offset` of a slot.
     mtd pieceAt(slot: u32, offset: u64)->*const SlotPiece
     {
         var at = .slots[slot].firstPiece
-        while .pieces[at].offset != offset
+        while offset < .pieces[at].offset or offset >= .pieces[at].offset + sizeOf(.pieces[at].type)
         {
             at = .pieces[at].next
         }
 
         return ref .pieces[at]
+    }
+
+    // Reads `target` at `offset` of `slot`, in `piece` and maybe the next one.
+    mtd emitRead(target: u32, type: IrType, slot: u32, piece: *const SlotPiece, offset: u64)
+    {
+        if offset + sizeOf(type) > piece.offset + sizeOf(piece.type)
+        {
+            let end    = .pieceAt(slot, offset + sizeOf(type) - 1)
+            let detail = packedDetail(.ByteAlign, .I8, false, cast(u8, offset - piece.offset))
+            .emit({op: .Packed, type: type, dst: target, a: piece.value, b: end.value, imm: piece.value, detail: detail})
+            return
+        }
+
+        if sizeOf(type) == sizeOf(piece.type)
+        {
+            .emitCopy(target, type, piece.value, piece.type)
+            return
+        }
+
+        let lane   = cast(u8, (offset - piece.offset) / sizeOf(type))
+        let detail = packedDetail(.Extract, type, piece.type == .V256, lane)
+        .emit({op: .Packed, type: type, dst: target, a: piece.value, b: piece.value, imm: piece.value, detail: detail})
+    }
+
+    // Writes `source` at `offset` of the slot that `piece` belongs to.
+    mtd emitWrite(piece: *const SlotPiece, offset: u64, source: u32, type: IrType)
+    {
+        if sizeOf(type) == sizeOf(piece.type)
+        {
+            .emitCopy(piece.value, piece.type, source, type)
+            return
+        }
+
+        let lane   = cast(u8, (offset - piece.offset) / sizeOf(type))
+        let detail = packedDetail(.Insert, type, piece.type == .V256, lane)
+        .emit({op: .Packed, type: piece.type, dst: piece.value, a: piece.value, b: source, imm: piece.value, detail: detail})
     }
 
     mtd rewrite(function: *IrFunction)
@@ -498,14 +604,15 @@ private impl SlotPromoter
                 return
             }
 
-            let piece = .pieceAt(origin.slot, origin.offset + #wrap inst.imm)
+            let offset = origin.offset + #wrap inst.imm
+            let piece  = .pieceAt(origin.slot, offset)
             if inst.op == .Load
             {
-                .emitCopy(inst.dst, inst.type, piece.value, piece.type)
+                .emitRead(inst.dst, inst.type, origin.slot, piece, offset)
             }
             else
             {
-                .emitCopy(piece.value, piece.type, inst.b, inst.type)
+                .emitWrite(piece, offset, inst.b, inst.type)
             }
 
         case .MemZero:
@@ -576,8 +683,8 @@ private impl SlotPromoter
             }
             else
             {
-                let other = .pieceAt(source.slot, source.offset + offset)
-                .emitCopy(piece.value, piece.type, other.value, other.type)
+                let from = source.offset + offset
+                .emitRead(piece.value, piece.type, source.slot, .pieceAt(source.slot, from), from)
             }
         }
     }

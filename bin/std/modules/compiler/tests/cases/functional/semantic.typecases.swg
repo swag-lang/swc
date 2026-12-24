@@ -153,3 +153,19 @@
             default: Swag.print("d") } }"""
     expectOutput(source, "1")
 }
+
+// `is` accepts a choice between two types.
+#test
+{
+    let source =
+        """struct A { x: s32 }
+           struct B { y: s32 }
+           #[Swag.NoInline]
+           func test(value: any, isA: bool)->bool => value is (isA ? A : B)
+           #main
+           {
+               let a = A{1}
+               Swag.print(test(a, true), test(a, false), "\\n")
+           }"""
+    expectOutput(source, "truefalse\n")
+}

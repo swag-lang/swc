@@ -80,6 +80,7 @@ enum TypeFlags: u16
     Joined    = 0x04       // Array whose elements are arrays indexed in the same brackets
     Tuple     = 0x08       // Record whose fields have a position rather than a name
     Method    = 0x10       // Function type declared with `mtd`
+    Listed    = 0x10       // Tuple that an array literal makes when its elements have different types
     Unnamed   = 0x20       // Array literal whose elements still adapt to their context
     Open      = 0x40       // Remaining arguments of any type, written `...`
     Simd      = 0x200      // Array of 16 or 32 bytes that is one value, written `#simd [N] T`
@@ -91,10 +92,14 @@ enum TypeFlags: u16
     Default   = 0x1000     // Function type with the default values of its parameters
     Windows   = 0x4000     // Function type that follows the convention of Windows, for a program of another system
     Attribute = 0x2000     // Function type that stands for an attribute, which is also its strict declaration
+    Unsized   = 0x8000     // Array of one element, written `[?] T` without a value that tells its size
 }
 
 // Bytes that a closure can capture.
 const ClosureCaptureSize = 64_u64
+
+// Added to the type of a parameter, in the list of a function type, when its argument is handed over.
+const MovedParam = 0x8000_0000_u32
 
 // Holds one type.
 struct TypeRecord
@@ -148,6 +153,7 @@ struct StructLayout
     type:          TypeId            // Its type
     firstField:    u32               // First field in [[Compiler.Semantic.TypeTable.fields]]
     fieldCount:    u32               // Number of fields
+    isLending:     bool              // One of them is lent with `using`
     align:         u32               // Least alignment asked for, or zero
     pack:          u32               // Largest alignment of the fields, or zero
     defaultValue:  u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
@@ -222,6 +228,9 @@ private struct NativeType
 
 // Number of elements of an array type written `[?]`, until its initial value tells it.
 const OpenCount = Swag.U64.Max
+
+// Added to the name of a field that lends its own ones, in the list of a type without a name.
+const LendingName = 0x8000_0000_u32
 
 private const NativeTypes: [20] NativeType =
     [
@@ -412,7 +421,7 @@ impl TypeTable
     // Returns the type of a tuple or of a record.
     //
     // `namesAndTypes` holds the name and the type of each field in turn. The sizes of the types
-    // must be known.
+    // must be known. The name of a field with `using` has `LendingName` too.
     //
     // `starts` holds the offset in the module data of the default value of each field, or `NoValue`, when one has any.
     // Such a type is a new one.
@@ -442,7 +451,8 @@ impl TypeTable
         for i in count
         {
             let shares = i != 0 and flags & .Union != .Zero ? 1_u32 : 0
-            .fields.add(Field{name: .lists[first + i * 2], type: .lists[first + i * 2 + 1], shares: shares, start: starts.count != 0 ? starts[i] : NoValue})
+            let name   = .lists[first + i * 2]
+            .fields.add(Field{name: name & ~LendingName, isUsing: cast(bool, name & LendingName), type: .lists[first + i * 2 + 1], shares: shares, start: starts.count != 0 ? starts[i] : NoValue})
         }
 
         .structs.add(layout)
@@ -544,10 +554,12 @@ impl TypeTable
 
         .structs[index].holdsIdentity = .structs[index].holdsIdentity or .structs[index].isDynamic
 
+        // Two structs without fields still have two addresses.
+        let least = .records[layout.type].kind == .Struct ? 1_u64 : 0
         with .records[layout.type]
         {
             .align = cast(u16, align)
-            .size  = Memory.align(size, align)
+            .size  = Math.max(Memory.align(size, align), least)
         }
     }
 
@@ -583,7 +595,13 @@ impl TypeTable
     mtd const enumOf(type: TypeId)->*const EnumLayout => ref .enums[.get(type).index]
 
     // Returns the type of a parameter of a function type.
-    mtd const paramOf(function: TypeId, index: u64)->TypeId => .lists[.get(function).index + index]
+    mtd const paramOf(function: TypeId, index: u64)->TypeId => .lists[.get(function).index + index] & ~MovedParam
+
+    // Returns the type of a parameter with [[MovedParam]] when its argument is handed over, as `functionOf` takes it.
+    mtd const statedParamOf(function: TypeId, index: u64)->TypeId => .lists[.get(function).index + index]
+
+    // Returns whether the argument of a parameter is handed over.
+    mtd const movesParam(function: TypeId, index: u64)->bool => .statedParamOf(function, index) & MovedParam != 0
 
     // Returns `type` with `flags` added.
     mtd withFlags(type: TypeId, flags: TypeFlags)->TypeId
@@ -814,10 +832,12 @@ impl TypeTable
             var element = record.element
             if record.flags & .Joined
             {
-                element = .get(element).element
+                element = .leafOf(type)
             }
 
-            text.append(record.flags & .Const ? " const " : " ")
+            let next     = .get(element)
+            let isNested = next.kind == .Array and next.strict == 0 and not (next.flags & .Simd)
+            text.append(record.flags & .Const ? " const " : isNested ? "" : " ")
             .appendName(text, element, names, owner)
             return
 
@@ -861,9 +881,16 @@ impl TypeTable
         }
 
         // Without these, `const` would also seem to be about what the inner type points at.
-        let inner     = .get(record.element)
-        let isPlain   = inner.strict == 0 and not (inner.flags & (TypeFlags.Const | .Maybe)) and not .isInfo(record.element)
-        let isWrapped = record.flags & .Const and isPlain and (inner.kind == .Pointer or inner.kind == .BlockPointer or inner.kind == .Slice or inner.kind == .Array)
+        let inner   = .get(record.element)
+        let isPlain = inner.strict == 0 and
+                      not (inner.flags & .Maybe) and
+                      not .isInfo(record.element)
+        let isWrapped = record.flags & .Const and
+                        isPlain and
+                        (inner.kind == .Pointer or
+                         inner.kind == .BlockPointer or
+                         inner.kind == .Slice or
+                         inner.kind == .Array)
         text.append(isWrapped ? "(" : "")
         .appendName(text, record.element, names, owner)
         text.append(isWrapped ? ")" : "")
@@ -890,12 +917,20 @@ impl TypeTable
     private mtd const appendDimensions(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
     {
         let record = .get(type)
+        if record.flags & .Unsized
+        {
+            text.append("[?]")
+            return
+        }
+
         text.append("[")
         .appendDimension(text, record, names, owner)
-        if record.flags & .Joined
+        var next = record
+        while next.flags & .Joined
         {
+            next = .get(next.element)
             text.append(", ")
-            .appendDimension(text, .get(record.element), names, owner)
+            .appendDimension(text, next, names, owner)
         }
 
         text.append("]")
@@ -905,7 +940,7 @@ impl TypeTable
     {
         let record  = .get(type)
         let isTuple = record.flags & .Tuple
-        text.append(isTuple ? "(" : record.flags & .Union ? "union {" : "{")
+        text.append(isTuple ? record.flags & .Listed ? "[" : "(" : record.flags & .Union ? "union {" : "{")
         for i in record.count
         {
             if i != 0
@@ -913,7 +948,7 @@ impl TypeTable
                 text.append(", ")
             }
 
-            let name = .lists[record.index + i * 2]
+            let name = .lists[record.index + i * 2] & ~LendingName
             if not isTuple
             {
                 text.append(names.get(name))
@@ -923,7 +958,7 @@ impl TypeTable
             .appendName(text, .lists[record.index + i * 2 + 1], names, owner)
         }
 
-        text.append(isTuple ? ")" : "}")
+        text.append(isTuple ? record.flags & .Listed ? "]" : ")" : "}")
     }
 
     private mtd const appendFunction(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
@@ -944,7 +979,8 @@ impl TypeTable
                 text.append(": ")
             }
 
-            .appendName(text, .lists[record.index + i], names, owner)
+            text.append(.movesParam(type, i) ? "#move " : "")
+            .appendName(text, .paramOf(type, i), names, owner)
         }
 
         text.append(")")

@@ -28,9 +28,11 @@ struct MaterialEntry
     isMetal:      bool
     isTwoSided:   bool
     diffuseMap:   MapEntry
+    secondMap:    MapEntry     // Drawn over `diffuseMap`.
     opacityMap:   MapEntry
     bumpMap:      MapEntry
     specularMap:  MapEntry
+    shininessMap: MapEntry
     glowMap:      MapEntry
 }
 
@@ -218,14 +220,27 @@ impl Document
             case 0xA210: result.opacityMap = try readMap(data)
             case 0xA230: result.bumpMap = try readMap(data)
             case 0xA33D: result.glowMap = try readMap(data)
-            case 0xA220: .ignore("3DS reflection map")
-            case 0xA33A: .ignore("3DS second texture")
-            case 0xA33C: .ignore("3DS shininess map")
-            default:     break
+            case 0xA33A: result.secondMap = try readMap(data)
+            case 0xA33C: result.shininessMap = try readMap(data)
+            case 0xA220: try .ignoreMap(data, "3DS reflection map")
+
+            // The masks of the maps, from the texture to the reflection.
+            case 0xA33E, 0xA340, 0xA342, 0xA344, 0xA346, 0xA348, 0xA34A, 0xA34C: try .ignoreMap(data, "3DS map mask")
+            default: break
             }
         }
 
         .materials.add(#move result)
+    }
+
+    // Lists a map the scene cannot hold, unless it names no image.
+    private mtd ignoreMap(body: *ChunkReader, name: string) fail
+    {
+        let map = try readMap(body)
+        if not map.name.isEmpty()
+        {
+            .ignore(name)
+        }
     }
 
     private func readColor(body: *ChunkReader, fallback: Vector3)->Vector3 fail

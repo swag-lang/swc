@@ -7,7 +7,8 @@ using Core
 struct ModuleSet
 {
     modules: Array!{ModuleSetup}
-    order:   Array!{u32}     // Indices of the modules to compile, each one after those that it imports
+    order:   Array!{u32}        // Indices of the modules to compile, each one after those that it imports
+    missing: Array!{String}     // Files that would have given another module to an import
 }
 
 impl ModuleSet
@@ -187,7 +188,7 @@ impl ModuleSet
         states[index] = .Open
         if .modules[index].isScript
         {
-            discard .modules[index].loadScript(options, writer)
+            .modules[index].loadScript(options, writer)
         }
         else
         {
@@ -261,11 +262,14 @@ impl ModuleSet
                 return cast(u32, i)
             }
 
-            if File.exists(Path.combine(directory, "module.swg"))
+            let setup = Path.combine(directory, "module.swg")
+            if File.exists(setup)
             {
                 .addModule(directory, true)
                 return cast(u32, .modules.count - 1)
             }
+
+            .missing.add(setup)
         }
 
         if isReadOnly(options.command)
@@ -295,7 +299,7 @@ private enum ModuleState: u8
 }
 
 // Lists the directories of the modules of a workspace, in the order of their names.
-private func modulePaths(directory: string)->Array!{String}
+func modulePaths(directory: string)->Array!{String}
 {
     var result: #returntype
     let entries = catch Directory.enumerateDirectories(directory)
@@ -333,10 +337,12 @@ func isRuntimeSource(paths: [..] const String)->bool
 
 // Returns the directory that holds the runtime and the standard library, from the ones where a program and its user are.
 //
-// It is one of those directories, one above them, or the `bin` of one of these. It is empty when there is none.
+// It is one of those directories, one above them, or the `bin` of one of these. The directory of the variable
+// `SWAG_PATH` comes last. The result is empty when there is none.
 public func findRoot(program, current: string)->String
 {
-    for start in [program, current]
+    let named = Env.variable("SWAG_PATH")
+    for start in [program, current, named.toString()] where start.count
     {
         var place = absolutePath(current, start)
         while place.length

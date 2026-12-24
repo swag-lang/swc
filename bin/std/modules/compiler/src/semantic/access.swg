@@ -39,7 +39,11 @@ func rejectMember(body: *Body, what: string, type: TypeId, name: NameId, node: N
         return body.reject(.SemaErrMethodPrivate, node, {"sym", text}, {"type", program.typeName(type)})
     }
 
-    return body.reject(unknownMemberOf(body, type), node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
+    let id   = unknownMemberOf(body, type)
+    let near = id == .SemaErrUnknownSymbol ? nearestMember(body, owner, type, name) : ""
+    return near.count == 0
+           ? body.reject(id, node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
+           : body.reject(id, node, {"what", what}, {"type", program.typeName(type)}, {"sym", text}, {"value", near})
 }
 
 // Returns whether a source can use a private declaration of another one, which is a member of a type that both of
@@ -62,4 +66,80 @@ func reachesHidden(body: *Body, type: TypeId)->bool
 {
     let owner = body.program.types.structOf(type).symbol
     return owner == 0 or body.receiver == type and not isOfOther(body, owner) or isInsideType(body, owner)
+}
+
+// ------------------------------------------------------------------------------------------------
+// Private names
+
+// Reports a name that only another source of the module can use, and returns whether there is one.
+//
+// `space` is the only place to look in, or zero for the code of `body`.
+func reportHidden(body: *Body, node: NodeId, name: NameId, space: SymbolId)->bool
+{
+    let program = body.program
+    var hidden  = space != 0 ? findHidden(body, space, name) : 0_u32
+    var around  = space != 0 ? 0_u32 : body.parent
+    while hidden == 0 and around != 0
+    {
+        hidden = findHidden(body, around, name)
+        for i in program.usings.count where hidden == 0
+        {
+            let item = program.usings[i]
+            hidden = item.place == around and isLentTo(program, item, body.unit) ? findHidden(body, item.from, name) : 0
+        }
+
+        around = around == RootSymbol ? 0 : program.symbols[around].parent
+    }
+
+    if hidden == 0
+    {
+        return false
+    }
+
+    let symbol = deref ref program.symbols[hidden]
+    let text   = program.names.get(name)
+    body.report(.SemaErrSymbolPrivate, node, {"sym", text}, {"value", Path.fileName(program.units[symbol.unit].source.path) orelse ""})
+    program.reportToken(symbol.unit, .SemaNotePrivateSymbolDeclaredHere, symbol.token, {"sym", text})
+    return true
+}
+
+// Returns the declaration of a scope that another source of the same module keeps for itself, or zero.
+private func findHidden(body: *const Body, space: SymbolId, name: NameId)->SymbolId
+{
+    let program = body.program
+    var symbol  = program.find(space, name)
+    while symbol != 0
+    {
+        let item = ref program.symbols[symbol]
+        if item.isPrivate and
+           item.unit != body.unit and
+           item.token != NoToken and
+           not program.units[item.unit].isOwn and
+           program.units[item.unit].module == program.units[body.unit].module
+        {
+            return symbol
+        }
+
+        symbol = item.next
+    }
+
+    return 0
+}
+
+// Returns whether the declaration of a struct has errors, which leaves its methods without a meaning.
+func isBroken(program: *const Program, type: TypeId)->bool
+{
+    let layout = program.types.structOf(type)
+    if layout.state == .Failed
+    {
+        return true
+    }
+
+    let last = Math.min(cast(u64, layout.firstField) + layout.fieldCount, program.types.fields.count)
+    for i in layout.firstField until last where program.types.fields[i].type == Native.Invalid
+    {
+        return true
+    }
+
+    return false
 }

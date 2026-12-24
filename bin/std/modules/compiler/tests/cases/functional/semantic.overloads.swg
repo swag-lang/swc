@@ -214,3 +214,21 @@
         #main { var h: Holder; Swag.print(use(ref h)) }
         """, "7")
 }
+
+// An array written in the call goes to the function that only reads it.
+#test
+{
+    let source =
+        #raw """func one(v: [..] s32)->u64 => v.count
+           func one(v: [..] const s32)->u64 => v.count + 10
+           func each!{T}(v: [..] T)->u64 => v.count
+           func each!{T}(v: [..] const T)->u64 => v.count + 10
+           #main
+           {
+               var x = 3
+               const Known = [3, 4, 5]
+               Swag.print(one([1, 2]), " ", one([x, 2]), " ", one(Known), " ")
+               Swag.print(each([1, 2]), " ", each([x, 2]), " ", each(Known), "\n")
+           }"""
+    expectOutput(source, "12 12 13 12 12 13\n")
+}

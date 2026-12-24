@@ -290,6 +290,7 @@ private func readLends(program: *const Program, signatures: *const StrictSignatu
             effects: effects}
         checker.readLends(ref function, ref lends)
         effects.setLends(index, ref lends)
+        effects.leaveOwnLocks(program, index, ref checker)
         if info.isClosure
         {
             writes.clear()

@@ -151,6 +151,7 @@ impl TaskChecker
     // Adds to `result` the parameters that a function leaves to tasks, which its callers must know.
     mtd readLends(function: *const StrictFunction, result: *Array!{TaskLend})
     {
+        .loans.clear()
         if not lendsSomething(function)
         {
             return
@@ -158,7 +159,6 @@ impl TaskChecker
 
         .function = function
         .origins.read(function.code, function.info, function.effects.testCalls())
-        .loans.clear()
         .readLoans(function.effects, function.signatures)
         let program = function.program
         for ref loan in .loans where loan.root == .Value

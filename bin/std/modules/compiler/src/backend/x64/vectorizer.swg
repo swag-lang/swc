@@ -853,12 +853,13 @@ private impl Vectorizer
     // Returns whether `inst` can come before the instruction at `at`, which makes `counter` grow by `step`.
     mtd const canReadBefore(inst: *const Inst, at, counter: u32, step: s64)->bool
     {
-        if inst.op == .Nop
+        if inst.op == .Nop and not (inst.flags & .Vector)
         {
             return true
         }
 
-        if inst.dst == counter or inst.op == .MemCopy
+        // The uses below leave out what a call or a vector reads.
+        if inst.dst == counter or inst.op == .MemCopy or inst.op == .Nop or isCall(inst.op)
         {
             return false
         }

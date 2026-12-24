@@ -2287,7 +2287,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let lowNode     = tree.child(range, Slot.RangeExpr.Low)
     let highNode    = tree.child(range, Slot.RangeExpr.High)
     let isInclusive = tree.node(range).flags & NodeFlag.RangeInclusive != 0
-    var shape       = isInclusive ? SliceShape.InclusiveEnd : .Zero
+    var shape       = isInclusive and highNode != 0 ? SliceShape.InclusiveEnd : .Zero
     var low         = Operand.constant(Native.U64, 0)
     var high        = Operand.nothing()
     if lowNode != 0

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns sample adaptive offset parameters and their application.
 //
 #global namespace Hevc
@@ -9,7 +9,8 @@
 using Core
 
 // Offsets are looked up in a byte table with this bias, which makes every entry positive: the
-// largest magnitude the syntax can state is 31 shifted by two.
+// largest magnitude the syntax can state is 31 shifted by two at twelve bits. Deeper samples take
+// their offsets from the parameters of the block.
 private const SaoOffsetBias = 128_u16
 
 // A byte shuffle answers zero for an index whose top bit is set. Setting it in the high byte of
@@ -585,8 +586,15 @@ impl Decoder
 
             for index in count
             {
-                let run   = runs + index
-                let width = run.limit - run.begin
+                let run    = runs + index
+                let width  = run.limit - run.begin
+                let isDeep = plane.bitDepth > 12
+                if run.kind == SaoBand and isDeep
+                {
+                    filterDeepSaoBand(destination + run.begin, centre + run.begin, width, .saoOffsetsOf(plane, row, run), run.band, plane.bitDepth)
+                    continue
+                }
+
                 if run.kind == SaoBand
                 {
                     filterSaoBandLine(destination + run.begin, centre + run.begin, width, ref run.offsets[0], run.band, plane.bitDepth)
@@ -606,13 +614,17 @@ impl Decoder
                     second = under
                 }
 
-                filterSaoEdgeLine(destination + run.begin,
-                                  centre + run.begin,
-                                  first + run.begin + run.h0,
-                                  second + run.begin + run.h1,
-                                  width,
-                                  ref run.offsets[0],
-                                  maximum)
+                let one = first + run.begin + run.h0
+                let two = second + run.begin + run.h1
+                if isDeep
+                {
+                    filterDeepSaoEdge(destination + run.begin, centre + run.begin, one, two, width, .saoOffsetsOf(plane, row, run), maximum)
+                }
+                else
+                {
+                    filterSaoEdgeLine(destination + run.begin, centre + run.begin, one, two, width, ref run.offsets[0], maximum)
+                }
+
                 if run.guarded
                 {
                     run.restoreLine(destination, centre, y == top, y + 1 == bottom)
@@ -627,6 +639,10 @@ impl Decoder
 
         return true
     }
+
+    // Returns the offsets of a span as its first block states them, the flat entry first.
+    private mtd const saoOffsetsOf(plane: *const SaoPlane, row: u32, run: *const SaoRun)->[*] const s16
+        => ref .sao[cast(u64, row) * .activeSps!.widthInCtbs + run.start / plane.ctbWidth].offsets[plane.component, 0]
 
     // Reports whether the picture can hold blocks that no in-loop filter changes.
     private mtd const hasExactBlocks()->bool
@@ -689,7 +705,11 @@ impl Decoder
             run.band    = block.bandPosition[component]
             run.eoClass = block.eoClass[component]
             run.guarded = false
-            run.setOffsets(ref block.offsets[component, 1])
+            if plane.bitDepth <= 12
+            {
+                run.setOffsets(ref block.offsets[component, 1])
+            }
+
             if kind == SaoEdge
             {
                 run.h0 = SaoEdgeHPos[run.eoClass, 0]

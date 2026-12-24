@@ -516,3 +516,26 @@ func opaqueIdx(v: u64)->u64
     const value = #run loopNegativeCountDisabled(-1)
     Swag.require(value == 0)
 }
+
+// A range without an upper bound takes the rest, which is nothing at the end.
+#test
+{
+    #[Swag.Safety(.BoundCheck, true)]
+    func rest(text: string, first: u64)->string => text[first to]
+
+    #[Swag.Safety(.BoundCheck, true)]
+    func restOf(values: [..] const s32, first: u64)->u64
+    {
+        let result = values[first to]
+        return result.count
+    }
+
+    const value = #run rest("", 0)
+    Swag.require(value == "")
+    Swag.require(rest("", 0) == "")
+    Swag.require(rest("ab", 2) == "")
+    Swag.require(rest("ab", 1) == "b")
+    Swag.require(restOf([], 0) == 0)
+    Swag.require(restOf([1, 2, 3], 3) == 0)
+    Swag.require(restOf([1, 2, 3], 1) == 2)
+}

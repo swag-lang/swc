@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns intra luma and chroma prediction.
 //
 #global namespace Hevc
@@ -408,8 +408,8 @@ func blendAngularTopEdge(reference: *const IntraReference, destination: [*] u16,
 
 impl Decoder
 {
-    // Twelve-bit planar numerators can exceed an unsigned sixteen-bit lane.
-    private mtd predictPlanar12(reference: *const IntraReference, size, log2Size: u32)
+    // The planar numerators of more than ten bits can exceed an unsigned sixteen-bit lane.
+    private mtd predictPlanarWide(reference: *const IntraReference, size, log2Size: u32)
     {
         let right  = cast(u32, reference.top(size))
         let bottom = cast(u32, reference.left(size))
@@ -516,9 +516,9 @@ impl Decoder
         switch
         {
         case mode == IntraPlanar:
-            if bitDepth == 12 and size >= 8
+            if bitDepth > 12 or (bitDepth > 10 and size >= 8)
             {
-                .predictPlanar12(reference, size, log2Size)
+                .predictPlanarWide(reference, size, log2Size)
             }
             else if size >= 8
             {
@@ -742,7 +742,7 @@ impl Decoder
         var index    = 1_u32
         let end      = reference.count - 1
         let rounding = Simd.splat(2_u16)
-        while index + 8 <= end
+        while bitDepth <= 12 and index + 8 <= end
         {
             let previous = Simd.load(ref reference.samples[index - 1])
             let current  = Simd.load(ref reference.samples[index])
@@ -769,7 +769,7 @@ impl Decoder
         // Eight 10-bit top/left pairs accumulated over a 32-wide block sum
         // to at most 65472, which fits in unsigned 16-bit lanes.
         var total = 0_u32
-        if bitDepth == 12
+        if bitDepth > 10
         {
             for index in size
             {
@@ -822,7 +822,7 @@ impl Decoder
 
         .predSamples[0] = cast(u16, ((cast(u32, reference.left(0)) + 2 * dc + cast(u32, reference.top(0)) + 2) >> 2))
         var x = 1_u32
-        if size == 16
+        if size == 16 and bitDepth <= 12
         {
             let bias = Simd.splat(cast(u16, (3 * dc + 2)))
             let top  = Simd.load(ref reference.samples[2 * size + 2])
@@ -885,7 +885,11 @@ impl Decoder
             }
         }
 
-        if bitDepth == 12 and angle != 0
+        if bitDepth > 12 and angle != 0
+        {
+            predictDeepAngular(ref main[origin], ref .predSamples[0], size, angle, vertical)
+        }
+        else if bitDepth > 10 and angle != 0
         {
             .predictAngular12(ref main[origin], size, angle, vertical)
         }
@@ -914,7 +918,11 @@ impl Decoder
             return
         }
 
-        if mode == IntraAngular26
+        if bitDepth > 12
+        {
+            blendDeepEdge(reference, ref .predSamples[0], size, mode, maximum)
+        }
+        else if mode == IntraAngular26
         {
             blendAngularLeftEdge(reference, ref .predSamples[0], size, maximum)
         }

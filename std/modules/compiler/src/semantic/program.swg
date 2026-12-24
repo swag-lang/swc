@@ -177,7 +177,13 @@ struct Program
     evaluated:       Array!{bool}                        // Functions of the module that ran at compile time
     runs:            Array!{u32}                         // Functions that [[runAtBuild]] runs, while it does
     unstarted:       Array!{u32}                         // Those of them that start a module, but need a library that is not on this machine
+    starts:          Array!{ModuleStart}                 // Functions that start the imported modules, in the order of their runs
+    seenStarts:      u64                                 // Functions that were looked at for this list
+    observed:        maybe *HashSet!{u64} = null         // Receives what the functions of `runs` change, when they only run for that
+    isObserved:      bool                                // They ended well
+    ranImports:      bool                                // The `#run` of the imported modules ran, and their variables hold what these wrote
     unset:           HashSet!{u64}                       // Variables that these would give a value, by their place in the data
+    unsetUses:       Array!{UnsetUse}                    // Whether each function of the module uses one of them
     changingRuns:    Array!{ChangingRun}                 // Those with a value that changed variables
     changeCount:     u32                                 // Number of them
     variables:       HashTable!{u64, SymbolId}           // Variable of the program at each place of its data
@@ -317,6 +323,12 @@ impl Program
         .provided.clear()
         .linked.clear()
         .evaluated.clear()
+        .starts.clear()
+        .seenStarts = 0
+        .ranImports = false
+        .unstarted.clear()
+        .unset.clear()
+        .unsetUses.clear()
         .included.clear()
         .asksSystem = false
         .printed.clear()

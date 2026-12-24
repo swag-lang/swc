@@ -794,11 +794,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: a compiler built with `-bc devmode` checks each index, and stops where the release one reads other memory.
   It found two faults of the compiler, in `leaveFailed` and `withoutModule`.
 - Evidence: the crashes of 04:50 and 04:54 are unexplained: nothing shows that one of these two faults caused them.
-- Evidence: `sema -bc devmode -j 2` with the checked compiler took 1 min 48 s for std, 2 min 6 s for apps and 2 min 35 s
-  for examples on Linux, and 2 min, 2 min 27 s and 2 min 24 s with `--os windows`, on a loaded machine.
-- Next: build the compiler with `-bc devmode`, then run `sema` and `build` with it over `std`, `apps` and `examples`,
-  with `--os linux` and `--os windows`, in both configurations, and the suite `tests/errors`. Add this step to what
-  publishes a release.
+- Evidence: on 2026-12-24 the checked compiler ran `sema` and `build` over std, apps and examples, for both systems and
+  in both configurations, without a stop. With `-j 2`, `sema` took from 1 min 39 s to 4 min 39 s for one workspace and
+  `build` from 2 min 43 s to 11 min 14 s, on a loaded machine. `tests/errors/lexer`, `parser` and `sema` passed in both
+  configurations with their namespaces, as did `tests/errors/native`. The
+  whole takes about two hours.
+- Next: add this run to what publishes a release: build the compiler with `-bc devmode`, then run `sema` and `build`
+  with it over `std`, `apps` and `examples`, with `--os linux` and `--os windows`, in both configurations, and the
+  suites of `tests/errors`.
 - Done when: the publication refuses a release for which this run did not pass.
 
 ### std.compiler.099 — Run on Windows the start of an object that a C program holds
@@ -851,3 +854,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `swc clean --cache`.
 - Next: remove in `limit` the temporary files whose process is gone.
 - Done when: a test leaves such a file, and the next build that writes a memory removes it.
+
+### std.compiler.103 — Show what `#run` prints when `run` or `test` makes a file
+
+- Evidence: with a source that holds `#run { Swag.print("in run\n") }` and an empty `#main`, `swc run -e jit` and
+  `swc build` print `in run`; `swc run -e native`, and `swc test`, which makes a file by default, print nothing. The
+  function runs: what it writes to a variable is in the file.
+- Evidence: `make` in `driver/sourceprogram.swg` lowers the sources a second time for the file, and leaves out the text
+  that this second pass printed. The first pass gives the `#run` functions to the start of the program instead of
+  running them.
+- Next: write the text of the second pass. An expression such as `const X = #run f()` runs in both passes, and what it
+  prints must still appear once.
+- Done when: the two commands show the text of each `#run` once, and a test covers it.

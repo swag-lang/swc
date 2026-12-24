@@ -229,6 +229,9 @@ it, so discuss the contract before the code.
 - A module lists the values of its data. The ones that the program reaches decide which functions stay, and
   `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
   optimizer, which can compute an address outside of a value.
+  Zeros take no place in the file, so an array of them starts at a multiple of 32 bytes, and two large ones are
+  never close to a multiple of 4096 bytes apart: the processor would take the writes of a loop in one for
+  writes in the other.
 - `splitConstants` runs before `placeData`. A constant that the program only copies, such as the first value of a
   large structure, keeps its long runs of zeros out of the file: each copy clears their place and writes the rest.
   The shortest run that it takes out is chosen for each constant, from the size of the code that the copies need.

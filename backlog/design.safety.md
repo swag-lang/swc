@@ -113,6 +113,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refusal of a right program, found by the attack: an atomic field of an object cannot be written while a task that has a pointer to the object
   reads another field, where the table of the storages gives atomic storage to everyone (`threads.defects_order.swg`, the order in
   which the scheduler publishes a node).
+- Hole found by the attack: a view that a closure takes with `#move` lends nothing, so its owner can be changed, given to a second task or
+  ended before the `join` (`threads.move_view.swg`). A copied view is seen.
+- Hole found by the generator: once a task has a local with a guarded field, the function that declares it can still use the field
+  without the lock (`threads.guarded_local.swg`). The same file has the opposite: a field of this local that is assigned before the
+  tasks start, or after their `join`, makes the lock or the task an error.
+- Refusals of right programs, found by the generator: a structure with a view, lent to a group that has ended, is said to end before the
+  task when the owner of the view is replaced later (`threads.lend_after_scope.swg`). `Own!{Item}` is taken for a type whose end takes any lock, even
+  when `Item` only releases a text, so nothing owned can be added or removed under a lock (`threads.drop_under_lock.swg`). The design
+  computes what the end of each type does.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Evidence: `lends <place>` alone and `func|#move name|` are in the language since 2026-12-24. Nothing checks yet the first one
@@ -154,22 +163,28 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
 - Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
   only read with stand-ins for these names.
-- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random. Of 4000 functions, 1115 can stop
-  in a deadlock or take two locks in two orders, and the checkers refuse all of them. 924 have a race and 6 of them are accepted,
-  all for one reason (`threads.lend_closure.swg`). `Judged` takes `.Race` when it is corrected. The views are not judged yet: 94
-  accepted functions use an ended one.
+- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random, with owners, views, closures, tasks,
+  levels of locks, handles, interfaces and guarded storage. Of 4000 functions on 2026-12-24, 1140 can stop in a deadlock or take two locks in two
+  orders, and the checkers refuse all of them. 705 have a race and 5 of them are accepted, all for one reason
+  (`threads.guarded_local.swg`): the 160 functions of the test have none of these, and `SWAG_TEST_SEEDS=25` fails until it is
+  corrected. The views are not judged yet: 53 accepted functions use an ended one.
 - Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
   interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
-- Evidence: of 4000 functions, the checkers refuse 409 in which 64 runs of the watcher show nothing. Each error was compared with the
+- Evidence: before the handles, the interfaces and the guarded storage, of 4000 functions, the checkers refuse 409 in which 64 runs of the watcher show nothing. Each error was compared with the
   source: is a lock taken under one that is not below it, does a task and the rest reach one storage, does one write it. 279 have two
   locks in a wrong order. 47 have a real conflict, with a write,
   that no run reaches: in a branch, on an empty list, or after a test that stops. 14 lend a whole structure
   and use its other field, where a pointer to one field is accepted. 63 capture with `ref` what both only read: right by the design,
   where a view or a pointer is accepted today and `const name` will be (`threads.const_capture.later.swg`). One spawns two
   writers in a loop, and one captures what ends before its group. The last 4 are wrong, and of one kind, which is in 005.
+- Evidence: with them, 671 are refused in which the runs show nothing. They were not all compared one by one: 84 have only the
+  end of an `Own` under a lock, and 7 only the lock of a structure that a task has. Both are wrong refusals, in 005.
 - Evidence: each row of the tables "How memory is held", "What ends a view", "Clauses", "What a task can reach", "Waits", "Values" and
   "Effects" was compared with the cases on 2026-12-24. The rows without one were `Swag.Owns`, a `const` receiver that ends, the
   promises and the splitters. The null, the uninitialized storage and the indices keep the tests of the language.
-- Next: the variants of the cases that the checkers judge, then more forms in the generator: handles, interfaces, guarded storage.
+- Evidence: 15 wrong variants on the captures with `const` and `#move` and on the calls of closures: all are refused, except the moved view (005).
+- Evidence: 33 wrong variants on the conditions about values and memory (aliases, elements, drops, locks, tasks, closures, interfaces,
+  atomics, conversions, branches) are all refused, and the 5 right functions next to them are accepted.
+- Next: the variants of the cases of the memory when a checker judges them, then `.EndedView` and `.Released` in `Judged`.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

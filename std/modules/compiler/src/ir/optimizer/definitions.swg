@@ -46,17 +46,23 @@ impl Definitions
         }
 
         // A definition that dominates a read comes before it in this order.
-        let homes = .block.storage()
+        let homes  = .block.storage()
+        let code   = function.code.storage()
+        let enters = graph.enter.storage()
+        let leaves = graph.leave.storage()
         for index in graph.order
         {
             let block = function.blocks[index]
+            let enter = enters[index]
+            let leave = leaves[index]
             for at in block.first until block.first + block.count
             {
-                let inst = ref function.code[at]
+                let inst = code + at
                 visitReads(function, inst)
                 {
+                    // See [[Compiler.FlowGraph.dominates]].
                     let home = homes[deref operand]
-                    if home != index and (home == NoValue or not graph.dominates(home, index))
+                    if home != index and (home == NoValue or enters[home] > enter or leaves[home] < leave)
                     {
                         .readFar(deref operand, home)
                     }
@@ -146,17 +152,6 @@ impl Definitions
                 .hasVariables = true
             }
         }
-    }
-
-    // Becomes the same as `other`.
-    mtd copy(other: *const Definitions)
-    {
-        .hasVariables = other.hasVariables
-        assign(ref .isVariable, ref other.isVariable)
-        assign(ref .writes, ref other.writes)
-        assign(ref .at, ref other.at)
-        assign(ref .block, ref other.block)
-        assign(ref .isConstant, ref other.isConstant)
     }
 
     // Tells whether both class the values that something writes in the same way.

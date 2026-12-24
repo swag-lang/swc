@@ -10,7 +10,7 @@ struct CopyCoalescer
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         reads:       Array!{u32}     // Number of reads of each value
         seen:        Array!{u32}     // Reads of each temporary found in its block
         lastRead:    Array!{u32}     // One plus the index of the last instruction that read or
@@ -32,8 +32,13 @@ impl CopyCoalescer
             return
         }
 
+        .definitions = graph.describeValues(function)
+        if not .hasResultCopy(function)
+        {
+            return
+        }
+
         let count = function.values.count
-        graph.describeValues(function, ref .definitions)
         reset(ref .reads, count, 0)
         reset(ref .seen, count, 0)
         reset(ref .lastRead, count, 0)
@@ -83,6 +88,18 @@ impl CopyCoalescer
 
 private impl CopyCoalescer
 {
+    // Tells whether a variable receives what was computed in a value of its own.
+    mtd hasResultCopy(function: *const IrFunction)->bool
+    {
+        let isVariable = ref .definitions!.isVariable
+        for ref inst in function.code where inst.op == .Copy and isVariable[inst.dst] and not isVariable[inst.a]
+        {
+            return true
+        }
+
+        return false
+    }
+
     mtd visit(function: *IrFunction, inst: *IrInst, first, at: u32)->bool
     {
         visitReads(function, inst)
@@ -108,13 +125,13 @@ private impl CopyCoalescer
         let previousWrite = .lastWrite[target]
         .lastWrite[target] = at + 1
         .seen[target]      = 0
-        if inst.op != .Copy or not .definitions.isVariable[target] or .definitions.isVariable[inst.a]
+        if inst.op != .Copy or not .definitions!.isVariable[target] or .definitions!.isVariable[inst.a]
         {
             return found
         }
 
         let source  = inst.a
-        let written = .definitions.at[source]
+        let written = .definitions!.at[source]
         if written == NoValue or written < first or written > at or .targetOf[source] != NoValue
         {
             return found

@@ -12,7 +12,7 @@ struct SlotForwarder
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         roots:       Array!{u32}     // Slot each value points into, or `NoValue`
         states:      Array!{ForwardedSlot}
         writes:      Array!{MemoryWrite}
@@ -50,7 +50,7 @@ impl SlotForwarder
     // The source can be another copy, that a next call can forward.
     mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)->bool
     {
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         .findRoots(function)
         .findAccesses(module, function)
 
@@ -81,7 +81,7 @@ private impl SlotForwarder
     mtd findRoots(function: *IrFunction)
     {
         reset(ref .roots, function.values.count, NoValue)
-        for ref inst in function.code where writesValue(inst) and not .definitions.isVariable[inst.dst]
+        for ref inst in function.code where writesValue(inst) and not .definitions!.isVariable[inst.dst]
         {
             switch inst.op
             {
@@ -120,7 +120,7 @@ private impl SlotForwarder
                 switch inst.op
                 {
                 case .SlotAddress:
-                    if .definitions.isVariable[inst.dst]
+                    if .definitions!.isVariable[inst.dst]
                     {
                         .states[inst.a].isExposed = true
                     }
@@ -217,7 +217,7 @@ private impl SlotForwarder
     // Tells whether `value` is the address of the first byte of a slot.
     mtd isStartOf(function: *IrFunction, value: u32)->bool
     {
-        let inst = ref function.code[.definitions.at[value]]
+        let inst = ref function.code[.definitions!.at[value]]
         return inst.op == .SlotAddress and inst.imm == 0
     }
 
@@ -227,7 +227,7 @@ private impl SlotForwarder
         if state.copy == NoValue or
            state.isExposed or
            state.writes != 1 or
-           .definitions.isVariable[state.source]
+           .definitions!.isVariable[state.source]
         {
             return false
         }
@@ -265,7 +265,7 @@ private impl SlotForwarder
         var address = value
         for MaxSteps
         {
-            if .definitions.isVariable[address]
+            if .definitions!.isVariable[address]
             {
                 return false
             }
@@ -290,7 +290,7 @@ private impl SlotForwarder
 
     mtd isKnownAt(graph: *const FlowGraph, value, at, block: u32)->bool
     {
-        let definition = .definitions.at[value]
+        let definition = .definitions!.at[value]
         if definition == NoValue
         {
             return true

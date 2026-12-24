@@ -15,7 +15,7 @@ struct StrengthReducer
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         isAddress:   Array!{bool}     // The value is a part of an address
         hasInner:    Array!{bool}     // The loop contains others
         products:    Array!{CounterProduct}
@@ -53,7 +53,7 @@ impl StrengthReducer
             return false
         }
 
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         .findAddresses(function)
         .findProducts(function, graph)
         if not .products.count or not .checkCounters(function, graph)
@@ -159,7 +159,7 @@ private impl StrengthReducer
             return inst.op == .Mul ? inst.a : NoValue
         }
 
-        let at = .definitions.at[inst.a]
+        let at = .definitions!.at[inst.a]
         if inst.type != .I32 or .definitions.isVariable[inst.a] or at == NoValue or .definitions.block[inst.a] != block
         {
             return NoValue
@@ -193,8 +193,8 @@ private impl StrengthReducer
     mtd factorOf(function: *IrFunction, inst: *const IrInst, counter: u32)->u64
     {
         if not .isAddress[inst.dst] or
-           .definitions.isVariable[inst.dst] or
-           not .definitions.isVariable[counter] or
+           .definitions!.isVariable[inst.dst] or
+           not .definitions!.isVariable[counter] or
            counter < function.paramCount
         {
             return 0
@@ -208,7 +208,7 @@ private impl StrengthReducer
     // Returns the constant that `value` holds, or zero.
     mtd constantOf(function: *IrFunction, value: u32)->u64
     {
-        let at = .definitions.at[value]
+        let at = .definitions!.at[value]
         return .definitions.isVariable[value] or at == NoValue or function.code[at].op != .Const ? 0_u64 : function.code[at].imm
     }
 
@@ -281,7 +281,7 @@ private impl StrengthReducer
         if inst.op == .Copy
         {
             // The sum can have a name, as long as the same turn computes it.
-            let at = .definitions.at[inst.a]
+            let at = .definitions!.at[inst.a]
             if .definitions.isVariable[inst.a] or at == NoValue or not graph.isInLoop(.definitions.block[inst.a], loop)
             {
                 return 0

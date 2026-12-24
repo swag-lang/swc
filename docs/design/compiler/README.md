@@ -186,6 +186,9 @@ it, so discuss the contract before the code.
   of the sources after the setup.
 - `--module-file` names the setup and chooses no source: `--file` and `--directory` do, from the directory of the setup.
 - `--work-dir` only gives `workDir` to the setup, as this compiler writes no intermediate file.
+- `build --show-checks` counts the tests that the written code makes while it runs, by kind, and those that are in a loop. It
+  reads the code after the optimizer, so a test that a function copied in its callers makes counts for each copy. A
+  library only holds what others can call: `--export-api-dir` keeps all of its functions.
 - `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
 
 ### IR

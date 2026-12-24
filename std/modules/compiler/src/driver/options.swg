@@ -123,6 +123,7 @@ struct Options
         hasPages:        bool             = true         // Write the documentation, and not only check that it can be made
         isDryRun:        bool                            // Show what the command would do and change nothing; only `format` reads the sources then
         showsOptions:    bool                            // Show the value of the options, and do nothing else
+        showsChecks:     bool                            // Write how many tests of each kind the file of `build` makes while it runs
         showsLayout:     bool                            // Show the layout options of the first source or directory as a `.swc-format` file, for `format`, and do nothing else
         showsExpected:   bool                            // Write the messages that the sources of `test` expect too, which are no failure
         expectedFilter:  String                          // Only write those whose name or text holds this one, or all
@@ -189,6 +190,7 @@ private enum OptionKind: u8
     ModuleFile
     ConfigFile
     ShowConfig
+    ShowChecks
     DumpConfig
     VerboseVerify
     VerifyFilter
@@ -266,6 +268,7 @@ private const Specs: [?] OptionSpec = [
     {"--export-api-dir",        "",     .ExportDir,       "",                                         "sema, build",                               "Write the interface of the module in this directory: its sources, without the code that its library gives"},
     {"--config-file",           "-cf",  .ConfigFile,      "",                                         "!new",                                      "Read options from a file of 'name = value' lines before those of the command line; its paths start from its own directory"},
     {"--show-config",           "",     .ShowConfig,      "",                                         "!suite, clean, new, fix, info",             "Show the value of the options, and do nothing else"},
+    {"--show-checks",           "",     .ShowChecks,      "",                                         "build",                                     "Show how many tests of each kind the written code makes while it runs, such as those of the indices, and how many of them are in a loop"},
     {"--dump-config",           "",     .DumpConfig,      "",                                         "format",                                    "Show the layout that the first source or directory gets, as a complete '.swc-format' file, and do nothing else"},
     {"--verbose-verify",        "-vv",  .VerboseVerify,   "",                                         "test",                                      "Write the messages that the sources expect too, which are no failure"},
     {"--verbose-verify-filter", "-vvf", .VerifyFilter,    "",                                         "test",                                      "Only write those whose name or text holds this one"},
@@ -768,6 +771,7 @@ private impl ArgumentReader
         case .DryRun:        .options.isDryRun = isOn
         case .Debug:         .options.hasDebugInfo = isOn
         case .ShowConfig:    .options.showsOptions = isOn
+        case .ShowChecks:    .options.showsChecks = isOn
         case .DumpConfig:    .options.showsLayout = isOn
         case .VerboseVerify: .options.showsExpected = isOn
         case .Cache:         .options.cleansCache = isOn
@@ -1010,7 +1014,7 @@ private func isFlag(kind: OptionKind)->bool
     {
     case .PageOutput, .DryRun, .Cache, .Rebuild, .RebuildModule, .Silent,
          .LexOnly, .SyntaxOnly, .SemaOnly, .TestJit, .TestNative,
-         .Output, .ShowConfig, .DumpConfig, .VerboseVerify, .Debug:
+         .Output, .ShowConfig, .ShowChecks, .DumpConfig, .VerboseVerify, .Debug:
         return true
 
     default: return false

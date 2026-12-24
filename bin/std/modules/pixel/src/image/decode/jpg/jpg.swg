@@ -726,7 +726,7 @@ impl Decoder
         var inks    = inkProfile
 
         // The mask turns a stored sample into the light that its ink leaves. Adobe files already store that.
-        var mask    = 255_u8
+        var mask = 255_u8
         var profile: Icc.Transform
         if inkProfile
         {

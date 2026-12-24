@@ -527,7 +527,7 @@ private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const 
             {
                 block = i == 0 ? tests : work
                 function.beginBlock(block)
-                addCalls(program, ref function, block, entries, runtime, sources)
+                block = addCalls(program, ref function, block, entries, runtime, sources)
                 function.emit(block, IrInst{op: .Jump, type: .Void, dst: NoValue, a: outside, b: NoValue, position: NoValue})
             }
 
@@ -536,7 +536,7 @@ private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const 
             continue
         }
 
-        addCalls(program, ref function, block, kind, runtime, sources)
+        block = addCalls(program, ref function, block, kind, runtime, sources)
     }
 
     if unlinked != NoValue

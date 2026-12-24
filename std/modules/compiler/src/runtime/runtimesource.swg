@@ -726,6 +726,161 @@ namespace Tests
     var hasFailed: u32     // A check of the test that runs did not hold
     var isRunning: bool
     var name:      string = ""
+    var arguments: u64     // Those of the process when they choose tests, each one followed by a zero
+    var last:      u64     // Where they end
+    var isListing: bool    // The tests are named, and do not run
+
+    // Reads which tests the arguments ask for, among those of a list, which holds the path, the tag and the name of
+    // each one. `swag.test-file=` gives a part of the path, `swag.test-tag=` a tag to run, or to leave out after `!`,
+    // and `swag.test-list` asks to name them instead of running them. The driver does the same for a program that
+    // runs in memory, in `testchoice.swg`: a change there is a change here.
+    func choose(list: [*] const u8, size: u64)
+    {
+        let count = Host.__ReadArguments(0, 0, 0)
+        if count == 0 { return; }
+        let memory = Host.__ReserveMemory(0, count)
+        if memory == 0 { return; }
+        discard Host.__ReadArguments(0, memory, count)
+        var at = memory
+        while at < memory + count
+        {
+            let argument = textAt(at)
+            isListing    = isListing or argument == "swag.test-list"
+            let file     = fileOf(argument)
+            if file.count != 0 and not hasFile(list, size, file) { refuse(argument) }
+            at += argument.count + 1
+        }
+
+        arguments = memory
+        last      = memory + count
+        var place = 0_u64
+        var isAny = size == 0
+        while place < size
+        {
+            let path = textAt(cast(u64, list + place))
+            if isAsked(path, textAt(cast(u64, list + place) + path.count + 1))
+            {
+                isAny = true
+                if isListing
+                {
+                    Text.writeString(1, "[swag.test] path=")
+                    Text.writeString(1, path)
+                    Text.writeString(1, "\n")
+                }
+            }
+
+            place = afterTest(list, place)
+        }
+
+        if not isAny { refuse("the tags of the arguments") }
+    }
+
+    // Returns whether to run a test, whose path comes first and whose tag follows.
+    func isChosen(texts: [*] const u8, _: u64)->bool
+    {
+        let path = textAt(cast(u64, texts))
+        return not isListing and isAsked(path, textAt(cast(u64, texts) + path.count + 1))
+    }
+
+    func isAsked(path, tag: string)->bool
+    {
+        var isFiled, isFile, isTagged, isTag: bool
+        var at = arguments
+        while at < last
+        {
+            let argument = textAt(at)
+            let file     = fileOf(argument)
+            let wanted   = tagOf(argument)
+            if file.count != 0
+            {
+                isFiled = true
+                isFile  = isFile or holds(path, file)
+            }
+            else if wanted.count != 0 and wanted[0] == '!'
+            {
+                if tag.count + 1 == wanted.count and startsAt(wanted, 1, tag) { return false }
+            }
+            else if wanted.count != 0
+            {
+                isTagged = true
+                isTag    = isTag or tag == wanted
+            }
+
+            at += argument.count + 1
+        }
+
+        return (isFile or not isFiled) and (isTag or not isTagged)
+    }
+
+    // Returns whether the path of a test holds a text.
+    func hasFile(list: [*] const u8, size: u64, file: string)->bool
+    {
+        var place = 0_u64
+        while place < size
+        {
+            if holds(textAt(cast(u64, list + place)), file) { return true }
+            place = afterTest(list, place)
+        }
+
+        return false
+    }
+
+    func refuse(argument: string)
+    {
+        Text.writeString(2, "error: no '#test' function ran: none matches ")
+        Text.writeString(2, argument)
+        Text.writeString(2, "\n")
+        System.exit(Stop.ExitCode)
+    }
+
+    // Returns the place of the test that follows the one at `place`.
+    func afterTest(list: [*] const u8, place: u64)->u64
+    {
+        var next = place
+        for 3 { next += textAt(cast(u64, list + next)).count + 1 }
+        return next
+    }
+
+    func textAt(address: u64)->string
+    {
+        let text = cast([*] const u8, address)
+        var count = 0_u64
+        while text[count] != 0 { count += 1 }
+        return Swag.makeString(text, count)
+    }
+
+    func fileOf(argument: string)->string => after(argument, "swag.test-file=")
+    func tagOf(argument: string)->string => after(argument, "swag.test-tag=")
+
+    // Returns what follows a prefix, or nothing.
+    func after(text, prefix: string)->string
+    {
+        if text.count < prefix.count or not startsAt(text, 0, prefix) { return "" }
+        return Swag.makeString(text.buffer + prefix.count, text.count - prefix.count)
+    }
+
+    func holds(path, part: string)->bool
+    {
+        var at = 0_u64
+        while at + part.count <= path.count
+        {
+            if startsAt(path, at, part) { return true }
+            at += 1
+        }
+
+        return false
+    }
+
+    // Returns whether `text`, which is long enough, has a part at a place.
+    func startsAt(text: string, at: u64, part: string)->bool
+    {
+        for i in part.count
+        {
+            if text[at + i] != part[i] { return false }
+        }
+
+        return true
+    }
 
     func begin(text: [*] const u8, count: u64)
     {

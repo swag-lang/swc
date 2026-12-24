@@ -125,7 +125,7 @@ func isSelected(program: *const Program, info: *const FunctionInfo)->bool
 }
 
 // Returns the text given to `#[Swag.TestTag]`, or nothing.
-private func tagOfTest(program: *const Program, uses: u32)->string
+func tagOfTest(program: *const Program, uses: u32)->string
 {
     var item = uses
     while item != 0

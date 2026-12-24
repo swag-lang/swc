@@ -359,7 +359,7 @@ private impl Session
         if .options.workspace.length
         {
             if .options.command == .Test and
-               .options.isFiltered() and
+               .options.needsTests() and
                passed == 0 and
                .writer.errorCount == 0
             {

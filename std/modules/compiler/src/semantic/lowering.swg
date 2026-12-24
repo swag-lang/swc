@@ -98,10 +98,11 @@ enum EntryKind: u8
 // Refers to a function that runs without being called by name.
 struct LoweredEntry
 {
-    public kind:     EntryKind     // When it runs
-    public function: u32           // Index in [[Compiler.IrModule.functions]]
-    public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
-    public module:   u32           // For what ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+    public kind:     EntryKind       // When it runs
+    public function: u32             // Index in [[Compiler.IrModule.functions]]
+    public position: u32             // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
+    public module:   u32             // For what ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+    public tag:      string = ""     // Tag of a test, in the text of its source, or nothing
 }
 
 // Refers to the function that ends the variables of a module.
@@ -868,7 +869,7 @@ internal impl Lowering
                 break
 
             case .Test:
-                result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node)})
+                result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node), tag: Semantic.tagOfTest(program, info.attributes.uses)})
 
             case .Main:
                 result.entries.add(LoweredEntry{.Main, info.target})

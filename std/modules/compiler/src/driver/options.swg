@@ -150,7 +150,10 @@ impl Options
     }
 
     // Returns whether the command leaves tests out.
-    internal mtd const isFiltered()->bool => not .testTags.isEmpty() or not .testFiles.isEmpty()
+    internal mtd const isFiltered()->bool => not .testTags.isEmpty() or not .testFiles.isEmpty() or choosesTests(ref .arguments)
+
+    // Returns whether it is a mistake that no test runs.
+    internal mtd const needsTests()->bool => .isFiltered() and not listsTests(ref .arguments)
 
     // Returns whether an argument of the program can be a request for the sandbox of the library.
     internal mtd const asksSandbox()->bool

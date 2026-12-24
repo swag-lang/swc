@@ -815,7 +815,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: remove in `limit` the temporary files whose process is gone.
 - Done when: a test leaves such a file, and the next build that writes a memory removes it.
 
-<<<<<<< ours
 ### std.compiler.103 — Show what `#run` prints when `run` or `test` makes a file
 
 - Evidence: with a source that holds `#run { Swag.print("in run\n") }` and an empty `#main`, `swc run -e jit` and
@@ -827,8 +826,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: write the text of the second pass. An expression such as `const X = #run f()` runs in both passes, and what it
   prints must still appear once.
 - Done when: the two commands show the text of each `#run` once, and a test covers it.
-=======
-### std.compiler.103 — Read long enumerations and long lines in linear time
+
+### std.compiler.104 — Read long enumerations and long lines in linear time
 
 - Evidence: `swc sema` of an enum with n values, each equal to the one before, takes 0.8 s for 20,000 and 4.4 s for
   40,000: `resolveEnum` compares each value with all those before, and a name is looked for in the whole list.
@@ -837,4 +836,3 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: find a value by its name with a table beside `types.members`, for large enums only, then measure where the
   formatter reads the whole line again.
 - Done when: twice as many values or statements take about twice the time, up to 100,000.
->>>>>>> theirs

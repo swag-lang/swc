@@ -9,6 +9,8 @@ struct NativeRuntime
     public fault:   u32     // Value of [[Compiler.NativeOptions.fault]]
     public release: u32     // Function that gives the faults back to an ordinary program, or [[Compiler.NoValue]]
     public watch:   u32     // Function that an executable calls first, to say why a fault ends it
+    public choose:  u32     // Function that reads which tests the arguments ask for, from the list of all of them, or [[Compiler.NoValue]]
+    public chosen:  u32     // Function that tells whether to run a test
     public begin:   u32     // Function that starts a test, whose name it takes, or [[Compiler.NoValue]]
     public end:     u32     // Function that ends the test
     public finish:  u32     // Function that ends all of them
@@ -73,6 +75,8 @@ internal func addNativeRuntime(module: *IrModule, names: *ModuleNames, sources: 
 
     let report        = linker.require(linker.findFunction("Stop.report"))
     let stopsOnFaults = isTest and system == .Linux
+    result.choose  = isTest ? linker.require(linker.findFunction("Tests.choose")) : NoValue
+    result.chosen  = isTest ? linker.require(linker.findFunction("Tests.isChosen")) : NoValue
     result.begin   = isTest ? linker.require(linker.findFunction("Tests.begin")) : NoValue
     result.end     = isTest ? linker.require(linker.findFunction("Tests.end")) : NoValue
     result.finish  = isTest ? linker.require(linker.findFunction("Tests.finish")) : NoValue

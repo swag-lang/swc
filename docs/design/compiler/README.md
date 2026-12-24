@@ -296,6 +296,8 @@ it, so discuss the contract before the code.
 - An executable has a symbol table only when it has debug information.
 - A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
   rows out of the unwind tables.
+- A function whose frame has many uses beyond 127 bytes keeps `rsp` plus a distance in `rbp` or `rbx`. The assembler takes
+  this register for each place that it reaches with one byte. Unwinding only knows `rsp`.
 - `mergeTails` makes the blocks of a function that end in the same way share their last instructions, once each function
   is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
   instruction that can stop the program is only shared with one of the same source line. The pass does not run when

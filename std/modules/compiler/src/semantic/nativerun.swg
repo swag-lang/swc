@@ -446,7 +446,8 @@ private func staysInside(library, name: string)->bool
         return true
 
     // Threads
-    case "pthread_self", "pthread_create", "pthread_join", "pthread_detach", "pthread_key_create",
+    case "pthread_attr_init", "pthread_attr_destroy", "pthread_attr_getstacksize", "pthread_attr_setstacksize",
+         "pthread_self", "pthread_create", "pthread_join", "pthread_detach", "pthread_key_create",
          "pthread_key_delete", "pthread_getspecific", "pthread_setspecific", "pthread_setname_np",
          "pthread_getschedparam", "pthread_setschedparam", "sched_yield", "nanosleep",
          "TlsAlloc", "TlsFree", "TlsGetValue", "TlsSetValue", "FlsAlloc", "FlsFree",

@@ -107,9 +107,8 @@ func forgetAliases(body: *Body, path: u32, isWhole: bool)
 
     let root = rootOf(body, path)
     var place: WrittenPlace
-    for i in reversed(body.checked.count)
+    for var known = body.checked.after(0); known != 0; known = body.checked.after(known)
     {
-        let known = body.checked[i]
         if isValueMark(body.paths[known - 1].name) or rootOf(body, known) != root
         {
             continue
@@ -129,7 +128,7 @@ func forgetAliases(body: *Body, path: u32, isWhole: bool)
 
         if other.names.toSlice()[0 until count] == place.names.toSlice()
         {
-            body.checked.removeAt(i)
+            body.checked.remove(known)
         }
     }
 }
@@ -145,12 +144,11 @@ func writesTarget(program: *const Program, type: TypeId)->bool
 // called can change.
 func forgetShared(body: *Body)
 {
-    for i in reversed(body.checked.count)
+    for var path = body.checked.after(0); path != 0; path = body.checked.after(path)
     {
-        let path = body.checked[i]
         if not isValueMark(body.paths[path - 1].name) and body.locals[rootOf(body, path) - 1].isShared
         {
-            body.checked.removeAt(i)
+            body.checked.remove(path)
         }
     }
 }

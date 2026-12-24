@@ -85,4 +85,6 @@ private func requireSuite(source, options, expected: string, loc = #callerlocati
 {
     requireSuite(Names, "-bc release -e native", "suite ok: 1 passed")
     requireSuite(Names, "-bc devmode -e native", "suite ok: 1 passed")
+    requireSuite(Names, "-bc release-safe -e native", "suite ok: 1 passed")
+    requireSuite(Names, "-bc release-safe -e jit", "suite ok: 1 passed")
 }

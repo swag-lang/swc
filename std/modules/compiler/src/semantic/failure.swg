@@ -945,7 +945,7 @@ private func lowerHandler(body: *Body, handler: NodeId, state: IrValue)
 }
 
 // Goes on after a handler, with what is known on both paths.
-private func joinPaths(body: *Body, after: u32, passed: Array!{u32})
+private func joinPaths(body: *Body, after: u32, passed: FactSet)
 {
     if body.builder.isDead
     {

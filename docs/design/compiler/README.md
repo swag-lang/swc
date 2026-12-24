@@ -736,7 +736,8 @@ The commands:
 - The help that goes with an error is a `help:` record of its own.
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
   ASCII.
-- `fix --clauses` changes nothing when the module has an error, and a second run writes nothing.
+- `fix --clauses` changes nothing when the module has an error, and a second run writes nothing. A module with code for
+  each system needs one run for each, with `--os`.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
 - `audit` reads the syntax only, one module at a time: it does not follow the imports of `--module`.
 

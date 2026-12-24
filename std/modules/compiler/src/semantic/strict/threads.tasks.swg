@@ -934,7 +934,7 @@ private func describe(program: *const Program, effects: *const ThreadEffects, se
     if capture.isAddress
     {
         sent.isWrite  = capture.flags & .Mutable != .Zero
-        sent.isShared = effects.isShareable(program, capture.type)
+        sent.isShared = capture.reduction != .Invalid or effects.isShareable(program, capture.type)
         sent.size     = program.types.sizeOf(capture.type)
         return
     }

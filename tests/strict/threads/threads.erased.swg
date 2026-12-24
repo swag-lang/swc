@@ -16,7 +16,7 @@ struct Guarded
 struct Counter
 {
     using guarded: Guarded
-    count: u32
+    count:         u32
 }
 
 struct Other

@@ -807,7 +807,10 @@ func lowerAssignment(body: *Body, node: NodeId)
     }
     else
     {
-        target = openSlot(body, targetOf(body, left, isPlain), left, tree.kindOf(right) == .NullLiteral)
+        body.isJoining = isJoined(body, left, isPlain ? .Invalid : plainOperator(operator))
+        let named = targetOf(body, left, isPlain)
+        body.isJoining = false
+        target         = openSlot(body, named, left, tree.kindOf(right) == .NullLiteral)
     }
 
     if target.isError()
@@ -851,6 +854,14 @@ func lowerAssignment(body: *Body, node: NodeId)
     let value = evaluateValue(body, right, target.type)
     body.locate(node)
     lowerCompound(body, plainOperator(operator), modifiers, target, value, node, left, right)
+}
+
+// Returns whether an assignment joins a value to a variable captured with `reduce`, with its operator.
+private func isJoined(body: *Body, left: NodeId, operator: TokenKind)->bool
+{
+    let tree  = body.tree()
+    let index = tree.kindOf(left) == .Identifier ? body.findLocal(body.nameOf(left)) : 0_u32
+    return index != 0 and operator != .Invalid and body.locals[index - 1].reduction == operator
 }
 
 private func plainOperator(operator: TokenKind)->TokenKind
@@ -986,7 +997,10 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
 {
     // What `#move` names replaces the target as it is.
     let isTaken = value.flags & .Moved and value.type == target.type
-    if isDropped and value.isValue() and not isTaken and setSpecial(body, target, value, .Invalid, node, valueNode)
+    if isDropped and
+       value.isValue() and
+       not isTaken and
+       setSpecial(body, target, value, .Invalid, node, valueNode)
     {
         return
     }

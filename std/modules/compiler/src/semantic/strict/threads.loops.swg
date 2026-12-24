@@ -904,5 +904,5 @@ private func isSharedCapture(function: *const StrictFunction, offset: u64)->bool
 
     let program = function.program
     let type    = capture.isAddress ? capture.type : program.types.get(capture.type).element
-    return (capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))) and function.effects.isShareable(program, type)
+    return capture.reduction != .Invalid or (capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))) and function.effects.isShareable(program, type)
 }

@@ -25,6 +25,14 @@ struct EarlyUse
     expansion: u32              // Macro that uses it
 }
 
+// Holds a part of a variable captured with `reduce`.
+struct Reduction
+{
+    operator: TokenKind     // It joins the part to the variable
+    address:  IrValue       // Address of the variable
+    part:     Operand       // The part of this partition
+}
+
 // Holds one name declared inside a function body.
 struct Local
 {
@@ -37,6 +45,7 @@ struct Local
     isTaken:    bool                         // Such a parameter, which `#move` lets the function take
     isCapture:  bool                         // Captured by the closure
     isShared:   bool                         // A closure holds its address
+    reduction:  TokenKind                    // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     isFixed:    bool                         // Captured by value: its name cannot be written, although its fields can
     isUsed:     bool                         // Read somewhere
     isConstant: bool                         // Made of the elements of a constant, for a slice declared by `let`
@@ -155,6 +164,8 @@ struct Body
     openNode:       NodeId                       // Array type whose initial value gives the size, or zero
     isConstant:     bool                         // Only compile-time values are accepted
     isAssumed:      bool                         // An `unreachable` that is not checked tells that a path is never taken
+    isJoining:      bool                         // The left side of an assignment that joins a value to a reduction
+    reductions:     Array!{Reduction}            // What the function joins at its end
     isLooking:      bool                         // The value of the expression is not needed, only its type
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     isPure:         bool                         // The code run at compile time cannot use the functions of the host

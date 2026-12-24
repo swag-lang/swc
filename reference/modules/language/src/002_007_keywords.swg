@@ -28,7 +28,8 @@ scope  switch  to  unreachable  until  where  while  _
 ```
 
 The words of a signature clause, after `where`, are not keywords: `drops`, `ends`, `holds`, `keeps`,
-`lends`, `locks`, `never`, `on`, `result` and `waits` are ordinary names anywhere else.
+`lends`, `locks`, `never`, `on`, `result` and `waits` are ordinary names anywhere else. So is `reduce`, which
+starts a capture of a `parallel for`.
 
 # Values, Errors, and Conversion
 

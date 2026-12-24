@@ -242,6 +242,31 @@ An accumulator every index writes is shared storage, so it goes through
 }
 
 /**
+# Reductions
+
+'reduce name with operator' in the captures gives each partition its own part of an integer
+variable. At the end of a partition, its part is joined to the variable, with '+', '&', '|' or '^'.
+The body only writes 'name operator= value': a part has the values of some of the indices, and
+reading it would show how the runtime shares the range. The order of the parts changes nothing.
+A partition that fails joins nothing.
+
+Write 'with | |' to join with '|' in the last capture.
+*/
+#test
+{
+    var sum = 0_u64
+    var set = 0_u32
+
+    parallel for |reduce sum with +, reduce set with | | index in 100
+    {
+        sum += index
+        set |= cast(u32, 1) << cast(u32, index % 4)
+    }
+
+    Swag.require(sum == 4950 and set == 0b1111)
+}
+
+/**
 # Parts and Orders
 
 'Swag.partsOf' splits a slice into parts of the same size, one for each index.

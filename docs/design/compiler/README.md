@@ -404,6 +404,9 @@ it, so discuss the contract before the code.
   back to where the variable was given its value, and from the change to an instruction that reads it.
 - Only a variable that the source names is judged there. The ones that a collection declares to go from an element to
   the next are not, nor is a view of what a variable shows without owning it.
+- The end of a variable with its block is a change too, for what it owns. A view that is read later is an error at the
+  place that reads it, also when an array, a field or a list holds it. There, an element at an unknown index counts as
+  the one with the view, and a call that can write the holder of the view ends the search.
 - A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
   source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
   collection provides.

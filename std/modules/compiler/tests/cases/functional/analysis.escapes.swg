@@ -448,3 +448,14 @@ func get()->*s32 => unwrap g_Block
 func a() { free(unwrap g_Block); if let hook = g_Hook { hook() }; Swag.require(deref get() == 1) }
 #main { g_Where = ref g_Block; g_Hook = ref renew; a() }""", [])
 }
+
+// Nothing is left without code when the declaration of a function is what brings those of the attributes.
+#test
+{
+    for isDevmode in [false, true]
+    {
+        expectOutput("""#[Swag.BorrowSummary(0)]
+func same(p: *s32)->*s32 => p
+#main { var v = 3; Swag.print(deref same(ref v)) }""", "3", {isDevmode: isDevmode})
+    }
+}

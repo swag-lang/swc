@@ -23,7 +23,8 @@ private const MaxIntoBits = 8
 // counts its functions.
 func resolveSummaries(program: *Program)
 {
-    for i in cast(u32, program.functions.count) where hasCode(program, i)
+    let count = program.functions.count
+    for i in cast(u32, count) where hasCode(program, i)
     {
         let use = summaryUse(program, i)
         if use != 0
@@ -39,6 +40,12 @@ func resolveSummaries(program: *Program)
         {
             resolveUse(program, use - 1)
         }
+    }
+
+    // The declaration of the attribute can be read here for the first time, with functions that nothing has written.
+    if program.functions.count != count
+    {
+        lowerNeeded(program)
     }
 }
 

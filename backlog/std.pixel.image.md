@@ -345,17 +345,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.095 — Draw every element an SVG `use` can name
-
-- Evidence: `use` only finds the vector shapes of definitions read before it. On minimal documents
-  Chromium draws a `use` of an element outside `defs`, one that precedes its `defs`, and one whose
-  target holds an image, and Pixel draws none of them. Text inside a definition is also lost.
-- Evidence: an empty `clipPath` hides its element in Chromium and leaves it whole in Pixel.
-- Next: record the source position of each identifier and read the target again under the state of
-  the `use`, with bounded depth and work, in place of copying stored shapes.
-- Done when: fixtures match Chromium for targets outside `defs`, forward and nested references,
-  images and text, while cycles and exponential expansion stay bounded.
-
 ### std.pixel.image.096 — Place SVG patterns in the space of the element they paint
 
 - Evidence: `paintPattern` places tiles in the coordinates of the document. A `userSpaceOnUse`
@@ -403,3 +392,13 @@ ships; history lives in Git, not here.
   character matches nothing. Rules inside `@supports` and `@layer` are skipped.
 - Next: collect published drawings that need one of them, starting with `:not` and `:nth-child`.
 - Done when: the forms that published drawings use match Chromium, or the entry is closed for lack of one.
+
+### std.pixel.image.100 — Composite the opacity of an SVG element once
+
+- Evidence: `opacity` multiplies the alpha of each fill, stroke, and child. Where they overlap, the
+  picture is darker than in Chromium, which paints the element or the group whole and then fades it:
+  a rectangle with `opacity='.4'`, a fill and a stroke shows its fill through half of the stroke.
+- Next: when an element with an opacity paints more than one overlapping ink, record its range like a
+  mask does and fade the composed picture; keep the present path for a single ink.
+- Done when: a stroked shape and a group of overlapping shapes match Chromium at partial opacity, and
+  drawings whose groups do not overlap keep their paint time.

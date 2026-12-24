@@ -553,6 +553,28 @@ private impl GroupState
         not .inDefs and (.markerStartId.count or .markerMidId.count or .markerEndId.count)
 }
 
+// Reports whether an element of a definition has an effect that its hidden shapes cannot hold.
+private func needsSource(state: *const GroupState)->bool =>
+    state.clipPathId.count or
+    state.maskId.count or
+    state.ownsFilter or
+    state.markerStartId.count or
+    state.markerMidId.count or
+    state.markerEndId.count
+
+// Reports whether an element only defines what others name.
+private func isDefinitionElement(name: string)->bool
+{
+    switch name
+    {
+    case "defs", "symbol", "clipPath", "mask", "marker",
+         "linearGradient", "radialGradient", "pattern", "filter":
+        return true
+
+    default: return false
+    }
+}
+
 // Returns the state in which a definition's children are read. They inherit the paint of
 // their ancestors in the document, but not the effects those ancestors apply to their own
 // drawing.
@@ -770,8 +792,28 @@ private struct ElementScope
     groupIndex:   u64 = NoDrawingGroup
     pathLength:   f32
     definitionId: maybe string
+    omissions:    u64     // Value of the parser's counter before the element.
     isSvg:        bool
+    viewport:     ViewportClip
 }
+
+// The rectangle outside which an `svg` or a `symbol` element hides its content.
+private struct ViewportClip
+{
+    isClipped: bool
+    rect:      Rectangle
+    transform: Math.Transform2     // The space of the rectangle to drawing space.
+}
+
+// An element that is read for a reference, and the element that holds the reference.
+private struct ActiveTarget
+{
+    target: u64
+    source: u64 = NoElement
+}
+
+// Bytes of the source that references and masks can have read again.
+private const MaxReplayLength = 64_u64 * 1024 * 1024
 
 private const MaxCachedRasterBytes = 1024 * 1024
 private const MaxCachedRasterFiles = 4
@@ -845,12 +887,18 @@ private struct Parser
     // withheld from painting. These lookup tables borrow identifiers from the source.
     defs:              HashTable!{string, ShapeDefinition}
     definitionStyles:  HashTable!{u64, DefinitionStyle}     // Authored paint of each hidden shape.
-    clipPaths:         HashTable!{string, { first: u64, count: u64 }}
+    clipPaths:         HashTable!{string, { first: u64, count: u64, isPartial: bool }}
     lastClip:          ClipPlacement
     masks:             HashTable!{u64, MaskDefinition}
     maskPlacements:    Array!{MaskPlacement}
-    maskWork:          u64
     inMask:            bool     // Whether the content of a mask is being read for painting.
+    replayLength:      u64      // Bytes read again so far, with a cost for each reading.
+    isReplay:          bool     // Whether the source is being read again, with its definitions already known.
+    omissions:         u64      // Contents of definitions that hidden shapes cannot hold, counted.
+    instancedShapes:   u64      // Shapes copied from definitions so far.
+    elementIds:        HashTable!{string, u64}     // First element of each identifier, once a reference needs the source.
+    hasElementIds:     bool
+    activeTargets:     Array!{ActiveTarget}     // Elements being read for a reference, from the outermost one.
     symbols:           HashTable!{string, SymbolViewport}
     markers:           HashTable!{string, MarkerDefinition}
     gradients:         HashTable!{string, Gradient}
@@ -1299,10 +1347,12 @@ private struct StyleSheet
     decoded:      Array!{Array!{u8}}     // Sources whose references were replaced, which the rules borrow.
     hasParts:     bool     // Whether a rule needs its conditions checked, or the cascade needs two passes.
     hasImportant: bool
+    hasRelations: bool     // Whether a rule looks at other elements than the one it styles.
 
     // Every element of the document in source order, when `hasParts` is set.
     elements:    Array!{StyledElement}
     lastElement: u64
+    scopeRoot:   u64 = NoElement      // The element that a `use` copies, which selectors see without its ancestors and siblings.
     stepsLeft:   u64 = 50_000_000     // Bounds the elements that selectors visit in a hostile document.
 
     fontFaces: Svg.FontFaces     // The faces that the document brings with it.
@@ -3785,7 +3835,7 @@ private impl Parser
         .emitShapeOne(#move list, state)
     }
 
-    mtd emitPoly(state: *GroupState, points: string, closeIt: bool)
+    mtd emitPoly(state: *GroupState, points: string, closeIt: bool) fail
     {
         let drawsPath  = state.drawsShape()
         let hasMarkers = state.hasMarkers()
@@ -3879,7 +3929,7 @@ private impl Parser
 
         if hasMarkers
         {
-            .applyMarkers(state, vertices.toSlice())
+            try .applyMarkers(state, vertices.toSlice())
         }
     }
 }
@@ -4572,8 +4622,14 @@ private impl StyleSheet
     // Files a rule under the last element that its selector names.
     mtd fileRule(shared: StyleRule)
     {
-        var rule       = shared
-        let part       = .parts[rule.firstPart + rule.partCount - 1]
+        var rule = shared
+        let part = .parts[rule.firstPart + rule.partCount - 1]
+        .hasRelations = .hasRelations or rule.partCount > 1
+        for i in part.testCount where .partTests[part.firstTest + i].kind >= .Root
+        {
+            .hasRelations = true
+        }
+
         let conditions = (part.tag.count != 0 ? 1_u64 : 0) + (part.id.count != 0 ? 1_u64 : 0) + part.classCount + part.testCount
         if rule.partCount > 1 or conditions > 1
         {
@@ -4625,9 +4681,9 @@ private impl StyleSheet
         switch test.kind
         {
         case .Root:       return element.parent == NoElement
-        case .FirstChild: return element.previous == NoElement
+        case .FirstChild: return .previousSibling(element) == NoElement
         case .LastChild:  return .isLastChild(element)
-        case .OnlyChild:  return element.previous == NoElement and .isLastChild(element)
+        case .OnlyChild:  return .previousSibling(element) == NoElement and .isLastChild(element)
         default:          break
         }
 
@@ -4647,9 +4703,29 @@ private impl StyleSheet
         }
     }
 
+    mtd const isScopeRoot(element: *const StyledElement)->bool =>
+        .scopeRoot != NoElement and .elements[.scopeRoot].tag.buffer == element.tag.buffer
+
+    // Reports whether `element` is `ancestor` or stands inside it.
+    mtd isInside(element, ancestor: u64)->bool
+    {
+        var level = element
+        while level != NoElement and level != ancestor and .stepsLeft
+        {
+            level      = .elements[level].parent
+            .stepsLeft -= 1
+        }
+
+        return level != NoElement
+    }
+
+    mtd const previousSibling(element: *const StyledElement)->u64 => .isScopeRoot(element) ? NoElement : element.previous
+
+    mtd const parentOf(element: *const StyledElement)->u64 => .isScopeRoot(element) ? NoElement : element.parent
+
     mtd const isLastChild(element: *const StyledElement)->bool
     {
-        if element.parent == NoElement
+        if .parentOf(element) == NoElement
         {
             return true
         }
@@ -4722,7 +4798,7 @@ private impl StyleSheet
         var level = element
         while true
         {
-            var previous = level.previous
+            var previous = .previousSibling(level)
             while previous != NoElement and pending.adjacent | pending.siblings
             {
                 if not .stepsLeft
@@ -4743,7 +4819,8 @@ private impl StyleSheet
             }
 
             let expected = pending.parent | pending.ancestors
-            if level.parent == NoElement or not expected or not .stepsLeft
+            let parent   = .parentOf(level)
+            if parent == NoElement or not expected or not .stepsLeft
             {
                 return false
             }
@@ -4752,7 +4829,7 @@ private impl StyleSheet
             pending.parent   = 0
             pending.adjacent = 0
             pending.siblings = 0
-            level            = ref .elements[level.parent]
+            level            = ref .elements[parent]
             if .matchParts(parts, expected, level, ref pending)
             {
                 return true
@@ -5926,7 +6003,7 @@ private impl Parser
         return scanNumber(here.value, ref pos)
     }
 
-    mtd geoLength(geo: *AttributeMap, kind: AttributeKind, defaultValue: SvgLength)->SvgLength
+    mtd geoLength(geo: *const AttributeMap, kind: AttributeKind, defaultValue: SvgLength)->SvgLength
     {
         let here = geo.tryFind(kind)
         if not here
@@ -6506,6 +6583,12 @@ private impl Parser
             return
         }
 
+        if state.inDefs
+        {
+            .omissions += 1
+            return
+        }
+
         if not .rasterLoader
         {
             fail Swag.SystemError{"raster images are not allowed in a vector SVG"}
@@ -6525,10 +6608,7 @@ private impl Parser
         item.paintRect = placement.paintRect
         item.transform = state.transform
         item.opacity   = state.opacity
-        if not state.inDefs
-        {
-            .drawing.items.add(DrawingItem{kind: .Image, index: index})
-        }
+        .drawing.items.add(DrawingItem{kind: .Image, index: index})
     }
 
     // Loads, once per document, the typeface a family class resolves to.
@@ -6753,6 +6833,13 @@ private impl Parser
             return
         }
 
+        if state.inDefs
+        {
+            .omissions += 1
+            try .skipContent()
+            return
+        }
+
         .pendingTextSpace = false
         var block: SvgText
         try .parseTextNodes(ref state, geo, ref block)
@@ -6763,7 +6850,7 @@ private impl Parser
             .setTextLength(block.runs.backPtr(), ref state, geo)
         }
 
-        if block.runs.count and not state.inDefs
+        if block.runs.count
         {
             let index = .drawing.texts.count
             .drawing.texts.add(#move block)
@@ -7257,8 +7344,9 @@ private impl Parser
         return opacity ? color.withAlphaF32(Math.saturate(parseLength(opacity.value).value)) : color
     }
 
-    // Parses the elements between the current position and the parent's close tag.
-    mtd parseContent(parent: GroupState) fail
+    // Parses the elements between the current position and the parent's close tag, or only the next element
+    // when a reference is given, whose attributes are those of the `use` that names the element.
+    mtd parseContent(parent: GroupState, reference: maybe *const AttributeMap = null) fail
     {
         let len       = (.text).count
         var geo:    AttributeMap
@@ -7287,7 +7375,12 @@ private impl Parser
                     return
                 }
 
-                .closeScope(ref scopes)
+                try .closeScope(ref scopes)
+                if reference and scopes.isEmpty()
+                {
+                    return
+                }
+
                 inherited = scopes.isEmpty() ? ref parent : ref scopes.backPtr().state
                 continue
             }
@@ -7326,6 +7419,19 @@ private impl Parser
             let {selfClosed} = .scanAttributes(ref state, ref geo)
             .applyStyles(name, ref geo, ref state)
             state.opacity *= inherited.opacity
+
+            // The element that a `use` names takes the size that the `use` gives.
+            let source = scopes.isEmpty() ? reference : null
+            if .isReplay and not source and isDefinitionElement(name)
+            {
+                if not selfClosed
+                {
+                    try .skipContent()
+                }
+
+                continue
+            }
+
             if not selfClosed
             {
                 .openElements += 1
@@ -7342,6 +7448,7 @@ private impl Parser
 
             let firstShape = .drawing.shapes.count
             let firstItem  = .drawing.items.count
+            let omissions  = .omissions
             var groupIndex = NoDrawingGroup
             if not .dimensionsOnly and
                not state.inDefs and
@@ -7352,6 +7459,7 @@ private impl Parser
             }
 
             var isSvg, consumedChildren: bool
+            var viewport: ViewportClip
 
             switch name
             {
@@ -7410,6 +7518,7 @@ private impl Parser
                 else
                 {
                     state.transform = prependTranslation(state.transform, .geoNumber(ref geo, .X), .geoNumber(ref geo, .Y))
+                    viewport        = .placeViewport(.readViewport(ref geo, state.hasOverflow), source, ref state)
                 }
 
             case "g", "a":
@@ -7449,7 +7558,7 @@ private impl Parser
                         .emitShape(#move list, ref state, segments)
                         if hasMarkers
                         {
-                            .applyMarkers(ref state, vertices.toSlice())
+                            try .applyMarkers(ref state, vertices.toSlice())
                         }
                     }
                 }
@@ -7533,7 +7642,7 @@ private impl Parser
                         let direction = Vector2{x2 - x1, y2 - y1}
                         let vertices  = [MarkerVertex{Vector2{x1, y1}, Vector2{}, direction},
                                          MarkerVertex{Vector2{x2, y2}, direction, Vector2{}}]
-                        .applyMarkers(ref state, vertices)
+                        try .applyMarkers(ref state, vertices)
                     }
                 }
 
@@ -7562,12 +7671,18 @@ private impl Parser
                 }
 
                 let clipId = geo.tryFind(.Id)
-                if clipId and .drawing.shapes.count > clipFirst
+                if clipId and not .clipPaths.tryFind(clipId.value)
                 {
-                    .clipPaths.add(.sourceView(clipId.value), {first: clipFirst, count: .drawing.shapes.count - clipFirst})
+                    .clipPaths.add(.sourceView(clipId.value), {clipFirst, .drawing.shapes.count - clipFirst, .omissions != omissions})
                 }
 
             case "symbol":
+                if source
+                {
+                    viewport = .placeViewport(.readViewport(ref geo, state.hasOverflow), source, ref state)
+                    break
+                }
+
                 consumedChildren = true
 
                 // A symbol is a definition with a viewport. Its children are parsed like any
@@ -7580,32 +7695,15 @@ private impl Parser
                 }
 
                 let symbolId = geo.tryFind(.Id)
-                if symbolId and .drawing.shapes.count > symbolFirst
+                if symbolId and
+                   .drawing.shapes.count > symbolFirst and
+                   .omissions == omissions and
+                   not needsSource(ref state) and
+                   not .defs.tryFind(symbolId.value)
                 {
                     let id = .sourceView(symbolId.value)
                     .defs.add(id, {symbolFirst, .drawing.shapes.count - symbolFirst, state.depth})
-
-                    var viewport: SymbolViewport
-                    viewport.isClipped = not state.hasOverflow
-                    viewport.width     = .geoLength(ref geo, .Width, {1, true})
-                    viewport.height    = .geoLength(ref geo, .Height, {1, true})
-                    if let aspect = geo.tryFind(.PreserveAspectRatio)
-                    {
-                        viewport.aspect = parseViewBoxAspect(aspect.value)
-                    }
-
-                    let box = geo.tryFind(.ViewBox)
-                    if box
-                    {
-                        var boxPos = 0_u64
-                        viewport.viewX      = scanNumber(box.value, ref boxPos)
-                        viewport.viewY      = scanNumber(box.value, ref boxPos)
-                        viewport.viewWidth  = scanNumber(box.value, ref boxPos)
-                        viewport.viewHeight = scanNumber(box.value, ref boxPos)
-                        viewport.hasViewBox = true
-                    }
-
-                    .symbols.add(id, viewport)
+                    .symbols.add(id, .readViewport(ref geo, state.hasOverflow))
                 }
 
             case "mask":
@@ -7619,7 +7717,7 @@ private impl Parser
                     try .parseContent(definitionState(ref state))
                 }
 
-                if let maskId = .inMask ? null : geo.tryFind(.Id)
+                if let maskId = geo.tryFind(.Id)
                 {
                     .addMask(maskId.value, ref state, ref geo, selfClosed ? (.text).count : maskPos)
                 }
@@ -7637,7 +7735,7 @@ private impl Parser
                 }
 
                 let markerId = geo.tryFind(.Id)
-                if markerId and .drawing.shapes.count > markerFirst
+                if markerId and not .markers.tryFind(markerId.value)
                 {
                     .markers.add(.sourceView(markerId.value), .readMarkerDefinition(ref geo, markerFirst, .drawing.shapes.count - markerFirst, not state.hasOverflow))
                 }
@@ -7673,66 +7771,13 @@ private impl Parser
                 try .emitImage(ref state, ref geo)
 
             case "use":
-                var href = geo.tryFind(.Href)
-                if not href
-                {
-                    href = geo.tryFind(.XlinkHref)
-                }
-
-                if href
-                {
-                    var target = href.value
-                    if target.count and target[0] == '#'
-                    {
-                        target = target[1 until target.count]
-                    }
-
-                    let here = .defs.tryFind(target)
-                    if here and state.isDisplayed
-                    {
-                        var useState = state
-                        useState.transform = prependTranslation(state.transform, .geoNumber(ref geo, .X), .geoNumber(ref geo, .Y))
-
-                        // A referenced `symbol` brings its own viewport: its view box is fitted
-                        // into the width and height the instance states, which is what makes one
-                        // symbol usable at several sizes.
-                        let symbol    = .symbols.tryFind(target)
-                        let placement = useState.transform
-                        var viewport: Rectangle
-                        if symbol
-                        {
-                            let width  = .geoLength(ref geo, .Width, symbol.value.width)
-                            let height = .geoLength(ref geo, .Height, symbol.value.height)
-                            viewport.width  = width.isPercent ? width.value * .drawing.width : width.value
-                            viewport.height = height.isPercent ? height.value * .drawing.height : height.value
-                            if symbol.value.hasViewBox and
-                               symbol.value.viewWidth > 0 and
-                               symbol.value.viewHeight > 0 and
-                               viewport.width > 0 and
-                               viewport.height > 0
-                            {
-                                let box = fitViewBox(viewport, symbol.value.viewWidth, symbol.value.viewHeight, symbol.value.aspect)
-                                var fit = Math.Transform2.createTranslation(-symbol.value.viewX, -symbol.value.viewY)
-                                fit.multiply(Math.Transform2{box.scaleX, 0, 0, box.scaleY, box.rect.x, box.rect.y})
-                                fit.multiply(useState.transform)
-                                useState.transform = fit
-                            }
-                        }
-
-                        let first = .drawing.items.count
-                        discard .instantiate(here.value.first, here.value.count, ref useState, deferGeometry: true, rootDepth: here.value.depth)
-                        if symbol and symbol.value.isClipped
-                        {
-                            .clipUnlessHeld(viewport, ref placement, first)
-                        }
-                    }
-                }
+                try .drawReference(ref state, ref geo, name)
 
             case "polygon", "polyline":
                 let pts = geo.tryFind(.Points)
                 if pts
                 {
-                    .emitPoly(ref state, pts.value, name == "polygon")
+                    try .emitPoly(ref state, pts.value, name == "polygon")
                 }
             }
 
@@ -7751,7 +7796,9 @@ private impl Parser
                     frame.groupIndex   = groupIndex
                     frame.pathLength   = .geoNumber(ref geo, .PathLength, -1)
                     frame.definitionId = .elementDefinitionId(ref frame.state, ref geo)
+                    frame.omissions    = omissions
                     frame.isSvg        = isSvg
+                    frame.viewport     = viewport
                     inherited          = ref frame.state
                     continue
                 }
@@ -7762,21 +7809,26 @@ private impl Parser
                 .svgDepth -= 1
             }
 
-            .finishElement(ref state, firstShape, firstItem, groupIndex, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo))
+            try .finishElement(ref state, firstShape, firstItem, groupIndex, .geoNumber(ref geo, .PathLength, -1), .elementDefinitionId(ref state, ref geo), omissions)
             if not selfClosed
             {
                 .openElements -= 1
+            }
+
+            if source
+            {
+                return
             }
         }
 
         // As before, end of input completes any open scopes from the innermost out.
         while not scopes.isEmpty()
         {
-            .closeScope(ref scopes)
+            try .closeScope(ref scopes)
         }
     }
 
-    mtd closeScope(scopes: *Array!{ElementScope})
+    mtd closeScope(scopes: *Array!{ElementScope}) fail
     {
         let frame = scopes.backPtr()
         if frame.isSvg
@@ -7784,14 +7836,286 @@ private impl Parser
             .svgDepth -= 1
         }
 
-        .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex, frame.pathLength, frame.definitionId)
+        if frame.viewport.isClipped
+        {
+            if frame.state.inDefs
+            {
+                .omissions += 1
+            }
+            else
+            {
+                .clipUnlessHeld(frame.viewport.rect, ref frame.viewport.transform, frame.firstItem)
+            }
+        }
+
+        try .finishElement(ref frame.state, frame.firstShape, frame.firstItem, frame.groupIndex, frame.pathLength, frame.definitionId, frame.omissions)
         scopes.removeBack()
         .openElements -= 1
     }
 
+    // Reads the viewport of an `svg` or `symbol` element.
+    mtd readViewport(geo: *AttributeMap, hasOverflow: bool)->SymbolViewport
+    {
+        var result: #returntype
+        result.isClipped = not hasOverflow
+        result.width     = .geoLength(geo, .Width, {1, true})
+        result.height    = .geoLength(geo, .Height, {1, true})
+        if let aspect = geo.tryFind(.PreserveAspectRatio)
+        {
+            result.aspect = parseViewBoxAspect(aspect.value)
+        }
+
+        if let box = geo.tryFind(.ViewBox)
+        {
+            var pos = 0_u64
+            result.viewX      = scanNumber(box.value, ref pos)
+            result.viewY      = scanNumber(box.value, ref pos)
+            result.viewWidth  = scanNumber(box.value, ref pos)
+            result.viewHeight = scanNumber(box.value, ref pos)
+            result.hasViewBox = true
+        }
+
+        return result
+    }
+
+    // Fits the view box of an element into its viewport, whose size a `use` can state, and moves `state` to
+    // the space of the view box. An empty viewport hides its content.
+    mtd placeViewport(symbol: SymbolViewport, reference: maybe *const AttributeMap, state: *GroupState)->ViewportClip
+    {
+        var result = ViewportClip{isClipped: symbol.isClipped, transform: state.transform}
+        let width  = reference ? .geoLength(reference, .Width, symbol.width) : symbol.width
+        let height = reference ? .geoLength(reference, .Height, symbol.height) : symbol.height
+        result.rect.width  = width.isPercent ? width.value * .drawing.width : width.value
+        result.rect.height = height.isPercent ? height.value * .drawing.height : height.value
+        if result.rect.width <= 0 or result.rect.height <= 0
+        {
+            state.isDisplayed = false
+            return result
+        }
+
+        if symbol.hasViewBox and symbol.viewWidth > 0 and symbol.viewHeight > 0
+        {
+            let box = fitViewBox(result.rect, symbol.viewWidth, symbol.viewHeight, symbol.aspect)
+            var fit = Math.Transform2.createTranslation(-symbol.viewX, -symbol.viewY)
+            fit.multiply(Math.Transform2{box.scaleX, 0, 0, box.scaleY, box.rect.x, box.rect.y})
+            fit.multiply(state.transform)
+            state.transform = fit
+        }
+
+        return result
+    }
+
+    // Passes the content of an element and its end tag.
+    mtd skipContent() fail
+    {
+        let len   = (.text).count
+        var depth = 1_u64
+        while depth
+        {
+            .skipUntil('<')
+            .pos += 1
+            if .pos >= len
+            {
+                .pos = len
+                return
+            }
+
+            if .text[.pos] == '/'
+            {
+                .skipUntil('>')
+                .pos  += 1
+                depth -= 1
+                continue
+            }
+
+            if .text[.pos] == '?' or .text[.pos] == '!'
+            {
+                .skipMarkupDeclaration()
+                continue
+            }
+
+            let isStyle  = Utf8.startsWith(.text[.pos to], "style>") or Utf8.startsWith(.text[.pos to], "style ")
+            var isClosed = false
+            while true
+            {
+                let attribute = nextAttribute(.text, ref .pos)
+                isClosed = isClosed or attribute.isClosed
+                if attribute.isLast
+                {
+                    break
+                }
+            }
+
+            if isClosed
+            {
+                continue
+            }
+
+            if isStyle
+            {
+                try .parseStyleSheet(collect: false)
+                continue
+            }
+
+            depth += 1
+        }
+    }
+
+    // Returns the first element of the document with an identifier, which can stand anywhere.
+    mtd findTarget(id: string)->u64 fail
+    {
+        if not .hasElementIds
+        {
+            .hasElementIds = true
+            if .styles.elements.isEmpty()
+            {
+                let resume = .pos
+                try .indexElements()
+                .pos = resume
+            }
+
+            for ref element, index in .styles.elements where element.id.count
+            {
+                if not .elementIds.tryFind(element.id)
+                {
+                    .elementIds.add(element.id, index)
+                }
+            }
+        }
+
+        let found = .elementIds.tryFind(id)
+        return found ? found.value : NoElement
+    }
+
+    // Reports whether an element is being read, or holds `source` or a reference that is being followed.
+    mtd isActiveTarget(target: u64, source = NoElement)->bool
+    {
+        if .styles.isInside(source, target)
+        {
+            return true
+        }
+
+        for ref active in .activeTargets
+        {
+            if active.target == target or .styles.isInside(active.source, target)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Reads one element of the source again under `state`. A reference to it from its own content has no effect.
+    mtd readElement(target: ActiveTarget, state: *const GroupState, reference: *const AttributeMap, isReplay: bool) fail
+    {
+        const MaxDepth = 32
+        .activeTargets.add(target)
+        defer .activeTargets.removeBack()
+        if .activeTargets.count > MaxDepth or .replayLength > MaxReplayLength
+        {
+            return
+        }
+
+        let resume     = .pos
+        let wasReplay  = .isReplay
+        let outerScope = .styles.scopeRoot
+        let tag        = .styles.elements[target.target].tag
+        let start      = cast(u64, tag.buffer - .text.buffer) - 1
+        .isReplay         = isReplay
+        .styles.scopeRoot = isReplay ? target.target : NoElement
+        .pos              = start
+        defer
+        {
+            .pos              = resume
+            .isReplay         = wasReplay
+            .styles.scopeRoot = outerScope
+        }
+
+        try .parseContent(deref state, reference)
+
+        // Small elements also cost the shapes that they add.
+        .replayLength += .pos - start + 256
+    }
+
+    // Reads a definition that stands after the element that needs it.
+    mtd readDefinition(id, tag: string) fail
+    {
+        let index = try .findTarget(id)
+        if index == NoElement or .styles.elements[index].tag != tag or .isActiveTarget(index)
+        {
+            return
+        }
+
+        let state = GroupState{currentColor: .options.inheritedColor}
+        let attributes: AttributeMap
+        try .readElement({index}, ref state, ref attributes, isReplay: false)
+    }
+
+    // Draws the element that a `use` names, under the state of the `use`. The shapes of a plain definition
+    // are copied, and any other element is read again.
+    mtd drawReference(state: *const GroupState, geo: *AttributeMap, tag: string) fail
+    {
+        let href = geo.tryFind(.Href) orelse geo.tryFind(.XlinkHref)
+        let id   = href ? fragmentName(href.value) : ""
+        if not id.count or not state.isDisplayed
+        {
+            return
+        }
+
+        var useState = deref state
+        useState.transform = prependTranslation(state.transform, .geoNumber(geo, .X), .geoNumber(geo, .Y))
+
+        // The rules of a definition can depend on the elements around it, which a reference leaves out.
+        if let definition = .styles.hasRelations ? null : .defs.tryFind(id)
+        {
+            // Definitions that hold references to each other can multiply without end.
+            let maxInstances = 256_u64 * 1024 + (.text).count * 4
+            .instancedShapes += definition.value.count
+            if .instancedShapes > maxInstances
+            {
+                return
+            }
+
+            // A referenced `symbol` brings its own viewport: its view box is fitted
+            // into the width and height the instance states, which is what makes one
+            // symbol usable at several sizes.
+            var viewport: ViewportClip
+            if let symbol = .symbols.tryFind(id)
+            {
+                viewport = .placeViewport(symbol.value, geo, ref useState)
+                if not useState.isDisplayed
+                {
+                    return
+                }
+            }
+
+            let first = .drawing.items.count
+            discard .instantiate(definition.value.first, definition.value.count, ref useState, deferGeometry: true, rootDepth: definition.value.depth)
+            if viewport.isClipped
+            {
+                .clipUnlessHeld(viewport.rect, ref viewport.transform, first)
+            }
+
+            return
+        }
+
+        let target = try .findTarget(id)
+        if target == NoElement or not .styles.findElement(.text, tag)
+        {
+            return
+        }
+
+        let sourceIndex = .styles.lastElement
+        if not .isActiveTarget(target, sourceIndex)
+        {
+            try .readElement({target, sourceIndex}, ref useState, geo, isReplay: true)
+        }
+    }
+
     mtd const elementDefinitionId(state: *const GroupState, geo: *const AttributeMap)->maybe string
     {
-        if state.inDefs
+        if state.inDefs and not .isReplay
         {
             if let id = geo.tryFind(.Id)
             {
@@ -7810,8 +8134,13 @@ private impl Parser
         return index
     }
 
-    mtd finishElement(state: *GroupState, firstShape, firstItem, groupIndex: u64, pathLength: f32, definitionId: maybe string)
+    mtd finishElement(state: *GroupState, firstShape, firstItem, groupIndex: u64, pathLength: f32, definitionId: maybe string, omissions: u64) fail
     {
+        if state.inDefs and needsSource(state)
+        {
+            .omissions += 1
+        }
+
         if .drawing.shapes.count > firstShape
         {
             let count = .drawing.shapes.count - firstShape
@@ -7820,14 +8149,15 @@ private impl Parser
                 .applyPathLength(firstShape, count, pathLength, transformScale(state.transform))
             }
 
-            // Register the shapes a defs child emitted under its id.
-            if definitionId != null
+            // Register the shapes a defs child emitted under its id. The first element of a name is the
+            // one that a reference finds.
+            if definitionId != null and .omissions == omissions and not .defs.tryFind(definitionId)
             {
                 .defs.add(.sourceView(definitionId), {firstShape, count, state.depth})
             }
         }
 
-        .applyClipPath(state, firstItem)
+        try .applyClipPath(state, firstItem)
         if state.ownsFilter and
            not state.inDefs and
            state.filterId.count and
@@ -7926,7 +8256,7 @@ private impl Parser
     // The first vertex takes `marker-start`, the last takes `marker-end`, and every other one
     // takes `marker-mid`; a contour of a single point is a start, which is what makes a lone
     // `moveto` still show its marker.
-    mtd applyMarkers(state: *GroupState, vertices: [..] const MarkerVertex)
+    mtd applyMarkers(state: *GroupState, vertices: [..] const MarkerVertex) fail
     {
         if not vertices.count or not state.hasMarkers()
         {
@@ -7951,7 +8281,13 @@ private impl Parser
                 continue
             }
 
-            let definition = .markers.tryFind(id)
+            var definition = .markers.tryFind(id)
+            if not definition
+            {
+                try .readDefinition(id, "marker")
+                definition = .markers.tryFind(id)
+            }
+
             if not definition or definition.value.count == 0
             {
                 continue
@@ -8143,27 +8479,37 @@ private impl Parser
     //
     // The clip's own shapes are instantiated once, under the transform of the element that
     // named the clip rather than of the element being drawn, and every item of the element
-    // points at that one copy. An element with no clip, an unresolved reference, or an empty
-    // clip definition is left alone.
-    mtd applyClipPath(state: *GroupState, firstItem: u64)
+    // points at that one copy. An element with no clip or an unresolved reference is left alone, and an
+    // empty clip hides its element.
+    mtd applyClipPath(state: *GroupState, firstItem: u64) fail
     {
         if state.inDefs or not state.clipPathId.count or .drawing.items.count == firstItem
         {
             return
         }
 
-        let definition = .clipPaths.tryFind(state.clipPathId)
-        if not definition or definition.value.count == 0
+        var definition = .clipPaths.tryFind(state.clipPathId)
+        if not definition
+        {
+            try .readDefinition(state.clipPathId, "clipPath")
+            definition = .clipPaths.tryFind(state.clipPathId)
+        }
+
+        if not definition or (not definition.value.count and definition.value.isPartial)
         {
             return
         }
 
         var clipState: GroupState
         clipState.transform = state.clipTransform
-        let clip = .instantiateClip(definition.value.first, definition.value.count, ref clipState)
+        var clip = .instantiateClip(definition.value.first, definition.value.count, ref clipState)
         if clip.count == 0
         {
-            return
+            var empty: Shape
+            .drawing.storeContours(empty, {})
+            empty.hidden = true
+            clip         = ClipRange{.drawing.shapes.count, 1}
+            .drawing.shapes.add(#move empty)
         }
 
         .clipItems(clip, firstItem)
@@ -8242,7 +8588,8 @@ private impl Parser
     mtd resolveEffects() fail
     {
         .drawing.visibleItems = .drawing.items.count
-        .inMask = true
+        .inMask   = true
+        .isReplay = true
         for index in .drawing.filterScopes.count
         {
             .resolveFilterRegion(index)
@@ -8294,8 +8641,7 @@ private impl Parser
 
     mtd resolveMask(index: u64, depth: u32) fail
     {
-        const MaxDepth      = 8_u32
-        const MaxReadLength = 64_u64 * 1024 * 1024
+        const MaxDepth = 8_u32
 
         let effectRange = .drawing.filterScopes[index]
         if not effectRange.maskId or depth >= MaxDepth
@@ -8351,7 +8697,7 @@ private impl Parser
             }
         }
 
-        if .maskWork > MaxReadLength
+        if .replayLength > MaxReplayLength
         {
             return
         }
@@ -8367,7 +8713,7 @@ private impl Parser
             .svgDepth       = 1
             let start = .pos
             try .parseContent(state)
-            .maskWork += .pos - start + 256
+            .replayLength += .pos - start + 256
             if isBounded and .drawing.items.count > firstItem
             {
                 .clipToViewport(region, ref effectRange.transform, firstItem)
@@ -9411,8 +9757,8 @@ impl Drawing
     // Unsupported graphs leave the source visible.
     //
     // A `clip-path` is instantiated in the space of the element that names it, a `use`
-    // fits a referenced `symbol`'s view box into the size it asks for, and markers are
-    // placed on authored vertices with the tangent orientation `orient="auto"` states.
+    // draws any element of the document, with a `symbol` or an `svg` fitted into the size it asks for, and
+    // markers are placed on authored vertices with the tangent orientation `orient="auto"` states.
     // A reference to an identifier the document does not define leaves its element alone.
     // Missing, nonpositive, or unrepresentable natural dimensions fail.
     //

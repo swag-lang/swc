@@ -2,94 +2,35 @@
 
 using Core, Core.Errors, Pixel
 
-// Compares a decode against FFmpeg's, with the tolerance the format itself allows.
+// Compares a decode with the pictures FFmpeg gives, sample by sample.
 //
-// Part 2 does not state a bit-exact inverse transform: clause A.1 requires only that a decoder
-// stay within a stated accuracy, so two conforming decoders differ in the last level and the
-// difference accumulates along a chain of predicted pictures. What a defect produces is not that:
-// it is a block, a row, or a whole picture that is wrong. The measure is therefore the mean
-// absolute difference over the sequence, plus a ceiling on any single sample.
-func mpeg4AssertStream(name: string, container: string, width, height: s32, frameCount: u64, meanLimit: f64, worstLimit: s32)
+// Part 2 does not state a bit-exact inverse transform. Both decoders use the same one, but the x86
+// form of FFmpeg departs from it by one level on a rare sample: `strays` is how many of those the
+// reference holds.
+func mpeg4AssertStream(name, container: string, frameCount: u64, strays = 0_u64)
 {
-    var reader = expect Reader.open(videoFixturePath(Format.toString("%.%", name, container).toString()))
-    Swag.require(reader.width() == width and reader.height() == height)
-
-    let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", name).toString()).toString())
-    let bytes     = reference.toSlice()
-    let lumaSize  = cast(u64, width) * cast(u64, height)
-    let chromaW   = cast(u64, ((width + 1) / 2))
-    let chromaH   = cast(u64, ((height + 1) / 2))
-    let frameSize = lumaSize + chromaW * chromaH * 2
-    Swag.require(bytes.count >= frameSize * frameCount)
-
-    var total        = 0.0_f64
-    var count        = 0_u64
-    var worst        = 0_s32
-    var totalChromaB = 0.0_f64
-    var totalChromaR = 0.0_f64
-    var chromaCount  = 0_u64
-    var worstChromaB = 0_s32
-    var worstChromaR = 0_s32
+    var reader    = expect Reader.open(videoFixturePath(Format.toString("%.%", name, container).toString()))
+    let reference = expect File.readAllBytes(videoFixturePath(Format.toString("%.yuv", name).toString()))
+    var at        = 0_u64
+    var found     = 0_u64
     var frame: PlanarFrame
     for index in frameCount
     {
         expect reader.decodeFramePlanesInto(ref frame, index)
-        Swag.require(frame.width == width and frame.height == height)
-        Swag.require(frame.strideLuma == width and frame.strideChroma == cast(s32, chromaW))
-
-        let base = index * frameSize
-        for y in cast(u64, height)
+        for plane in [ref frame.luma, ref frame.chromaB, ref frame.chromaR]
         {
-            for x in cast(u64, width)
+            for value in deref plane
             {
-                let got        = cast(s32, frame.luma[y * cast(u64, frame.strideLuma) + x])
-                let want       = cast(s32, bytes[base + y * cast(u64, width) + x])
-                let difference = Math.abs(got - want)
-                total += cast(f64, difference)
-                worst = Math.max(worst, difference)
-                count += 1
-            }
-        }
-
-        let chromaBaseB = base + lumaSize
-        let chromaBaseR = chromaBaseB + chromaW * chromaH
-        for y in chromaH
-        {
-            for x in chromaW
-            {
-                let chromaIndex = y * cast(u64, frame.strideChroma) + x
-                let expectedB   = cast(s32, bytes[chromaBaseB + y * chromaW + x])
-                let expectedR   = cast(s32, bytes[chromaBaseR + y * chromaW + x])
-                let differenceB = Math.abs(cast(s32, frame.chromaB[chromaIndex]) - expectedB)
-                let differenceR = Math.abs(cast(s32, frame.chromaR[chromaIndex]) - expectedR)
-                totalChromaB += cast(f64, differenceB)
-                totalChromaR += cast(f64, differenceR)
-                worstChromaB = Math.max(worstChromaB, differenceB)
-                worstChromaR = Math.max(worstChromaR, differenceR)
-                chromaCount  += 1
+                let difference = Math.abs(cast(s32, value) - cast(s32, reference[at]))
+                Swag.require(difference <= 1)
+                found += cast(u64, difference)
+                at    += 1
             }
         }
     }
 
-    let mean        = total / cast(f64, count)
-    let meanChromaB = totalChromaB / cast(f64, chromaCount)
-    let meanChromaR = totalChromaR / cast(f64, chromaCount)
-    if mean > meanLimit or
-       worst > worstLimit or
-       meanChromaB > meanLimit or
-       worstChromaB > worstLimit or
-       meanChromaR > meanLimit or
-       worstChromaR > worstLimit
-    {
-        Swag.print("mpeg4 ", name, ": Y mean ", mean, " worst ", worst, "; Cb mean ", meanChromaB, " worst ", worstChromaB, "; Cr mean ", meanChromaR, " worst ", worstChromaR, " over ", count, " luma and ", chromaCount, " chroma samples per plane\n")
-    }
-
-    Swag.require(mean <= meanLimit)
-    Swag.require(worst <= worstLimit)
-    Swag.require(meanChromaB <= meanLimit)
-    Swag.require(worstChromaB <= worstLimit)
-    Swag.require(meanChromaR <= meanLimit)
-    Swag.require(worstChromaR <= worstLimit)
+    Swag.require(at == reference.count)
+    Swag.require(found == strays)
 }
 
 // Finds the VOL marker bit after its shape field, following the optional header fields first.
@@ -475,20 +416,20 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
 // motion vectors where the encoder chose them.
 #test
 {
-    mpeg4AssertStream("ffmpeg-mpeg4-simple", "mkv", 96, 64, 60, 0.2, 4)
+    mpeg4AssertStream("ffmpeg-mpeg4-simple", "mkv", 60)
 }
 
 // Bidirectional planes: the shape every DivX and Xvid file of that era has, with the MPEG
 // quantiser and a display order that is not the decoding order.
 #test
 {
-    mpeg4AssertStream("ffmpeg-mpeg4-bvop", "mkv", 96, 64, 60, 0.1, 4)
+    mpeg4AssertStream("ffmpeg-mpeg4-bvop", "mkv", 60)
 }
 
 // Both custom quantization matrices are signalled in the VOL before B-VOP reconstruction.
 #test
 {
-    mpeg4AssertStream("ffmpeg-mpeg4-custom-matrix", "mkv", 96, 64, 8, 0.2, 4)
+    mpeg4AssertStream("ffmpeg-mpeg4-custom-matrix", "mkv", 8, strays: 3)
 }
 
 // The same content in AVI, which is where this codec mostly lived. That container states no
@@ -497,7 +438,7 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
 // taken. Display order therefore comes from the clock the stream states.
 #test
 {
-    mpeg4AssertStream("ffmpeg-mpeg4-packed", "avi", 96, 64, 60, 0.1, 4)
+    mpeg4AssertStream("ffmpeg-mpeg4-packed", "avi", 60)
 }
 
 // A player behind its clock jumps forward to the next clean picture, never back to the last one.

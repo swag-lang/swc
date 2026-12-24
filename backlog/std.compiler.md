@@ -261,18 +261,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.046
 
-### std.compiler.045 — Report a view that is read after the block of its variable
-
-- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
-  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
-  `s` is accepted too.
-- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
-  refused, also when an array holds it or when a plain pointer leads to the block.
-- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
-  before must stay without error.
-- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
-- Related: std.compiler.029
-
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
 
 - Evidence: a cast to a pointer, an index on `[*] T`, a pointer arithmetic, a read of the other member of a union, a

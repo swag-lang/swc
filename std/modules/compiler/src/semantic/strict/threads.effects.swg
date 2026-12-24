@@ -58,6 +58,7 @@ private struct FoundEffect
     isTurn:       bool     // It is the body of a parallel loop
     isCircle:     bool     // It leads to itself, so that its callers cannot be told what its body does
     isOpen:       bool     // It starts one that nothing names, so that they can do anything
+    isAlone:      bool     // Only itself was needed to know its effect, and not a circle of functions
 }
 
 // Holds the lock that a closure runs under, because the closure is written in a call of `waitUntil`.
@@ -89,7 +90,8 @@ struct ThreadEffects
         tasks:    Array!{u32}              // Functions that tasks run, for each one that starts them
         places:   ThreadPlaces             // Those of `readCode`
         readCode: maybe *const IrFunction
-        globals:  Array!{ThreadGlobal}     // Variables of the program, in the order of their places
+        ownedBy:  maybe *const TaskChecker     // Tells the variables that no task has, while a function is read again
+        globals:  Array!{ThreadGlobal}         // Variables of the program, in the order of their places
     }
 }
 
@@ -194,6 +196,27 @@ impl ThreadEffects
             item.lendCount = cast(u32, lends.count)
             .lent.add(lends.toSlice())
         }
+    }
+
+    // Leaves out of the effect of a function the locks of its own variables: `checker` just found that no task has them.
+    //
+    // The functions come in the order of [[calledFirst]], so that what it calls was done before.
+    mtd leaveOwnLocks(program: *const Program, function: u32, checker: *const TaskChecker)
+    {
+        let item = .items.opIndexPtr(function)
+        let info = ref program.functions[function]
+        if not item.isAlone or info.target >= program.module.functions.count
+        {
+            return
+        }
+
+        var step = EffectStep{function: function}
+        item.level = NoLevel
+        item.waits = false
+        .ownedBy   = checker
+        let missing = .nextCall(program, ref step)
+        .ownedBy = null
+        Swag.assert(missing == NoValue)
     }
 
     // Keeps what the body of a closure writes through what it captured.
@@ -725,6 +748,9 @@ private impl ThreadEffects
             let callee = program.owners[inst.a]
             switch .items[callee].call
             {
+            case .Lock, .LockShared where .isOwnLock(program, step.function, code, inst):
+                break
+
             case .Lock, .LockShared, .LockTwo:
                 item.level = .levels.lowest(item.level, .levelTaken(program, step.function, code, inst))
 
@@ -803,6 +829,7 @@ private impl ThreadEffects
             return
         }
 
+        .items[function].isAlone = opened.back() == function and not item.isCircle
         while true
         {
             let last  = opened.popBack()
@@ -816,6 +843,19 @@ private impl ThreadEffects
                 return
             }
         }
+    }
+
+    // Returns whether a call takes the lock of a variable that no task ever has, once this is known.
+    mtd isOwnLock(program: *const Program, function: u32, code: *const IrFunction, inst: *const IrInst)->bool
+    {
+        let checker = .ownedBy
+        if checker == null
+        {
+            return false
+        }
+
+        let place = .placesOf(program, function, code).placeOf(code.arguments[inst.b])
+        return place.root == .Slot and not checker.isEverLent(place.index)
     }
 
     // Returns the level that a call of `lock` takes.

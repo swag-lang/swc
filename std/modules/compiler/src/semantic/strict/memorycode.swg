@@ -176,12 +176,12 @@ impl MemoryChecker
         {
             if word.use == .View or word.use == .Up or word.use == .Unknown
             {
-                .addShownParts(place.region, word.offset, word.size, word.type, Native.Invalid, ref shown, 0)
+                .addShownParts(place.region, word.offset, word.size, word.type, Native.Invalid, ref shown)
             }
             else if word.use == .Owned and word.target != Native.Invalid
             {
                 let held = .graph.wordAt(place.region, word.offset, ref .types)
-                .addShownParts(.graph.words[held].target, 0, WholeSize, word.target, Native.Invalid, ref shown, 1)
+                .addShownParts(.graph.words[held].target, 0, WholeSize, word.target, Native.Invalid, ref shown)
             }
         }
 

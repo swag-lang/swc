@@ -158,6 +158,7 @@ impl TaskChecker
         where ends .loans
         where ends result
     {
+        .loans.clear()
         if not lendsSomething(function)
         {
             return
@@ -165,7 +166,6 @@ impl TaskChecker
 
         .function = function
         .origins.read(function.code, function.info, function.effects.testCalls())
-        .loans.clear()
         .readLoans(function.effects, function.signatures)
         let program = function.program
         for ref loan in .loans where loan.root == .Value

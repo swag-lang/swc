@@ -313,15 +313,21 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
     {
         completeType(program, value.type)
         let layout = program.types.enumOf(value.type)
+
+        // The members can be written in any order.
+        var known: Array!{bool}
+        known.resize(layout.memberCount)
         for i in layout.memberCount
         {
-            // The members can be written in any order.
-            var isFound: bool
-            for j in layout.memberCount
+            let bits = program.types.members[layout.firstMember + i].bits
+            if bits < layout.memberCount
             {
-                isFound = isFound or program.types.members[layout.firstMember + j].bits == i
+                known[bits] = true
             }
+        }
 
+        for isFound in known
+        {
             if not isFound
             {
                 let last = Format.toString("%", layout.memberCount - 1)

@@ -259,6 +259,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   The cause is unknown.
 - Evidence: two tests of `explorer.swg`, near lines 238 and 485, look at the home page just after `window.closeFile()`.
   `completeViewerClosing` after it is the likely correction; no failure was counted.
+- Evidence: in the compiler module, the time test `semantic.scale.swg:86` failed once under a load of 10, then passed 6 times.
 - Evidence: three other tests failed once each in a full run on Linux, and not when they ran again:
   - `library.similarity.swg:137` of `swagcapture`, 3 runs of 40 with two compilers: line 164 expects the first order, and the
     worker of the ranking can already be done.

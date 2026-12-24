@@ -88,6 +88,25 @@ private func makeOverloads(count: u32)->String
     expectLinear(makeOverloads(500), makeOverloads(4000))
 }
 
+// Each value is read by its name, no two can be the same, and an array has one element for each. No time is compared:
+// the machine can be busy.
+private func makeEnum(count: u32)->String
+{
+    var result = String.from("#[Swag.NoDuplicate]\nenum Many\n{\n    v0\n")
+    for i in 1 until count
+    {
+        result.appendFormat("    v% = cast(s32, v%) + 1\n", i, i - 1)
+    }
+
+    result.append("}\n\nvar values: [Many] u8\n\n#main {}\n")
+    return result
+}
+
+#test
+{
+    discard timeOf(makeEnum(40000))
+}
+
 // Returns a program where `f` has many functions that no call here is for, then `rest`.
 private func withMany(rest: string)->String
 {

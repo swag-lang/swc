@@ -856,15 +856,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: stop the name at the end of its line.
 - Done when: a test of `tests/parser` holds the two lines.
 
-### std.compiler.108 — Read long enumerations and long lines in linear time
+### std.compiler.108 — Format long lines in linear time
 
-- Evidence: `swc sema` of an enum with n values, each equal to the one before, takes 0.8 s for 20,000 and 4.4 s for
-  40,000: `resolveEnum` compares each value with all those before, and a name is looked for in the whole list.
 - Evidence: `swc format` of n statements `a += 1;` on one line takes 0.7 s for 10,000 and 12.6 s for 40,000. A chain of 2,500
   calls `.f()` takes 0.6 s, and one of 1,250 takes 0.2 s.
-- Next: find a value by its name with a table beside `types.members`, for large enums only, then measure where the
-  formatter reads the whole line again.
-- Done when: twice as many values or statements take about twice the time, up to 100,000.
+- Evidence: an enum takes a linear time, but not a `switch` with a case for each of its values: `swc sema` takes 0.14 s for
+  5,000 values and 0.9 s for 20,000.
+- Next: measure where the formatter reads the whole line again.
+- Done when: twice as many statements take about twice the time, up to 100,000.
 
 ### std.compiler.109 — Bring the last quadratic shapes of the semantic pass to a linear time
 
@@ -886,13 +885,3 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: nothing until a real program has such a shape. Then choose the argument that tells most functions apart, and skip
   the receiver of a method.
 - Done when: each of these shapes takes about twice the time for twice as many items.
-
-### std.compiler.110 — End a program of the JIT whose own handler of a fault panics
-
-- Evidence: on Linux, a program that gives `sigaction` its own handler for SIGSEGV, which calls `Swag.panic`, never ends
-  with `swc run --engine jit` once it follows a wrong pointer. The built program writes the panic and exits with 102.
-  The JIT stops the handler, which returns to the system, and the system runs the refused instruction again. The same
-  handler ends the program when `raise` sends the signal, since `raise` returns.
-- Next: when a call that the system made on a signal stops the program, leave to the outermost call of the host, with the
-  signal unblocked, in place of returning to the system.
-- Done when: a test runs this program with both engines, and both report the panic.

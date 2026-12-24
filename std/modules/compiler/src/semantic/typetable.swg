@@ -219,6 +219,7 @@ struct TypeTable
     interfaces:      Array!{InterfaceLayout}     // Interfaces
     infoType:        TypeId                      // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     private buckets: Array!{u32}                 // Open-addressed table of types, whose count is a power of two
+    private named:   HashTable!{u64, u32}        // Place in its enum of the first value of each name, for the large enums
 }
 
 private struct NativeType
@@ -277,6 +278,7 @@ impl TypeTable
         .fields.clear()
         .enums.clear()
         .members.clear()
+        .named.clear()
         .interfaces.clear()
         .infoType = Native.Invalid
         .buckets.resize(InitialBuckets)

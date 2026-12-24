@@ -2267,7 +2267,7 @@ private func resolveEnum(program: *Program, index: u32)
 
     // A value can use the previous ones, so they are published as they are found.
     let children = tree.childList(tree.child(symbol.node, Slot.EnumDecl.Body), Slot.EnumBody.Children)
-    var members: Array!{EnumMember}
+    var distinct: HashTable!{u64, bool}     // The values so far, when no two can be the same
     var next     = Operand.constant(underlying, layout.isFlags ? 1 : 0)
     var mixed    = 0_u64     // Last value of a flag enum when it holds several flags, which no value can follow
     if children.count == 0 and not isRefused
@@ -2380,9 +2380,19 @@ private func resolveEnum(program: *Program, index: u32)
             uses: given.uses,
             isData: next.kind == .Data}
         member.name = body.nameOf(item)
-        for i in program.types.enums[index].firstMember until cast(u32, program.types.members.count)
+        program.types.gatherMembers(index)
+
+        let isDistinct = symbol.attributes.flags & .Distinct != .Zero
+        let isRepeated = program.types.findMember(index, member.name) != NoValue or isDistinct and distinct.contains(member.bits)
+        if isDistinct
         {
-            if program.types.members[i].bits == member.bits and symbol.attributes.flags & .Distinct != .Zero
+            discard distinct.findOrAdd(member.bits)
+        }
+
+        let start = isRepeated ? program.types.enums[index].firstMember : cast(u32, program.types.members.count)
+        for i in start until cast(u32, program.types.members.count)
+        {
+            if isDistinct and program.types.members[i].bits == member.bits
             {
                 discard body.unsupported(item, "an enum value equal to another one with 'Swag.NoDuplicate'")
             }
@@ -2394,8 +2404,7 @@ private func resolveEnum(program: *Program, index: u32)
             }
         }
 
-        program.types.members.add(member)
-        program.types.enums[index].memberCount += 1
+        program.types.addMember(index, member)
         mixed = layout.isFlags and not next.isError() and next.bits & (next.bits - #wrap 1) != 0 ? next.bits : 0
         next  = nextEnumValue(ref body, next, layout.isFlags, underlying)
     }

@@ -1505,17 +1505,10 @@ func memberValue(type: TypeId, member: *const EnumMember)->Operand
 // Returns a value of an enum, or `Nothing` when it has none of this name.
 func enumValue(program: *const Program, type: TypeId, name: NameId)->Operand
 {
-    let layout = program.types.enumOf(type)
-    for i in layout.memberCount
-    {
-        let member = ref program.types.members[layout.firstMember + i]
-        if member.name == name
-        {
-            return memberValue(type, member)
-        }
-    }
-
-    return Operand.nothing()
+    let types = ref program.types
+    let index = types.get(type).index
+    let place = types.findMember(index, name)
+    return place == NoValue ? Operand.nothing() : memberValue(type, ref types.members[types.enums[index].firstMember + place])
 }
 
 // Returns whether `.name` is a member of a value around it, which needs no expected type.

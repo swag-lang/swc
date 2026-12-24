@@ -429,6 +429,7 @@ enum DiagnosticId: u16
     SemaErrClosureCaptureLifecycle
     SemaErrClosureCaptureLetByRef
     SemaErrClosureCaptureMissing
+    SemaErrClosureCaptureMoveParallel
     SemaErrClosureCaptureNocopy
     SemaErrClosureCaptureTooLarge
     SemaErrClosureCaptureVarByRef
@@ -1084,11 +1085,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrClosureCaptureDuplicate,              "sema_err_closure_capture_duplicate",                .Error,   "closure capture '{sym}' is specified more than once"},
     {.SemaErrClosureCaptureInvalid,                "sema_err_closure_capture_invalid",                  .Error,   "cannot capture '{sym}' because it is {a-sym-fam}, not a variable from an outer scope"},
     {.SemaErrClosureCaptureInvalid,                "sema_err_closure_capture_invalid",                  .Error,   "closure capture needs a variable from an outer scope"},
-    {.SemaErrClosureCaptureLifecycle,              "sema_err_closure_capture_lifecycle",                .Error,   "cannot capture a value of type '{type}' by value because it defines 'opDrop', 'opPostCopy', or 'opPostMove'; [help] capture it by reference with 'ref' if the source outlives the closure"},
+    {.SemaErrClosureCaptureLifecycle,              "sema_err_closure_capture_lifecycle",                .Error,   "cannot capture a value of type '{type}' by value because it defines 'opDrop', 'opPostCopy', or 'opPostMove'; [help] take it with '#move', or capture it by reference with 'ref' if the source outlives the closure"},
     {.SemaErrClosureCaptureLetByRef,               "sema_err_closure_capture_let_by_ref",               .Error,   "cannot capture 'let' variable '{sym}' by reference; [help] remove 'ref' to capture it by value, or declare it with 'var'"},
     {.SemaErrClosureCaptureMissing,                "sema_err_closure_capture_missing",                  .Error,   "closure does not capture outer variable '{sym}'; [help] capture it by value with 'func|{sym}| ...', or use 'ref {sym}' when the closure needs to modify the outer variable"},
     {.SemaErrClosureCaptureMissing,                "sema_err_closure_capture_missing",                  .Error,   "closure does not capture this outer-scope identifier"},
-    {.SemaErrClosureCaptureNocopy,                 "sema_err_closure_capture_nocopy",                   .Error,   "cannot capture a value of non-copyable type '{type}'; [help] capture it by reference with 'ref' if the source outlives the closure"},
+    {.SemaErrClosureCaptureMoveParallel,           "sema_err_closure_capture_move_parallel",            .Error,   "a 'parallel for' cannot take '{sym}' with '#move', because several tasks run its body; [help] capture it by reference with 'ref'"},
+    {.SemaErrClosureCaptureNocopy,                 "sema_err_closure_capture_nocopy",                   .Error,   "cannot capture a value of non-copyable type '{type}'; [help] take it with '#move', or capture it by reference with 'ref' if the source outlives the closure"},
     {.SemaErrClosureCaptureTooLarge,               "sema_err_closure_capture_too_large",                .Error,   "closure capture of type '{type}' exceeds the fixed capture buffer size of {value} bytes"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "capture '{sym}' is already writable because 'ref' captures the source variable itself; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
     {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "a capture taken by reference is already writable; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},

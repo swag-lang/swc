@@ -27,6 +27,9 @@ struct Work
     // The closure the unit runs, set at each submission.
     body: maybe func||()
 
+    // Releases what the closure owns once it has run, or null.
+    release: maybe func(*void)
+
     // How urgently the body competes for the processor.
     priority: TaskPriority
 }
@@ -52,6 +55,18 @@ impl Work
         dispatchWork(ref .node, priority, executor)
     }
 
+    // Submits `body` for one execution, as the other form does.
+    //
+    // The unit owns what the closure captured with `#move`, and releases it once `body` has run.
+    mtd submit(body: #move MovedFunc!{func||()}, priority = TaskPriority.Normal, executor: maybe *Executor = null)
+    {
+        Swag.assert(not .isPending(), "work is submitted again only once it has finished")
+        .release    = body.moveInto(cast(*func||(), ref .body))
+        .priority   = priority
+        .node.entry = ref workEntry
+        dispatchWork(ref .node, priority, executor)
+    }
+
     // Returns whether the unit is submitted and not finished.
     mtd const isPending()->bool => isWorkPending(.node.state.load())
 
@@ -66,6 +81,18 @@ impl Work
 private func workEntry(node: *WorkNode)
 {
     let work = assume cast (*Work, node)
+    if work.release
+    {
+        // What the body owns is changed and released in the storage of the unit.
+        runTaskBody(func|work|()
+        {
+            (unwrap work.body)()
+            runRelease(ref work.release, ref work.body)
+        },
+                    work.priority)
+        return
+    }
+
     if let body = work.body
     {
         runTaskBody(body, work.priority)

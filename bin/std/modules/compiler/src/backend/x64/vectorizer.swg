@@ -3164,7 +3164,8 @@ private impl Vectorizer
             search.isInverse = search.isInverse != isFlipped
             search.isMax     = search.isMax != isFlipped
             search.isLast    = search.isLast != isFlipped
-            best.code        = extremumCodeOf(type, search.isSigned, search.isMax)
+            let code = extremumCodeOf(type, search.isSigned, search.isMax)
+            best.code        = code
 
             // The lanes also remember the iteration, to know which of them won.
             let whole  = integerOf(sizeLog2(type))
@@ -3173,7 +3174,7 @@ private impl Vectorizer
             if type == .I32
             {
                 // The extremum itself does not depend on which of equal elements wins.
-                discard .addOp(VectorOp{shape: .Accumulate, type: type, code: best.code, a: total.op, b: search.value})
+                discard .addOp(VectorOp{shape: .Accumulate, type: type, code: code, a: total.op, b: search.value})
             }
             else
             {

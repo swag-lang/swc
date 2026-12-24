@@ -214,3 +214,104 @@ using Core
         Swag.require((ElfReader.open(bytes.toSlice(), 2).find(".symtab") != 0) == Utf8.contains(cast([..] const u8, options), "--debug"), options)
     }
 }
+
+// What cleans up after a failure belongs to the source of the caller, also when the call that fails is in a macro of
+// another source, which has fewer nodes.
+#test
+{
+    var text = String.from("#global private\n")
+    for i in 3000
+    {
+        text.append(Format.toString("func unused%(x: s32)->s32 => x * 3 + %\n", i, i))
+    }
+
+    text.append(#raw """
+        func work(value: s32) fail
+        {
+            defer #fail Swag.print("cleaned ")
+            try twice(value)
+        }
+        #main
+        {
+            catch work(1)
+            catch work(-1)
+            Swag.print("end")
+        }
+        """)
+    var work: DriverWorkspace
+    work.add("a.swg", text.toString())
+    work.add("b.swg", #raw """
+        // The runtime copies the texts of an error, as with an errorAllocator.
+        struct Negative { using base: Swag.BaseError }
+        func check(value: s32)->s32 fail
+        {
+            if value < 0 { fail Negative{} }
+            return value
+        }
+        #[Swag.Macro]
+        func twice(value: s32) fail { discard try check(value) + try check(value) }
+        """)
+    for config in ["devmode", "release"]
+    {
+        let built = work.run(Format.toString("build -f a.swg -f b.swg -od out -bc %", config))
+        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        let process = expect Env.runProcess(Path.combine(work.directory, "out/a"))
+        Swag.require(process.standardOutput() == "cleaned end", process.standardOutput())
+    }
+}
+
+// The name of a function is known where a scope around it has none, also when it is shorter than that of the module.
+#test
+{
+    var work: DriverWorkspace
+    work.add("averylongnameofmodule.swg", #raw """
+        #global private
+        using Swag
+
+        #[ConstExpr]
+        func lazySignalParameterType!{F}()->typeinfo => cast(typeinfo, unwrap (#typeof(F).parameters)![0].pointedType)
+
+        struct LazySignal!{T}
+        {
+            arr:      maybe [..] T
+            disabled: s32
+        }
+
+        impl LazySignal
+        {
+            mtd call(params: ...)
+            {
+                if .disabled
+                {
+                    return
+                }
+
+                for fn in .arr
+                {
+                    fn(assume cast(#decltype(lazySignalParameterType!{T}()), params[0]))
+                }
+            }
+        }
+
+        struct LazyMovie
+        {
+            sigFrameChanged: LazySignal!{func||(*LazyMovie)}
+        }
+
+        impl LazyMovie
+        {
+            mtd nextFrame()
+            {
+                .sigFrameChanged.call(me)
+            }
+        }
+
+        #run
+        {
+            var movie: LazyMovie
+            movie.nextFrame()
+        }
+        """)
+    let actual = work.run("sema -f averylongnameofmodule.swg")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
+}

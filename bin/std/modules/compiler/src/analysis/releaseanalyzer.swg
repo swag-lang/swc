@@ -993,8 +993,11 @@ private impl ReleaseAnalyzer
             .setValue(inst.dst, {NumberName, inst.imm})
 
         case .Copy:
-            .setValue(inst.dst, .valueOf(inst.a))
-            .tested[inst.dst] = .tested[inst.a]
+            if inst.dst != inst.a
+            {
+                .setValue(inst.dst, .valueOf(inst.a))
+                .tested[inst.dst] = .tested[inst.a]
+            }
 
         case .Add, .Sub:
             .setValue(inst.dst, .sumOf(.valueOf(inst.a), .valueOf(inst.b), inst.op == .Sub))

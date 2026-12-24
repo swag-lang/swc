@@ -17,8 +17,3 @@ Each one is an archive to extract and run. Its `README.md` says what the system 
 | `swagvault` | Swag Vault keeps files in an encrypted drive. It installs the WinFsp driver on Windows, and needs `fuse3` on Linux |
 
 The archives that end with `-devmode` hold the same programs with their runtime checks, slower, to report a problem.
-
-## Known limits
-
-Some native tests of the standard modules still fail on Windows with this compiler.
-[backlog/std.compiler.md](https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md) lists them.

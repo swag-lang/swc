@@ -526,15 +526,44 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` starts from nothing. It parses the modules, the runtime included, checks them, and optimizes
-  and writes all the code, so an edit of one line of `swagscope` costs its whole release build, about 10 s on
-  Windows 11 on 2026-12-24. Only the scripts keep something: their code when nothing changed, and the syntax of the modules.
-- Next: measure the share of each stage with `bench/edit-build-benchmark`. Then keep the machine code of a function
-  under a key made of its IR, of the functions copied in it and of the options, and use the syntax cache of the scripts for
-  `build`. Look at the semantic pass last.
+- Evidence: `swc build` starts from nothing, even when no file changed. Only the scripts keep something: their code when
+  nothing changed, and the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
+
+  | | `swagcapture` release | devmode | `swagscope` release | devmode |
+  | --- | --- | --- | --- | --- |
+  | Whole build | 7.5 | 8.3 | 16.8 | 19.5 |
+  | Semantic pass and analyses | 4.7 | 6.1 | 11.0 | 15.4 |
+  | Optimizer, machine code and file | 2.6 | 2.0 | 5.5 | 3.8 |
+
+- Evidence: reading and parsing the sources takes about 0.15 s of these, so the syntax cache alone gives nothing here.
+- Evidence: the bodies of the imported modules take 2.6 of the 2.8 s of the bodies of `swagcapture`, and 4.8 of 5.8 s for
+  `swagscope`. The analysis of the views takes 1.0 and 2.4 s, evaluations at compile time 1.2 and 3.2 s. One of them,
+  in `sky.builtin.swg` of `swagscope`, takes 1.6 s.
+- Evidence: an edit in one body of `swagscope`, `gui` or `core` changes the IR of 1 function of 63 838, and the optimized
+  code of the same one. In `Array.realloc`, which is generic and copied in its callers, it changes 450 functions before the
+  optimizer and 1 076 after it, 3.4% of the code. A key made of all that a function reaches would drop 29 445 of them:
+  it must name the functions that the optimizer read.
+- Evidence: two builds of the same sources give the same file, but for the date that `actionabout.swg` asks at compile time.
+- Evidence: 800 MB written in a file are mapped again at a fixed address in 0.1 ms, and a change in 2% of the pages takes
+  10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
+- Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.
+- Next, in this order, each step being useful alone:
+  1. When no input changed, keep the file. The list of the inputs is the one of the scripts.
+  2. Keep the results of the long evaluations, under a key made of their code and of the data that it reads. One that
+     asks the clock, a file or the environment is not kept.
+  3. Keep the memory of the semantic pass once the imported modules are checked, in a file mapped at a fixed address, private
+     to the process. The key holds the compiler, the options and the imports. When the address is not free, build from nothing.
+     The functions that the last build needed are written first, and the order in the final file must not depend on it.
+  4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
+     The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
+  5. Keep the module itself in the memory of step 3. When only bodies changed, check these again, with what ran
+     them, copied them or inferred a type from them. Any other change goes back to step 3. Each source then needs
+     room of its own for its positions.
+- Decision to take: whether step 5 can give a file with the same code in other places than a build from nothing.
 - Done when: an edit in one body writes again only the functions that depend on it, the result is identical to a build
-  from nothing, and a new option, compiler or target reuses nothing wrong.
-- Related: std.compiler.013, std.compiler.030
+  from nothing, and a new option, compiler or target reuses nothing wrong. A test makes edits at random, and compares each
+  build with one from nothing.
+- Related: std.compiler.013, std.compiler.030, std.compiler.096
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
@@ -737,3 +766,48 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   which is not proved.
 - Next: choose between running the deferred actions of a failed test and continuing with the next test in a new process.
 - Done when: a test that fails while it holds a lock or owns a thread changes nothing in the tests after it.
+
+### std.compiler.096 — Build an application on the interfaces of the standard modules
+
+- Evidence: with `--import-api-dir` for every module but `gui`, the semantic pass of `swagcapture` takes 1.2 s instead of 4.8,
+  then stops on the errors below.
+- Evidence: `build --module std/modules/gui -ak shared-library --export-api-dir <dir>` writes `bounds: Math.Rectangle =;` in
+  `toast.swg`, for a parameter whose value is `{}`. It then stops, as two functions have the symbol `Gui.registerStrings`.
+  `net` stops in the same way on `Net.Dns.resolve`.
+- Evidence: a `#run` cannot call a function whose code is only in a library, such as `Core.String.opDrop` or
+  `Core.Time.DateTime.now`, so `pixel`, `gui` and `swagcapture` do not compile.
+- Next: give each overload a symbol of its own, write the values of the parameters as they are, then let a `#run` load the
+  library of the host.
+- Done when: the three applications compile on the interfaces of the standard modules and pass their smoke tests.
+- Related: std.compiler.009, std.compiler.072
+
+### std.compiler.097 — Say that a native program used too much stack
+
+- Evidence: on 2026-12-24, on Linux in devmode and in release, a built program whose calls never end stops with SIGSEGV,
+  status 139, and prints nothing. The main thread, a thread of `Core.Threading` and one frame of 16 MB
+  do the same. `swc test -e native` reports that the executable exited with code 139: only the last `event=start` line tells
+  which test it was. `swc run` on the JIT says `the program uses too much stack`, since its code compares `rsp` with a
+  limit. Windows was not run.
+- Evidence: a null pointer that a native program follows is also a bare SIGSEGV outside of tests. In tests the handler of
+  `runtime/os.linux.exception.swg` reports it, on an alternate stack that only the thread of the tests has.
+- Choice: a handler on an alternate stack costs nothing in the generated code, and also covers the null pointer. Each
+  thread needs its own stack of 64 KB, made in the start of the threads of the runtime and of core. In C, making and
+  ending a thread took 7.5 us without this stack and 10 us with it, the best of 3 runs on a loaded machine. The threads
+  of other languages stay without a message, and the handler must leave those of a C library alone.
+- Choice: the check of the JIT, `Emitter.checkStack`, needs no signal and works on both systems. It adds a load, a
+  comparison and a branch to each function that makes calls or has a frame of 4096 bytes, and a limit for each thread in
+  its context. Its cost in time and size was not measured. Code in C that goes too deep still gives SIGSEGV.
+- Next: choose with the owner. The handler is enough for a message; the check is only needed to go on after the fault.
+- Done when: a native program that uses too much stack prints one error line, on the main thread and on another one, or
+  the reference says that the system ends it. `swc test -e native` gives the test in its error in the first case.
+
+### std.compiler.098 — Run a checked compiler before each release
+
+- Evidence: a compiler built with `-bc devmode` checks each index, and stops where the release one reads other memory.
+  It found two faults of the compiler, in `leaveFailed` and `withoutModule`.
+- Evidence: the crashes of 04:50 and 04:54 are unexplained: nothing shows that one of these two faults caused them.
+- Evidence: `sema -bc devmode -j 2` with the checked compiler took 1 min 48 s for std, 2 min 6 s for apps and 2 min 35 s
+  for examples on Linux, and 2 min, 2 min 27 s and 2 min 24 s with `--os windows`, on a loaded machine.
+- Next: build the compiler with `-bc devmode`, then run `sema` and `build` with it over `std`, `apps` and `examples`,
+  with `--os linux` and `--os windows`, in both configurations. Add this step to what publishes a release.
+- Done when: the publication refuses a release for which this run did not pass.

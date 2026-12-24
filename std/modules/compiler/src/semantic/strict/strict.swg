@@ -89,6 +89,17 @@ private func isWritten(kind: FunctionKind)->bool
     }
 }
 
+// Tells whether each parameter of a function has a type: one with an error there has no code to read.
+private func isTyped(program: *const Program, info: *const FunctionInfo)->bool
+{
+    for i in info.paramCount where program.params[info.firstParam + i].type == Native.Invalid
+    {
+        return false
+    }
+
+    return true
+}
+
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
 {
@@ -99,6 +110,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     for ref info, i in program.functions where info.bodyState == .Done and
                                                info.attributes.foreign == 0 and
                                                isWritten(info.kind) and
+                                               isTyped(program, info) and
                                                info.target < program.module.functions.count and
                                                program.units[info.unit].isStrict
     {

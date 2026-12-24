@@ -50,6 +50,7 @@ struct StrictSignature
     clauses:     [..] const Clause = []     // The others say more: they are the ones of its declaration
     never:       Effects     // What it never does
     isKnown:     bool        // Something can call it, and this is what it says
+    isRuntime:   bool        // The compiler writes its calls, which use nothing of the program
     needsResult: bool        // It has several views, and does not say which ones its result shows
     hasResult:   bool        // A clause says what its result shows
     isInferred:  bool        // Only its source calls it, and it has no clause: `found` is what its body does
@@ -147,6 +148,7 @@ impl StrictSignatures
         .structs.read(program, ref .owners)
         .readTargets(program)
 
+        let runtime = runtimeScope(program)
         var needsCircles: bool
         .items.resize(program.functions.count)
         for i in .items.count
@@ -155,6 +157,9 @@ impl StrictSignatures
             let item = .items.opIndexPtr(i)
             item.never   = info.never
             item.isKnown = true
+            item.isRuntime = info.symbol != 0 and
+                             info.container == runtime and
+                             Utf8.startsWith(program.names.get(program.symbols[info.symbol].name), "__")
             needsCircles = needsCircles or info.never & .Recurses != .Zero and program.units[info.unit].isStrict
 
             if info.clauseCount != 0

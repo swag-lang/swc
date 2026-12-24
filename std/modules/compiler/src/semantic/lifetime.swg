@@ -1106,9 +1106,10 @@ func leavingLocal(body: *Body, value: Operand)->u32
 
     for ref item in body.defers
     {
+        let unit = item.expansion == body.expansion ? body.unit : body.expansions[item.expansion].unit
         if item.kind == .Statement and
            item.modifiers != NodeModifier.Fail and
-           mentions(body, item.before + 1, item.body, local.name)
+           mentions(body.program, unit, item.before + 1, item.body, local.name)
         {
             return 0
         }
@@ -1179,12 +1180,12 @@ private func leavesAfter(tree: *const SyntaxTree, statement, last: NodeId)->bool
 }
 
 // Returns whether the nodes from `first` to `last` name something `name`.
-private func mentions(body: *Body, first, last: NodeId, name: NameId)->bool
+private func mentions(program: *Program, unit: u32, first, last: NodeId, name: NameId)->bool
 {
-    let tree = body.tree()
+    let tree = program.treeOf(unit)
     for i in first to last
     {
-        if tree.kindOf(i) == .Identifier and body.nameOf(i) == name
+        if tree.kindOf(i) == .Identifier and program.nameOf(unit, tree.node(i).token) == name
         {
             return true
         }

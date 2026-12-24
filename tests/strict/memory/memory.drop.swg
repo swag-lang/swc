@@ -7,7 +7,7 @@ using Core
 struct Cleaner
 {
     #[Swag.View]
-    text: *String
+    text: maybe *String
 }
 
 impl Cleaner
@@ -15,21 +15,21 @@ impl Cleaner
     mtd opDrop()
         where ends .text
     {
-        .text.clear()
+        .text!.clear()
     }
 }
 
 struct Silent
 {
     #[Swag.View]
-    text: *String
+    text: maybe *String
 }
 
 impl Silent
 {
     mtd opDrop()
     {
-        .text.clear()     // swc-expected-error {{strict_err_missing_clause}}
+        .text!.clear()     // swc-expected-error {{strict_err_missing_clause}}
     }
 }
 

@@ -809,9 +809,16 @@ impl MemoryChecker
         return .program.names.get(.program.symbols[symbol].name) == "Children"
     }
 
+    // Returns the regions that an event ends.
+    mtd const endedBy(event: *const MemoryEvent)->[..] const u32
+    {
+        let count = event.regionCount
+        return count != 0 ? .ended[event.firstRegion until event.firstRegion + count] : []
+    }
+
     private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
     {
-        let ended = .ended[event.firstRegion until event.firstRegion + event.regionCount]
+        let ended = .endedBy(event)
         var seen: Array!{u32}
         seen.add(start)
         var at = 0_u64

@@ -427,8 +427,11 @@ impl MemoryChecker
         let type  = .graph.regions[.graph.find(source.region)].type
         place.type = place.type != Native.Invalid ? place.type : source.first == 0 ? type : .typeAt(type, source.first, source.size)
         .events.add(MemoryEvent{at: at, kind: .Moves, place: place, callee: callee, name: .nameOf[source.base]})
-        .moved.add(place)
-        .moveAts.add(at)
+        if place.type == Native.Invalid or .types.hasObject(place.type)
+        {
+            .moved.add(place)
+            .moveAts.add(at)
+        }
     }
 
     // Returns the type of a field of a type by its place, or `Invalid`.

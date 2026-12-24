@@ -28,6 +28,7 @@ struct MemoryFlow
     keeps:       Array!{u64}     // By block, what it leaves as it was
     low:         Array!{u64}
     high:        Array!{u64}
+    told:        Array!{bool}     // By bit: a read was already reported
     seen:        Array!{u32}
 }
 
@@ -43,6 +44,14 @@ impl MemoryFlow
     {
         .low[bit / 64]  &= ~(1_u64 << (bit % 64))
         .high[bit / 64] &= ~(1_u64 << (bit % 64))
+    }
+
+    // Returns whether a mistake about a holder is a new one: the first read is where it must be corrected.
+    private mtd isNew(bit: u64)->bool
+    {
+        let result = not .told[bit]
+        .told[bit] = true
+        return result
     }
 
     private mtd const isSet(bit: u64)->bool => .low[bit / 64] & 1_u64 << (bit % 64) != 0
@@ -167,6 +176,7 @@ impl MemoryChecker
         flow.firstMove = values + .graph.words.count
         flow.count     = flow.firstMove + .moved.count
         flow.width     = (flow.count + 63) / 64
+        reset(ref flow.told, flow.count, false)
         reset(ref flow.isPlace, values, false)
         for ref inst in code.code where (inst.op == .SlotAddress or inst.op == .GlobalAddress) and .writes[inst.dst] == 1 and .typeOf[inst.dst] == Native.Invalid
         {
@@ -343,7 +353,7 @@ impl MemoryChecker
         for k in .flow.eventStart[at] until .flow.eventStart[at + 1]
         {
             let event = ref .events[.flow.eventOrder[k]]
-            if event.kind == .Moves and Slice.contains(.ended[event.firstRegion until event.firstRegion + event.regionCount], region)
+            if event.kind == .Moves and Slice.contains(.endedBy(event), region)
             {
                 .reportEnded(at, region, .nameOf[address], 0)
                 return
@@ -461,7 +471,7 @@ impl MemoryChecker
         }
 
         let holder = .pairOf[value] != NoValue ? .pairOf[value] : value
-        if .flow.isSet(holder) and .regionOf[holder] != NoValue
+        if .flow.isSet(holder) and .regionOf[holder] != NoValue and .flow.isNew(holder)
         {
             .reportEnded(at, .regionOf[holder], .nameOf[holder], position)
         }
@@ -487,7 +497,11 @@ impl MemoryChecker
             let item = .graph.words[word]
             if meets(item.offset, item.size, first, size) and .flow.isSet(.flow.firstWord + word) and item.use != .Owned and item.use != .None
             {
-                .reportEnded(at, .graph.find(item.target), name, position)
+                if .flow.isNew(.flow.firstWord + word)
+                {
+                    .reportEnded(at, .graph.find(item.target), name, position)
+                }
+
                 return
             }
 
@@ -496,7 +510,11 @@ impl MemoryChecker
 
         for ref place, i in .moved where .flow.isSet(.flow.firstMove + i) and .graph.find(place.region) == region and meets(place.first, place.size, first, size)
         {
-            .reportMoved(at, cast(u32, i), position)
+            if .flow.isNew(.flow.firstMove + i)
+            {
+                .reportMoved(at, cast(u32, i), position)
+            }
+
             return
         }
     }
@@ -504,7 +522,8 @@ impl MemoryChecker
     // What a function receives is good, with all that it leads to.
     private mtd readCallArguments(at: u32, inst: *const IrInst)
     {
-        if .isEnd[at]
+        let callee = .callees[at]
+        if .isEnd[at] or callee != NoValue and .signatures!.of(callee).isRuntime
         {
             return
         }
@@ -528,7 +547,6 @@ impl MemoryChecker
             isQuiet = isQuiet and .flow.low[k] == 0
         }
 
-        let callee = .callees[at]
         if isQuiet
         {
             return
@@ -599,7 +617,7 @@ impl MemoryChecker
         var found = NoValue
         for ref event, i in .events where event.at < at or found == NoValue
         {
-            if Slice.contains(.ended[event.firstRegion until event.firstRegion + event.regionCount], region)
+            if Slice.contains(.endedBy(event), region)
             {
                 found = cast(u32, i)
             }

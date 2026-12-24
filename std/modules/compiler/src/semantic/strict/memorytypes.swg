@@ -237,6 +237,39 @@ impl MemoryTypes
     // Returns whether an object that starts with a value of `type` has one of type `item` inside, or is one.
     mtd endsWith(type, item: TypeId)->bool => .find(ref .ended, type, item, false, false, true)
 
+    // Returns whether a type has an object of its own, which it does not have any more once it moves. A collection that moves is
+    // empty, and one can still use it.
+    mtd const hasObject(type: TypeId, depth = 0_u32)->bool
+    {
+        const MaxDepth = 8
+        let program = unwrap .program
+        let types   = ref program.types
+        let first   = types.plainOf(type)
+        let record  = types.get(first)
+        switch record.kind
+        {
+        case .Array:
+            return .hasObject(record.element, depth + 1)
+
+        case .Struct, .Record:
+            let layout = types.structOf(first)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let kind   = types.kindOf(types.fields[i].type)
+                let isOwned = kind == .Pointer and .facts!.useOf(i) == .Owned
+                if isOwned or TypeTable.isAggregate(kind) and depth < MaxDepth and .hasObject(types.fields[i].type, depth + 1)
+                {
+                    return true
+                }
+            }
+
+            return false
+
+        default:
+            return false
+        }
+    }
+
     // Returns whether a value of a type shows something, by itself or in what it owns.
     mtd hasView(type: TypeId)->bool
     {

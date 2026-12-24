@@ -36,6 +36,11 @@ impl MemoryChecker
 
         let info      = ref program.functions[callee]
         let signature = .signatures!.of(callee)
+        if signature.isRuntime
+        {
+            return
+        }
+
         let isStored  = returnsInMemory(program, info.returnType)
         var params: Array!{MemoryPlace}
         .readArguments(args[isStored and args.count != 0 ? 1_u64 : 0 to], info, ref params)

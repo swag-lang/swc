@@ -567,14 +567,14 @@ impl MemoryChecker
         let unit     = ref program.units[.info!.unit]
         let code     = ref .code!.code
         let position = at < code.count ? code[at].position : 0_u32
-        if position >= unit.base and position - unit.base < unit.source.count()
+        if position != 0 and position >= unit.base and position - unit.base < unit.source.count()
         {
             return position
         }
 
         var best  = 0_u32
         var width = Swag.U32.Max
-        for ref mark in .marks!.strict where mark.kind == .Scope and mark.position >= unit.base and mark.position - unit.base < unit.source.count()
+        for ref mark in .marks!.strict where mark.kind == .Scope and mark.position != 0 and mark.position >= unit.base and mark.position - unit.base < unit.source.count()
         {
             if mark.first <= at and at <= mark.last and mark.last - mark.first < width
             {

@@ -16,7 +16,7 @@ impl GoldenRig
     func open()->GoldenRig fail
     {
         var result: #returntype
-        result.device            = try openCpuTestDevice()
+        result.device            = try openCpuGoldenDevice()
         result.gpu               = result.device
         result.renderer          = cast(*Prism.Renderer, Memory.alloc(#sizeof(Prism.Renderer), alignment: #alignof(Prism.Renderer)))
         deref result.renderer    = #nodrop try Prism.Renderer.create(result.gpu, {brdfTableSize: 64, brdfTableSamples: 128})

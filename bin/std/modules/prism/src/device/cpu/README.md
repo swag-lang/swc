@@ -10,8 +10,9 @@ the same bytes on every host, with any number of threads, so Prism can have imag
     let gpu: IDevice = device
 
 `CpuDeviceOptions` selects the shader cache directories shared with the Vulkan device (same cook
-keys), and whether shaders missing from every tier are compiled. With `checkShaders`, which tests
-turn on, `submit` fails with a `ShaderFaultError` when a shader did something undefined.
+keys), and whether shaders missing from every tier are compiled. With `checkShaders`, `submit` fails
+with a `ShaderFaultError` when a shader did something undefined, and shaders run several times slower.
+Tests that verify shaders turn it on; a golden draws with it off.
 
 ## Behaviour
 

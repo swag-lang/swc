@@ -71,7 +71,7 @@ func tracedSettings()->Prism.RenderSettings
 // two traversals round their own way, and compares it with its golden.
 func checkTraced(traced: *const Pixel.Image, scene: *const Prism.Scene, settings: Prism.RenderSettings, name: string)
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let walked = expect renderTraced(device, scene, settings)
     let count  = countDifferent(deref traced, walked)
@@ -84,7 +84,7 @@ func checkTraced(traced: *const Pixel.Image, scene: *const Prism.Scene, settings
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice(rayQuery: true)
+    let device = expect openCpuGoldenDevice(rayQuery: true)
     defer closeCpuTestDevice(device)
     let scene    = tracedScene({baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
     var settings = tracedSettings()
@@ -101,7 +101,7 @@ func checkTraced(traced: *const Pixel.Image, scene: *const Prism.Scene, settings
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice(rayQuery: true)
+    let device = expect openCpuGoldenDevice(rayQuery: true)
     defer closeCpuTestDevice(device)
     let scene    = tracedScene({baseColor: {0.8, 0.8, 0.8, 1}, roughness: 0.9})
     var settings = tracedSettings()
@@ -118,7 +118,7 @@ func checkTraced(traced: *const Pixel.Image, scene: *const Prism.Scene, settings
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice(rayQuery: true)
+    let device = expect openCpuGoldenDevice(rayQuery: true)
     defer closeCpuTestDevice(device)
     let scene    = tracedScene({baseColor: {0.9, 0.9, 0.9, 1}, metallic: 1, roughness: 0.15})
     var settings = tracedSettings()

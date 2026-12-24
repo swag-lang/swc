@@ -1,0 +1,567 @@
+#global internal
+
+using Core
+
+// Writes strict functions at random, right or wrong, about what `docs/design/safety` protects: owners, views, what ends them,
+// tasks and locks. Whether a checker accepts them is compared with what [[Compiler.StrictWatcher]] sees.
+//
+// Each function is named `Attack.work`, then its number, and takes the seed of its own choices.
+struct StrictWriter
+{
+    dice:   IrDice
+    text:   String     // The functions
+    places: Array!{StrictPlace}
+    indent: u32
+    names:  u32        // Numbers given to the variables of this function
+    budget: u32        // Statements left
+    group:  String     // The group of tasks that can be used here, or nothing
+    isTask: bool       // Writes the body of a task, which starts no other one
+}
+
+enum StrictKind: u8
+{
+    Number      // `u32`
+    Name        // `String`
+    Numbers     // `Array!{u32}`
+    Names       // `Array!{String}`
+    Box         // An owner with one field of each kind of owner
+    Text        // A view: `string`
+    One         // A view: `*u32`
+    Row         // A view: `*String`
+    Some        // A view: `[..] u32`
+    Shown       // A structure with a view
+}
+
+// What a function can name.
+struct StrictPlace
+{
+    text: String     // How it is written
+    kind: StrictKind
+    base: String     // The variable that holds it
+}
+
+// What each source starts with.
+const StrictHeader = """#global #[Swag.StrictSafety]
+#global namespace Attack
+#global public
+using Core
+
+struct Box
+{
+    name:    String
+    numbers: Array!{u32}
+}
+
+struct Shown
+{
+    #[Swag.View]
+    text: string
+}
+
+var g_Sum:  Swag.AtomicValue!{u32}
+var g_Dice: Swag.AtomicValue!{u32}
+
+func use(value: u32)
+{
+    discard g_Sum.add(value)
+}
+
+func flips()->bool => (g_Dice.add(0x9E37_79B1) >> 15) & 1 == 0
+
+func textOf(name: *const String)->string
+    where result from name => name.toString()
+
+func same(text: string)->string
+    where result from text => text
+
+func wipe(name: *String)
+    where ends name
+{
+    name.clear()
+}
+
+func grow(numbers: *Array!{u32})
+    where ends numbers
+{
+    numbers.add(1)
+}
+
+func firstOf(names: *Array!{String})->*String
+    where result from names => ref names[0]
+
+func choose(left, right: string)->string
+    where result from left or right => flips() ? left : right
+
+func shows(shown: *Shown, text: string)
+    where shown keeps text
+{
+    shown.text = text
+}
+
+"""
+
+private const Owners: [4] StrictKind = [.Name, .Numbers, .Names, .Box]
+private const Views:  [5] StrictKind = [.Text, .One, .Row, .Some, .Shown]
+
+impl StrictWriter
+{
+    // Adds the function `number`.
+    mtd write(number: u32)
+    {
+        .places.clear()
+        .group  = ""
+        .names  = 0
+        .indent = 0
+        .budget = 6 + .dice.below(14)
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var first:  Swag.Mutex")
+        .line("var second: Swag.Mutex")
+        .line("discard first")
+        .line("discard second")
+        .declare(.dice.pick(Owners))
+        while .budget != 0
+        {
+            .statement()
+        }
+
+        .close()
+        .text.append("\n")
+    }
+
+    private mtd line(text: string)
+    {
+        for .indent
+        {
+            .text.append("    ")
+        }
+
+        .text.append(text)
+        .text.append("\n")
+    }
+
+    private mtd open()
+    {
+        .line("{")
+        .indent += 1
+    }
+
+    private mtd close()
+    {
+        .indent -= 1
+        .line("}")
+    }
+
+    private mtd newName()->String
+    {
+        .names += 1
+        return Format.toString("v%", .names)
+    }
+
+    // Returns a place of this kind, or nothing.
+    private mtd find(kind: StrictKind)->String
+    {
+        var found: Array!{u32}
+        for ref place, i in .places where place.kind == kind
+        {
+            found.add(cast(u32, i))
+        }
+
+        return found.isEmpty() ? "" : .places[found[.dice.below(found.count)]].text
+    }
+
+    private mtd add(text: String, kind: StrictKind)
+    {
+        .places.add(StrictPlace{text: text, kind: kind, base: text})
+        if kind == .Box
+        {
+            .places.add(StrictPlace{text: Format.toString("%.name", text), kind: .Name, base: text})
+            .places.add(StrictPlace{text: Format.toString("%.numbers", text), kind: .Numbers, base: text})
+        }
+    }
+
+    // Returns an expression of this kind that shows something here, or nothing.
+    private mtd view(kind: StrictKind)->String
+    {
+        switch kind
+        {
+        case .Text:
+            let choice = .dice.below(6)
+            let name   = .find(choice < 4 ? .Name : .Row)
+            let text   = .find(.Text)
+            if not text.isEmpty() and .dice.chance(25)
+            {
+                let other = .find(.Text)
+                switch .dice.below(3)
+                {
+                case 0:  return text
+                case 1:  return Format.toString("same(%)", text)
+                default: return Format.toString("choose(%, %)", text, other)
+                }
+            }
+
+            let shown = .find(.Shown)
+            if not shown.isEmpty() and .dice.chance(25)
+            {
+                return Format.toString("%.text", shown)
+            }
+
+            if name.isEmpty()
+            {
+                return ""
+            }
+
+            return .dice.chance(70) ? Format.toString("%.toString()", name) : Format.toString(choice < 4 ? "textOf(ref %)" : "textOf(%)", name)
+
+        case .One:
+            let one = .find(.One)
+            if not one.isEmpty() and .dice.chance(25)
+            {
+                return one
+            }
+
+            let numbers = .find(.dice.chance(70) ? .Numbers : .Some)
+            return numbers.isEmpty() ? "" : Format.toString("ref %[0]", numbers)
+
+        case .Row:
+            let names = .find(.Names)
+            return names.isEmpty() ? "" : Format.toString(.dice.chance(60) ? "ref %[0]" : "firstOf(ref %)", names)
+
+        case .Some:
+            let numbers = .find(.Numbers)
+            return numbers.isEmpty() ? "" : Format.toString("%.toSlice()", numbers)
+
+        default:
+            let text = .view(.Text)
+            return text.isEmpty() ? "" : Format.toString("Shown{%}", text)
+        }
+    }
+
+    // Declares a variable, and uses it at once: a variable that nothing reads is an error.
+    private mtd declare(kind: StrictKind)
+    {
+        let name = .newName()
+        switch kind
+        {
+        case .Number:
+            .line(Format.toString("var % = 1_u32", name))
+
+        case .Name:
+            let from = .find(.Name)
+            if not from.isEmpty() and .dice.chance(25)
+            {
+                .line(Format.toString(.dice.chance(50) ? "var % = #move %" : "var % = %", name, from))
+            }
+            else
+            {
+                .line(Format.toString("var % = String.from(\"ab\")", name))
+            }
+
+        case .Numbers:
+            .line(Format.toString("var %: Array!{u32}", name))
+            .line(Format.toString("%.add(1)", name))
+
+        case .Names:
+            .line(Format.toString("var %: Array!{String}", name))
+            .line(Format.toString("%.add(String.from(\"cd\"))", name))
+
+        case .Box:
+            .line(Format.toString("var % = Box{name: String.from(\"ef\")}", name))
+            .line(Format.toString("%.numbers.add(1)", name))
+
+        default:
+            let value = .view(kind)
+            if value.isEmpty()
+            {
+                return
+            }
+
+            .line(Format.toString("var % = %", name, value))
+        }
+
+        .add(name, kind)
+        .read(name, kind)
+    }
+
+    // Reads what is behind a place.
+    private mtd read(place: string, kind: StrictKind)
+    {
+        switch kind
+        {
+        case .Number:         .line(Format.toString("use(%)", place))
+        case .Name:           .line(Format.toString("if %.length { use(%.toString()[0]); }", place, place))
+        case .Numbers, .Some: .line(Format.toString("if %.count { use(%[0]); }", place, place))
+        case .Names:          .line(Format.toString("if %.count { use(cast(u32, %[0].length)); }", place, place))
+        case .Box:            .line(Format.toString("use(cast(u32, %.numbers.count))", place))
+        case .Text:           .line(Format.toString("if %.count { use(%[0]); }", place, place))
+        case .One:            .line(Format.toString("use(deref %)", place))
+        case .Row:            .line(Format.toString("use(cast(u32, %.length))", place))
+        case .Shown:          .line(Format.toString("if %.text.count { use(%.text[0]); }", place, place))
+        }
+    }
+
+    // Changes what is behind a place, which can end what shows it.
+    private mtd change(place: string, kind: StrictKind)
+    {
+        let choice = .dice.below(5)
+        switch kind
+        {
+        case .Number:
+            .line(Format.toString("% += 1", place))
+
+        case .Name, .Row:
+            switch choice
+            {
+            case 0:  .line(Format.toString("%.clear()", place))
+            case 1:  .line(Format.toString(kind == .Name ? "wipe(ref %)" : "wipe(%)", place))
+            case 2:  .line(Format.toString(kind == .Name ? "% = String.from(\"gh\")" : "deref % = String.from(\"gh\")", place))
+            default: .line(Format.toString("%.append(\"xyz\")", place))
+            }
+
+        case .Numbers:
+            switch choice
+            {
+            case 0:  .line(Format.toString("%.clear()", place))
+            case 1:  .line(Format.toString("grow(ref %)", place))
+            case 2:  .line(Format.toString("if %.count { %.removeAt(0); }", place, place))
+            case 3:  .line(Format.toString("if %.count { %[0] += 1; }", place, place))
+            default: .line(Format.toString("%.add(2)", place))
+            }
+
+        case .Names:
+            switch choice
+            {
+            case 0:  .line(Format.toString("%.clear()", place))
+            case 1:  .line(Format.toString("if %.count { %[0].append(\"z\"); }", place, place))
+            case 2:  .line(Format.toString("if %.count { %.removeAt(0); }", place, place))
+            default: .line(Format.toString("%.add(String.from(\"ij\"))", place))
+            }
+
+        case .Box:
+            .line(Format.toString("% = Box{name: String.from(\"kl\")}", place))
+
+        case .One:
+            .line(Format.toString("deref % += 1", place))
+
+        case .Some:
+            .line(Format.toString("if %.count { %[0] += 1; }", place, place))
+
+        case .Text, .Shown:
+            let value = .view(kind)
+            if kind == .Shown and .dice.chance(50)
+            {
+                let text = .view(.Text)
+                if not text.isEmpty()
+                {
+                    .line(Format.toString("shows(ref %, %)", place, text))
+                }
+            }
+            else if not value.isEmpty() and value != place
+            {
+                .line(Format.toString("% = %", place, value))
+            }
+        }
+    }
+
+    // Writes some statements between braces, after the read of `place` when there is one.
+    private mtd block(place: string = "", kind = StrictKind.Number)
+    {
+        let count = .places.count
+        let group = .group
+        .open()
+        if place.count
+        {
+            .read(place, kind)
+        }
+
+        for 1 + .dice.below(4)
+        {
+            .statement()
+        }
+
+        .close()
+        .group = group
+        .places.resize(count)
+    }
+
+    private mtd statement()
+    {
+        .budget = .budget ? .budget - 1 : 0
+        let choice = .dice.below(100)
+        if .places.isEmpty() or choice < 12
+        {
+            .declare(.dice.chance(15) ? .Number : .dice.pick(Owners))
+        }
+        else if choice < 32
+        {
+            .declare(.dice.pick(Views))
+        }
+        else if choice < 52
+        {
+            let place = .places[.dice.below(.places.count)]
+            .change(place.text, place.kind)
+        }
+        else if choice < 70
+        {
+            let place = .places[.dice.below(.places.count)]
+            .read(place.text, place.kind)
+        }
+        else if .indent > 4
+        {
+            .line("use(1)")
+        }
+        else if choice < 76
+        {
+            .line("if flips()")
+            .block()
+        }
+        else if choice < 80
+        {
+            .line("for 2")
+            .block()
+        }
+        else if choice < 83
+        {
+            .line("scope")
+            .block()
+        }
+        else if choice < 85
+        {
+            .visit()
+        }
+        else if choice < 91
+        {
+            .lock()
+        }
+        else if choice < 93
+        {
+            .closure()
+        }
+        else
+        {
+            .tasks()
+        }
+    }
+
+    // Walks a list, by address.
+    private mtd visit()
+    {
+        let isText = .dice.chance(50)
+        let list   = .find(isText ? .Names : .Numbers)
+        if list.isEmpty()
+        {
+            return
+        }
+
+        let kind  = isText ? StrictKind.Row : StrictKind.One
+        let name  = .newName()
+        let count = .places.count
+        .line(Format.toString("for ref % in %", name, list))
+        .places.add(StrictPlace{text: name, kind: kind, base: name})
+        .block(name, kind)
+        .places.resize(count)
+    }
+
+    private mtd lock()
+    {
+        .line("scope")
+        .open()
+        .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "first" : "second"))
+        let place = .places[.dice.below(.places.count)]
+        .change(place.text, place.kind)
+        if .dice.chance(70)
+        {
+            .line("scope")
+            .open()
+            .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "first" : "second"))
+            .read(place.text, place.kind)
+            .close()
+        }
+
+        .close()
+    }
+
+    // Changes something in a closure, which runs later in the same task.
+    private mtd closure()
+    {
+        let place = .places[.dice.below(.places.count)]
+        if place.kind == .Text or place.kind == .Shown
+        {
+            return
+        }
+
+        let name = .newName()
+        .line(Format.toString(place.kind >= .Text ? "let % = func|%|()" : "let % = func|ref %|()", name, place.base))
+        .open()
+        .line(Format.toString("discard %", place.base))
+        .change(place.text, place.kind)
+        .close()
+        if .dice.chance(60)
+        {
+            .statement()
+        }
+
+        .line(Format.toString("%()", name))
+    }
+
+    // Declares a group, starts a task or waits for them.
+    private mtd tasks()
+    {
+        if .isTask
+        {
+            return
+        }
+
+        if .group.isEmpty()
+        {
+            .group = .newName()
+            .line(Format.toString("var %: Swag.TaskGroup", .group))
+            .line(Format.toString("try %.join()", .group))
+        }
+        else if .dice.chance(50)
+        {
+            .line(Format.toString("try %.join()", .group))
+            return
+        }
+
+        let place = .places[.dice.below(.places.count)]
+
+        // A view is copied into the task, and an owner is shown to it.
+        let isCopied  = place.kind == .Text or place.kind == .Shown
+        let isPointer = place.kind == .One or place.kind == .Row or place.kind == .Some
+        .line(Format.toString("%.spawn(func|% %, ref first, ref second|()", .group, isCopied ? "var" : isPointer ? "" : "ref", place.base))
+        let held = #move .places
+        .places = Array!{StrictPlace}{}
+        for ref item in held where item.base == place.base
+        {
+            .places.add(item)
+        }
+
+        .isTask = true
+        .open()
+        .line("discard first")
+        .line("discard second")
+        .line(Format.toString("discard %", place.base))
+        for 1 + .dice.below(2)
+        {
+            if .dice.chance(30)
+            {
+                .lock()
+            }
+            else if .dice.chance(50)
+            {
+                .change(place.text, place.kind)
+            }
+            else
+            {
+                .read(place.text, place.kind)
+            }
+        }
+
+        .indent -= 1
+        .line("})")
+        .isTask = false
+        .places = held
+    }
+}

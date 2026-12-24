@@ -386,8 +386,9 @@ cannot know what the program means, but the common forms can be seen in one func
 
 A condition on values is written once, on the function that needs it, and each call shows that it holds. The compiler
 knows what its tests, loops and clauses say, as differences between two numbers: `a <= b + 3`. It combines them in one
-step, without a solver. What it knows about a value in memory is forgotten at each call, and at each write that can
-reach it: a program that needs it longer copies the value in a `let` first. For the rest, the program has three
+step, without a solver. What it knows about a value in memory is forgotten at each write that can reach it, and at each
+call, unless the function `never writes`. A private function has this promise without a clause when its body keeps it. A
+program that needs the value longer copies it in a `let` first. For the rest, the program has three
 choices, all visible:
 
 | Choice | Cost |
@@ -415,6 +416,7 @@ that a function makes when its callers want them:
 | `waits` | Locks and waits | The window thread, audio |
 | `recurses` | A circle of calls | The largest stack (std.compiler.049) |
 | `varies` | What depends on the order of the tasks | Goldens, the compiler |
+| `writes` | Each store that the caller can see, each event that ends a place of the caller, locks and waits, and the calls that do not promise it | Callers that know something of memory |
 | `touches <disk, network, process>` | These calls | A module that only computes, `#run` (std.compiler.048) |
 
 A module can state a promise for everything it exports. Who imports it then knows without reading it.
@@ -567,6 +569,8 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
 6. **One function in four can need a clause**, where the first limit was one in five. A tool writes them.
 7. **`Children!{T}` holds the objects that have an `Up` field**, and the collections of `core` stay as they are. The other
    choice was that each collection calls the compiler to tell its elements who owns them.
+8. **`never writes` keeps what is known of memory across a call.** Without it, a loop on `list.count` that calls
+   `elementAt(list, i)`, which needs `index < list.count`, would test again at each turn.
 
 ### To take
 

@@ -6,7 +6,7 @@ using Core
 // Checks conditions on values, integers and effects.
 struct ValueChecker
 {
-    program: maybe *const Program     // The one of the last function
+    private effects: EffectReader
 }
 
 impl ValueChecker
@@ -14,7 +14,6 @@ impl ValueChecker
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
     {
-        discard findings
-        .program = function.program
+        .effects.check(function, findings)
     }
 }

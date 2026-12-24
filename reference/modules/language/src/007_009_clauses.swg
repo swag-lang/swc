@@ -7,8 +7,8 @@ result refers to, what it keeps, what it ends, which locks it takes. A clause is
 compiler, which refuses a name that does not exist, and it is part of the interface of the module.
 
 > WARNING:
-> The compiler does not check yet that the body does what its clauses say, and a call does not use
-> them. They are written now for the strict safety checks that come later.
+> The compiler checks `holds`, `lends`, `locks`, `waits` and `never locks` in a file with 'Swag.StrictSafety'.
+> It does not check the other clauses yet. They are written now for the checks that come later.
 
 A clause never takes part in overload resolution, unlike a condition. A function can have both,
 each one after its own `where`.
@@ -81,14 +81,18 @@ var Answer = 42_s32
 | `on Main` | The function runs on this executor |
 | `lends value to group` | The call leaves `value` to a task of `group` |
 
+In a file with 'Swag.StrictSafety', a public function without `locks` nor `never locks` can take any
+lock, so that nobody calls it with a lock held.
+
 # Effects
 `never` promises that a call does not do something: `panics`, `allocates`, `locks`, `waits`,
-`recurses`, `varies` (give another result for the same arguments), or `touches` followed by `disk`,
-`network` or `process`.
+`recurses`, `varies` (give another result for the same arguments), `writes` (change something that the
+caller can see), or `touches` followed by `disk`, `network` or `process`.
 */
 
 func half(value: s32)->s32
     where never allocates
+    where never writes
     where never touches disk
 {
     return value / 2

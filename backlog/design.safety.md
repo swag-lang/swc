@@ -27,7 +27,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: seven [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
   that is not strict stays in the language at the end.
 - Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
@@ -81,6 +81,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `src/semantic/strict/memory.swg` receives each strict function with its code, its marks and the signatures, and checks
   nothing yet. A prototype of the two walks [measured](../docs/design/safety/measures.md) 11 to 25% of today's analyses, and
   refused 306 of the 368 memory errors of `tests/sanity`, with summaries in place of the signatures.
+- Evidence: today's analyses also report in a strict source, such as `sanity_err_borrow_invalidated` on the line of a
+  `strict_err_ended_view`, or `sanity_err_borrow_escape`: the suite then rejects 6 of the 19 cases `memory.*` of
+  `tests/strict/open`. Proposal: a function of a strict source gets the errors of the strict checker only, once it judges views.
 - Next: the events and the origins of the [design](../docs/design/safety/README.md#storage-and-views), then the clauses of the body
   against those of the signature, then what a private function does, found in its file.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
@@ -88,25 +91,78 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
-- Evidence: `src/semantic/strict/threads.swg` checks nothing yet, and the attributes `Level`, `LevelOrder`, `GuardedBy`, the lending
-  capture `const name`, the scoped lock and `Children` lent to a task do not exist.
+- Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
+  modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
+  `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
+  loop, and the globals that code can write. Nothing checks yet the executors, the channels and the stale values.
+- Evidence: `threads.outlives.swg` stays in `open` until a strict function has the errors of the strict checkers only: today's
+  `sanity_err_borrow_escape` comes on the same lines (design.safety.004).
+- Evidence: the elements that `opIndexPtr` of `Core.Array` and `Core.StaticArray` gives are taken as apart, by the names of these types.
+  Question: any other collection needs a way to say it. Proposal: a clause of the runtime and `core` only.
+- Evidence: two parts of one array that a constant does not separate are refused in one loop, since nothing compares their bounds.
+- Evidence: a view of guarded storage that outlives the scope of its lock needs the origins of the views (design.safety.004):
+  `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
+- Evidence: a lock without a level that a function takes is below every level of its module. An allocator that the program brings belongs
+  to the runtime for the levels: one that takes a lock of the program is not seen.
+- Question: a function can only name one level in `locks`, so one that takes locks of two modules that have no order says nothing.
+  Taken instead: `locks Beta`, the name of a module, stands for all of its locks.
+- Evidence, found by the attack: a closure that captured `low` by value, takes `low.lock` and then uses `low.count`, is refused, in a task
+  as in a partition: `threads.captured_guard.swg`. A capture by value does not change.
+- Hole, found by the attack: `Swag.helpUntil` without a lock is accepted, in a task and elsewhere. The design refuses it in a task, and
+  wants a time limit elsewhere: `threads.help_until.swg`.
+- Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
+  moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
+- Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
+  loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
+- Question: the design does not say what a lock without a level is. Taken: it is right alone or under a lock of a module that imports
+  this one, and refused with any other one.
+- Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
-  lending and its end at `join`, then the levels.
+  with `const name` in a capture and `lends values` alone, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 
 ### design.safety.006 — Check values and effects in strict sources
 
-- Evidence: `src/semantic/strict/values.swg` checks nothing yet. `never` is read with the signature, and `where <condition>` on a value
-  that is only known when the program runs is still refused.
-- Next: std.compiler.050 first, since it proves the tests that stay. Then the effects, then the conditions.
+- Evidence: `valueseffect.swg` checks `never`, and `valuescircle.swg` finds the functions that call each other. A call does all that its
+  callee does not deny, and only the body of a function that its source alone can call is read.
+- Evidence: a call through a function value or an interface is always refused, even when the interface has the clause. A test that
+  `Swag.Safety` turns off inside a function that never panics is not seen: this should be an operation of trusted code.
+- Evidence: a test on a value in memory, such as `if i < list.count { list.items[i] }` with two reads of the count, is not
+  proven yet. `where <condition>` on a value that is only known when the program runs is still refused.
+- Evidence: a function that never writes can write its own variables, its result and its error, and nothing else.
+  `values.writes_new.swg`, which writes what it just allocated, is refused too: such a block is not told from the storage of
+  the caller yet.
+- Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
+  Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
+  or an integer that is not proven keeps its test, and is an error only where `never panics` is.
+- Evidence: `values.writes.swg` and `values.condition.later.swg` hold the cases of `never writes`. A strict caller needs this
+  promise on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in `tests/strict/support`.
+- Question: a private function that writes only through its parameter, called with a variable of the caller, is refused in
+  `fillsLocal`: the promise is one bit, and does not say which parameter is written.
+- Evidence: `values.writes_closure.swg` is refused in the same way: a closure that writes what it captured by reference.
+- Hole, found by the attack: `never varies` accepts the address of an object as a value, which the design refuses
+  (`values.varies_address.swg`).
+- Evidence, found by the attack: a write through a view of a variable of the function, held in a structure, is refused as one of the
+  caller: `values.writes_local_view.swg`.
+- Next: the conditions at the calls and `Swag.prove`, with the reads of memory that nothing changed. Then the clauses of interfaces
+  and of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 
 ### design.safety.007 — Attack the checkers of strict safety
 
-- Evidence: the [counterexamples](../docs/design/safety/counterexamples.md) were found on paper, and nothing compiles them.
-- Next: write them in `tests/strict`, right programs as well as wrong ones. Then the generator, and the interpreter that watches
-  who owns each byte.
+- Evidence: the cases are in `tests/strict/open`, wrong functions and the nearest right ones, with the errors that they should have.
+  `tests/strict/support` stands for `core`, which a suite cannot import.
+- Question: the design refuses "a pointer field without a mark", and `swc audit` counts `*T` and `[*] T` only. The cases do the
+  same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
+- Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
+  only read with stand-ins for these names.
+- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random. Of 4000 functions, 1115 can stop
+  in a deadlock or take two locks in two orders, and the checkers refuse all of them. The views and the lent storage are not judged
+  yet: 160 accepted functions use an ended view, and 376 have a race.
+- Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
+  interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
+- Next: the variants of the cases that the checkers judge, then more forms in the generator: handles, interfaces, guarded storage.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

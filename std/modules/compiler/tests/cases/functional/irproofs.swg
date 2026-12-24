@@ -2,10 +2,29 @@
 
 using Core
 
+// Checks that the only functions of two modules return the same number, or stop at the same test.
+private func requireSame(seed: u64, source, module: *const IrModule)
+{
+    const Inputs = 24
+    var dice = IrDice{seed}
+    for Inputs
+    {
+        let args   = IrGuardRandomizer.arguments(ref dice)
+        var first  = IrInterpreter{module: source, steps: 20000}
+        var last   = IrInterpreter{module: module, steps: 20000}
+        let wanted = first.run(0, args)
+        let found  = last.run(0, args)
+        if wanted != found or first.trap != last.trap
+        {
+            Console.println("seed ", seed, " (", args[0], ", ", args[1], ", ", args[2], ", ", args[3], "): trap ", first.trap, " became ", last.trap)
+            Swag.require(false)
+        }
+    }
+}
+
 // Removes the tests of random functions that can be proven, and compares what stops them, or what they return.
 #test
 {
-    const Inputs = 24
     var removed:   u32
     var optimizer: Optimizer
     for seed in seedCount(1500)
@@ -30,23 +49,36 @@ using Core
         }
 
         removed += before - countOf(ref module, 0, .Branch)
-        var dice = IrDice{seed}
-        for Inputs
-        {
-            let args   = IrGuardRandomizer.arguments(ref dice)
-            var first  = IrInterpreter{module: ref source, steps: 20000}
-            var last   = IrInterpreter{module: ref module, steps: 20000}
-            let wanted = first.run(0, args)
-            let found  = last.run(0, args)
-            if wanted != found or first.trap != last.trap
-            {
-                Console.println("seed ", seed, " (", args[0], ", ", args[1], ", ", args[2], ", ", args[3], "): trap ", first.trap, " became ", last.trap)
-                Swag.require(false)
-            }
-        }
+        requireSame(seed, ref source, ref module)
     }
 
     Swag.require(removed > 1000)
+}
+
+// Does the same for the tests that go before a loop. The loops that some of the arguments cannot run safely stay.
+#test
+{
+    var copied: u32
+    var optimizer: Optimizer
+    for seed in seedCount(4000)
+    {
+        let source   = IrGuardRandomizer.build(seed)
+        var module   = source
+        let function = ref module.functions[0]
+        discard optimizer.cfg.run(function)
+        optimizer.graph.forgetValues()
+        optimizer.graph.build(function)
+        optimizer.graph.findLoops()
+        if optimizer.safeLoops.run(function, ref optimizer.graph)
+        {
+            copied += 1
+            discard optimizer.cfg.run(function)
+            Swag.require(verifyModule(ref module).isValid())
+            requireSame(seed, ref source, ref module)
+        }
+    }
+
+    Swag.require(copied > 100, Format.toString("% functions", copied))
 }
 
 // Optimizes them entirely, and runs them in machine code too.
@@ -65,8 +97,8 @@ using Core
     }
 }
 
-// Returns how many tests the function `run` of a source keeps.
-private func stopsOf(source: string, caller: Swag.SourceCodeLocation)->u32
+// Optimizes a source, and returns its module with the function `run`.
+private func optimized(source: string, caller: Swag.SourceCodeLocation)->{module: IrModule, run: u32}
 {
     let file = SourceFile.fromText("proofs.swg", source)
     var unit: SyntaxUnit
@@ -78,24 +110,22 @@ private func stopsOf(source: string, caller: Swag.SourceCodeLocation)->u32
         Swag.panic(it.message.toString(), caller)
     }
 
-    for ref function in program.module.functions where function.name == "run"
-    {
-        function.isKept = true
-    }
-
-    optimizeModule(ref program.module, .Full)
+    var run = NoValue
     for ref function, i in program.module.functions where function.name == "run"
     {
-        return countOf(ref program.module, cast(u32, i), .Trap)
+        function.isKept = true
+        run             = cast(u32, i)
     }
 
-    Swag.require(false)
-    return 0
+    Swag.require(run != NoValue)
+    optimizeModule(ref program.module, .Full)
+    return {#move program.module, run}
 }
 
 private func requireStops(source: string, count: u32, caller = #callerlocation)
 {
-    let found = stopsOf(source, caller)
+    let program = optimized(source, caller)
+    let found   = countOf(ref program.module, program.run, .Trap)
     if found != count
     {
         Swag.panic(Format.toString("% tests stay instead of %", found, count), caller)
@@ -191,4 +221,52 @@ private func requireStops(source: string, count: u32, caller = #callerlocation)
     requireStops("func run(a: [..] u32, i, j: u64)->u32 => i <= j ? a[j] ^ a[i] : 0", 1)
     requireStops("func run(a: [..] u32, i, j: u64)->u32 => i >= j ? a[j] ^ a[i] : 0", 2)
     requireStops("func run(p: maybe *u32)->u32 { if p { return deref p }; return 0 }", 0)
+}
+
+// Checks that the only loop of a source has a form without a test, where a turn is a single block.
+private func requirePlainLoop(source: string, isPlain = true, caller = #callerlocation)
+{
+    let program  = optimized(source, caller)
+    let function = ref program.module.functions[program.run]
+    var found:   bool
+    for ref block, i in function.blocks
+    {
+        let last = ref function.code[block.first + block.count - 1]
+        found = found or last.op == .Branch and (last.a == i or last.b == i)
+    }
+
+    if found != isPlain
+    {
+        Swag.panic("the loop does not have the form that the test wants", caller)
+    }
+}
+
+// What a test needs for all the turns is tested once before the loop.
+#test
+{
+    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32; for i in n { t ^= a[i] }; return t }")
+    requirePlainLoop("func run(a: [..] u32, lo, hi: u64)->u32 { var t = 0_u32; for i in lo until hi { t ^= a[i] }; return t }")
+    requirePlainLoop("func run(a: [..] u32, n: s32)->u32 { var t = 0_u32; for i in n { t ^= a[i] }; return t }")
+    requirePlainLoop("func run(a, b: [..] f32, k: f32) { for i in b.count { a[i] += k * b[i] } }")
+    requirePlainLoop("func run(p: maybe [*] u32, n: u64)->u32 { var t = 0_u32; for i in n { t ^= p![i] }; return t }")
+
+    // A test that depends on what the loop reads stays, and so does its loop.
+    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32; for i in n { t += a[i] }; return t }", isPlain: false)
+    requirePlainLoop("func run(a: [..] u32, n: u64)->u32 { var t = 0_u32; for _ in n { t = a[t] }; return t }", isPlain: false)
+}
+
+// When it does not hold, the first turns run, and the program stops where it did.
+#test
+{
+    let loop = "var g: [8] u32\nfunc run(a: [..] u32, lo, hi: u64)\n{ for i in lo until hi\n { g[i & 7] = 1\n g[i & 7] += a[i] } }\n#main { var a: [3] u32; run(a, 0, 3); Swag.print(g[2]); %; Swag.print(9) }"
+    expectTrap(Format.toString(loop, "run(a, 1, 4)"), .Bounds, 5, 16)
+    expectTrap(Format.toString(loop, "run(a, 3, 4)"), .Bounds, 5, 16)
+    expectTrap(Format.toString(loop, "run(a, 0, Swag.U64.Max)"), .Bounds, 5, 16)
+    expectOutput(Format.toString(loop, "run(a, 9, 4)"), "19")
+    let signed = "func run(a: [..] u32, lo, hi: s32)->u32\n{ var t = 0_u32\n for i in lo until hi { t ^= a[i] }\n return t }\n#main { var a: [3] u32 = [1, 2, 4]; Swag.print(run(a, 0, 3)); Swag.print(run(a, %)) }"
+    expectOutput(Format.toString(signed, "1, 3"), "76")
+    expectTrap(Format.toString(signed, "-1, 2"), .Bounds, 3, 32)
+    expectTrap(Format.toString(signed, "0, 4"), .Bounds, 3, 32)
+    let absent = "func run(p: maybe [*] u32, n: u64)->u32\n{ var t = 0_u32\n for i in n { t ^= p![i] }\n return t }\n#main { Swag.print(run(null, 0)); Swag.print(run(null, 1)) }"
+    expectTrap(absent, .NullAddress, 3, 21)
 }

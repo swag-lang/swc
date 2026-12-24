@@ -19,22 +19,28 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `valgrind --tool=callgrind` for the instructions, and `bench/compression-benchmark`, `bench/video-benchmark` and
   `sema` built with the tests of `Swag.SafetyWhat.BoundCheck` and `Overflow` only. The prototype is not in the
   repository, so these commands cannot be repeated without it.
-- Next: the owner reads the numbers in design.safety.002. The cost of threads, levels and values, and the cost of the tests
-  after std.compiler.050, remain to be measured with their own step.
-- Done when: the decisions of design.safety.002 are taken from these numbers.
+- Next: measure the cost of the threads, the levels and the values with their own step, and the one of the tests after
+  std.compiler.050.
+- Done when: the cost of the threads, the levels, the values and the remaining tests is in this entry.
 - Related: std.compiler.029, std.compiler.046, std.compiler.047, std.compiler.050, language.design.067,
   language.design.071, language.parallelism.014, language.parallelism.015, language.parallelism.016
 
-### design.safety.002 — Take the decisions of the strict safety design
+### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: the design lists six [decisions](../docs/design/safety/README.md#decisions-to-take): the clauses after
-  `where`, the tests in `release`, `ends any`, `Up` in a collection, the clauses on private functions, and the end of
-  the old rules.
-- Evidence: two limits do not hold, so the design changes before step 1. The [measures](../docs/design/safety/measures.md)
-  suggest four changes: no clause for the locks of the imported modules, clauses of private functions inferred in their
-  file, the guarantee in `release-safe` until std.compiler.050 is done, and windows released at the end of the frame. With
-  the first two, 21% of the functions still need a clause, and 30% in `gui`: the limit has to move, or `ends` of the
-  receiver becomes a default.
-- Next: the owner chooses, with the numbers of design.safety.001.
+- Evidence: six [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24 from the numbers of
+  design.safety.001. Two are left: how a collection tells its elements who owns them (`Up`), and whether code that is not
+  strict stays in the language at the end.
+- Next: the owner chooses the first one before the memory checker starts, the second one before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
-- Related: design.safety.001
+- Related: design.safety.001, design.safety.003
+
+### design.safety.003 — Build the foundation of strict safety
+
+- Evidence: every checker of the [migration](../docs/design/safety/migration.md#step-1-foundation) reads the same table of
+  signatures, which does not exist. `where` already takes a condition on the type of a generic parameter.
+- Next, in this order: the clauses in the parser, the formatter, the documentation and the reference, without a meaning;
+  the table of the signatures, in the interface of a module too; `Own`, `Handle`, `Up` and the marks of fields;
+  `#[Swag.Trusted]` and `#[Swag.Strict]`; `swc fix --clauses` and `swc audit`.
+- Done when: the tool has written the clauses of `swagvault` and `core`, both programs are the same as before, and `sema`
+  is not slower.
+- Related: design.safety.001, std.compiler.046, std.compiler.047

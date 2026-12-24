@@ -1,8 +1,8 @@
 # Strict safety
 
-Status: proposal. Nothing here is in the compiler yet, and every spelling can change until the
-[decisions](#decisions-to-take) are taken. The order of the work is in [migration.md](migration.md), and its open
-entries in [design.safety.md](../../../backlog/design.safety.md).
+Status: the foundation is being built, and no rule is checked yet. The [decisions](#decisions) that are taken are given
+as such, the others are still questions. The order of the work is in [migration.md](migration.md), its open entries in
+[design.safety.md](../../../backlog/design.safety.md), and what the design rests on was [measured](measures.md).
 
 Today Swag finds mistakes: what the compiler cannot prove, it says nothing about. Strict safety gives a guarantee:
 what the compiler cannot prove, it refuses. The program states what the compiler cannot see from one function alone,
@@ -11,19 +11,23 @@ costs little, and an answer in a second is worth a lot.
 
 ## The guarantee
 
-In a program whose modules are all strict, whose [trusted](#trusted-code) blocks keep the promise that they state, and
-that keeps the tests of its values, see the second [decision](#decisions-to-take):
+In a program built in `release-safe`, whose modules are all strict, and whose [trusted](#trusted-code) blocks keep the
+promise that they state:
 
 | Fault | What excludes it |
 | --- | --- |
 | Use after release, double release, a view that outlives its storage | Proven |
 | Null, uninitialized storage, a wrong case of a tagged union, a forged type | Proven, or excluded by the language |
-| Index out of range, division by zero, integer overflow | Proven, or a test that stays in `release` |
+| Index out of range, division by zero, integer overflow | Proven, or a test that stays in the program |
 | Data race | Proven |
 | Deadlock between locks, tasks, channels and executors of the program | Proven |
 | Lock that is never released, wakeup that is lost | Excluded by the types, or a time limit |
 | Decision on a value read under a lock that was released since | Proven inside a function |
 | A stop that the signature does not tell, where the program asks for none | Proven |
+
+`release` proves the same things and leaves the tests out, so it has the guarantee only where nothing had to be tested.
+The audit says which functions these are. `release` gets the tests too, and with them the guarantee, once they
+[cost](#limits-that-the-design-accepts) what the design accepts.
 
 What it does not say:
 
@@ -39,7 +43,7 @@ What it does not say:
 ## Principles
 
 1. **One function at a time.** A body is checked with the signatures of what it calls, never with their bodies. No
-   order between functions, no summary to settle, no pass on the whole program.
+   summary to settle, no pass on the whole program. The only order is the one of the private functions of a file.
 2. **The program proves, the compiler checks.** The compiler never searches. When a rule needs a fact that it cannot
    see at once, it asks for a statement and names it.
 3. **What is unknown is refused.** This is the difference with the analyses of today, whose silence means nothing.
@@ -149,12 +153,18 @@ mtd const at(index: u64)->*const T
 | `lends <place> to <group>` | The call leaves nothing to a task, not even until its end |
 | `holds <lock>`, `ends tls` | The call needs no lock, and does not run another task here |
 | `<condition>` on values | No condition |
-| `locks <level>`, `waits <level>` | The call takes no lock and waits for nothing |
+| `locks <level>`, `never locks` | The call may take any lock, so nobody can make it with a lock held |
+| `waits <level>` | The call waits for nothing, except for a lock |
 | `on <executor>` | The function runs anywhere |
 | `never <effect>` | No promise, see [effects](#effects) |
 
 The places are parameters, their fields and globals. They replace the names of lifetimes: `result from source.text`
 says more than `'a`, and there is nothing to declare or to pass along.
+
+A private function needs no clause. The compiler reads what its body does, the functions that it calls before it, inside
+its file only. When private functions call each other in a circle, one of them has its clauses written. What was found
+is in the table of the signatures like the rest, for the code of the file that is copied elsewhere. A clause that is
+written is checked, and is then what the callers see.
 
 These rules make a call safe without its body:
 
@@ -163,9 +173,15 @@ These rules make a call safe without its body:
   they are the same.
 - An error that a call raises shows all of its view parameters, unless its type owns what it says.
 - A place whose content was moved out by a call has received another value, or its type is `maybe`.
-- `ends any Wnd` ends every view of a `Wnd`, or of what it holds, that the caller has. A handler of a click can close
-  any window: the code after the call goes back to its `Handle`. `pin` keeps one object alive for a block, and its
+- `ends any Wnd` ends every view of a `Wnd`, or of what it holds, that the caller has: the code after the call goes back
+  to its `Handle`. `pin` keeps one object alive for a block, and its
   release then waits for the end of the block. If its owner goes first, its `Up` is cleared.
+
+A type whose objects are reached from everywhere, such as `Wnd`, does not release them where they are closed. It gives
+them to the loop that owns them, which releases them between two events. Closing a window then ends nothing, a handler
+of a click needs no clause, and `ends any Wnd` stays on the functions that run this loop: the ones that open a modal
+dialog, mostly. `gui` works like this already. In it, 102 functions need the clause, and not
+[1,918](measures.md#4-classes-and-correct-functions-that-are-refused).
 
 A call through `func`, a closure or an interface follows the clauses of its type. A type without clauses accepts only
 functions that need none. An override cannot do more than what its interface states. A closure can change what it
@@ -251,7 +267,7 @@ to storage that others can reach, so only what the element owns belongs to the p
 can share only this part.
 
 A partition that the form does not show, such as `values[order[index]]`, goes through `Swag.Partition`, which tests at
-run time that no index comes twice. The test stays in `release`.
+run time that no index comes twice. The test stays in the program.
 
 ### Guarded storage
 
@@ -313,6 +329,9 @@ The proof needs that a task that has started owes each thing that is waited for:
   other.
 - `where locks Cache` gives the lowest level that a function can take, itself or through its calls. The function is
   refused if a call takes a lower one than it says. A caller that holds a level needs it to be lower than this one.
+- Without `locks` nor `never locks`, a function can take any lock. It is called freely, but never by who holds one. So
+  only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
+  lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
 - Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same
   one once.
 - `tryLock` waits for nothing, and can be used at any level. What is taken still counts for the next waits. In a loop,
@@ -324,7 +343,7 @@ The proof needs that a task that has started owes each thing that is waited for:
 | --- | --- |
 | Lock taken twice by the same task | The same level is not above itself |
 | `join` | The children wait only for levels above all that the parent owes at the `join`. The parent runs the children that nobody started |
-| Callback under a lock | The type of the callback says what it locks. Without a clause, nothing |
+| Callback under a lock | The type of the callback says what it locks. Without a clause, it is refused there |
 | Channel, promise | The general rule. An end that is dropped closes, so that no wait is forgotten |
 | Barrier | Arriving and waiting are one operation. A task has one part, and a part that is dropped has arrived for all that follows |
 | Condition | `lock.waitUntil(condition)` gives back its lock and takes it again, so this lock is the highest one held. The condition only reads what the lock guards, and each change of it wakes who waits. Nobody owes the change, so it needs a time limit. A promise or a channel, whose end is owed, replaces it elsewhere |
@@ -369,7 +388,7 @@ choices, all visible:
 | Choice | Cost |
 | --- | --- |
 | Test the condition, and handle the other case | A test |
-| Leave it: the function stops when it is false | A test that stays in `release`, counted by the audit |
+| Leave it: the function stops when it is false | A test that stays in the program, counted by the audit |
 | Write the steps with `Swag.prove`, each one following from the last | None in the program |
 
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
@@ -409,7 +428,7 @@ remove `const`, or leave a `lock` to be released elsewhere. The clauses of its f
 The text says why the block is right, for the next reader.
 
 - An application refuses these blocks unless its `module.swg` accepts them.
-- `swc audit` lists them for a module and all that it imports, with the tests that stay in `release` and the modules
+- `swc audit` lists them for a module and all that it imports, with the tests that stay in the program and the modules
   that are not strict. Two runs can be compared, so that a change that adds one is seen.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.
@@ -454,7 +473,8 @@ can share its check.
 | All the safety analyses of a strict module | Half of the instructions of today's analyses on the same module |
 | `sema` on `core`, `gui`, `pixel`, `swagscope` | Not slower than today |
 | After an edit in one body | Nothing for the functions that did not change |
-| Tests that stay in `release` | 3% on the median of `bench`, and 10% on the worst one, or the program can prove them |
+| Tests of values, before `release` keeps them | 3% on the median of `bench`, and 10% on the worst one |
+| Functions with a clause to write | One in four over the workspaces. A module over two in five says why |
 | Any rule | A cost nearly proportional to the size of the function |
 
 These are goals. A [prototype](measures.md) of the memory checker takes 11 to 25% of the instructions of today's
@@ -523,23 +543,27 @@ are not known.
 | Only messages between tasks, without shared storage | Copies images and geometry that several tasks can read in place |
 | Finding deadlocks at run time | Finds the ones that happen, on the machine where they happen |
 
-## Decisions to take
+## Decisions
 
-1. **Clauses after `where`**, as here, or attributes. `where` reads better and needs work in the parser, the formatter
-   and the documentation. The rest of the proposal uses attributes that exist or follow their form.
-2. **Tests in `release`.** The guarantee needs them. `release` can keep them for strict modules, or `release-safe` can
-   become the configuration that has the guarantee. Their [cost](measures.md#3-tests-that-stay-in-release) is 17% on
-   the median, so the proposal is now `release-safe`, until std.compiler.050 brings it under the limit.
-3. **Classes, such as `ends any Wnd.items`.** They make aliases safe without exclusive references, and end more views
-   than needed. A handler of a click then says `ends any Wnd`, and its callers go back to a `Handle`. The alternatives
-   are to delay every release of a window to the end of the event, which `gui` could do alone, or exclusive access for
-   some types. `gui` already delays them, and with this rule
-   [102 of its functions](measures.md#4-classes-and-correct-functions-that-are-refused) need the clause and not 1,918:
-   this is now the proposal.
-4. **`Up` in a collection.** `Array!{Own!{Wnd}}` has to tell its elements who owns them. Either the collections of
-   `core` call the compiler for this, or only a field of the runtime type `Children!{T}` can hold them.
-5. **Clauses on private functions.** The proposal asks for them everywhere, which is what makes each body independent.
-   Inferring them in a file would be shorter, and would bring back an order inside this file. With
-   the clauses as written here, [32% of the functions](measures.md#1-functions-that-need-a-clause) need one, over the
-   limit of 20%. Inferring the private ones, with no clause for the locks of the imported modules, gives 21%.
-6. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.
+### Taken
+
+On 2026-12-24, by the owner, with the [measures](measures.md):
+
+1. **Clauses after `where`**, and not attributes. The rest uses attributes that exist or follow their form.
+2. **The guarantee is in `release-safe`.** The tests cost 17% on the median, too much for `release`, until
+   std.compiler.050 proves most of them.
+3. **Windows end between two events.** The classes, such as `ends any Wnd.items`, stay in the design, but a handler does
+   not need one.
+4. **Private functions have no clause.** This costs an order inside a file, and the clause of one function in five.
+5. **`locks` is said only by what runs under a lock.** The first idea was that a lock of an imported module needs no
+   clause. It had a hole: a callback of an application can take a lock of `gui` that `gui` holds while it calls it, and
+   its signature would not have said so.
+6. **One function in four can need a clause**, where the first limit was one in five. A tool writes them.
+
+### To take
+
+1. **`Up` in a collection.** `Array!{Own!{Wnd}}` has to tell its elements who owns them. Either the collections of
+   `core` call the compiler for this, or only a field of the runtime type `Children!{T}` can hold them. The memory
+   checker needs the answer first, since most of the correct functions that the prototype refused have a link to a
+   parent.
+2. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.

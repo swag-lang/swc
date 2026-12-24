@@ -10,8 +10,8 @@ modules of `std` and `apps` that hold the most code. The language did not change
 | 3. Tests of indices and integers kept in `release` | 17% on the median of the codecs, the video and `swc`, 75% on the worst one | 3% and 10% | No |
 | 4. `ends any` in `gui`, and what it refuses | 8% of the functions, and 0.6% more of them refused | None | See below |
 
-Two of the limits do not hold. By the gate of step 0, the design changes before step 1. The changes that the numbers
-suggest are at the end of each section.
+Two of the limits did not hold, and the design changed before step 1: see its [decisions](README.md#taken). What the
+numbers suggested is at the end of each section.
 
 ## How it was measured
 
@@ -66,6 +66,12 @@ private functions (22% of the functions) in their file. Together they give the l
 and the three applications stay over the limit. So either the limit moves, since `swc fix --clauses` writes the
 clauses, or `ends` of the receiver also becomes a default for the methods that are not `const`. This last change would
 refuse more callers, and was not measured.
+
+**What was chosen:** the idea on the locks had a hole. A callback of an application can take a lock of `gui`, and `gui`
+can call it with this lock held. So a function says what it locks only when something calls it with a lock held. Counted as
+every function below one that takes a lock, which is more than what really runs under it: 13% of the functions, without
+the private ones. With the memory, 24.5% of all need a clause: 11% of `core`, 27% of `gui`, 29% of `swagvault`, 16% of
+`swagscope`, 38% of `prism` and 56% of `compiler`, where one function holds a lock around most of the work.
 
 ## 2. Cost of a checker with two walks
 

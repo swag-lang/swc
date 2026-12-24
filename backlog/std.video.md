@@ -202,18 +202,23 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: end-to-end version 0 decode narrows the gap with byte-exact static, rotating, and
   alternate-reference controls.
 
-### std.video.045 — Write transform-coded AVIF and read its sequences
+### std.video.045 — Write transform-coded AVIF
 
-- Evidence: AVIF stills of the three AV1 profiles decode, with grids, overlays and alpha. The writer
-  still codes palettes only: on two matched-fidelity photos, its compact output was about 2.3–2.5 times
-  the size of libaom output, and it writes no alpha. Image sequences and PQ or HLG stills are refused.
+- Evidence: the AVIF writer codes palettes only: on two matched-fidelity photos, its compact output was
+  about 2.3–2.5 times the size of libaom output, and it writes no alpha.
   [libavif converter and codec support](https://github.com/AOMediaCodec/libavif/blob/main/README.md)
-- Next: give the writer quantized transforms with an alpha item, then open `avis` tracks through the
-  timed AV1 decoder. Confirm the reader with a real 3200 × 2133 High 4:4:4 photograph of 128-pixel
-  superblocks; only synthetic pictures of that shape were compared.
-  [Save In demo AVIF](https://github.com/gyng/save-in/blob/cb9b8a3a4e59b7f88bc24e735dc945481db1e4fd/docs/store/assets/demo-photo.avif)
+- Known: the parts of the native decoder can serve an encoder that reconstructs what it codes:
+  `predictIntra`, `addInverseTransform`, `addChromaFromLuma`, `FrameFilters`, `BlockGrid` and the default
+  `SymbolTables` in `src/decode/av1/`. Those tables hold 32768 minus the cumulative frequency, the reverse of what
+  `SymbolWriter` in `src/encode/avif/bits.swg` takes. Forward transforms, quantization, coefficient coding and the
+  choice of blocks do not exist. The writer has one tile, 4096 samples a side and 8,912,896 pixels, so a picture of
+  12 megapixels needs tiles and a higher level. `writeHeader` in `src/encode/heif/jpeg.swg` writes one item only:
+  alpha needs a second one with `auxC` and an `auxl` reference.
+- Next: write intra blocks with DCT and ADST, adaptive tables and a quality option, in 4:2:0 and 4:4:4, then choose
+  partitions and modes by rate and distortion, then add tiles in parallel and the alpha item. Check every picture
+  with libavif and dav1d, compare the size with libaom at equal PSNR, and time a photograph of 12 megapixels.
 - Done when: RGB and RGBA photos round-trip through dav1d within codec tolerance at a size close to
-  libaom, and an image sequence plays.
+  libaom.
 - Related: std.pixel.image.036, app.scope.viewers.009
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
@@ -290,6 +295,10 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   [libheif write examples](https://github.com/strukturag/libheif/blob/master/README.md)
 - Next: define an explicit HEVC encode option with quality, pixel format and color declarations.
   Write one coded image and its decoder configuration before adding derived and alpha items.
+- Known: the module has no HEVC encoder. The H.264 encoder codes another syntax, and nothing was tried yet. The
+  scans, the CABAC contexts, the intra prediction and the inverse transforms are in `src/decode/hevc/`.
+  Pillow with `pillow_heif` holds libheif with x265 and libde265, and FFmpeg reads the files too: compare size and
+  PSNR with x265, and time a photograph of 12 megapixels.
 - Done when: independently maintained readers open the encoded HEIF still with the requested
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: app.scope.viewers.009

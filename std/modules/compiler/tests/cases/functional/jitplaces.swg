@@ -121,13 +121,27 @@ impl PlaceWriter
         return {.next(3) == 0 ? .walker : .b.binary(.Add, .I64, .items, .next(2) ? .index : .mark), from}
     }
 
+    // Copies some bytes between two variables, or between two parts of the array.
+    mtd writeCopy()
+    {
+        if .next(2)
+        {
+            .b.raw(.MemCopy, .Void, NoValue, .itemOf(.index), .next(2) ? .slot : .counter, 8)
+            return
+        }
+
+        let from = .b.binary(.Add, .I64, .items, .number((8 + .next(16)) * 8))
+        let into = .b.binary(.Add, .I64, .next(2) ? .fields : .slot, .number(8))
+        .b.raw(.MemCopy, .Void, NoValue, into, from, .next(2) ? 16 : 24)
+    }
+
     mtd writeWork(depth: u32)
     {
         for 1 + .next(5)
         {
             let value = .read()
             .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .number(31)), value))
-            switch .next(depth < 2 ? 13 : 11)
+            switch .next(depth < 2 ? 15 : 13)
             {
             case 0, 1:
                 .b.store(.I64, .counter, .b.binary(.Add, .I64, .b.load(.I64, .counter, 0), .number(1)), 0)
@@ -167,6 +181,12 @@ impl PlaceWriter
                 }
 
             case 11:
+                .writeCopy()
+
+            case 12:
+                .b.raw(.MemZero, .Void, NoValue, .next(2) ? .counter : .itemOf(value), NoValue, 8)
+
+            case 13:
                 let yes = .b.newBlock()
                 let end = .b.newBlock()
                 .b.branch(.b.compare(.Ne, .I64, .b.binary(.And, .I64, value, .number(1)), .number(0)), yes, end)
@@ -385,5 +405,73 @@ func buildScan(b: *IrBuilder, isUnknown: bool)
         }
 
         Swag.require(loads == (isUnknown ? 2 : 1))
+    }
+}
+
+// Writes a loop that changes the counter at each turn, around another one that reads `count` items.
+func buildDraws(b: *IrBuilder, count: u32)
+{
+    b.module.data.resize(AllData + 16)
+    b.module.variables.add(IrVariable{Counter, 9, 8, false})
+    b.module.variables.add(IrVariable{Array0, Items * 8 + 1, 8, false})
+    discard b.begin("draws", .I64, [.I64, .I64, .I64, .I64])
+    let counter = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Counter)
+    let items   = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Array0)
+    let turn    = b.value(.I64)
+    let sum     = b.value(.I64)
+    let at      = b.value(.I64)
+    let loop    = b.newBlock()
+    let search  = b.newBlock()
+    let found   = b.newBlock()
+    let done    = b.newBlock()
+    b.copy(turn, b.constant(.I64, 0))
+    b.copy(sum, 1)
+    b.jump(loop)
+    b.enter(loop)
+    let old = b.load(.I64, counter, 0)
+    let new = b.binary(.Add, .I64, b.binary(.Mul, .I64, old, b.constant(.I64, 0x5851_F42D)), 0)
+    b.store(.I64, counter, new, 0)
+    b.copy(at, b.binary(.ShrU, .I64, new, b.constant(.I64, 7)))
+    b.jump(search)
+    b.enter(search)
+    for i in count
+    {
+        let place = b.binary(.Shl, .I64, b.binary(.And, .I64, b.binary(.Mul, .I64, at, b.constant(.I64, i * 2 + 3)), b.constant(.I64, Items - 1)), b.constant(.I64, 3))
+        b.copy(sum, b.binary(.Xor, .I64, b.binary(.Mul, .I64, sum, b.constant(.I64, 31)), b.load(.I64, b.binary(.Add, .I64, items, place), 0)))
+    }
+
+    b.copy(at, b.binary(.Add, .I64, at, b.constant(.I64, 1)))
+    b.branch(b.compare(.Eq, .I64, b.binary(.And, .I64, b.binary(.Add, .I64, sum, at), b.constant(.I64, 3)), b.constant(.I64, 0)), found, search)
+    b.enter(found)
+    b.copy(turn, b.binary(.Add, .I64, turn, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, turn, b.constant(.I64, 20)), loop, done)
+    b.enter(done)
+    b.ret(.I64, sum)
+}
+
+// The first turn finds the counter that a load before the loop gives, unless the inner loop needs the registers.
+#test
+{
+    for count in [1_u32, 8]
+    {
+        var b: IrBuilder
+        buildDraws(ref b, count)
+        var module = b.module
+        discard reusePlaces(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        var loads, early: u32
+        for ref block, i in module.functions[0].blocks
+        {
+            for ref inst in module.functions[0].code[block.first until block.first + block.count] where inst.op == .Load
+            {
+                loads += 1
+                early += i == 0 ? 1 : 0
+            }
+        }
+
+        Swag.require(loads == count + 1 and early == (count == 1 ? 1 : 0))
+        let plain = compileVariant(ref b.module, 0)
+        let fast  = compileVariant(ref module, 0)
+        Swag.require(plain.call(0, 5, 9, 0, 0) == fast.call(0, 5, 9, 0, 0))
     }
 }

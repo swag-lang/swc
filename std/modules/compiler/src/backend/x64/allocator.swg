@@ -904,7 +904,7 @@ private impl Allocator
             }
 
             let at = cast(u32, i)
-            if not .interferes(source, target, at) and not .interferes(target, source, at)
+            if not .interferes(body, source, target, at) and not .interferes(body, target, source, at)
             {
                 // A parameter stays the owner: the caller may have left it on the stack. Of two parameters, it is
                 // the one whose first value is read.
@@ -942,8 +942,11 @@ private impl Allocator
         }
     }
 
-    // Returns whether an instruction other than `copy` writes `value` while `other` is in use.
-    mtd const interferes(value, other, copy: u32)->bool
+    // Returns whether an instruction other than `copy` gives `value` something else while `other` is in use.
+    //
+    // Both stand for all the values that share their place. Those in use together are equal, so another copy between
+    // the two groups changes nothing either.
+    mtd const interferes(body: *const Body, value, other, copy: u32)->bool
     {
         const MaxDefinitions = 16
 
@@ -961,7 +964,9 @@ private impl Allocator
                 return false
             }
 
-            if at - 1 != copy and .isLive(other, (at - 1) * 4 + 3)
+            if at - 1 != copy and
+               not .isCopyAmong(body, at - 1, value, other) and
+               .isLive(other, (at - 1) * 4 + 3)
             {
                 return true
             }
@@ -970,6 +975,19 @@ private impl Allocator
         }
 
         return true
+    }
+
+    // Returns whether instruction `at` only copies a value that has the place of `one` or of `other`.
+    mtd const isCopyAmong(body: *const Body, at, one, other: u32)->bool
+    {
+        let inst = ref body.insts[at]
+        if inst.op != .Copy or body.values[inst.a].remat
+        {
+            return false
+        }
+
+        let source = .ownerOf(inst.a)
+        return source == one or source == other
     }
 
     // Returns whether `value` is in use at `position`, or may be.

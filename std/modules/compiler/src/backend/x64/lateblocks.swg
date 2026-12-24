@@ -18,25 +18,90 @@ impl Emitter
     {
         .isLate.clear()
         let count = cast(u32, .body.blocks.count)
-        for i in 2_u32 until count where .isRareSide(i) and .isInQuietLoop(i)
+        for i in 2_u32 until count
         {
+            let end = .rareSideEnd(i)
+            if end == i or not .isInQuietLoop(end - 1)
+            {
+                continue
+            }
+
             if .isLate.isEmpty()
             {
                 .isLate.resize(count)
             }
 
-            .isLate[i] = true
+            for k in i until end
+            {
+                .isLate[k] = true
+            }
         }
     }
 
     // Tells whether the code of `block` is not where its index tells.
     mtd const isWrittenLate(block: u32)->bool => not .isLate.isEmpty() and .isLate[block]
 
+    // Returns the end of the blocks from `index` that only run when an integer is equal to a constant, or `index` when
+    // there are none.
+    private mtd const rareSideEnd(index: u32)->u32
+    {
+        const MaxBlocks = 8_u32
+        if not .isRareSide(index)
+        {
+            return index
+        }
+
+        if .body.insts[.body.blocks[index].end - 1].op == .Jump
+        {
+            return index + 1
+        }
+
+        // The other side comes after all of them, and some of them lead there. Nothing else enters among them.
+        let branch  = ref .body.insts[.body.blocks[index - 1].end - 1]
+        let other   = branch.a == index ? branch.b : branch.a
+        var isJoint = false
+        if other <= index or other - index > MaxBlocks
+        {
+            return index
+        }
+
+        var entries: [MaxBlocks] u32
+        for i in index until other
+        {
+            let last = ref .body.insts[.body.blocks[i].end - 1]
+            if last.op == .Return
+            {
+                continue
+            }
+
+            if last.op != .Jump and last.op != .Branch or last.form == .Table
+            {
+                return index
+            }
+
+            for target, side in [last.a, last.op == .Branch ? last.b : last.a]
+            {
+                isJoint = isJoint or target == other
+                if target > i and target < other and (side == 0 or target != last.a)
+                {
+                    entries[target - index] += 1
+                }
+            }
+        }
+
+        for i in index + 1 until other where .body.blocks[i].predecessors != entries[i - index]
+        {
+            return index
+        }
+
+        return isJoint ? other : index
+    }
+
     // Tells whether only the block before goes to `block`, when an integer is equal to a constant.
     private mtd const isRareSide(index: u32)->bool
     {
         let block = ref .body.blocks[index]
-        if not block.depth or block.predecessors != 1 or .body.insts[block.end - 1].op != .Jump
+        if not block.depth or block.predecessors != 1
         {
             return false
         }

@@ -934,10 +934,10 @@ private impl ReleaseAnalyzer
         }
     }
 
-    // Forgets what a function that nothing tells about can change, `NoValue` being for one that is not known.
-    mtd forgetAll(function: u32)
+    // Returns the variables of the module that lead to a released block, and that a call to `function` leaves as they are.
+    // `NoValue` is for a function that is not known.
+    mtd wordsLeftBy(function: u32)->Array!{NamedWord}
     {
-        // A variable of the module that still leads to a released block matters to what comes next.
         var kept: Array!{NamedWord}
         for ref word in .now.words where word.name == GlobalName and not word.value.isLoose
         {
@@ -950,6 +950,14 @@ private impl ReleaseAnalyzer
             }
         }
 
+        return kept
+    }
+
+    // Forgets what a function that nothing tells about can change, `NoValue` being for one that is not known.
+    mtd forgetAll(function: u32)
+    {
+        // A variable of the module that still leads to a released block matters to what comes next.
+        let kept = .wordsLeftBy(function)
         .forget({}, 0)
         .now.isWild = true
         .now.writes.clear()
@@ -1379,6 +1387,9 @@ private impl ReleaseAnalyzer
             .expose(.given[param])
         }
 
+        // What it receives, or writes at a place that is not known, can seem to be a variable that it never writes.
+        let function = inst.op == .Call ? inst.a : NoValue
+        let kept     = known.isWild or not known.writes.isEmpty() ? .wordsLeftBy(function) : Array!{NamedWord}{}
         if known.isWild
         {
             for value in .given
@@ -1386,12 +1397,17 @@ private impl ReleaseAnalyzer
                 .forget({value.name, 0, true}, 0)
             }
 
-            .forgetAll(inst.op == .Call ? inst.a : NoValue)
+            .forgetAll(function)
         }
 
         for ref write, i in known.writes
         {
             .forget(write.size == 0 ? {places[i].name, 0, true} : places[i].after(write.offset), write.size)
+        }
+
+        for ref word in kept
+        {
+            .setWord(word.name, word.offset, word.value)
         }
 
         for value, i in released

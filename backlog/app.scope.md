@@ -246,3 +246,12 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Next: decide whether the player may skip frames when drawing is late, or whether the journey uses shorter films. A
   film of ten seconds that takes thirty is also what a person sees on such a machine.
 - Done when: the journey passes on a loaded machine without a GPU, or the owner keeps it for machines with one.
+
+### app.scope.043 — Make the reported multiview and video tests stable
+
+- Evidence: reported as unstable, not reproduced yet:
+  `tests/cases/functional/multiview/multiview.swg` near line 157 (restored viewer state) and
+  `tests/cases/functional/viewers/video/video.swg` near line 2225 (picture subtitles after a seek).
+  Both run headless, so the real-time global illumination of Prism is not expected to matter.
+- Next: run each test repeatedly under load and record the failing assertion.
+- Done when: both tests pass repeatedly under load.

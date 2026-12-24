@@ -305,6 +305,9 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
     var units:   Array!{SyntaxUnit}
     var sources: Array!{LoweringSource}
     sources.add(LoweringSource{ref file, ref unit})
+    let space   = spaceOf(options, paths[index].toString())
+    let single  = [LoweringModule{space: space.toString()}]
+    let modules = space.length ? cast([..] const LoweringModule, single) : []
     if isLowered
     {
         others.add(known)
@@ -330,8 +333,6 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
             sources.add(LoweringSource{ref files[i], ref units[i]})
         }
 
-        let space   = spaceOf(options, paths[index].toString())
-        let modules = [LoweringModule{space: space.toString()}]
         lowered = lowerSources(sources.toSlice(), {
             safety: safetyOf(options.configuration, true),
             isDevmode: options.configuration != .Release,
@@ -340,7 +341,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
             configuration: configurationName(options.configuration),
             tags: options.tags.toSlice(),
             needsStart: true,
-            modules: space.length ? cast([..] const LoweringModule, modules) : [],
+            modules: modules,
             context: cast(u64, ref printed),
             workers: 1})
     }
@@ -356,6 +357,16 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         for ref item in other.diagnostics.items where item.id == .SemaErrNotSupported
         {
             return describe(.Refused, ref files[i], item)
+        }
+    }
+
+    for ref item in unit.diagnostics.items
+    {
+        let name = openPlaceholder(item.message)
+        if name.count != 0 and not Utf8.contains(cast([..] const u8, file.text()), name)
+        {
+            let cause = Format.toString("the text of '%' keeps the placeholder '%'", item.id.name(), name)
+            return {.Wrong, placed(ref file, item.start, item.length, cause), cause, 0}
         }
     }
 
@@ -428,7 +439,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         }
     }
 
-    return runSource(options, sources.toSlice(), ref lowered, ref printed, ref expected, index, starting)
+    return runSource(options, sources.toSlice(), modules, ref lowered, ref printed, ref expected, index, starting)
 }
 
 // Returns the name of the module made of the sources of a directory given by the command.
@@ -512,7 +523,8 @@ private func isKnownId(text: string)->bool
     return false
 }
 
-private func runSource(options: *const Options, sources: [..] const LoweringSource, lowered: *LoweredProgram, printed: *Printed, expected: *ExpectationList, index: u64, starting: *Swag.Mutex)->SuiteResult
+// Runs a source with each engine, until one refuses it.
+private func runSource(options: *const Options, sources: [..] const LoweringSource, modules: [..] const LoweringModule, lowered: *LoweredProgram, printed: *Printed, expected: *ExpectationList, index: u64, starting: *Swag.Mutex)->SuiteResult
 {
     var result:    SuiteResult
     var functions: Array!{u32}
@@ -538,11 +550,11 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
     let engines = options.engines.isEmpty() ? cast([..] const Engine, both) : options.engines.toSlice()
     var isOptimized: bool
     var firstStop:   String
-    for engine in engines
+    for engine, turn in engines
     {
         if engine == .Native
         {
-            let reason = runFile(options, sources, not hasMain or result.tests != 0, firstStop, index, starting)
+            let reason = runFile(options, sources, modules, expected, not hasMain or result.tests != 0, firstStop, index, starting)
             if reason.length
             {
                 return {.Wrong, Format.toString(": native: %", reason), reason, 0}
@@ -584,9 +596,9 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
             }
 
             let isLimit = stop.isLimit or hasContext and engine == .Interpreter and stop.message.length != 0
-            if isLimit and options.engines.isEmpty()
+            if isLimit and turn + 1 != engines.count
             {
-                // The context of an interpreter is not the one of the runtime: the other engine tells.
+                // The context of an interpreter is not the one of the runtime: the next engine tells.
                 isPassedOn = true
                 break
             }
@@ -622,26 +634,50 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 
 // Writes the program of a source, runs it as another process, and returns why it is wrong.
 //
-// It must end by itself, or stop where `stop` tells when the other engines did.
+// It must end by itself, or stop where `stop` tells when the other engines did. Without them, the source tells where. The
+// errors that the source expects leave out the tests that they reach, as they do in the other engines.
 //
 // `starting` keeps a new process from holding a file that another thread still writes, which the system
 // would then refuse to start.
-private func runFile(options: *const Options, sources: [..] const LoweringSource, isTest: bool, stop: string, index: u64, starting: *Swag.Mutex)->String
+private func runFile(options: *const Options, sources: [..] const LoweringSource, modules: [..] const LoweringModule, expected: *const ExpectationList, isTest: bool, stop: string, index: u64, starting: *Swag.Mutex)->String
 {
     // The sources already take every thread.
     let choices = ProgramOptions{
         lowering: {
             safety: safetyOf(options.configuration, isTest),
+            isDevmode: options.configuration != .Release,
             configuration: configurationName(options.configuration),
             tags: options.tags.toSlice(),
             contractsFloats: contractsFloats(options.configuration),
-            showsVariables: options.hasDebugInfo},
+            showsVariables: options.hasDebugInfo,
+            modules: modules},
         level: options.optimizationLevel(),
         hasDebugInfo: options.hasDebugInfo,
         isTest: isTest,
         workers: 1,
         native: {output: .Executable}}
-    let program = catch compileProgram(sources, choices)
+    var lowering = choices.lowering
+    lowering.isFile = true
+    lowering.system = choices.native.format == .Pe ? .Windows : .Linux
+    var lowered = lowerSources(sources, lowering)
+    let isPart  = lowered.errorCount != 0
+    if isPart
+    {
+        for ref source, i in sources
+        {
+            for ref item in source.diagnostics().items where item.severity == .Error
+            {
+                if i != 0 or not expected.awaits(cast #unconst (*SourceFile, source.file), item)
+                {
+                    return Format.toString("the program cannot be built: %", item.message)
+                }
+            }
+        }
+
+        keepWholeTests(ref lowered)
+    }
+
+    let program = catch finishProgram(ref lowered, sources, choices)
     {
         return "the program cannot be built"
     }
@@ -670,13 +706,29 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
         return "the program cannot be watched"
     }
 
-    if stop.count != 0
+    // An error of the source left out the test that stopped in the other engines.
+    let first = isPart ? "" : stop
+    let code  = process.exitCode()
+    if code == 102
     {
-        let isThere = process.exitCode() == 102 and Utf8.contains(cast([..] const u8, process.standardError()), stop)
-        return isThere ? {} : Format.toString("the program exited with code % instead of stopping at%", process.exitCode(), stop)
+        let output = process.standardError()
+        if first.count != 0 ? Utf8.contains(cast([..] const u8, output), first) : expected.awaitsStopIn(output)
+        {
+            return {}
+        }
     }
 
-    return process.exitCode() ? Format.toString("the program exited with code %", process.exitCode()) : {}
+    if first.count != 0
+    {
+        return Format.toString("the program exited with code % instead of stopping at%", code, first)
+    }
+
+    if code == 0 and not isPart and expected.awaitsStop()
+    {
+        return "the program ended instead of stopping where the source expects it"
+    }
+
+    return code ? Format.toString("the program exited with code %", code) : {}
 }
 
 // Makes the result of a source from the first message that decides it.

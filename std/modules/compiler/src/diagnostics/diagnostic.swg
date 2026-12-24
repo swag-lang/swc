@@ -332,6 +332,30 @@ private func findTemplate(id: DiagnosticId, args: [..] const DiagnosticArgument)
     return unwrap fallback
 }
 
+// Returns whether `args` fill every placeholder of a template of the message.
+internal func fillsMessage(id: DiagnosticId, args: [..] const DiagnosticArgument)->bool => acceptsArguments(findTemplate(id, args).text, args)
+
+// Returns the first placeholder of a template that stays in the text of a message, or nothing.
+//
+// Braces that quote a source hold something else, unless it uses the same name.
+internal func openPlaceholder(text: string)->string
+{
+    var from = 0_u64
+    var first, last: u64
+    while findPlaceholder(text, from, ref first, ref last)
+    {
+        let name = text[first to last]
+        for ref template in DiagnosticTemplates where Utf8.contains(cast([..] const u8, template.text), name)
+        {
+            return name
+        }
+
+        from = last + 1
+    }
+
+    return ""
+}
+
 // Returns whether the quote at `index` starts the suffix of a literal, as in `10'u32`.
 private func isSuffixQuote(text: string, index: u64)->bool
 {

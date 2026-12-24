@@ -121,6 +121,7 @@ func expectMessages(source, expected: string, caller = #callerlocation)
     for ref item in unit.diagnostics.items
     {
         errors += item.severity == .Error ? 1 : 0
+        Swag.require(openPlaceholder(item.message) == "", item.message, caller)
         if item.origin.path.count != 0
         {
             // The place of a note about the runtime changes with its sources.

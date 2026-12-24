@@ -845,12 +845,3 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `swc clean --cache`.
 - Next: remove in `limit` the temporary files whose process is gone.
 - Done when: a test leaves such a file, and the next build that writes a memory removes it.
-
-### std.compiler.102 — End the tests of `swagscope`, whose global variables wait for a thread
-
-- Evidence: since the global variables run their `opDrop` at the end of the program, `swc test -w apps -m swagscope
-  -bc release --no-test-native` passes its 2653 tests on Linux, then never ends. The main thread is in
-  `pthread_cond_destroy`, and one job thread still waits on this condition. The compiler of the commit before ends.
-- Next: find the global variable that owns this condition, then stop and join its thread before it is destroyed, or
-  give the threads of the module their end before the global variables.
-- Done when: this command ends by itself, and so does a program that leaves a thread waiting at its end.

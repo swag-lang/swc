@@ -2,12 +2,18 @@ using Core, Core.Errors
 
 var g_Driver: Driver
 
+// An engine that the program leaves running ends with it: its update thread waits on an event of `g_Driver`.
+#drop
+{
+    destroyEngine()
+}
+
 // Creates the process-wide audio engine.
 //
 // Call this once before using [[Audio.SoundFile]], [[Audio.Voice]], or
 // [[Audio.Bus]]. `kind` selects the native or headless backend. Pair a
 // successful call with [[Audio.destroyEngine]] after all voices and buses have
-// been released.
+// been released. An engine that is still running when the program ends is destroyed then.
 // Sandboxed runs use [[Audio.DriverKind.NoSound]] unless explicitly launched with
 // `--run-arg swag.audio.native-output=true` for a native audio integration test.
 public func createEngine(kind: DriverKind = .Default) fail

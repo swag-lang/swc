@@ -231,3 +231,36 @@ func signalEventAfterDelay(thread: *const Threading.Thread)
                  "caught event failures must release their storage")
     Swag.require(eventStatusPanicCount == 0 and not eventStatusObservedBorrow)
 }
+
+#static if #os == Swag.TargetOs.Linux
+{
+    func waitForever(thread: *const Threading.Thread)
+    {
+        let event = cast(*Sync.Event, unwrap thread.userParam)
+        event.wait()
+    }
+
+    // Releasing an event that a thread waits for panics instead of blocking, until a signal has released that thread.
+    #test
+    {
+        for manual in [false, true]
+        {
+            var event: Sync.Event
+            event.init(manual: manual)
+            var worker: Threading.Thread
+            expect worker.init(ref waitForever, ref event)
+            expect worker.start()
+            while not event.isAwaited()
+            {
+                Threading.Thread.yield()
+            }
+
+            let caught = Swag.catchPanic(func|ref event|() { event.release() })
+            Swag.require(caught.raised and event.isValid())
+            event.signal()
+            worker.wait()
+            event.release()
+            Swag.require(not event.isValid())
+        }
+    }
+}

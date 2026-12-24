@@ -100,7 +100,7 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     const SettledFrames = 64_u32
     const Pairs         = 4_u32
     const Background    = Vector4{0.05, 0.05, 0.06, 1}
-    let stops: [?] const u32 = [0, 1, 2, 4, 8, 16, 32, 80]
+    let stops: [?] u32 = [0, 1, 2, 4, 8, 16, 32, 80]
 
     deref stage = "import"
     let streamed = options.load == .Streamed or options.deferMeshes

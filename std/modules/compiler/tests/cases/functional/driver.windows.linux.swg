@@ -94,3 +94,69 @@ private func buildForWindows(source, options: string)->String
     let built = buildForWindows(Source, "-bc devmode")
     Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
 }
+
+// The time that a `#run` keeps is not taken for a number made from an address, although two evaluations never give the same.
+#test
+{
+    const Source = #raw """
+        #[Swag.Foreign(module: "kernel32", link: "kernel32", callconv: .C)]
+        func GetLocalTime(time: *[8] u16)
+        func isHigh(time: *[8] u16)->bool => (cast(u64, time) >> 4) == 0
+        const Milliseconds = #run
+        {
+            var first, last: [8] u16
+            GetLocalTime(ref first)
+            last = first
+            while last[7] == first[7]
+            {
+                GetLocalTime(ref last)
+            }
+
+            return isHigh(ref last) ? 0_u16 : last[7]
+        }
+        #main { Swag.print(Milliseconds) }
+        """
+    let built = buildForWindows(Source, "-bc devmode")
+    Swag.require(built.contains("exit 0\n"), built.toString())
+}
+
+// The modules that a `#run` needs have started, as far as this machine can. What a library of Windows would have given a
+// value is refused where the `#run` reaches it, and only there.
+#test
+{
+    const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .%\n    cfg.moduleNamespace = \"%\"\n}\n"
+
+    func build(run: string)->String
+    {
+        var work: DriverWorkspace
+        work.add("w/modules/lib/module.swg", Format.toString(Setup, "SharedLibrary", "Lib"))
+        work.add("w/modules/app/module.swg", String.join("#import(\"lib\")\n", Format.toString(Setup, "Executable", "App")))
+        work.add("w/modules/lib/src/a.swg", #raw """
+            #[Swag.Foreign(module: "kernel32", link: "kernel32", callconv: .C)]
+            {
+                func QueryPerformanceFrequency(value: *u64)->s32
+                func VirtualAlloc(address: maybe *void, size: u64, kind, protection: u32)->maybe *void
+            }
+            var g_Frequency: u64
+            var g_Ready:     s32
+            #init { discard QueryPerformanceFrequency(ref g_Frequency) }
+            #init
+            {
+                let page = cast([*] u8, unwrap VirtualAlloc(null, 4096, 0x3000, 4))
+                page[0] = 7
+                g_Ready = page[0] + 1
+            }
+            public func frequency()->u64 => g_Frequency
+            public func ready()->s32 => g_Ready
+            """)
+        work.add("w/modules/app/src/a.swg", Format.toString("var sum: s32\n#run { % }\n#main { Swag.print(sum) }\n", run))
+        return work.run("build -w w -m app --os windows -od out")
+    }
+
+    let started = build("sum = Lib.ready(); Swag.require(sum == 8)")
+    Swag.require(started.contains("exit 0\n"), started.toString())
+    let unused = build("sum = Lib.ready() == 8 ? 1 : cast(s32, Lib.frequency()); Swag.require(sum == 1)")
+    Swag.require(unused.contains("exit 0\n"), unused.toString())
+    let refused = build("sum = cast(s32, Lib.frequency())")
+    Swag.require(refused.contains("it uses 'g_Frequency', whose value only the running program computes"), refused.toString())
+}

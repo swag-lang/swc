@@ -48,7 +48,7 @@ func reportNeeds(program: *Program, reached: SymbolId)->bool
 
     var chain: Array!{SymbolId}
     chain.add(reached)
-    for item in program.needs[start until program.needs.count] where item != 0 and item != chain.back()
+    for item in program.needs.toSlice()[start until program.needs.count] where item != 0 and item != chain.back()
     {
         chain.add(item)
     }

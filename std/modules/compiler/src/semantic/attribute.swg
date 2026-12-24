@@ -88,6 +88,7 @@ struct ForeignOrigin
     symbol:     NameId         // Name in the library, or zero for the name of the function
     archive:    NameId         // Archive that holds it for a file, or zero
     convention: Convention     // How it is called
+    isStated:   bool           // `Swag.Foreign` gives the convention itself, and nothing around it changes it
 }
 
 // Holds the attributes of a declaration.
@@ -449,6 +450,14 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         result.flags &= ~(AttributeFlags.Native | .Windows)
         result.flags |= convention != .Swag ? .Native : .Zero
         result.flags |= convention == .Windows and program.system != .Windows ? .Windows : .Zero
+        if result.foreign != 0 and not program.origins[result.foreign - 1].isStated
+        {
+            // `Swag.Foreign` can come first. The other declarations of its scope keep what it says.
+            var origin = #copy program.origins[result.foreign - 1]
+            origin.convention = conventionAround(result.flags)
+            program.origins.add(origin)
+            result.foreign = cast(u32, program.origins.count)
+        }
 
     case .Foreign:
         isRead = readForeign(program, unit, list, result)
@@ -524,6 +533,12 @@ private func readConvention(program: *Program, unit: u32, node: NodeId)->Convent
     }
 }
 
+// Returns the convention that `Swag.CallingConvention` gives to what is declared with these flags.
+private func conventionAround(flags: AttributeFlags)->Convention
+{
+    return not (flags & .Native) ? .Swag : flags & .Windows ? Convention.Windows : .C
+}
+
 // Returns whether a name to link is that of an archive or of an object.
 func isLinkedFile(name: string)->bool
 {
@@ -539,7 +554,7 @@ func isLinkedFile(name: string)->bool
 private func readForeign(program: *Program, unit: u32, list: [..] const u32, result: *Attributes)->bool
 {
     let tree   = program.treeOf(unit)
-    var origin = ForeignOrigin{convention: cast(bool, result.flags & .Native) ? .C : .Swag}
+    var origin = ForeignOrigin{convention: conventionAround(result.flags)}
     for argument, i in list
     {
         const Names = ["module", "function", "link", "callconv", "fwdMoveFunction"]
@@ -554,6 +569,7 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
         if name == "callconv"
         {
             origin.convention = readConvention(program, unit, value)
+            origin.isStated   = true
             if origin.convention == .Unknown
             {
                 program.report(unit, .SemaErrForeignInvalidCallconv, value)

@@ -31,6 +31,30 @@ private const TrackKind           = 0x3B_u8
 private const FirstDescriptorKind = 0x25_u8
 private const LastDescriptorKind  = 0x2F_u8
 private const Vc1DescriptorKind   = 0x5F_u8     // SMPTE ST 2037 table 6.
+private const ChannelLabelKind    = 0x6B_u8     // SMPTE ST 377-4 table 2, as the next one.
+private const GroupLabelKind      = 0x6C_u8
+
+// Properties without a tag of their own: every partition gives them one in its primer pack.
+private enum NamedProperty
+{
+    Vc1Setup           // The VC1InitializationMetadata of SMPTE ST 2037 clause 10.1.
+    SubDescriptors     // Sets that complete a descriptor.
+    ChannelName        // The position that an audio channel label stands for, SMPTE ST 377-4 clause 6.3.
+    ChannelNumber      // The channel it describes, from one on.
+    GroupLink          // The soundfield group that the channel belongs to.
+    SpokenLanguage
+}
+
+private const PropertyCount = 6_u64
+
+// Second halves of their labels. The first ones only tell when the registry took them in.
+private const PropertyNames: [PropertyCount][8] u8 = [
+    [0x04, 0x01, 0x06, 0x04, 0x01, 0, 0, 0],
+    [0x06, 0x01, 0x01, 0x04, 0x06, 0x10, 0, 0],
+    [0x01, 0x03, 0x07, 0x01, 0x01, 0, 0, 0],
+    [0x01, 0x03, 0x04, 0x0A, 0, 0, 0, 0],
+    [0x01, 0x03, 0x07, 0x01, 0x06, 0, 0, 0],
+    [0x03, 0x01, 0x01, 0x02, 0x03, 0x15, 0, 0]]
 
 // Kinds of essence items, ST 379-1 table 4 and ST 379-2 table 5. The two numbers are those of a
 // content package and of a generic container.
@@ -54,6 +78,7 @@ struct Identifier
 impl Identifier
 {
     mtd const isSame(other: Identifier)->bool => .high == other.high and .low == other.low
+    mtd const isEmpty()->bool => not .high and not .low
 }
 
 // The properties that matter here of the sets that have any. Their tags have one meaning whatever
@@ -87,6 +112,13 @@ struct MetadataSet
     setup:        Array!{u8}     // Setup headers that the stream itself may lack.
     vc1Setup:     Array!{u8}     // What SMPTE ST 421 annex J states about simple and main profile pictures.
     shown:        PictureArea
+
+    // What SMPTE ST 377-4 states about the channels of a sound.
+    labels:         Array!{Identifier}     // Of a descriptor.
+    channelName:    [16] u8     // Of the label of one channel.
+    channelNumber:  u32
+    soundGroup:     Identifier
+    spokenLanguage: String
 }
 
 // The value of one essence packet.
@@ -177,7 +209,7 @@ struct Index
     tracks:      Array!{*EssenceTrack}     // In the order of the file.
     sets:        Array!{*MetadataSet}
     skipsSounds: bool
-    vc1SetupTag: u16     // Tag of that property in the sets of the current partition, or zero.
+    namedTags:   [PropertyCount] u16     // Their tags in the sets of the current partition, or zero.
 
     containers: Array!{ContainerState}
     current:    u64     // The container that the last partition continues.
@@ -199,7 +231,7 @@ func readInteger(bytes: [..] const u8)->u64
 
 private func readIdentifier(bytes: [..] const u8)->Identifier => {readInteger(bytes[until 8]), readInteger(bytes[8 until 16])}
 
-private func readRate(bytes: [..] const u8)->FrameRate
+func readRate(bytes: [..] const u8)->FrameRate
 {
     let numerator   = cast(u32, readInteger(bytes[until 4]))
     let denominator = cast(u32, readInteger(bytes[4 until 8]))
@@ -528,7 +560,9 @@ impl Index
                         kind == SourcePackageKind or
                         kind == TrackKind or
                         (kind >= FirstDescriptorKind and kind <= LastDescriptorKind) or
-                        (kind >= 0x42 and kind <= 0x5F)
+                        (kind >= 0x42 and kind <= 0x5F) or
+                        kind == ChannelLabelKind or
+                        kind == GroupLabelKind
             if holds and .sets.count < MaxSets
             {
                 try source.seek(packet.body)
@@ -539,14 +573,13 @@ impl Index
         return true
     }
 
-    // Reads which tag stands for the VC1InitializationMetadata of SMPTE ST 2037 clause 10.1. The primer pack, ST 377-1
-    // clause 9.2, gives the full label of every tag of a partition.
+    // Reads which tags stand for the named properties. The primer pack, ST 377-1 clause 9.2, gives the full label of
+    // every tag of a partition.
     private mtd readPrimer(bytes: [..] const u8)
     {
-        const HeadSize  = 8_u64
-        const ItemSize  = 18_u64
-        const SetupName = [0x04_u8, 0x01, 0x06, 0x04, 0x01, 0, 0, 0]
-        .vc1SetupTag = 0
+        const HeadSize = 8_u64
+        const ItemSize = 18_u64
+        Memory.clear(.namedTags.buffer, PropertyCount)
         if bytes.count < HeadSize or readInteger(bytes[4 until HeadSize]) != ItemSize
         {
             return
@@ -555,10 +588,9 @@ impl Index
         var at = HeadSize
         while at + ItemSize <= bytes.count
         {
-            if startsKey(bytes[at + 2 to ]) and Slice.equals(bytes[at + 10 until at + ItemSize], SetupName)
+            for index in PropertyCount where startsKey(bytes[at + 2 to ]) and Slice.equals(bytes[at + 10 until at + ItemSize], PropertyNames[index])
             {
-                .vc1SetupTag = Math.make16(bytes[at], bytes[at + 1])
-                return
+                .namedTags[index] = Math.make16(bytes[at], bytes[at + 1])
             }
 
             at += ItemSize
@@ -674,10 +706,9 @@ impl Index
             }
 
             let value = bytes[at until at + size]
-            if tag and tag == .vc1SetupTag and size == Vc1SetupSize
+            for property in NamedProperty where tag != 0 and tag == .namedTags[cast(u32, property)]
             {
-                set.vc1Setup.clear()
-                set.vc1Setup.add(value)
+                set.readNamed(property, value)
             }
 
             set.readProperty(tag, value)
@@ -702,6 +733,40 @@ impl Index
         }
 
         return null
+    }
+
+    // Lists what the labels of `description` state about the channels of its sound.
+    mtd const channelLabels(description: *const MetadataSet)->Array!{*const MetadataSet}
+    {
+        var result: #returntype
+        for identity in description.labels
+        {
+            let set = .findSet(identity)
+            if set and set.kind == ChannelLabelKind
+            {
+                result.add(set)
+            }
+        }
+
+        return result
+    }
+
+    // Returns the language that is spoken in the sound of `description`, or nothing. The label of a channel states it,
+    // or that of its group.
+    mtd const languageOf(description: *const MetadataSet)->String
+    {
+        for identity in description.labels
+        {
+            let set = .findSet(identity)
+            if set and
+               (set.kind == ChannelLabelKind or set.kind == GroupLabelKind) and
+               not set.spokenLanguage.isEmpty()
+            {
+                return String.from(set.spokenLanguage)
+            }
+        }
+
+        return {}
     }
 
     // Returns the source package that describes the essence container `bodySid`.
@@ -789,6 +854,27 @@ impl Index
     }
 }
 
+// Reads a list of identifiers. It starts with how many there are and the size of one.
+private func readIdentifiers(value: [..] const u8)->Array!{Identifier}
+{
+    const HeadSize = 8_u64
+    const ItemSize = 16_u64
+    var result: #returntype
+    if value.count < HeadSize or readInteger(value[4 until HeadSize]) != ItemSize
+    {
+        return result
+    }
+
+    var at = HeadSize
+    while at + ItemSize <= value.count
+    {
+        result.add(readIdentifier(value[at to]))
+        at += ItemSize
+    }
+
+    return result
+}
+
 impl MetadataSet
 {
     mtd const isPicture()->bool => (.kind >= 0x27 and .kind <= 0x29) or .kind == 0x51 or .kind == Vc1DescriptorKind
@@ -864,17 +950,50 @@ impl MetadataSet
             break
         }
 
-        // A list states how many items it has and their size.
-        if (tag == 0x4403 or tag == 0x3F01) and
-           value.count >= 8 and
-           readInteger(value[4 until 8]) == 16
+        if tag == 0x4403 or tag == 0x3F01
         {
-            .children.clear()
-            var at = 8_u64
-            while at + 16 <= value.count
+            .children = readIdentifiers(value)
+        }
+    }
+
+    private mtd readNamed(property: NamedProperty, value: [..] const u8)
+    {
+        switch property
+        {
+        case .Vc1Setup:
+            if value.count == Vc1SetupSize
             {
-                .children.add(readIdentifier(value[at to]))
-                at += 16
+                .vc1Setup.clear()
+                .vc1Setup.add(value)
+            }
+
+        case .SubDescriptors:
+            .labels = readIdentifiers(value)
+
+        case .ChannelName:
+            if value.count == .channelName.count
+            {
+                Memory.copy(.channelName.buffer, value.buffer, value.count)
+            }
+
+        case .ChannelNumber:
+            .channelNumber = value.count == 4 ? cast(u32, readInteger(value)) : 0
+
+        case .GroupLink:
+            .soundGroup = value.count == 16 ? readIdentifier(value) : Identifier{}
+
+        case .SpokenLanguage:
+            .spokenLanguage.clear()
+            for character in value where character != 0
+            {
+                // An RFC 5646 tag has nothing else.
+                if not Latin1.isAsciiLetterOrDigit(character) and character != '-'
+                {
+                    .spokenLanguage.clear()
+                    return
+                }
+
+                .spokenLanguage.append(cast(rune, character))
             }
         }
     }

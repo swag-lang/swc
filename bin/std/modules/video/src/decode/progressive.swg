@@ -31,7 +31,7 @@ struct IndexOptions
 private struct PrefixLayout
 {
     count:  u64
-    cancel: *u32
+    cancel: maybe *u32
 }
 
 impl IByteLayout for PrefixLayout
@@ -52,6 +52,33 @@ func checkCancelled(cancel: maybe *u32) fail
     {
         fail BadParameterError{"video reader operation was cancelled"}
     }
+}
+
+// Describes the tracks that `T` finds in the beginning of `source`.
+//
+// `T` is a stream that [[ProgressiveIndex]] indexes and that keeps its description in `container`. A beginning that
+// has no picture yet, and does not tell that none comes, says nothing of the rest: the whole file is read then.
+func listTracks!{T}(source: *ByteSource)->Array!{TrackInfo} fail
+{
+    const ListedBytes = 1024 * 1024_u64
+    if source.size() > ListedBytes
+    {
+        let layout    = PrefixLayout{ListedBytes}
+        var beginning = try source.openLayout(ref layout, .ReadWrite | .Delete)
+        var refusal: Swag.Error
+        let window    = Memory.new!{T}()
+        defer Memory.delete(window)
+        catch window.build(ref beginning, isPrefix: true, options: {}, cancel: null) into refusal
+        if refusal.isEmpty() and (window.info.frameCount or window.holdsSoundAlone())
+        {
+            return #move window.container.tracks
+        }
+    }
+
+    let whole = Memory.new!{T}()
+    defer Memory.delete(whole)
+    try whole.build(source, isPrefix: false, options: {}, cancel: null)
+    return #move whole.container.tracks
 }
 
 // Gives access to a stream while it is being indexed.

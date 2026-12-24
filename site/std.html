@@ -26,10 +26,10 @@
 <main class="container single-page">
 <section class="right"><article class="right-page" id="content">
 <h1 id="Standard_library">Standard library</h1>
-<p>The standard workspace lives under <span class="code-inline">bin/std</span> beside the compiler. Its modules are built from the same revision as <span class="code-inline">swc</span>, and their generated API pages link back to the maintained declarations and comments in <a href="https://github.com/swag-lang/swc/tree/master/bin/std/modules">`bin/std/modules`</a>.</p>
+<p>The standard workspace lives under <span class="code-inline">std</span> beside the compiler. Its modules are built from the same revision as <span class="code-inline">swc</span>, and their generated API pages link back to the maintained declarations and comments in <a href="https://github.com/swag-lang/swc/tree/master/std/modules">`std/modules`</a>.</p>
 <p>Import a standard module from <span class="code-inline">module.swg</span> or a script setup section:</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"core"</span>, location: <span class="SStr">"swag@std"</span>)</span></div>
-<p><span class="code-inline">swag@std</span> is the standard library beside the compiler that runs the build. <span class="code-inline">SWAG_PATH</span> answers instead for a compiler installed without one, and points to that library's <span class="code-inline">bin</span> directory.</p>
+<p><span class="code-inline">swag@std</span> is the standard library beside the compiler that runs the build. <span class="code-inline">SWAG_PATH</span> answers instead for a compiler installed without one, and points to that library's directory.</p>
 <h2 id="Application_libraries">Application libraries</h2>
 <table class="table-markdown">
 <thead>
@@ -63,7 +63,7 @@
 <p>Binding pages are searchable declaration indices, not replacements for the upstream Microsoft or Khronos specifications. The Windows APIs share one page, with their upstream-specific namespaces intact. Names, flags, structures, and native functions retain their upstream contracts.</p>
 <h2 id="Platform_and_build_model">Platform and build model</h2>
 <p>The standard workspace targets x86-64 on Windows and Linux. Portable modules keep operating-system code in narrow host leaves, so the same source builds on both. High-level modules pull their dependencies transitively: for example, <span class="code-inline">gui</span> imports <span class="code-inline">pixel</span>, and <span class="code-inline">pixel</span> imports <span class="code-inline">core</span> and <span class="code-inline">truetype</span>, and carries its OpenGL bindings. Import the module your code uses directly; do not depend on a transitive import remaining part of another module's implementation.</p>
-<p>A program that imports a module compiles it from its sources into its own file, so there is no library to install beside it. A build of the standard workspace writes under <span class="code-inline">bin/std/.output</span>.</p>
+<p>A program that imports a module compiles it from its sources into its own file, so there is no library to install beside it. A build of the standard workspace writes under <span class="code-inline">std/.output</span>.</p>
 </article>
 <footer class="site-footer">
 <div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>

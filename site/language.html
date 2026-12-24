@@ -192,14 +192,14 @@
 <p>This reference teaches Swag through small, executable examples. The compiler builds every <span class="code-inline">.swg</span> file in this module and runs each <span class="code-inline">#test</span> block, so the code beside the explanations is also the documentation's regression suite.</p>
 <h3 id="_001_001_using_this_reference_swg_What_This_Reference_Covers">What This Reference Covers</h3>
 <p>The chapters progress from source organization and built-in types to control flow, user-defined types, functions, generics, reflection, safety, compile-time execution, metaprogramming, and foreign interoperability.</p>
-<p>The reference focuses on the <b>language and compiler runtime</b>. Containers, filesystem access, text formatting, threading, and other library facilities live under <span class="code-inline">bin/std/modules</span> and are outside this module's scope.</p>
+<p>The reference focuses on the <b>language and compiler runtime</b>. Containers, filesystem access, text formatting, threading, and other library facilities live under <span class="code-inline">std/modules</span> and are outside this module's scope.</p>
 <h3 id="_001_001_using_this_reference_swg_Running_the_Examples">Running the Examples</h3>
 <p>From a repository checkout, test only this module with:</p>
-<div class="code-block"><span class="SCde">swc test --workspace &lt;repository-root&gt;/bin/reference --workspace-module language</span></div>
+<div class="code-block"><span class="SCde">swc test --workspace &lt;repository-root&gt;/reference --workspace-module language</span></div>
 <p>The shorter forms are equivalent:</p>
-<div class="code-block"><span class="SCde">swc test -w &lt;repository-root&gt;/bin/reference -m language</span></div>
+<div class="code-block"><span class="SCde">swc test -w &lt;repository-root&gt;/reference -m language</span></div>
 <p>Run the command without '-m language' to test every module in the reference workspace. The <span class="code-inline">test</span> command uses the <span class="code-inline">devmode</span> build configuration by default; select another registered configuration with <span class="code-inline">--build-cfg</span> (or <span class="code-inline">-bc</span>):</p>
-<div class="code-block"><span class="SCde">swc test -w &lt;repository-root&gt;/bin/reference -m language -bc release</span></div>
+<div class="code-block"><span class="SCde">swc test -w &lt;repository-root&gt;/reference -m language -bc release</span></div>
 <h3 id="_001_001_using_this_reference_swg_How_to_Read_the_Examples">How to Read the Examples</h3>
 <ul>
 <li>A <span class="code-inline">#test</span> block runs only for the <span class="code-inline">test</span> command.</li>
@@ -1143,10 +1143,11 @@ indent-style = spaces</span></div>
 <h3 id="_002_010_module_lifecycle_swg_Shutdown">Shutdown</h3>
 <p><span class="code-inline">#drop</span> hooks run when a module unloads. Use them to release resources acquired by <span class="code-inline">#init</span>. Multiple module drop hooks execute in reverse source-location order. Dependency modules unload after modules that import them.</p>
 <p>Loading a Swag shared library dynamically acquires its dependencies first. All dependency and library <span class="code-inline">#init</span> hooks finish before their <span class="code-inline">#premain</span> hooks begin. Closing the last dynamic reference runs the library's <span class="code-inline">#drop</span> hooks before its dependencies' hooks.</p>
+<p>A <span class="code-inline">#run</span> finds the modules that its module imports already started: their <span class="code-inline">#init</span> and <span class="code-inline">#premain</span> hooks have run, but not those of the module that holds the <span class="code-inline">#run</span>.</p>
 <p>A library that a program loads itself shares the <a href="swag.runtime.html#Swag_Context">Swag.Context</a> of that program, in every thread. It keeps its own global variables and its own worker threads:</p>
 <ul>
 <li>the allocator is the one of the program, so either side can release a block that the other one allocated, even after the library is closed,</li>
-<li>an error can cross the border, but its type belongs to the side that raised it: a type test on the other side is false, and the error must not be kept after the library is closed,</li>
+<li>an error or a value of type <span class="code-inline">any</span> can cross the border, and each side recognizes its type with <span class="code-inline">is</span>, <span class="code-inline">cast</span> and <span class="code-inline">switch</span>, as long as both sides declare the same type under the same full name, with its module; it must not be kept after the library is closed,</li>
 <li>the worker threads of the library end before it closes; end the threads that you started yourself before that,</li>
 <li>both files must have the same layout of <a href="swag.runtime.html#Swag_Context">Swag.Context</a>, so build them with the same version of the compiler: a library with another layout stops the process with a message.</li>
 </ul>
@@ -9232,7 +9233,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_010_002_predefined_attributes_swg">Predefined Attributes</h3>
 <h3 id="_010_002_predefined_attributes_swg_Predefined_Attributes">Predefined Attributes</h3>
-<p>The compiler runtime exports predefined attributes in the <span class="code-inline">Swag</span> namespace. This page follows the API shipped in <span class="code-inline">bin/runtime/attributes.swg</span>; it is the compact index, while the relevant language chapters demonstrate the attributes that change everyday program behavior.</p>
+<p>The compiler runtime exports predefined attributes in the <span class="code-inline">Swag</span> namespace. This page follows the API shipped in <span class="code-inline">runtime/attributes.swg</span>; it is the compact index, while the relevant language chapters demonstrate the attributes that change everyday program behavior.</p>
 <h3 id="_010_002_predefined_attributes_swg_Declaring_Attributes">Declaring Attributes</h3>
 <table class="table-markdown">
 <thead>
@@ -9261,7 +9262,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SAtr">#[Description("Show a large cross at the mouse position")]</span>
     drawCross = <span class="SKwd">true</span>
 }</span></div>
-<p>This one is declared in <span class="code-inline">bin/runtime/core.swg</span> rather than <span class="code-inline">attributes.swg</span>, because it needs <span class="code-inline">typeinfo</span> and cannot exist in the bootstrap.</p>
+<p>This one is declared in <span class="code-inline">runtime/core.swg</span> rather than <span class="code-inline">attributes.swg</span>, because it needs <span class="code-inline">typeinfo</span> and cannot exist in the bootstrap.</p>
 <h3 id="_010_002_predefined_attributes_swg_Compile-Time_Execution_and_Code_Generation">Compile-Time Execution and Code Generation</h3>
 <table class="table-markdown">
 <thead>
@@ -9952,7 +9953,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p><span class="code-inline">#typeof</span> yields a constant pointer to a <span class="code-inline">Swag.TypeInfo</span> structure (alias of <span class="code-inline">typeinfo</span>). Each Swag type maps to a specific <span class="code-inline">TypeInfo</span> descriptor in the <span class="code-inline">Swag</span> namespace, which is part of the compiler runtime.</p>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
-<p>The complete descriptor layouts are part of the compiler runtime API in <span class="code-inline">bin/runtime/reflection.swg</span>.</p>
+<p>The complete descriptor layouts are part of the compiler runtime API in <span class="code-inline">runtime/reflection.swg</span>.</p>
 </div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {

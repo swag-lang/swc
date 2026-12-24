@@ -191,15 +191,11 @@ using Core, Core.Math
     let streaming = unwrap renderer.meshStreaming
     let nearState = unwrap renderer.views[views[0].view.slot - 1].state
     let farState  = unwrap renderer.views[views[1].view.slot - 1].state
-    var timer: Time.Stopwatch
-    timer.start()
-    while nearState.drawnTriangles <= farState.drawnTriangles and timer.elapsedMicroseconds() < 60_000_000
+    Threading.waitUntil("the near view receives a finer level", func|renderer = ref renderer, world = ref world, views = ref views, nearState, farState|()->bool
     {
-        expect renderer.renderViews(ref world, views)
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(nearState.drawnTriangles > farState.drawnTriangles, "the near view did not receive a finer level")
+        expect renderer.renderViews(world, deref views)
+        return nearState.drawnTriangles > farState.drawnTriangles
+    })
     let mesh      = ref streaming.meshes[0]
     let nearScale = mesh.scale
     Swag.require(farState.drawnTriangles > 0 and mesh.seen)
@@ -262,17 +258,11 @@ using Core, Core.Math
     Swag.require(streamed(ref renderer, 0).demand == demand and streamed(ref renderer, 1).demand < demand)
     Swag.require(streamed(ref renderer, 2).demand == UnseenDemand)
 
-    var timer: Time.Stopwatch
-    timer.start()
-    while (streamed(ref renderer, 0).stage != .Complete or streamed(ref renderer, 2).residentBytes == 0) and
-          timer.elapsedMicroseconds() < 60_000_000
+    Threading.waitUntil("the visible image receives its finest mip", func|renderer = ref renderer, world = ref world, views = ref views|()->bool
     {
-        expect renderer.renderViews(ref world, views)
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(streamed(ref renderer, 0).stage == .Complete and streamed(ref renderer, 2).residentBytes > 0,
-                 "the visible image did not receive its finest mip")
+        expect renderer.renderViews(world, deref views)
+        return streamed(renderer, 0).stage == .Complete and streamed(renderer, 2).residentBytes > 0
+    })
     let hidden = streamed(ref renderer, 2)
     Swag.require(hidden.resident == hidden.tailFirst and hidden.target == hidden.tailFirst)
 
@@ -285,16 +275,11 @@ using Core, Core.Math
     swapped[1].camera.fit(squareBounds(2))
     expect renderer.renderViews(ref world, swapped)
     Swag.require(hidden.demand == demand and hidden.coverage > streamed(ref renderer, 1).coverage)
-    var waiting: Time.Stopwatch
-    waiting.start()
-    while (hidden.target != 0 or firstImage.target != firstImage.tailFirst) and waiting.elapsedMicroseconds() < 60_000_000
+    Threading.waitUntil("the swapped views settle their mip targets", func|renderer = ref renderer, world = ref world, swapped = ref swapped, hidden, firstImage|()->bool
     {
-        expect renderer.renderViews(ref world, swapped)
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(hidden.target == 0 and firstImage.target == firstImage.tailFirst,
-                 Format.toString("the swapped views did not settle their mip targets: hidden %, first %, tail %", hidden.target, firstImage.target, firstImage.tailFirst))
+        expect renderer.renderViews(world, deref swapped)
+        return hidden.target == 0 and firstImage.target == firstImage.tailFirst
+    })
 }
 
 // Same-size views reuse one scene target while retaining separate sampled outputs.

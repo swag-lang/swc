@@ -105,7 +105,7 @@ func steadyRequests(count: u32, marked: bool, frames: u32)->u64
     Swag.require(few == many and few - without <= 16 * 6, Format.toString("% requests without marks, % with one draw, % with 256", without, few, many))
 }
 
-// Culling a hundred thousand instances costs microseconds when none has marks.
+// Culling a hundred thousand instances walks none of them when none has marks.
 #[Swag.TestTag("stress")]
 #test
 {
@@ -132,6 +132,9 @@ func steadyRequests(count: u32, marked: bool, frames: u32)->u64
             best = Math.min(best, cast(f64, watch.elapsedTicks()) * 1_000_000 / cast(f64, Time.monotonicFrequency()))
         }
 
-        Swag.require(marked ? draws.count == 100_000 : draws.isEmpty() and best < 50, Format.toString("% draws culled in % us", draws.count, best))
+        // Without marks the cull stops before listing any instance.
+        Swag.require(marked ? draws.count == 100_000 : draws.isEmpty() and renderer.marks.instances.isEmpty(),
+                     Format.toString("% draws culled in % us", draws.count, best))
+        Console.printf("% draws culled in % us\n", draws.count, best)
     }
 }

@@ -57,15 +57,12 @@ func requireSameFrame(a, b: Pixel.Image)
     let expired = Prism.StreamingFrameBudget.start(true, 33)
     Threading.Thread.sleep(5_ms)
     Swag.require(not expired.hasRoom())
-    var clock: Time.Stopwatch
-    clock.start()
-    while renderer.meshStreamingStats().resident == 0 and clock.elapsedMilliseconds() < 5000
+    // The budget is spent for good: what arrives must still be admitted.
+    Threading.waitUntil("an expired budget admits the first primitive", func|renderer = ref renderer, meshes, expired = ref expired|()->bool
     {
-        expect renderer.admitStreaming(null, meshes, false, true, expired)
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(renderer.meshStreamingStats().resident > 0)
+        expect renderer.admitStreaming(null, meshes, false, true, deref expired)
+        return renderer.meshStreamingStats().resident > 0
+    })
 }
 
 // Queue the next request while its predecessor still owns the frame slot.
@@ -104,8 +101,14 @@ func requireSameFrame(a, b: Pixel.Image)
         expect renderer.renderPrepared(ref world, prepare, request, completed)
     }
 
+    // The delivery of a slow loader arrives after the queued frames: more of them publish it.
+    Threading.waitUntil("a queued frame publishes the delivery", func|renderer = ref renderer, world = ref world, request = ref request|()->bool
+    {
+        expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {}, deref request, func||(failure: string) { Swag.require(failure == "") })
+        return renderer.meshStreamingStats().resident > 0
+    })
+
     renderer.finishFrames()
-    Swag.require(renderer.meshStreamingStats().resident > 0)
     let image = expect gpu.readTarget(target)
     Swag.require(image.pixelColor(32, 32).r != image.pixelColor(0, 0).r)
 }
@@ -160,23 +163,17 @@ func requireSameFrame(a, b: Pixel.Image)
 
         // One primitive a frame arrives under the budget, until all are resident.
         var resident = 0_u32
-        var residencyWait: Time.Stopwatch
-        residencyWait.start()
-        while residencyWait.elapsedMilliseconds() < 60_000
+        let arrives  = func|gpu = ref gpu, renderer = ref renderer, deferred = ref deferred, camera = ref camera, target, ref resident|()->bool
         {
-            discard drawFrames(gpu, ref renderer, ref deferred, camera, target, 1)
-            stats = renderer.meshStreamingStats()
-            Swag.require(stats.failed == 0 and stats.resident <= resident + 1)
-            resident = stats.resident
-            if resident == primitiveCount
-            {
-                break
-            }
-
-            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+            discard drawFrames(deref gpu, renderer, deferred, deref camera, target, 1)
+            let now = renderer.meshStreamingStats()
+            Swag.require(now.failed == 0 and now.resident <= resident + 1)
+            resident = now.resident
+            return resident == now.primitives
         }
 
-        Swag.require(resident == primitiveCount, "the streamed primitives did not arrive")
+        Threading.waitUntil("the streamed primitives arrive", arrives)
+        stats = renderer.meshStreamingStats()
         Swag.require(stats.loader.stagingBytes == 0 and stats.bytes > 0)
         let streamed = drawFrames(gpu, ref renderer, ref deferred, camera, target, 2)
 
@@ -445,26 +442,21 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     renderer.setMeshMemoryBudget(budget)
     renderer.setMeshLevelFade(2, .Frames)
     let visits: [4] u32 = [0, 1, 2, 0]
-    let settledFrames   = renderer.frames.count() + 2
     for index in visits
     {
         let camera = cameraAt(index)
-        var idle   = 0_u32
-        var timer: Time.Stopwatch
-        timer.start()
-        while idle < settledFrames and timer.elapsedMilliseconds() < 60_000
+        var idle = 0_u32
+        let draw = func|renderer = ref renderer, world = ref world, camera = ref camera, target, budget, ref idle|()->bool
         {
-            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-            let stats  = renderer.meshStreamingStats()
-            let loader = stats.loader
+            expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
+            let stats = renderer.meshStreamingStats()
             Swag.require(stats.residentBytes <= budget, "the streamed geometry passed its memory budget")
-            let loads = loader.queued + loader.reading + loader.waiting + loader.decoding + loader.ready
-            let quiet = loads == 0 and stats.pendingRegions == 0 and stats.fading == 0 and stats.resident == 3
+            let quiet = stats.pendingRegions == 0 and stats.resident == 3 and renderer.isStreamingSettled()
             idle = quiet ? idle + 1 : 0
-            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+            return idle >= renderer.frames.count() + 2
         }
 
-        Swag.require(idle == settledFrames, "mesh streaming did not settle after moving the camera")
+        Threading.waitUntil("mesh streaming settles after moving the camera", draw)
     }
 
     // The spheres are dense enough to draw cuts of their cluster hierarchies close by: the

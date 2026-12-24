@@ -172,6 +172,7 @@ func cancelledImports()->u32
 {
     if not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 
@@ -191,15 +192,7 @@ func cancelledImports()->u32
         return cancelledImports()
     })
 
-    var timer: Time.Stopwatch
-    timer.start()
-    while not started.isRaised() and timer.elapsedMilliseconds() < 60_000
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
-    let didStart = started.isRaised()
+    Threading.waitUntil("the cancellation worker starts", func|ref started|()->bool => started.isRaised())
     task.cancel()
-    Swag.require(didStart, "the importer cancellation worker did not start")
     Swag.require((expect task.take()) == 4)
 }

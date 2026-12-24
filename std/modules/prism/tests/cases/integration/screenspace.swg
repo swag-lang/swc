@@ -155,6 +155,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -246,6 +247,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -325,6 +327,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -372,6 +375,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -446,6 +450,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -532,6 +537,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -583,6 +589,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -634,6 +641,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -760,6 +768,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -817,6 +826,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -899,6 +909,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -983,6 +994,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -1206,6 +1218,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -1319,6 +1332,7 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
     let gpu: Prism.IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 

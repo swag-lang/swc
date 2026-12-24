@@ -47,26 +47,19 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
 // images hold at most `budget` bytes of GPU memory.
 func drawSquareUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, square: u32)
 {
-    var streamWait: Time.Stopwatch
-    streamWait.start()
-    while streamWait.elapsedMilliseconds() < 60_000
+    var idle = 0_u32
+    let draw = func|renderer, world, camera = ref camera, target, budget, square, ref idle|()->bool
     {
-        expect renderer.render(world, camera, target, {0, 0, 0, 1})
-        let stats = renderer.imageStreamingStats()
-        Swag.require(stats.resident <= budget, "the streamed images exceed their memory budget")
-        if streamed(renderer, square).stage == .Complete and
-           streamed(renderer, 1 - square).resident == 1 and
-           stats.loader.reading == 0 and
-           stats.loader.decoding == 0 and
-           (not renderer.settings.gpuCulling or renderer.viewState.gpuCulling.measured)
-        {
-            return
-        }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.imageStreamingStats().resident <= budget, "the streamed images exceed their memory budget")
+        let reached = streamed(renderer, square).stage == .Complete and
+                      streamed(renderer, 1 - square).resident == 1 and
+                      (not renderer.settings.gpuCulling or renderer.viewState.gpuCulling.measured)
+        idle = reached and renderer.isStreamingSettled() ? idle + 1 : 0
+        return idle >= renderer.frames.count() + 2
     }
 
-    Swag.require(false, "the streamed images did not settle")
+    Threading.waitUntil("the streamed images settle", draw)
 }
 
 // Requires `renderer` to have culled its camera's instances on the GPU in its last frame, and to
@@ -205,6 +198,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
     let gpu: Prism.IDevice = device
     if not gpu.features().sampledDepth or not gpu.features().storageTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -368,19 +362,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
 // last frame.
 func drawSettled(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle)->Pixel.Image
 {
-    let done = func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentRegions > 0
-    for 100
-    {
-        drawMeshesUntil(renderer, world, camera, target, done)
-        let before = renderer.meshStreamingStats()
-        drawMeshesUntil(renderer, world, camera, target, done)
-        let after = renderer.meshStreamingStats()
-        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
-        {
-            break
-        }
-    }
-
+    drawClustersUntil(renderer, world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentRegions > 0)
     for 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
@@ -513,6 +495,7 @@ func requireCutAndCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer, mesh: u3
 
     if not gpu.features().primitiveIds
     {
+        reportSkippedCase()
         return
     }
 

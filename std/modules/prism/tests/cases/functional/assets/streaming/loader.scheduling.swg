@@ -45,8 +45,7 @@ using Core, Swag
 
             // The second call is made with the scheduler mutex held.
             inside.signal()
-            let released = expect outside.waitFor(Time.Duration.fromMilliseconds(8000))
-            Swag.require(released)
+            outside.wait()
             return true
         })
     })
@@ -57,7 +56,7 @@ using Core, Swag
         observer.wait()
     }
 
-    let parked   = expect entered.waitFor(Time.Duration.fromMilliseconds(5000))
+    entered.wait()
     let loaders  = ref loader
     let input    = ref source
     var pending: Streaming.Request
@@ -67,23 +66,17 @@ using Core, Swag
     })
     defer loader.release(pending)
 
-    var timer:  Time.Stopwatch
     var sample: Streaming.LoaderStats
-    timer.start()
-    while sample.decoding != 1 and timer.elapsedMilliseconds() < 2000
+    Threading.waitUntil("the pending decode takes its slot", func|loader = ref loader, ref sample|()->bool
     {
         discard loader.needsService(ref sample)
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-    }
+        return sample.decoding == 1
+    })
 
-    let canCancel = sample.decoding == 1
-    if canCancel
-    {
-        loader.release(pending)
-    }
+    loader.release(pending)
 
     leave.signal()
-    Swag.require(parked and accepted and canCancel and sample.stagingBytes == 4)
+    Swag.require(accepted and sample.stagingBytes == 4)
 
     let following = loader.request({decode: func(context: *Streaming.DecodeContext) { context.output.add("next") }})
     defer loader.release(following)

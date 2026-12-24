@@ -21,21 +21,14 @@ func drawUntil(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pris
     world.extract(scene)
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
-    var imageWait: Time.Stopwatch
-    imageWait.start()
-    while imageWait.elapsedMilliseconds() < 60_000
+    let draw = func|renderer, world = ref world, camera = ref camera, target, done|()->bool
     {
-        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        if done(renderer.imageStreamingStats())
-        {
-            return expect gpu.readTarget(target)
-        }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
+        return done(renderer.imageStreamingStats())
     }
 
-    Swag.require(false, "the streamed images did not arrive")
-    return {}
+    Threading.waitUntil("the streamed images arrive", draw)
+    return expect gpu.readTarget(target)
 }
 
 // Returns the largest channel distance between the center pixel of `image` and `color`.
@@ -57,8 +50,7 @@ func requireSameFrame(a, b: Pixel.Image)
 
 struct ImagePlanGate
 {
-    release:  Sync.Event
-    timedOut: Swag.AtomicFlag
+    release: Sync.Event
 }
 
 // A loader lock held during retirement must not stop another Vulkan batch.
@@ -98,7 +90,7 @@ struct ImagePlanGate
         let admitted = expect locks.tryBatch(func|ref entered, ref release|() fail
         {
             entered.signal()
-            Swag.require(try release.waitFor(10_000_ms))
+            release.wait()
         })
         Swag.require(admitted)
     })
@@ -110,28 +102,23 @@ struct ImagePlanGate
         device.drainStreamTransfers()
     }
 
-    Swag.require(expect entered.waitFor(5_000_ms))
-    var clock: Time.Stopwatch
-    clock.start()
-    while not device.streamDone(sequence) and clock.elapsedMilliseconds() < 5000
+    entered.wait()
+    func collected(device: *Prism.VulkanDevice, sequence: u64)
     {
-        device.collectStreamTransfers()
-        Threading.Thread.sleep(1_ms)
+        Threading.waitUntil("the stream transfer completes", func|device, sequence|()->bool
+        {
+            device.collectStreamTransfers()
+            return device.streamDone(sequence)
+        })
     }
 
-    Swag.require(device.streamDone(sequence) and device.streamReleased.count == 1)
+    collected(device, sequence)
+    Swag.require(device.streamReleased.count == 1)
     let second = expect gpu.createBuffer({size: 4, usage: .Storage}, "next")
     defer gpu.destroyBuffer(second)
     let nextSequence = device.streamDraft.sequence
     device.sealStreamBatch()
-    clock.restart()
-    while not device.streamDone(nextSequence) and clock.elapsedMilliseconds() < 5000
-    {
-        device.collectStreamTransfers()
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(device.streamDone(nextSequence))
+    collected(device, nextSequence)
     release.signal()
     worker.wait()
     device.drainStreamTransfers()
@@ -160,14 +147,11 @@ struct ImagePlanGate
     expect renderer.upload(ref scene)
     Swag.require(renderer.imageStreamingStats().drawable == 0)
 
-    var clock: Time.Stopwatch
-    clock.start()
-
     // A header finishing after an empty harvest must wake service even when
     // a publication step runs before the image worker can return its plan.
     let images = unwrap renderer.imageStreaming
-    Swag.helpUntil(func|images, ref clock|()->bool => images.loader.isIdle() or clock.elapsedMilliseconds() >= 60_000)
-    Swag.require(images.loader.isIdle() and images.loader.stats().completed > 0)
+    waitForStreamLoader(ref images.loader)
+    Swag.require(images.loader.stats().completed > 0)
     let planner   = unwrap images.planner
     let scheduler = unwrap planner.scheduler
     planner.work.wait()
@@ -176,25 +160,22 @@ struct ImagePlanGate
     gate.release.init()
     scheduler.submit(ref planner.work, func|gate|()
     {
-        if not (expect gate.release.waitFor(60_000_ms))
-        {
-            discard gate.timedOut.raise()
-        }
+        gate.release.wait()
     })
     scheduler.nextService = 0
     let serviced = expect renderer.serviceStreaming()
     gate.release.signal()
     planner.work.wait()
-    Swag.require(serviced and not gate.timedOut.isRaised())
+    Swag.require(serviced)
     Swag.require(renderer.streamingNeedsService(), "the loader still holds a completed image header")
 
-    while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 60_000
+    Threading.waitUntil("an asset reaches full detail without a frame request", func|renderer = ref renderer|()->bool
     {
         discard expect renderer.serviceStreaming()
-        Threading.Thread.sleep(1_ms)
-    }
+        return renderer.imageStreamingStats().complete != 0
+    })
 
-    Swag.require(renderer.imageStreamingStats().complete == 1, "an asset must reach full detail without a frame request")
+    Swag.require(renderer.imageStreamingStats().complete == 1)
     Swag.require(device.streamSequence != 0 and device.streamDone(device.streamSequence))
 }
 
@@ -236,10 +217,7 @@ struct ImagePlanGate
         let scheduler = unwrap planner.scheduler
         scheduler.submit(ref blocker, func|gate|()
         {
-            if not (expect gate.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
-            {
-                discard gate.timedOut.raise()
-            }
+            gate.release.wait()
         })
         defer
         {
@@ -249,7 +227,7 @@ struct ImagePlanGate
 
         discard drawFrame(gpu, ref renderer, ref scene, target)
         discard drawFrame(gpu, ref renderer, ref scene, target)
-        Swag.require(not gate.timedOut.isRaised() and planner.work.isPending())
+        Swag.require(planner.work.isPending())
         Swag.require(renderer.imageStreamingStats().images == 1 and renderer.imageStreamingStats().drawable == 0)
     }
 
@@ -268,10 +246,7 @@ struct ImagePlanGate
         let waiting = ref gate
         blocker.submit(func|waiting|()
         {
-            if not (expect waiting.release.waitFor(Time.Duration.fromMilliseconds(60_000)))
-            {
-                discard waiting.timedOut.raise()
-            }
+            waiting.release.wait()
         },
                        executor: ref device.streamExecutor)
         defer
@@ -281,17 +256,17 @@ struct ImagePlanGate
         }
 
         let image = ref renderer.imageStreaming!.images[0]
-        var transferWait: Time.Stopwatch
-        transferWait.start()
-        while not image.transfer.sequence and transferWait.elapsedMilliseconds() < 60_000
+        let records = func|gpu = ref gpu, renderer = ref renderer, scene = ref scene, target, image|()->bool
         {
-            discard drawFrame(gpu, ref renderer, ref scene, target)
-            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+            discard drawFrame(deref gpu, renderer, scene, target)
+            return image.transfer.sequence != 0
         }
+
+        Threading.waitUntil("the first replacement gets a transfer ticket", records)
 
         Swag.require(image.transfer.sequence != 0 and not device.streamDone(image.transfer.sequence))
         discard drawFrame(gpu, ref renderer, ref scene, target)
-        Swag.require(renderer.imageStreamingStats().drawable == 0 and not gate.timedOut.isRaised())
+        Swag.require(renderer.imageStreamingStats().drawable == 0)
     }
 
     let coarse = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.drawable == 1)

@@ -236,10 +236,8 @@ func profiledCube()->Prism.Scene
     })
     Swag.require(moved.frameRequest != 0 and Math.abs(camera.yaw.toDegrees() - 10) < 1e-4)
 
-    var status:     Prism.ViewStatus
-    var statusWait: Time.Stopwatch
-    statusWait.start()
-    while statusWait.elapsedMilliseconds() < 60_000
+    var status: Prism.ViewStatus
+    Threading.waitUntil("the view reports the moved frame as completed", func|catalog = ref catalog, ref status, request = moved.frameRequest|()->bool
     {
         expect catalog.run("main",
                            Prism.ViewCommands.Status.name,
@@ -250,13 +248,8 @@ func profiledCube()->Prism.Scene
                                    status = deref result
                                }
                            })
-        if status.completedFrame == moved.frameRequest
-        {
-            break
-        }
-
-        Threading.Thread.sleep(5_ms)
-    }
+        return status.completedFrame == request
+    })
 
     Swag.require(status.requestedFrame == moved.frameRequest and status.completedFrame == moved.frameRequest)
     Swag.require(status.failure.isEmpty() and status.drawnMeshRegions == 0)
@@ -273,19 +266,8 @@ func profiledCube()->Prism.Scene
     let canceled = view.requestPick(0, 0, moved.frameRequest)
     view.cancelPick(canceled)
     var demand:   Prism.ViewPick
-    var received = false
-    var pickWait: Time.Stopwatch
-    pickWait.start()
-    while not received and pickWait.elapsedMilliseconds() < 60_000
-    {
-        received = view.takePick(serial, ref demand)
-        if not received
-        {
-            Threading.Thread.sleep(2_ms)
-        }
-    }
-
-    Swag.require(received and demand.hit and demand.frameRequest == moved.frameRequest)
+    Threading.waitUntil("the view answers the pick", func|view, serial, demand = ref demand|()->bool => view.takePick(serial, demand))
+    Swag.require(demand.hit and demand.frameRequest == moved.frameRequest)
     Swag.require(not view.takePick(serial, ref demand) and not view.takePick(canceled, ref demand))
     Swag.require(view.status().requestedFrame == moved.frameRequest)
 

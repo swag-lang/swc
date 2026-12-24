@@ -186,20 +186,11 @@ impl Streaming.ISource for CatalogReadSource
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    var ready = false
-    var timer: Time.Stopwatch
-    timer.start()
-    while not ready and timer.elapsedMilliseconds() < 180_000
+    Threading.waitUntil("the world cells finish streaming", func|renderer = ref renderer, world = ref world, camera = ref camera, target, cells = ref cells|()->bool
     {
-        expect renderer.render(ref world, camera, target, {})
-        ready = cells.isReady(10) and cells.isReady(20)
-        if not ready
-        {
-            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-        }
-    }
-
-    Swag.require(ready, "world cells did not finish streaming")
+        expect renderer.render(world, deref camera, target, {})
+        return cells.isReady(10) and cells.isReady(20)
+    })
     Swag.require(renderer.imageStreamingStats().resident == 87_380)
     Swag.require(renderer.meshStreamingStats().cooked == 2)
     let slots = renderer.meshLevels.count

@@ -165,8 +165,7 @@ impl Streaming.ISource for ObservedReadSource
         if let resume = .resume
         {
             .entered?.signal()
-            let released = expect resume.waitFor(Core.Time.Duration.fromMilliseconds(5000))
-            Swag.require(released)
+            resume.wait()
         }
 
         let source: Streaming.ISource = ref .source
@@ -221,8 +220,7 @@ impl Streaming.ISource for ObservedReadSource
     var loader = Streaming.Loader.create({submitOnWorker: true, maxReadsInFlight: 3})
     defer resume.signal()
     let first   = loader.request({source: ref slow, resource: "first", size: 1})
-    let blocked = expect entered.waitFor(Core.Time.Duration.fromMilliseconds(5000))
-    Swag.require(blocked)
+    entered.wait()
 
     let counter  = ref releases
     let desc     = Streaming.RequestDesc{source: ref skipped, resource: "data", size: 4}
@@ -270,7 +268,7 @@ impl Streaming.ISource for ObservedReadSource
         let admitted = expect loads.tryBatch(func|inside, outside|() fail
         {
             inside.signal()
-            Swag.require(try outside.waitFor(Core.Time.Duration.fromMilliseconds(5000)))
+            outside.wait()
         })
         Swag.require(admitted)
     })
@@ -280,7 +278,7 @@ impl Streaming.ISource for ObservedReadSource
         worker.wait()
     }
 
-    Swag.require(expect entered.waitFor(Core.Time.Duration.fromMilliseconds(5000)))
+    entered.wait()
     let busy = expect loader.tryBatch(func||() fail { Swag.require(false) })
     Swag.require(not busy)
     var sample = Streaming.LoaderStats{completed: 17}
@@ -720,8 +718,7 @@ impl Streaming.ISource for ManualWaitSource
         }
 
         .entered.signal()
-        let resumed = expect .resume.waitFor(Core.Time.Duration.fromMilliseconds(5000))
-        Swag.require(resumed)
+        .resume.wait()
     }
 }
 
@@ -753,25 +750,17 @@ impl Streaming.ISource for ManualWaitSource
         expect waiter.init(func|loads, target|(_: *const Core.Threading.Thread) { loads.waitFor(target) })
         expect waiter.start()
 
-        let entered = expect sentinel.entered.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+        sentinel.entered.wait()
         sentinel.resume.signal()
 
-        // Give the waiter a chance to park with no read able to complete.
-        Core.Threading.Thread.sleep(Core.Time.Duration.fromMilliseconds(20))
+        // The waiter parks with no read able to complete.
+        Core.Threading.waitUntil("the manual wait parks", func|loads|()->bool => loads.manualParked.load() == 1)
         loader.release(released)
-
-        let finished = expect waiter.waitFor(Core.Time.Duration.fromMilliseconds(5000))
-        if not finished
-        {
-            // Unblock a broken waiter so the regression reports an assertion rather than hanging.
-            loader.release(target)
-            sentinel.flush()
-            waiter.wait()
-        }
+        waiter.wait()
 
         sentinel.flush()
         discard pumped(ref loader)
-        Swag.require(entered and finished and loader.state(released) == .Released)
+        Swag.require(loader.state(released) == .Released)
         Swag.require(loader.state(pending) == .Ready)
         Swag.require(cancel ? loader.state(target) == .Released : cast(string, loader.data(target)) == "tt")
         loader.release(target)
@@ -798,8 +787,7 @@ impl Streaming.ISource for ManualWaitSource
         let first   = loader.request({priority: 2, decode: func|inside, outside|(_: *Streaming.DecodeContext)
         {
             inside.signal()
-            let released = expect outside.waitFor(Core.Time.Duration.fromMilliseconds(5000))
-            Swag.require(released)
+            outside.wait()
         }})
         let second = loader.request({priority: 1, decode: func(context: *Streaming.DecodeContext) { context.output.add("ready") }})
 
@@ -807,7 +795,7 @@ impl Streaming.ISource for ManualWaitSource
         var worker: Core.Threading.Thread
         expect worker.init(func|loads, first|(_: *const Core.Threading.Thread) { loads.waitFor(first) })
         expect worker.start()
-        let running = expect entered.waitFor(Core.Time.Duration.fromMilliseconds(5000))
+        entered.wait()
         if cancel
         {
             loader.release(first)
@@ -819,7 +807,7 @@ impl Streaming.ISource for ManualWaitSource
         loader.waitFor(second)
         worker.wait()
 
-        Swag.require(running and early.isEmpty() and waiting == .Waiting)
+        Swag.require(early.isEmpty() and waiting == .Waiting)
         Swag.require(cast(string, loader.data(second)) == "ready")
         let finished = pumped(ref loader)
         Swag.require(cancel ? finished.toSlice() == [second] : finished.toSlice() == [first, second])
@@ -843,8 +831,7 @@ impl Streaming.ISource for ManualWaitSource
     let first  = loader.request({priority: 2, decode: func(context: *Streaming.DecodeContext) { context.output.add("first") }})
     let second = loader.request({priority: 1, decode: func|gate|(context: *Streaming.DecodeContext)
     {
-        let released = expect gate.waitFor(Core.Time.Duration.fromMilliseconds(15000))
-        Swag.require(released)
+        gate.wait()
         context.output.add("second")
     }})
 
@@ -852,15 +839,12 @@ impl Streaming.ISource for ManualWaitSource
     var waiter: Core.Threading.Thread
     expect waiter.init(func|loads, first|(_: *const Core.Threading.Thread) { loads.waitFor(first) })
     expect waiter.start()
-    let finished = expect waiter.waitFor(Core.Time.Duration.fromMilliseconds(5000))
-    let pending  = loader.state(second)
+    // The wait returns while the callback queued behind it still holds.
+    waiter.wait()
+    let pending = loader.state(second)
     resume.signal()
-    if not finished
-    {
-        waiter.wait()
-    }
 
-    Swag.require(finished and pending == .Waiting and cast(string, loader.data(first)) == "first")
+    Swag.require(pending == .Waiting and cast(string, loader.data(first)) == "first")
     let delivered = pumped(ref loader)
     Swag.require(delivered.toSlice() == [first, second] and cast(string, loader.data(second)) == "second")
     loader.release(first)
@@ -1070,15 +1054,15 @@ impl Streaming.ISource for ManualWaitSource
     let long = loader.request({decode: func|ref startedLong, ref releaseLong|(_: *Streaming.DecodeContext) fail
     {
         startedLong.signal()
-        Swag.require(try releaseLong.waitFor(Core.Time.Duration.fromMilliseconds(10_000)))
+        releaseLong.wait()
     }})
-    Swag.require(expect startedLong.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
+    startedLong.wait()
     let short = loader.request({decode: func|ref startedShort, ref releaseShort|(_: *Streaming.DecodeContext) fail
     {
         startedShort.signal()
-        Swag.require(try releaseShort.waitFor(Core.Time.Duration.fromMilliseconds(10_000)))
+        releaseShort.wait()
     }})
-    Swag.require(expect startedShort.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
+    startedShort.wait()
 
     let cancelled = loader.request({priority: 20, decode: func|ref cancelledRan|(_: *Streaming.DecodeContext) { cancelledRan.raise() }})
     let third     = loader.request({priority: 10, decode: func|ref next|(_: *Streaming.DecodeContext) { next.signal() }})
@@ -1086,12 +1070,12 @@ impl Streaming.ISource for ManualWaitSource
     loader.release(cancelled)
 
     releaseShort.signal()
-    let completed = expect next.waitFor(Core.Time.Duration.fromMilliseconds(2_000))
+    // The long decode still holds its worker: the other one takes the queued request.
+    next.wait()
     releaseLong.signal()
     loader.waitFor(long)
     loader.waitFor(short)
     loader.waitFor(third)
-    Swag.require(completed)
     Swag.require(loader.state(cancelled) == .Released and
                  loader.stats().cancelled == 1 and
                  not cancelledRan.isRaised())

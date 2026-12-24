@@ -100,21 +100,18 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let sideState  = unwrap renderer.views[views[1].view.slot - 1].state
     let images     = unwrap renderer.imageStreaming
     let meshes     = unwrap renderer.meshStreaming
-    var occlusionWait: Time.Stopwatch
-    occlusionWait.start()
-    while occlusionWait.elapsedMilliseconds() < 60_000
+    let occludes = func|renderer = ref renderer, world = ref world, views = ref views, device, side, startDenials|()->bool
     {
-        expect renderer.renderViews(ref world, views)
+        expect renderer.renderViews(world, deref views)
+        let gpu: Prism.IDevice = device
         discard expect gpu.readTarget(side)
-        if frontState.occlusion.hidden > 0 and
-           device.stats().budgetDenials > startDenials and
-           meshes.meshes[0].whole
-        {
-            break
-        }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        let state = unwrap renderer.views[(deref views)[0].view.slot - 1].state
+        return state.occlusion.hidden == HiddenInstances and
+               device.stats().budgetDenials > startDenials and
+               renderer.meshStreaming!.meshes[0].whole
     }
+
+    Threading.waitUntil("the wall occludes every hidden instance while the image is refused", occludes)
 
     Swag.require(frontState.occlusion.usable and frontState.occlusion.hidden == HiddenInstances)
     Swag.require(sideState.occlusion.usable and sideState.occlusion.hidden == 0)
@@ -158,32 +155,27 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     }
 
     renderer.setMeshPriority(second.firstMesh, 1)
-    var loaderWait: Time.Stopwatch
-    loaderWait.start()
-    Swag.helpUntil(func|meshes, ref loaderWait|()->bool => meshes.loader.isIdle() or loaderWait.elapsedMilliseconds() >= 60_000)
-    Swag.require(meshes.loader.isIdle(), "world mesh loader did not become idle")
+    waitForStreamLoader(ref meshes.loader)
+
+    // The mesh is read: its upload ranks ahead of the textures still waiting for memory. The
+    // ranking is that of the step that admits it, so it is read at the frame that does.
     var rankedFirst = false
-    var priorityWait: Time.Stopwatch
-    priorityWait.start()
-    while priorityWait.elapsedMilliseconds() < 60_000
+    let ranks       = func|renderer = ref renderer, world = ref world, views = ref views, ref rankedFirst|()->bool
     {
-        expect renderer.renderViews(ref world, views)
+        expect renderer.renderViews(world, deref views)
+        let mesh = ref renderer.meshStreaming!.meshes[1]
         if renderer.streamUploads.count >= 2 and
            not renderer.streamUploads[0].image and
-           (meshes.meshes[1].uploadSequence or meshes.meshes[1].whole)
+           (mesh.uploadSequence or mesh.whole)
         {
             rankedFirst = true
         }
 
-        if meshes.meshes[1].whole
-        {
-            break
-        }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        return mesh.whole
     }
 
-    Swag.require(rankedFirst and meshes.meshes[1].whole)
+    Threading.waitUntil("the mesh of the second cell is whole", ranks)
+    Swag.require(rankedFirst)
 
     expect gpu.writeBuffer(filler, 0, [1_u8, 2, 3, 4])
     gpu.destroyBuffer(filler)
@@ -209,20 +201,13 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     Swag.require(not sideState.occlusion.usable and sideState.occlusion.epoch == sideEpoch + 2)
     Swag.require(frontState.occlusion.usable and frontState.occludedDraws == HiddenInstances)
 
-    var readyWait: Time.Stopwatch
-    readyWait.start()
-    while readyWait.elapsedMilliseconds() < 60_000
+    let ready = func|renderer = ref renderer, world = ref world, views = ref views, cells = ref cells, frontState|()->bool
     {
-        expect renderer.renderViews(ref world, views)
-        if cells.isReady(0) and frontState.occludedDraws == HiddenInstances
-        {
-            break
-        }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        expect renderer.renderViews(world, deref views)
+        return cells.isReady(0) and frontState.occludedDraws == HiddenInstances
     }
 
-    Swag.require(cells.isReady(0) and frontState.occludedDraws == HiddenInstances)
+    Threading.waitUntil("the first cell is ready behind the wall", ready)
     let covered = expect gpu.readTarget(front)
 
     // Animated placements can move without invalidating the pending GPU depth. The old
@@ -253,17 +238,15 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     // Return the wall before moving it completely out of the picture with another stale snapshot.
     world.placeItem(wall, scaleWall, Matrix4x4.createTranslation({0, 0, 1.75}))
     world.notePlacementChange()
-    for 8
+    let reculls = func|renderer = ref renderer, world = ref world, views = ref views, device, front, frontState|()->bool
     {
-        expect renderer.renderViews(ref world, views)
+        expect renderer.renderViews(world, deref views)
+        let gpu: Prism.IDevice = device
         discard expect gpu.readTarget(front)
-        if frontState.occludedDraws == HiddenInstances
-        {
-            break
-        }
+        return frontState.occludedDraws == HiddenInstances
     }
 
-    Swag.require(frontState.occludedDraws == HiddenInstances)
+    Threading.waitUntil("the returned wall occludes again", reculls)
     world.placeItem(wall, Matrix4x4.createIdentity(), Matrix4x4.createTranslation({1200, 0, 0}))
 
     // Two quads now occupy the wall's old location. Alpha coverage and blending
@@ -295,20 +278,13 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
                  not sideState.occlusion.usable and
                  frontState.occludedDraws == 0 and
                  sideState.occludedDraws == 0)
-    var packsWait: Time.Stopwatch
-    packsWait.start()
-    while packsWait.elapsedMilliseconds() < 60_000
+    let packed = func|renderer = ref renderer, world = ref world, views = ref views, cells = ref cells|()->bool
     {
-        if cells.isReady(1) and cells.isReady(2)
-        {
-            break
-        }
-
-        expect renderer.renderViews(ref world, views)
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        expect renderer.renderViews(world, deref views)
+        return cells.isReady(1) and cells.isReady(2)
     }
 
-    Swag.require(cells.isReady(1) and cells.isReady(2))
+    Threading.waitUntil("the packs of both cells are ready", packed)
     let pixels = expect gpu.readTarget(front)
     Swag.require(pixels.pixelColor(32, 32).r > 200)
     let stats = device.stats()
@@ -380,20 +356,14 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
         if not step
         {
-            var denialWait: Time.Stopwatch
-            denialWait.start()
-            while denialWait.elapsedMilliseconds() < 60_000
+            let denied = func|renderer = ref renderer, world = ref world, camera = ref camera, target, device, initialDenials|()->bool
             {
-                expect renderer.render(ref world, camera, target, {})
-                if device.stats().budgetDenials > initialDenials
-                {
-                    break
-                }
-
-                Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+                expect renderer.render(world, deref camera, target, {})
+                return device.stats().budgetDenials > initialDenials
             }
 
-            Swag.require(device.stats().budgetDenials > initialDenials and not cells.isReady(step))
+            Threading.waitUntil("the filler denies the replacement its memory", denied)
+            Swag.require(not cells.isReady(step))
             Swag.require(device.stats().peakAllocatedBytes <= Budget)
             expect gpu.writeBuffer(filler, 0, [1_u8, 2, 3, 4])
             gpu.destroyBuffer(filler)
@@ -496,21 +466,20 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
     // A withdrawn replacement may still be recording on the transfer worker. Its
     // allocation must retire once the frame loop has submitted and collected its ticket.
-    var retirementWait: Time.Stopwatch
-    retirementWait.start()
-    while retirementWait.elapsedMilliseconds() < 60_000
+    let retired = func|renderer = ref renderer, world = ref world, camera = ref camera, target, device|()->bool
     {
         if not device.stats().retiringBytes
         {
-            break
+            return true
         }
 
-        expect renderer.render(ref world, camera, target, {})
+        expect renderer.render(world, deref camera, target, {})
+        let gpu: Prism.IDevice = device
         discard expect gpu.readTarget(target)
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        return false
     }
 
-    Swag.require(device.stats().retiringBytes == 0)
+    Threading.waitUntil("the withdrawn replacement retires", retired)
 }
 
 // Moving the grid origin while a frame is in flight updates culling and draw transforms.

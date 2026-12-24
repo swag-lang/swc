@@ -32,6 +32,28 @@ func studioRenderer(device: Prism.IDevice)->Prism.Renderer
     return result
 }
 
+// States that the test at `location` stops before its checks because this machine lacks what they
+// need: an optional device feature, or worker threads. A passing run that skipped says so.
+func reportSkippedCase(location = #callerlocation)
+{
+    Console.printf("SKIPPED %:%: this machine lacks what the test needs\n", location.fileName, location.lineStart + 1)
+}
+
+// Returns once the file system dates a new write later than one made before the call, whatever the
+// granularity of its times, so that what a test wrote before and after are ordered.
+func waitForFileClock()
+{
+    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-file-clock-%", Guid128.random()))
+    defer catch File.delete(path.toString())
+    discard expect File.writeAllText(path.toString(), "before")
+    let since = (expect File.info(path.toString())).lastWriteTime
+    Threading.waitUntil("the file system clock advances", func|path = ref path, since|()->bool
+    {
+        discard expect File.writeAllText(path.toString(), "after")
+        return (expect File.info(path.toString())).lastWriteTime > since
+    })
+}
+
 // Returns the path of the fixture `fileName` under the test data directory.
 func testFixturePath(fileName: string, loc = #callerlocation)->String
 {
@@ -177,7 +199,51 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
 // cache of a device calls [[Prism.VulkanDevice.open]].
 func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shaderFallbacks: false})->*Prism.VulkanDevice
 {
-    return expect Prism.VulkanDevice.openObserved(options, null, loader: Vulkan.Loader.sharing())
+    var opened    = options
+    let directory = testShaderDirectory()
+    if opened.cacheDirectory.count == 0
+    {
+        opened.cacheDirectory = directory
+    }
+
+    return expect Prism.VulkanDevice.openObserved(opened, null, loader: Vulkan.Loader.sharing())
+}
+
+var g_TestShaderDirectory: String
+
+// Returns the shader cache of this run of the tests, empty when it starts. A cache kept between
+// runs, or the one of the applications of the user, would decide what a run compiles.
+func testShaderDirectory()->string
+{
+    if g_TestShaderDirectory.isEmpty()
+    {
+        g_TestShaderDirectory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-test-shaders-%{X016}", Guid64.random().value))
+    }
+
+    return g_TestShaderDirectory
+}
+
+#drop
+{
+    if not g_TestShaderDirectory.isEmpty()
+    {
+        catch Directory.delete(g_TestShaderDirectory, true)
+    }
+}
+
+var g_TestCaptureDirectory: String
+
+// Returns where a test saves the image `name` for a person to look at: a directory of this run,
+// which another run of the tests does not write.
+func testCapturePath(name: string)->String
+{
+    if g_TestCaptureDirectory.isEmpty()
+    {
+        g_TestCaptureDirectory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-captures-%{X016}", Guid64.random().value))
+        expect Directory.create(g_TestCaptureDirectory, true)
+    }
+
+    return Path.combine(g_TestCaptureDirectory, name)
 }
 
 // Requires that the validation layer reported nothing, then closes the device.

@@ -574,6 +574,7 @@ const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
 {
     if not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 
@@ -599,16 +600,8 @@ const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
         return error.value() is ImportCancelledError
     })
 
-    var timer: Time.Stopwatch
-    timer.start()
-    while not started.isRaised() and timer.elapsedMilliseconds() < 60_000
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
-    let didStart = started.isRaised()
+    Threading.waitUntil("the cancellation worker starts", func|ref started|()->bool => started.isRaised())
     task.cancel()
-    Swag.require(didStart, "the cancellation worker did not start")
     Swag.require(expect task.take())
 }
 

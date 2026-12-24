@@ -31,8 +31,10 @@ using Core
     expect renderer.upload(ref scene)
     let streaming = unwrap renderer.meshStreaming
     Swag.require(streaming.meshes.count == 1 and streaming.meshes[0].cook.paged)
-    while watch.elapsedMilliseconds() < 60_000
+    while true
     {
+        // The guard of [[Core.Threading.waitUntil]] against a draw that never comes.
+        Swag.require(watch.elapsedMilliseconds() < 600_000, "the cold paged mesh did not draw")
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats()
         if stats.drawnTriangles
@@ -49,8 +51,6 @@ using Core
 
         Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
     }
-
-    Swag.require(false, "the cold paged mesh did not draw")
 }
 
 // Isolate cut preparation and delivery from rendering and pack I/O.

@@ -620,6 +620,11 @@ internal impl IPictureOnlyDecoder for Decoder
     mtd impl skipOtherTracks() { .index.options.pictureOnly = true }
 }
 
+impl ITrackListDecoder for Decoder
+{
+    mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail => try listTracks!{StreamIndex}(source)
+}
+
 internal impl IContainerInfoDecoder for Decoder
 {
     mtd const impl containerInfo()->*const ContainerInfo => ref .index.latest().container

@@ -123,7 +123,7 @@ enum InstForm: u8
     Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
-    SwapBytes     // `Load`: the first byte is the highest one
+    SwapBytes     // `Load` and `Store`: the first byte is the highest one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
@@ -246,6 +246,7 @@ struct Body
         vectorizer: Vectorizer
         unroller:   Unroller
         packer:     Packer
+        joiner:     StoreJoiner
         switcher:   Switcher
         combiner:   Combiner
         zeroJoiner: ZeroJoiner
@@ -312,8 +313,11 @@ impl Body
             .optimizeBlock(cast(u32, i))
         }
 
+        .packer.setTarget(me, function.hasNewResult)
+        .joiner.run(me, ref .packer, 4, false)
         .vectorizer.run(me)
-        .packer.run(me, function.hasNewResult)
+        .packer.run()
+        .joiner.run(me, ref .packer, 8, true)
         .unroller.run(me)
         .switcher.run(me)
         .combiner.run(me)

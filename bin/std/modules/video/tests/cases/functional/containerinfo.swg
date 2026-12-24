@@ -142,6 +142,41 @@ const NestedChapters = [
     }
 }
 
+// The same with pictures alone, which cannot hold captions: nothing else reads the whole file.
+#test
+{
+    const Chapters    = [0x10_u8, 0x43, 0xA7, 0x70]
+    const SegmentSize = 44_u64     // A size of eight bytes, and what it counts.
+    const SegmentData = 52_u64
+    let from  = expect File.readAllBytes(videoFixturePath("h264-chapters-attachments.mkv").toString())
+    let entry = Utf8.indexOf(from.toSlice(), cast(string, Chapters), 0)     // The seek table names the element first.
+    let start = Utf8.indexOf(from.toSlice(), cast(string, Chapters), entry + 1)
+    let size  = Math.make32(from[start + 4] & 15, from[start + 5], from[start + 6], from[start + 7])
+    var bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-prores-422.mkv").toString())
+    bytes.add(from.toSlice()[start until start + 8 + size])
+    let stored = bytes.count - SegmentData
+    bytes[SegmentSize + 5] = cast(u8, (stored >> 16) & 255)
+    bytes[SegmentSize + 6] = cast(u8, (stored >> 8) & 255)
+    bytes[SegmentSize + 7] = cast(u8, stored & 255)
+    let copy = videoTempPath("late-chapters", "mkv")
+    expect File.writeAllBytes(copy, bytes.toSlice())
+    defer discard catch File.delete(copy)
+
+    scope
+    {
+        var reader = expect Reader.open(copy)
+        Swag.require(reader.subtitleTrackCount() == 0 and reader.audioTrackCount() == 0)
+        for 10_000 where not reader.chapterCount()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
+        Swag.require(reader.chapterCount() == NestedChapters.count)
+        Swag.require((unwrap reader.chapter(0)).title == NestedChapters[0].title)
+        Swag.require((expect reader.decodeFrame(0)).isValid())
+    }
+}
+
 // The chapters of an ordered edition say so.
 #test
 {

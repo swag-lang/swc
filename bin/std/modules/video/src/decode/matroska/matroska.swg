@@ -740,6 +740,34 @@ private impl Layout
         return true
     }
 
+    // Walks the elements left behind the index, whose content stays unread, to find lists that nothing announces.
+    // Returns false when cancelled.
+    mtd walkLists(bytes: [..] const u8, cancelled, paused: *u32)->bool fail
+    {
+        var cursor = .openCursor(bytes)
+        try cursor.seek(.scanPosition)
+        while not cursor.atEnd(.segment.end)
+        {
+            while Atomic.get(paused) and not Atomic.get(cancelled)
+            {
+                Threading.Thread.sleep(1_ms)
+            }
+
+            if Atomic.get(cancelled)
+            {
+                return false
+            }
+
+            let element = try .readSegmentElement(ref cursor, .segment)
+            .noteList(element)
+            .scanPosition = element.end
+            .releaseScanned(bytes)
+            try cursor.seek(element.end)
+        }
+
+        return true
+    }
+
     // Reports whether every playable sound track is indexed through `timestampNanoseconds`.
     //
     // A file whose sound this module cannot read has nothing to index and nothing to wait for, so
@@ -2545,6 +2573,12 @@ private func buildSoundIndex(index: *FileIndex) fail
         publishFullSound(index, ref tracks, ref joined.subtitles, ref joined.pictures)
     }
 
+    // The scan stops early when the pictures turn out to hold no captions.
+    if not (catch layout.walkLists(bytes, ref index.cancel, ref index.soundPause) orelse true)
+    {
+        return
+    }
+
     if layout.lateChapters.id or layout.lateAttachments.id
     {
         index.lateContainer = layout.describeContainer(bytes)
@@ -2901,10 +2935,10 @@ private impl Decoder
             return
         }
 
-        // Only the scan can tell whether the pictures hold captions.
+        // Only the scan can tell whether the pictures hold captions, or chapters follow the media unannounced.
         let layout = unwrap fileIndex.progressive
         layout.startCaptions()
-        let needsScan = layout.hasTimedTracks()
+        let needsScan = layout.hasTimedTracks() or .container.chapters.isEmpty()
         layout.captions.isOver = true
         if not needsScan
         {

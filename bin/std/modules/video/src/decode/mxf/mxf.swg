@@ -1,5 +1,5 @@
 //! Format: Material Exchange Format (MXF) container, operational patterns 1a and Atom.
-//! Supported: The pictures of the first track that has a decoder, linear PCM, AES3 and A-law sound of every track, with two tracks of one channel as one sound, frame seeking, and the sound alone of a file whose pictures have no decoder.
+//! Supported: The pictures of the first track that has a decoder, linear PCM, AES3 and A-law sound of every track, with the tracks of one channel that belong together as one sound, frame seeking, and the sound alone of a file whose pictures have no decoder.
 //! Not supported: Compressed sound, closed captions and other data tracks, and essence kept in other files.
 //! Role: This file opens one MXF file and hands its pictures and its sound over.
 //
@@ -29,7 +29,7 @@ struct StreamIndex
     track:        maybe *const EssenceTrack     // The pictures that play.
     rate:         FrameRate       // Edit units of this track a second.
     reachesEnd:   bool
-    pairs:        Array!{*MpegPs.StreamLayout}     // Where the sounds made of two tracks are.
+    joined:       Array!{*MpegPs.StreamLayout}     // Where the sounds made of several tracks are.
 }
 
 // Sets up the sound of `track`. Returns the name of a layout that has no decoder, or nothing.
@@ -127,7 +127,7 @@ private func readAes3Element(source: *ByteSource, element: Element)->Audio.Aes3E
 
 // Whether the elements of `track`, which hold `sound`, have a place of their own on the timeline. Those that last
 // longer than an edit unit follow one another.
-private func isPlacedByUnit(track: *const EssenceTrack, sound: *const TimedSound)->bool
+func isPlacedByUnit(track: *const EssenceTrack, sound: *const TimedSound)->bool
 {
     if track.elements.count <= 1 or not track.rate.isValid()
     {
@@ -188,69 +188,13 @@ private func placeSound(source: *ByteSource, track: *const EssenceTrack, sound: 
     }
 }
 
-// Whether `left` and `right` are the two sides of one recording: tracks of one channel with the same elements.
-private func isPair(left: *const EssenceTrack, leftSound: *const TimedSound, right: *const EssenceTrack, rightSound: *const TimedSound)->bool
-{
-    let isAlike = leftSound.channels == 1 and
-                  rightSound.channels == 1 and
-                  leftSound.encoding == rightSound.encoding and
-                  Audio.pcmSampleBits(leftSound.encoding) != 0 and
-                  leftSound.sampleRate == rightSound.sampleRate and
-                  left.bodySid == right.bodySid and
-                  left.origin == right.origin and
-                  left.elements.count == right.elements.count and
-                  left.elements.count > 1
-    if not isAlike
-    {
-        return false
-    }
-
-    for element, index in left.elements
-    {
-        let other = right.elements[index]
-        if element.unit != other.unit or element.size != other.size
-        {
-            return false
-        }
-    }
-
-    return true
-}
-
-// Lists the sound of two tracks as the sides of one. `layout` puts them after each other.
-private func placePair(left, right: *const EssenceTrack, layout: *MpegPs.StreamLayout, sound: *TimedSound)
-{
-    let sampleSize = cast(u64, Audio.pcmSampleBits(sound.encoding) / 8)
-    let isPlaced   = isPlacedByUnit(left, sound)
-    sound.config.add(cast(u8, sound.encoding))
-    sound.encoding = .PcmPlanar
-    sound.channels = 2
-    for element, index in left.elements
-    {
-        // A packet states its size in 32 bits.
-        let count = Math.min(element.size, Swag.U32.Max / 2) / sampleSize
-        if not count or (isPlaced and element.unit < left.origin)
-        {
-            continue
-        }
-
-        let start = layout.count
-        layout.append({offset: element.offset, size: count * sampleSize})
-        layout.append({offset: right.elements[index].offset, size: count * sampleSize})
-        let seconds = isPlaced ? cast(f64, element.unit - left.origin) / left.rate.framesPerSecond() : sound.expected
-        sound.add({start, cast(u32, count * sampleSize * 2), cast(u32, count)}, seconds)
-    }
-
-    sound.layout = layout
-}
-
 impl StreamIndex
 {
     mtd opDrop()
     {
         // The sounds read through them.
         .sounds.clear()
-        for layout in .pairs
+        for layout in .joined
         {
             Memory.delete(layout)
         }
@@ -328,79 +272,68 @@ impl StreamIndex
         return name
     }
 
-    // Opens the sound tracks. One that cannot be read is left out. The two tracks of one channel of a file that has no
-    // other one hold the sides of one recording, and play together. Returns the name of a layout that has no decoder.
+    // Opens the sound tracks. One that cannot be read is left out. The tracks of one channel that belong together play
+    // as one sound. Returns the name of a layout that has no decoder.
     private mtd openSounds(source: *ByteSource)->String
     {
-        var name:      String
-        var described: Array!{TimedSound}
-        var tracks:    Array!{*const EssenceTrack}
-        var monos:     u32
+        var name:  String
+        var parts: Array!{SoundPart}
+        var monos = 0_u32
         for track in .packets.tracks where track.isSound()
         {
-            var sound: TimedSound
-            var unsupported = catch describeSound(source, track, ref sound) orelse String.from("unreadable")
-            monos += sound.channels == 1 ? 1 : 0
+            var part        = SoundPart{track: track, listed: .container.tracks.count}
+            let unsupported = catch describeSound(source, track, ref part.sound) orelse String.from("unreadable")
             if name.isEmpty()
             {
                 name = unsupported
             }
 
-            if not unsupported.isEmpty()
-            {
-                .container.tracks.add(TrackInfo{id: track.trackId, kind: .Sound, codecId: unsupported, obstacle: .Codec})
-                continue
-            }
-
-            tracks.add(track)
-            described.add(#move sound)
-        }
-
-        // The second track of a pair, once the first one plays them both.
-        var partner   = Swag.U64.Max
-        var pairPlays = false
-        for track, index in tracks
-        {
-            let sound  = ref described[index]
-            let codec  = String.from(sound.encoding == .ALaw ? "G.711" : "PCM")
-            var isOpen = pairPlays
-            if index != partner
-            {
-                var isPaired = false
-                for other in index + 1 until tracks.count where monos == 2 and isPair(track, sound, tracks[other], ref described[other])
-                {
-                    partner  = other
-                    isPaired = true
-                    break
-                }
-
-                if isPaired
-                {
-                    let layout = Memory.new!{MpegPs.StreamLayout}()
-                    .pairs.add(layout)
-                    placePair(track, tracks[partner], layout, sound)
-                }
-                else
-                {
-                    catch placeSound(source, track, sound)
-                }
-
-                isOpen = .openSound(source, sound)
-                if isOpen
-                {
-                    .container.soundTracks.add(cast(u32, .container.tracks.count))
-                }
-
-                pairPlays = isOpen
-            }
-
+            let isKnown = unsupported.isEmpty()
+            monos += part.sound.channels == 1 ? 1 : 0
             .container.tracks.add(TrackInfo{
                 id: track.trackId,
                 kind: .Sound,
-                codecId: codec,
-                isDefault: isOpen and .sounds.count == 1,
-                isPlayable: isOpen,
-                obstacle: isOpen ? .None : .Data})
+                codecId: isKnown ? String.from(part.sound.encoding == .ALaw ? "G.711" : "PCM") : unsupported,
+                obstacle: isKnown ? .Data : .Codec})
+            if isKnown
+            {
+                readChannels(ref .packets, ref part)
+                .container.tracks[part.listed].language = part.sound.language
+                parts.add(#move part)
+            }
+        }
+
+        while not parts.isEmpty()
+        {
+            let members = membersOf(parts.toSlice(), isPair: monos == 2)
+            let sound   = ref parts[0].sound
+            if members.count > 1
+            {
+                let layout = Memory.new!{MpegPs.StreamLayout}()
+                .joined.add(layout)
+                placeTogether(parts.toSlice(), members.toSlice(), layout, sound)
+            }
+            else
+            {
+                catch placeSound(source, unwrap parts[0].track, sound)
+            }
+
+            let isOpen = .openSound(source, sound)
+            if isOpen
+            {
+                .container.soundTracks.add(cast(u32, parts[0].listed))
+            }
+
+            for member, index in members
+            {
+                // The ones before it are gone already.
+                let part  = ref parts[member - index]
+                let track = ref .container.tracks[part.listed]
+                track.isDefault  = isOpen and .sounds.count == 1
+                track.isPlayable = isOpen
+                track.obstacle   = isOpen ? .None : .Data
+                parts.removeAtOrdered(member - index)
+            }
         }
 
         return name
@@ -459,7 +392,7 @@ impl StreamIndex
     mtd readPart(source: *ByteSource, window: *StreamIndex, first, last: f64, cancel: maybe *u32)->bool fail
     {
         let track = window.track
-        if not track or (track.elements.count > 1 and not wrapsUnits(track))
+        if not track or (window.coded.isBare and not wrapsUnits(track))
         {
             return false
         }
@@ -476,17 +409,25 @@ impl StreamIndex
             try checkCancelled(cancel)
         }
 
-        let key = try window.tables.findKey(source, firstUnit)
+        // The tables can count the pieces of a track and not its edit units.
+        let entryUnits = wrapsUnits(track) ? 1_u64 : window.tables.unitsPerEntry(rate)
+        let lastEntry  = lastUnit / entryUnits
+        let key        = try window.tables.findKey(source, firstUnit / entryUnits)
         if not key.isFound
         {
             return false
         }
 
         let isClip = track.elements.count == 1
-        let isRead = isClip ? try .takeClip(source, window, key.unit, key.position, lastUnit) : try .takePackets(source, track, key.unit, key.position, lastUnit)
+        let isRead = isClip ? try .takeClip(source, window, key.unit, key.position, lastEntry) : try .takePackets(source, track, key.unit, key.position, lastEntry)
         if not isRead
         {
             return false
+        }
+
+        for ref element in .packets.tracks[0].elements
+        {
+            element.unit *= entryUnits
         }
 
         .coded.kind   = window.coded.kind
@@ -498,7 +439,7 @@ impl StreamIndex
         return true
     }
 
-    // Takes the edit units that are packets of their own. Returns false when `position` starts none.
+    // Takes the entries of the tables that are packets of their own. Returns false when `position` starts none.
     private mtd takePackets(source: *ByteSource, track: *const EssenceTrack, unit, position, last: u64)->bool fail
     {
         let packet    = try readPacket(source, position)
@@ -618,6 +559,11 @@ impl IAudioDecoder for Decoder
 internal impl IPictureOnlyDecoder for Decoder
 {
     mtd impl skipOtherTracks() { .index.options.pictureOnly = true }
+}
+
+impl ITrackListDecoder for Decoder
+{
+    mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail => try listTracks!{StreamIndex}(source)
 }
 
 internal impl IContainerInfoDecoder for Decoder

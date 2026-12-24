@@ -12,6 +12,16 @@ using Core
 func checkGlobals(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, findings: *Array!{StrictFinding})
     where ends findings
 {
+    // No task owes what a variable of the program has.
+    for ref symbol, i in program.symbols where effects.hasPromises() and
+                                               symbol.kind == .Global and
+                                               symbol.state == .Done and
+                                               program.units[symbol.unit].isStrict and
+                                               hasGiver(program, symbol.type)
+    {
+        addAt(program, cast(u32, i), .StrictErrNotSendable, "param", findings)
+    }
+
     var waiting: Array!{bool}
     var isAny = false
     waiting.resize(program.symbols.count)
@@ -23,7 +33,8 @@ func checkGlobals(program: *const Program, signatures: *const StrictSignatures, 
                                                program.units[symbol.unit].isStrict and
                                                effects.levels.guardOf(program, symbol.attributes.uses) == 0 and
                                                effects.executors.boundOf(program, symbol.attributes.uses) == 0 and
-                                               not effects.isShareable(program, symbol.type)
+                                               not effects.isShareable(program, symbol.type) and
+                                               not hasGiver(program, symbol.type)
     {
         waiting[i] = true
         isAny      = true
@@ -127,14 +138,21 @@ private func readWrites(program: *const Program,
         }
 
         waiting[known.symbol] = false
-        let symbol = ref program.symbols[known.symbol]
-        let token  = program.units[symbol.unit].syntax.tokens.items[symbol.token].start
-        var item   = StrictFinding{
-            unit: symbol.unit,
-            start: token,
-            length: program.units[symbol.unit].syntax.tokens.lengthOf(symbol.token),
-            id: .StrictErrUnguardedStorage}
-        item.args[0] = StrictArgument{"type", String.from(program.names.get(symbol.name))}
-        findings.add(#move item)
+        addAt(program, known.symbol, .StrictErrUnguardedStorage, "type", findings)
     }
+}
+
+// Adds a mistake about a variable, at its declaration.
+private func addAt(program: *const Program, variable: SymbolId, id: DiagnosticId, name: string, findings: *Array!{StrictFinding})
+    where ends findings
+{
+    let symbol = ref program.symbols[variable]
+    let tokens = ref program.units[symbol.unit].syntax.tokens
+    var item   = StrictFinding{
+        unit: symbol.unit,
+        start: tokens.items[symbol.token].start,
+        length: tokens.lengthOf(symbol.token),
+        id: id}
+    item.args[0] = StrictArgument{name, String.from(program.names.get(symbol.name))}
+    findings.add(#move item)
 }

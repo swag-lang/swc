@@ -359,3 +359,186 @@ func scopedLockShared!{T}(syncObj: *T)
     syncObj.lockShared()
     defer syncObj.unlockShared()
 }
+
+// Holds what the two ends of a promise share.
+private struct PromiseState!{T}
+{
+    allocator: maybe IAllocator     // Has this storage, whatever task releases it
+    mutex:     Mutex
+    changed:   Condition
+    ends:      AtomicValue!{u32}     // Ends that still refer to it
+    isGiven:   bool     // `value` is there
+    isClosed:  bool     // The promise ended, or the value was taken
+}
+
+private impl PromiseState
+{
+    // Returns the place of the value, which follows the state.
+    mtd valuePlace()->*T => cast(*T, cast([*] u8, me) + promiseOffset(#sizeof(PromiseState!{T}), #alignof(T)))
+}
+
+// Owes one value to the [[Swag.Promised]] end that [[Swag.promise]] makes with it.
+//
+// Its end closes the promise when nothing was given, so that nobody waits for a value that never comes. It moves to the task
+// that gives the value. In a source with [[Swag.StrictSafety]], a function that still has one waits for no promise, and one lives only
+// where a task owes it: in a variable, a parameter, a capture or a field of one of these.
+#[Swag.NoCopy]
+struct Promise!{T}
+{
+    #[Swag.Owns]
+    internal state: maybe *void     // `PromiseState!{T}`
+}
+
+// Waits for the value of a [[Swag.Promise]].
+#[Swag.NoCopy]
+struct Promised!{T}
+{
+    #[Swag.Owns]
+    internal state: maybe *void     // `PromiseState!{T}`
+}
+
+// Makes a promise: the end that owes a value, and the one that waits for it.
+//
+// ```swag
+// let (giver, receiver) = Swag.promise!{u32}()
+// var group: Swag.TaskGroup
+// group.spawn(func|#move giver|() { giver.give(42) })
+// Swag.assert((expect receiver.wait()) == 42)
+// expect group.join()
+// ```
+func promise!{T}()->(Promise!{T}, Promised!{T})
+{
+    var request: AllocatorRequest
+    request.size      = promiseOffset(#sizeof(PromiseState!{T}), #alignof(T)) + #sizeof(T)
+    request.alignment = #alignof(T) > #alignof(PromiseState!{T}) ? #alignof(T) : #alignof(PromiseState!{T})
+    let allocator = Swag.getContext().defaultAllocator orelse __runtimeAllocator()
+    allocator.alloc(ref request)
+    if not request.address
+    {
+        Swag.panic("cannot allocate a promise", #curlocation)
+    }
+
+    let state = cast(*PromiseState!{T}, request.address)
+    Swag.init(state)
+    state.allocator = allocator
+    state.ends.store(2)
+    return (Promise!{T}{state: state}, Promised!{T}{state: state})
+}
+
+impl Promise
+{
+    // Gives the value, and wakes who waits for it. Only the first value counts: the next ones are released.
+    mtd const give(value: #fwd T)
+    {
+        var owned: T = #fwd value
+        let state    = cast(*PromiseState!{T}, unwrap .state)
+        state.mutex.lock()
+        if not state.isGiven and not state.isClosed
+        {
+            deref state.valuePlace() = #relocate owned
+            state.isGiven = true
+        }
+
+        state.mutex.unlock()
+        state.changed.wakeAll()
+    }
+
+    // Closes the promise when nothing was given.
+    mtd opDrop()
+        where drops T
+        where never writes
+    {
+        if let shared = .state
+        {
+            let state = cast(*PromiseState!{T}, shared)
+            state.mutex.lock()
+            state.isClosed = true
+            state.mutex.unlock()
+            state.changed.wakeAll()
+            releasePromise(state)
+        }
+
+        .state = null
+    }
+}
+
+impl Promised
+{
+    // Waits for the value, and takes it.
+    //
+    // Raises [[Swag.PromiseClosed]] when the other end is gone without a value, and when the value was already taken. This wait
+    // occupies its thread, so do not call it in a task of the shared pool.
+    mtd const wait()->T fail
+    {
+        let state = cast(*PromiseState!{T}, unwrap .state)
+        state.mutex.lock()
+        while not state.isGiven and not state.isClosed
+        {
+            state.changed.wait(ref state.mutex)
+        }
+
+        if not state.isGiven
+        {
+            state.mutex.unlock()
+            fail PromiseClosed{}
+        }
+
+        state.isGiven  = false
+        state.isClosed = true
+        var value: T = #relocate deref state.valuePlace()
+        state.mutex.unlock()
+        return value
+    }
+
+    // Returns whether [[Swag.Promised.wait]] would return at once.
+    mtd const isReady()->bool
+    {
+        let state = cast(*PromiseState!{T}, unwrap .state)
+        state.mutex.lock()
+        defer state.mutex.unlock()
+        return state.isGiven or state.isClosed
+    }
+
+    // Leaves the promise. What the other end gives then is released.
+    mtd opDrop()
+        where drops T
+        where never writes
+    {
+        if let shared = .state
+        {
+            let state = cast(*PromiseState!{T}, shared)
+            releasePromise(state)
+        }
+
+        .state = null
+    }
+}
+
+// Raised by [[Swag.Promised.wait]] when no value will come.
+struct PromiseClosed
+{
+    using base: BaseError = {"the promise ended without a value"}
+}
+
+// Leaves the state of a promise, which its last end releases.
+private func releasePromise!{T}(state: *PromiseState!{T})
+{
+    if state.ends.sub(1) != 1
+    {
+        return
+    }
+
+    if state.isGiven
+    {
+        Swag.drop(state.valuePlace())
+    }
+
+    let allocator = state.allocator
+    var request: AllocatorRequest
+    request.address = state
+    request.size    = promiseOffset(#sizeof(PromiseState!{T}), #alignof(T)) + #sizeof(T)
+    allocator?.free(ref request)
+}
+
+// Returns the first place after `size` bytes where a value can be.
+private func promiseOffset(size, alignment: u64)->u64 => (size + alignment - 1) & ~(alignment - 1)

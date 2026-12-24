@@ -69,6 +69,13 @@ enum FunctionKind: u8
     Prototype     // A method that an interface declares without a body, and that nothing writes
 }
 
+// Holds a function without a body, until every other name is known.
+struct AnnouncedFunction
+{
+    symbol: Symbol           // Its name
+    info:   FunctionInfo     // The function
+}
+
 // Holds one parameter.
 struct Parameter
 {

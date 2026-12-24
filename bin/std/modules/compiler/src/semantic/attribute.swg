@@ -68,6 +68,7 @@ enum AttributeFlags: u32
     Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
     Compiler     = 0x2000000     // `Swag.Compiler`
     ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
+    FullInit     = 0x8000000     // `Swag.FullInit`
 }
 
 // Names a calling convention.
@@ -173,7 +174,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"ReadOnly", .Function, .None},
         {"Implicit", .Function, .Flag, .Implicit},
         {"Commutative", .Function, .Commutes, .Commutative},
-        {"FullInit", .Function, .None},
+        {"FullInit", .Function, .Flag, .FullInit},
         {"TestTag", .Function, .None},
         {"Incomplete", .Enum | .File, .Flag, .Open},
         {"Optimize", .Function | .File | .Block, .Switch},

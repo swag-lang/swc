@@ -876,6 +876,17 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
            : computeInteger(body, operator, modifiers, a, b, node, rightNode)
 }
 
+// Tells after an error that a struct of the program could have the function of an operator.
+func helpMissing(program: *Program, type: TypeId, name: string)
+{
+    let index = program.types.kindOf(type) == .Struct ? program.types.structOf(type).symbol : 0_u32
+    if index != 0 and program.wasReported and not program.units[program.symbols[index].unit].isLazy
+    {
+        let symbol = deref ref program.symbols[index]
+        program.reportToken(symbol.unit, .SemaHelpMissingSpecOp, symbol.token, {"spec-op", name}, {"decl-sym", program.names.get(symbol.name)})
+    }
+}
+
 // Reports an operator that does not accept its operands, at the operator itself.
 func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode: NodeId, id: DiagnosticId = .SemaErrBinaryOperandType)->Operand
 {
@@ -886,6 +897,13 @@ func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode
     let first     = program.typeName(left.type)
     let second    = program.typeName(right.type)
     program.reportToken(body.unit, id, token, {"tok", program.tokenText(body.unit, token)}, {"left", first}, {"right", second})
+    if id == .SemaErrCompareOperandType and body.kindOf(left.type) == .Struct
+    {
+        let isEqual = body.operatorOf(node) == .SymEqualEqual or body.operatorOf(node) == .SymBangEqual
+        helpMissing(program, left.type, isEqual ? "opEquals" : "opCompare")
+        return Operand.error()
+    }
+
     body.report(.SemaNoteOperandHasType, isLeftBad ? leftNode : rightNode, {"type", program.typeName(culprit.type)})
     return Operand.error()
 }

@@ -4,8 +4,7 @@ This file records the product outcomes and investigations for Swag Capture, incl
 use of shared `bin/std` facilities.
 
 Evidence, investigations, and intended outcomes owned by the application stay together here.
-Operating-system work belongs in [platform.portability.md](platform.portability.md); compiler issues belong in [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.build.md](../src/backlog/compiler.build.md),
-[compiler.codegen.md](../src/backlog/compiler.codegen.md), or [compiler.optimization.md](../src/backlog/compiler.optimization.md); language changes belong in
+Operating-system work belongs in [platform.portability.md](platform.portability.md); compiler issues belong in [std.compiler.md](std.compiler.md); language changes belong in
 [language.design.md](language.design.md).
 [README.md](README.md) has the whole layout.
 

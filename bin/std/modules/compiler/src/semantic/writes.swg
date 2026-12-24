@@ -108,7 +108,7 @@ func forgetAliases(body: *Body, path: u32, isWhole: bool)
     for i in reversed(body.checked.count)
     {
         let known = body.checked[i]
-        if body.paths[known - 1].name == AssignedName or rootOf(body, known) != root
+        if isValueMark(body.paths[known - 1].name) or rootOf(body, known) != root
         {
             continue
         }
@@ -146,7 +146,7 @@ func forgetShared(body: *Body)
     for i in reversed(body.checked.count)
     {
         let path = body.checked[i]
-        if body.paths[path - 1].name != AssignedName and body.locals[rootOf(body, path) - 1].isShared
+        if not isValueMark(body.paths[path - 1].name) and body.locals[rootOf(body, path) - 1].isShared
         {
             body.checked.removeAt(i)
         }

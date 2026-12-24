@@ -186,11 +186,43 @@ struct PointedValue
 // ------------------------------------------------------------------------------------------------
 // Constant expressions
 
+// Reports a field that a constant takes from another one, when what it leads to is only known by the running program.
+private func checkField(body: *Body, value: Operand, node: NodeId)->bool
+{
+    let program = body.program
+    let name    = body.tree().child(node, Slot.MemberAccessExpr.Name)
+    if value.kind == .Function
+    {
+        body.report(.SemaErrExprNotConst, node)
+        body.report(.SemaNoteNotConstant, name, {"sym", program.names.get(body.nameOf(name))}, {"a-sym-fam", "a variable"})
+        return false
+    }
+
+    let isAddress = value.kind == .Data and
+                    TypeTable.isAddress(body.kindOf(value.type)) and
+                    value.bits < program.module.data.count
+    if isAddress and not program.module.variables[program.dataMap.indexOf(value.bits)].isConstant
+    {
+        body.report(.SemaErrCstStructMemberType, name, {"type", program.typeName(value.type)})
+        return false
+    }
+
+    return true
+}
+
 // Returns the constant that `value` stands for, running the code written so far when it needs it.
 //
 // The body, which only evaluates constants, starts again without instructions.
 func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
 {
+    if body.isConstant and
+       (value.kind == .Data or value.kind == .Function) and
+       body.tree().kindOf(node) == .MemberAccessExpr and
+       not checkField(body, value, node)
+    {
+        return Operand.error()
+    }
+
     if value.isError() or value.isKnown()
     {
         if body.isConstant
@@ -1394,13 +1426,31 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, mi
     var reason: String
     switch result.status
     {
-    case .Trapped:       return reportTrap(body, result.trap, result.position, node)
-    case .OutOfBudget:   reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
-    case .StackOverflow: reason = "its calls nest too deeply"
-    case .BadAddress:    reason = "it uses the address of memory it does not own"
-    case .HostMissing:   reason = missing.count ? Format.toString("it calls '%', which only the running program has", missing) : "it calls a function that only the running program has"
-    case .BadCall:       reason = "it calls an address that is not a function"
-    default:             reason = "it was stopped"
+    case .Trapped:
+        return reportTrap(body, result.trap, result.position, node)
+
+    case .OutOfBudget:
+        reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
+
+    case .StackOverflow:
+        reason = "its calls nest too deeply"
+
+    case .BadAddress:
+        reason = "it uses the address of memory it does not own"
+
+    case .HostMissing:
+        reason = missing.count ? Format.toString("it calls '%', which only the running program has", missing) : "it calls a function that only the running program has"
+
+    case .BadCall where body.program.errors != 0:
+
+        // The function was refused, which is told already.
+        return Operand.error()
+
+    case .BadCall:
+        reason = "it calls an address that is not a function"
+
+    default:
+        reason = "it was stopped"
     }
 
     if result.status == .HostMissing and not body.readsGlobals

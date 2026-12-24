@@ -16,7 +16,7 @@ struct Shape
     counter: Own!{Counter}
 }
 
-var g_Last:   u32
+var g_Last:   u32     // swc-expected-error {{strict_err_unguarded_storage}}
 var g_Atomic: Swag.AtomicValue!{u32}
 
 func writesParameter(counter: *Counter)

@@ -299,7 +299,7 @@ private enum ModuleState: u8
 }
 
 // Lists the directories of the modules of a workspace, in the order of their names.
-private func modulePaths(directory: string)->Array!{String}
+func modulePaths(directory: string)->Array!{String}
 {
     var result: #returntype
     let entries = catch Directory.enumerateDirectories(directory)
@@ -337,10 +337,12 @@ func isRuntimeSource(paths: [..] const String)->bool
 
 // Returns the directory that holds the runtime and the standard library, from the ones where a program and its user are.
 //
-// It is one of those directories, one above them, or the `bin` of one of these. It is empty when there is none.
+// It is one of those directories, one above them, or the `bin` of one of these. The directory of the variable
+// `SWAG_PATH` comes last. The result is empty when there is none.
 public func findRoot(program, current: string)->String
 {
-    for start in [program, current]
+    let named = Env.variable("SWAG_PATH")
+    for start in [program, current, named.toString()] where start.count
     {
         var place = absolutePath(current, start)
         while place.length

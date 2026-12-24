@@ -85,11 +85,8 @@ def find_base(requested, output, pin=PIN):
     return base, True
 
 
-def build_command(compiler, is_swc, directory, configuration, system=None):
-    if is_swc:
-        return [str(compiler), 'build', '--module', str(SOURCES), '-bc', configuration, '-od', str(directory)]
-    command = [str(compiler), 'build', '--workspace', str(ROOT / 'bin/std'), '--module', str(SOURCES),
-               '--artifact-kind', 'executable', '--artifact-name', 'swcs', '-bc', configuration, '-od', str(directory)]
+def build_command(compiler, directory, configuration, system=None):
+    command = [str(compiler), 'build', '--module', str(SOURCES), '-bc', configuration, '--out-dir', str(directory)]
     return command + (['--os', system] if system else [])
 
 
@@ -100,7 +97,7 @@ def build(compiler, is_swc, directory, configuration='release', system=None):
     target = directory / name
     target.unlink(missing_ok=True)
     for attempt in range(SWC_ATTEMPTS if is_swc else 1):
-        result = subprocess.run(build_command(compiler, is_swc, directory, configuration, system), cwd=ROOT,
+        result = subprocess.run(build_command(compiler, directory, configuration, system), cwd=ROOT,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', check=False)
         if result.returncode == 0 and target.is_file():
             return target

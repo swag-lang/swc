@@ -278,13 +278,18 @@ in [src/backlog/](../src/backlog/README.md).
   `swcs`, such as a new cloud session, needs the build from the history described below, on Linux too.
 - Evidence: decision of the owner on 2026-12-24: `swcs` keeps the fusion of multiplications, and records every golden
   image from now on. The Linux session records the shared ones; Windows only records its own, if some differ.
+- Evidence: on 2026-12-24, on be574a2a on Linux, the functional tests of the applications pass as native executables:
+  `swagvault` and `swagcapture` in release and in devmode, and `swagscope` in release, in parts. The test
+  `functional/commandpresentation.swg` of `swagscope` did not always end: a notebook closed while it loads received its
+  document and destroyed a view twice, with `swc` too. `Panel.showReading` now ignores a closed panel. In release,
+  `Wnd.destroyNow` still loops for ever on a window that waits to be destroyed, where devmode only asserts.
 - Evidence: `python tools/tool.py swcs` builds the current sources from the base until two results in a row are
   identical, then installs them in `tools/compiler/swcs/.output`, which the other commands use by default. On Windows
   it takes 2.5 s when the base is a `swcs`. `swc` is the base until `tools/compiler/swcs-base.json` pins a release.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools in
   `src/tools/` and its backlog in `src/backlog/`.
 - Next: publish the first base release with `python tools/tool.py swcs package` and commit its pin, then finish the
-  functional tests of the applications and of `std` (std.compiler.038 to 041).
+  functional tests of the applications and of `std` (std.compiler.038 to 040).
   Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
@@ -303,10 +308,9 @@ in [src/backlog/](../src/backlog/README.md).
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has no `new`, `fix`, `info` and `smoke`. The shared commands lack `--module-file`,
-  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--config-file` and the
-  `--no-test-jit` of `test`, which `--engine` replaces.
-- Next: add the options that the scripts of `tools/` give, `--no-test-jit` and `--work-dir` first.
+- Evidence: `swcs` has all the commands of `swc`. The shared commands still lack `--import-api-module`,
+  `--import-api-dir`, `--import-api-file` and `--export-api-dir`, which come with the published interfaces of std.compiler.026.
+- Next: add these options with their entries, then run the tasks of `tools/tool.py` with `swcs`.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
 
@@ -503,13 +507,6 @@ in [src/backlog/](../src/backlog/README.md).
   [[Net.NetworkError]]` at line 176 with `swcs`, on Windows 11 in release. The 28 tests of the file pass with `swc`.
 - Next: print the code of the error, then compare the call of WinHTTP that fails.
 - Done when: `python tools/tool.py std test net -bc release` passes.
-
-### std.compiler.041 — Name the Windows program in the test of the driver
-
-- Evidence: `bin/std/modules/compiler/tests/cases/functional/driver.testrun.linux.swg:36` looks for `a.test` and `a`,
-  without `.exe`, and runs on Windows too, where it fails with both compilers.
-- Next: guard the file for Linux as the other `.linux.swg` ones, or use the suffix of the host.
-- Done when: `python tools/tool.py swcs check` passes on Windows.
 
 ### std.compiler.042 — Keep the outputs of the two compilers apart
 

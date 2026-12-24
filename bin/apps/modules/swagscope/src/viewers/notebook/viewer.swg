@@ -666,6 +666,12 @@ impl Panel
 
     mtd showReading(reading: *Reading)
     {
+        // The notebook can be closed while its file is still loading.
+        if .isPendingDestroy
+        {
+            return
+        }
+
         var heading  = Swag.U64.Max
         var focused  = false
         var padding: Math.Vector4

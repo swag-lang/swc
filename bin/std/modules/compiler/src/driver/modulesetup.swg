@@ -23,11 +23,13 @@ struct ModuleSetup
     file:      SourceFile     // Text of `module.swg`
     unit:      SyntaxUnit     // Tokens and syntax of `module.swg`
     imports:   Array!{ModuleImport}
-    loaded:    Array!{String}     // Absolute paths of the sources that `#load` adds to those of the module
+    loaded:    Array!{String}        // Absolute paths of the sources that `#load` adds to those of the module
     config:    Swag.Build.Config     // What the setup chose, whose texts are in `texts`
     texts:     Array!{u8}
     artifact:  Artifact = .Default     // Kind of file that the module asks for
     space:     String     // Namespace that holds the declarations of the module
+    outputs:   String     // Absolute path of the directory of the written files that the command line gives, or nothing
+    work:      String     // Same for the work directory
 
     isIgnored:    bool            // The commands on the workspace leave the module out
     isExternal:   bool            // Only read because another module needs it
@@ -82,7 +84,7 @@ impl ModuleSetup
             // What reports a missing module only knows the setup.
             let first  = .imports.count
             let origin = reader.origin orelse item
-            var inner = ImportReader{setup: me, file: ref file, unit: ref unit, origin: origin}
+            var inner  = ImportReader{setup: me, file: ref file, unit: ref unit, origin: origin}
             inner.read()
             for i in first until .imports.count
             {
@@ -101,7 +103,8 @@ impl ModuleSetup
         .name      = Path.fileName(directory)
         .space     = spaceNamed(.name.toString())
 
-        let path = Path.combine(directory, "module.swg")
+        let isNamed = not .isExternal and options.moduleFile.length != 0
+        let path    = isNamed ? absolutePath(options.directory, options.moduleFile) : Path.combine(directory, "module.swg")
         .file = catch SourceFile.fromFile(path)
         {
             writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': path does not exist", displayPath(options.directory, path)))
@@ -154,7 +157,22 @@ impl ModuleSetup
         var printed: Printed
         printed.write = writer.output
         var config = presetOf(options)
-        config.name = .name
+        .outputs = options.outputDirectory.length ? absolutePath(options.directory, options.outputDirectory) : String{}
+        .work    = options.workDirectory.length ? absolutePath(options.directory, options.workDirectory) : String{}
+        let warnings = WarningNames.of(options)
+        if not .isExternal
+        {
+            .space             = options.moduleNamespace.length ? options.moduleNamespace : .space
+            config.name        = options.artifactName.length ? options.artifactName : .name
+            config.outDir      = .outputs
+            config.workDir     = .work
+            config.backendKind = kindOf(options.artifact)
+        }
+        else
+        {
+            config.name = .name
+        }
+
         config.moduleNamespace = .space
         let sources = [LoweringSource{ref .file, ref .unit}]
         var lowered = lowerSources(sources, {
@@ -164,6 +182,8 @@ impl ModuleSetup
             isDevmode: options.configuration != .Release,
             configuration: configurationName(options.configuration),
             config: ref config,
+            warnings: .isExternal ? {} : warnings.views(),
+            cpu: options.cpuName(),
             tags: options.tags.toSlice(),
             context: cast(u64, ref printed)})
         let errors = writer.errorCount
@@ -221,7 +241,36 @@ impl ModuleSetup
             }
         }
 
+        // What the command line asks for wins over the setup.
+        if not .isExternal
+        {
+            config.name = options.artifactName.length ? options.artifactName.toString() : config.name
+            config.moduleNamespace = options.moduleNamespace.length ? options.moduleNamespace.toString() : config.moduleNamespace
+        }
+
         .keep(ref config)
+        return .checkWarnings(writer)
+    }
+
+    // Reports a name of the configuration that is no warning, and returns whether there is none.
+    private mtd const checkWarnings(writer: *RecordWriter)->bool
+    {
+        const Names = ["asErrors", "asWarnings", "disabled"]
+        let warnings = ref .config.warnings
+        for list, i in [warnings.asErrors, warnings.asWarnings, warnings.disabled]
+        {
+            let unknown = Semantic.findUnknownWarning(list orelse "")
+            if unknown.count
+            {
+                let near = Semantic.suggestWarning(unknown)
+                writer.error("cmd_err_build_cfg_unknown_warning",
+                             Format.toString("build configuration field 'warnings.%' does not accept value '%'", Names[i], unknown),
+                             "it accepts a warning identifier, or 'all' for every warning",
+                             near.count ? Format.toString("use '%' instead", near) : String{})
+                return false
+            }
+        }
+
         return true
     }
 
@@ -262,10 +311,26 @@ impl ModuleSetup
         var result: #returntype
         if options.command == .Syntax or options.command == .Format
         {
-            result.add(Path.combine(.directory, "module.swg"))
+            result.add(.file.path)
         }
 
         result.add(.loaded.toSlice())
+        if not .isExternal
+        {
+            // The sources that the options add start from the directory of the module.
+            var chosen = deref options
+            chosen.directory = .directory
+            for path in collectPaths(ref chosen, writer) where Slice.findLinear(result.toSlice(), deref path) == Swag.U64.Max
+            {
+                result.add(deref path)
+            }
+
+            if options.moduleFile.length
+            {
+                return result
+            }
+        }
+
         let source = Path.combine(.directory, "src")
         let tests  = Path.combine(.directory, "tests")
         if not Directory.exists(source) and not Directory.exists(tests)
@@ -308,6 +373,16 @@ private func artifactOf(kind: Swag.Build.BackendKind)->Artifact
     }
 }
 
+private func kindOf(artifact: Artifact)->Swag.Build.BackendKind
+{
+    switch artifact
+    {
+    case .Executable, .Test, .Default: return .Executable
+    case .SharedLibrary: return .SharedLibrary
+    case .Object:        return .StaticLibrary
+    }
+}
+
 // Returns the checks that a configuration makes before the setup of a module changes them.
 func guardsOf(configuration: BuildConfiguration)->Swag.SafetyWhat => configuration == .Release ? .None : .All
 
@@ -330,14 +405,20 @@ private func presetOf(options: *const Options)->Swag.Build.Config
     result.safetyGuards = guardsOf(options.configuration)
     let backend = ref result.backend
     backend.inlineMode = .Auto
+    backend.debugInfo  = options.hasDebugInfo
+    switch options.optimizationLevel()
+    {
+    case .None: backend.optimLevel = .O0
+    case .Fast: backend.optimLevel = .O1
+    case .Full: backend.optimLevel = .O2
+    }
+
     if options.configuration == .DevMode
     {
-        backend.optimLevel = .O1
         return result
     }
 
     result.errorStackTrace    = false
-    backend.optimLevel        = .O2
     backend.vectorize         = true
     backend.math.fma          = true
     backend.math.noNaN        = options.configuration == .Release
@@ -349,12 +430,12 @@ private func presetOf(options: *const Options)->Swag.Build.Config
 // Reads the imports of a source from its tokens, whatever the conditions around them.
 private struct ImportReader
 {
-    setup:  *ModuleSetup             // Receives the imports
-    file:   *const SourceFile        // Text to read
-    unit:   *const SyntaxUnit        // Its tokens
-    loads:  Array!{ModuleImport}     // Paths of `#load`, as they are written
+    setup:  *ModuleSetup                  // Receives the imports
+    file:   *const SourceFile             // Text to read
+    unit:   *const SyntaxUnit             // Its tokens
+    loads:  Array!{ModuleImport}          // Paths of `#load`, as they are written
     origin: maybe *const ModuleImport     // The `#load` of the setup that gives this source, or nothing for the setup
-    index:  u32                           // Token to read
+    index:  u32     // Token to read
 }
 
 private impl ImportReader
@@ -367,7 +448,7 @@ private impl ImportReader
             {
             case .CompilerImport: discard .readImport()
             case .CompilerLoad:   discard .readLoad()
-            default:              .index += 1
+            default: .index += 1
             }
         }
     }

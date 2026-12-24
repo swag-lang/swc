@@ -550,6 +550,9 @@ it, so discuss the contract before the code.
   the first change of each page of the memory would stop all the threads.
 - The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all the files at most
   6 GB: the oldest ones leave. `clean --cache` removes them.
+- A compiler of another size, date or identity takes nothing of what an earlier one kept. The runtime is in the compiler, so
+  that a change in `runtime` counts from the next compiler. `--rebuild` also deletes what is kept of the module: the next
+  build cannot find a wrong memory again.
 - The file of a program does not depend on what was kept. `orderModule` puts the functions, the data and the shown types in
   the order that the entry leads to, `orderHosts` sorts the functions of the system, and the functions that compare types
   follow `rankOf`, which depends on the name of a type and not on when it was met.

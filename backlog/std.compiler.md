@@ -106,13 +106,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `tests` give the same results as on Linux but for the points below.
 - Evidence: the code of the JIT has no unwind table there (`RtlAddFunctionTable`), so no debugger or handler of the
   system can cross it.
-- Evidence: `native/runtime/allocator.swg:672` does not hold on Windows, where the call stack that the allocator
-  records is empty. `safety/value_borrow_allocator.swg` fails on both systems: the expected `safety_err_runtime` does
+- Evidence: `safety/value_borrow_allocator.swg` fails on both systems: the expected `safety_err_runtime` does
   not come.
 - Evidence: a source that its `#global if` leaves out counts as passed, so the two systems cannot be compared by
   their totals.
-- Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
-  let the suite count apart a source that its `#global if` leaves out.
+- Next: correct `value_borrow_allocator.swg`. Then let the suite count apart a source that its `#global if` leaves
+  out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
 
 ### std.compiler.024 — Run long compile-time evaluations as machine code
@@ -205,8 +204,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
-- Evidence: the JIT registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
-  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: run the suites on Windows with `-e native` too.
 - Done when: the suites of `tests` pass on both systems, or each source left has its reason in the design document.
 - Related: std.compiler.009
@@ -811,3 +808,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `swc clean --cache`.
 - Next: remove in `limit` the temporary files whose process is gone.
 - Done when: a test leaves such a file, and the next build that writes a memory removes it.
+
+### std.compiler.102 — Stop a Windows test on a fault of the processor
+
+- Evidence: a test program that `swc` builds for Windows ends with `0xC0000005` on a read of address 16, inside
+  `Swag.catchPanic` or not: no handler runs. `native/runtime/allocator_stale_access.swg`, in `devmode`, ends the
+  whole `native` suite this way. On Linux `Fault.handle` of `runtimesource.swg` sends the thread to the routine that
+  stops the program, which `catchPanic` catches.
+- Next: register a vectored exception handler at the start of a test program, which does with the registers of the
+  Windows `CONTEXT` what `Fault.handle` does with those of the Linux signal.
+- Done when: `python tools/tool.py unittests native -bc devmode` passes on Windows.
+- Related: std.compiler.017, std.compiler.036

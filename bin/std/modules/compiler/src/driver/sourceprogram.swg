@@ -464,6 +464,15 @@ impl SourceProgram
             {
                 let next  = nextDiagnostic(list, first)
                 let items = list.items[first until next]
+                for ref item in items where not item.origin.path.isEmpty()
+                {
+                    for j in .set.files.count where item.origin.path == .set.files[j].path
+                    {
+                        .expected[j].meetNotes(ref .set.files[j], items)
+                        break
+                    }
+                }
+
                 if not .expected[i].meet(file, items)
                 {
                     appendDiagnostic(ref text, .options.directory, file, items)
@@ -1041,9 +1050,9 @@ impl SourceProgram
         switch artifact
         {
         case .Executable, .Test, .Default: native.output = .Executable
-        case .SharedLibrary: native.output = .SharedLibrary
-        case .Object, .StaticLibrary: native.output = .Object
-        case .Export:                 return false
+        case .SharedLibrary:               native.output = .SharedLibrary
+        case .Object, .StaticLibrary:      native.output = .Object
+        case .Export:                      return false
         }
 
         let debugName = isWindows and .options.hasDebugInfo and native.output != .Object ? String.join(.name, artifact == .Test ? ".test.pdb" : ".pdb") : String{}

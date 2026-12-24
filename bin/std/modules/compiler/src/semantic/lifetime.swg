@@ -886,7 +886,9 @@ func evaluateGiven(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 // Returns the first modifier of a set as it is written.
 func wordOfModifier(modifiers: u16)->string
 {
-    return modifiers & NodeModifier.Wrap != 0
+    return modifiers & NodeModifier.Complete != 0
+           ? "#complete"
+           : modifiers & NodeModifier.Wrap != 0
            ? "#wrap"
            : modifiers & NodeModifier.Promote != 0
            ? "#prom"

@@ -32,9 +32,12 @@ in [src/backlog/](../src/backlog/README.md).
   Left: 3 rejected of `jit`, 4 rejected of `sema`, 5 of `safety`, 7 of `native`, 2 wrong of `errors/native`
   (`sema_err_constant_storage_not_static` never comes) and 15 of `sanity`.
 - Evidence: the suite compares the identifier and the line of a message only. A throwaway script compared the rest with
-  the C++ compiler on `errors/sema`. Of 1220 errors, 86 have another text, 194 have other notes, 10 have other helps
-  and 101 start at another place. Some of them are choices, which the design document lists; most are not.
-- Next: align these texts and notes, report `sema_err_constant_storage_not_static`, then take the other sources one by one.
+  the C++ compiler on `errors/sema`. Of 1220 errors, 47 have another text, 41 have other notes, 4 have other helps
+  and 93 start at another place of the line. About half of them are choices, which the design document lists.
+- Next: report `sema_err_constant_storage_not_static`. Then say what is still missing: the chain of a cyclic dependency
+  with its notes, the note of an attribute that the runtime declares, what a function that is not constant reads,
+  the `const` of a value that a cast would lose, the names of the parameters in the type of a function, the type of
+  a `#code` parameter, and the `typeinfo` of a compared type.
 - Done when: the tool reports every source as passed, except those that the design document lists.
 - Related: std.compiler.005, std.compiler.006, std.compiler.007, std.compiler.008
 

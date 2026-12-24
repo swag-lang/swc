@@ -149,7 +149,7 @@ func resolveType(body: *Body, node: NodeId)->TypeId
 
         if not value.isError()
         {
-            body.report(.SemaErrNotType, node)
+            discard rejectFamily(body, .SemaErrNotType, value, node)
         }
 
         return Native.Invalid

@@ -108,6 +108,7 @@ private func checkEntryPoints(program: *Program)
         if known != NoValue
         {
             program.report(info.unit, .SemaErrAlreadyDefined, info.node, {"tok", "#main"})
+            program.report(program.function(known).unit, .SemaNoteOtherDefinition, program.function(known).node, {"tok", "#main"})
         }
 
         known = cast(u32, i)

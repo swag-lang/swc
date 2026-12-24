@@ -1087,7 +1087,11 @@
            7:16 sema_note_generic_requested_here: this specialization originates here
            2:14 sema_note_other_definition: previous definition of 'add' is here
            8:2 sema_err_ambiguous_symbol: ambiguous function name 'add'
-           16:2 sema_err_ambiguous_symbol: ambiguous function name 'add'"""
+           2:14 sema_note_could_be: could refer to a function 'add'
+           4:6 sema_note_could_be: could refer to a function 'add'
+           16:2 sema_err_ambiguous_symbol: ambiguous function name 'add'
+           2:14 sema_note_could_be: could refer to a function 'add'
+           4:6 sema_note_could_be: could refer to a function 'add'"""
     expectMessages(source, expected)
 }
 
@@ -1111,7 +1115,8 @@
     let expected =
         """5:28 sema_err_fallible_call_requires_handler: call to fallible function 'a' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
            2:6 sema_note_function_declared_here: function 'a' is declared here
-           6:2 sema_err_fallible_call_requires_handler: call to fallible function 'a' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error"""
+           6:2 sema_err_fallible_call_requires_handler: call to fallible function 'a' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
+           2:6 sema_note_function_declared_here: function 'a' is declared here"""
     expectMessages(source, expected)
 }
 

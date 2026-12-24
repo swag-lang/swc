@@ -1038,24 +1038,21 @@ private func reportConstraint(body: *Body, decl: GenericDecl, text: NameId, verd
         program.explain(.SemaNoteGenericInstantiatedWith, {"values", program.names.get(text)})
     }
 
-    if decl.unit == body.unit
+    let token       = program.treeOf(decl.unit).node(constraint).token
+    var first, last = 0_u32
+    program.extentOf(decl.unit, constraint, ref first, ref last)
+    let tokens = ref program.units[decl.unit].syntax.tokens
+    let start  = tokens.items[token].start
+    let end    = tokens.items[last].start + tokens.lengthOf(last)
+    let source = program.units[decl.unit].source.slice(start, end - start)
+    var line: String
+    for word in Tokenize.splitAny(source, [' ', '\t', '\r', '\n'])
     {
-        let token       = program.treeOf(decl.unit).node(constraint).token
-        var first, last = 0_u32
-        program.extentOf(decl.unit, constraint, ref first, ref last)
-        let tokens = ref program.units[decl.unit].syntax.tokens
-        let start  = tokens.items[token].start
-        let end    = tokens.items[last].start + tokens.lengthOf(last)
-        let source = program.units[decl.unit].source.slice(start, end - start)
-        var line: String
-        for word in Tokenize.splitAny(source, [' ', '\t', '\r', '\n'])
-        {
-            line.append(line.length != 0 ? " " : "")
-            line.append(word)
-        }
-
-        program.note(decl.unit, .SemaNoteGenericWhereDeclaredHere, token, token, {"value", line})
+        line.append(line.length != 0 ? " " : "")
+        line.append(word)
     }
+
+    program.note(decl.unit, .SemaNoteGenericWhereDeclaredHere, token, token, {"value", line})
 }
 
 // Returns the name in what a call calls.

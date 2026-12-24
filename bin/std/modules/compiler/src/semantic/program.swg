@@ -219,6 +219,8 @@ struct Program
     keptLevel:       u32                                // Value of `quiet` in this attempt, or zero
     wasReported:     bool                               // The last error was added to the messages
     lastPlace:       ErrorPlace                         // Where the last error is
+    notedUnit:       u32                                // Source of the last error or warning, whose notes follow it
+    dropsNotes:      bool                               // This error or warning was already there, with its notes
     isFlushing:      bool                               // The statements that wait for every name are being handled
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
@@ -582,14 +584,20 @@ impl Program
     mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
     {
         .wasReported = false
-        if isError(id)
+        let severity = severityOf(id)
+        if severity <= .Warning
+        {
+            .notedUnit = unit
+        }
+
+        if severity == .Error
         {
             .lastPlace = {unit, start, length, id}
         }
 
         if .quiet != 0
         {
-            let count = isError(id) ? 1_u32 : 0_u32
+            let count = severity == .Error ? 1_u32 : 0_u32
             .errors += count
             .hushed += count
             if count != 0
@@ -619,20 +627,26 @@ impl Program
 
         .isPartial = .isPartial or id == .SemaErrNotSupported
 
-        // The same code can be looked at more than once, such as the body of a `defer`.
-        let list    = .units[unit].diagnostics()
-        var isKnown = false
-        var first   = 0_u64
-        for ref known, i in list.items where known.id == id and known.start == start and known.length == length
+        // A note stays with its error, even when it shows another source.
+        let isNote = severity > .Warning
+        let owner  = isNote ? .notedUnit : unit
+        let list   = .units[owner].diagnostics()
+        if isNote and .dropsNotes
         {
-            if known.severity <= .Warning
-            {
-                .errors += known.severity == .Error ? 1 : 0
-                return
-            }
+            return
+        }
 
-            isKnown = true
-            first   = i
+        // The same code can be looked at more than once, such as the body of a `defer`.
+        .dropsNotes = false
+        for ref known in list.items where not isNote and
+                                          known.id == id and
+                                          known.start == start and
+                                          known.length == length and
+                                          known.severity <= .Warning
+        {
+            .errors     += known.severity == .Error ? 1 : 0
+            .dropsNotes = true
+            return
         }
 
         var values: Array!{DiagnosticArgument}
@@ -644,9 +658,13 @@ impl Program
 
         let count = list.errorCount
         list.report(id, start, length, values.toSlice())
-        if isKnown and list.items.back().message == list.items[first].message
+        if owner != unit
         {
-            // A note is only repeated when it says something else.
+            list.placeLast(.units[unit].source)
+        }
+
+        if isNote and repeatsNote(list)
+        {
             discard list.items.popBack()
         }
 
@@ -683,7 +701,18 @@ impl Program
             values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
         }
 
-        .units[unit].diagnostics().report(id, start, length, values.toSlice())
+        .addNote(unit, id, start, length, values.toSlice())
+    }
+
+    // Adds a note after the error or the warning that was just reported.
+    mtd addNote(unit: u32, id: DiagnosticId, start, length: u32, values: [..] const DiagnosticArgument)
+    {
+        let list = .units[.notedUnit].diagnostics()
+        list.report(id, start, length, values)
+        if unit != .notedUnit
+        {
+            list.placeLast(.units[unit].source)
+        }
     }
 
     // Adds a note that has no place of its own to the error that was just reported, unless it was not shown.
@@ -708,9 +737,8 @@ impl Program
             values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
         }
 
-        let list = .units[place.unit].diagnostics()
-        list.report(id, place.start, place.length, values.toSlice())
-        list.items.backPtr().isBare = true
+        .addNote(place.unit, id, place.start, place.length, values.toSlice())
+        .units[.notedUnit].diagnostics().items.backPtr().isBare = true
     }
 
     // Shows a token of the same source beside the error that was just reported.
@@ -1133,15 +1161,38 @@ impl Program
     }
 }
 
-// Returns whether a message is an error, rather than a note about one.
-private func isError(id: DiagnosticId)->bool
+// Returns whether the last note says what another one of the same error does.
+private func repeatsNote(list: *const DiagnosticList)->bool
+{
+    let count = list.items.count - 1
+    let last  = ref list.items[count]
+    for known in list.items[0 until count].reversed()
+    {
+        if known.severity <= .Warning
+        {
+            break
+        }
+
+        if known.start == last.start and
+           known.origin.path == last.origin.path and
+           known.message == last.message
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns how much a message matters.
+private func severityOf(id: DiagnosticId)->DiagnosticSeverity
 {
     for ref template in DiagnosticTemplates where template.id == id
     {
-        return template.severity == .Error
+        return template.severity
     }
 
-    return true
+    return .Error
 }
 
 // Returns whether a message can come from a part of the program that was already refused.

@@ -119,6 +119,11 @@ it, so discuss the contract before the code.
 - A failed attempt keeps its messages when its caller asks. `semantic/overloadreport.swg` tries each candidate of
   a call again and turns the first error of each one into the reason of a note, so an overload and a direct call
   refuse an argument for the same reason.
+- A note stays in the list of its error, even when it shows another source. It then holds its own path and line,
+  because a source of the runtime does not outlive the compilation. A note about an operand is printed under the
+  excerpt of its error, as the C++ compiler does.
+- `semantic/refusal.swg` says what a refused expression is: a namespace, a struct, the part of a temporary copy, or a
+  variable where a constant is needed.
 - What an error causes stays silent: a name that has a type with errors, the variables that a function with
   errors leaves unused, the second use of a variable that a local function cannot reach.
 
@@ -404,6 +409,8 @@ messages differs on purpose here:
   function takes its opening one. The C++ compiler stops before.
 - A variable read before it has a value, or declared without the value its type needs, is marked at its name. The C++
   compiler marks a whole statement, or the first token of the type.
+- A type is named with its arguments, and with its `maybe`. A constant without a value is named. A literal that a condition gives a type to has this type in the message.
+- A lambda has no name in a note. The C++ compiler shows the one it made for it.
 - A field that a literal cannot give a type to is marked at its value, not at its name.
 - An error does not hide the independent ones of the same statement, nor those of the next functions.
 - A function that is only announced has a name for `#nameof` and for its overloads. A call to it is an unknown name,

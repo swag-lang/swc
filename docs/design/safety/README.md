@@ -65,6 +65,7 @@ What it does not say:
 | `*T`, `[..] T`, `string`, `any` as a parameter or a local | A view, which ends with the call or the block |
 | A view in a field, with `#[Swag.View]` | Makes the whole struct a view: it cannot outlive what the field shows |
 | `#[Swag.Up] parent: maybe *T` | Shows the owner of this object. Written by the compiler only |
+| `#[Swag.Owns] root: *T`, as today | Owned, and released by the `opDrop` of the struct. For the inside of a collection: the rest uses `Own` |
 | `Handle!{T}` | A number that finds the object, or nothing once the object is gone |
 
 A pointer field without one of these marks is refused in strict code. It is the only question that today's rules leave
@@ -428,8 +429,8 @@ remove `const`, or leave a `lock` to be released elsewhere. The clauses of its f
 The text says why the block is right, for the next reader.
 
 - An application refuses these blocks unless its `module.swg` accepts them.
-- `swc audit` lists them for a module and all that it imports, with the tests that stay in the program and the modules
-  that are not strict. Two runs can be compared, so that a change that adds one is seen.
+- `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
+  the pointer fields without a mark. It reads the syntax only. Two runs can be compared, so that a change that adds one is seen.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.
 

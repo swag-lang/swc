@@ -45,8 +45,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that is only known when the program runs is still refused, and the names after `locks`, `waits` and `on` are not looked
   for, since levels and executors do not exist. The first one is for the memory checker, the second one for the values,
   the third one for the threads.
-- Next, in this order: what the end of each type does, in the table; `Own`, `Handle`, `Up` and the marks of fields;
-  `#[Swag.Trusted]` and `#[Swag.Strict]`; `swc fix --clauses` and `swc audit`.
+- Evidence: `#[Swag.View]`, `#[Swag.Up]`, `#[Swag.Trusted("...")]` and `#[Swag.StrictSafety]` exist since 2026-12-24, and
+  `swc audit` counts them with the clauses: `swc audit --workspace std` finds 2,204 pointer fields without a mark in 0.14 s.
+  The compiler refuses a mark on a field that cannot have it, and nothing else. `Swag.Strict` was taken: it keeps an alias
+  apart from its target. `Swag.Owns` stays for what an `opDrop` releases by hand.
+- Next, in this order: what the end of each type does, in the table; `Own` and `Handle` in `core`; `swc fix --clauses`;
+  in `swc audit`, the tests that stay in the program (std.compiler.050 counts them) and the modules that are imported.
 - Done when: the tool has written the clauses of `swagvault` and `core`, both programs are the same as before, and `sema`
   is not slower.
 - Related: design.safety.001, std.compiler.046, std.compiler.047

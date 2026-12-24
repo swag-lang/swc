@@ -204,6 +204,10 @@ const KnownAttributes: [?] KnownAttribute =
         {"Operators", .Struct, .Operators},
         {"OperatorIgnore", .Field, .None},
         {"Owns", .Field, .None},
+        {"View", .Field, .None},
+        {"Up", .Field, .None},
+        {"StrictSafety", .File, .None},
+        {"Trusted", .Function | .Block, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
         {"PrintAst", .Function | .Struct | .File, .Text},
         {"AttrUsage", .Other, .Usage},
@@ -315,6 +319,26 @@ private func noteRuntime(program: *Program, name: string)
     }
 }
 
+// Checks that a trusted block says why it is right.
+private func checkReason(program: *Program, unit: u32, item: NodeId, list: [..] const u32)
+{
+    let tree    = program.treeOf(unit)
+    var isEmpty = list.count != 1
+    if not isEmpty and tree.kindOf(list[0]) == .StringLiteral
+    {
+        isEmpty = true
+        for letter in program.tokenText(unit, tree.node(list[0]).token) where letter != '"' and letter != ' '
+        {
+            isEmpty = false
+        }
+    }
+
+    if isEmpty
+    {
+        program.report(unit, .SemaErrTrustedNeedsReason, list.count == 1 ? list[0] : item)
+    }
+}
+
 private func readAttribute(program: *Program, unit: u32, item, name, call: NodeId, target: AttributeTarget, result: *Attributes, use: AttributeUse)
 {
     let tree = program.treeOf(unit)
@@ -412,8 +436,14 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         {
             let isNull  = tree.kindOf(argument) == .NullLiteral and text == "Deprecated"
             let value   = isNull ? Operand.error() : evaluateValue(ref body, argument, Native.String)
-            let context = CastContext{role: .Argument, name: program.names.intern(text == "Deprecated" ? "msg" : "stages"), callee: program.names.intern(text), index: cast(u32, i) + 1}
+            let param   = text == "Deprecated" ? "msg" : text == "Trusted" ? "reason" : "stages"
+            let context = CastContext{role: .Argument, name: program.names.intern(param), callee: program.names.intern(text), index: cast(u32, i) + 1}
             discard value.isError() ? value : convert(ref body, value, Native.String, argument, context)
+        }
+
+        if text == "Trusted"
+        {
+            checkReason(program, unit, item, list)
         }
 
     case .Safety:

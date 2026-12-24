@@ -178,7 +178,7 @@ it, so discuss the contract before the code.
 ### Commands
 
 - Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
-  `Information` for `info`. A library reads the `edit` records of an output with the public `EditSet`.
+  `Information` for `info`, `SafetyAudit` for `audit`. A library reads the `edit` records of an output with the public `EditSet`.
 - `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
   knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
 - The level of the optimizer, the names and the directories that the command line gives win over the setup of a
@@ -727,6 +727,7 @@ The commands:
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
   ASCII.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
+- `audit` reads the syntax only, one module at a time: it does not follow the imports of `--module`.
 
 The semantic layer:
 

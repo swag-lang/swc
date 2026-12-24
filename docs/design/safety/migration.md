@@ -35,7 +35,7 @@ Three things follow:
 
 ## Rules for the whole campaign
 
-- `master` stays green. A module becomes strict file by file, with `#[Swag.Strict]` at the top of the file, and then
+- `master` stays green. A module becomes strict file by file, with `#[Swag.StrictSafety]` at the top of the file, and then
   with one line in its `module.swg`. A strict file that calls one that is not uses what the analyses of today infer,
   and the audit counts this call.
 - The program does the same thing before and after. A change that corrects a defect is a commit of its own, with its
@@ -110,7 +110,7 @@ The Lead alone, since everything else depends on it.
 - The clauses in the parser, the formatter, the documentation and the reference, without a meaning yet.
 - The table of the signatures: one word of effects and a short list of places for each function, in the interface of a
   module too, and what the end of each type does.
-- `Own`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.Strict]`.
+- `Own`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.StrictSafety]`.
 - `swc fix --clauses`, from the analyses of today, and `swc audit`.
 
 **Gate:** clauses written by the tool in `swagvault` and `core`, the same program after as before, and `sema` not
@@ -145,7 +145,7 @@ Four agents, one column each. For each file:
 2. Mark the pointer fields: owner, view, `Up` or `Handle`. This is the decision that takes thought.
 3. Give a level and a guard to each lock, and a case of the table to each global.
 4. Replace indices computed by hand in partitions with splitters.
-5. `#[Swag.Strict]`, the tests of the module, its goldens, its speed.
+5. `#[Swag.StrictSafety]`, the tests of the module, its goldens, its speed.
 
 `gui` starts with the tree of windows, which decides for the applications. `compiler` is a good judge of the rules, as
 it shares large tables between threads.

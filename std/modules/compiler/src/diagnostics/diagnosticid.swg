@@ -474,6 +474,9 @@ enum DiagnosticId: u16
     SemaErrInvalidAttributeParameterType
     SemaErrOwnsNeedsPointer
     SemaErrOwnsNeedsDrop
+    SemaErrViewNeedsReference
+    SemaErrUpNeedsMaybePointer
+    SemaErrTrustedNeedsReason
     SemaErrOperatorAttributeInvalidOperator
     SemaErrOperatorGenerationDuplicate
     SemaErrOperatorGenerationFieldUnsupported
@@ -1123,6 +1126,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrInvalidAttributeParameterType,        "sema_err_invalid_attribute_parameter_type",         .Error,   "parameter type '{type}' is not allowed in an attribute; [help] use bool, char, string, integer, float, rune, enum, typeinfo, type, or a typed variadic of one of those"},
     {.SemaErrOwnsNeedsPointer,                     "sema_err_owns_needs_pointer",                       .Error,   "'Swag.Owns' needs a pointer field, but '{sym}' has type '{type}'; [help] remove the attribute: a value field already lives and dies with its struct"},
     {.SemaErrOwnsNeedsDrop,                        "sema_err_owns_needs_drop",                          .Error,   "'Swag.Owns' on '{sym}' needs an 'opDrop' in '{type}' to release what the field owns; [help] declare 'opDrop' and release the pointee there, or remove the attribute"},
+    {.SemaErrViewNeedsReference,                   "sema_err_view_needs_reference",                     .Error,   "'Swag.View' needs a field that can refer to something, but '{sym}' has type '{type}'; [help] remove the attribute"},
+    {.SemaErrUpNeedsMaybePointer,                  "sema_err_up_needs_maybe_pointer",                   .Error,   "'Swag.Up' needs a 'maybe *T' field, but '{sym}' has type '{type}'; [help] declare it 'maybe': nothing owns the object at first"},
+    {.SemaErrTrustedNeedsReason,                   "sema_err_trusted_needs_reason",                     .Error,   "'Swag.Trusted' needs a text that says why this code is right"},
     {.SemaErrOperatorAttributeInvalidOperator,     "sema_err_operator_attribute_invalid_operator",      .Error,   "'Swag.Operators' cannot generate operator overload '{value}'; [help] generated operators are limited to 'opEquals' and 'opCompare'"},
     {.SemaErrOperatorGenerationDuplicate,          "sema_err_operator_generation_duplicate",            .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because an overload is already declared"},
     {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},

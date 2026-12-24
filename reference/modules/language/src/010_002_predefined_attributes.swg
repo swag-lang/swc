@@ -147,6 +147,9 @@ modifier requires explicit case coverage without a 'default' arm.
 | 'ReflectPublic()' | Reflect public fields and all 'using' fields of a struct |
 | 'ExportType(what: ExportWhat)' | Export selected runtime reflection data |
 | 'Strict()' | Keep an alias distinct for implicit-conversion purposes |
+| 'Owns()' | State that a pointer field owns what it points to |
+| 'View()' | State that a field refers to something that the struct does not own |
+| 'Up()' | State that a 'maybe *T' field refers to the owner of the object |
 
 'Swag.ExportWhat' currently provides '.Methods' and '.NoZero' flags, plus
 '.None' and '.All'. Exporting methods makes 'TypeInfoStruct.methods' available;
@@ -213,7 +216,12 @@ struct AttrCounterWidget
 | 'Safety(what: SafetyWhat, value: bool)' | Enable or disable runtime guards |
 | 'Sanity(what: SafetyWhat, value: bool)' | Enable or disable static proven-fault checks |
 | 'Warning(what: string, level: WarningLevel)' | Disable, restore, or promote named warnings |
+| 'Trusted(reason: string)' | Say why a function or a block is right, for 'swc audit' |
+| 'StrictSafety()' | Ask for the strict safety rules in a file |
 | 'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)' | Describe pointer escape, payload borrowing, and invalidation behavior |
+
+'View', 'Up', 'Trusted' and 'StrictSafety' prepare the strict safety rules: 'swc audit' counts
+them, and the compiler enforces nothing with them yet.
 
 'SafetyWhat' is shared by runtime safety and static sanity, although not every
 flag has meaningful behavior in both systems. See the dedicated safety and

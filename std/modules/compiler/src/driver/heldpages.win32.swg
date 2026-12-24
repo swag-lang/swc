@@ -8,7 +8,6 @@ using Core
 {
     private func VirtualAlloc(address: maybe *void, size: u64, kind, protection: u32)->maybe *void
     private func VirtualFree(address: *void, size: u64, kind: u32)->s32
-    private func DiscardVirtualMemory(address: *void, size: u64)->u32
     private func CreateFileW(path: [*] const u16, access, share: u32, attributes: maybe *void, creation, flags: u32, pattern: u64)->u64
     private func CreateFileMappingW(file: u64, attributes: maybe *void, protection, sizeHigh, sizeLow: u32, name: maybe [*] const u16)->u64
     private func MapViewOfFileEx(mapping: u64, access, offsetHigh, offsetLow: u32, size: u64, address: maybe *void)->maybe *void
@@ -54,7 +53,14 @@ func commitHeld(place, size: u64)->bool
 }
 
 // Gives whole pages back to the system. They can still be read and written, but have nothing certain in them.
-func emptyHeld(address, size: u64) { discard DiscardVirtualMemory(cast(*void, address), size) }
+//
+// This system keeps them. `DiscardVirtualMemory` took most of the time of the build that makes a memory, 38 of its
+// 47 seconds for swagscope, and lowered the memory that this build holds by a few percent.
+func emptyHeld(address, size: u64)
+{
+    discard address
+    discard size
+}
 
 // Puts a file at `place`. What this process writes there stays in it.
 //

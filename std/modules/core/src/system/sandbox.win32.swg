@@ -12,8 +12,10 @@ internal func findRunArgument(name: string)->{ found: bool, value: String }
 {
     // Runtime arguments are already present in a JIT run. Windows native startup still
     // needs the command-line fallback below before its argument vector is populated.
+    // The command line of a process that the compiler runs is the one of the compiler, and a build that reads it at
+    // compile time cannot be kept.
     var result = findRunArgumentIn(Swag.args(), name)
-    if result.found
+    if result.found or Swag.jit()
     {
         return result
     }

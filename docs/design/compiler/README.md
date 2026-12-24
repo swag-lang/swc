@@ -519,7 +519,8 @@ it, so discuss the contract before the code.
   same imports checks these first, in a `HeldMemory`, and writes this memory to a `.held` file. The ones after it map this
   file: a page is read when something looks at it, and a change stays in the process.
 - `HeldMemory` is an allocator at an address that its file names, where no system puts anything by itself, so that every
-  pointer in it stays right. While it is open, all that the imports need comes from it. Once closed it only lends:
+  pointer in it stays right. While it is open, all that the imports need comes from it. Linux takes back the pages
+  of its free blocks, and Windows does not, as asking it costs most of the time of the build. Once closed it only lends:
   a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
   the place is taken, the build starts from nothing. `heldpages` has what each system does.
 - `BuildInputs.stateOfImports` is the key, with `placeOfCompiler`, as the memory also holds addresses of the compiler,

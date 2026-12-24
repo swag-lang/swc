@@ -522,10 +522,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   evaluations and 0.9 for the views, which `reportViews` judges again for every function of the imports.
 - Evidence: under Wine 9, a compiler for Windows built on Linux keeps the imports too. An edit in `swagvault` takes 3.0 s in
   place of 5.2 in release, 2.8 in place of 4.9 in devmode, with the same file, and its tests pass.
-- Not verified: the kept imports on a real Windows, above all that it keeps the compiler at one address between two builds.
-  When it does not, each build only starts from nothing.
+- Evidence: on Windows, on 2026-12-24, the compiler stays at one address between two builds, and the file of a program built
+  after an edit is the one of a build from nothing, but for the date. The builds of `swagscope` in release take 7.2 s from
+  nothing, 7.7 to make the memory and 5.3 with it; an edit of one file then takes 5.9 s. Giving the free pages back to
+  the system made the second one take 47 s.
+- Not verified: that the kept imports are found again after a restart of Windows. When they are not, each build only
+  starts from nothing.
 - Next, in this order, each step being useful alone:
-  3. Keep the summaries of the views with the imports, and measure the kept imports on Windows.
+  3. Keep the summaries of the views with the imports.
   4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
      The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
@@ -772,3 +776,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: build the compiler with `-bc devmode`, then run `sema` and `build` with it over `std`, `apps` and `examples`,
   with `--os linux` and `--os windows`, in both configurations. Add this step to what publishes a release.
 - Done when: the publication refuses a release for which this run did not pass.
+
+### std.compiler.099 — Remove what a stopped build leaves beside the kept imports
+
+- Evidence: `HeldMemory.save` writes `<name>.held.<process>` and renames it. A build of `swagscope` killed during the
+  write left this file of 824 MB. `HeldImports.limit` only counts and removes the `.held` files, so it stays until
+  `swc clean --cache`.
+- Next: remove in `limit` the temporary files whose process is gone.
+- Done when: a test leaves such a file, and the next build that writes a memory removes it.

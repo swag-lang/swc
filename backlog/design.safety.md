@@ -184,9 +184,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   method that gives a part of what a closure captured by value was no access of the turn: it is one now.
 - Evidence: `reduce sum with +` is in the language, for every source. A read of the part in the loop is `sema_err_reduction_read` and not
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
-- Question: a reduction takes no floating-point number, no minimum, no maximum and no type of the program (language.parallelism.013).
-- Question: `threads.parts.later.swg` writes `parallel for |pixels| row, index in Swag.partsOf(pixels, width)`, which is a new form of the
-  loop. Proposal: leave it out. `parallel for |rows| index in rows.count` with `rows[index]` says the same without new syntax.
+- Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
+  `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
+- A reduction takes no floating-point number, since the order of the parts would change a sum. A minimum and a maximum wait for a need
+  (language.parallelism.013).
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

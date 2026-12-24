@@ -622,7 +622,8 @@ The semantic layer:
   To tell them from `cast(u64, text.buffer) >> 4`, an evaluation that takes an address for a number runs a second time with
   its memory elsewhere, and a result that changes is refused. This misses what is the same at both places, such as the test
   of one bit or the highest digits, an address read as bytes through another pointer, and an evaluation too long to run
-  twice or that calls a foreign library.
+  twice or that calls a foreign library. A number that is an address of the first run by chance also gets a second run,
+  whatever its length: a table of checksums has such numbers when the system gives low addresses.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters.
 - An `any` that holds a `*T` answers yes to `is maybe *T`, and one that holds a `maybe *T` that is not null answers yes
   to `is *T`.

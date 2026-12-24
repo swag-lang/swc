@@ -172,8 +172,9 @@ struct ResultReader
     copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
     memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
-    inUnion: bool     // Another field can show the same bytes as an address
+    inUnion: bool                     // Another field can show the same bytes as an address
     refusal: ReadRefusal
+    doubts:  Array!{u64}     // Places in the evaluation of the numbers that are also addresses of its memory
 }
 
 // Tells why the result of an evaluation cannot be a constant.
@@ -691,20 +692,22 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return rejectResult(body, ref reader, node)
     }
 
-    if used <= ShortSteps and readsDigits(program, ref image)
+    if not reader.doubts.isEmpty() or used <= ShortSteps and readsDigits(program, ref image)
     {
         // An address is not a number that the program can keep: the result must be the same with the memory elsewhere.
         var second: Interpreter
         var other:  CompilerMemory
         defer other.release()
         other.canPrint = memory.canPrint
-        discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: false}, list, known)
+        discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: used > ShortSteps}, list, known)
         bindHosts(program, ref image, ref second, ref other)
-        second.budget = ShortSteps
+        second.budget = Math.max(used, ShortSteps)
         let again = second.call(0, [])
         second.touch(moved, record.size)
         var comparer = ResultComparer{program: program, first: ref interpreter, second: ref second, memory: ref memory, other: ref other}
-        if not again.isFinished() or not comparer.isSame(value.type, cast(u64, interpreter.dataAddress(moved)), cast(u64, second.dataAddress(moved)))
+        if not again.isFinished() or
+           not comparer.haveSameNumbers(reader.doubts.toSlice(), image.size) or
+           not comparer.isSame(value.type, cast(u64, interpreter.dataAddress(moved)), cast(u64, second.dataAddress(moved)))
         {
             reader.refusal = .Address
             return rejectResult(body, ref reader, node)
@@ -1842,7 +1845,9 @@ impl ResultReader
             {
                 var bits = 0_u64
                 Swag.memcpy(ref bits, cast(*const u8, source), types.sizeOf(type))
-                if types.sizeOf(type) == 8 and TypeTable.isInteger(types.storageKind(type)) and not .isNumber(bits)
+                if types.sizeOf(type) == 8 and
+                   TypeTable.isInteger(types.storageKind(type)) and
+                   not .isNumber(bits, source)
                 {
                     return false
                 }
@@ -1926,10 +1931,11 @@ impl ResultReader
             }
         }
 
-        // Returns whether an integer is not an address of the evaluation, which means nothing in the program.
+        // Returns whether the integer at `source` is not an address of the evaluation, which means nothing in the program.
         //
+        // A number can also be one by chance: the interpreter only notes it, for a second evaluation to tell.
         // A `#run` keeps the variables that it changed, whatever they hold.
-        mtd isNumber(bits: u64)->bool
+        mtd isNumber(bits, source: u64)->bool
         {
             if .inUnion or not .program.runs.isEmpty()
             {
@@ -1938,12 +1944,20 @@ impl ResultReader
 
             if .owns(bits) or .functionAt(bits) != NoValue
             {
+                if not .native
+                {
+                    .doubts.add(source)
+                    return true
+                }
+
                 .refusal = .Address
                 return false
             }
 
             let absent = bits - #wrap AbsentFunction
-            if .image.isPart and absent % AbsentTokenSize == 0 and absent / AbsentTokenSize < .program.module.functions.count
+            if .image.isPart and
+               absent % AbsentTokenSize == 0 and
+               absent / AbsentTokenSize < .program.module.functions.count
             {
                 .refusal = .Absent
                 return false

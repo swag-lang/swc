@@ -393,3 +393,94 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
         }
     }
 }
+
+// Builds a loop that widens the lanes of a vector to twice their size, in the two halves of another one. With
+// `isRead`, a turn reads what the turn before left there.
+func buildWidening(type: IrType, hasZeros, isRead: bool)->IrModule
+{
+    var module: IrModule
+    module.data.resize(16)
+    var b     = IrWriter.start(ref module, "f", .I64, [.I64, .I64, .I64, .I64])
+    let table = b.op(.SlotAddress, .I64, b.slot(64, 16))
+    let bytes = b.op(.SlotAddress, .I64, b.slot(16, 16))
+    let zero  = b.op(.SlotAddress, .I64, b.slot(16, 16))
+    let half  = b.op(.SlotAddress, .I64, b.slot(16, 16))
+    let whole = b.op(.SlotAddress, .I64, b.slot(32, 16))
+    let total = b.op(.SlotAddress, .I64, b.slot(32, 16))
+    let turn  = b.value(.I64)
+    let hash  = b.value(.I64)
+    b.emit({op: .MemZero, dst: NoValue, a: whole, imm: 32})
+    b.emit({op: .MemZero, dst: NoValue, a: total, imm: 32})
+    b.copy(turn, b.integer(.I64, 0))
+    b.copy(hash, b.integer(.I64, 0))
+    let loop = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let from = b.op(.Add, .I64, table, b.op(.And, .I64, turn, b.integer(.I64, 31)))
+    b.store(.I64, from, b.op(.Mul, .I64, 0, b.op(.Add, .I64, turn, b.integer(.I64, 3))))
+    b.store(.I64, from, b.op(.Xor, .I64, 1, turn), 8)
+    b.emit({op: .MemCopy, dst: NoValue, a: bytes, b: from, imm: 16, detail: 1})
+    b.emit({op: .MemZero, dst: NoValue, a: zero, imm: 16})
+    if not hasZeros
+    {
+        b.store(.I64, zero, b.integer(.I64, 5))
+    }
+
+    for isHigh in [false, true]
+    {
+        let op = isHigh ? IrVector.UnpackHigh : .UnpackLow
+        b.emit({op: .Vector, type: type, dst: NoValue, a: half, b: bytes, imm: zero, detail: vectorDetail(op, false)})
+        if isHigh and isRead
+        {
+            // What the variable holds in the other half still matters here.
+            b.copy(hash, b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, whole, imm: 24)))
+        }
+
+        let place = b.op(.Add, .I64, whole, b.integer(.I64, isHigh ? 16 : 0))
+        b.emit({op: .MemCopy, dst: NoValue, a: place, b: half, imm: 16, detail: 1})
+    }
+
+    b.emit({op: .Vector, type: .I16, dst: NoValue, a: total, b: total, imm: whole, detail: vectorDetail(.Add, true)})
+    b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
+    let done = b.addBlock()
+    b.branch(b.op(.Ne, .I64, turn, b.integer(.I64, 100)), loop, done)
+    b.begin(done)
+    for i in 4_u64
+    {
+        b.copy(hash, b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, total, imm: i * 8)))
+    }
+
+    b.ret(hash)
+    return module
+}
+
+// Widening the two halves of a vector is one operation, and writing both waits for nothing that the variable held.
+#test
+{
+    const Opcodes: [3] u8 = [0x30, 0x33, 0x35]
+    for type, i in [IrType.I8, .I16, .I32]
+    {
+        for flags in 4_u32
+        {
+            let hasZeros = flags & 1 != 0
+            let isRead   = flags & 2 != 0
+            let module   = buildWidening(type, hasZeros, isRead)
+            let result   = optimizedCopy(ref module)
+            Swag.require(checkVectors(ref module, ref result, 0, 0x8123_4567_89AB_CDEF))
+
+            let program  = expect JitProgram.compile(ref result)
+            let code     = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+            var isWhole  = false
+            var isJoined = false
+            for at in code.count - 6
+            {
+                // `vpmovzx` to 32 bytes, and `vinserti128` of the low half.
+                isWhole  = isWhole or code[at] == 0xC4 and (code[at + 1] & 0x1F) == 2 and code[at + 2] == 0x7D and code[at + 3] == Opcodes[i]
+                isJoined = isJoined or code[at] == 0xC4 and (code[at + 1] & 0x1F) == 3 and code[at + 3] == 0x38 and code[at + 5] == 0
+            }
+
+            Swag.require(isWhole == (hasZeros and not isRead))
+            Swag.require(isJoined == isRead)
+        }
+    }
+}

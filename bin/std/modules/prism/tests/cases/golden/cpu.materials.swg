@@ -7,7 +7,7 @@ using Core, Core.Math
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer     = expect createGoldenRenderer(gpu)
@@ -21,7 +21,6 @@ using Core, Core.Math
     var settings = cpuRenderSettings()
     images.add(expect renderFixture(gpu, ref renderer, target, fixture, settings))
     names.add(String.from("gallery"))
-    endShaderChecks(device)
     images.add(expect renderFixture(gpu, ref renderer, target, fixture, settings, yawDegrees: 40, pitchDegrees: 30))
     names.add(String.from("gallery-oblique"))
 

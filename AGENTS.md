@@ -30,8 +30,7 @@ update cannot be done safely, preserve all changes and ask the user before repos
 
 The compiler is `swc`, written in Swag. Its module is [bin/std/modules/compiler](bin/std/modules/compiler), which holds
 everything that concerns the language, and its program is [tools/compiler/swc](tools/compiler/swc);
-[its design](docs/design/compiler/README.md) describes both. [src/](src) is retired and about to be
-deleted: do not change it. The consumer workspaces live in [bin/](bin):
+[its design](docs/design/compiler/README.md) describes both. The consumer workspaces live in [bin/](bin):
 runtime, standard modules, examples, applications, and language-reference tests. Benchmarks and
 their measurement reports live in [bench/](bench/README.md), repository tooling in
 [tools/](tools/README.md), and design specifications in [docs/](docs/design/README.md).

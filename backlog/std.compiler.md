@@ -105,21 +105,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   let the suite count apart a source that its `#global if` leaves out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
 
-### std.compiler.020 — Delete the retired sources
-
-- Evidence: decision of the owner: `src/` goes away. `swc` builds itself from a published release, which
-  `tools/compiler/swc-base.json` pins, and no tool builds anything from `src/` any more.
-- Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
-  devmode asserts.
-- Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
-  `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
-  before the rename, which needs every session to pause.
-- Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
-  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.036, 038 and 040, then delete `src/` and the rules that only serve it.
-- Done when: `src/` is removed, and a clean checkout builds `swc` and every workspace.
-- Related: std.compiler.035
-
 ### std.compiler.024 — Run long compile-time evaluations as machine code
 
 - Evidence: most of the 1261 evaluations of the semantic pass of `core` run a few instructions, and four run
@@ -186,7 +171,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
   `opDrop` module by module, the importing module first, each one after its own `#drop`.
 - Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
-- Related: std.compiler.020
 
 ### std.compiler.033 — Decide what a loop on a negative count does
 
@@ -196,7 +180,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
   count runs no iteration.
 - Done when: `bin/reference/modules/language/src/005_002_for.swg` and a test agree.
-- Related: std.compiler.020
 
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
@@ -222,7 +205,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   and `viewer.video.shortcuts.ink` do not depend on the fusion.
 - Next: pass the goldens of `prism` on Windows, and explain the four video images.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
-- Related: std.compiler.020
 
 ### std.compiler.036 — Pass the language suites on Windows
 
@@ -231,6 +213,8 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
+- Evidence: the JIT registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
+  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: run the suites on Windows with `-e native` too.
 - Done when: the suites of `bin/unittests` pass on both systems, or each source left has its reason in the design document.
 - Related: std.compiler.009
@@ -246,7 +230,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: name the constants above 64 KB with their type. Then clear the memory and write only the fields that are not
   zero, or share the image of a structure that another one contains.
 - Done when: `.const` of `swagscope` is under 16 MB, and the start of the program is not slower.
-- Related: std.compiler.020
 
 ### std.compiler.038 — Release the storage of a caught error on Windows
 
@@ -714,8 +697,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
 - Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
   release and a new base. Until then, compare a strange release result with devmode.
-- Next: before that release, run the goldens of prism once with `PRISM_CPU_CHECKED=1`. The tests now check the shaders
-  of the first image only.
 - Done when: the latest published release and the base compiler hold the correction. That release also finds its
   standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
   `getting-started.md`.
@@ -740,3 +721,11 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   `[3] u32` to `[?] const u32`. `swc` accepts `[?] u32`, and the prefix form in a parser test.
 - Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
 - Done when: the declaration compiles in a local, a global and a field, and a test covers it.
+
+### std.compiler.093 — Give the sources of `bin/` their final place
+
+- Evidence: `bin/` only holds sources, and `src/` is free. `src/` would give paths such as `src/std/modules/core/src/`.
+  `findRoot` of `driver/moduleset.swg` finds `runtime/` and `std/modules/` in a parent directory or in its `bin`, so
+  moving them to the root of the repository asks for no new base. This was read in the code, not tried.
+- Next: the owner chooses the root of the repository or another name, then moves them while no other session works.
+- Done when: the sources are at their final place, or the owner keeps `bin/`.

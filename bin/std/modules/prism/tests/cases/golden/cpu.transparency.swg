@@ -7,7 +7,7 @@ using Core, Core.Math
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer     = expect createGoldenRenderer(gpu)
@@ -22,7 +22,6 @@ using Core, Core.Math
         var opaque = expect renderFixture(gpu, ref renderer, target, Format.toString("%.glb", name), settings, edit: .Opaque)
         Swag.require(not sameBytes(image, opaque), name)
         assertGolden(ref image, Format.toString("cpu/transparency/%", name))
-        endShaderChecks(device)
     }
 
     // Alpha mask, seen from the front and obliquely.

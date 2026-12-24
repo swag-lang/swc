@@ -8,12 +8,11 @@ using Core, Core.Math
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
     let forge    = checkGiCase(gpu, {fixture: "forge-mirror", golden: "forge-mirror"})
-    endShaderChecks(device)
     let cove     = checkGiCase(gpu, {fixture: "salon-cove", golden: "salon-cove"})
     let blackout = checkGiCase(gpu, {fixture: "light-well-blackout", golden: "light-well-blackout"})
     let oculus   = checkGiCase(gpu, {fixture: "light-well-oculus", golden: "light-well-oculus"})

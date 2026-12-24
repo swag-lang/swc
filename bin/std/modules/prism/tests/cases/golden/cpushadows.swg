@@ -7,7 +7,7 @@ using Core, Core.Math
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer     = expect createLightingRenderer(gpu)
@@ -30,7 +30,6 @@ using Core, Core.Math
     var cascades = expect renderImage(gpu, ref renderer, ref scene, camera, four)
     Swag.require(differ(ref cascades, ref single), "the cascade count is inert")
     Pixel.Testing.assertImageGolden(ref cascades, "cpu/lights/shadow-cascades")
-    endShaderChecks(device)
 
     var soft = four
     soft.shadows.softShadows = true

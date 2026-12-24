@@ -8,7 +8,7 @@ using Core, Core.Math
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     let size         = 96_u32
@@ -17,7 +17,6 @@ using Core, Core.Math
     // Reflections: the mirrors of the forge show the room instead of the sky alone.
     var settings  = screenSpaceSettings()
     var reflected = expect renderGi(gpu, "forge-mirror.glb", size, settings, frames)
-    endShaderChecks(device)
     settings.screenSpace.reflections.enabled = false
     let flat = expect renderGi(gpu, "forge-mirror.glb", size, settings, frames)
     Swag.check(hashOf(ref reflected) != hashOf(ref flat), "the reflections change nothing")

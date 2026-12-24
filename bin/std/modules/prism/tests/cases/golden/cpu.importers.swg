@@ -17,7 +17,6 @@ using Core, Core.Math
         var scene = expect Prism.Scene.load(testFixturePath(name))
         var image = expect rig.shoot(ref scene, 64)
         goldenCheck(ref image, Format.toString("cpu/importers/%", Path.fileNameWithoutExtension(name)))
-        endShaderChecks(rig.device)
         for other in seen
         {
             requireDifferent(image, other, 20, "two fixtures render the same image")
@@ -37,7 +36,6 @@ using Core, Core.Math
     var scene = expect Prism.Scene.load(testFixturePath("duo-split.glb"))
     var read  = roundTripUsd(scene, .Package)
     let given = expect rig.shoot(ref scene, 64)
-    endShaderChecks(rig.device)
     let image = expect rig.shoot(ref read, 64)
     Swag.require(countDifferent(given, image) == 0)
 }
@@ -55,7 +53,6 @@ using Core, Core.Math
     var scene = expect Prism.Scene.decode(json, "")
     var image = expect rig.shoot(ref scene, 64)
     goldenCheck(ref image, "cpu/importers/meshopt-cube")
-    endShaderChecks(rig.device)
 
     // Without the extension every view comes from the fallback buffer: the same image.
     json.replace("KHR_meshopt_compression", "EXT_unknown_compression")
@@ -76,7 +73,6 @@ using Core, Core.Math
         var scene = expect Prism.Scene.load(testFixturePath(name))
         var image = expect rig.shoot(ref scene, 96)
         goldenCheck(ref image, Format.toString("cpu/importers/%", Path.fileNameWithoutExtension(name)))
-        endShaderChecks(rig.device)
     }
 }
 
@@ -182,6 +178,5 @@ using Core, Core.Math
         let image = expect rig.shoot(ref scene, 64)
         let again = expect rig.shoot(ref back, 64)
         Swag.require(countDifferent(image, again) == 0, name)
-        endShaderChecks(rig.device)
     }
 }

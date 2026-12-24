@@ -88,7 +88,6 @@ func addRamp(clip: *Animation, target: u32, path: AnimationPath, rest, end: [..]
         pose.evaluate(ref world)
         var image = expect rig.twice(ref world, camera, 96, 96)
         goldenCheck(ref image, Format.toString("cpu/animation/properties-%", index))
-        endShaderChecks(rig.device)
         if index
         {
             requireDifferent(image, images[index - 1], 200, "two poses render the same image")

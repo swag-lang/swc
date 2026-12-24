@@ -197,8 +197,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: a chart axis of `swagscope` showed "-0%" with the fusion. The application now computes its ticks with
   `chartTickValue`, and its images did not have to change.
 - Evidence: the four video images `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
-  and `viewer.video.shortcuts.ink` do not depend on the fusion.
-- Next: pass the goldens of `prism` on Windows, and explain the four video images.
+  and `viewer.video.shortcuts.ink` do not depend on the fusion and are right: two independent builds without the fusion
+  gave the same pixels, and the references are within one level of them.
+- Next: pass the goldens of `prism` on Windows.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
 
 ### std.compiler.036 — Pass the language suites on Windows
@@ -716,3 +717,18 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: run this file alone in a loop on a loaded machine, and keep the whole output of a run that fails. The
   allocation and the check run in a `#run`: look at what its result can owe to time or to another thread.
 - Done when: the cause is known and corrected, or 1000 runs under load give no miss.
+
+### std.compiler.095 — Keep a failed test on the JIT from disturbing the next ones
+
+- Evidence: on the JIT, a test that stops on a runtime error does not run its `defer` actions, and the next test runs in
+  the same process. Two tests show it in release and devmode: the first sets a global flag, defers its reset and reads a
+  null, and the second finds the flag still set. A native executable stops at the first failure.
+- Evidence: in a run of `swagscope`, `explorer.swg:767` stopped on "value is null" at `.postedEvents.add(event)` of
+  `Application.postEvent`, which holds `mutexPostedEvents` there. The next test never ended, with every sampled thread
+  on a futex. That this lock blocked it is likely and not proved. The null itself is not explained: it came after two
+  other failed tests.
+- Evidence: `modelreopen.swg` failed on its time limit in devmode, then the process stopped with a memory access
+  violation in one run and a segmentation fault in another. Threads of the failed test that still run would explain it,
+  which is not proved.
+- Next: choose between running the deferred actions of a failed test and continuing with the next test in a new process.
+- Done when: a test that fails while it holds a lock or owns a thread changes nothing in the tests after it.

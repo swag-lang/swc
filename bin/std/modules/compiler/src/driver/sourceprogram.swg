@@ -134,6 +134,11 @@ impl SourceProgram
             keepWholeTests(ref .lowered)
         }
 
+        if last == .Sema and options.exportDirectory.length and not .writer.errorCount and not .lowered.errorCount
+        {
+            .exportInterface()
+        }
+
         if .writer.errorCount or last == .Sema or .lowered.errorCount and not isPart
         {
             .reportMissing()
@@ -146,6 +151,11 @@ impl SourceProgram
         }
 
         .reportMissing()
+        if options.exportDirectory.length and not .writer.errorCount
+        {
+            .exportInterface()
+        }
+
         if .writer.errorCount and not isTest
         {
             return
@@ -428,6 +438,7 @@ impl SourceProgram
             contractsFloats: .config ? .config.backend.math.fma : contractsFloats(.options.configuration),
             showsVariables: .options.hasDebugInfo,
             configuration: configurationName(.options.configuration),
+            describesLinks: .options.exportDirectory.length != 0 or .hasLibraries(),
             isRuntime: .isRuntime,
             system: .options.os,
             tellsAdded: true,
@@ -660,9 +671,9 @@ impl SourceProgram
     {
         let options = .options
         let isTest  = options.command == .Test
-        if .hasArchives() and options.hasOutput
+        if (.hasArchives() or .hasLibraries()) and options.hasOutput
         {
-            // Only a file holds the objects of an archive.
+            // Only a file holds the objects of an archive, and starts the libraries of other programs.
             .execute(.Native, passed, refused)
             return
         }
@@ -701,6 +712,78 @@ impl SourceProgram
         }
 
         return false
+    }
+
+    // Returns whether the program uses a module through its library.
+    private mtd const hasLibraries()->bool
+    {
+        for ref item in .imports where not item.library.isEmpty()
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Writes the interface of the module, with a setup that makes a module of it.
+    private mtd exportInterface()
+    {
+        let options = .options
+        var setup   = String.join(InterfaceMark, "\n")
+        for i in .imports.count
+        {
+            let item = ref .imports[i]
+            setup.append(item.library.isEmpty() ? Format.toString("#import(\"%\", location: \"%\")\n", Path.fileName(item.home), item.location) : Format.toString("#import(\"%\")\n", item.module))
+        }
+
+        let kind = .artifact == .StaticLibrary ? "StaticLibrary" : .artifact == .Export ? "Export" : "SharedLibrary"
+        setup.append(Format.toString("\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.name            = \"%\"\n    cfg.moduleNamespace = \"%\"\n    cfg.backendKind     = .%\n}\n", .name, .space, kind))
+
+        let directory = absolutePath(options.directory, options.exportDirectory)
+        let first     = Path.combine(.home, "src")
+        var files     = 1_u64
+        var isWritten = writeProgram(Path.combine(directory, "module.swg"), cast([..] const u8, setup.toString()), false)
+        for ref source, i in .sources where source.module == .imports.count
+        {
+            let path  = source.file.path.toString()
+            let isIn  = .home.length and Utf8.startsWith(cast([..] const u8, path), first.toString())
+            let place = Path.combine(directory, "src", isIn ? displayPath(first, path) : Path.fileName(path) orelse "")
+            let text  = .artifact == .Export ? String.from(cast(string, source.file.slice(0, source.file.count()))) : writeInterface(source, cast(u32, i), ref .lowered, .name)
+            isWritten = isWritten and writeProgram(place, cast([..] const u8, text.toString()), false)
+            files += 1
+        }
+
+        if not isWritten
+        {
+            .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write the interface in '%': the system refuses it", displayPath(options.directory, directory)))
+        }
+    }
+
+    // Puts the shared libraries that the program uses beside its file.
+    private mtd copyLibraries(directory: string)->bool
+    {
+        for ref item in .imports where not item.library.isEmpty() and not item.isStatic
+        {
+            let path = Path.combine(directory, Path.fileName(item.library))
+            if Path.equals(path, item.library)
+            {
+                continue
+            }
+
+            let bytes = catch File.readAllBytes(item.library)
+            {
+                .writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': %", displayPath(.options.directory, item.library), File.exists(item.library) ? "the system refuses it" : "path does not exist"))
+                return false
+            }
+
+            if not writeProgram(path, bytes.toSlice(), true)
+            {
+                .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
+                return false
+            }
+        }
+
+        return true
     }
 
     // Returns whether a source expects a message, which only this process can compare with the one that comes.
@@ -1045,7 +1128,7 @@ impl SourceProgram
         }
 
         let file   = .fileNameOf(artifact)
-        var native = NativeOptions{format: isWindows ? .Pe : .Elf}
+        var native = NativeOptions{format: isWindows ? .Pe : .Elf, hasSymbols: .options.hasDebugInfo}
         native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {
@@ -1083,7 +1166,22 @@ impl SourceProgram
             }
         }
 
-        let choices = ProgramOptions{
+        var libraries, archives: Array!{string}
+        var libraryModules: Array!{u32}
+        for ref item, i in .imports where not item.library.isEmpty()
+        {
+            libraries.add(item.name.toString())
+            archives.add(item.isStatic ? item.library.toString() : "")
+            libraryModules.add(cast(u32, i))
+        }
+
+        let isLibrary = artifact == .SharedLibrary or artifact == .StaticLibrary
+        let choices   = ProgramOptions{
+            interfaceName: isLibrary and .options.exportDirectory.length ? .name.toString() : "",
+            libraries: libraries.toSlice(),
+            libraryArchives: archives.toSlice(),
+            libraryModules: libraryModules.toSlice(),
+            ownModule: cast(u32, .imports.count),
             lowering: .loweringOptions(0),
             level: .level(),
             exports: exports.toSlice(),
@@ -1114,6 +1212,18 @@ impl SourceProgram
             .madeTests += 1
         }
 
+        // A linker finds the functions of an archive in its list.
+        var shared: Array!{String}
+        if choices.interfaceName.count and artifact == .StaticLibrary
+        {
+            shared.add(String.join(.name, StartSuffix))
+            shared.add(String.join(.name, StopSuffix))
+            for ref it in whole.functions where it.module == choices.ownModule
+            {
+                shared.add(it.symbol)
+            }
+        }
+
         var program = catch finishProgram(whole, .sources.toSlice(), choices) as error
         {
             let because = (catch cast(Swag.BaseError, error) orelse {}).message orelse "the file cannot be made"
@@ -1129,6 +1239,11 @@ impl SourceProgram
             for ref it in exports
             {
                 defined.add(it.symbol orelse "")
+            }
+
+            for ref it in shared
+            {
+                defined.add(it.toString())
             }
 
             let member = String.join(.name, isWindows ? ".obj" : ".o")
@@ -1241,6 +1356,11 @@ impl SourceProgram
            not writeBeside(path, ".pdb", debug.toSlice())
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
+            return {}
+        }
+
+        if artifact != .Object and artifact != .StaticLibrary and not .copyLibraries(.directoryOf(artifact))
+        {
             return {}
         }
 

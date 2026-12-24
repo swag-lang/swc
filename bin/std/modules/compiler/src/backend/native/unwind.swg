@@ -92,6 +92,11 @@ func buildFrames(code: *const Native.Code)->FrameTable
         table.addFunction(code, code.trap)
     }
 
+    if code.routines.size
+    {
+        table.addFunction(code, code.routines)
+    }
+
     for range in code.functions
     {
         table.addFunction(code, range)

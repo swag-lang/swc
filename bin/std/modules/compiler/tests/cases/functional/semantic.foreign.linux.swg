@@ -172,7 +172,6 @@ using Core
         15:8 sema_err_noreturn_return: 'return' cannot leave function 'f', because it is marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again
         19:6 sema_err_noreturn_reaches_end: function 'h' is marked '#[Swag.NoReturn]', but can reach its end; [help] call a terminating function on the path shown, or remove '#[Swag.NoReturn]' if the function can return
         19:10 sema_note_function_continues: the function can reach its end from here
-        24:1 sema_err_not_supported: the call of a foreign function that does not follow the C convention is not supported yet by this compiler
         """)
 }
 

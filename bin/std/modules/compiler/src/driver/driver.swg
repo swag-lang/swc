@@ -194,7 +194,19 @@ private impl Session
             name = nameOfSources(.options, paths[0])
         }
 
-        var program = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
+        var program  = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
+        var set:      ModuleSet
+        var imported = ImportedSources{.options, ref set}
+        if not isReadOnly(.options.command) and (.options.importModules.count or .options.importFiles.count)
+        {
+            if not set.loadInterfaces(.options, .writer)
+            {
+                return ExitCode.CompileError
+            }
+
+            program.imports = imported.importsOf(0, .writer)
+        }
+
         .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }

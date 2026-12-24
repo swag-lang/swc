@@ -124,14 +124,19 @@ struct NativeOptions
     public imports: [..] const NativeImport = []     // Origin of each host function, in the order of [[Compiler.IrModule.hosts]]
     public exports: [..] const NativeExport = []     // Functions that other files can refer to; the others stay private
 
+    // Where the loader looks first for the libraries of a Linux file, or nothing; `$ORIGIN` is the directory of the file.
+    public runPath: string = ""
+
     // Archives and objects of other languages, for an executable or a shared library.
     //
     // An import finds its function there when its [[Compiler.NativeImport.library]] is the name of an archive. Only
     // the objects that the program needs are taken. Their constructors run when the program calls the import
-    // `Swag.startLinked`, which each archive offers.
+    // `Swag.startLinked`, which each archive offers. For Windows, their destructors run when it calls `Swag.stopLinked`
+    // or `Swag.exitLinked`, which ends the process with the code it receives.
     public archives: [..] const NativeArchive = []
 
-    // Shared libraries that define what the archives need. The program loads the ones that define something.
+    // Shared libraries that define what the archives need, and for Windows other archives. The program loads the libraries
+    // that define something.
     public libraries: [..] const NativeArchive = []
 
     // Bytes at the start of the module data that the program never writes, a multiple of 16.
@@ -217,6 +222,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
         hasUnwind: options.hasUnwind,
         sources: options.sources,
         debugName: options.debugName,
+        runPath: options.runPath,
         debugFile: options.debugName.count and options.sources.count ? debugFile : null}
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
@@ -238,10 +244,12 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     {
         if isWindows
         {
-            fail Errors.BadParameterError{"the archives of other languages are only linked for Linux"}
+            try Pe.linkObjects(ref program, options.archives, options.libraries, ref linked)
         }
-
-        try Elf.linkObjects(ref program, options.archives, options.libraries, ref linked)
+        else
+        {
+            try Elf.linkObjects(ref program, options.archives, options.libraries, ref linked)
+        }
     }
 
     if options.output == .Object
@@ -525,6 +533,25 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
         }
 
         try checkName(symbol)
+        let isLinked = options.output != .Object and isArchive(options.archives, library)
+        if isLinked
+        {
+            // The functions of an archive are not known outside of the program.
+            places[i] = NoValue
+            for ref it, k in program.imports where it.symbol == symbol and it.library == library
+            {
+                places[i] = cast(u32, k)
+            }
+
+            if places[i] == NoValue
+            {
+                places[i] = cast(u32, program.imports.count)
+                program.imports.add(Native.Import{symbol, library})
+            }
+
+            continue
+        }
+
         let known = names.tryFind(symbol)
         if known
         {
@@ -548,7 +575,7 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
             try refuse(Format.toString("the host function `%` has no library", host.name))
         }
 
-        if options.output != .Object and library.count and not isArchive(options.archives, library)
+        if options.output != .Object and library.count
         {
             try checkName(library)
             if not program.libraries.contains(library)

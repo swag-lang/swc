@@ -16,7 +16,6 @@ struct Stream
     packets: PacketTrack
     setup:   FrameHeader     // The header of the first frame, which every other one agrees with.
     planes:  PlanarFrame     // The planes a packed picture is converted from.
-    colour:  Image           // The colour of a picture that also has alpha.
     width:   s32
     height:  s32
     output:  DisplayOutput
@@ -61,14 +60,15 @@ internal impl IPictureDecoder for Stream
 {
     mtd const impl geometry()->PictureGeometry => {.width, .height}
 
-    // Decodes the picture with the current display rank and hands over its planes, without alpha.
+    // Decodes the picture with the current display rank and hands over its planes, with the
+    // alpha the frame codes.
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
-        let frame = try .decodePicture(source, .None)
+        let frame = try .decodePicture(source, .Bytes)
         try .writePlanes(frame, target)
     }
 
-    // Writes the colour of `frame` in eight bits.
+    // Writes the colour and the alpha of `frame` in eight bits.
     private mtd writePlanes(frame: *const Frame, target: *PlanarFrame) fail
     {
         let color = .decoder.header.color()
@@ -76,10 +76,12 @@ internal impl IPictureDecoder for Stream
         {
             frame.copyDeep(ref .output.deep)
             try .output.show(target)
+            frame.writeAlpha(target)
             return
         }
 
         frame.writePlanar(target)
+        frame.writeAlpha(target)
         target.color = .output.color
     }
 
@@ -97,8 +99,7 @@ internal impl IPictureDecoder for Stream
     // alpha the frame codes.
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
-        let frame = try .decodePicture(source, .Bytes)
-        try .writePlanes(frame, ref .planes)
-        frame.writeImage(target, ref .planes, ref .colour)
+        try .decodeNextPlanes(source, ref .planes)
+        .planes.view().convertToImage(target)
     }
 }

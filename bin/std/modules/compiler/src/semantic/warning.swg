@@ -23,10 +23,10 @@ private const KnownWarnings =
 
 // Sets the level of the warnings that `names` holds, separated by `|`.
 //
-// The names of the other warnings of `swc` change nothing.
+// Other names change nothing.
 func setWarnings(levels: *WarningLevels, names: string, level: WarningLevel)
 {
-    for name in Tokenize.split(names, '|'_u8)
+    for name in Tokenize.splitAny(names, ['|', ','])
     {
         for known, i in KnownWarnings where known == Latin1.trim(name)
         {
@@ -34,6 +34,41 @@ func setWarnings(levels: *WarningLevels, names: string, level: WarningLevel)
             deref levels = (deref levels & ~(3_u32 << place)) | (cast(u32, cast(u8, level)) << place)
         }
     }
+}
+
+// Sets the levels that the options of a build state. A name wins over `all`, whichever list holds it.
+func setWarnings(levels: *WarningLevels, options: *const Swag.Build.Warnings)
+{
+    setWarnings(levels, options.asErrors orelse "", .Error)
+    setWarnings(levels, options.asWarnings orelse "", .Warning)
+    setWarnings(levels, options.disabled orelse "", .Disable)
+}
+
+// Returns the first name of a list, separated by `|`, that is no warning, or nothing.
+func findUnknownWarning(names: string)->string
+{
+    for name in Tokenize.splitAny(names, ['|', ','])
+    {
+        let own = Latin1.trim(name)
+        if own.count and Slice.findLinear(cast([..] const string, KnownWarnings), own) == Swag.U64.Max
+        {
+            return own
+        }
+    }
+
+    return ""
+}
+
+// Returns the warning that a mistyped name probably means, or nothing.
+func suggestWarning(name: string)->string
+{
+    var search = NameSearch{text: name}
+    for known in KnownWarnings
+    {
+        search.add(known)
+    }
+
+    return search.result()
 }
 
 // Returns the level of a warning. An attribute that names it wins over one that names all of them.

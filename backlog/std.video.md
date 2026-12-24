@@ -371,15 +371,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   sample: FFmpeg starts HE-AAC 128 frames earlier for `sbr_edit_end.mp4`.
 - Done when: a file with one of the refused codecs that people still have plays, or the codec is declined here.
 
-### std.video.072 — Show the opacity of a film in players that draw planes
-
-- Evidence: `Reader.decodeFrame` gives the alpha of ProRes 4444 in its image and `DeepFrame` gives it
-  at full depth, but `PlanarFrame` has none and `IRenderer.addImage` takes no opacity beside planes.
-  Swag Scope therefore plays such a film opaque.
-- Next: add an optional opacity plane to `PlanarFrame` and to `Pixel.YuvPlanarView`, sampled by both renderers.
-- Done when: a 4444 film shows the background of Scope through its transparent parts at playback speed.
-- Related: std.pixel.001, app.scope.video.007
-
 ### std.video.073 — Follow the sound groups that an MXF file states
 
 - Evidence: `mxf/mxf.swg` joins the two mono tracks of a file that has exactly two, and lists every track apart in any

@@ -37,23 +37,13 @@ private enum Part: u16
     Records
     Sections
     IdHashes
-}
-
-private enum SymbolKind: u16
-{
-    End       = 0x0006
-    Object    = 0x1101
-    Public    = 0x110E
-    Function  = 0x1110
-    Reference = 0x1125
-    Compiler  = 0x113C
-    Build     = 0x114C
+    TypeHashes
 }
 
 private const NameTableMark = 0xEFFE_EFFE_u32
 private const NoPart        = 0xFFFF_u16
 private const TextSection   = 1_u16
-private const MaxName       = 4096_u64     // The size of a record is a number of two bytes
+private const TypeBuckets   = 0x3_FFFF_u32     // Lists of the types, by the number that finds them
 
 private struct NamedRecord
 {
@@ -65,8 +55,9 @@ private struct PdbWriter
 {
     program:  *const Native.Program
     sections: [..] const DebugSection
-    places:   Native.SourcePlaces
-    parts:    [12] Array!{u8}
+    data:     u32                      // Address of the module data
+    view:     CodeView
+    parts:    [13] Array!{u8}
     globals:  Array!{NamedRecord}
     publics:  Array!{NamedRecord}
     paths:    Array!{String}
@@ -77,12 +68,11 @@ private struct PdbWriter
 
 // Writes the `.pdb` file of a program or of a library: its functions and the line of each place of the code.
 //
-// Everything is in one object, as the program was compiled in one piece. The IR has no name for a variable, so
-// nothing describes them. The number of the file comes from its content: the same program always gives the same
-// file.
-func buildPdb(program: *const Native.Program, sections: [..] const DebugSection, identity: *DebugIdentity)->Array!{u8}
+// Everything is in one object, as the program was compiled in one piece. `data` is the address of the module data.
+// The number of the file comes from its content: the same program always gives the same file.
+func buildPdb(program: *const Native.Program, sections: [..] const DebugSection, data: u32, identity: *DebugIdentity)->Array!{u8}
 {
-    var writer = PdbWriter{program: program, sections: sections, places: Native.SourcePlaces.of(program)}
+    var writer = PdbWriter{program: program, sections: sections, data: data, view: CodeView.of(program, TextSection)}
     for ref source in program.sources
     {
         writer.paths.add(pathOf(source.file))
@@ -90,6 +80,8 @@ func buildPdb(program: *const Native.Program, sections: [..] const DebugSection,
 
     writer.writeNames()
     writer.writeModule()
+    writer.writeGlobals()
+    writer.writeTypes()
     writer.writeIds()
     writer.writePrograms()
     writer.writeSections()
@@ -107,7 +99,7 @@ func buildPdb(program: *const Native.Program, sections: [..] const DebugSection,
 }
 
 // Returns a path as a debugger of Windows compares it.
-private func pathOf(file: *const SourceFile)->String
+func pathOf(file: *const SourceFile)->String
 {
     var path = file.path
     if path.length > 1 and path[1] == ':'
@@ -118,12 +110,6 @@ private func pathOf(file: *const SourceFile)->String
     return path
 }
 
-private func text(bytes: *Array!{u8}, value: string)
-{
-    bytes.add(cast([..] const u8, value))
-    bytes.add(0_u8)
-}
-
 private func align(bytes: *Array!{u8}, size: u64)
 {
     while bytes.count & (size - 1)
@@ -132,20 +118,8 @@ private func align(bytes: *Array!{u8}, size: u64)
     }
 }
 
-// Adds a record, after its size and its kind.
-private func record(bytes: *Array!{u8}, kind: SymbolKind, content: [..] const u8)->u32
-{
-    let start = cast(u32, bytes.count)
-    let size  = (content.count + 4 + 3) & ~3_u64
-    bytes.addLittleEndian(cast(u16, size - 2))
-    bytes.addLittleEndian(cast(u16, kind))
-    bytes.add(content)
-    align(bytes, 4)
-    return start
-}
-
 // Returns the number of a name, as the tables of the file compute it.
-private func hashOf(name: string)->u32
+func hashOf(name: string)->u32
 {
     let bytes  = cast([..] const u8, name)
     var result = 0_u32
@@ -160,9 +134,9 @@ private func hashOf(name: string)->u32
     {
         result ^= Math.readLittleEndian!{u16}(bytes, at)
         at     += 2
-        result ^= at < bytes.count ? cast(u32, bytes[at]) << 16 : 0
     }
-    else if at < bytes.count
+
+    if at < bytes.count
     {
         result ^= bytes[at]
     }
@@ -177,12 +151,6 @@ private impl PdbWriter
 {
     mtd part(which: Part)->*Array!{u8} => ref .parts[cast(u16, which)]
 
-    mtd const nameOf(function: u64)->string
-    {
-        let name = .program.module.functions[function].name.toString()
-        return name.count > MaxName ? name[until MaxName] : name
-    }
-
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Names of the sources
 
@@ -193,7 +161,7 @@ private impl PdbWriter
         for ref path in .paths
         {
             .fileAt.add(cast(u32, names.count))
-            text(ref names, path.toString())
+            addText(ref names, path.toString())
         }
 
         let bytes = .part(.Names)
@@ -232,174 +200,69 @@ private impl PdbWriter
     mtd writeModule()
     {
         const Signature     = 4_u32
-        const LinePart      = 0xF2_u32
-        const FilePart      = 0xF4_u32
-        const FileEntrySize = 8_u32
-        const Language      = 1_u32     // C++, the one that a debugger knows best
-        const Machine       = 0xD0_u16
-        const FirstId       = 0x1000_u32
-
         let bytes = .part(.Module)
         bytes.addLittleEndian(Signature)
 
-        var content: Array!{u8}
-        content.addLittleEndian(0_u32)
-        text(ref content, .program.debugName)
-        discard record(bytes, .Object, content.toSlice())
-
-        content.clear()
-        content.addLittleEndian(Language)
-        content.addLittleEndian(Machine)
-        for version in [1_u16, 0, 0, 0, 1, 0, 0, 0]
-        {
-            // The part that reads the language, then the one that writes the code.
-            content.addLittleEndian(version)
-        }
-
-        text(ref content, "Swag compiler module")
-        discard record(bytes, .Compiler, content.toSlice())
-
-        var lines: Array!{u8}
+        var fields: Array!{SymbolField}
+        .view.writeCompiler(bytes, .program.debugName)
         for range, i in .program.code.functions where range.size
         {
-            .writeFunction(range, i)
-            let size = lines.count
-            lines.addLittleEndian(LinePart)
-            lines.addLittleEndian(0_u32)
-            if .writeLines(ref lines, range)
-            {
-                Math.writeLittleEndian(lines.storage() + size + 4, cast(u32, lines.count - size - 8))
-            }
-            else
-            {
-                lines.resize(size)
-            }
+            .addFunction(range, i, .view.writeFunction(bytes, ref fields, range, i))
         }
 
-        content.clear()
-        content.addLittleEndian(FirstId + 5)
-        discard record(bytes, .Build, content.toSlice())
+        var content: Array!{u8}
+        content.addLittleEndian(FirstRecord + 5)
+        discard addSymbol(bytes, .Build, content.toSlice())
         .symbols = cast(u32, bytes.count)
 
-        // Nothing checks that a source is still the same: no number follows its name.
-        lines.addLittleEndian(FilePart)
-        lines.addLittleEndian(cast(u32, .paths.count) * FileEntrySize)
-        for at in .fileAt
-        {
-            lines.addLittleEndian(at)
-            lines.addLittleEndian(0_u32)
-        }
-
+        var lines: Array!{u8}
+        .view.writeLines(ref lines, ref fields)
+        .view.writeFiles(ref lines, .fileAt.toSlice())
         bytes.add(lines.toSlice())
         .lines = cast(u32, lines.count)
         bytes.addLittleEndian(0_u32)
     }
 
-    mtd writeFunction(range: Native.Range, index: u64)
+    // Lets a debugger find a function by its name and by its place, from its record at `start`.
+    mtd addFunction(range: Native.Range, index: u64, start: u32)
     {
         const IsFunction = 2_u32
 
-        // A debugger stops after what the function saves for its caller.
-        var body = 0_u32
-        for ref row in .places.rowsOf(range) where row.isBodyStart
-        {
-            body = row.at - range.start
-        }
-
-        let name  = .nameOf(index)
-        let bytes = .part(.Module)
+        let whole   = .program.module.functions[index].name.toString()
+        let name    = whole.count > MaxName ? whole[until MaxName] : whole
         var content: Array!{u8}
-        for value in [0_u32, 0, 0, range.size, body, range.size, 0, range.start]
-        {
-            // The scope that holds it, its end, the next one, its size, its body, its type, then its place.
-            content.addLittleEndian(value)
-        }
-
-        content.addLittleEndian(TextSection)
-        content.add(0_u8)
-        text(ref content, name)
-        let start = record(bytes, .Function, content.toSlice())
-        let end   = record(bytes, .End, [])
-        Math.writeLittleEndian(bytes.storage() + start + 8, end)
-
         let records = .part(.Records)
-        content.clear()
         content.addLittleEndian(IsFunction)
         content.addLittleEndian(range.start)
         content.addLittleEndian(TextSection)
-        text(ref content, name)
-        .publics.add(NamedRecord{name, record(records, .Public, content.toSlice())})
+        addText(ref content, name)
+        .publics.add(NamedRecord{name, addSymbol(records, .Public, content.toSlice())})
 
         content.clear()
         content.addLittleEndian(0_u32)
         content.addLittleEndian(start)
         content.addLittleEndian(1_u16)
-        text(ref content, name)
-        .globals.add(NamedRecord{name, record(records, .Reference, content.toSlice())})
+        addText(ref content, name)
+        .globals.add(NamedRecord{name, addSymbol(records, .Reference, content.toSlice())})
     }
 
-    // Writes the lines of a function, one block for each part that comes from one source. Returns whether some of
-    // its code comes from the sources.
-    mtd writeLines(lines: *Array!{u8}, range: Native.Range)->bool
+    // Describes the variables of the module, each one in the section that holds it.
+    mtd writeGlobals()
     {
-        const FileEntrySize = 8_u32
-        const IsStatement   = 0x8000_0000_u32
-        const Hidden        = 0x00FE_EFEE_u32     // Steps go through this code without a stop
-        const MaxLine       = 0x00FF_FFFF_u32
-
-        let first = .places.startOf(range)
-        if not first.file
+        var fields: Array!{SymbolField}
+        for ref it in .program.module.shown.globals where it.type != NoValue
         {
-            return false
-        }
-
-        lines.addLittleEndian(range.start)
-        lines.addLittleEndian(TextSection)
-        lines.addLittleEndian(0_u16)
-        lines.addLittleEndian(range.size)
-
-        var file  = 0_u32
-        var last  = 0_u32
-        var block = 0_u64
-        var count = 0_u32
-
-        func close(lines: *Array!{u8}, block: u64, count: u32)
-        {
-            Math.writeLittleEndian(lines.storage() + block + 4, count)
-            Math.writeLittleEndian(lines.storage() + block + 8, 12 + count * 8)
-        }
-
-        for ref row in .places.rowsOf(range)
-        {
-            let place = .places.placeOf(row.position)
-            let found = place.file ? place.file : file ? file : first.file
-            let line  = place.file ? Math.min(place.line, MaxLine) : Hidden
-            if found != file
+            let address = .data + cast(u32, it.offset)
+            var section = 0_u64
+            for ref other, i in .sections where other.address <= address
             {
-                if file
-                {
-                    close(lines, block, count)
-                }
-
-                file  = found
-                block = lines.count
-                count = 0
-                lines.addLittleEndian((file - 1) * FileEntrySize)
-                lines.addLittleEndian(0_u64)
-            }
-            else if line == last and not row.isBodyStart
-            {
-                continue
+                section = i
             }
 
-            lines.addLittleEndian(row.at - range.start)
-            lines.addLittleEndian(line | IsStatement)
-            last  = line
-            count += 1
+            let place = .view.writeGlobal(.part(.Records), ref fields, it, cast(u16, section + 1), address - .sections[section].address)
+            let name  = it.name.toString()
+            .globals.add(NamedRecord{name.count > MaxName ? name[until MaxName] : name, place})
         }
-
-        close(lines, block, count)
-        return true
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -410,21 +273,43 @@ private impl PdbWriter
     {
         const Version    = 20_040_203_u32
         const HeaderSize = 56_u32
-        const First      = 0x1000_u32
-        const Buckets    = 0x3_FFFF_u32
 
         let bytes = .part(which)
         bytes.addLittleEndian(Version)
         bytes.addLittleEndian(HeaderSize)
-        bytes.addLittleEndian(First)
-        bytes.addLittleEndian(First + count)
+        bytes.addLittleEndian(FirstRecord)
+        bytes.addLittleEndian(FirstRecord + count)
         bytes.addLittleEndian(size)
         bytes.addLittleEndian(hashes)
         bytes.addLittleEndian(NoPart)
-        for value in [4_u32, Buckets, 0, count * 4, count * 4, count * 8, count * 12, 0]
+        for value in [4_u32, TypeBuckets, 0, count * 4, count * 4, count * 8, count * 12, 0]
         {
             // The size of a number, how many there are, then the place and the size of the three lists.
             bytes.addLittleEndian(value)
+        }
+    }
+
+    mtd writeTypes()
+    {
+        .view.settleTypes()
+        .writeTypeHeader(.Types, cast(u32, .view.typePlaces.count), cast(u32, .view.types.count), .view.types.isEmpty() ? NoPart : cast(u16, Part.TypeHashes))
+        .part(.Types).add(.view.types.toSlice())
+        .writeNumbers(.TypeHashes, .view.typeHashes.toSlice(), .view.typePlaces.toSlice())
+    }
+
+    // Writes the number that finds each record, then its place.
+    mtd writeNumbers(which: Part, hashes, places: [..] const u32)
+    {
+        let bytes = .part(which)
+        for hash in hashes
+        {
+            bytes.addLittleEndian(hash % TypeBuckets)
+        }
+
+        for place, i in places
+        {
+            bytes.addLittleEndian(FirstRecord + cast(u32, i))
+            bytes.addLittleEndian(place)
         }
     }
 
@@ -433,8 +318,6 @@ private impl PdbWriter
     {
         const TextId  = 0x1605_u16
         const BuildId = 0x1603_u16
-        const First   = 0x1000_u32
-        const Buckets = 0x3_FFFF_u32
 
         // Fills the end of a record with bytes that tell how many are left.
         func add(bytes: *Array!{u8}, kind: u16, content: [..] const u8)
@@ -456,7 +339,7 @@ private impl PdbWriter
         {
             var content: Array!{u8}
             content.addLittleEndian(0_u32)
-            text(ref content, value)
+            addText(ref content, value)
             places.add(cast(u32, ids.count))
             add(ref ids, TextId, content.toSlice())
         }
@@ -465,30 +348,23 @@ private impl PdbWriter
         build.addLittleEndian(5_u16)
         for i in 5_u32
         {
-            build.addLittleEndian(First + i)
+            build.addLittleEndian(FirstRecord + i)
         }
 
         places.add(cast(u32, ids.count))
         add(ref ids, BuildId, build.toSlice())
 
         let count = cast(u32, places.count)
-        .writeTypeHeader(.Types, 0, 0, NoPart)
         .writeTypeHeader(.Ids, count, cast(u32, ids.count), cast(u16, Part.IdHashes))
         .part(.Ids).add(ids.toSlice())
 
-        // The number of each record, then its place.
-        let hashes = .part(.IdHashes)
+        var hashes: Array!{u32}
         for place, i in places
         {
-            let end = i + 1 < places.count ? places[i + 1] : cast(u32, ids.count)
-            hashes.addLittleEndian(checkOf(ids[place until end]) % Buckets)
+            hashes.add(checkOf(ids[place until i + 1 < places.count ? places[i + 1] : cast(u32, ids.count)]))
         }
 
-        for place, i in places
-        {
-            hashes.addLittleEndian(First + cast(u32, i))
-            hashes.addLittleEndian(place)
-        }
+        .writeNumbers(.IdHashes, hashes.toSlice(), places.toSlice())
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -529,8 +405,8 @@ private impl PdbWriter
         modules.addLittleEndian(0_u16)
         modules.addLittleEndian(0_u32)
         modules.addLittleEndian(0_u64)
-        text(ref modules, program.debugName)
-        text(ref modules, program.debugName)
+        addText(ref modules, program.debugName)
+        addText(ref modules, program.debugName)
         align(ref modules, 4)
 
         var parts: Array!{u8}
@@ -569,7 +445,7 @@ private impl PdbWriter
 
         for ref path in .paths
         {
-            text(ref files, path.toString())
+            addText(ref files, path.toString())
         }
 
         align(ref files, 4)
@@ -736,7 +612,7 @@ private impl PdbWriter
 
         // A table that finds the parts without a fixed place by their names. It only has one.
         bytes.addLittleEndian(cast(u32, NamesPart.count + 1))
-        text(bytes, NamesPart)
+        addText(bytes, NamesPart)
         for value in [1_u32, Capacity, 1, 1_u32 << (hashOf(NamesPart) % Capacity), 0, 0, cast(u32, Part.Names), HasIds]
         {
             bytes.addLittleEndian(value)
@@ -849,7 +725,7 @@ private impl PdbWriter
 }
 
 // Returns the number that finds a type by its bytes: a CRC-32 that starts from zero.
-private func checkOf(bytes: [..] const u8)->u32
+func checkOf(bytes: [..] const u8)->u32
 {
     var result = 0_u32
     for byte in bytes

@@ -14,6 +14,8 @@ private enum ObjectFlags: u32
     Code       = 0x0000_0020
     Data       = 0x0000_0040
     Zeros      = 0x0000_0080
+    Discarded  = 0x0200_0000     // Nothing loads it
+    Align1     = 0x0010_0000
     Align4     = 0x0030_0000
     Align16    = 0x0050_0000
     ManyFields = 0x0100_0000     // The first relocation holds their number
@@ -28,6 +30,8 @@ private enum FieldType: u16
     Address64   = 1
     ImageOffset = 3     // 32-bit distance from the start of the file
     Distance    = 4     // 32-bit distance from the end of the field
+    Section     = 10    // 16-bit number of the section in the file
+    Offset      = 11    // 32-bit distance from the start of the section
 }
 
 private struct Field
@@ -54,6 +58,8 @@ private struct ObjectWriter
     symbols:  Array!{u8}
     names:    Array!{u8}     // The long names, after the four bytes of their size
     count:    u32            // Number of symbols
+    symbolAt: u32            // Section of the debug information, or zero
+    known:    Array!{SymbolField}     // Addresses that it needs
 }
 
 // Names the symbol of a section, which has the number of the section.
@@ -65,7 +71,7 @@ private const Frames    = 3_u32
 // Writes a relocatable object for Windows.
 //
 // Its sections are `.text`, `.rdata` for the constants of the code, one section for the module data, then the
-// descriptions of the frames and the table that finds them. The data is never split, since the code can go from
+// descriptions of the frames and the table that finds them, and what a linker makes a `.pdb` from. The data is never split, since the code can go from
 // any byte of it to any other.
 func writeObject(program: *const Native.Program)->Array!{u8} fail
 {
@@ -82,6 +88,23 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
     return #move writer.bytes
 }
 
+// Starts a part of the debug information, whose size comes with [[closePart]].
+private func openPart(bytes: *Array!{u8}, kind: u32)->u64
+{
+    bytes.addLittleEndian(kind)
+    bytes.addLittleEndian(0_u32)
+    return bytes.count
+}
+
+private func closePart(bytes: *Array!{u8}, start: u64)
+{
+    Math.writeLittleEndian(bytes.storage() + start - 4, cast(u32, bytes.count - start))
+    while bytes.count & 3
+    {
+        bytes.add(0_u8)
+    }
+}
+
 private impl ObjectWriter
 {
     mtd write()
@@ -90,8 +113,9 @@ private impl ObjectWriter
         let code    = ref program.code
         let module  = program.module
         let table   = program.hasUnwind ? buildUnwind(code) : UnwindTable{}
+        let isShown = program.sources.count != 0
         let count   = table.entries.isEmpty() ? 3_u64 : 5
-        .zeros(FileHeaderSize + count * SectionEntrySize)
+        .zeros(FileHeaderSize + (count + (isShown ? 2_u64 : 0)) * SectionEntrySize)
 
         .add(".text", .Code | .Execute | .Read | .Align16, code.text.storage(), code.text.count)
         .add(".rdata", .Data | .Read | .Align16, code.constants.storage(), code.constants.count * 8)
@@ -128,10 +152,64 @@ private impl ObjectWriter
             }
         }
 
+        if isShown
+        {
+            .writeDebug()
+        }
+
         .names.addLittleEndian(0_u32)
         let firstImport = .writeSymbols()
         .writeFields(firstImport)
         .finish()
+    }
+
+    // Writes the functions, the lines and the names of the sources in one section, and the types in another.
+    mtd writeDebug()
+    {
+        const Signature   = 4_u32
+        const SymbolPart  = 0xF1_u32
+        const NamePart    = 0xF3_u32
+        const DebugFlags: ObjectFlags = .Data | .Read | .Discarded | .Align1
+
+        var view = CodeView.of(.program, 0)
+        var bytes, names: Array!{u8}
+        bytes.addLittleEndian(Signature)
+        let start = openPart(ref bytes, SymbolPart)
+        view.writeCompiler(ref bytes, "")
+        for range, i in .program.code.functions where range.size
+        {
+            discard view.writeFunction(ref bytes, ref .known, range, i)
+        }
+
+        for ref it in .program.module.shown.globals where it.type != NoValue
+        {
+            discard view.writeGlobal(ref bytes, ref .known, it, 0, cast(u32, it.offset))
+        }
+
+        closePart(ref bytes, start)
+        view.writeLines(ref bytes, ref .known)
+
+        var places: Array!{u32}
+        names.add(0_u8)
+        for ref it in .program.sources
+        {
+            places.add(cast(u32, names.count))
+            addText(ref names, pathOf(it.file).toString())
+        }
+
+        view.writeFiles(ref bytes, places.toSlice())
+        let text = openPart(ref bytes, NamePart)
+        bytes.add(names.toSlice())
+        closePart(ref bytes, text)
+
+        .symbolAt = cast(u32, .sections.count)
+        .add(".debug$S", DebugFlags, bytes.storage(), bytes.count)
+
+        view.settleTypes()
+        bytes.clear()
+        bytes.addLittleEndian(Signature)
+        bytes.add(view.types.toSlice())
+        .add(".debug$T", DebugFlags, bytes.storage(), bytes.count)
     }
 
     mtd zeros(count: u64)
@@ -257,6 +335,13 @@ private impl ObjectWriter
             let target = it.isFunction ? cast(u64, .program.code.functions[it.target].start) : it.target
             Math.writeLittleEndian(bytes + data.offset + it.offset, target)
             data.fields.add(Field{cast(u32, it.offset), it.isFunction ? Text : Data, .Address64})
+        }
+
+        for it in .known
+        {
+            let symbol = it.isData ? Data : Text
+            .sections[.symbolAt].fields.add(Field{it.offset, symbol, .Offset})
+            .sections[.symbolAt].fields.add(Field{it.offset + 4, symbol, .Section})
         }
     }
 

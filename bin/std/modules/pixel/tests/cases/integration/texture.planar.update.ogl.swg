@@ -202,3 +202,18 @@ using Swag, Core
 
     gpu.end()
 }
+
+// A planar texture with an opacity shows what is under it, and an update can add or remove the opacity.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    var renderer: RenderOgl
+    renderer.setOffscreen()
+    let gpu: IRenderer = ref renderer
+    var context        = expect gpu.createContext(null, 32, 32)
+    defer gpu.deleteContext(ref context)
+    gpu.setCurrentContext(context)
+    gpu.init()
+    assertPlanarOpacity(gpu)
+    gpu.end()
+}

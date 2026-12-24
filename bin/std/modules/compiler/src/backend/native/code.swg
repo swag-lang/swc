@@ -59,6 +59,10 @@ struct CodeMap
     frames: Array!{FrameRow}
     lines:  Array!{LineRow}
     isOpen: bool     // The last line belongs to the function being written
+
+    // For each function with shown variables, the size of its frame, then the place of each variable from the top of it.
+    // The frame ends at the stack pointer, wherever the variables can be read.
+    shownPlaces: Array!{s32}
 }
 
 impl CodeMap
@@ -67,6 +71,7 @@ impl CodeMap
     {
         .frames.clear()
         .lines.clear()
+        .shownPlaces.clear()
         .isOpen = false
     }
 

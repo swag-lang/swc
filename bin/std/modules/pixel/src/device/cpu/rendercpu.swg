@@ -173,6 +173,7 @@ internal impl CpuTexture
 private struct CpuPlanarTexture
 {
     luma, chromaB, chromaR: Array!{u8}
+    alpha:       Array!{u8}     // Empty for an opaque picture.
     width, height, chromaWidth, chromaHeight: s32 = 0
     matrix:      YuvMatrix = .Bt601
     studioRange: bool      = false
@@ -1764,6 +1765,13 @@ private impl RenderCpu
         return top + (bot - top) * ty
     }
 
+    // Reads a plane with a sample per pixel as the sampling mode of the brush asks.
+    func readPlanarPlane(plane: *const Array!{u8}, width, height: s32, u, v: f32, mode: InterpolationMode, repeat: bool)->f32
+    {
+        return mode == .Pixel ? RenderCpu.fetchPlanarPlane(plane, width, height, u, v, repeat) :
+               RenderCpu.samplePlanarPlane(plane, width, height, u, v, repeat)
+    }
+
     // Samples all source planes at the draw coordinate and applies the color matrix afterward.
     //
     // Pixel mode reads the nearest luma sample and still filters the two chroma planes: the
@@ -1771,15 +1779,9 @@ private impl RenderCpu
     // planes are half-size companions that are always interpolated up to it.
     func samplePlanar(texture: *const CpuPlanarTexture, u, v: f32, mode: InterpolationMode, repeat: bool)->Color
     {
-        var y = 0.0_f32
-        if mode == .Pixel
-        {
-            y = RenderCpu.fetchPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
-        }
-        else
-        {
-            y = RenderCpu.samplePlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
-        }
+        let y = RenderCpu.readPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, mode, repeat)
+        let a = texture.alpha.isEmpty() ? 255.0_f32 :
+                RenderCpu.readPlanarPlane(ref texture.alpha, texture.width, texture.height, u, v, mode, repeat)
 
         // A subsampled chroma texel covers two luma texels, and the last one of an odd size goes
         // past the picture.
@@ -1795,7 +1797,7 @@ private impl RenderCpu
         let r             = (side + cast(f32, factors.redCr) * e) / 256.0
         let g             = (c + cast(f32, factors.greenCb) * d + cast(f32, factors.greenCr) * e + 128.0) / 256.0
         let b             = (side + cast(f32, factors.blueCb) * d) / 256.0
-        return Color{a: 255,
+        return Color{a: cast(u8, Math.round(a)),
                      r: cast(u8, Math.round(Math.clamp(r, 0.0, 255.0))),
                      g: cast(u8, Math.round(Math.clamp(g, 0.0, 255.0))),
                      b: cast(u8, Math.round(Math.clamp(b, 0.0, 255.0)))}
@@ -8766,8 +8768,8 @@ impl RenderCpu
             return {}
         }
 
-        var image = Image.create(view.width, view.height, .RGB8)
-        view.convertToRgb(ref image)
+        var image: Image
+        view.convertToImage(ref image)
 
         var result: #returntype
         result.attach(cast(TextureHandle, .nextHandle), view.planarFormat(), view.width, view.height, .generation)
@@ -8799,7 +8801,7 @@ impl RenderCpu
 
         let storage = .findTexture(texture.handle)
         Swag.assert(storage != null, "texture is not owned by this renderer")
-        view.convertToRgb(ref storage.image)
+        view.convertToImage(ref storage.image)
         .copyPlanar(view, ref storage.planar)
         return true
     }
@@ -8821,6 +8823,15 @@ impl RenderCpu
             Memory.copy(target.luma.storage() + cast(u64, (y * target.width)),
                         view.luma + cast(u64, y) * view.lumaStride,
                         cast(u64, target.width))
+        }
+
+        target.alpha.resize(view.alpha ? target.luma.count : 0)
+        if let alpha = view.alpha
+        {
+            for y in cast(u64, target.height)
+            {
+                Memory.copy(target.alpha.storage() + y * cast(u64, target.width), alpha + y * view.alphaStride, cast(u64, target.width))
+            }
         }
 
         for y in target.chromaHeight
@@ -8905,7 +8916,7 @@ impl RenderCpu
                 fullHeightChroma: texture.pixelFormat == .Yuv422,
                 matrix: planar.matrix,
                 studioRange: planar.studioRange}
-            view.convertToRgb(ref target.image)
+            view.convertToImage(ref target.image)
             .copyPlanar(ref view, ref target.planar)
             return true
         }

@@ -65,7 +65,7 @@ const InvalidRenderTargetHandle: RenderTargetHandle = cast(RenderTargetHandle, 0
 alias RenderTargetSurfaceHandle = u64     // Opaque renderer depth/stencil-surface identifier.
 const InvalidRenderTargetSurfaceHandle: RenderTargetSurfaceHandle = cast(RenderTargetSurfaceHandle, 0)     // Sentinel that identifies no surface.
 
-// Holds the two chroma planes of a planar texture, beside the luma handle the caller carries.
+// Holds the planes of a planar texture, beside the luma handle the caller carries.
 //
 // Public only because it names the type of a renderer field, which the generated module surface
 // spells out; nothing outside this backend has any use for it.
@@ -75,6 +75,8 @@ internal struct ChromaPlanes
     {
         chromaB:     GLuint
         chromaR:     GLuint
+        alpha:       GLuint     // Zero until a picture with an opacity is uploaded.
+        hasAlpha:    bool       // Whether the current picture has one.
         factors:     YuvConversionFactors
         matrix:      YuvMatrix
         studioRange: bool
@@ -469,18 +471,20 @@ private impl RenderOgl
 
         scope
         {
-            // The picture arrives as three planes on units 0, 3 and 4, and the shader converts
+            // The picture arrives as planes on units 0, 3, 4 and 6, and the shader converts
             // while it samples: that is what lets a decoder skip the conversion entirely.
             expect .createShader(ref .shaderYuv, simple, PixelShaderYuv, baseSource)
             let text0   = glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("inTexture0").buffer)
             let chromaB = glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("inChromaB").buffer)
             let chromaR = glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("inChromaR").buffer)
+            let opacity = glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("inOpacity").buffer)
             .shaderYuv.lumaRed = cast(ShaderParamHandle, glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("yuvLumaRed").buffer))
             .shaderYuv.green   = cast(ShaderParamHandle, glGetUniformLocation(cast(GLuint, .shaderYuv.handle), ("yuvGreen").buffer))
             glUseProgram(cast(GLuint, .shaderYuv.handle))
             glUniform1i(text0, 0)
             glUniform1i(chromaB, 3)
             glUniform1i(chromaR, 4)
+            glUniform1i(opacity, 6)
         }
 
         scope
@@ -997,8 +1001,8 @@ impl RenderOgl
 
         for handle, plane in .chromaPlanes
         {
-            var planes = [cast(GLuint, handle), plane.chromaB, plane.chromaR]
-            glDeleteTextures(3, ref planes[0])
+            var planes = [cast(GLuint, handle), plane.chromaB, plane.chromaR, plane.alpha]
+            glDeleteTextures(4, ref planes[0])
         }
 
         glDeleteBuffers(1, ref .vertexbuffer)
@@ -1874,8 +1878,20 @@ impl RenderOgl
     }
 
     // Uploads a planar picture while saving and restoring shared GL unpack state once.
-    private mtd uploadPlanarPlanes(lumaHandle, chromaBHandle, chromaRHandle: GLuint, view: *const YuvPlanarView)->bool
+    //
+    // The opacity plane is created with the first picture that has one.
+    private mtd uploadPlanarPlanes(lumaHandle: GLuint, planes: *ChromaPlanes, view: *const YuvPlanarView)->bool
     {
+        planes.hasAlpha = view.alpha != null
+        if planes.hasAlpha and not planes.alpha
+        {
+            planes.alpha = .createPlaneTexture(view.width, view.height)
+            if not planes.alpha
+            {
+                return false
+            }
+        }
+
         var previousTexture, previousBuffer, previousAlignment, previousRowLength, previousSkipRows, previousSkipPixels: GLint
         glGetIntegerv(GL_TEXTURE_BINDING_2D, ref previousTexture)
         glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, ref previousBuffer)
@@ -1894,8 +1910,9 @@ impl RenderOgl
         }
 
         return .uploadPlane(lumaHandle, view.luma, view.lumaStride, view.width, view.height) and
-               .uploadPlane(chromaBHandle, view.chromaB, view.chromaStride, view.chromaWidth(), view.chromaHeight()) and
-               .uploadPlane(chromaRHandle, view.chromaR, view.chromaStride, view.chromaWidth(), view.chromaHeight())
+               .uploadPlane(planes.chromaB, view.chromaB, view.chromaStride, view.chromaWidth(), view.chromaHeight()) and
+               .uploadPlane(planes.chromaR, view.chromaR, view.chromaStride, view.chromaWidth(), view.chromaHeight()) and
+               (not planes.hasAlpha or .uploadPlane(planes.alpha, unwrap view.alpha, view.alphaStride, view.width, view.height))
     }
 
     // Registers a planar picture as three single-channel planes the shader converts.
@@ -1968,7 +1985,7 @@ impl RenderOgl
             return false
         }
 
-        if not .uploadPlanarPlanes(cast(GLuint, texture.handle), planes.value.chromaB, planes.value.chromaR, view)
+        if not .uploadPlanarPlanes(cast(GLuint, texture.handle), ref planes.value, view)
         {
             return false
         }
@@ -2535,7 +2552,7 @@ impl RenderOgl
                 height: texture.height,
                 chromaShift: texture.pixelFormat == .Yuv444 ? 0 : 1,
                 fullHeightChroma: texture.pixelFormat == .Yuv422}
-            if not .uploadPlanarPlanes(cast(GLuint, texture.handle), planes.value.chromaB, planes.value.chromaR, ref view)
+            if not .uploadPlanarPlanes(cast(GLuint, texture.handle), ref planes.value, ref view)
             {
                 return false
             }
@@ -2685,12 +2702,18 @@ impl RenderOgl
         let luma         = readPlane(cast(GLuint, texture.handle), texture.width, texture.height)
         let chromaB      = readPlane(planes.value.chromaB, chromaWidth, chromaHeight)
         let chromaR      = readPlane(planes.value.chromaR, chromaWidth, chromaHeight)
+        var alpha: Array!{u8}
+        if planes.value.hasAlpha
+        {
+            alpha = readPlane(planes.value.alpha, texture.width, texture.height)
+        }
+
         if glGetError() != GL_NO_ERROR
         {
             return result
         }
 
-        let view = YuvPlanarView{
+        var view = YuvPlanarView{
             luma: luma.storage(),
             chromaB: chromaB.storage(),
             chromaR: chromaR.storage(),
@@ -2702,9 +2725,15 @@ impl RenderOgl
             fullHeightChroma: texture.pixelFormat == .Yuv422,
             matrix: planes.value.matrix,
             studioRange: planes.value.studioRange}
-        var rgb: Image
-        view.convertToRgb(ref rgb)
-        let converted = rgb.convertedTo(pixelFormat)
+        if planes.value.hasAlpha
+        {
+            view.alpha       = alpha.storage()
+            view.alphaStride = cast(u64, texture.width)
+        }
+
+        var image: Image
+        view.convertToImage(ref image)
+        let converted = image.convertedTo(pixelFormat)
         result = converted.pixels
         return result
     }
@@ -2725,6 +2754,12 @@ impl RenderOgl
             var chromaR = planes.value.chromaR
             glDeleteTextures(1, ref chromaB)
             glDeleteTextures(1, ref chromaR)
+            var alpha = planes.value.alpha
+            if alpha
+            {
+                glDeleteTextures(1, ref alpha)
+            }
+
             .chromaPlanes.remove(texture.handle)
         }
 
@@ -3212,7 +3247,7 @@ impl RenderOgl
             .paintTextureH           = cast(f32, params.texture.height)
             let textureCurrent = params.type == .Texture and params.texture.isValid()
 
-            // A planar picture is three textures and its own program. Selecting it here, from the
+            // A planar picture is several textures and its own program. Selecting it here, from the
             // format the texture carries, is what lets it travel through the ordinary texture
             // path: nothing above this line knows the difference. Check the device generation
             // before looking up auxiliary planes: a stale handle may match an old or reused name.
@@ -3228,6 +3263,8 @@ impl RenderOgl
                 glBindTexture(GL_TEXTURE_2D, planarPlanes.value.chromaB)
                 .setActiveTexture(GL_TEXTURE4)
                 glBindTexture(GL_TEXTURE_2D, planarPlanes.value.chromaR)
+                .setActiveTexture(GL_TEXTURE6)
+                glBindTexture(GL_TEXTURE_2D, planarPlanes.value.hasAlpha ? planarPlanes.value.alpha : .whiteTexture)
                 .setShader(ref .shaderYuv)
                 let factors = ref planarPlanes.value.factors
                 glUniform4f(cast(GLint, .shaderYuv.lumaRed),

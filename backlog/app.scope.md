@@ -255,3 +255,14 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   `explorer.swg` tests finish closing the viewer.
 - Next: run `video.swg` and its goldens thirty times, two runs at a time, without pinning a processor.
 - Done when: the tests pass repeatedly under load.
+
+### app.scope.044 — Make the journey that replaces a pane by keyboard pass again
+
+- Evidence: on Windows, on 2026-12-24, `tests/cases/desktop/replacegridvideowithkeyboard.swg` passed before the merge of
+  the pane design and hangs after it, in release and in devmode, after ten minutes, in `Testing.DesktopInput.click` on
+  the left pane. The center of `documentPanel` is now covered by the text view it holds, and the click waits for the
+  point to land on the panel itself.
+- Evidence: when the helper also accepts a descendant of the target, the click returns, but the left pane never becomes
+  the active one, and the workspace hook sees no `Pressed` event. A click on `paneBar` hangs too.
+- Next: find where the native button packet goes, from `Application` to the hooks of the workspace.
+- Done when: the journey passes, and it waits for the pane to be active rather than reading it at once.

@@ -923,3 +923,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   the same bits 6 to 21, and the constant is then accepted.
 - Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
 - Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.
+
+### std.compiler.110 — End the two panics of the compiler tests in devmode
+
+- Evidence: on Windows, on 2026-12-24, `python tools/tool.py batches -bc devmode` fails on `driver.levels.swg:85` and
+  `strictwatch.swg:296`, both with `panic: lower bound out of range` in `core/src/collections/array.swg`. Release does
+  not check this bound, and passes.
+- Next: find the two callers, which belong to the levels and to the watcher of the strict programs.
+- Done when: the two tests pass in devmode.

@@ -3098,3 +3098,25 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   kept for moving receivers, then lower both bounds.
 - Done when: the bright share at 1640x964 is back near 4 % with the settled image as stable as now.
 - Related: std.prism.gi.042
+
+### std.prism.gi.151 — Bring the cost of indirect light at High to that of Lumen at High
+
+- Evidence: Bistro, 1328x747, Arc of the Core Ultra 9 185H, seconds 9 to 15 of the `Parcours` camera,
+  same sun and sky, bloom, automatic exposure, fog and contact shadows off in both engines, three
+  alternated runs. Prism High presents a frame every 56 to 70 ms; Unreal 5.9 at `sg.* 2` every 29 to
+  35 ms with software Lumen and 34 ms with hardware Lumen. Unreal at `sg.* 3` takes 48 and 58 ms.
+- Evidence: median GPU times in milliseconds. Prism gathers in 18.4 to 21.8 and updates its probes in
+  6.8 to 10.2; Lumen gathers in 4.6 to 5.6, its radiance cache included, and lights its surface cache
+  in 1.0 to 1.2. Reflections are close: 8.5 to 9.1 against 6.8 to 8.9. The forward pass takes 9.0 to
+  10.5; the base pass, the deferred lighting and the shadow projection of Unreal take about 5.
+- Evidence: the reflections of Prism High follow the High level of Unreal, half resolution and three
+  samples, but its gather follows Epic. Prism places four probes per tile of 16 pixels, about 16,100,
+  with 16 to 24 rays each: 260,000 to 390,000 rays. Lumen High places one probe per tile of 32 pixels,
+  about 1,000 and its adaptive ones, with 64 rays each: 65,000 rays and more. Epic places one per
+  tile of 16 pixels.
+- Next: at High, trace fewer probes a frame and let the filter and the history share them, as the
+  stochastic interpolation of Lumen does. Compare against Cycles after 700 frames, and in motion on
+  the same six seconds. Then end the rays of the gather in the world probes past a short distance.
+- Done when: the gather and the probes of High take half as long on these six seconds, with an equal
+  error against Cycles and no more noise in motion.
+- Related: std.prism.gi.149

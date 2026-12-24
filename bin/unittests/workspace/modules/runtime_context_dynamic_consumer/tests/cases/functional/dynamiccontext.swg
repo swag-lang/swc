@@ -1,68 +1,5 @@
 using Core
 
-// Native exports include the artifact name to keep independent modules distinct.
-const ExportPrefix = "__swc_api_72756e74696d655f636f6e746578745f64796e616d69635f646c6c__"
-
-#static if #os == Swag.TargetOs.Windows
-{
-    func verifyExpandedContextSlot(library: *NativeLibrary)
-    {
-        let hookSymbol    = library.symbol("__swc_rt_stage")
-        let contextSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_read_context"))
-        let failureSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_catches_core_failure"))
-        Swag.assert(hookSymbol != null and contextSymbol != null and failureSymbol != null)
-        let hook           = cast(func(u64, u64, u64, *const maybe string), hookSymbol)
-        let readContext    = cast(func()->*Swag.Context, contextSymbol)
-        let catchesFailure = cast(func()->bool, failureSymbol)
-        let previous       = Swag.getContext()
-        let previousSlot   = previous.runtimeTlsIdPlusOne
-        let flags          = cast(u64, previous.runtimeFlags)
-        let arguments      = ref Swag.processInfo().args
-
-        var slots: [65] u32
-        var count = 0_u64
-        defer
-        {
-            for i in count
-            {
-                discard Win32.TlsFree(slots[i])
-            }
-        }
-
-        var expandedSlot = Win32.TLS_OUT_OF_INDEXES
-        while count < slots.count
-        {
-            let slot = Win32.TlsAlloc()
-            Swag.assert(slot != Win32.TLS_OUT_OF_INDEXES)
-            slots[count] = slot
-            count        += 1
-            if slot >= 64
-            {
-                expandedSlot = slot
-                break
-            }
-        }
-        Swag.assert(expandedSlot != Win32.TLS_OUT_OF_INDEXES)
-
-        var alternate = deref previous
-        Swag.assert(Win32.TlsSetValue(expandedSlot, ref alternate) != 0)
-        defer discard Win32.TlsSetValue(expandedSlot, null)
-        hook(0, expandedSlot + 1, flags, arguments)
-        defer
-        {
-            hook(0, previousSlot, flags, arguments)
-            discard Swag.getContext()
-        }
-
-        // The direct TEB array ends at slot 63. Modules adopted into a larger slot
-        // must still see context replacement and propagate fallible calls correctly.
-        Swag.assert(readContext() == ref alternate)
-        Swag.assert(Win32.TlsSetValue(expandedSlot, previous) != 0)
-        Swag.assert(readContext() == previous)
-        Swag.assert(catchesFailure())
-    }
-}
-
 func verifyDynamicallyLoadedRuntimeContext()
 {
     const Prefix = "--dynamic-runtime-library="
@@ -75,22 +12,19 @@ func verifyDynamicallyLoadedRuntimeContext()
     Swag.assert(path.count != 0)
     var library = expect NativeLibrary.load(path)
 
-    let contextSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_read_context"))
+    let contextSymbol = library.symbol("ctxDynamicReadContext")
     Swag.assert(contextSymbol != null)
     let readContext = cast(func()->*Swag.Context, contextSymbol)
-    Swag.assert(readContext() == Swag.getContext())
+    // The library has a runtime of its own: it shares no context with the program.
+    Swag.assert(readContext() != Swag.getContext())
+    Swag.assert(readContext() == readContext())
 
-    let symbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_catches_core_failure"))
+    let symbol = library.symbol("ctxDynamicCatchesCoreFailure")
     Swag.assert(symbol != null)
     let catchesCoreFailure = cast(func()->bool, symbol)
     Swag.assert(catchesCoreFailure())
 
-    #static if #os == Swag.TargetOs.Windows
-    {
-        verifyExpandedContextSlot(ref library)
-    }
-
-    let countsSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_lifecycle_counts"))
+    let countsSymbol = library.symbol("ctxDynamicLifecycleCounts")
     Swag.assert(countsSymbol != null)
     let lifecycleCounts = cast(func()->u64, countsSymbol)
     Swag.assert(lifecycleCounts() == 0x0000000100000001)
@@ -99,7 +33,7 @@ func verifyDynamicallyLoadedRuntimeContext()
     Swag.assert(lifecycleCounts() == 0x0000000100000001)
 
     var dropCount = 0_u32
-    let setDropCounterSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_set_drop_counter"))
+    let setDropCounterSymbol = library.symbol("ctxDynamicSetDropCounter")
     Swag.assert(setDropCounterSymbol != null)
     let setDropCounter = cast(func(*u32), setDropCounterSymbol)
     setDropCounter(ref dropCount)
@@ -110,7 +44,7 @@ func verifyDynamicallyLoadedRuntimeContext()
     }
     #static if #os == Swag.TargetOs.Linux
     {
-        let closeChildSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_close_live_child"))
+        let closeChildSymbol = library.symbol("ctxDynamicCloseLiveChild")
         Swag.assert(closeChildSymbol != null)
         let closeChild = cast(func()->u64, closeChildSymbol)
         closedChildId = closeChild()
@@ -119,20 +53,10 @@ func verifyDynamicallyLoadedRuntimeContext()
 
     #static if #os == Swag.TargetOs.Linux and #hastag("Swag.AllocatorDiagnostics")
     {
-        let createSymbol  = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_create_electric_block"))
-        let releaseSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_release_electric_allocator"))
-        Swag.assert(createSymbol != null and releaseSymbol != null)
-        let createBlock      = cast(func(*u64)->*Swag.Allocator, createSymbol)
-        let releaseAllocator = cast(func(), releaseSymbol)
-        var address          = 0_u64
-        let allocator        = createBlock(ref address)
-        Swag.assert(address != 0)
-        let header = allocator.headerOf(address)
-        Swag.assert(header.isElectric and header.userAddr == address)
-        var request = Swag.AllocatorRequest{address: cast(*void, address), size: 4096}
-        allocator.freeBlock(ref request)
-        Swag.assert(request.address == null)
-        releaseAllocator()
+        let blockSymbol = library.symbol("ctxDynamicReleasesElectricBlock")
+        Swag.assert(blockSymbol != null)
+        let releasesBlock = cast(func()->bool, blockSymbol)
+        Swag.assert(releasesBlock())
     }
 
     library.close()
@@ -153,12 +77,12 @@ func verifyDynamicallyLoadedRuntimeContext()
     }
 
     var reloaded = expect NativeLibrary.load(path)
-    let reloadedCountsSymbol = reloaded.symbol(#stringof(ExportPrefix, "ctx_dynamic_lifecycle_counts"))
+    let reloadedCountsSymbol = reloaded.symbol("ctxDynamicLifecycleCounts")
     Swag.assert(reloadedCountsSymbol != null)
     let reloadedLifecycleCounts = cast(func()->u64, reloadedCountsSymbol)
     Swag.assert(reloadedLifecycleCounts() == 0x0000000100000001)
 
-    let reloadedSetDropCounterSymbol = reloaded.symbol(#stringof(ExportPrefix, "ctx_dynamic_set_drop_counter"))
+    let reloadedSetDropCounterSymbol = reloaded.symbol("ctxDynamicSetDropCounter")
     Swag.assert(reloadedSetDropCounterSymbol != null)
     let reloadedSetDropCounter = cast(func(*u32), reloadedSetDropCounterSymbol)
     reloadedSetDropCounter(ref dropCount)
@@ -194,8 +118,8 @@ func verifyDynamicallyLoadedRuntimeContext()
         Swag.require(path.count != 0)
 
         var library          = expect NativeLibrary.load(path)
-        let disableSymbol    = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_disable_library_arg_check"))
-        let closeChildSymbol = library.symbol(#stringof(ExportPrefix, "ctx_dynamic_close_live_child"))
+        let disableSymbol    = library.symbol("ctxDynamicDisableLibraryArgCheck")
+        let closeChildSymbol = library.symbol("ctxDynamicCloseLiveChild")
         Swag.require(disableSymbol != null and closeChildSymbol != null)
         cast(func(), disableSymbol)()
         let closeChild = cast(func()->u64, closeChildSymbol)

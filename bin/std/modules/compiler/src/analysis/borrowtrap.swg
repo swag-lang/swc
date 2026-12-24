@@ -40,7 +40,7 @@ impl BorrowAnalyzer
             if entry.isRange or
                entry.stride != 0 or
                entry.set <= NullPlace or
-               not .isLent(entry.region)
+               not .isBelow(entry.region)
             {
                 continue
             }
@@ -79,7 +79,7 @@ impl BorrowAnalyzer
             {
                 let place  = .table.placesOf(shown)[j]
                 let source = .sourceOf(place.region)
-                if .isLent(holder.region) and .isLentTo(place, holder.region)
+                if .isBelow(holder.region) and .isLentTo(place, holder.region)
                 {
                     .addTrapped({holder.region, holder.offset, place})
                 }
@@ -124,7 +124,7 @@ impl BorrowAnalyzer
     }
 
     // Returns whether a region is memory of the caller that a parameter leads to.
-    private mtd const isLent(region: u32)->bool
+    private mtd const isBelow(region: u32)->bool
     {
         return .table.regions[.table.regions[region].root].kind == .Parameter and
                .isOutside(region) and

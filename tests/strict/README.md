@@ -23,7 +23,8 @@ is not a defect that is tolerated: it is the list of what is left, and it is emp
 ## How a case is written
 
 - One file holds one rule: `<checker>.<rule>.swg`, with the wrong functions first and then the nearest right ones, each after a
-  comment that starts with `Right`. A file moves as a whole. When only a part of it is judged, cut it in two.
+  comment that starts with `Right`. A source is `#global public` when a clause is expected, since a private function needs none.
+  A file moves as a whole. When only a part of it is judged, cut it in two.
 - An error is on the line that does the wrong thing: the read of the view, the event that no clause says, the call. It is not on the
   declaration of the function, except when the signature alone is wrong.
 - A name with `.later` at its end is the one of a case that uses syntax or attributes that do not exist yet, as the design writes them.
@@ -43,6 +44,7 @@ The checkers and the cases share these names. A case that needs another one adds
 | `strict_err_shared_argument` | What a call ends or lends can be reached by another of its arguments |
 | `strict_err_unmarked_pointer` | A pointer field has no mark |
 | `strict_err_up_outside_children` | An object with an `Up` field is held by something else than `Children` |
+| `strict_err_possible_circle` | An owner that is found through a handle receives an object that can hold it, and no `Up` field tells |
 | `strict_err_lent_storage` | Storage that a task can still reach is used |
 | `strict_err_not_sendable` | A value goes to a task that cannot have it |
 | `strict_err_shared_write` | Two tasks, or two parts of a parallel loop, can write the same storage |

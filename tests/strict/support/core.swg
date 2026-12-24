@@ -24,6 +24,17 @@ internal func freeBytes(address: *void, size: u64)
     Swag.getContext().allocator!.free(ref request)
 }
 
+// Tells the interpreter that watches a program that a new view starts here. It does nothing elsewhere.
+internal func watchView!{T}(address: T)->T
+    where never writes => address
+
+// Tells it that the views of these bytes end here, whether they are released or not.
+internal func watchEnd(address: maybe *const void, size: u64)
+{
+    discard address
+    discard size
+}
+
 // Owns a growable list of elements.
 struct Array!{T}
 {
@@ -38,7 +49,8 @@ struct Array!{T}
 
 impl Array
 {
-    mtd const opCount()->u64 => .count
+    mtd const opCount()->u64
+        where never writes => .count
 
     mtd opDrop()
         where ends .buffer
@@ -54,26 +66,31 @@ impl Array
         .capacity = 0
     }
 
-    mtd const isEmpty()->bool => .count == 0
+    mtd const isEmpty()->bool
+        where never writes => .count == 0
 
     mtd toSlice()->[..] T
-        where result from .buffer => Swag.makeSlice(.buffer, .count)
+        where result from .buffer
+        where never writes => Swag.makeSlice(watchView(.buffer), .count)
 
     mtd const toSlice()->[..] const T
-        where result from .buffer => Swag.makeSlice(.buffer, .count)
+        where result from .buffer
+        where never writes => Swag.makeSlice(watchView(.buffer), .count)
 
     mtd const opIndexPtr(index: u64)->*const T
         where result from .buffer
+        where never writes
     {
         Swag.assert(index < .count, "index out of range")
-        return unwrap .buffer + index
+        return watchView(unwrap .buffer + index)
     }
 
     mtd opIndexPtr(index: u64)->*T
         where result from .buffer
+        where never writes
     {
         Swag.assert(index < .count, "index out of range")
-        return unwrap .buffer + index
+        return watchView(unwrap .buffer + index)
     }
 
     #[Macro]
@@ -84,13 +101,40 @@ impl Array
             return
         }
 
-        let buffer = unwrap .buffer
+        let watchedBuffer = watchView(unwrap .buffer)
         for visitIdx in .count
         {
-            let element = buffer + visitIdx
+            let element = watchedBuffer + visitIdx
             #static if ptr
             {
                 #inject(stmt, item = cast(*T, element), index = visitIdx)
+            }
+            else if #typeof(#type T).kind == .Struct
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
+            }
+            else
+            {
+                #inject(stmt, item = element[0], index = visitIdx)
+            }
+        }
+    }
+
+    #[Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+    {
+        if not .count
+        {
+            return
+        }
+
+        let watchedBuffer = watchView(cast([*] const T, unwrap .buffer))
+        for visitIdx in .count
+        {
+            let element = watchedBuffer + visitIdx
+            #static if ptr
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
             }
             else if #typeof(#type T).kind == .Struct
             {
@@ -111,6 +155,8 @@ impl Array
         {
             Swag.drop(unwrap .buffer, .count)
         }
+
+        watchEnd(.buffer, .capacity * #sizeof(T))
 
         .count = 0
     }
@@ -142,6 +188,7 @@ impl Array
         where ends .buffer
     {
         var staged: T = #fwd value
+        watchEnd(.buffer, .capacity * #sizeof(T))
         if .count == .capacity
         {
             .reserve(.count * 2 + 1)
@@ -181,6 +228,7 @@ impl Array
         var result: #returntype
         let buffer = unwrap .buffer
         result = #relocate buffer[index]
+        watchEnd(.buffer, .capacity * #sizeof(T))
         .count -= 1
         for i in index until .count
         {
@@ -211,6 +259,7 @@ impl String
 {
     func from(text: string)->String
         where result from nothing
+        where never writes
     {
         var result: #returntype
         result.append(text)
@@ -275,9 +324,11 @@ impl String
     }
 
     mtd const toString()->string
-        where result from .buffer => Swag.makeString(.buffer, .length)
+        where result from .buffer
+        where never writes => Swag.makeString(watchView(.buffer), .length)
 
-    mtd const isEmpty()->bool => .length == 0
+    mtd const isEmpty()->bool
+        where never writes => .length == 0
 }
 
 // Owns one object, which can be of a type that starts with `T`.
@@ -295,6 +346,7 @@ impl Own
 {
     func create!{D}(value: #move D)->Own!{T}
         where result from nothing
+        where never writes
     {
         let whole = cast(*D, allocateBytes(#sizeof(D)))
         Swag.init(whole)
@@ -321,13 +373,16 @@ impl Own
         }
     }
 
-    mtd const isEmpty()->bool => .object == null
+    mtd const isEmpty()->bool
+        where never writes => .object == null
 
     mtd const get()->*const T
-        where result from .object => unwrap .object
+        where result from .object
+        where never writes => watchView(unwrap .object)
 
     mtd getMutable()->*T
-        where result from .object => unwrap .object
+        where result from .object
+        where never writes => watchView(unwrap .object)
 }
 
 #[ConstExpr]
@@ -393,6 +448,7 @@ impl Children
 
     mtd take(index: u64)->Own!{T}
         where result from nothing
+        where never writes
         where ends .items.buffer
     {
         var child = .items.take(index)

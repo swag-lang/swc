@@ -59,20 +59,22 @@ private const StackAlignment = 16_u32
 // jumps to begins.
 struct FunctionBuilder
 {
-    target:   IrFunction                // Function being written
-    position: u32                       // Source position given to the next instructions
-    block:    u32                       // Current block
-    isDead:   bool                      // Whether the current position cannot be reached
-    origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
-    checks:   SafetyChecks = .All       // Static checks asked for the next instructions
-    isGuarded: bool                     // The next instructions ask before they write what a call can hold
-    guards:   Array!{GuardRange}        // Where that changes
-    levels:   WarningLevels            // What the attributes around them do to each warning
-    marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
-    extent:   u32                       // Innermost block or statement, from the scopes of `marks`
-    room:     u32                       // Innermost block
-    shadows:  Array!{ShownRegister}     // Variables in registers that a debugger shows
-    firstHidden: u32 = NoValue          // First block of code that never runs, whose jumps to those before reach nothing
+    target:      IrFunction                // Function being written
+    position:    u32                       // Source position given to the next instructions
+    block:       u32                       // Current block
+    isDead:      bool                      // Whether the current position cannot be reached
+    origins:     Array!{ElementOrigin}     // What is known of the addresses of elements
+    checks:      SafetyChecks = .All       // Static checks asked for the next instructions
+    isGuarded:   bool                      // The next instructions ask before they write what a call can hold
+    guards:      Array!{GuardRange}        // Where that changes
+    levels:      WarningLevels             // What the attributes around them do to each warning
+    marks:       FunctionMarks             // What the analysis of the values reads beside the instructions
+    extent:      u32                       // Innermost block or statement, from the scopes of `marks`
+    room:        u32                       // Innermost block
+    shadows:     Array!{ShownRegister}     // Variables in registers that a debugger shows
+    isStrict:    bool                      // The function is one of a source with `Swag.StrictSafety`, whose checkers read more marks
+    isAsked:     bool                      // One can call it, so that the checkers read what it does
+    firstHidden: u32 = NoValue             // First block of code that never runs, whose jumps to those before reach nothing
 
     private
     {
@@ -535,6 +537,30 @@ impl FunctionBuilder
         if not .isDead
         {
             .marks.requests.add({cast(u32, .target.code.count - 1), kind, offset})
+        }
+    }
+
+    // Tells the strict checkers which field of a value the code names.
+    mtd markField(mark: FieldMark)
+        where ends .marks.fields
+    {
+        if .isStrict and not .isDead
+        {
+            .marks.fields.add(mark)
+        }
+    }
+
+    // Tells the strict checkers which method of an interface the last call written since instruction `first` runs.
+    mtd markMethod(function: u32, first: u64)
+        where ends .marks.methods
+    {
+        for i in reversed(.target.code.count - first) where .isAsked and not .isDead
+        {
+            if .target.code[first + i].op == .CallIndirect
+            {
+                .marks.methods.add({cast(u32, first + i), function})
+                return
+            }
         }
     }
 

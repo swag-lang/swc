@@ -288,6 +288,14 @@ in [src/backlog/](../src/backlog/README.md).
   it takes 2.5 s when the base is a `swcs`. `swc` is the base until `tools/compiler/swcs-base.json` pins a release.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools in
   `src/tools/` and its backlog in `src/backlog/`.
+- Evidence: decision of the owner on 2026-12-24: the compiler keeps the name `swcs` after the C++ one is deleted.
+  `AGENTS.md`, the skills, `README.md`, the language reference and the web pages now say so. The names that sources and
+  tools hold do not change: `.swc-format`, `swc-format off`, `swc-expected-error`, `SWC_COMPILER` and the repository.
+- Evidence: the web pages tell to run `tool.py swcs`, then `tool.py setup`. On Windows, `setup` still adds `bin` to the
+  `PATH`, and on Linux it only finds `bin/swc` without `--compiler`: both need the directory of the installed `swcs`.
+- Evidence: `performance.md` and the table of `README.md` still give the figures of `swc`, and `why-swag.md` shows
+  `sanity_err_collection_mutated`, which `swcs` does not find yet: it runs that program instead (std.compiler.022).
+  `bin/help` is generated again when these are settled.
 - Next: publish the first base release with `python tools/tool.py swcs package` and commit its pin, then finish the
   functional tests of the applications and of `std` (std.compiler.038 to 040).
   Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.

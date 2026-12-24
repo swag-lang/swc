@@ -1074,7 +1074,7 @@ private func writeHelp(writer: *RecordWriter)
 {
     var text: String
     text.append("Compile Swag sources with the compiler written in Swag\n")
-    text.append("Output is one plain ASCII record per line, as the output of swc\n")
+    text.append("Output is one plain ASCII record per line\n")
     text.append("Usage:\n  <command> [options]\n  new script [path]\n  new module <name> [--workspace <path>]\n")
     text.append("  [options of run] <script.swgs> [arguments]\n  help <command>\n  @<file>: arguments that a file holds\nCommands:\n")
     for name, i in CommandNames

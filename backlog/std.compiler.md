@@ -100,8 +100,12 @@ in [src/backlog/](../src/backlog/README.md).
   executable, with structures and variable arguments. The sources of `linux` have no error left; its
   tests lack the synchronization types of the runtime.
 - Evidence: a function of the program that follows the C convention cannot take or return a structure,
-  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors, the foreign
-  functions at compile time and the static libraries (`link` and `#foreignlib` name nothing) are missing.
+  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors and the foreign
+  functions at compile time are missing.
+- Evidence: a Linux program holds the C and C++ objects of the archives that `link` names, with their constructors, their
+  destructors and their exceptions, and `-ak static-library` writes an archive. The C++ part of
+  `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the output directory while the
+  program of `swcs run` starts in the current one. A program for Windows with an archive is refused.
 - Evidence: plain and tagged unions are laid out, built, compared and proven. A plain union can have one field
   with a `opDrop`, `opPostCopy` or `opPostMove`, which it always applies; several are refused, and so is a constant
   of a union that replaces only a part of an address (`bin/unittests/native/types/union_constant_relocations.swg`).
@@ -288,7 +292,10 @@ in [src/backlog/](../src/backlog/README.md).
   it takes 2.5 s when the base is a `swcs`. `swc` is the base until `tools/compiler/swcs-base.json` pins a release.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools in
   `src/tools/` and its backlog in `src/backlog/`.
-- Next: publish the first base release with `python tools/tool.py swcs package` and commit its pin, then finish the
+- Evidence: on 2026-12-24, the files of the release `swcs-0.1.1198` are built from commit `124703986c` and wait for the
+  owner to publish them. Each packaged compiler runs a script that imports `core`, and each application starts and ends
+  with exit code 0, in release and in devmode, on Windows 11 and in WSL.
+- Next: publish that release and commit its pin, as `tools/README.md` describes, then finish the
   functional tests of the applications and of `std` (std.compiler.038 to 040).
   Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and

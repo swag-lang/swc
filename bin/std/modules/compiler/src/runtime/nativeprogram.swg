@@ -27,6 +27,9 @@ struct ProgramOptions
     public isTest:       bool                                  // Run the `#test` functions in place of `#main`
     public workers:      u32                                   // Largest number of threads, or zero for one per processor; the bytes do not depend on it
 
+    // Directory of the archives that the sources name, when they do not give a whole path, or nothing for the current one.
+    public directory: string = ""
+
     // Kind of file, and the names in it.
     //
     // Its functions, its imports, its exports and its sources are chosen by [[Compiler.compileProgram]], which
@@ -103,12 +106,32 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
     }
 
+    // The objects of other languages have constructors, and destructors that the C library runs.
+    var inputs: LinkInputs
+    var first = NoValue
+    if options.native.output != .Object
+    {
+        inputs = try readLinkInputs(program, options.directory, isWindows)
+    }
+
+    if not inputs.archives.isEmpty()
+    {
+        first = cast(u32, module.hosts.count)
+        module.hosts.add(IrHostFunction{name: Native.LinkedStart, archive: inputs.archives[0].name})
+        runtime.imports.add(NativeImport{})
+        if end == NoValue
+        {
+            // Only its library matters.
+            end = first
+        }
+    }
+
     // Windows has no other way to end a process whose other threads still run.
     if (end != NoValue or isWindows) and options.native.output == .Executable
     {
         var host = end == NoValue
                    ? IrHostFunction{name: "ExitProcess", library: "kernel32.dll"}
-                   : IrHostFunction{name: "exit", library: module.hosts[end].library}
+                   : IrHostFunction{name: "exit", library: end == first ? Elf.LibraryC : module.hosts[end].library.toString()}
         host.params.add(.I32)
         end = cast(u32, module.hosts.count)
         module.hosts.add(#move host)
@@ -125,6 +148,11 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         runtime.imports[i] = NativeImport{library: module.hosts[i].library.toString()}
     }
 
+    for i in runtime.imports.count where not module.hosts[i].archive.isEmpty() and options.native.output != .Object
+    {
+        runtime.imports[i] = NativeImport{library: module.hosts[i].archive.toString()}
+    }
+
     var exports: Array!{NativeExport}
     for ref it in options.exports
     {
@@ -138,6 +166,8 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     }
 
     var native = options.native
+    native.archives   = inputs.archives.toSlice()
+    native.libraries  = inputs.libraries.toSlice()
     native.sources    = debugged.toSlice()
     native.entry      = NoValue
     native.exit       = end
@@ -156,12 +186,12 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             fail Errors.BadParameterError{"the program has no `#main`"}
         }
 
-        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources)
+        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first)
 
     case .SharedLibrary:
-        if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
+        if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init) or first != NoValue
         {
-            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources)
+            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources, first)
         }
 
         if hasEntry(program, .Drop) or hasEntry(program, .Stop)
@@ -312,13 +342,19 @@ private func hasEntry(program: *const LoweredProgram, kind: EntryKind)->bool
 //
 // The tests run only when [[Compiler.LoweredProgram.testGuard]] tells so, and `#main` runs in their place otherwise.
 // Such a process first gives its faults back to the system: they are those of an ordinary program.
-private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource)->u32
+private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource, linked = NoValue)->u32
 {
     let release = runtime.release
     var function: IrFunction
     function.name = name
     var block = function.addBlock()
     function.beginBlock(block)
+    if linked != NoValue
+    {
+        // The objects of other languages are ready before any code of the program.
+        function.emit(block, IrInst{op: .CallHost, type: .Void, dst: NoValue, a: linked, b: 0, position: NoValue})
+    }
+
     if program.testGuard != NoValue and release != NoValue
     {
         let answer  = function.addValue(IrType.I8)

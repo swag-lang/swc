@@ -9,6 +9,7 @@ enum RelocationKind: u8
     Constants          // A byte of the constants
     Data               // A byte of the module data
     Import             // The slot that holds the address of import `target`
+    Linked             // Byte `target` of the data of the linked objects
     Image              // The first byte of the file
     Loaded             // The first of the relocations of a file that can move
     Protected          // The first page to protect once these are applied
@@ -169,6 +170,8 @@ struct Program
     imports:       Array!{Import}     // Only the ones that the code uses
     exports:       Array!{Export}
     libraries:     Array!{string}     // The library of each import, once each
+    added:         Array!{Import}     // Imports that the linked objects need, which come after the others
+    linked:        maybe *const Linked = null     // Objects of other languages
     constantSize:  u64                // Bytes at the start of the module data that nothing writes
     loader:        string             // Path of the dynamic loader
     name:          string             // Name of the library for the programs that use it, or empty

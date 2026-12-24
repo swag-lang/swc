@@ -151,7 +151,7 @@ impl SourceProgram
             return
         }
 
-        .isReady = not Swag.isCancelled() and (options.command != .Build or .make(.artifact))
+        .isReady = not Swag.isCancelled() and (options.command != .Build or .artifact == .Export or .make(.artifact))
     }
 
     // Does the rest: it writes the file, or runs the program.
@@ -167,7 +167,11 @@ impl SourceProgram
         let isTest  = options.command == .Test
         if options.command == .Build
         {
-            discard .writeMade(.artifact)
+            if .artifact != .Export
+            {
+                discard .writeMade(.artifact)
+            }
+
             return
         }
 
@@ -647,6 +651,13 @@ impl SourceProgram
     {
         let options = .options
         let isTest  = options.command == .Test
+        if .hasArchives() and options.hasOutput
+        {
+            // Only a file holds the objects of an archive.
+            .execute(.Native, passed, refused)
+            return
+        }
+
         if not isTest or options.testsInMemory or not options.hasOutput
         {
             .execute(.Jit, passed, refused)
@@ -670,6 +681,17 @@ impl SourceProgram
         {
             deref refused += wrong
         }
+    }
+
+    // Returns whether the program takes functions from an archive of another language.
+    private mtd const hasArchives()->bool
+    {
+        for ref host in .lowered.module.hosts where not host.archive.isEmpty()
+        {
+            return true
+        }
+
+        return false
     }
 
     // Returns whether a source expects a message, which only this process can compare with the one that comes.
@@ -969,8 +991,8 @@ impl SourceProgram
 
     private mtd const fileNameOf(artifact: Artifact)->String
     {
-        const Suffixes        = ["", ".so", ".o", ".test", ""]
-        const WindowsSuffixes = [".exe", ".dll", ".obj", ".test.exe", ".exe"]
+        const Suffixes        = ["", ".so", ".o", ".a", "", ".test", ""]
+        const WindowsSuffixes = [".exe", ".dll", ".obj", ".lib", "", ".test.exe", ".exe"]
         return String.join(.name, (.options.os == .Windows ? WindowsSuffixes : Suffixes)[cast(u64, artifact)])
     }
 
@@ -987,7 +1009,7 @@ impl SourceProgram
         }
 
         var names: Array!{String}
-        if artifact == .SharedLibrary or artifact == .Object
+        if artifact == .SharedLibrary or artifact == .Object or artifact == .StaticLibrary
         {
             names = .collectExports()
         }
@@ -1013,18 +1035,18 @@ impl SourceProgram
             }
         }
 
-        let file    = .fileNameOf(artifact)
-        let isDebug = .options.hasDebugInfo or .options.configuration == .DevMode
-        var native  = NativeOptions{format: isWindows ? .Pe : .Elf, hasSymbols: isDebug}
+        let file   = .fileNameOf(artifact)
+        var native = NativeOptions{format: isWindows ? .Pe : .Elf, hasSymbols: .options.hasDebugInfo}
         native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {
         case .Executable, .Test, .Default: native.output = .Executable
         case .SharedLibrary: native.output = .SharedLibrary
-        case .Object:        native.output = .Object
+        case .Object, .StaticLibrary: native.output = .Object
+        case .Export:                 return false
         }
 
-        let debugName = isWindows and artifact != .Object ? String.join(.name, artifact == .Test ? ".test.pdb" : ".pdb") : String{}
+        let debugName = isWindows and .options.hasDebugInfo and native.output != .Object ? String.join(.name, artifact == .Test ? ".test.pdb" : ".pdb") : String{}
         native.debugName = debugName.toString()
 
         var icon: Array!{u8}
@@ -1056,9 +1078,10 @@ impl SourceProgram
             lowering: .loweringOptions(0),
             level: .level(),
             exports: exports.toSlice(),
-            hasDebugInfo: isDebug,
+            hasDebugInfo: .options.hasDebugInfo,
             isTest: artifact == .Test,
             workers: .options.workers,
+            directory: .options.directory.toString(),
             native: native}
 
         // The tests can have run already with another engine, which changes the program.
@@ -1091,6 +1114,18 @@ impl SourceProgram
 
         .made      = #move program.bytes
         .madeDebug = #move program.debugFile
+        if artifact == .StaticLibrary
+        {
+            var defined: Array!{string}
+            for ref it in exports
+            {
+                defined.add(it.symbol orelse "")
+            }
+
+            let member = String.join(.name, isWindows ? ".obj" : ".o")
+            .made = buildArchive(member, .made.toSlice(), defined.toSlice(), native.format)
+        }
+
         if isWindows and artifact == .SharedLibrary
         {
             var symbols: Array!{string}
@@ -1169,7 +1204,7 @@ impl SourceProgram
     // Returns the directory of a file. In a workspace, each kind of file of a module has its own.
     private mtd const directoryOf(artifact: Artifact)->String
     {
-        const Kinds = ["executable", "shared-library", "static-library", "test", "executable"]
+        const Kinds = ["executable", "shared-library", "object", "static-library", "export", "test", "executable"]
         if .options.workspace.isEmpty() or .options.outputDirectory.length or .home.isEmpty()
         {
             return outputDirectoryOf(.options)
@@ -1192,7 +1227,7 @@ impl SourceProgram
         let bytes = #move .made
         let extra = #move .madeLibrary
         let debug = #move .madeDebug
-        if not writeProgram(path, bytes.toSlice(), artifact != .Object) or
+        if not writeProgram(path, bytes.toSlice(), artifact != .Object and artifact != .StaticLibrary) or
            not writeBeside(path, ".lib", extra.toSlice()) or
            not writeBeside(path, ".pdb", debug.toSlice())
         {

@@ -597,8 +597,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 
     case .CompilerCallOne where program.tokenKind(unit, tree.node(node).token) == .CompilerForeignLib:
 
-        // Nothing here gives a program to a linker, which alone uses the name of an import library.
-        break
+        addLinkedLibrary(program, unit, node)
 
     case .CompilerImport where canImport(program, unit):
 
@@ -619,6 +618,26 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     default:
         program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
     }
+}
+
+// Keeps the name of a library or of an archive that the code of other languages needs.
+private func addLinkedLibrary(program: *Program, unit: u32, node: NodeId)
+{
+    let tree     = program.treeOf(unit)
+    let argument = tree.child(node, Slot.CompilerCallOne.Argument)
+    if tree.kindOf(argument) != .StringLiteral
+    {
+        return
+    }
+
+    let quoted = program.tokenText(unit, tree.node(argument).token)
+    let name   = quoted[1 until quoted.count - 1]
+    for ref it in program.linked where it.toString() == name
+    {
+        return
+    }
+
+    program.linked.add(String.from(name))
 }
 
 // Changes who sees the declarations inside `public`, `internal` or `private`.

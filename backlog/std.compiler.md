@@ -108,7 +108,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   written, one thread gives the types, the symbols, the functions and the data their last numbers, in the order that one
   thread would have met them. The messages wait too, and come out in that order. What reads a number before the end,
   such as an evaluation that looks at the descriptions of the types, is the risk of this plan.
-- Next: give the symbols a table that does not move its records, and check that one thread is not slower. Then measure
+- Evidence: a trial gave the symbols, the functions, the types and the fields an allocator that reserves a range of
+  addresses for each table, and asks for its memory as the table grows (`mmap` and `mprotect`, `VirtualAlloc` on
+  Windows). Three generations were identical, and so was a release build of `swagcapture`. The time of one thread was not
+  settled: the measures on a loaded machine vary more than the difference. Windows was not tried. It was not kept.
+- Next: count the instructions of one thread with such an allocator, and keep it if they do not grow. Then measure
   the time that the threads would wait for the lock, from the steps that one thread records.
 - Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.

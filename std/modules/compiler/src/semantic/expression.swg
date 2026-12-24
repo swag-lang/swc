@@ -1736,12 +1736,26 @@ func hasField(body: *Body, type: TypeId, name: NameId)->bool
     }
 
     completeType(program, type)
-    let layout = deref program.types.structOf(type)
-    for i in layout.fieldCount
+    let layout = program.types.structOf(type)
+    let first  = layout.firstField
+    let count  = layout.fieldCount
+    for i in first until first + count
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
-        let inner = TypeTable.isAddress(body.kindOf(field.type)) ? body.typeOf(field.type).element : field.type
-        if field.name == name or field.isUsing and hasField(body, inner, name)
+        // Looking inside a field can move the others.
+        let field = ref program.types.fields[i]
+        if field.name == name
+        {
+            return true
+        }
+
+        if not field.isUsing
+        {
+            continue
+        }
+
+        let whole = field.type
+        let inner = TypeTable.isAddress(body.kindOf(whole)) ? body.typeOf(whole).element : whole
+        if hasField(body, inner, name)
         {
             return true
         }

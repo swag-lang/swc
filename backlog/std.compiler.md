@@ -864,3 +864,39 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   same `Item` with one `String` instead of the array is accepted and sorts well. `StrictFinding` sorts numbers instead.
 - Next: see what the marks of `#relocate` say of the elements of an array field, which seem to be missing.
 - Done when: a case of `tests/sema` sorts such values, and nothing of `tests/sanity` is lost.
+
+### std.compiler.103 — `mtd g(me)` crashes the compiler
+
+- Evidence: `impl S { mtd g(me) {} }` ends `swc test` with a segmentation fault. `mtd g(const me)`,
+  `mtd const g(me)` and `mtd g(me, x: s32)` do too. A devmode build reports `index out of range` in
+  `collections/array.swg`.
+- Next: report that `mtd` already declares `me`.
+- Done when: a source of `tests/errors` holds the four forms.
+
+### std.compiler.104 — A block comment removes the blank or line break before the next token
+
+- Evidence: `f /* c */(1)` is a call while `f (1)` is refused, and a line `/* pick */[1]` under
+  `var x = arr` makes `x` the element `arr[1]`. The lexer clears `BlankBefore` after a comment
+  ([lexer.swg](../std/modules/compiler/src/syntax/lexer.swg)), and `(`, `[` and `{` only test that flag.
+- Next: count a comment as a blank, and keep a line break that comes before it.
+- Done when: a test of `tests/lexer` holds the two cases.
+
+### std.compiler.105 — Name the fix for the habits of other languages
+
+- Evidence: `expected ';' to separate statements` is all that is said for `f (1)`, `S !{s32}`, `S<s32>`,
+  `x := 3`, `a as s32`, `func f(x: s32): s32` and `func f() s32`. Others cascade or name an unrelated
+  token: `i++`, `for i in 0..10`, `a[1:2]`, `orelse return`, `case 1 {`, `var a, b = 1, 2`, `elif`, `#if`,
+  `func f(const x: s32)`, `E::A`, and `/*` inside a comment, such as in `path/*.swg`, which only reports an
+  unclosed comment.
+- Next: give each one its message and its edit, and consume the foreign token so that nothing follows.
+  Start with `->`, the blank before a postfix, and `to` or `until`.
+- Done when: each form has one report in `tests/errors/parser` that shows what to write.
+- Related: std.compiler.003.
+
+### std.compiler.106 — `catch ... as` reads across a line break
+
+- Evidence: `catch g() as e` followed by a line `.n += 1` reports that `as` cannot name an existing place.
+  `parseCatchBinding` looks for a `.` after the name without testing the line
+  ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)).
+- Next: stop the name at the end of its line.
+- Done when: a test of `tests/parser` holds the two lines.

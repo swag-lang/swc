@@ -880,8 +880,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
+    let isOurs   = item.attributes.foreign != 0 and program.origins[item.attributes.foreign - 1].convention == .Swag
     var info     = FunctionInfo{
-        kind: hasBody ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
+        kind: hasBody or isOurs ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
@@ -913,9 +914,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
             return
         }
 
-        if info.isFallible or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+        if info.isFallible and not isOurs or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
         {
-            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible ? "a foreign function that can fail" : "a generic foreign function"})
+            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible and not isOurs ? "a foreign function that can fail" : "a generic foreign function"})
             return
         }
     }

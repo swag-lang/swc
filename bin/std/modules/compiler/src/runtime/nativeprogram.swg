@@ -30,6 +30,17 @@ struct ProgramOptions
     // Directory of the archives that the sources name, when they do not give a whole path, or nothing for the current one.
     public directory: string = ""
 
+    // Name under which other programs of this compiler use this library, with the interface that
+    // [[Compiler.writeInterface]] makes, or nothing. The program must be lowered with [[Compiler.LoweringOptions.describesLinks]].
+    public interfaceName: string = ""
+
+    // Libraries made that way which the program uses, each one after those it needs itself, with the module of the
+    // program that holds the interface of each one.
+    public libraries:       [..] const string = []
+    public libraryModules:  [..] const u32    = []
+    public libraryArchives: [..] const string = []     // Path of each one that is an archive, or nothing for a shared library
+    public ownModule:       u32
+
     // Kind of file, and the names in it.
     //
     // Its functions, its imports, its exports and its sources are chosen by [[Compiler.compileProgram]], which
@@ -96,6 +107,37 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
     }
 
+    var exports:   Array!{NativeExport}
+    var linkNames: Array!{String}
+    let isShared = options.interfaceName.count != 0
+    if isShared or options.libraries.count
+    {
+        linkProgram(program,
+                    {libraries: options.libraries, modules: options.libraryModules, own: isShared ? options.ownModule : NoValue, name: options.interfaceName},
+                    ref runtime,
+                    ref exports,
+                    ref linkNames)
+    }
+
+    // The interface of a library names it without what the system adds.
+    for ref host in module.hosts
+    {
+        let place = Slice.findLinear(options.libraries, host.library.toString())
+        if place == Swag.U64.Max
+        {
+            continue
+        }
+
+        if options.libraryArchives[place].count
+        {
+            host.archive = options.libraryArchives[place]
+            host.library = ""
+            continue
+        }
+
+        host.library.append(isWindows ? ".dll" : ".so")
+    }
+
     // What the program writes through the streams of the C library only leaves them when it ends.
     var end = NoValue
     for i in module.hosts.count
@@ -153,10 +195,14 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         runtime.imports[i] = NativeImport{library: module.hosts[i].archive.toString()}
     }
 
-    var exports: Array!{NativeExport}
     for ref it in options.exports
     {
         exports.add(NativeExport{try findFunction(module, it.name), it.symbol orelse lastPart(it.name)})
+    }
+
+    for ref it in program.functions where isShared and it.module == options.ownModule
+    {
+        exports.add(NativeExport{it.function, it.symbol.toString()})
     }
 
     var debugged: Array!{NativeSource}
@@ -166,6 +212,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     }
 
     var native = options.native
+    native.runPath    = options.libraries.count and not isWindows ? "$ORIGIN" : ""
     native.archives   = inputs.archives.toSlice()
     native.libraries  = inputs.libraries.toSlice()
     native.sources    = debugged.toSlice()
@@ -189,6 +236,12 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first)
 
     case .SharedLibrary:
+        if isShared
+        {
+            // The program that uses the library calls its start and its end.
+            break
+        }
+
         if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init) or first != NoValue
         {
             native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources, first)

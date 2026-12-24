@@ -312,9 +312,8 @@ in [src/backlog/](../src/backlog/README.md).
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has all the commands of `swc`. The shared commands still lack `--import-api-module`,
-  `--import-api-dir`, `--import-api-file` and `--export-api-dir`, which come with the published interfaces of std.compiler.026.
-- Next: add these options with their entries, then run the tasks of `tools/tool.py` with `swcs`.
+- Evidence: `swcs` has all the commands of `swc`, with their options.
+- Next: run the tasks of `tools/tool.py` with `swcs`.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
 
@@ -341,20 +340,23 @@ in [src/backlog/](../src/backlog/README.md).
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 - Related: std.compiler.022
 
-### std.compiler.026 — Export the public API of a module from its shared library
+### std.compiler.026 — Share the state of a library that a program loads itself
 
-- Evidence: `swcs build -mf bin/std/modules/core -ak shared-library -bc release` writes a library that
-  exports 2 symbols and has 550 KB of code. The one that swc writes exports 8499 symbols and has 2.4 MB
-  of code. Only `#[Swag.Exported]` functions leave the library of swcs, so no program can link with it.
-  A program that swcs builds takes in the sources of the modules it imports, and does not need this.
+- Evidence: a module can be used through its shared or static library, with the interface that `--export-api-dir`
+  writes, and the two share their variables. On 2026-12-24, 1060 tests of `core` that need none of its internal
+  declarations pass in `devmode` against its shared library, without its sources. A program with two libraries gives the
+  same output on Linux and, under Wine, on Windows.
 - Evidence: a library loaded at run time holds its own runtime, so `Swag.getContext()` is not the one of the program
   that loads it. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that both share
   it, and looks for the symbols by the names that swc makes, such as `__swc_api_<module>__ctx_dynamic_read_context`.
   With the names of swcs and without the comparison of the contexts, it passes on Linux in release and devmode.
-- Next: decide whether a module still needs a library of its own, now that a program with all of core is
-  built in two to four seconds. If it does, export the public functions, and the descriptions that an
-  importer reads in place of the sources.
-- Done when: a program built against the shared library of core, without its sources, runs its tests.
+- Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
+  one that `--export-api-dir` put in the output directory of the standard library.
+- Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
+  `const Valid = #run Path.isValidPathName("a")`. The message says so.
+- Next: give the loader of a library a way to call its `name#start` with the tables of the program, or state that such
+  a library has a runtime of its own and change the consumer.
+- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swcs`, or the reference states the other rule.
 - Related: std.compiler.021.
 
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver

@@ -35,7 +35,7 @@ func readLinkInputs(program: *const LoweredProgram, directory: string, isWindows
     let archiveCount = result.names.count
     for ref name in result.names
     {
-        let bytes = catch File.readAllBytes(Path.combine(directory, name.toString()).toString())
+        let bytes = catch File.readAllBytes(Path.isRooted(name.toString()) ? name : Path.combine(directory, name.toString()))
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("the archive '%' cannot be read", name.toString()).toString())}
         }

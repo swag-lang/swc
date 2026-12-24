@@ -3,6 +3,37 @@
 
 using Core
 
+// Holds a view that is read after a call that received the address of what it shows, and released it.
+struct EndedView
+{
+    function, position:   u32     // Where the call is
+    takenAt, readAt:      u32     // Positions in the source
+    changer, owner, name: string
+}
+
+// Reports the views of what a call released, except those whose use after this release is already an error.
+func reportEndedViews(program: *Program)
+{
+    for ref view in program.endedViews
+    {
+        if not program.foundValues.contains(cast(u64, view.readAt) << 16 | cast(u16, DiagnosticId.SanityErrUseAfterFree))
+        {
+            reportView(program, view)
+        }
+    }
+
+    program.endedViews.clear()
+}
+
+private func reportView(program: *Program, view: *const EndedView)
+{
+    if reportFirst(program, view.function, view.position, .SanityErrBorrowInvalidated, {"value", view.changer}, {"sym", view.owner}, {"what", view.name})
+    {
+        noteChange(program, .SemaNoteBorrowTakenHere, view.takenAt, view.name)
+        noteChange(program, .SemaNoteBorrowReadHere, view.readAt, view.name)
+    }
+}
+
 // Reports the views that a function reads after a change, and the collections that change while a loop visits them.
 func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnalyzer)
 {
@@ -15,15 +46,22 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
 
     for ref view in analyzer.changes.views
     {
-        let mark     = ref marks.places[view.mark]
-        let position = code[view.at].position
-        let taken    = program.names.get(mark.name)
-        let changer  = nameOfChange(program, function, view.at)
-        let owner    = nameOfOwner(program, function, analyzer, view.region)
-        if reportFirst(program, function, position, .SanityErrBorrowInvalidated, {"value", changer}, {"sym", owner}, {"what", taken})
+        let mark  = ref marks.places[view.mark]
+        let ended = EndedView{
+            function: function,
+            position: code[view.at].position,
+            takenAt: mark.position,
+            readAt: code[view.readAt].position,
+            changer: nameOfChange(program, function, view.at),
+            owner: nameOfOwner(program, function, analyzer, view.region),
+            name: program.names.get(mark.name)}
+        if view.isNamed
         {
-            noteChange(program, .SemaNoteBorrowTakenHere, mark.position, taken)
-            noteChange(program, .SemaNoteBorrowReadHere, code[view.readAt].position, taken)
+            program.endedViews.add(ended)
+        }
+        else
+        {
+            reportView(program, ref ended)
         }
     }
 

@@ -50,16 +50,20 @@ private struct NamedValue
     name:    u32
     offset:  u64
     isLoose: bool     // The offset is not known
+    canNull: bool     // On some paths it is null in place of this
 }
 
 impl NamedValue
 {
     func opEquals(me, other: NamedValue)->bool
     {
-        return .name == other.name and .offset == other.offset and .isLoose == other.isLoose
+        return .name == other.name and
+               .offset == other.offset and
+               .isLoose == other.isLoose and
+               .canNull == other.canNull
     }
 
-    mtd const after(offset: u64)->NamedValue => .isLoose ? me : {.name, .offset + #wrap offset}
+    mtd const after(offset: u64)->NamedValue => .isLoose ? me : {.name, .offset + #wrap offset, false, .canNull}
     mtd const isNull()->bool => .name == NumberName and .offset == 0 and not .isLoose
 }
 
@@ -217,6 +221,22 @@ struct HeldWord
     after:  u64             // Bytes from there to the value
 }
 
+// Tells what a field that led to a released block holds when a function ends.
+enum StaleState: u8
+{
+    Same      // Still the address of the block
+    Maybe     // This address, or null on some paths
+    Null
+}
+
+// Holds a field that a function wrote, and that led to a block that it released.
+struct StaleWord
+{
+    path:   ReleasePath     // What the field is after
+    offset: u64
+    state:  StaleState
+}
+
 // Tells what a function does with the memory of its callers.
 struct ReleaseSummary
 {
@@ -231,6 +251,7 @@ struct ReleaseSummary
     result:   ReleasePath
     after:    u64     // Bytes from there to the result
     held:     Array!{HeldWord}     // What a new block leads to, among what the caller gave
+    stale:    Array!{StaleWord}
 }
 
 impl ReleasePath
@@ -261,6 +282,11 @@ impl HeldWord
     func opEquals(me, other: HeldWord)->bool => .path == other.path and .offset == other.offset and .after == other.after
 }
 
+impl StaleWord
+{
+    func opEquals(me, other: StaleWord)->bool => .path == other.path and .offset == other.offset and .state == other.state
+}
+
 impl ReleaseSummary
 {
     // Returns whether both tell the same thing.
@@ -274,6 +300,7 @@ impl ReleaseSummary
                .releases.toSlice() == other.releases.toSlice() and
                .writes.toSlice() == other.writes.toSlice() and
                .held.toSlice() == other.held.toSlice() and
+               .stale.toSlice() == other.stale.toSlice() and
                .exposed.toSlice() == other.exposed.toSlice()
     }
 }
@@ -296,6 +323,8 @@ struct ReleaseAnalyzer
 {
     findings: Array!{ReleaseFinding}     // Mistakes of the last function
     summary:  ReleaseSummary             // What it does for its callers
+    module:   maybe *IrModule
+    uses:     maybe *VariableUses     // Those of the module
 
     private
     {
@@ -532,6 +561,7 @@ private impl ReleaseAnalyzer
         var kept   = 0_u64
         var hint   = 0_u64
         .renewed.clear()
+        .addStale(facts, other)
         for i in facts.words.count
         {
             // Paths that meet mostly hold the same words, in the same order.
@@ -539,13 +569,26 @@ private impl ReleaseAnalyzer
             let found = other.find(word.name, word.offset, hint)
             if found == other.words.count
             {
-                isLess = true
+                let value = .staleOf(facts, other, word.value, .firstOf(other, word))
+                isLess = isLess or value != word.value
+                if value.name != UnknownName
+                {
+                    word.value        = value
+                    facts.words[kept] = word
+                    kept              += 1
+                }
+
                 continue
             }
 
             hint = found + 1
-
-            if word.value != other.words[found].value
+            let stale = .staleOf(facts, other, word.value, other.words[found].value)
+            if stale.name != UnknownName
+            {
+                isLess     = isLess or word.value != stale
+                word.value = stale
+            }
+            else if word.value != other.words[found].value
             {
                 let met = NamedValue{name: .nameOf({.Meet, word.name, block, word.offset})}
                 isLess = isLess or word.value != met
@@ -615,6 +658,72 @@ private impl ReleaseAnalyzer
         }
 
         return isLess
+    }
+
+    // Adds the words that only `other` holds, where the field that `facts` never wrote led to a block that both released.
+    mtd addStale(facts, other: *ReleaseFacts)
+    {
+        for i in other.words.count
+        {
+            let word = other.words[i]
+            if not word.value.isNull() and not word.value.canNull or facts.find(word.name, word.offset, i) != facts.words.count
+            {
+                continue
+            }
+
+            let first = .firstOf(facts, word)
+            if .staleOf(facts, other, first, word.value).name != UnknownName
+            {
+                facts.words.add(NamedWord{word.name, word.offset, first})
+            }
+        }
+    }
+
+    // Returns what the function found in a word when it started, when `facts` never wrote it, and released what it leads to.
+    mtd const firstOf(facts: *const ReleaseFacts, word: NamedWord)->NamedValue
+    {
+        if facts.released.isEmpty() or not .isFirstIn(facts, {word.name, word.offset})
+        {
+            return {}
+        }
+
+        for ref item in facts.released
+        {
+            let name = ref .names[item.name]
+            if name.kind == .Word and name.parent == word.name and name.offset == word.offset
+            {
+                return {name: item.name}
+            }
+        }
+
+        return {}
+    }
+
+    // Returns the value that a field has on two paths which both released the block of one of them, when the other one is
+    // the same or null, or an unknown value.
+    mtd const staleOf(facts, other: *const ReleaseFacts, a, b: NamedValue)->NamedValue
+    {
+        if a.name == UnknownName or b.name == UnknownName or a.isLoose or b.isLoose
+        {
+            return {}
+        }
+
+        var result = a.isNull() ? b : a
+        if result.name == NumberName or result.offset != 0 or not a.isNull() and not b.isNull() and a.name != b.name
+        {
+            return {}
+        }
+
+        for known in [facts.stateOf(result.name), other.stateOf(result.name)]
+        {
+            if known == null or known.state != .Released
+            {
+                return {}
+            }
+        }
+
+        result.canNull = a.isNull() or b.isNull() or a.canNull or b.canNull
+        return result
     }
 
     // Returns whether a path brings another value for a name that the last turn of a loop gave to the one before.
@@ -806,24 +915,43 @@ private impl ReleaseAnalyzer
         }
     }
 
-    // Forgets what a function that nothing tells about can change.
-    mtd forgetAll()
+    // Forgets what a function that nothing tells about can change, `NoValue` being for one that is not known.
+    mtd forgetAll(function: u32)
     {
+        // A variable of the module that still leads to a released block matters to what comes next.
+        var kept: Array!{NamedWord}
+        for ref word in .now.words where word.name == GlobalName and .uses != null and not word.value.isLoose
+        {
+            let known = word.value.name < NumberName + 1 ? null : .now.stateOf(word.value.name)
+            if known != null and
+               known.state == .Released and
+               .uses.isLeftBy(unwrap .module, function, word.offset)
+            {
+                kept.add(word)
+            }
+        }
+
         .forget({}, 0)
         .now.isWild = true
         .now.writes.clear()
+        for ref word in kept
+        {
+            .setWord(word.name, word.offset, word.value)
+        }
     }
 
     // Returns whether the 8 bytes at a place are those that the function found there.
-    mtd const isFirst(place: NamedValue)->bool
+    mtd const isFirst(place: NamedValue)->bool => .isFirstIn(ref .now, place)
+
+    mtd const isFirstIn(facts: *const ReleaseFacts, place: NamedValue)->bool
     {
         let kind = .kindOf(place.name)
-        if .now.isWild or place.isLoose or kind != .Global and kind != .Parameter and kind != .Word
+        if facts.isWild or place.isLoose or kind != .Global and kind != .Parameter and kind != .Word
         {
             return false
         }
 
-        for ref write in .now.writes
+        for ref write in facts.writes
         {
             if write.name != place.name
                ? .canMeet(write.name, place.name)
@@ -926,6 +1054,12 @@ private impl ReleaseAnalyzer
 
         let name  = .names[value.name]
         let known = .now.stateOf(value.name)
+        if value.canNull
+        {
+            // It is only released again on the paths where it is null, for nothing.
+            return
+        }
+
         if isEnd
         {
             // The end of a value only releases what is still there.
@@ -1011,7 +1145,11 @@ private impl ReleaseAnalyzer
             {
                 .tested[inst.dst] = {{}, inst.op == .Ne, true}
             }
-            else if b.isNull() and a.name != UnknownName and a.offset == 0 and not a.isLoose
+            else if b.isNull() and
+                    a.name != UnknownName and
+                    a.offset == 0 and
+                    not a.isLoose and
+                    not a.canNull
             {
                 .tested[inst.dst] = {a, inst.op == .Eq}
             }
@@ -1176,7 +1314,7 @@ private impl ReleaseAnalyzer
                 .expose(value)
             }
 
-            .forgetAll()
+            .forgetAll(inst.op == .Call ? inst.a : NoValue)
             .setValue(inst.dst, inst.dst != NoValue and inst.type == .I64 ? .make() : {})
             .failAfter(inst)
             return
@@ -1203,6 +1341,20 @@ private impl ReleaseAnalyzer
             held.add(.follow(ref word.path, known.releases.count + known.writes.count + i + 2).after(word.after))
         }
 
+        var stale: Array!{NamedWord}
+        for ref word, i in known.stale
+        {
+            let part  = known.releases.count + known.writes.count + known.held.count + 2 * i + 2
+            let after = .follow(ref word.path, part)
+            let place = after.after(word.offset)
+            var value = word.state == .Null ? {name: NumberName} : .wordAt(place, (part + 1) * MaxSteps)
+            value.canNull = word.state == .Maybe and not value.isNull()
+            if place.name != UnknownName and not place.isLoose
+            {
+                stale.add(NamedWord{place.name, place.offset, value})
+            }
+        }
+
         for param in known.exposed where param < .given.count
         {
             .expose(.given[param])
@@ -1215,7 +1367,7 @@ private impl ReleaseAnalyzer
                 .forget({value.name, 0, true}, 0)
             }
 
-            .forgetAll()
+            .forgetAll(inst.op == .Call ? inst.a : NoValue)
         }
 
         for ref write, i in known.writes
@@ -1226,6 +1378,15 @@ private impl ReleaseAnalyzer
         for value, i in released
         {
             .release(value, isEnd, known.releases[i].isOwned, known.releases[i].param == NoValue)
+        }
+
+        for ref word in stale
+        {
+            let state = .now.stateOf(word.value.name)
+            if not word.value.canNull or state != null and state.state == .Released
+            {
+                .setWord(word.name, word.offset, word.value)
+            }
         }
 
         if known.hasPath and inst.type == .I64
@@ -1338,6 +1499,7 @@ private impl ReleaseAnalyzer
             }
         }
 
+        .findStale()
         for item in .leaving.exposed where item & ExposedParam
         {
             .summary.exposed.add(item & ~ExposedParam)
@@ -1354,6 +1516,33 @@ private impl ReleaseAnalyzer
             if .kindOf(word.value.name) == .Parameter and .describe(word.value.name, ref path)
             {
                 .summary.held.add(HeldWord{word.offset, path, word.value.offset})
+            }
+        }
+    }
+
+    // Finds the fields that the function wrote and that can still lead to a block that it released.
+    mtd findStale()
+    {
+        for ref item in .leaving.released where item.state == .Released and .kindOf(item.name) == .Word
+        {
+            let first = .names[item.name]
+            let index = .leaving.find(first.parent, first.offset)
+            var path: ReleasePath
+            if index == .leaving.words.count or
+               .isFirstIn(ref .leaving, {first.parent, first.offset}) or
+               not .describe(first.parent, ref path)
+            {
+                continue
+            }
+
+            let value = .leaving.words[index].value
+            if value.isNull()
+            {
+                .summary.stale.add(StaleWord{path, first.offset, .Null})
+            }
+            else if value.name == item.name and value.offset == 0 and not value.isLoose
+            {
+                .summary.stale.add(StaleWord{path, first.offset, value.canNull ? .Maybe : .Same})
             }
         }
     }

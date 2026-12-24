@@ -104,8 +104,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 - Evidence: on Windows 11, the tests of the module pass in release and in `devmode`, and the suites of
   `tests` give the same results as on Linux but for the points below.
-- Evidence: the code of the JIT has no unwind table there (`RtlAddFunctionTable`), so no debugger or handler of the
-  system can cross it.
 - Evidence: `safety/value_borrow_allocator.swg` fails on both systems: the expected `safety_err_runtime` does
   not come.
 - Evidence: a source that its `#global if` leaves out counts as passed, so the two systems cannot be compared by
@@ -819,3 +817,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   Windows `CONTEXT` what `Fault.handle` does with those of the Linux signal.
 - Done when: `python tools/tool.py unittests native -bc devmode` passes on Windows.
 - Related: std.compiler.017, std.compiler.036
+
+### std.compiler.103 — See that a function of another module always fails
+
+- Evidence: `python tools/tool.py unittests workspace` fails on
+  `verify_expectations/tests/cases/functional/lifecycle_summary.swg:125`: `unittest_err_not_raised`. The helper
+  `depUafAlwaysFailForReset` is in `api_static_provider`. The same functions in one module are reported; a callee that
+  fails on some paths only is not, which is what a caller of the other module seems to see.
+- Next: compare what the summary of the callee says about its success path inside its module and in an importer.
+- Done when: the workspace suite passes.

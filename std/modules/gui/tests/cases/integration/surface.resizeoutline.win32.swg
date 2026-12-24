@@ -22,30 +22,28 @@ func dragTo(window: HWND, x, y: s32)
 // pointer after the new one, and the next move corrects it.
 func settleDrag(app: *Application, surface: *Surface, x, y, right: s32)
 {
-    for 20
+    Threading.waitUntil("the outline to follow the pointer", func|app, surface, x, y, right|()->bool
     {
         dragTo(surface.win32Handle(), x, y)
         app.runFrame()
         var outline: RECT
         let trailingEdge = surface.borderResize.strips[3]
         Swag.require(IsWindowVisible(trailingEdge) and GetWindowRect(trailingEdge, ref outline))
-        if outline.right == right
-        {
-            return
-        }
-    }
-
-    Swag.require(false, "the outline does not follow the pointer")
+        return outline.right == right
+    })
 }
 
 func requireOutlineColor(surface: *Surface, x, y: s32)
 {
-    discard DwmFlush()
-    let accent       = surface.wnd.themeColors().signature
-    let dc           = GetDC(null)
-    let previewColor = GetPixel(dc, x, y)
-    discard ReleaseDC(null, dc)
-    Swag.require(previewColor == RGB(accent.r, accent.g, accent.b))
+    let accent = surface.wnd.themeColors().signature
+    Threading.waitUntil("the desktop to show the outline in the accent color", func|accent, x, y|()->bool
+    {
+        discard DwmFlush()
+        let dc           = GetDC(null)
+        let previewColor = GetPixel(dc, x, y)
+        discard ReleaseDC(null, dc)
+        return previewColor == RGB(accent.r, accent.g, accent.b)
+    })
 }
 
 // The native size, render context and view stay unchanged until the captured drag ends.

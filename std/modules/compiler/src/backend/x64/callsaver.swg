@@ -65,7 +65,14 @@ impl Allocator
             }
         }
 
-        for reg in abi.intOrder where .used & abi.calleeSaved & (1_u32 << reg)
+        // Some instructions write such registers themselves.
+        var written = 0_u32
+        for clobber in .clobbers
+        {
+            written |= clobber.mask
+        }
+
+        for reg in abi.intOrder where .used & abi.calleeSaved & ~written & (1_u32 << reg)
         {
             .giveBack(body, abi, reg)
         }
@@ -112,7 +119,7 @@ impl Allocator
         var next  = .heads[reg]
         while next != NoValue
         {
-            if count == MaxValues
+            if count == MaxValues or .intervals[next].saved != NoValue
             {
                 return
             }

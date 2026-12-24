@@ -130,11 +130,13 @@ func writeFunction(program: *Program, index: u32)
         lowerFunction(program, index)
     }
 
-    if not isView and program.texts != index + 1 or program.function(index).version == versionOf(program)
+    if not isView and program.texts != index + 1 or program.function(index).written == versionOf(program)
     {
         return
     }
 
+    let target = program.function(index).target
+    let known  = #copy program.module.functions[target]
     if isView
     {
         lowerView(program, index)
@@ -144,7 +146,59 @@ func writeFunction(program: *Program, index: u32)
         lowerTexts(program, index)
     }
 
-    program.function(index).version = versionOf(program)
+    // Few of the types that are met change it, and the code that calls it can stay as an evaluation optimized it.
+    let info = program.function(index)
+    info.written = versionOf(program)
+    if info.version == 0 or not isSameCode(ref known, ref program.module.functions[target])
+    {
+        info.version = info.written
+    }
+}
+
+// Returns whether two versions of a function without stack variables run the same instructions.
+private func isSameCode(a, b: *const IrFunction)->bool
+{
+    if a.code.count != b.code.count or
+       a.blocks.count != b.blocks.count or
+       a.values.count != b.values.count or
+       a.arguments.count != b.arguments.count or
+       a.slots.count + b.slots.count != 0
+    {
+        return false
+    }
+
+    for ref inst, i in a.code
+    {
+        let other = ref b.code[i]
+        if inst.op != other.op or
+           inst.type != other.type or
+           inst.dst != other.dst or
+           inst.a != other.a or
+           inst.b != other.b or
+           inst.position != other.position or
+           inst.detail != other.detail or
+           inst.imm != other.imm
+        {
+            return false
+        }
+    }
+
+    for ref block, i in a.blocks where block.first != b.blocks[i].first or block.count != b.blocks[i].count
+    {
+        return false
+    }
+
+    for type, i in a.values where type != b.values[i]
+    {
+        return false
+    }
+
+    for value, i in a.arguments where value != b.arguments[i]
+    {
+        return false
+    }
+
+    return true
 }
 
 // Returns a number that changes when a type is described or when a name is declared, and is never zero.

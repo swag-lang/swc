@@ -453,7 +453,7 @@ ships; history lives in Git, not here.
   remaining gradients, and compare packed source-over with the row-wise scalar path.
 - Done when: each retained kernel beats callback dispatch and existing behavior holds for supported
   formats, alpha, odd widths, stride, overlap and tails.
-- Related: std.core.042, std.core.043, compiler.codegen.022
+- Related: std.core.042, std.core.043, std.compiler.082
 
 ### std.pixel.041 — Vectorize the remaining convolution, resize, smart-crop and Haar kernels
 
@@ -464,7 +464,7 @@ ships; history lives in Git, not here.
   gathers where they perform better.
 - Done when: representative large images show per-stage gains. Preserve the existing resize
   bounds of one integer unit or 1e-6 for RGBAF32, exact 8-bit alpha and odd-width fusion parity.
-- Related: std.core.044, compiler.codegen.022
+- Related: std.core.044, std.compiler.082
 
 ### std.pixel.042 — Add profitable packed paths to the remaining image filters
 

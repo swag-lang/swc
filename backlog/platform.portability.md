@@ -689,7 +689,7 @@ products.
   exact command; existing double-click behavior remains intact; and moving the checkout and
   rerunning setup refreshes stale interpreter paths, and removal instructions undo installed
   associations.
-- Related: compiler.build.016
+- Related: std.compiler.058
 
 ### platform.portability.081 — Foreign vector ABIs are unavailable
 
@@ -780,7 +780,7 @@ products.
   `cast(*void)`.
 - Done when: the four OLE objects compose their interface, the recovery is a checked descent,
   and no comment in the file asks a field to stay first.
-- Related: compiler.safety.033
+- Related: std.compiler.046
 
 ### platform.portability.091 — Finish the validation of the fault boundary on Linux
 
@@ -887,7 +887,7 @@ products.
 - Done when: dispatch is cached, testable with a forced feature ceiling, works in JIT and native
   builds, and one runtime or codec kernel selects a measured optional-feature variant while retaining its
   baseline implementation.
-- Related: compiler.codegen.020.
+- Related: std.compiler.082.
 
 ### platform.portability.105 — Verify native binding signatures against platform headers
 
@@ -901,7 +901,7 @@ products.
   bindings once it can compare widths, signedness and calling conventions.
 - Done when: changing either failing lock probe back to `BOOL` fails validation before running
   the program.
-- Related: compiler.safety.007.
+- Related: std.compiler.044.
 
 ### platform.portability.106 — Offer a native Wayland GUI backend
 

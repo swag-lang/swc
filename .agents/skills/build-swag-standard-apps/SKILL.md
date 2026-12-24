@@ -1,6 +1,6 @@
 ---
 name: build-swag-standard-apps
-description: Build, migrate, rename, review, style, package, and test official Swag desktop applications under bin/apps to the Silence charter. Use whenever adding or changing an app shipped with the compiler, promoting an external Swag app into bin/apps, changing an official app name, icon or command wording, revising its window, its lens commands, its shared components (lens, sheet, inspector, mini-bar, dock) or its layout, or integrating its build, smoke, unit, golden, packaging, or privileged integration tests.
+description: Build, migrate, rename, review, style, package, and test official Swag desktop applications under apps to the Silence charter. Use whenever adding or changing an app shipped with the compiler, promoting an external Swag app into apps, changing an official app name, icon or command wording, revising its window, its lens commands, its shared components (lens, sheet, inspector, mini-bar, dock) or its layout, or integrating its build, smoke, unit, golden, packaging, or privileged integration tests.
 ---
 
 # Build Swag Standard Apps
@@ -23,7 +23,7 @@ is built to match them. What each application still lacks is tracked in
 3. Open the charter pictures of the surface you change, in both themes, and keep them open.
 4. Before changing visible English text, read `../write-swag-compiler-messages/SKILL.md`. Before
    changing a command label, read *Word The Commands* below.
-5. When a public `bin/` declaration changes, read `../design-swag-bin-modules/SKILL.md` and
+5. When a public declaration of a workspace changes, read `../design-swag-bin-modules/SKILL.md` and
    `../write-swag-public-api-docs/SKILL.md`.
 6. Before choosing the migration boundary, look at the whole application: its tests, resources,
    licences, workspace scripts, artifact layout, and every reference to it in the repository.
@@ -49,7 +49,7 @@ without hiding those contracts behind framework ceremony.
   same debt.
 - Prefer ordinary language features: typed fields, receiver methods, `with` construction,
   contextual conversion, direct returns, scope-bound cleanup.
-- Treat application work as a probe of `bin/std`. If a clean implementation needs an app-local
+- Treat application work as a probe of `std`. If a clean implementation needs an app-local
   workaround, copied control behaviour, or glue that other applications would also need, improve
   the standard module and its tests first. **The lens, the sheet, the inspector, the mini-bar, the
   dock, the hint line, the toast, the section label and the quiet menu are toolkit components. An
@@ -106,8 +106,8 @@ theme-atlas glyph, another app's icon or a letter tile.
    ```powershell
    py -3 tools/apps/package-app-icon.py `
        generated-master.png `
-       --png bin/apps/modules/<application>/datas/appicon.png `
-       --ico bin/apps/modules/<application>/datas/appicon.ico
+       --png apps/modules/<application>/datas/appicon.png `
+       --ico apps/modules/<application>/datas/appicon.ico
    ```
 
 6. Set `BuildCfg.resAppIcoFileName` in `module.swg`, with a path relative to the module folder.
@@ -178,7 +178,7 @@ they do not copy that drawing code. Custom previews may supply the content insid
 while the common helper retains the frame, state and caption treatment.
 
 The charter's Shared components section and the pictures describe what each component looks
-like. The toolkit types live in `bin/std/modules/gui/src/controls/lens` and
+like. The toolkit types live in `std/modules/gui/src/controls/lens` and
 `controls/floating`, are shown together on the Components page of `gui10`, and are covered by
 `lens.swg` and `floating.swg`:
 
@@ -475,12 +475,12 @@ Pixel.Testing.assertImageGolden(ref image, "surface.encre")
 
 ## Keep The Workspace Shippable
 
-- Keep every standard application in the `bin/apps` workspace, as
-  `bin/apps/modules/<application>` with `module.swg`, `src/`, `tests/cases/` and a
+- Keep every standard application in the `apps` workspace, as
+  `apps/modules/<application>` with `module.swg`, `src/`, `tests/cases/` and a
   root-level `datas/` for icons and other immutable resources. Test fixtures go in
   `tests/fixtures/<extension>/`. Lay out tests as described in
   [modify-swag-codebase](../modify-swag-codebase/SKILL.md).
-- Put a genuinely shared application helper directly under `bin/apps/modules`. Compile one
+- Put a genuinely shared application helper directly under `apps/modules`. Compile one
   application's viewers and optional backends into its own module. Do not create loadable plugin
   modules or a special build path in `python tools/tool.py apps`.
 - A module that normally emits a library selects an executable backend for `#test` when its

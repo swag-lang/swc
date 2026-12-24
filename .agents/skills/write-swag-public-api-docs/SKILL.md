@@ -1,6 +1,6 @@
 ---
 name: write-swag-public-api-docs
-description: Write and review documentation comments for public Swag APIs under bin/, including runtime and standard modules, module overviews, examples and reference prose, Swag.NoDoc exclusions, symbol links, and supported Markdown. Use whenever adding or changing public declarations or documentation comments in bin/runtime, bin/std, or another documented bin workspace.
+description: Write and review documentation comments for public Swag APIs in the Swag workspaces, including runtime and standard modules, module overviews, examples and reference prose, Swag.NoDoc exclusions, symbol links, and supported Markdown. Use whenever adding or changing public declarations or documentation comments in runtime, std, or another documented bin workspace.
 ---
 
 # Write Swag Public API Docs

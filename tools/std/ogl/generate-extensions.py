@@ -6,7 +6,7 @@ context is created, so a program starts without OpenGL installed. Every later co
 vendor extension is resolved from the current context at run time. Each function resolved at run
 time needs a function pointer variable and a wrapper that calls through it. Those are generated here
 from `extensions.decl`, the list of the signatures, and written into the marked regions of the
-binding files under `bin/std/modules/pixel/src/device/ogl/api/`, plus two resolver files:
+binding files under `std/modules/pixel/src/device/ogl/api/`, plus two resolver files:
 `ogl.extensions.swg` holds `glInitExtensions` and `ogl.1.1.resolve.linux.swg` holds `resolveOpenGl11`.
 
     python tools/std/ogl/generate-extensions.py          rewrite the generated regions
@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-API = ROOT / 'bin/std/modules/pixel/src/device/ogl/api'
+API = ROOT / 'std/modules/pixel/src/device/ogl/api'
 DECL = Path(__file__).with_name('extensions.decl')
 INIT = API / 'ogl.extensions.swg'
 CORE = ('ogl.1.1', 0)

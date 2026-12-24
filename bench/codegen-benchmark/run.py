@@ -79,7 +79,7 @@ def main():
     parser.add_argument('--only', choices=('code', 'compile'), help='measure the generated code or the compile times')
     args = parser.parse_args()
     env = dict(os.environ)
-    env.setdefault('SWAG_PATH', str(HERE.parents[1] / 'bin'))
+    env.setdefault('SWAG_PATH', str(HERE.parents[1]))
     compiler = str(Path(args.compiler).resolve())
     if args.only != 'compile':
         run_kernels(args, compiler, env)

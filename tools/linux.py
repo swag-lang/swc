@@ -17,7 +17,7 @@ configuration=$4
 shift 4
 cd "$source"
 export SWAG_SOURCE="$source"
-export SWAG_PATH="$source/bin"
+export SWAG_PATH="$source"
 swc="$source/tools/compiler/swc/.output"
 export TMPDIR="$(dirname "$source")/tmp"
 export PATH="$swc/release:$PATH"

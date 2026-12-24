@@ -4,7 +4,7 @@ This domain owns the native concurrency model: structured tasks, checked memory 
 computation, suspension, cancellation, and the runtime contract that connects them. It covers
 both simultaneous CPU execution and concurrent operations that mostly wait.
 
-All new Swag types of this concurrency system belong to `bin/runtime`. Library algorithms and
+All new Swag types of this concurrency system belong to `runtime`. Library algorithms and
 consumer migration stay in [std.core.md](std.core.md), general memory-safety prerequisites in
 [std.compiler.md](std.compiler.md), and operating-system adapters in
 [platform.portability.md](platform.portability.md).
@@ -128,7 +128,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.006 — Ready lists are sharded per worker; spinning and core classes remain open
 
-- Evidence: `bin/runtime/scheduler.swg` keeps one ready list and lock per worker, plus one shared
+- Evidence: `runtime/scheduler.swg` keeps one ready list and lock per worker, plus one shared
   list for other threads. A worker pushes and pops the newest node of its own list and steals the
   oldest node of another worker's list; every thread takes the newest node of the shared list, so
   a submitter that joins its children oldest first meets the workers only at the end. A node
@@ -212,7 +212,7 @@ of simplicity when every useful helper needs an unchecked contract.
   together. Swag Scope’s video queue coordinates producer and consumer with `Swag.Mutex` and
   `Swag.Condition`. [Tokio’s bounded channel](https://docs.rs/tokio/latest/tokio/sync/mpsc/index.html)
   documents backpressure, endpoint ownership and draining after closure.
-- Next: define the bounded, rendezvous, and one-shot forms in `bin/runtime`, with their endpoint,
+- Next: define the bounded, rendezvous, and one-shot forms in `runtime`, with their endpoint,
   selection, and rejected-message types. Settle endpoint clone and drop behavior, draining after
   close, ownership of a moved message rejected before acceptance, and the single commit point of a
   selection before adding any Core convenience function.
@@ -287,13 +287,13 @@ of simplicity when every useful helper needs an unchecked contract.
   borrows returned in a closure or stored in a task from an outer lexical scope. Local destructor
   ordering also matters: a task declared before its captured source joins after that source is
   destroyed. Borrow merges retain the shortest local lifetime across captures, fields and flow
-  alternatives. `bin/unittests/sanity/borrow_escape_drop_order.swg` exercises these cases. Two
+  alternatives. `tests/sanity/borrow_escape_drop_order.swg` exercises these cases. Two
   partitions writing the same element and a captured pointer whose pointee is mutated elsewhere
   are still accepted.
 - Linked-storage gap: the group no longer demonstrates it. `Swag.TaskGroup` holds its first
   children itself, so `reserveChild` can return a pointer into the group, `spawn` feeds a
   stores-into-group summary, and `groupBeforeCapture` in
-  `bin/unittests/sanity/borrow_escape_drop_order.swg` is rejected with its expected diagnostic.
+  `tests/sanity/borrow_escape_drop_order.swg` is rejected with its expected diagnostic.
   The rule itself did not change: only block pointers carry owned payload, because treating every
   `*T` as owned would confuse parent and callback back-references with ownership, so a child
   reached solely through `blocks: *GroupBlock?` is still invisible to the ownership analysis.
@@ -332,8 +332,8 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.017 — A frame of fine-grained jobs stops scaling past one worker
 
-- Evidence: `Core.Threading.TaskGraph` (`bin/std/modules/core/src/thread/taskgraph.swg`) now runs
-  each job as a `Swag.Work`, the light unit of `bin/runtime/work.swg` (a closure and a priority,
+- Evidence: `Core.Threading.TaskGraph` (`std/modules/core/src/thread/taskgraph.swg`) now runs
+  each job as a `Swag.Work`, the light unit of `runtime/work.swg` (a closure and a priority,
   no outcome, notification, cancellation scope or error owner), and waits with
   `Swag.helpUntil`, which runs ready pool work instead of sleeping. On a 4-core Linux sandbox
   (release, trivial bodies, best of ten; before the change in parentheses, when jobs were
@@ -356,7 +356,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.018 — Admit background work by the memory Windows can still commit
 
-- Evidence: `BackgroundBudget` (`bin/runtime/workpressure.swg`) admits one background body when the
+- Evidence: `BackgroundBudget` (`runtime/workpressure.swg`) admits one background body when the
   available commit falls below an eighth of the commit limit. Under a Windows-managed page file that
   limit grows on demand. A 32 GB machine opening the Bistro exterior had 10 GB of physical memory
   free and 0.6 to 1.4 GB of commit left, below the reserve of about 4.7 GB, so the pool ran

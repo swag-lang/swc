@@ -19,14 +19,14 @@ class ToolTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         (self.root / 'tools').mkdir()
-        (self.root / 'bin').mkdir()
+        (self.root / 'apps').mkdir()
         for configuration in ('release', 'devmode'):
             directory = self.swc(configuration).parent
             directory.mkdir(parents=True)
             for name in ('swc', 'swc.exe'):
                 (directory / name).touch()
         for module in ('sandbox_consumer', 'runtime_context_dynamic_consumer', 'runtime_context_dynamic_dll'):
-            (self.root / 'bin/unittests/workspace/modules' / module).mkdir(parents=True)
+            (self.root / 'tests/workspace/modules' / module).mkdir(parents=True)
         self.stages = []
         self.environment = {}
         self.keep_going = False
@@ -58,14 +58,14 @@ class ToolTests(unittest.TestCase):
 
                 self.invoke(['std', 'build', 'core'], windows=windows, environment={'SWC_COMPILER': str(other)})
                 self.assertEqual(self.stages[0].command[0], str(other))
-                self.assertIn(str(self.root / 'bin/std'), self.stages[0].command)
+                self.assertIn(str(self.root / 'std'), self.stages[0].command)
 
                 local.unlink()
                 with self.assertRaisesRegex(ValueError, 'compiler not found.*tool.py swc'):
                     self.invoke(['std', 'build', 'core'], windows=windows)
 
     def test_golden_accept_needs_no_compiler_and_preserves_unrelated_files(self):
-        folder = self.root / 'bin/std/modules/fixture/tests/goldens'
+        folder = self.root / 'std/modules/fixture/tests/goldens'
         folder.mkdir(parents=True)
         (folder / 'image.png').write_bytes(b'old image')
         (folder / 'image.actual.png').write_bytes(b'reviewed image')
@@ -91,7 +91,7 @@ class ToolTests(unittest.TestCase):
             self.invoke(['goldens', 'unexpected'])
 
     def test_coverage_keeps_suite_configuration_and_failure_boundaries(self):
-        test = self.root / 'bin/apps/modules/scope/tests/cases/golden/menu with spaces.swg'
+        test = self.root / 'apps/modules/scope/tests/cases/golden/menu with spaces.swg'
         test.parent.mkdir(parents=True)
         test.write_text('#[Swag.TestTag("golden")]\n#test {}\n')
         for suite, configuration, excludes_goldens in (
@@ -119,7 +119,7 @@ class ToolTests(unittest.TestCase):
             self.invoke(['coverage', '--suite', 'goldens', '--configuration', 'devmode'])
 
     def test_coverage_parity_discovers_render_tests(self):
-        case = self.root / 'bin/std/modules/pixel/tests/cases/integration/parity.ogl.swg'
+        case = self.root / 'std/modules/pixel/tests/cases/integration/parity.ogl.swg'
         case.parent.mkdir(parents=True)
         case.write_text('#[Swag.TestTag("integration.renderer.opengl")]\n#test {}\n')
         self.invoke(['coverage', '--suite', 'parity'], windows=True)
@@ -137,7 +137,7 @@ class ToolTests(unittest.TestCase):
             self.assertIn('doc', stage.command)
             self.assertEqual(stage.command[0], str(self.swc('devmode', 'swc.exe')))
 
-        source = self.root / 'bin/examples/scripts/drawing.swgs'
+        source = self.root / 'examples/scripts/drawing.swgs'
         source.parent.mkdir(parents=True)
         source.touch()
         self.invoke(['scripts', 'run', 'drawing', '--run-arg', 'two words'])
@@ -153,7 +153,7 @@ class ToolTests(unittest.TestCase):
         with patch.object(tool, 'execute', return_value=0) as execute, \
              patch.object(tool, 'package_vault') as package, \
              patch.object(tool.subprocess, 'call', return_value=7) as run:
-            self.assertEqual(tool.run_vault_integration(compiler, self.root / 'bin', [], {}), 7)
+            self.assertEqual(tool.run_vault_integration(compiler, self.root, [], {}), 7)
         execute.assert_called_once()
         stage, = execute.call_args.args[0]
         self.assertIn('vault.integration', stage.command)
@@ -166,7 +166,7 @@ class ToolTests(unittest.TestCase):
 
     def test_functional_pass_uses_same_suites_on_both_hosts(self):
         for workspace, tag in (('std', 'golden'), ('std', 'stress'), ('apps', 'golden'), ('reference', 'stress')):
-            path = self.root / f'bin/{workspace}/modules/fixture/tests/cases/{tag}.swg'
+            path = self.root / f'{workspace}/modules/fixture/tests/cases/{tag}.swg'
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'#[Swag.TestTag("{tag}")]\n#test {{}}\n', encoding='utf-8')
         for windows in (False, True):
@@ -192,10 +192,10 @@ class ToolTests(unittest.TestCase):
     def test_tagged_passes_use_case_owners_and_keep_independent_stages(self):
         for workspace, case, tag in (('std', 'scene.swg', 'golden'), ('examples', 'example.swg', 'golden'),
                                      ('apps', 'large.swg', 'stress'), ('reference', 'stress.swg', 'stress')):
-            path = self.root / f'bin/{workspace}/modules/fixture/tests/cases/nested' / case
+            path = self.root / f'{workspace}/modules/fixture/tests/cases/nested' / case
             path.parent.mkdir(parents=True)
             path.write_text(f'#[Swag.TestTag("{tag}")]\n#test {{}}\n', encoding='utf-8')
-        prose = self.root / 'bin/reference/modules/fixture/src/guide.swg'
+        prose = self.root / 'reference/modules/fixture/src/guide.swg'
         prose.parent.mkdir(parents=True)
         prose.write_text('#[Swag.TestTag("golden")]\n', encoding='utf-8')
 
@@ -228,10 +228,10 @@ class ToolTests(unittest.TestCase):
             ('apps', 'vault', 'resident.win32.swg', 'integration.application.journey'),
         )
         for workspace, module, case, tag in fixtures:
-            path = self.root / f'bin/{workspace}/modules/{module}/tests/cases' / case
+            path = self.root / f'{workspace}/modules/{module}/tests/cases' / case
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'#[Swag.TestTag("{tag}")]\n#test {{}}\n', encoding='utf-8')
-        guarded_case = self.root / 'bin/apps/modules/vault/tests/cases/mount.swg'
+        guarded_case = self.root / 'apps/modules/vault/tests/cases/mount.swg'
         guarded_case.write_text('#global if #os == Swag.TargetOs.Linux\n'
                                 '#[Swag.TestTag("integration.filesystem.fuse")]\n#test {}\n', encoding='utf-8')
 
@@ -263,7 +263,7 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn('integration.host.windows', output.getvalue())
 
     def test_smoke_pass_routes_windows_scripts_and_both_native_workspaces(self):
-        scripts = self.root / 'bin/examples/scripts'
+        scripts = self.root / 'examples/scripts'
         scripts.mkdir(parents=True)
         (scripts / 'example.swgs').touch()
         for windows in (False, True):
@@ -280,7 +280,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual([stage.name for stage in self.stages], ['native'])
 
     def test_source_suites_keep_generated_files_under_common_output_root(self):
-        source_root = self.root / 'bin/unittests'
+        source_root = self.root / 'tests'
         output_root = source_root / '.output'
         for windows in (False, True):
             for suite in tool.SOURCE_SUITES:
@@ -298,7 +298,7 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(tool.option_value(stage.command, ('--out-dir',), ''), 'custom output')
             self.assertEqual(tool.option_value(stage.command, ('--work-dir',), ''), 'custom work')
         isolated = self.root / 'isolated'
-        stages = tool.source_stages(self.swc('release'), self.root / 'bin', 'native', [], output_root=isolated)
+        stages = tool.source_stages(self.swc('release'), self.root, 'native', [], output_root=isolated)
         for stage in stages:
             for option, folder in (('--out-dir', 'out'), ('--work-dir', 'work')):
                 path = Path(tool.option_value(stage.command, (option,), ''))
@@ -374,7 +374,7 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn('SWAG_RUNTIME_THREADS', self.environment)
 
     def test_external_compiler_and_exit_status_are_preserved(self):
-        other = self.root / 'bin/other'
+        other = self.root / 'other'
         other.touch()
         self.assertEqual(self.invoke(['reference'], environment={'SWC_COMPILER': str(other)}, result=7), 7)
         self.assertEqual(self.stages[0].command[0], str(other))

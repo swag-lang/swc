@@ -11,7 +11,7 @@ the M whose distribution best matches the normalized GGX lobe times the cosine:
     f(v, l) cos = D(h) Vis(l, v) (n.l) / norm
 
 with the GGX distribution D and the height-correlated Smith visibility Vis of
-`bin/std/modules/prism/src/lighting/shaders/brdf.glsl`. The magnitude `norm` is not stored: the
+`std/modules/prism/src/lighting/shaders/brdf.glsl`. The magnitude `norm` is not stored: the
 split-sum table of `Prism.Environment` (red plus green) is the same integral, and its red and
 green split it by the Schlick Fresnel weight.
 

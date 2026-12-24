@@ -1,0 +1,91 @@
+// @LICENCE: BSD-3-Clause
+// @ORIGIN: Go standard library, https://github.com/golang/go
+// @MODIFIED: Ported and modified for Swag.
+// @NOTICE: /THIRDPARTY.md#go-standard-library
+
+#global public
+#global namespace Math
+
+using Swag
+
+// Returns the full 128-bit product of `x` and `y`, split into its high and low 64-bit halves.
+#[Swag.Inline]
+func mulU64(x, y: u64)->{ hi: u64, lo: u64 }
+{
+    var high: u64
+    let low = Swag.mulWide(x, y, ref high)
+    return {hi: high, lo: low}
+}
+
+// Stores a signed 128-bit integer in two's complement, as two 64-bit halves.
+struct Int128
+{
+    public
+    {
+        lo: u64     // Low 64 bits
+        hi: s64     // High 64 bits, which carry the sign
+    }
+}
+
+impl Int128
+{
+    // Returns a negative value, zero, or a positive value as this value is less than, equal to, or greater than `other`.
+    mtd const opCompare(other: Int128)->s32
+    {
+        if .hi != other.hi
+        {
+            return .hi <=> other.hi
+        }
+
+        return .lo <=> other.lo
+    }
+
+    // Returns this value converted to `f64`.
+    //
+    // Values beyond 2^53 in magnitude lose their low bits, as with any conversion to `f64`.
+    mtd const opCast()->f64
+    {
+        const Shift64: f64 = cast #bit (f64, 0x43F0000000000000)     // 2^64
+        if .hi < 0
+        {
+            if .lo == 0
+            {
+                return cast(f64, (.hi * Shift64))
+            }
+
+            let lo = cast(f64, (~.lo + 1))
+            let hi = cast(f64, ~.hi) * Shift64
+            return -(lo + hi)
+        }
+
+        return cast(f64, (.lo + .hi * Shift64))
+    }
+
+    // Returns the exact 128-bit product of `x` and `y`.
+    //
+    // Unlike a 64-bit multiplication, it cannot overflow, including for `Swag.S64.Min`.
+    #[Swag.Safety(.Overflow, false)]
+    func mul(x, y: s64)->Int128
+    {
+        let negate   = (x < 0) != (y < 0)
+        let {hi, lo} = mulU64(cast(u64, x < 0 ? -x : x), cast(u64, y < 0 ? -y : y))
+
+        var result = Int128{lo, cast(s64, hi)}
+
+        // Restore the sign in two's complement.
+        if negate
+        {
+            if result.lo == 0
+            {
+                result.hi = -result.hi
+            }
+            else
+            {
+                result.hi = ~result.hi
+                result.lo = ~result.lo + 1
+            }
+        }
+
+        return result
+    }
+}

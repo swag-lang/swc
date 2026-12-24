@@ -1,7 +1,7 @@
 # Swag Scope Hexadecimal Viewer Backlog
 
 This backlog covers the read-only hexadecimal viewer under
-`bin/apps/modules/swagscope/src/viewers/hex`. The grid reads local files in bounded windows. See
+`apps/modules/swagscope/src/viewers/hex`. The grid reads local files in bounded windows. See
 [app.scope.md](app.scope.md) for window and document lifecycle work and
 [app.scope.viewers.md](app.scope.viewers.md) for shared viewer contracts.
 

@@ -306,7 +306,7 @@ In a circular scan, a named partner index can expose what the comparison means w
 wraparound rule: calculate `matchIndex = (i + offset) % values.length`, then compare against
 `values[matchIndex]`. Keep `offset` visible when it describes the algorithm, such as `1` for the
 next item or half the sequence length for its opposite. See the two inverse-captcha examples in
-`bin/examples/modules/aoc2017/`.
+`examples/modules/aoc2017/`.
 
 When a loop counts matching records, `if matches do total += 1` shows the counting rule directly.
 Avoid converting the predicate to an integer just to add it to the total; that hides the condition

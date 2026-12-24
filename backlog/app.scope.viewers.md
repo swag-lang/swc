@@ -15,7 +15,7 @@ or annotations. Pre-authored EPUB Media Overlay audio is a reading feature; writ
 the publication and text-to-speech are out of scope, not parity gaps or planned work. The proposed
 resume position belongs to Swag's app-owned state; visual navigation aids do not change the book.
 The market documentation was last checked on 2026-12-10. Current implementation details are in the
-[application README](../bin/apps/modules/swagscope/README.md).
+[application README](../apps/modules/swagscope/README.md).
 
 The product gate applies to every viewer: one offline executable; all shipped decoders and viewers
 implemented in Swag; no separately installed codec, renderer, helper binary or service; bounded
@@ -31,7 +31,7 @@ fidelity and common navigation follow, then advanced inspection and new format s
 Complete the formats already registered before adding more. A format counts as readable only when
 its primary content opens in the intended order, navigation works, search or selection works where
 meaningful, large or damaged input remains bounded, and unsupported content is named rather than
-silently omitted. The [fixture matrix](../bin/apps/modules/swagscope/tests/README.md)
+silently omitted. The [fixture matrix](../apps/modules/swagscope/tests/README.md)
 records named and real-world variants; app.scope.viewers.009 tracks the remaining behavior and
 performance checks per format. Implement every viewer and decoder in Swag without external viewer
 libraries. Ship the built-in readers in one executable, with no separately installed codecs,
@@ -447,7 +447,7 @@ Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` an
 Archive, which lists members without interpreting document or page order. Compound `.vsd` and
 `.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
 including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
-Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
+Hex fallbacks. [Reader registry](../apps/modules/swagscope/src/viewerpluginregistry.swg)
 
 Text opens standalone `.eml` by default. The optional Binary report shows the decoded envelope,
 searchable plain-text parts, and attachment names and media types. It shows a byte count when
@@ -502,7 +502,7 @@ unsupported shapes or linked resources. Inspection is bounded to 32 pages, 16 la
 report shows the saved task outline, dates, predecessors and milestone fields with links to their
 source byte ranges. Inspection accepts up to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader
 still needs a redistributable specimen.
-[Fixture attribution](../bin/apps/modules/swagscope/tests/README.md#swag-scope-fixture-sources-and-licences)
+[Fixture attribution](../apps/modules/swagscope/tests/README.md#swag-scope-fixture-sources-and-licences)
 
 For CAD, the generated ASCII R12 DXF opens as selectable Text. Its optional Binary report exposes
 the saved 120 x 80 model-space bounds, layers, `LINE`, `ARC`, `CIRCLE`, `TEXT` and `SOLID` with

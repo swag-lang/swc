@@ -7,7 +7,7 @@ using Core, Pixel
 #[Swag.Propagate]
 func generate(name: string, sizes: [..] const s32, units: f32, limit: s32) fail
 {
-    let folder  = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../../../bin/std/modules/gui/src/theme")
+    let folder  = Path.combine(unwrap Path.directoryName(#curlocation.fileName), "../../../std/modules/gui/src/theme")
     let source  = File.readAllText(Path.combine(folder.toString(), Format.toString("%.svg", name).toString()))
     let drawing = Svg.Drawing.parse(source.toString())
     for size in sizes

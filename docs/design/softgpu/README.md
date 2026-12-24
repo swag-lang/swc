@@ -1,7 +1,7 @@
 # SoftGpu
 
 SoftGpu is a CPU software GPU. It is the engine under Prism's software device and lives in the
-Prism module, in `bin/std/modules/prism/src/device/cpu/softgpu/`, as `Prism.SoftGpu`. It parses and
+Prism module, in `std/modules/prism/src/device/cpu/softgpu/`, as `Prism.SoftGpu`. It parses and
 executes SPIR-V, samples image textures, rasterizes primitives and merges fragment outputs. It
 knows nothing of the rest of Prism, depends on Core only, and uses `Core.Math` for general
 floating-point operations.
@@ -164,4 +164,4 @@ cases, in `softgpu/spirv/checks.swg`.
 ## Validation
 
 Run `python3 tools/tool.py std test --module prism --test-file /softgpu/` for its functional tests.
-Its GLSL and SPIR-V fixtures are documented in `bin/std/modules/prism/tests/fixtures/spirv/README.md`.
+Its GLSL and SPIR-V fixtures are documented in `std/modules/prism/tests/fixtures/spirv/README.md`.

@@ -15,14 +15,14 @@ Make every message concise on the surface and exact underneath. Swag is direct w
 
 Typical surfaces include:
 
-- the diagnostics that the compiler module writes, under `bin/std/modules/compiler/src`
+- the diagnostics that the compiler module writes, under `std/modules/compiler/src`
 - diagnostic builders, assertion reports, and hardware-exception reports
 - semantic, generic, overload, code-generation, linker, and JIT paths
 - command descriptions, usage, and configuration help
 - progress, statistics, dry-run, test, and developer-validation output
 - runtime panic, stack trace, safety, and allocator reports
 
-GUI string tables under `bin/` are not compiler output. Their command labels (menus, lens entries,
+GUI string tables in the Swag workspaces are not compiler output. Their command labels (menus, lens entries,
 buttons, dialog actions, tabs, command tooltips) use title-style capitalization in English, and
 their messages are plain localized sentences; both rules live in
 [build-swag-standard-apps](../build-swag-standard-apps/SKILL.md#word-the-commands).
@@ -229,7 +229,7 @@ Point the first span at the smallest expression or token that proves the primary
 
 Add a secondary span only when it answers a separate question, such as where a type was fixed, a symbol was declared, or generated code originated. Label it: an unlabeled extra span is only a position.
 
-Add cases under `bin/unittests/errors` for meaningful source-diagnostic variants such as end-of-line recovery, alternate syntax contexts, ambiguous spans, generic deduction conflicts, overload stopping points, and generated expansion provenance. Test command-line, linker, backend, runtime, and internal-only diagnostics at their real boundaries.
+Add cases under `tests/errors` for meaningful source-diagnostic variants such as end-of-line recovery, alternate syntax contexts, ambiguous spans, generic deduction conflicts, overload stopping points, and generated expansion provenance. Test command-line, linker, backend, runtime, and internal-only diagnostics at their real boundaries.
 
 ## Verify The Result
 

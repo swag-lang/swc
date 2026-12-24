@@ -9,8 +9,8 @@ compiler revision that slows one of them down is visible:
 | `unchanged` | Nothing: the same build again |
 | `edit` | The body of one private, non-inline function of `core` changes (`formatShortestGeneral` in `text/dtoa.swg`) |
 
-Each compiler is staged under its own directory with a copy of the same `bin/runtime` and
-`bin/std`. A staged copy has its own path and timestamp, which is part of the compiler cache
+Each compiler is staged under its own directory with a copy of the same `runtime` and
+`std`. A staged copy has its own path and timestamp, which is part of the compiler cache
 identity, so two compilers never share machine-code cache entries. Rounds interleave the
 compilers and reverse their order every round, so a drift of the host load reaches all of them.
 

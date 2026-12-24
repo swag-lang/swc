@@ -7,7 +7,7 @@ Produced by [`bench/render-benchmark`](../README.md).
 The local companion archive is `../bench/render-benchmark/quality-2026-12-16` relative to the
 swc checkout. Copy that entire directory when moving the benchmark. The archive is local to
 the workstation. Git carries the [replay tool](../replay_quality.py),
-the [generated test-fixture inventory](../../../bin/std/modules/prism/tests/README.md) and this protocol.
+the [generated test-fixture inventory](../../../std/modules/prism/tests/README.md) and this protocol.
 The [reference inventory](quality-reference.csv) pins the input and three output hashes
 for every view. Fixture paths start at the checkout or, for external variants, at
 `scene3d/`. The SHA-256 of the archived `SHA256SUMS` file is

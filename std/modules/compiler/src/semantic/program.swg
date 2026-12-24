@@ -986,6 +986,7 @@ impl Program
     // Links a function to the others whose signature has the same hash. Returns the place of the last one of them in
     // `signatures` plus one, or zero.
     mtd linkSignature(symbol: SymbolId, hash: u64)->u32
+        where ends .signatures
     {
         let head  = .sameHeads.tryFind(hash)
         let known = head ? head.value : 0_u32

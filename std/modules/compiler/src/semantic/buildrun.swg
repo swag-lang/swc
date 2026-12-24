@@ -100,6 +100,7 @@ func leaveStart(program: *Program, marker: *const void)->bool
 
 // Does the same for a function of the program.
 func leaveStart(program: *Program, index: u32)->bool
+    where ends program.unstarted
 {
     let kind = program.functions[index].kind
     if kind != .Init and kind != .PreMain

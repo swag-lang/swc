@@ -482,6 +482,7 @@ func proveTested(body: *Body, node: NodeId, isTrue: bool)
     where ends body.checked
     where ends body.paths
     where ends body.variablePaths
+    where ends any PartFacts.proven
 {
     let index = findCaseTest(body, node)
     if index != 0

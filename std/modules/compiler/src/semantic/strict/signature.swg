@@ -33,6 +33,10 @@ impl StrictSignatures
 
     // Reads the signature of every function.
     mtd read(program: *Program)
+        where .items keeps program
+        where ends .items
+        where ends .owners
+        where ends program.names
     {
         for ref layout in program.types.structs
         {

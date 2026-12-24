@@ -15,6 +15,11 @@ private struct TestText
 // Each test is between two calls that report it. The arguments of the process can choose some of them, by the path
 // and the tag that the file holds for each one.
 func addCalls(program: *LoweredProgram, function: *IrFunction, block: u32, kind: EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource)->u32
+    where ends function.arguments
+    where ends function.blocks
+    where ends function.code
+    where ends function.values
+    where ends program.module.variables
 {
     let isReported = kind == .Test and runtime.begin != NoValue
     if not isReported

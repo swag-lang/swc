@@ -2717,6 +2717,7 @@ private func isAnnounced(program: *Program, index: u32)->bool
 
 // Reports two overloads that take the same types.
 func reportSameSignature(program: *Program, index: u32)
+    where ends program.signatures
 {
     let info = deref program.function(index)
     if info.symbol == 0

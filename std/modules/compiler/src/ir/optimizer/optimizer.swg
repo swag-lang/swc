@@ -553,6 +553,10 @@ internal impl Optimizer
 
     // Removes the tests that always pass, with what only they need.
     mtd removeGuards(module: *IrModule, function: *IrFunction)
+        where ends .cfg
+        where ends .products
+        where ends function.code
+        where ends function.values
     {
         .graph.build(function)
         if .guards.run(function, ref .graph)

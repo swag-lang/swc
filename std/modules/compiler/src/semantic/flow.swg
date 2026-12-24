@@ -554,6 +554,7 @@ func saveFacts(body: *Body)->FactSet
 
 // Goes back to what was known when `facts` were saved.
 func restoreFacts(body: *Body, facts: *const FactSet)
+    where body.checked keeps facts
 {
     if not body.checked.isEmpty() or not facts.isEmpty()
     {
@@ -630,6 +631,8 @@ func applyPart(body: *Body, node: NodeId, isTrue: bool)->PartFacts
 
 // Remembers that a path is proven here.
 func prove(body: *Body, path: u32)
+    where ends any PartFacts.proven
+    where ends body.checked
 {
     body.checked.add(path)
     if let part = body.noted

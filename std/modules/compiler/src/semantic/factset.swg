@@ -23,6 +23,7 @@ impl FactSet
 
     // Adds a path that may be there already.
     mtd add(path: u32)
+        where ends .words
     {
         let word = path >> 6
         let bit  = 1_u64 << (path & 63)
@@ -66,6 +67,7 @@ impl FactSet
 
     // Removes what is in `less`, then adds what is in `more`.
     mtd replace(less, more: *const FactSet)
+        where ends .words
     {
         if less.isEmpty() and more.isEmpty()
         {

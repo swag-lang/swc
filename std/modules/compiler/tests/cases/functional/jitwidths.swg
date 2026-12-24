@@ -237,3 +237,43 @@ func checkWidthLoops(cases: [..] const WidthCase)
         }
     }
 }
+
+// Reads the low half of a value on the stack, then the whole value, when the place has also been read whole for a half.
+#test
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "halves", .I64, [.I64, .I64, .I64])
+    let half = b.value(.I32)
+    let sum  = b.value(.I64)
+    let yes  = b.addBlock()
+    let no   = b.addBlock()
+    let end  = b.addBlock()
+    let last = b.op(.Load, .I32, 2)
+    b.copy(half, last)
+    let first = b.op(.ExtendU, .I64, last)
+    b.branch(b.op(.LtU, .I64, 0, first), yes, no)
+    b.begin(yes)
+    let whole = b.op(.Mul, .I64, 0, b.integer(.I64, 0x1_0000_0001))
+    b.emit(IrInst{op: .Truncate, type: .I32, dst: half, a: whole, b: NoValue})
+    b.copy(sum, b.op(.Xor, .I64, whole, 1))
+    b.jump(end)
+    b.begin(no)
+    b.copy(sum, b.op(.Mul, .I64, first, b.integer(.I64, 5)))
+    b.jump(end)
+    b.begin(end)
+    let wide = b.op(.ExtendU, .I64, half)
+    b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), wide))
+    Swag.require(verifyModule(ref module).isValid())
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref module, v)
+        for i in 10_u64
+        {
+            var kept   = 5_u32
+            let isLess = i < kept
+            let sum64  = isLess ? (i * 0x1_0000_0001) ^ 77 : 25
+            let wanted = sum64 * 31 + (isLess ? i : 5)
+            Swag.require(variant.call(0, i, 77, cast(u64, ref kept), 0) == wanted, Format.toString("variant % value %", v, i))
+        }
+    }
+}

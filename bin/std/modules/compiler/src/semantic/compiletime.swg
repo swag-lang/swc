@@ -171,6 +171,16 @@ struct ResultReader
     copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
     memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
+    inUnion: bool     // Another field can show the same bytes as an address
+    refusal: ReadRefusal
+}
+
+// Tells why the result of an evaluation cannot be a constant.
+enum ReadRefusal: u8
+{
+    NotStatic     // It leads to memory that goes away
+    Address       // It has a number made from an address
+    Absent        // It has a number that can stand for a function which the image does not hold
 }
 
 // Tells where the data has the copy of a value that an evaluation allocated.
@@ -634,7 +644,13 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     let offset = program.addData(record.size, record.align)
     if not reader.readResult(value.type, reader.start + moved, offset)
     {
-        return body.reject(.SemaErrConstantStorageNotStatic, node)
+        if reader.refusal == .Absent
+        {
+            deref needsWhole = true
+            return Operand.error()
+        }
+
+        return rejectResult(body, ref reader, node)
     }
 
     return body.loadData(value.type, offset)
@@ -787,6 +803,14 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     let offset = program.addData(record.size, record.align)
     return reader.readResult(value.type, reader.start + image.place, offset)
            ? body.loadData(value.type, offset)
+           : rejectResult(body, ref reader, node)
+}
+
+// Reports the result of an evaluation that cannot be a constant.
+private func rejectResult(body: *Body, reader: *const ResultReader, node: NodeId)->Operand
+{
+    return reader.refusal == .Address
+           ? body.reject(.SemaErrExprNotConst, node, {"because", "its result is a number made from an address, which is only known when the program runs"})
            : body.reject(.SemaErrConstantStorageNotStatic, node)
 }
 
@@ -1649,7 +1673,10 @@ impl ResultReader
             return true
 
         case .Struct, .Record:
-            let layout = deref types.structOf(type)
+            let layout  = deref types.structOf(type)
+            let isInner = .inUnion
+            defer .inUnion = isInner
+            .inUnion = isInner or record.flags & .Union != .Zero
             for i in layout.fieldCount
             {
                 let field = deref ref types.fields[layout.firstField + i]
@@ -1700,6 +1727,11 @@ impl ResultReader
             {
                 var bits = 0_u64
                 Swag.memcpy(ref bits, cast(*const u8, source), types.sizeOf(type))
+                if types.sizeOf(type) == 8 and TypeTable.isInteger(types.storageKind(type)) and not .isNumber(bits)
+                {
+                    return false
+                }
+
                 .program.writeData(target, types.sizeOf(type), bits)
                 return true
             }
@@ -1777,6 +1809,32 @@ impl ResultReader
             {
                 .run.touch(offset, size)
             }
+        }
+
+        // Returns whether an integer is not an address of the evaluation, which means nothing in the program.
+        //
+        // A `#run` keeps the variables that it changed, whatever they hold.
+        mtd isNumber(bits: u64)->bool
+        {
+            if .inUnion or not .program.runs.isEmpty()
+            {
+                return true
+            }
+
+            if .owns(bits) or .functionAt(bits) != NoValue
+            {
+                .refusal = .Address
+                return false
+            }
+
+            let absent = bits - #wrap AbsentFunction
+            if .image.isPart and absent % AbsentTokenSize == 0 and absent / AbsentTokenSize < .program.module.functions.count
+            {
+                .refusal = .Absent
+                return false
+            }
+
+            return true
         }
 
         mtd const word(address: u64)->u64 => deref cast(*const u64, address)

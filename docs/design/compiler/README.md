@@ -563,6 +563,9 @@ The semantic layer differs on purpose in these cases:
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
   variables. `swc-cpp` has the same rule.
+- An evaluation whose result holds the address of something as a number is refused, since the number would be the address
+  that the compiler had. `cast(u64, text.buffer)` alone stays an address, which the program corrects when it is loaded:
+  it is accepted, and `swc-cpp` refuses it. A comparison with null and a remainder are plain numbers.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.

@@ -28,8 +28,9 @@ struct SourceProgram
     isAlone: bool                               // No other program uses the sources of these modules
 
     cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
+    held:   HeldImports                     // Keeps what is known of the imports
     record: maybe *BuildRecord = null       // Remembers the files that `build` writes
-    passed: u32     // Number of tests that passed
+    passed: u32                             // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
 
     private
@@ -340,6 +341,11 @@ impl SourceProgram
 
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         let options = .loweringOptions(cast(u64, ref .printed))
+        if .held.lower(ref .sources, ref .imports, options, ref .lowered)
+        {
+            return
+        }
+
         if .cache == null or .options.workers == 1 or .imports.isEmpty()
         {
             .lowered = lowerSources(.sources.toSlice(), options)

@@ -59,3 +59,14 @@ const Message = "error[safety_err_runtime]: value is null"
     Swag.require(run(cast(s64, ref value)) == 42)
     Swag.require(first.trap().reason == .None and second.trap().reason == .None)
 }
+
+// Two variables at the same place of two files each have their own file.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "func one()->string { let value = 1; return #location(value).fileName; }\n")
+    work.add("b.swg", "func two()->string { let value = 1; return #location(value).fileName; }\n")
+    work.add("c.swg", "#main { Swag.print(one(), \"\\n\", two(), \"\\n\") }\n")
+    let actual = work.run("run -f a.swg -f b.swg -f c.swg -s")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "a.swg\n") and Utf8.contains(cast([..] const u8, actual), "b.swg\n"), actual.toString())
+}

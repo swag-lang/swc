@@ -540,7 +540,8 @@ private impl ModuleRun
 
         if not isReadOnly(command) and not .isKept
         {
-            .program.imports = imported.importsOf(index, ref .writer)
+            .program.held.open(ref .options, inputs, index)
+            .program.imports = .program.held.isReady() ? .program.held.modules() : imported.importsOf(index, ref .writer)
         }
     }
 

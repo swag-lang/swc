@@ -22,6 +22,9 @@ private const ReflectionSource: [..] const u8 = #include("../../../../../runtime
 
 private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
 
+// Position of the first source that the compiler adds, after all those of a program.
+const LibraryBase = 0xC000_0000_u32
+
 // Number of sources a program can receive after its own.
 const LibrarySources = 64_u32
 
@@ -47,6 +50,7 @@ struct Library
     names:       HashSet!{string}     // What the rest of the runtime declares, once something asks
     runtime:     RuntimeFiles         // Those of the rest of the runtime
     count:       u32                  // Number of other sources read
+    end:         u32                  // Position after the last source that the compiler added, or zero
     isMerging:   bool                 // The source being read also declares types that are already known
     files:       [64] SourceFile      // Texts
     syntaxes:    [64] SyntaxUnit      // Tokens and trees
@@ -76,11 +80,10 @@ func addParsed(program: *Program, file: *const SourceFile, syntax: *SyntaxUnit, 
 {
     // The place of the array was reserved: what reads a source keeps its address.
     Swag.assert(program.units.count < program.units.capacity)
-    let last = program.units.back()
-    let base = Math.max(last.base, program.units[0].base)
-    let from = base == last.base ? last.source.count() : program.units[0].source.count()
+    let base = program.library.end != 0 ? program.library.end : LibraryBase + cast(u32, program.units[0].source.count()) + 1
+    program.library.end = base + cast(u32, file.count()) + 1
     let unit = cast(u32, program.units.count)
-    program.units.add({file, syntax, base + cast(u32, from) + 1, isHost, true, true})
+    program.units.add({file, syntax, base, isHost, true, true})
     collectUnit(program, unit, space)
     return unit
 }

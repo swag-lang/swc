@@ -13,6 +13,7 @@ struct TypeInfoTable
     types:   HashTable!{u64, u64}        // Key of the type of each description
     hashes:  HashTable!{u32, TypeId}     // Type that has each hash
     order:   Array!{u64}                 // Keys of the described types, in the order they were met
+    ranks:   HashTable!{u64, u64}        // What [[rankOf]] gives for these keys
     roots:   HashTable!{u32, TypeId}     // Type that stands for each generic struct
     waiting: Array!{u64}                 // Those whose size or fields were not known yet
     guessed: Array!{u64}                 // Those that depend on a condition being evaluated
@@ -29,6 +30,7 @@ impl TypeInfoTable
         .types.clear()
         .hashes.clear()
         .roots.clear()
+        .ranks.clear()
         .order.clear()
         .waiting.clear()
         .guessed.clear()
@@ -419,6 +421,9 @@ func describe(program: *Program, type: TypeId, isReadOnly = false)->u64
     if known != null
     {
         let offset = known.value
+
+        // A condition can read one that another description only reserved.
+        completeInfos(program)
         if not table.isBusy and
            not table.waiting.isEmpty() and
            program.library.infoType != Native.Invalid and
@@ -486,6 +491,22 @@ func describe(program: *Program, type: TypeId, isReadOnly = false)->u64
 
     completeInfos(program)
     return offset
+}
+
+// Returns a number that places a described type among the others, whatever the order they were met in.
+func rankOf(program: *Program, key: u64)->u64
+{
+    let known = program.infos.ranks.tryFind(key)
+    if known != null
+    {
+        return known.value
+    }
+
+    let type   = cast #wrap (u32, key)
+    let hash   = Hash.xxHash64(cast([..] const u8, fullTypeName(program, type).toString()))
+    let result = cast(u64, hashOf(program, type)) << 32 | (hash & 0xFFFF_FFFE) | (key >= ReadOnlyKey ? 1 : 0)
+    program.infos.ranks.add(key, result)
+    return result
 }
 
 // Returns a number that no other type of the program has. Being nullable does not change it, so that comparing

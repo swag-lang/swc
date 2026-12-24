@@ -494,8 +494,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` keeps the files of a module when none of its inputs changed, and otherwise starts from nothing. Only
-  the scripts keep the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
+- Evidence: `swc build` keeps the files of a module when none of its inputs changed. On Linux it also keeps what it knows of
+  the imports of one module, see `HeldImports`. Before that, with four threads, on 2026-12-24, in seconds:
 
   | | `swagcapture` release | devmode | `swagscope` release | devmode |
   | --- | --- | --- | --- | --- |
@@ -515,16 +515,19 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: 800 MB written in a file are mapped again at a fixed address in 0.1 ms, and a change in 2% of the pages takes
   10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
 - Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.
+- Evidence: with the kept imports, on a loaded machine, an edit takes 5.2 s in place of 7.2 for `swagcapture` and 13.0 in
+  place of 19.0 for `swagscope`. The semantic pass of `swagcapture` takes 2.0 s in place of 4.1: 0.3 for the bodies, 0.7 for
+  evaluations and 0.9 for the views, which `reportViews` judges again for every function of the imports.
+- Not verified: Windows should give the compiler one address until it restarts, and `MapViewOfFileEx` takes one, so that
+  `HeldMemory` can work there. Nothing was tried.
 - Next, in this order, each step being useful alone:
   2. Keep the results of the long evaluations, under a key made of their code and of the data that it reads. One that
      asks the clock, a file or the environment is not kept: `NativeRun.askedSystem` knows all of them but the clock.
-  3. Keep the memory of the semantic pass once the imported modules are checked, in a file mapped at a fixed address, private
-     to the process. The key holds the compiler, the options and the imports. When the address is not free, build from nothing.
-     The functions that the last build needed are written first, and the order in the final file must not depend on it.
+  3. Keep the summaries of the views with the imports, and make `HeldMemory` work on Windows.
   4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
      The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
-  5. Keep the module itself in the memory of step 3. When only bodies changed, check these again, with what ran
-     them, copied them or inferred a type from them. Any other change goes back to step 3. Each source then needs
+  5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
+     them, copied them or inferred a type from them. Any other change goes back to the imports alone. Each source then needs
      room of its own for its positions.
 - Decision to take: whether step 5 can give a file with the same code in other places than a build from nothing.
 - Done when: an edit in one body writes again only the functions that depend on it, the result is identical to a build

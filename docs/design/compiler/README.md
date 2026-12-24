@@ -503,6 +503,31 @@ it, so discuss the contract before the code.
 - The clock and the identity of the process are no input: a build that nothing changed keeps the former date.
   `#swcversion` and the other numbers of the compiler change with the compiler.
 
+### Kept imports
+
+- Most of the time of the semantic pass goes to the modules that a program imports, which rarely change. `HeldImports`
+  keeps what the compiler knows of them, and the next builds only check the sources of the program itself.
+- `Lowering` works in two parts. `startImports` declares the imports and checks what every program needs of them, then
+  what an earlier build used. `startOwn` adds the sources of the program. Its positions come after those of the imports, and
+  the ones of the runtime library after all.
+- A first build notes in a `.use` file the functions, types, constants and variables that it used. The next build of the
+  same imports checks these first, in a `HeldMemory`, and writes this memory to a `.held` file. The ones after it map this
+  file: a page is read when something looks at it, and a change stays in the process.
+- `HeldMemory` is an allocator at an address that its file names, where no system puts anything by itself, so that every
+  pointer in it stays right. While it is open, all that the imports need comes from it. Once closed it only lends:
+  a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
+  the place is taken, or on Windows, which can load the compiler elsewhere after a restart, the build starts from nothing.
+- `BuildInputs.stateOfImports` is the key, with the identity of the running system: the memory also holds addresses of the
+  compiler. The files that the imports include are compared one by one. Three names in the sources of the program change the
+  code of the imports, and `HeldNames` lists them.
+- Nothing is kept when an evaluation of the imports read something outside, or when they gave a message: the next build has
+  to show it again. The build of a whole workspace keeps nothing, as the memories of its modules would be there together.
+- The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all of them at most
+  6 GB: the oldest ones leave. `clean --cache` removes them.
+- The file of a program does not depend on what was kept. `orderModule` puts the functions, the data and the shown types in
+  the order that the entry leads to, `orderHosts` sorts the functions of the system, and the functions that compare types
+  follow `rankOf`, which depends on the name of a type and not on when it was met.
+
 ### Scripts
 
 - `swc name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.

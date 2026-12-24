@@ -355,13 +355,14 @@ ships; history lives in Git, not here.
   of one.
 - Related: app.scope.pptx.008
 
-### std.pixel.image.099 — Match the functional pseudo-classes in SVG stylesheets
+### std.pixel.image.099 — Match the remaining SVG style conditions
 
-- Evidence: `StyleSheet` agrees with Chromium on tags, classes, identifiers, attributes, combinators,
-  `:root`, `:first-child`, `:last-child`, `:only-child`, `!important` and `@media`. A selector with
-  `:not`, `:is`, `:where`, an `:nth-` or an `-of-type` pseudo-class, a namespace prefix or an escaped
-  character matches nothing. Rules inside `@supports` and `@layer` are skipped.
-- Next: collect published drawings that need one of them, starting with `:not` and `:nth-child`.
+- Evidence: on random stylesheets, `StyleSheet` agrees with Chromium on tags, classes, combinators, `:not`,
+  `:is`, `:where`, the `:nth-` and `-of-type` pseudo-classes, namespace prefixes of elements, escapes,
+  `@media`, `@supports` and `@layer`. A selector with `:has`, `:empty`, `:lang`, `:link`, `:nth-child(n of S)`,
+  or a namespace or an escape in an attribute condition matches nothing. `@supports` accepts any property
+  name and value without a foreign vendor prefix, such as `(x:y)`.
+- Next: collect published drawings that need one of them before adding it.
 - Done when: the forms that published drawings use match Chromium, or the entry is closed for lack of one.
 
 ### std.pixel.image.100 — Composite the opacity of an SVG element once

@@ -7,8 +7,8 @@ using Core
 // A function that can leave early releases the same variables in each place, and the last releases of one place are
 // all the ones of an earlier one.
 //
-// The code tells no longer which of the places it comes from: call it after the optimizer, when neither a trap nor a
-// debugger shows them. At most `workers` threads take part, or one per processor when it is zero, and the result does
+// A shared instruction has only one source line: call it after the optimizer, and not when any instruction can fault or
+// when a debugger shows them all. At most `workers` threads take part, or one per processor when it is zero, and the result does
 // not depend on their number.
 func mergeTails(module: *IrModule, workers = 0_u32)
 {
@@ -357,6 +357,12 @@ private impl TailMerger
     {
         let traits = traitsOf(x)
         if x.op != y.op or x.type != y.type or x.detail != y.detail or writesValue(x) != writesValue(y)
+        {
+            return false
+        }
+
+        // An instruction that can stop the program tells where.
+        if canStop(x.op) and x.position != y.position
         {
             return false
         }

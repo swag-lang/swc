@@ -366,7 +366,7 @@ it, so discuss the contract before the code.
 - A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
   source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
   collection provides.
-- A collection cannot change while a loop visits it, unless the loop ends there. `swc` refuses every method without
+- A collection cannot change while a loop visits it, unless the loop ends there. `swc-cpp` refuses every method without
   `const`; here one that does not write its receiver, such as a `toSlice` that gives a mutable slice, is accepted.
 - An owned field that was emptied, or that was given another block, no longer leads to the views taken before.
 - The code under `if false` is written and judged, although nothing goes there. The optimizer removes it.

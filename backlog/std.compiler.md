@@ -136,7 +136,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
-  applications and `swcs` give no false error, in `release` and in `devmode`.
+  applications and `swc` give no false error, in `release` and in `devmode`.
 - Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
   an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
 - Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module

@@ -364,6 +364,8 @@ func commandHelp(id: string)->string
     case ViewerCommands.HiddenItems:                return appStrings().help_HiddenItems
     case "scope.explore.refresh":                   return appStrings().help_ExploreRefresh
     case ViewerCommands.CollapseAll:                return appStrings().help_CollapseAll
+    case ViewerCommands.TreeFiles:                  return appStrings().help_TreeFiles
+    case ViewerCommands.ViewAs:                     return appStrings().help_ViewAs
     case ViewerCommands.ToggleSection:              return appStrings().help_ToggleSection
     case ViewerCommands.MovePinUp:                  return appStrings().help_MovePinUp
     case ViewerCommands.MovePinDown:                return appStrings().help_MovePinDown

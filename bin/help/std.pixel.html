@@ -42,7 +42,7 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group">
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">40</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">41</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_Pixel">Pixel</a></li>
@@ -64,6 +64,7 @@
 <li><a href="#namespace_Pixel_Jpg">Pixel.Jpg</a></li>
 <li><a href="#namespace_Pixel_Jxl">Pixel.Jxl</a></li>
 <li><a href="#namespace_Pixel_Jxr">Pixel.Jxr</a></li>
+<li><a href="#namespace_Pixel_Metadata">Pixel.Metadata</a></li>
 <li><a href="#namespace_Pixel_Metafile">Pixel.Metafile</a></li>
 <li><a href="#namespace_Pixel_Mng">Pixel.Mng</a></li>
 <li><a href="#namespace_Pixel_Ogl">Pixel.Ogl</a></li>
@@ -88,7 +89,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">215</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">216</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Pixel_Bmp_EncodeOptions">Bmp.EncodeOptions</a></li>
@@ -129,6 +130,7 @@
 <li><a href="#Pixel_Jxl_AnimationOptions">Jxl.AnimationOptions</a></li>
 <li><a href="#Pixel_Jxl_AnimationWriter">Jxl.AnimationWriter</a></li>
 <li><a href="#Pixel_Jxr_EncodeOptions">Jxr.EncodeOptions</a></li>
+<li><a href="#Pixel_Metadata_Density">Metadata.Density</a></li>
 <li><a href="#Pixel_Metafile_Conversion">Metafile.Conversion</a></li>
 <li><a href="#Pixel_Metafile_ConvertOptions">Metafile.ConvertOptions</a></li>
 <li><a href="#Pixel_Metafile_FaceRequest">Metafile.FaceRequest</a></li>
@@ -309,7 +311,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">75</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">76</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Pixel_Clipper_ClipType">Clipper.ClipType</a></li>
@@ -336,6 +338,7 @@
 <li><a href="#Pixel_Jxr_FixedPoint">Jxr.FixedPoint</a></li>
 <li><a href="#Pixel_Jxr_RgbPacking">Jxr.RgbPacking</a></li>
 <li><a href="#Pixel_Jxr_Subbands">Jxr.Subbands</a></li>
+<li><a href="#Pixel_Metadata_TextField">Metadata.TextField</a></li>
 <li><a href="#Pixel_Metafile_Omission">Metafile.Omission</a></li>
 <li><a href="#Pixel_AlphaMode">Pixel.AlphaMode</a></li>
 <li><a href="#Pixel_Argb">Pixel.Argb</a></li>
@@ -3465,7 +3468,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2393</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2401</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Pixel_Gif_AnimationWriter_addFrame">AnimationWriter.addFrame</a></li>
@@ -3580,6 +3583,7 @@
 <li><a href="#Pixel_Gif_Decoder_nextFrame">Decoder.nextFrame</a></li>
 <li><a href="#Pixel_Gif_Decoder_open">Decoder.open</a></li>
 <li><a href="#Pixel_Gif_Decoder_rewind">Decoder.rewind</a></li>
+<li><a href="#Pixel_Metadata_Density_isKnown">Density.isKnown</a></li>
 <li><a href="#Pixel_Svg_Document_addPath">Document.addPath</a></li>
 <li><a href="#Pixel_Svg_Document_bodyText">Document.bodyText</a></li>
 <li><a href="#Pixel_Svg_Document_create">Document.create</a></li>
@@ -3687,6 +3691,7 @@
 <li><a href="#Pixel_Image_convertedTo">Image.convertedTo</a></li>
 <li><a href="#Pixel_Image_convertIccToSrgb">Image.convertIccToSrgb</a></li>
 <li><a href="#Pixel_Image_convertTo">Image.convertTo</a></li>
+<li><a href="#Pixel_Image_convertToDisplayColors">Image.convertToDisplayColors</a></li>
 <li><a href="#Pixel_Image_cover">Image.cover</a></li>
 <li><a href="#Pixel_Image_covered">Image.covered</a></li>
 <li><a href="#Pixel_Image_create">Image.create</a></li>
@@ -3715,6 +3720,7 @@
 <li><a href="#Pixel_Image_grayscale">Image.grayscale</a></li>
 <li><a href="#Pixel_Image_halve">Image.halve</a></li>
 <li><a href="#Pixel_Image_halved">Image.halved</a></li>
+<li><a href="#Pixel_Image_hasDisplayColors">Image.hasDisplayColors</a></li>
 <li><a href="#Pixel_Image_histogram">Image.histogram</a></li>
 <li><a href="#Pixel_Image_inspected">Image.inspected</a></li>
 <li><a href="#Pixel_Image_invert">Image.invert</a></li>
@@ -3918,6 +3924,11 @@
 <li><a href="#Pixel_MathExpression_parse">MathExpression.parse</a></li>
 <li><a href="#Pixel_MathExpression_sourceText">MathExpression.sourceText</a></li>
 <li><a href="#Pixel_MathMetrics_height">MathMetrics.height</a></li>
+<li><a href="#Pixel_Metadata_densityOf">Metadata.densityOf</a></li>
+<li><a href="#Pixel_Metadata_setDensity">Metadata.setDensity</a></li>
+<li><a href="#Pixel_Metadata_textOf">Metadata.textOf</a></li>
+<li><a href="#Pixel_Metadata_thumbnailOf">Metadata.thumbnailOf</a></li>
+<li><a href="#Pixel_Metadata_xmpOf">Metadata.xmpOf</a></li>
 <li><a href="#Pixel_Metafile_convert">Metafile.convert</a></li>
 <li><a href="#Pixel_Metafile_isMetafile">Metafile.isMetafile</a></li>
 <li><a href="#Pixel_Metafile_naturalSize">Metafile.naturalSize</a></li>
@@ -6000,6 +6011,7 @@ image.<span class="SFct">resize</span>(<span class="SNum">256</span>, <span clas
 <p>Use <a href="#Pixel_Webp_AnimationWriter">Pixel.Webp.AnimationWriter</a> to stream full-canvas VP8L or VP8 frames to an animated WebP file. Supply one canvas image and a duration in milliseconds per frame. <a href="#Pixel_Webp_AnimationOptions">Pixel.Webp.AnimationOptions</a> selects the loop count and compression. Both modes preserve alpha. Enable <a href="#Pixel_Webp_AnimationOptions_cropChangedFrames">Pixel.Webp.AnimationOptions.cropChangedFrames</a> for animations with localized changes. Call <a href="#Pixel_Webp_AnimationWriter_end">Pixel.Webp.AnimationWriter.end</a> to finalize the file.</p>
 <p><a href="#Pixel_Image_load">Pixel.Image.load</a> and <a href="#Pixel_Image_decode">Pixel.Image.decode</a> retain a still-image contract: the first composited GIF/WebP frame, the PNG default image (which can be a separate APNG poster), the first TIFF page or EXR part, the PSD composite, the largest icon entry, or the base texture's first subresource. Unsupported compression and unsupported channel layouts still fail explicitly.</p>
 <p><a href="#Pixel_DecodeOptions">Pixel.DecodeOptions</a> bounds encoded bytes, indexed frames, pixels per image, and decoded buffer size. The reader checks geometry before pixel allocation; zero removes a particular limit. KTX2 supercompression also applies the byte limit to the whole inflated level. <span class="code-inline">decodePixels: false</span> indexes and probes geometry without allocating image pixels. Metadata remains optional and owned by the image.</p>
+<p><a href="#namespace_Pixel_Metadata">Pixel.Metadata</a> reads the records of any codec under the same names: the density in pixels per inch, the title, description, author, copyright, software and comment, the XMP packet, and the EXIF preview. <a href="#Pixel_Metadata_setDensity">Pixel.Metadata.setDensity</a> changes the density. JPEG, PNG, WebP, TIFF and JPEG XL exchange their density, EXIF fields and XMP packets when a picture is saved in another format, and BMP keeps the density. TIFF and JPEG XL decoders turn the pixels upright and report no orientation; the other decoders keep the stored pixels, and <a href="#Pixel_Exif_orientationOf">Pixel.Exif.orientationOf</a> tells how to turn them.</p>
 <p>User-registered decoder types can implement <a href="#Pixel_IImageSetDecoder">Pixel.IImageSetDecoder</a> alongside <a href="#Pixel_IImageDecoder">Pixel.IImageDecoder</a>. The reader owns the bytes borrowed by <span class="code-inline">open</span>, keeps the decoder at a stable address, and performs common animation compositing. <span class="code-inline">readFrame</span> returns an uncomposited rectangle and must accept any indexed frame number.</p>
 <h3 id="guide_Images_and_codecs_Choose_a_pixel_format">Choose a pixel format</h3>
 <p>Use <a href="#Pixel_PixelFormat">Pixel.PixelFormat</a> <span class="code-inline">RGBA8</span> for general-purpose color with alpha and <span class="code-inline">RGB8</span> when opacity is guaranteed. <span class="code-inline">RGB16</span>/<span class="code-inline">RGBA16</span> retain normalized 16-bit samples; the <span class="code-inline">F16</span> and <span class="code-inline">F32</span> families retain HDR values. Each precision also has compact <span class="code-inline">Gray</span> and <span class="code-inline">GrayAlpha</span> storage for masks, distance fields, and luminance images. Query <a href="#Pixel_PixelFormat_bitsPerPixel">Pixel.PixelFormat.bitsPerPixel</a>, <a href="#Pixel_PixelFormat_channels">Pixel.PixelFormat.channels</a>, and <a href="#Pixel_PixelFormat_hasAlpha">Pixel.PixelFormat.hasAlpha</a> when generic code must adapt to the encoding.</p>
@@ -6016,7 +6028,7 @@ image.<span class="SFct">resize</span>(<span class="SNum">256</span>, <span clas
 <tr><td><span class="code-inline">pixels</span></td><td>Owned bytes, bottom row first</td></tr>
 <tr><td><span class="code-inline">pixelFormat</span></td><td>Encoding of each pixel</td></tr>
 <tr><td><span class="code-inline">alphaMode</span></td><td>Straight or premultiplied alpha association</td></tr>
-<tr><td><span class="code-inline">metadata</span></td><td>Codec metadata preserved when supported</td></tr>
+<tr><td><span class="code-inline">metadata</span></td><td>Codec metadata preserved when supported; <a href="#Pixel_Metadata_densityOf">Pixel.Metadata.densityOf</a> and <a href="#Pixel_Metadata_textOf">Pixel.Metadata.textOf</a> read it whatever the format</td></tr>
 </tbody>
 </table>
 <div class="blockquote blockquote-warning">
@@ -6761,6 +6773,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Format: X.Org RGB color specifications for XPM. Role: Resolves named and hexadecimal X11 colors without a display server.</p>
 <h3 id="file_src_image_decode_xwd_xwd_swg"><code>src/image/decode/xwd/xwd.swg</code></h3>
 <p>Format: X11 X Window Dump decoder. Supported: ZPixmap with 16-, 24-, or 32-bit masked color, or an 8-bit colormap. Not supported: XY pixmaps, nonzero scanline offsets, and DirectColor lookup ramps. Role: Validates the big-endian header and converts padded rows to packed pixels.</p>
+<h3 id="file_src_image_displaycolors_swg"><code>src/image/displaycolors.swg</code></h3>
+<p>Role: Converts decoded pictures to the sRGB colors that a display shows, from what their file says of its colors.</p>
 <h3 id="file_src_image_displayrange_swg"><code>src/image/displayrange.swg</code></h3>
 <p>Maps grayscale measurements to displayable values and records the original range.</p>
 <h3 id="file_src_image_encode_bmp_bmp_swg"><code>src/image/encode/bmp/bmp.swg</code></h3>
@@ -6894,7 +6908,7 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <h3 id="file_src_image_encode_tiff_pages_swg"><code>src/image/encode/tiff/pages.swg</code></h3>
 <p>Writes TIFF files that hold several pages.</p>
 <h3 id="file_src_image_encode_tiff_tiff_swg"><code>src/image/encode/tiff/tiff.swg</code></h3>
-<p>Format: Tagged Image File Format (TIFF) encoder component. Supported: Little-endian grayscale and RGB with optional alpha, as 8- or 16-bit integers and 16- or 32-bit floating point. Supported compression: None, PackBits, LZW and Deflate, in one strip. Supported metadata: ICC profiles. Not supported: Big-endian, planar, tiled, BigTIFF, and JPEG output. <span class="code-inline">PageWriter</span> writes several pages. Role: This file owns IFD and strip emission, sample packing, and top-level encoding.</p>
+<p>Format: Tagged Image File Format (TIFF) encoder component. Supported: Little-endian grayscale and RGB with optional alpha, as 8- or 16-bit integers and 16- or 32-bit floating point. Supported compression: None, PackBits, LZW and Deflate, in one strip. Supported metadata: density, descriptive and EXIF fields, orientation, XMP and ICC profiles. Not supported: Big-endian, planar, tiled, BigTIFF, and JPEG output. <span class="code-inline">PageWriter</span> writes several pages. Role: This file owns IFD and strip emission, sample packing, and top-level encoding.</p>
 <h3 id="file_src_image_encode_wbmp_wbmp_swg"><code>src/image/encode/wbmp/wbmp.swg</code></h3>
 <p>Format: WAP Wireless Bitmap encoder. Supported: Type 0 monochrome output from Gray8 images. Role: Writes the WBMP header and row-aligned packed pixels.</p>
 <h3 id="file_src_image_encode_webp_animation_swg"><code>src/image/encode/webp/animation.swg</code></h3>
@@ -6909,14 +6923,20 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Format: X PixMap version 3 encoder. Supported: Gray8, GrayAlpha8, RGB8, BGR8, RGBA8, and BGRA8 with binary alpha. Role: Writes indexed C-array XPM data with a printable, quote-safe color alphabet.</p>
 <h3 id="file_src_image_encode_xwd_xwd_swg"><code>src/image/encode/xwd/xwd.swg</code></h3>
 <p>Format: X11 X Window Dump encoder. Supported: Gray8, RGB8, and BGR8 written as 32-bit TrueColor ZPixmap. Not supported: Alpha, indexed images, and encoder options. Role: Writes big-endian XWD headers and a little-endian, top-down RGB raster.</p>
+<h3 id="file_src_image_exif_fields_swg"><code>src/image/exif.fields.swg</code></h3>
+<p>Role: Copies the descriptive fields of EXIF and TIFF directories between files.</p>
 <h3 id="file_src_image_hdrcolor_swg"><code>src/image/hdrcolor.swg</code></h3>
 <p>Converts high dynamic range samples to linear light. Role: Owns the PQ and HLG curves and the color primaries that the picture decoders share.</p>
 <h3 id="file_src_image_hdrplanar_swg"><code>src/image/hdrplanar.swg</code></h3>
 <p>Shows and converts high dynamic range pictures that are still in planar YUV. Role: Owns the borrowed view of such a picture and its conversion on the processor. The shader renderer has its own.</p>
 <h3 id="file_src_image_icc_swg"><code>src/image/icc.swg</code></h3>
-<p>Role: Finds the ICC profile of a decoded image, and converts the image to sRGB.</p>
+<p>Role: Finds the ICC profile of a decoded image, and converts inks to sRGB.</p>
+<h3 id="file_src_image_iccconvert_swg"><code>src/image/iccconvert.swg</code></h3>
+<p>Role: Converts the pixels of an image to sRGB with the transform of a profile.</p>
 <h3 id="file_src_image_icctransform_swg"><code>src/image/icctransform.swg</code></h3>
 <p>Format: ICC profiles of grayscale, RGB and CMYK devices. Supported: Version 2 to 4 profiles with tone curves and a matrix, or with lut8, lut16 and lutAToB transforms. Not supported: Other device spaces, black point compensation, and the transforms to a device. Role: Converts device colors to linear sRGB light with the relative colorimetric transform of a profile.</p>
+<h3 id="file_src_image_metadata_values_swg"><code>src/image/metadata.values.swg</code></h3>
+<p>Role: Gives the metadata records of every format one vocabulary.</p>
 <h3 id="file_src_metafile_decoder_swg"><code>src/metafile/decoder.swg</code></h3>
 <p>Format: Windows Metafile (WMF) and Enhanced Metafile (EMF, EMF+). Supported: The whole picture at the size that the file states, over a transparent ground. Not supported: What <a href="#Pixel_Metafile_Omission">Pixel.Metafile.Omission</a> names. Role: Rasterizes the drawing that <a href="#Pixel_Metafile_convert">Pixel.Metafile.convert</a> returns for the image codecs.</p>
 </section>
@@ -6946,6 +6966,7 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#namespace_Pixel_Jpg">Pixel.Jpg</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Jxl">Pixel.Jxl</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Jxr">Pixel.Jxr</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Pixel_Metadata">Pixel.Metadata</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Metafile">Pixel.Metafile</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Mng">Pixel.Mng</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Ogl">Pixel.Ogl</a></td></tr>
@@ -7047,6 +7068,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_Jxl_AnimationWriter">Jxl.AnimationWriter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Writes a lossless JPEG XL animation frame by frame.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Jxr_EncodeOptions">Jxr.EncodeOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Integer and half-float samples default to lossless coding. Full floats retain 13 fraction bits.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_Density">Metadata.Density</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Pixels per inch along both axes. Both are zero when the density is unknown.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Metafile_Conversion">Metafile.Conversion</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A drawing converted by <a href="#Pixel_Metafile_convert">Pixel.Metafile.convert</a>.</p>
 </td></tr>
@@ -7421,6 +7444,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_Jxr_FixedPoint">Jxr.FixedPoint</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Pixel_Jxr_RgbPacking">Jxr.RgbPacking</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Pixel_Jxr_Subbands">Jxr.Subbands</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_TextField">Metadata.TextField</a></td><td><p>Names a text that several formats store.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Metafile_Omission">Metafile.Omission</a></td><td><p>The parts of a metafile that a drawing leaves out or simplifies.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_AlphaMode">Pixel.AlphaMode</a></td><td><p>States how RGB samples relate to alpha in formats that store alpha.</p>
@@ -10905,6 +10930,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Gif_Decoder_rewind">Decoder.rewind</a></td><td><p>Rewinds frame iteration to the first frame.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_Density_isKnown">Density.isKnown</a></td><td><p>Tells whether both values are positive.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Svg_Document_addPath">Document.addPath</a></td><td><p>Appends one filled shape built from every contour of <span class="code-inline">paths</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Svg_Document_bodyText">Document.bodyText</a></td><td><p>Returns only the shape elements, without the enclosing <span class="code-inline">svg</span> element.</p>
@@ -11116,6 +11143,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_convertTo">Image.convertTo</a></td><td><p>Converts the image in place to another packed pixel representation.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_Image_convertToDisplayColors">Image.convertToDisplayColors</a></td><td><p>Converts the picture to sRGB in place when its file describes other colors, for a display.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_cover">Image.cover</a></td><td><p>Resizes and center-crops the image to cover the requested dimensions.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_covered">Image.covered</a></td><td><p>Returns a resized and center-cropped copy that covers the requested dimensions.</p>
@@ -11171,6 +11200,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_Image_halve">Image.halve</a></td><td><p>Halves both image dimensions with a 2x2 box filter.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_halved">Image.halved</a></td><td><p>Returns a copy with both dimensions halved by a 2x2 box filter.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Image_hasDisplayColors">Image.hasDisplayColors</a></td><td><p>Reports whether the pixels were converted from the colors of the file, by</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_histogram">Image.histogram</a></td><td><p>Counts the samples of the image by value.</p>
 </td></tr>
@@ -11577,6 +11608,16 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_MathExpression_sourceText">MathExpression.sourceText</a></td><td><p>Returns the original TeX-like source.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_MathMetrics_height">MathMetrics.height</a></td><td><p>Returns the total vertical extent, <span class="code-inline">ascent + descent</span>, in pixels.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_densityOf">Metadata.densityOf</a></td><td><p>Returns the density that the records give, which is unknown when they give none.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_setDensity">Metadata.setDensity</a></td><td><p>Replaces the density of the records. Both values must be positive.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_textOf">Metadata.textOf</a></td><td><p>Returns a text of the picture in UTF-8, or an empty string when the records do not hold it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_thumbnailOf">Metadata.thumbnailOf</a></td><td><p>Returns the JPEG file that EXIF stores as a preview of the picture, or an empty slice.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_xmpOf">Metadata.xmpOf</a></td><td><p>Returns the XMP packet of the picture, or an empty slice. The result borrows <span class="code-inline">metadata</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Metafile_convert">Metafile.convert</a></td><td><p>Converts a WMF or an EMF file to an SVG document that <a href="#Pixel_Svg_Drawing_parse">Pixel.Svg.Drawing.parse</a> draws.</p>
 </td></tr>
@@ -13846,6 +13887,7 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#namespace_Pixel_Jpg">Pixel.Jpg</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Jxl">Pixel.Jxl</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Jxr">Pixel.Jxr</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Pixel_Metadata">Pixel.Metadata</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Metafile">Pixel.Metafile</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Mng">Pixel.Mng</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Ogl">Pixel.Ogl</a></td></tr>
@@ -14735,6 +14777,42 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_Jxr_FixedPoint">Jxr.FixedPoint</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Pixel_Jxr_RgbPacking">Jxr.RgbPacking</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Pixel_Jxr_Subbands">Jxr.Subbands</a></td><td></td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Pixel_Metadata" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Pixel.Metadata</span> <a class="api-item-permalink" href="#namespace_Pixel_Metadata" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Pixel.Metadata</span>.</p>
+<h3 id="namespace_Pixel_Metadata_types">Types</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_Metadata_Density">Metadata.Density</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Pixels per inch along both axes. Both are zero when the density is unknown.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Pixel_Metadata_enumerations">Enumerations</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_Metadata_TextField">Metadata.TextField</a></td><td><p>Names a text that several formats store.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Pixel_Metadata_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_Metadata_densityOf">Metadata.densityOf</a></td><td><p>Returns the density that the records give, which is unknown when they give none.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_setDensity">Metadata.setDensity</a></td><td><p>Replaces the density of the records. Both values must be positive.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_textOf">Metadata.textOf</a></td><td><p>Returns a text of the picture in UTF-8, or an empty string when the records do not hold it.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_thumbnailOf">Metadata.thumbnailOf</a></td><td><p>Returns the JPEG file that EXIF stores as a preview of the picture, or an empty slice.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Metadata_xmpOf">Metadata.xmpOf</a></td><td><p>Returns the XMP packet of the picture, or an empty slice. The result borrows <span class="code-inline">metadata</span>.</p>
+</td></tr>
 </tbody>
 </table>
 </section>
@@ -20196,7 +20274,7 @@ transform.<span class="SFct">execute</span>(.<span class="SCst"><a href="#Pixel_
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_Svg_Drawing_ScanFillWork" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Drawing.ScanFillWork</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_ScanFillWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L11967">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_Svg_Drawing_ScanFillWork" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Drawing.ScanFillWork</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_ScanFillWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L12757">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ScanFillWork</span></span></div>
 </section>
 <section class="api-symbol">
@@ -20738,6 +20816,27 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <p>Integer and half-float samples default to lossless coding. Full floats retain 13 fraction bits. Larger quantizer indices reduce precision in all three color bands. Opacity uses the lossless quantizer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">EncodeOptions</span></span></div>
 </section>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Pixel_Metadata_Density" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Metadata.Density</span> <a class="api-item-permalink" href="#Pixel_Metadata_Density" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L9">src</a></div>
+<p>Pixels per inch along both axes. Both are zero when the density is unknown.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Density</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Pixel_Metadata_Density_x" class="code-type">x</td><td class="code-type">f64</td><td></td></tr>
+<tr><td id="Pixel_Metadata_Density_y" class="code-type">y</td><td class="code-type">f64</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="Pixel_Metadata_Density_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_Metadata_Density_isKnown">isKnown</a></td><td><p>Tells whether both values are positive.</p>
+</td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Pixel_Metafile_Conversion" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Metafile.Conversion</span> <a class="api-item-permalink" href="#Pixel_Metafile_Conversion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/metafile/convert.swg#L53">src</a></div>
 <p>A drawing converted by <a href="#Pixel_Metafile_convert">Pixel.Metafile.convert</a>.</p>
@@ -21466,6 +21565,8 @@ brush.<span class="SFct">addGradientStop</span>(<span class="SNum">0.5</span>, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_DecodeOptions_transcodeTarget">transcodeTarget</a></td><td class="code-type"><a href="#Pixel_CompressedTextureTarget">Pixel.CompressedTextureTarget</a></td><td><p>Block format that <a href="#Pixel_ImageReader_readCompressedTexture">Pixel.ImageReader.readCompressedTexture</a> transcodes BasisLZ (ETC1S)</p>
 </td></tr>
+<tr><td id="Pixel_DecodeOptions_useDisplayColors" class="code-type">useDisplayColors</td><td class="code-type">bool</td><td><p>Convert integer samples to sRGB when their file describes other colors, as <a href="#Pixel_Image_convertToDisplayColors">Pixel.Image.convertToDisplayColors</a> does.</p>
+</td></tr>
 <tr><td id="Pixel_DecodeOptions_useDisplayRange" class="code-type">useDisplayRange</td><td class="code-type">bool</td><td><p>Map the finite measurements of grayscale FITS and TIFF files linearly to [0, 1] for display. By default, return physical values.</p>
 </td></tr>
 <tr><td id="Pixel_DecodeOptions_useExrDisplayWindow" class="code-type">useExrDisplayWindow</td><td class="code-type">bool</td><td><p>Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the data window.</p>
@@ -21991,7 +22092,7 @@ painter.<span class="SFct">drawString</span>(<span class="SNum">20</span>, <span
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-interface"><span id="Pixel_IImageDecoder" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Pixel.IImageDecoder</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L335">src</a></div>
+<div class="api-item api-item-interface"><span id="Pixel_IImageDecoder" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Pixel.IImageDecoder</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L339">src</a></div>
 <p>Defines a registered image decoder for encoded bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IImageDecoder</span></span></div>
 </section>
@@ -22149,6 +22250,8 @@ image.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_convertTo">convertTo</a></td><td><p>Converts the image in place to another packed pixel representation.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_Image_convertToDisplayColors">convertToDisplayColors</a></td><td><p>Converts the picture to sRGB in place when its file describes other colors, for a display.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_cover">cover</a></td><td><p>Resizes and center-crops the image to cover the requested dimensions.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_covered">covered</a></td><td><p>Returns a resized and center-cropped copy that covers the requested dimensions.</p>
@@ -22204,6 +22307,8 @@ image.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <tr><td class="code-type"><a href="#Pixel_Image_halve">halve</a></td><td><p>Halves both image dimensions with a 2x2 box filter.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_halved">halved</a></td><td><p>Returns a copy with both dimensions halved by a 2x2 box filter.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Image_hasDisplayColors">hasDisplayColors</a></td><td><p>Reports whether the pixels were converted from the colors of the file, by</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Image_histogram">histogram</a></td><td><p>Counts the samples of the image by value.</p>
 </td></tr>
@@ -24813,7 +24918,7 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_Png_EncodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Png.EncodeOptions</span> <a class="api-item-permalink" href="#Pixel_Png_EncodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L447">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_Png_EncodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Png.EncodeOptions</span> <a class="api-item-permalink" href="#Pixel_Png_EncodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L489">src</a></div>
 <p>Configures PNG filtering, Deflate behavior, Adam7 interlacing, and palettes.</p>
 <p>The palette settings apply to still images. Animations always store true color.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">EncodeOptions</span></span></div>
@@ -25199,7 +25304,7 @@ doc.<span class="SFct">addPath</span>(path, <span class="SCst"><a href="#Pixel_C
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_Svg_Drawing" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Svg.Drawing</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L198">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_Svg_Drawing" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Svg.Drawing</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L197">src</a></div>
 <p>Holds a parsed vector document, ready to paint at any scale.</p>
 <p><a href="#Pixel_Svg_Drawing_parse">Pixel.Svg.Drawing.parse</a> reads the SVG subset used by standalone artwork and the standard themes: basic shapes and paths, groups, definitions, uses, symbols and their viewports, clipping paths, alpha and luminance masks, start/mid/end markers, linear and radial gradients with their inheritance chains and affine radial coordinates, repeating patterns, text runs with letter and word spacing, bounded raster images, simple blur and shadow filters, and bounded filter graphs, CSS Color 3 solid paints, opacity, path-length-calibrated stroke dashes, the complete affine <span class="code-inline">transform</span> list, and element/class/id style rules with ancestor conditions.</p>
 <p>Arbitrary font fallback and the remaining SVG filter primitives are out of contract; a <span class="code-inline">font-family</span> list is reduced to serif, monospace or the default face rather than resolved against installed fonts. Because vector geometry is not rasterized at parse time, the same drawing renders sharply at any size.</p>
@@ -25288,7 +25393,7 @@ doc.<span class="SFct">addPath</span>(path, <span class="SCst"><a href="#Pixel_C
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Pixel_Svg_RasterResolver" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Svg.RasterResolver</span> <a class="api-item-permalink" href="#Pixel_Svg_RasterResolver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L923">src</a></div>
+<div class="api-item api-item-alias"><span id="Pixel_Svg_RasterResolver" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Svg.RasterResolver</span> <a class="api-item-permalink" href="#Pixel_Svg_RasterResolver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L938">src</a></div>
 <p>Supplies an already decoded image for an authored href. The caller owns its resource policy.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">RasterResolver</span> = <span class="SKwd">func</span>||(<span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
@@ -26033,6 +26138,29 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <tr><td id="Pixel_Jxr_Subbands_DcOnly" class="code-type">DcOnly</td><td></td></tr>
 <tr><td id="Pixel_Jxr_Subbands_WithoutFlexbits" class="code-type">WithoutFlexbits</td><td></td></tr>
 <tr><td id="Pixel_Jxr_Subbands_WithoutHighpass" class="code-type">WithoutHighpass</td><td></td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Pixel_Metadata_TextField" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Metadata.TextField</span> <a class="api-item-permalink" href="#Pixel_Metadata_TextField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L25">src</a></div>
+<p>Names a text that several formats store.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">TextField</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Pixel_Metadata_TextField_Author" class="code-type">Author</td><td><p>Who made the picture.</p>
+</td></tr>
+<tr><td id="Pixel_Metadata_TextField_Comment" class="code-type">Comment</td><td><p>Any other text.</p>
+</td></tr>
+<tr><td id="Pixel_Metadata_TextField_Copyright" class="code-type">Copyright</td><td><p>Copyright notice.</p>
+</td></tr>
+<tr><td id="Pixel_Metadata_TextField_Description" class="code-type">Description</td><td><p>What the picture shows.</p>
+</td></tr>
+<tr><td id="Pixel_Metadata_TextField_Software" class="code-type">Software</td><td><p>Program that wrote the picture.</p>
+</td></tr>
+<tr><td id="Pixel_Metadata_TextField_Title" class="code-type">Title</td><td><p>Short name of the picture.</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
@@ -40401,13 +40529,13 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">takeSurface</span>()-&gt;<span class="SCst"><a href="#Pixel_Ogl_Platform_Xcb_Surface">Surface</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkImage</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L269">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkImage</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L273">src</a></div>
 <p>Rejects nonpositive dimensions and geometry beyond the configured decoded image limits.</p>
 <p>Call this before allocating pixels in an <a href="#Pixel_IImageDecoder">Pixel.IImageDecoder</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">checkImage</span>(width, height: <span class="STpe">s32</span>, format: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkRetainedBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkRetainedBytes</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkRetainedBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L315">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkRetainedBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkRetainedBytes</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkRetainedBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L319">src</a></div>
 <p>Checks whether retained storage plus a pending allocation fits this decode option's total budget.</p>
 <p>Pass estimates in bytes. Zero for <a href="#Pixel_DecodeOptions_maxRetainedBytes">Pixel.DecodeOptions.maxRetainedBytes</a> removes the limit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">checkRetainedBytes</span>(retainedBytes, additionalBytes: <span class="STpe">u64</span>) <span class="SKwd">fail</span></span></div>
@@ -40447,6 +40575,11 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <div class="api-item api-item-func"><span id="Pixel_Gif_Decoder_rewind" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Decoder.rewind</span> <a class="api-item-permalink" href="#Pixel_Gif_Decoder_rewind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/gif/gif.swg#L151">src</a></div>
 <p>Rewinds frame iteration to the first frame.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rewind</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Metadata_Density_isKnown" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Density.isKnown</span> <a class="api-item-permalink" href="#Pixel_Metadata_Density_isKnown" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L21">src</a></div>
+<p>Tells whether both values are positive.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isKnown</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Svg_Document_addPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Document.addPath</span> <a class="api-item-permalink" href="#Pixel_Svg_Document_addPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/document.swg#L80">src</a></div>
@@ -40489,27 +40622,27 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toString</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_naturalSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.naturalSize</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_naturalSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10074">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_naturalSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.naturalSize</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_naturalSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10873">src</a></div>
 <p>Returns the preferred image dimensions in CSS pixels.</p>
 <p>Absolute root <span class="code-inline">width</span> and <span class="code-inline">height</span> attributes determine this size. A missing or relative dimension is inferred from the other dimension and the view-box aspect ratio; if neither dimension is absolute, the view-box size is returned. Nonpositive dimensions are treated as unspecified. This query does not change the user-space coordinates used by <a href="#Pixel_Svg_Drawing_paint">Pixel.Svg.Drawing.paint</a> and <a href="#Pixel_Svg_Drawing_rasterize">Pixel.Svg.Drawing.rasterize</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">naturalSize</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Vector2">Vector2</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.opDrop</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10038">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.opDrop</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10837">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_opPostCopy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.opPostCopy</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_opPostCopy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10051">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_opPostCopy" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.opPostCopy</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_opPostCopy" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10850">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opPostCopy</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_paint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.paint</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_paint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10477">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_paint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.paint</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_paint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L11267">src</a></div>
 <p>Paints the drawing with its origin at <span class="code-inline">(x, y)</span> of the current path space, scaled by <span class="code-inline">scale</span>.</p>
 <p>Fills follow the fill rule of each shape, normalized when the document is parsed, and strokes honor width, caps, and joins scaled by <span class="code-inline">scale</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">paint</span>(painter: *<span class="SCst"><a href="#Pixel_Painter">Painter</a></span>, x, y: <span class="STpe">f32</span>, scale = <span class="SNum">1.0_</span><span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.parse</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10118">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.parse</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10917">src</a></div>
 <p>Parses an SVG document authored in the supported subset.</p>
 <p>The result owns its shapes and decoded images. Text supports one-level <span class="code-inline">tspan</span> runs with <span class="code-inline">x</span>, <span class="code-inline">y</span>, <span class="code-inline">dx</span>, <span class="code-inline">dy</span>, size, family class, anchor, weight, style, letter and word spacing, solid fill, and opacity, and runs along the direction its element is turned by. A positive absolute <span class="code-inline">textLength</span> uses either <span class="code-inline">lengthAdjust</span> mode when the element's text forms one run. A <span class="code-inline">textPath</span> places its text along a referenced <span class="code-inline">path</span>, one glyph at a time. <span class="code-inline">@font-face</span> rules supply TrueType, OpenType and WOFF faces from <span class="code-inline">data:</span> addresses, before the configured ones; a WOFF2 face, a remote one and a damaged one are passed over. Raster images honor <span class="code-inline">preserveAspectRatio</span>, with centered <span class="code-inline">meet</span> as the default. Patterns repeat tiles in the space of the element they paint. Filters support either a simple blur and offset or shadow, plus graphs in sRGB or linear light with named inputs, flood, matrix, blur, offset, normal blend and selected composite operators. Unsupported graphs leave the source visible.</p>
 <p>A <span class="code-inline">clip-path</span> is instantiated in the space of the element that names it, a <span class="code-inline">use</span> draws any element of the document, with a <span class="code-inline">symbol</span> or an <span class="code-inline">svg</span> fitted into the size it asks for, and markers are placed on authored vertices with the tangent orientation <span class="code-inline">orient="auto"</span> states. A reference to an identifier the document does not define leaves its element alone. Missing, nonpositive, or unrepresentable natural dimensions fail.</p>
@@ -40517,18 +40650,18 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parse</span>(text: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_Svg_ParseOptions">ParseOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Svg_Drawing">Drawing</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_parseVector" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.parseVector</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_parseVector" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10125">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_parseVector" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.parseVector</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_parseVector" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10924">src</a></div>
 <p>Parses an SVG document that contains vector shapes and text only.</p>
 <p>Uses the same geometry and paint rules as <a href="#Pixel_Svg_Drawing_parse">Pixel.Svg.Drawing.parse</a>. A visible raster image reference fails without loading it. Use this for vector assets such as icon sheets.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseVector</span>(text: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_Svg_ParseOptions">ParseOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Svg_Drawing">Drawing</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_parseWithRasterResolver" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.parseWithRasterResolver</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_parseWithRasterResolver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10130">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_parseWithRasterResolver" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.parseWithRasterResolver</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_parseWithRasterResolver" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10929">src</a></div>
 <p>Parses the drawing with raster references resolved exclusively by the given caller. Repeated references to the same authored href reuse its image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseWithRasterResolver</span>(text: <span class="STpe">string</span>, resolver: <span class="SCst"><a href="#Pixel_Svg_RasterResolver">RasterResolver</a></span>, options: <span class="SCst"><a href="#Pixel_Svg_ParseOptions">ParseOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Svg_Drawing">Drawing</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_rasterize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.rasterize</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_rasterize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L11437">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_rasterize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.rasterize</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_rasterize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L12216">src</a></div>
 <p>Rasterizes the drawing into an owned image of exactly <span class="code-inline">width</span> by <span class="code-inline">height</span> pixels.</p>
 <p>A root view box with <span class="code-inline">preserveAspectRatio</span> or differing authored proportions is fitted to the output viewport. In other cases <span class="code-inline">width</span> determines the uniform drawing scale. Rasterization is antialiased in software on a transparent ground.</p>
 <p><span class="code-inline">supersample</span> renders that many samples per axis and box-filters them down, replacing the renderer's screen-space edge feather with near-exact coverage. The default doubles sampling, a good balance for icon and atlas work.</p>
@@ -40540,7 +40673,7 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rasterize</span>(renderer: <span class="SCst"><a href="#Pixel_IRenderer">IRenderer</a></span>, width, height: <span class="STpe">s32</span>, supersample: <span class="STpe">u8</span> = <span class="SNum">2</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_rasterizeRegion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.rasterizeRegion</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_rasterizeRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L11472">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_rasterizeRegion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.rasterizeRegion</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_rasterizeRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L12251">src</a></div>
 <p>Rasterizes a region of the drawing into an owned, transparent image.</p>
 <p><span class="code-inline">x</span> and <span class="code-inline">y</span> are pixel offsets from the top left of the scaled view box. <span class="code-inline">scale</span> is the number of pixels per view-box unit. Adjacent regions at the same scale share a pixel grid when their offsets differ by whole pixels. Returns an invalid image for invalid dimensions, allocation failure, or when it observes task cancellation through <a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rasterizeRegion</span>(x, y: <span class="STpe">f32</span>, width, height: <span class="STpe">s32</span>, scale: <span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
@@ -40549,12 +40682,12 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">rasterizeRegion</span>(x, y: <span class="STpe">f32</span>, width, height: <span class="STpe">s32</span>, viewport: <span class="SCst"><a href="std.core.html#Core_Math_Vector2">Vector2</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_resolveMatte4" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.resolveMatte4</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_resolveMatte4" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L11890">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_resolveMatte4" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.resolveMatte4</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_resolveMatte4" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L12680">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">resolveMatte4</span>(black, white: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#namespace_Core_Math_Simd">Simd</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Simd_U32x4">U32x4</a></span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#namespace_Core_Math_Simd">Simd</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Simd_U32x4">U32x4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_shapeCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.shapeCount</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_shapeCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10065">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_Drawing_shapeCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Drawing.shapeCount</span> <a class="api-item-permalink" href="#Pixel_Svg_Drawing_shapeCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10864">src</a></div>
 <p>Returns the number of parsed shapes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">shapeCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -40565,13 +40698,13 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createOffscreenContext</span>(width, height: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Pixel_Ogl_Platform_Egl_Context">Context</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Exif_captureTime" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.captureTime</span> <a class="api-item-permalink" href="#Pixel_Exif_captureTime" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L191">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Exif_captureTime" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.captureTime</span> <a class="api-item-permalink" href="#Pixel_Exif_captureTime" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L185">src</a></div>
 <p>Returns the local capture time recorded in EXIF and whether one was present.</p>
 <p>DateTimeOriginal takes precedence over DateTimeDigitized and DateTime. EXIF stores these values without a timezone; OffsetTimeOriginal is not applied, so the returned value remains local time. When <span class="code-inline">found</span> is false, ignore <span class="code-inline">value</span>. Malformed EXIF records fail through <a href="#Pixel_Exif_decodeMetadata">Exif.decodeMetadata</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">captureTime</span>(properties: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_Exif_Property">Property</a></span>)-&gt;{found: <span class="STpe">bool</span>, value: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_DateTime">DateTime</a></span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Exif_captureTimeOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.captureTimeOf</span> <a class="api-item-permalink" href="#Pixel_Exif_captureTimeOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L227">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Exif_captureTimeOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.captureTimeOf</span> <a class="api-item-permalink" href="#Pixel_Exif_captureTimeOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L221">src</a></div>
 <p>Returns the local capture time from the EXIF records retained by a decoded image.</p>
 <p>DateTimeOriginal takes precedence over DateTimeDigitized and DateTime. EXIF stores these values without a timezone; OffsetTimeOriginal is not applied. The result's <span class="code-inline">found</span> field is false when no supported time is present; ignore <span class="code-inline">value</span> in that case. The function fails when the retained EXIF record is malformed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">captureTimeOf</span>(metadata: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>)-&gt;{found: <span class="STpe">bool</span>, value: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_DateTime">DateTime</a></span>} <span class="SKwd">fail</span></span></div>
@@ -40586,23 +40719,23 @@ glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, pane
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Exif_decodeMetadata" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.decodeMetadata</span> <a class="api-item-permalink" href="#Pixel_Exif_decodeMetadata" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L142">src</a></div>
 <p>Decodes the EXIF record retained in image metadata.</p>
-<p>JPEG APP1, PNG eXIf, and WebP EXIF payloads are recognized, with or without the optional <span class="code-inline">Exif</span> identifier and its NUL terminator. The result owns its text. Fails when a retained EXIF record is malformed; returns an empty array when the image has no EXIF record.</p>
+<p>JPEG APP1, PNG eXIf, and WebP EXIF payloads are recognized, with or without the optional <span class="code-inline">Exif</span> identifier and its NUL terminator, and so are the descriptive fields of a TIFF page. The result owns its text. Fails when a retained EXIF record is malformed; returns an empty array when the image has no EXIF record.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeMetadata</span>(metadata: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_Exif_Property">Property</a></span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Exif_orientation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.orientation</span> <a class="api-item-permalink" href="#Pixel_Exif_orientation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L163">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Exif_orientation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.orientation</span> <a class="api-item-permalink" href="#Pixel_Exif_orientation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L157">src</a></div>
 <p>Returns the <span class="code-inline">Orientation</span> value of <span class="code-inline">properties</span>, from 1 to 8, or 1 when they hold none or one outside that range.</p>
 <p>The value says how the stored pixels must be turned to stand upright; see <a href="#Pixel_Image_orient">Pixel.Image.orient</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">orientation</span>(properties: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_Exif_Property">Property</a></span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Exif_orientationOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.orientationOf</span> <a class="api-item-permalink" href="#Pixel_Exif_orientationOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L179">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Exif_orientationOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.orientationOf</span> <a class="api-item-permalink" href="#Pixel_Exif_orientationOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L173">src</a></div>
 <p>Returns the <span class="code-inline">Orientation</span> the EXIF record of <span class="code-inline">metadata</span> holds, from 1 to 8, or 1 when there is no EXIF record, it does not decode, or it holds no orientation.</p>
 <p>Reads the record a JPEG <span class="code-inline">APP1</span>, a PNG <span class="code-inline">eXIf</span>, or a WebP <span class="code-inline">EXIF</span> segment decodes to, whether its TIFF header follows an <span class="code-inline">Exif</span> identifier, the NUL that ends it, or nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">orientationOf</span>(metadata: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Exif_resetOrientation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.resetOrientation</span> <a class="api-item-permalink" href="#Pixel_Exif_resetOrientation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L237">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Exif_resetOrientation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Exif.resetOrientation</span> <a class="api-item-permalink" href="#Pixel_Exif_resetOrientation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/exif.swg#L231">src</a></div>
 <p>Resets an inline EXIF Orientation field after the corresponding pixels are made upright.</p>
 <p>Pass the metadata of a raster already made upright by its container or pixel transform. Unknown records and all other EXIF fields are preserved.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">resetOrientation</span>(metadata: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>})</span></div>
@@ -40982,13 +41115,13 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addCompressedImage</span>(source: *<span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_CompressedTextureSource">CompressedTextureSource</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Texture">Texture</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.decode</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L347">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.decode</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L351">src</a></div>
 <p>Decodes one complete encoded buffer according to <span class="code-inline">opt</span>.</p>
 <p>Fails when the data is malformed, truncated, or uses unsupported features.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decode</span>(buf: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, opt: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.format</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L342">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.format</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L346">src</a></div>
 <p>Describes the format this decoder reads.</p>
 <p>The registry stores the result once, at registration, and derives extension matching from it. It is called on a decoder with no instance behind it, so it must return a constant and must not read the decoder's own state.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">format</span>()-&gt;<span class="SCst"><a href="#Pixel_ImageFormat">ImageFormat</a></span></span></div>
@@ -41032,7 +41165,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">aspectRatio</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.canLoad</span> <a class="api-item-permalink" href="#Pixel_Image_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L696">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.canLoad</span> <a class="api-item-permalink" href="#Pixel_Image_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L702">src</a></div>
 <p>Returns whether a registered decoder claims the extension of <span class="code-inline">fileName</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">canLoad</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -41066,7 +41199,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertAlphaTo</span>(newMode: <span class="SCst"><a href="#Pixel_AlphaMode">AlphaMode</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_convertColorEncoding" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertColorEncoding</span> <a class="api-item-permalink" href="#Pixel_Image_convertColorEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/colorencoding.swg#L106">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_convertColorEncoding" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertColorEncoding</span> <a class="api-item-permalink" href="#Pixel_Image_convertColorEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/colorencoding.swg#L127">src</a></div>
 <p>Converts the color samples to another encoding in place, keeping the pixel format and alpha.</p>
 <p>Unspecified samples are read as sRGB. Encoding linear light clips it to [0, 1] without tone mapping. <a href="#Pixel_ColorEncoding_Linear">Pixel.ColorEncoding.Linear</a> requires a floating-point format, and <a href="#Pixel_ColorEncoding_Unspecified">Pixel.ColorEncoding.Unspecified</a> is not a target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertColorEncoding</span>(encoding: <span class="SCst"><a href="#Pixel_ColorEncoding">ColorEncoding</a></span>)</span></div>
@@ -41089,7 +41222,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">convertedTo</span>(newPf: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_convertIccToSrgb" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertIccToSrgb</span> <a class="api-item-permalink" href="#Pixel_Image_convertIccToSrgb" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/icc.swg#L294">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_convertIccToSrgb" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertIccToSrgb</span> <a class="api-item-permalink" href="#Pixel_Image_convertIccToSrgb" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/icc.swg#L176">src</a></div>
 <p>Converts an image with one ICC profile to sRGB in place.</p>
 <p>Reads version 2 to 4 profiles of RGB and grayscale devices, with tone curves and a matrix or with a lookup table, and applies their relative colorimetric transform. JPEG APP2 segments are reassembled from their sequence headers. The conversion preserves pixel format, alpha, and non-ICC metadata, then removes the consumed ICC record because the pixels are sRGB. Fails when no single profile is present, the profile is malformed or unsupported, or its color space does not match the image's integer RGB or grayscale format. A grayscale profile also fits an RGB image that holds nothing but grays. The image and its metadata stay unchanged then. The decoders of CMYK pictures apply the ink profile themselves and keep it as <span class="code-inline">ICC.CMYK</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertIccToSrgb</span>() <span class="SKwd">fail</span></span></div>
@@ -41100,6 +41233,12 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <p>Integer destinations clamp and quantize, grayscale destinations use luminance, adding alpha creates opaque samples, and removing alpha discards it. Alpha association is retained whenever both formats store alpha.</p>
 <p>An image of <a href="#Pixel_ColorEncoding_Linear">Pixel.ColorEncoding.Linear</a> samples keeps them in a floating-point destination. An integer destination holds display values: light is clipped at one, without tone mapping, and encoded as <a href="#Pixel_ColorEncoding_Srgb">Pixel.ColorEncoding.Srgb</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertTo</span>(newPf: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Image_convertToDisplayColors" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertToDisplayColors</span> <a class="api-item-permalink" href="#Pixel_Image_convertToDisplayColors" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/displaycolors.swg#L71">src</a></div>
+<p>Converts the picture to sRGB in place when its file describes other colors, for a display.</p>
+<p>The description is an embedded ICC profile, or the <span class="code-inline">cICP</span> record of four code points of Rec. ITU-T H.273 that some decoders attach. Nothing changes without a description, with one that is damaged or not supported, with one of sRGB, or in a floating-point format. Pixel format, size and alpha are kept. The consumed description stays in the metadata under a name that no encoder takes for the profile of the pixels. Use <a href="#Pixel_DecodeOptions_useDisplayColors">Pixel.DecodeOptions.useDisplayColors</a> to convert while decoding, and <a href="#Pixel_Image_convertIccToSrgb">Pixel.Image.convertIccToSrgb</a> to learn why a profile cannot be used.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertToDisplayColors</span>()</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Image_cover" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.cover</span> <a class="api-item-permalink" href="#Pixel_Image_cover" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/fittorect.swg#L42">src</a></div>
@@ -41137,13 +41276,13 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">cropped</span>(cropRect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_decodableFormats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decodableFormats</span> <a class="api-item-permalink" href="#Pixel_Image_decodableFormats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L678">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_decodableFormats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decodableFormats</span> <a class="api-item-permalink" href="#Pixel_Image_decodableFormats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L684">src</a></div>
 <p>Returns the format read by each registered decoder, in registration order.</p>
 <p>The result is owned by the caller and is a snapshot: registering another decoder afterwards does not change it. Use it to build the format list of an open dialog.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodableFormats</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_ImageFormat">ImageFormat</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decode</span> <a class="api-item-permalink" href="#Pixel_Image_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L725">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decode</span> <a class="api-item-permalink" href="#Pixel_Image_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L731">src</a></div>
 <p>Decodes an encoded buffer with the decoder selected by its content, using <span class="code-inline">fileName</span> as a hint.</p>
 <p>No file is opened. A unique registered signature takes precedence over the extension; the extension breaks ties and remains the fallback for formats without a distinctive signature. <span class="code-inline">options</span> bounds the input and decoded image. Fails when <span class="code-inline">bytes</span> is null, no decoder accepts the content or extension, the signature is ambiguous, a limit is exceeded, or data is invalid.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(fileName: <span class="STpe">string</span>, bytes: <span class="SKwd">maybe</span> [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
@@ -41243,7 +41382,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">flipped</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_fromDataUri" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.fromDataUri</span> <a class="api-item-permalink" href="#Pixel_Image_fromDataUri" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L770">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_fromDataUri" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.fromDataUri</span> <a class="api-item-permalink" href="#Pixel_Image_fromDataUri" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L776">src</a></div>
 <p>Decodes an image carried inline in a <span class="code-inline">data:</span> URI.</p>
 <p>This is how HTML and SVG documents embed a picture in their own source. Only the base64 form is read: <span class="code-inline">data:image/png;base64,...</span>. The media type is an extension hint; a unique registered signature takes precedence. The payload is decoded with <a href="std.core.html#Core_Base64_decode">Core.Base64.decode</a>. A reference that is not an image data URI or names a media type with no matching decoder reports <span class="code-inline">UnsupportedFormatError</span>; malformed data reports the codec's own failure.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromDataUri</span>(uri: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
@@ -41269,6 +41408,12 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="api-item api-item-func"><span id="Pixel_Image_halved" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.halved</span> <a class="api-item-permalink" href="#Pixel_Image_halved" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/halfsize.swg#L195">src</a></div>
 <p>Returns a copy with both dimensions halved by a 2x2 box filter.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">halved</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Image_hasDisplayColors" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.hasDisplayColors</span> <a class="api-item-permalink" href="#Pixel_Image_hasDisplayColors" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/displaycolors.swg#L103">src</a></div>
+<p>Reports whether the pixels were converted from the colors of the file, by <a href="#Pixel_Image_convertToDisplayColors">Pixel.Image.convertToDisplayColors</a> or by the decoder of a CMYK picture that has a profile.</p>
+<p>The answer comes from the metadata, so it is lost with it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">hasDisplayColors</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Image_histogram" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.histogram</span> <a class="api-item-permalink" href="#Pixel_Image_histogram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/stats/histogram.swg#L363">src</a></div>
@@ -41313,7 +41458,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">lightness</span>(factor: <span class="STpe">f32</span> = <span class="SNum">0.5</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.load</span> <a class="api-item-permalink" href="#Pixel_Image_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L751">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.load</span> <a class="api-item-permalink" href="#Pixel_Image_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L757">src</a></div>
 <p>Loads and decodes an image file, selecting the decoder by its content and extension hint.</p>
 <p><span class="code-inline">options</span> bounds the file size and the decoded image. File access errors and decoding failures are reported through <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Propagate">Propagate</a>]</span>
@@ -41376,7 +41521,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pixelColor</span>(pixX, pixY: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Pixel_Color">Color</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_registerDecoder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.registerDecoder</span> <a class="api-item-permalink" href="#Pixel_Image_registerDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L658">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_registerDecoder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.registerDecoder</span> <a class="api-item-permalink" href="#Pixel_Image_registerDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L664">src</a></div>
 <p>Registers a decoder type unless it is already present.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> registerDecoder!{<span class="SCst">T</span>}()</span></div>
 <p>Registers a decoder described by reflection, unless that type is already registered.</p>
@@ -41449,7 +41594,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setChannel</span>(mode: <span class="SCst"><a href="#Pixel_Image_ChannelMode">ChannelMode</a></span>, value: <span class="SCst"><a href="#Pixel_Image_ChannelValueMode">ChannelValueMode</a></span>, color: <span class="STpe">u8</span> = <span class="SNum">0</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_setColorEncoding" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.setColorEncoding</span> <a class="api-item-permalink" href="#Pixel_Image_setColorEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/colorencoding.swg#L95">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_setColorEncoding" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.setColorEncoding</span> <a class="api-item-permalink" href="#Pixel_Image_setColorEncoding" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/colorencoding.swg#L116">src</a></div>
 <p>States what the color samples measure, without changing them.</p>
 <p>Decoders set the encoding of the formats that define it. Use this for pixels produced another way. <a href="#Pixel_ColorEncoding_Linear">Pixel.ColorEncoding.Linear</a> requires a floating-point format.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setColorEncoding</span>(encoding: <span class="SCst"><a href="#Pixel_ColorEncoding">ColorEncoding</a></span>)</span></div>
@@ -41475,7 +41620,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">smartCropRect</span>(aspect: <span class="STpe">f32</span>, mode = <span class="SCst"><a href="#Pixel_Image_SmartCropMode">SmartCropMode</a></span>.<span class="SCst"><a href="#Pixel_Image_SmartCropMode_Attention">Attention</a></span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_tryDetectFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.tryDetectFormat</span> <a class="api-item-permalink" href="#Pixel_Image_tryDetectFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L703">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_tryDetectFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.tryDetectFormat</span> <a class="api-item-permalink" href="#Pixel_Image_tryDetectFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L709">src</a></div>
 <p>Identifies the image format from the first 4 KiB of <span class="code-inline">bytes</span> using registered signatures.</p>
 <p>Returns false when the prefix is empty, insufficient, or matches several formats. On success, <span class="code-inline">format</span> receives the codec's static metadata when provided. On failure it is left untouched. The probe opens no file and does not validate or decode the image payload.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">tryDetectFormat</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, format: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Pixel_ImageFormat">ImageFormat</a></span> = <span class="SKwd">null</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -41713,65 +41858,65 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toSlice</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_canReadRegion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.canReadRegion</span> <a class="api-item-permalink" href="#Pixel_ImageReader_canReadRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L888">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_canReadRegion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.canReadRegion</span> <a class="api-item-permalink" href="#Pixel_ImageReader_canReadRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L890">src</a></div>
 <p>Reports whether <span class="code-inline">index</span> supports decoding individual regions without decoding the entire image.</p>
 <p>Returns false if the reader is closed, pixel decoding is disabled, or the index is out of range.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">canReadRegion</span>(index: <span class="STpe">u32</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.close</span> <a class="api-item-permalink" href="#Pixel_ImageReader_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L717">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.close</span> <a class="api-item-permalink" href="#Pixel_ImageReader_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L718">src</a></div>
 <p>Closes the reader; repeated calls are harmless.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.decode</span> <a class="api-item-permalink" href="#Pixel_ImageReader_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L736">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.decode</span> <a class="api-item-permalink" href="#Pixel_ImageReader_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L737">src</a></div>
 <p>Indexes an owned copy of encoded bytes, selecting the decoder by content and the <span class="code-inline">fileName</span> hint.</p>
 <p>A unique registered signature takes precedence over the extension; the extension breaks ties and is the fallback for formats without a distinctive signature. Unsupported, ambiguous, or malformed input reports <span class="code-inline">fail</span>. Still-only registered decoders automatically appear as a one-image set. Limits apply before frame decoding. The first frame represents animated containers; icon containers retain their largest-entry representative selection. <a href="#Pixel_DecodeOptions_maxRetainedBytes">Pixel.DecodeOptions.maxRetainedBytes</a> estimates the reader's encoded input, public index, decoder value, and active animation buffers. Decoder-private indexes and scratch storage are not included.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(fileName: <span class="STpe">string</span>, bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_ImageReader">ImageReader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_isOpen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.isOpen</span> <a class="api-item-permalink" href="#Pixel_ImageReader_isOpen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L724">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_isOpen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.isOpen</span> <a class="api-item-permalink" href="#Pixel_ImageReader_isOpen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L725">src</a></div>
 <p>Reports whether encoded input is open.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isOpen</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.load</span> <a class="api-item-permalink" href="#Pixel_ImageReader_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L835">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.load</span> <a class="api-item-permalink" href="#Pixel_ImageReader_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L837">src</a></div>
 <p>Loads a file into owned storage and indexes its images using content and the filename hint.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Propagate">Propagate</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">load</span>(fileName: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_ImageReader">ImageReader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_map" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.map</span> <a class="api-item-permalink" href="#Pixel_ImageReader_map" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L856">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_map" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.map</span> <a class="api-item-permalink" href="#Pixel_ImageReader_map" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L858">src</a></div>
 <p>Indexes a read-only file mapping without copying the encoded input into heap storage.</p>
 <p>On Windows the mapping allows replacement of the path and prevents opening the backing file for writing until the reader closes. On Linux the reader maps an owned temporary snapshot which is copied at open and reclaimed on close. The file must stay unchanged while a snapshot is taken. The mapped content selects the decoder, with the extension as a tie-breaker and fallback. Use <a href="#Pixel_ImageReader_load">Pixel.ImageReader.load</a> to own a heap copy.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">map</span>(fileName: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_ImageReader">ImageReader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.opDrop</span> <a class="api-item-permalink" href="#Pixel_ImageReader_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L714">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.opDrop</span> <a class="api-item-permalink" href="#Pixel_ImageReader_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L715">src</a></div>
 <p>Releases the decoder and all owned storage automatically.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_read" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.read</span> <a class="api-item-permalink" href="#Pixel_ImageReader_read" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L1021">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_read" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.read</span> <a class="api-item-permalink" href="#Pixel_ImageReader_read" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L1025">src</a></div>
 <p>Decodes a zero-based image index, failing for a closed reader or an out-of-range index.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">read</span>(index: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_readCompressedTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.readCompressedTexture</span> <a class="api-item-permalink" href="#Pixel_ImageReader_readCompressedTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L1035">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_readCompressedTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.readCompressedTexture</span> <a class="api-item-permalink" href="#Pixel_ImageReader_readCompressedTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L1039">src</a></div>
 <p>Copies one block-compressed texture subresource into owned compressed storage.</p>
 <p>The returned blocks remain valid after this reader closes. DDS DXT1/DXT3/DXT5, unsigned BC4U/ATI1 and BC5U/ATI2, and DXGI 71/72 (BC1), 74/75 (BC2), 77/78 (BC3), 80 (BC4), 83 (BC5), and 98/99 (BC7) are exposed; 72, 75, 78, and 99 are sRGB variants. KTX2 exposes BC1 through BC5 and BC7 levels, Vulkan 147/148 (ETC2 RGB8), 151/152 (ETC2 RGBA8), and 157/158 (ASTC 4x4) levels, including Zstandard/ZLIB supercompression and available sRGB variants, and transcodes BasisLZ (ETC1S) and UASTC images to the block format <a href="#Pixel_DecodeOptions_transcodeTarget">Pixel.DecodeOptions.transcodeTarget</a> selects. Other formats, unsupported KTX2 supercompression, or ordinary image containers fail with <a href="std.core.html#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>. KTX2 BC1 RGB/RGBA variants and DDS DXT1 alpha declarations are retained, along with alpha association metadata. The payload allocation is checked against <a href="#Pixel_DecodeOptions_maxRetainedBytes">Pixel.DecodeOptions.maxRetainedBytes</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">readCompressedTexture</span>(index: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Pixel_CompressedTextureSource">CompressedTextureSource</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_readPreview" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.readPreview</span> <a class="api-item-permalink" href="#Pixel_ImageReader_readPreview" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L948">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_readPreview" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.readPreview</span> <a class="api-item-permalink" href="#Pixel_ImageReader_readPreview" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L951">src</a></div>
 <p>Decodes an image and fits it inside a square pixel bound without upscaling.</p>
 <p>A codec may decode reduced samples natively; unsupported layouts use a full-decode resize fallback. The result reports the selected path in <span class="code-inline">decodeKind</span>. Native previews may use an additional resize to fit <span class="code-inline">maximumSide</span>, and their pixels need not match a full decode followed by resizing. This operation is distinct from <a href="#Pixel_ImageReader_readRegion">Pixel.ImageReader.readRegion</a>, which samples centre pixels from a requested rectangle. Pixel decoding must be enabled in the reader's <a href="#Pixel_DecodeOptions">Pixel.DecodeOptions</a>. The result owns its pixels and metadata.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">readPreview</span>(index: <span class="STpe">u32</span>, maximumSide: <span class="STpe">s32</span>, mode = <span class="SCst"><a href="#Pixel_Image">Image</a></span>.<span class="SCst"><a href="#Pixel_Image_ResizeMode">ResizeMode</a></span>.<span class="SCst"><a href="#Pixel_Image_ResizeMode_Bicubic">Bicubic</a></span>)-&gt;<span class="SCst"><a href="#Pixel_ImagePreview">ImagePreview</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_ImageReader_readRegion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.readRegion</span> <a class="api-item-permalink" href="#Pixel_ImageReader_readRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L907">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_ImageReader_readRegion" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ImageReader.readRegion</span> <a class="api-item-permalink" href="#Pixel_ImageReader_readRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/imagereader.swg#L909">src</a></div>
 <p>Decodes pixels in a rectangle measured from the indexed image's top-left corner.</p>
-<p>The result owns its pixels and contains no image metadata. <span class="code-inline">step</span> selects the centre pixel in each <span class="code-inline">step</span>-wide and <span class="code-inline">step</span>-high block, clamped to the last pixel of a partial block. Output dimensions round up. The full rectangle must be inside the image and all dimensions and <span class="code-inline">step</span> must be positive. Fails if regional decoding is unavailable, an argument is invalid, or the requested data is malformed or truncated. Concurrent region reads are safe while the reader stays open and unchanged.</p>
+<p>The result owns its pixels. Its metadata holds the color profile at most. <span class="code-inline">step</span> selects the centre pixel in each <span class="code-inline">step</span>-wide and <span class="code-inline">step</span>-high block, clamped to the last pixel of a partial block. Output dimensions round up. The full rectangle must be inside the image and all dimensions and <span class="code-inline">step</span> must be positive. Fails if regional decoding is unavailable, an argument is invalid, or the requested data is malformed or truncated. Concurrent region reads are safe while the reader stays open and unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">readRegion</span>(index: <span class="STpe">u32</span>, x, y, width, height: <span class="STpe">s32</span>, step = <span class="SNum">1_</span><span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -42029,7 +42174,7 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeTemplate0</span>(region: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, width, height: <span class="STpe">u32</span>, prediction = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Jp2_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Jp2.decode</span> <a class="api-item-permalink" href="#Pixel_Jp2_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/jp2/jp2.swg#L1094">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Jp2_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Jp2.decode</span> <a class="api-item-permalink" href="#Pixel_Jp2_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/jp2/jp2.swg#L1096">src</a></div>
 <p>Decodes owned pixels from a JPEG 2000 file or codestream, enforcing the limits in <span class="code-inline">options</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
@@ -42481,6 +42626,35 @@ shape.<span class="SFct">intersect</span>(<span class="SKwd">ref</span> frame)</
 <div class="api-item api-item-func"><span id="Pixel_MathMetrics_height" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">MathMetrics.height</span> <a class="api-item-permalink" href="#Pixel_MathMetrics_height" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/math/expression.swg#L35">src</a></div>
 <p>Returns the total vertical extent, <span class="code-inline">ascent + descent</span>, in pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">height</span>()-&gt;<span class="STpe">f32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Metadata_densityOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Metadata.densityOf</span> <a class="api-item-permalink" href="#Pixel_Metadata_densityOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L54">src</a></div>
+<p>Returns the density that the records give, which is unknown when they give none.</p>
+<p>JPEG JFIF headers come first, then PNG <span class="code-inline">pHYs</span> records, which other decoders use for the same purpose, then EXIF. A PNG density counts pixels per meter, so one within its rounding of a whole number per inch returns that number.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">densityOf</span>(metadata: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Metadata_Density">Density</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Metadata_setDensity" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Metadata.setDensity</span> <a class="api-item-permalink" href="#Pixel_Metadata_setDensity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L86">src</a></div>
+<p>Replaces the density of the records. Both values must be positive.</p>
+<p>Adds a PNG <span class="code-inline">pHYs</span> record, which the encoders translate, and updates the JFIF and EXIF records that hold a density already.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">setDensity</span>(metadata: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>}, density: <span class="SCst"><a href="#Pixel_Metadata_Density">Density</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Metadata_textOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Metadata.textOf</span> <a class="api-item-permalink" href="#Pixel_Metadata_textOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L113">src</a></div>
+<p>Returns a text of the picture in UTF-8, or an empty string when the records do not hold it.</p>
+<p>Reads the PNG text of the matching keyword, compressed or not, then the EXIF fields. A JPEG comment is a <span class="code-inline">Comment</span>. An XMP packet is not searched; see <a href="#Pixel_Metadata_xmpOf">Metadata.xmpOf</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">textOf</span>(metadata: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>, field: <span class="SCst"><a href="#Pixel_Metadata_TextField">TextField</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Metadata_thumbnailOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Metadata.thumbnailOf</span> <a class="api-item-permalink" href="#Pixel_Metadata_thumbnailOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L160">src</a></div>
+<p>Returns the JPEG file that EXIF stores as a preview of the picture, or an empty slice.</p>
+<p>The preview has the orientation of the stored pixels. The result borrows <span class="code-inline">metadata</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">thumbnailOf</span>(metadata: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Metadata_xmpOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Metadata.xmpOf</span> <a class="api-item-permalink" href="#Pixel_Metadata_xmpOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/metadata.values.swg#L147">src</a></div>
+<p>Returns the XMP packet of the picture, or an empty slice. The result borrows <span class="code-inline">metadata</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">xmpOf</span>(metadata: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_ImageMetadata">ImageMetadata</a></span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Metafile_convert" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Metafile.convert</span> <a class="api-item-permalink" href="#Pixel_Metafile_convert" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/metafile/convert.swg#L112">src</a></div>
@@ -49849,7 +50023,7 @@ painter.<span class="SFct">resetClippingRegion</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createSolid</span>(color: <span class="SCst"><a href="#Pixel_Color">Color</a></span>, size: <span class="STpe">f32</span> = <span class="SNum">1</span>)-&gt;<span class="SCst"><a href="#Pixel_Pen">Pen</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_linearToSrgbByte" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Pixel.linearToSrgbByte</span> <a class="api-item-permalink" href="#Pixel_linearToSrgbByte" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/colorencoding.swg#L40">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_linearToSrgbByte" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Pixel.linearToSrgbByte</span> <a class="api-item-permalink" href="#Pixel_linearToSrgbByte" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/colorencoding.swg#L55">src</a></div>
 <p>Encodes linear light as the sRGB byte that shows it.</p>
 <p>One is the diffuse white. Values outside [0, 1] are clipped without tone mapping, and NaN gives zero.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">linearToSrgbByte</span>(light: <span class="STpe">f32</span>)-&gt;<span class="STpe">u8</span></span></div>
@@ -49917,19 +50091,19 @@ painter.<span class="SFct">resetClippingRegion</span>()</span></div>
 <span class="SKwd">func</span> <span class="SFct">isPacked</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Png_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.decode</span> <a class="api-item-permalink" href="#Pixel_Png_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/png/png.swg#L1289">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Png_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.decode</span> <a class="api-item-permalink" href="#Pixel_Png_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/png/png.swg#L1318">src</a></div>
 <p>Decodes PNG bytes using the supplied input and decoded image limits.</p>
 <p>Apple CgBI images retain BGR bytes or premultiplied BGRA bytes. Malformed or unsupported input fails. The returned image owns its pixel data.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Png_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encode</span> <a class="api-item-permalink" href="#Pixel_Png_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L464">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Png_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encode</span> <a class="api-item-permalink" href="#Pixel_Png_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L506">src</a></div>
 <p>Encodes an image as PNG and returns an owned, segmented <a href="std.core.html#Core_ConcatBuffer">Core.ConcatBuffer</a>.</p>
 <p>Premultiplied images are converted to straight alpha. Invalid images and PNG encoding errors are reported through <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, options: <span class="SCst"><a href="#Pixel_Png_EncodeOptions">EncodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="std.core.html#Core_ConcatBuffer">ConcatBuffer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Png_encodeToBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encodeToBytes</span> <a class="api-item-permalink" href="#Pixel_Png_encodeToBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L470">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Png_encodeToBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encodeToBytes</span> <a class="api-item-permalink" href="#Pixel_Png_encodeToBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L512">src</a></div>
 <p>Encodes an image as PNG and returns the encoded bytes in one owned block.</p>
 <p>Uses the same alpha conversion and error behavior as <a href="#Pixel_Png_encode">Pixel.Png.encode</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeToBytes</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, options: <span class="SCst"><a href="#Pixel_Png_EncodeOptions">EncodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
@@ -50507,7 +50681,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">swapBuffers</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Svg_parseImageSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Svg.parseImageSize</span> <a class="api-item-permalink" href="#Pixel_Svg_parseImageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10012">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Svg_parseImageSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Svg.parseImageSize</span> <a class="api-item-permalink" href="#Pixel_Svg_parseImageSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/svg/parse.swg#L10811">src</a></div>
 <p>Parses the root viewport's natural image size in CSS pixels without decoding its contents.</p>
 <p>The same width, height and view-box rules as <a href="#Pixel_Svg_Drawing_naturalSize">Pixel.Svg.Drawing.naturalSize</a> apply. Missing, nonpositive, or unrepresentable natural dimensions fail. Child elements and their resources are deliberately not validated; use <a href="#Pixel_Svg_Drawing_parse">Pixel.Svg.Drawing.parse</a> to prepare the complete drawing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseImageSize</span>(text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Vector2">Vector2</a></span> <span class="SKwd">fail</span></span></div>
@@ -51168,6 +51342,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "n|Pixel.Jpg|namespace_Pixel_Jpg|",
 "n|Pixel.Jxl|namespace_Pixel_Jxl|",
 "n|Pixel.Jxr|namespace_Pixel_Jxr|",
+"n|Pixel.Metadata|namespace_Pixel_Metadata|",
 "n|Pixel.Metafile|namespace_Pixel_Metafile|",
 "n|Pixel.Mng|namespace_Pixel_Mng|",
 "n|Pixel.Ogl|namespace_Pixel_Ogl|",
@@ -51373,6 +51548,9 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "v|Pixel.ImageSetInfo.isAnimationDropped|Pixel_ImageSetInfo_isAnimationDropped|Whether damaged animation data was ignored, which leaves the still picture.",
 "v|Pixel.ImageSetInfo.loopCount|Pixel_ImageSetInfo_loopCount|Total animation plays; zero means unlimited.",
 "v|Pixel.ImageSetInfo.representativeIndex|Pixel_ImageSetInfo_representativeIndex|Image selected by a still-image view of the container.",
+"s|Pixel.Metadata.Density|Pixel_Metadata_Density|Pixels per inch along both axes. Both are zero when the density is unknown.",
+"v|Pixel.Metadata.Density.x|Pixel_Metadata_Density_x|",
+"v|Pixel.Metadata.Density.y|Pixel_Metadata_Density_y|",
 "s|Pixel.RenderTarget|Pixel_RenderTarget|Identifies an off-screen color target and its optional depth/stencil surface.",
 "v|Pixel.RenderTarget.colorBuffer|Pixel_RenderTarget_colorBuffer|Texture receiving color output.",
 "v|Pixel.RenderTarget.depthStencil|Pixel_RenderTarget_depthStencil|Renderer-owned depth/stencil surface, or the invalid handle.",
@@ -51407,6 +51585,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "v|Pixel.DecodeOptions.maxPixels|Pixel_DecodeOptions_maxPixels|Maximum pixels in one decoded image or animation canvas; zero removes the limit.",
 "v|Pixel.DecodeOptions.maxRetainedBytes|Pixel_DecodeOptions_maxRetainedBytes|Caps estimated live storage retained by Pixel.ImageReader.",
 "v|Pixel.DecodeOptions.transcodeTarget|Pixel_DecodeOptions_transcodeTarget|Block format that Pixel.ImageReader.readCompressedTexture transcodes BasisLZ (ETC1S)",
+"v|Pixel.DecodeOptions.useDisplayColors|Pixel_DecodeOptions_useDisplayColors|Convert integer samples to sRGB when their file describes other colors, as Pixel.Image.convertToDisplayColors ...",
 "v|Pixel.DecodeOptions.useDisplayRange|Pixel_DecodeOptions_useDisplayRange|Map the finite measurements of grayscale FITS and TIFF files linearly to 0, 1 for display. By default, return ...",
 "v|Pixel.DecodeOptions.useExrDisplayWindow|Pixel_DecodeOptions_useExrDisplayWindow|Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the da...",
 "s|Pixel.Bmp.Header|Pixel_Bmp_Header|Represents the Windows BITMAPINFOHEADER binary layout.",
@@ -52212,6 +52391,13 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "e|Pixel.InterpolationMode|Pixel_InterpolationMode|Selects how samples are interpolated between neighboring texels.",
 "k|Pixel.InterpolationMode.Linear|Pixel_InterpolationMode_Linear|Blend neighboring texels for smooth scaling.",
 "k|Pixel.InterpolationMode.Pixel|Pixel_InterpolationMode_Pixel|Use nearest-neighbor sampling for hard pixel edges.",
+"e|Pixel.Metadata.TextField|Pixel_Metadata_TextField|Names a text that several formats store.",
+"k|Pixel.Metadata.TextField.Author|Pixel_Metadata_TextField_Author|Who made the picture.",
+"k|Pixel.Metadata.TextField.Comment|Pixel_Metadata_TextField_Comment|Any other text.",
+"k|Pixel.Metadata.TextField.Copyright|Pixel_Metadata_TextField_Copyright|Copyright notice.",
+"k|Pixel.Metadata.TextField.Description|Pixel_Metadata_TextField_Description|What the picture shows.",
+"k|Pixel.Metadata.TextField.Software|Pixel_Metadata_TextField_Software|Program that wrote the picture.",
+"k|Pixel.Metadata.TextField.Title|Pixel_Metadata_TextField_Title|Short name of the picture.",
 "e|Pixel.PixelFormat|Pixel_PixelFormat|Describes the channel set, sample representation, byte order, and storage class of a picture.",
 "k|Pixel.PixelFormat.BGR8|Pixel_PixelFormat_BGR8|Blue, green, then red; 24 bits per pixel.",
 "k|Pixel.PixelFormat.BGRA8|Pixel_PixelFormat_BGRA8|Blue, green, red, then alpha; 32 bits per pixel.",
@@ -57606,8 +57792,10 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.Image.clear|Pixel_Image_clear|Sets every byte of the pixel buffer to zero.",
 "f|Pixel.Image.convertColorEncoding|Pixel_Image_convertColorEncoding|Converts the color samples to another encoding in place, keeping the pixel format and alpha.",
 "f|Pixel.Image.convertIccToSrgb|Pixel_Image_convertIccToSrgb|Converts an image with one ICC profile to sRGB in place.",
+"f|Pixel.Image.convertToDisplayColors|Pixel_Image_convertToDisplayColors|Converts the picture to sRGB in place when its file describes other colors, for a display.",
 "f|Pixel.Image.create|Pixel_Image_create|Creates a tightly packed image with positive dimensions.",
 "f|Pixel.Image.describe|Pixel_Image_describe|Describes a packed image without allocating pixel storage.",
+"f|Pixel.Image.hasDisplayColors|Pixel_Image_hasDisplayColors|Reports whether the pixels were converted from the colors of the file, by",
 "f|Pixel.Image.isSquare|Pixel_Image_isSquare|Reports whether the image owns pixels and has equal width and height.",
 "f|Pixel.Image.isValid|Pixel_Image_isValid|Reports whether the image has complete packed pixel storage matching its geometry.",
 "f|Pixel.Image.opDrop|Pixel_Image_opDrop|Releases temporary working storage when the image leaves scope.",
@@ -57661,6 +57849,12 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.ImageReader.readPreview|Pixel_ImageReader_readPreview|Decodes an image and fits it inside a square pixel bound without upscaling.",
 "f|Pixel.ImageReader.readRegion|Pixel_ImageReader_readRegion|Decodes pixels in a rectangle measured from the indexed image's top-left corner.",
 "f|Pixel.linearToSrgbByte|Pixel_linearToSrgbByte|Encodes linear light as the sRGB byte that shows it.",
+"f|Pixel.Metadata.Density.isKnown|Pixel_Metadata_Density_isKnown|Tells whether both values are positive.",
+"f|Pixel.Metadata.densityOf|Pixel_Metadata_densityOf|Returns the density that the records give, which is unknown when they give none.",
+"f|Pixel.Metadata.setDensity|Pixel_Metadata_setDensity|Replaces the density of the records. Both values must be positive.",
+"f|Pixel.Metadata.textOf|Pixel_Metadata_textOf|Returns a text of the picture in UTF-8, or an empty string when the records do not hold it.",
+"f|Pixel.Metadata.thumbnailOf|Pixel_Metadata_thumbnailOf|Returns the JPEG file that EXIF stores as a preview of the picture, or an empty slice.",
+"f|Pixel.Metadata.xmpOf|Pixel_Metadata_xmpOf|Returns the XMP packet of the picture, or an empty slice. The result borrows metadata.",
 "f|Pixel.PackedPixel.restoreHorizontalDeltasInPlace|Pixel_PackedPixel_restoreHorizontalDeltasInPlace|Restores byte deltas in a packed row using the matching bytes of the previous pixel.",
 "f|Pixel.PackedPixel.swapRedBlue24Row|Pixel_PackedPixel_swapRedBlue24Row|Exchanges red and blue in packed RGB8 or BGR8 samples.",
 "f|Pixel.PixelFormat.bitDepth|Pixel_PixelFormat_bitDepth|Returns the bit depth of each channel.",

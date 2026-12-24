@@ -4,7 +4,7 @@ using Swag, Core
 #test
 {
     const Source = """\
-        <svg width='32' height='20'><defs><filter id='soft-shift'>\
+        <svg width='32' height='20'><defs><filter id='soft-shift' x='-1' width='3'>\
         <feGaussianBlur stdDeviation='2'/><feOffset dx='5' dy='0'/>\
         </filter></defs><rect x='4' y='6' width='8' height='8' fill='#ff0000' filter='url(#soft-shift)'/></svg>"""
 
@@ -128,4 +128,147 @@ using Swag, Core
         {30, 10, 0x00000000},
         {10, 30, 0x00000000}]
     requirePixels(Source, 40, 40, Expected)
+}
+
+// Every operator and every blend mode combines a picture with the one behind it.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='300' height='80' fill='#c06040' fill-opacity='.8'>\
+        <filter id='over'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feComposite in='SourceGraphic' in2='o' operator='over'/></filter><rect x='15' y='10' width='30' height='20' filter='url(#over)'/>\
+        <filter id='in'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feComposite in='SourceGraphic' in2='o' operator='in'/></filter><rect x='75' y='10' width='30' height='20' filter='url(#in)'/>\
+        <filter id='out'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feComposite in='SourceGraphic' in2='o' operator='out'/></filter><rect x='135' y='10' width='30' height='20' filter='url(#out)'/>\
+        <filter id='atop'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feComposite in='SourceGraphic' in2='o' operator='atop'/></filter><rect x='195' y='10' width='30' height='20' filter='url(#atop)'/>\
+        <filter id='xor'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feComposite in='SourceGraphic' in2='o' operator='xor'/></filter><rect x='255' y='10' width='30' height='20' filter='url(#xor)'/>\
+        <filter id='normal'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='normal'/></filter><rect x='15' y='50' width='30' height='20' filter='url(#normal)'/>\
+        <filter id='multiply'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='multiply'/></filter><rect x='75' y='50' width='30' height='20' filter='url(#multiply)'/>\
+        <filter id='screen'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='screen'/></filter><rect x='135' y='50' width='30' height='20' filter='url(#screen)'/>\
+        <filter id='darken'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='darken'/></filter><rect x='195' y='50' width='30' height='20' filter='url(#darken)'/>\
+        <filter id='lighten'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='lighten'/></filter><rect x='255' y='50' width='30' height='20' filter='url(#lighten)'/>\
+        </svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {16,  20, 0xCCC0603E},
+        {30,  20, 0xF0B56662},
+        {76,  20, 0x00000000},
+        {90,  20, 0x8FC1603E},
+        {136, 20, 0xCCC0603E},
+        {150, 20, 0x3EC15F3E},
+        {196, 20, 0x00000000},
+        {210, 20, 0xB2B0676A},
+        {256, 20, 0xCCC0603E},
+        {270, 20, 0x61A06E83},
+        {16,  60, 0xCCC0603E},
+        {30,  60, 0xF0B56662},
+        {76,  60, 0xCCC0603E},
+        {90,  60, 0xF06E505C},
+        {136, 60, 0xCCC0603E},
+        {150, 60, 0xF0B788AD},
+        {196, 60, 0xCCC0603E},
+        {210, 60, 0xF0746662},
+        {256, 60, 0xCCC0603E},
+        {270, 60, 0xF0B579AA}]
+    requirePixels(Source, 300, 80, Expected)
+}
+
+// A color matrix has short forms, and a primitive can work in another color space than its inputs.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='250' height='30' fill='#c06040'>\
+        <filter id='a' color-interpolation-filters='sRGB'><feColorMatrix type='saturate' values='.3'/></filter><rect x='10' y='5' width='30' height='20' filter='url(#a)'/>\
+        <filter id='b'><feColorMatrix type='hueRotate' values='70'/></filter><rect x='60' y='5' width='30' height='20' filter='url(#b)'/>\
+        <filter id='c' color-interpolation-filters='sRGB'><feColorMatrix type='luminanceToAlpha'/></filter><rect x='110' y='5' width='30' height='20' filter='url(#c)'/>\
+        <filter id='d'><feColorMatrix/></filter><rect x='160' y='5' width='30' height='20' filter='url(#d)'/>\
+        <filter id='e'><feFlood flood-color='#808080' result='f' color-interpolation-filters='sRGB'/><feFlood flood-color='#c04040' flood-opacity='.5' result='g'/><feBlend in='g' in2='f'/></filter><rect x='210' y='5' width='30' height='20' filter='url(#e)'/></svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {25,  15, 0xFF8A6D63},
+        {75,  15, 0xFF738700},
+        {125, 15, 0x72000000},
+        {175, 15, 0xFFC06040},
+        {225, 15, 0xFFA46666}]
+    requirePixels(Source, 250, 30, Expected)
+}
+
+// A blur, narrow or wide, ends at the region of its filter. Layers merge in order, and a shadow has its own color.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='300' height='100'>\
+        <filter id='a'><feGaussianBlur stdDeviation='4'/></filter><rect x='20' y='30' width='40' height='30' fill='red' filter='url(#a)'/>\
+        <filter id='b' x='-1' y='-1' width='3' height='3'><feGaussianBlur stdDeviation='15 9'/></filter><rect x='110' y='30' width='40' height='30' fill='red' filter='url(#b)'/>\
+        <filter id='c' x='-1' y='-1' width='3' height='3'><feOffset in='SourceAlpha' dx='6' dy='6' result='s'/><feMerge><feMergeNode in='s'/><feMergeNode in='SourceGraphic'/></feMerge></filter><rect x='190' y='20' width='20' height='20' fill='red' filter='url(#c)'/>\
+        <filter id='d' x='-1' y='-1' width='3' height='3'><feDropShadow dx='6' dy='6' stdDeviation='1' flood-color='blue' flood-opacity='.5'/></filter><rect x='240' y='20' width='20' height='20' fill='red' filter='url(#d)'/></svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {14,  45, 0x00000000},
+        {40,  45, 0xFFFF0000},
+        {130, 45, 0xC3FF0000},
+        {90,  45, 0x15FF0000},
+        {130, 20, 0x1DFF0000},
+        {195, 25, 0xFFFF0000},
+        {213, 43, 0xFF000000},
+        {245, 25, 0xFFFF0000},
+        {263, 42, 0x800000FF},
+        {243, 43, 0x00000000}]
+    requirePixels(Source, 300, 100, Expected)
+}
+
+// A filter without a primitive or without an area hides its element. One that does not exist changes nothing.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='80' height='20'><filter id='a'/><rect width='20' height='20' filter='url(#a)'/>\
+        <filter id='b' width='0'><feOffset/></filter><rect x='20' width='20' height='20' filter='url(#b)'/><rect x='40' width='20' height='20' filter='url(#c)'/>\
+        <filter id='d'><feMerge/></filter><rect x='60' width='20' height='20' filter='url(#d)'/></svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {10, 10, 0x00000000},
+        {30, 10, 0x00000000},
+        {50, 10, 0xFF000000},
+        {70, 10, 0x00000000}]
+    requirePixels(Source, 80, 20, Expected)
+}
+
+// The clip of an element, of its parents and of their viewports cuts the filtered picture, not its source.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='160' height='60'><clipPath id='c'><rect x='30' y='10' width='30' height='40'/></clipPath>\
+        <filter id='a' x='-1' y='-1' width='3' height='3'><feOffset dx='20'/></filter>\
+        <g clip-path='url(#c)'><rect x='5' y='15' width='30' height='20' fill='red' clip-path='url(#c)' filter='url(#a)'/><rect y='40' width='80' height='20'/></g>\
+        <svg x='90' width='30' height='60'><rect width='15' height='20' y='15' fill='red' filter='url(#a)'/></svg></svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {27,  25, 0x00000000},
+        {33,  25, 0xFFFF0000},
+        {50,  25, 0xFFFF0000},
+        {57,  25, 0x00000000},
+        {27,  45, 0x00000000},
+        {45,  45, 0xFF000000},
+        {65,  45, 0x00000000},
+        {95,  25, 0x00000000},
+        {115, 25, 0xFFFF0000},
+        {123, 25, 0x00000000}]
+    requirePixels(Source, 160, 60, Expected)
+}
+
+// Filters in filters end, whatever they ask for.
+#test
+{
+    for attributes in ["stdDeviation='1e30'", "stdDeviation='nan 1e400'", "stdDeviation='9'"]
+    {
+        var source = String.from("<svg width='40' height='40'><filter id='a' x='-1e30' y='-1e30' width='2e30' height='2e30'>")
+        source.append(Format.toString("<feGaussianBlur %/><feOffset dx='1e9'/><feMerge><feMergeNode in='x'></filter>", attributes))
+        source.append(Format.toString("<filter id='b' x='-1' y='-1' width='3' height='3'><feGaussianBlur %/></filter><rect width='30' height='30' filter='url(#a)'/>", attributes))
+        for 40
+        {
+            source.append("<g filter='url(#b)' transform='rotate(9)'>")
+        }
+
+        source.append("<rect width='30' height='30'/></svg>")
+        let drawing = expect Svg.Drawing.parse(source)
+        Swag.require(drawing.rasterize(40, 40, 1).isValid())
+    }
 }

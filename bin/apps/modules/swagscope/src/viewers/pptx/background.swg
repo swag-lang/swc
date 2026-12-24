@@ -546,7 +546,7 @@ private func themeBitmapHtml(parts: *const Package.PartReader, part: string, bit
         let decoder = isPng ? ImageCodecs.pngDecoder() : ImageCodecs.jpgDecoder()
         var bytes   = try Archive.Zip.loadEntry(parts.fileName, entry)
         var image   = try decoder.decode(bytes.toSlice(),
-                                         DecodeOptions{decodePixels: bitmap.tinted, decodeMetadata: false,
+                                         DecodeOptions{decodePixels: bitmap.tinted, decodeMetadata: false, useDisplayColors: true,
                                                        maxInputBytes: 2 * 1024 * 1024, maxPixels: 4 * 1024 * 1024,
                                                        maxDecodedBytes: 16 * 1024 * 1024})
         if bitmap.tinted

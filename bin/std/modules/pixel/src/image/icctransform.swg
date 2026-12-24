@@ -322,6 +322,81 @@ internal impl Transform
         return result
     }
 
+    // Returns the transform of the color primaries and transfer codes of Rec. ITU-T H.273 for a picture of standard range.
+    //
+    // The curves of video and an unspecified one are read as the sRGB curve, which viewers show them with.
+    func fromCodePoints(primaries, transfer: u32)->Transform fail
+    {
+        var curve = CurveFormula{gamma: 2.4, scale: 1 / 1.055, offset: 0.055 / 1.055, slope: 1 / 12.92, threshold: 0.04045}
+        switch transfer
+        {
+        case 1, 2, 6, 13, 14, 15: break
+        case 4:  curve = {gamma: 2.2}
+        case 5:  curve = {gamma: 2.8}
+        case 8:  curve = {}
+        default: fail UnsupportedFormatError{"color transfer code is not one of standard range"}
+        }
+
+        var result: #returntype
+        result.inputCount = 3
+        for i in result.inputCount
+        {
+            result.inputs[i].formula    = curve
+            result.inputs[i].hasFormula = true
+        }
+
+        let source  = try (try ColorPrimaries.fromCicp(primaries == 2 ? 1 : primaries)).toXyz()
+        let display = try SrgbPrimaries.toXyz()
+        result.toSrgb = source.multiplied(display.inverted())
+        return result
+    }
+
+    // Tells whether the transform keeps every color within one step of eight bits.
+    mtd const isSrgb()->bool
+    {
+        const Steps = 8_u32
+        if .space == .Cmyk
+        {
+            return false
+        }
+
+        func keeps(transform: *const Transform, red, green, blue: f32)->bool
+        {
+            let light = transform.toLinearSrgb([red, green, blue, 0])
+            return Math.abs(linearToSrgb(light.x) - red) <= 1.0 / 255 and
+                   Math.abs(linearToSrgb(light.y) - green) <= 1.0 / 255 and
+                   Math.abs(linearToSrgb(light.z) - blue) <= 1.0 / 255
+        }
+
+        for level in 256
+        {
+            let gray = cast(f32, level) / 255
+            if not keeps(me, gray, gray, gray)
+            {
+                return false
+            }
+        }
+
+        if .space == .Gray
+        {
+            return true
+        }
+
+        const Stride = Steps + 1
+        for index in Stride * Stride * Stride
+        {
+            let red   = cast(f32, index / (Stride * Stride)) / Steps
+            let green = cast(f32, index / Stride % Stride) / Steps
+            let blue  = cast(f32, index % Stride) / Steps
+            if not keeps(me, red, green, blue)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     private mtd readGray(tags: *const ProfileTags) fail
     {
         let tag = try tags.find(0x6B545243)

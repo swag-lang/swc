@@ -27,13 +27,14 @@ private struct SoundAnchor
 #[Swag.NoCopy]
 struct TimedSound
 {
-    encoding:    SoundFileEncoding
-    config:      Array!{u8}     // Decoder configuration, empty for packets that describe themselves.
-    sampleRate:  u32
-    channels:    u32
-    speakerMask: u32     // WAVE speaker mask, or zero when the channel count alone decides it.
-    priming:     u32     // Sample frames at the start that the encoder added and that are not heard.
-    language:    String
+    encoding:     SoundFileEncoding
+    config:       Array!{u8}     // Decoder configuration, empty for packets that describe themselves.
+    sampleRate:   u32
+    channels:     u32
+    speakerMask:  u32            // WAVE speaker mask, or zero when the channel count alone decides it.
+    channelOrder: Array!{u8}     // The stored channel for each one in WAVE order, or empty. For linear PCM without a layout.
+    priming:      u32            // Sample frames at the start that the encoder added and that are not heard.
+    language:     String
 
     layout: maybe IByteLayout     // Maps the packets onto the file when their offsets address something else.
 
@@ -114,6 +115,7 @@ impl TimedSound
         let unheard = Math.min(Math.max(cast(u64, early), .priming), Math.max(frames, 1) - 1)
         var options = PacketStreamOptions{
             speakerMask: .speakerMask,
+            channelOrder: .channelOrder.toSlice(),
             timelineStartSeconds: Math.max(start - origin + cast(f64, unheard) / cast(f64, .sampleRate), 0),
             language: .language.toString(),
             layout: .layout}

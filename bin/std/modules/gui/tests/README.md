@@ -162,6 +162,13 @@ and the test user password is `scope-test`. The fixtures share the repository's 
 | `password-r5.pdf` | `2ca0305f548d89cf735e5bc64cc50a0c5eed4feda61960c19ba946e8c5cd7087` |
 | `password-r6.pdf` | `e5bc15b80e779045bbe655eed42a8548baf8265005239a4222575b84d737d01b` |
 
+## Color picture
+
+`icc-p3.jpg` is the Pixel fixture of the same name: eight flat patches of Display P3 with a made-up matrix profile,
+which the `tests/README.md` of Pixel describes.
+
+- `icc-p3.jpg` SHA-256 `9c5a59b4fb69b54a53233738ea952eb34a370c0c5403145a9b6fb710860b5c83`
+
 ## Repository-authored PDF fixtures
 
 These files are original to this repository and covered by its licence. Each is written by a short

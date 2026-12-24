@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns intra luma and chroma prediction.
 //
 #global namespace Hevc
@@ -408,8 +408,8 @@ func blendAngularTopEdge(reference: *const IntraReference, destination: [*] u16,
 
 impl Decoder
 {
-    // Twelve-bit planar numerators can exceed an unsigned sixteen-bit lane.
-    private mtd predictPlanar12(reference: *const IntraReference, size, log2Size: u32)
+    // The planar numerators of more than ten bits can exceed an unsigned sixteen-bit lane.
+    private mtd predictPlanarWide(reference: *const IntraReference, size, log2Size: u32)
     {
         let right  = cast(u32, reference.top(size))
         let bottom = cast(u32, reference.left(size))
@@ -516,9 +516,9 @@ impl Decoder
         switch
         {
         case mode == IntraPlanar:
-            if bitDepth == 12 and size >= 8
+            if bitDepth > 12 or (bitDepth > 10 and size >= 8)
             {
-                .predictPlanar12(reference, size, log2Size)
+                .predictPlanarWide(reference, size, log2Size)
             }
             else if size >= 8
             {
@@ -551,104 +551,112 @@ impl Decoder
         reference.size  = size
         reference.count = total * 2 + 1
 
-        // Availability is uniform inside a four-sample luma block, so it is answered once per
-        // group rather than once per sample.
-        let stepX  = component == 0 ? 4_u32 : 2_u32
-        let stepY  = scaleY == 1 ? 4_u32 : 2_u32
-        let stride = component == 0 ? frame.strideLuma : frame.strideChroma
+        // A group is the samples of one luma block of four, the grain of the prediction modes.
+        let stepX       = component == 0 ? 4_u32 : 2_u32
+        let stepY       = scaleY == 1 ? 4_u32 : 2_u32
+        let stride      = component == 0 ? frame.strideLuma : frame.strideChroma
+        let constrained = pps.constrainedIntraPred
+        var missing     = false
 
         // The corner.
-        let cornerAvailable = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma - 1, pps.constrainedIntraPred)
-        reference.available[size * 2] = cornerAvailable
+        let cornerAvailable = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma - 1, constrained)
+        reference.available[total] = cornerAvailable
         if cornerAvailable
         {
             reference.setCorner(.reconstructedSample(component, x - 1, y - 1))
         }
-
-        // The left column, downward.
-        let left   = component == 0 ? unwrap frame.lumaAt(x - 1, y) : frame.chromaAtMutable(component - 1, x - 1, y)
-        var offset = 0_u32
-        while offset < total
+        else
         {
-            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma - 1, yLuma + cast(s32, offset) * scaleY, pps.constrainedIntraPred)
+            missing = true
+        }
+
+        // Each side is the length of two blocks. What borders one of them is decoded as a whole
+        // before or after this block, so it is asked once, and only the picture edge cuts it short.
+        let left = component == 0 ? unwrap frame.lumaAt(x - 1, y) : frame.chromaAtMutable(component - 1, x - 1, y)
+        for half in 2_u32
+        {
+            let first = half * size
+            let yNb   = yLuma + cast(s32, first) * scaleY
+            let run   = .isAvailable(xLuma, yLuma, xLuma - 1, yNb) ? Math.min(size, cast(u32, (cast(s32, sps.height) - yNb) / scaleY)) : 0_u32
+            missing = missing or run != size or constrained
 
             // Left samples come from successive rows and land in reverse order.
-            let index = size * 2 - offset - stepY
-            if stepY == 4
+            var offset = first
+            while offset < first + size
             {
-                cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
-                if available
+                let index     = total - offset - stepY
+                let available = offset - first < run and (not constrained or .predMode[.blockIndex(xLuma - 1, yLuma + cast(s32, offset) * scaleY)] == ModeIntra)
+                let samples   = left + cast(u64, offset) * stride
+                if stepY == 4
                 {
-                    let samples = left + cast(u64, offset) * stride
-                    let values  = (cast(u64, samples[0]) << 48) | (cast(u64, samples[stride]) << 32) |
-                                  (cast(u64, samples[2 * stride]) << 16) | cast(u64, samples[3 * stride])
-                    cast([*] u64, ref reference.samples[index])[0] = values
+                    cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
+                    if available
+                    {
+                        let values = (cast(u64, samples[0]) << 48) | (cast(u64, samples[stride]) << 32) |
+                                     (cast(u64, samples[2 * stride]) << 16) | cast(u64, samples[3 * stride])
+                        cast([*] u64, ref reference.samples[index])[0] = values
+                    }
                 }
-            }
-            else
-            {
-                cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
-                if available
+                else
                 {
-                    let samples = left + cast(u64, offset) * stride
-                    let values  = (cast(u32, samples[0]) << 16) | cast(u32, samples[stride])
-                    cast([*] u32, ref reference.samples[index])[0] = values
+                    cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
+                    if available
+                    {
+                        cast([*] u32, ref reference.samples[index])[0] = (cast(u32, samples[0]) << 16) | cast(u32, samples[stride])
+                    }
                 }
-            }
 
-            offset += stepY
+                offset += stepY
+            }
         }
 
-        // The top row, rightward.
+        // The top row, rightward. Its samples are contiguous in the plane and in the reference.
         let top = component == 0 ? unwrap frame.lumaAt(x, y - 1) : frame.chromaAtMutable(component - 1, x, y - 1)
-        offset = 0
-        while offset < total
+        for half in 2_u32
         {
-            let available = .isIntraNeighbourAvailable(xLuma, yLuma, xLuma + cast(s32, offset) * scaleX, yLuma - 1, pps.constrainedIntraPred)
+            let first = half * size
+            let xNb   = xLuma + cast(s32, first) * scaleX
+            let run   = .isAvailable(xLuma, yLuma, xNb, yLuma - 1) ? Math.min(size, cast(u32, (cast(s32, sps.width) - xNb) / scaleX)) : 0_u32
+            missing = missing or run != size or constrained
 
-            // Both supported group sizes divide the reference length. Adjacent
-            // top samples are contiguous in the padded plane and reference array.
-            let index = size * 2 + 1 + offset
-            if component == 0
+            var offset = first
+            while offset < first + size
             {
-                cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
-                if available
+                let index     = total + 1 + offset
+                let available = offset - first < run and (not constrained or .predMode[.blockIndex(xLuma + cast(s32, offset) * scaleX, yLuma - 1)] == ModeIntra)
+                if component == 0
                 {
-                    cast([*] u64, ref reference.samples[index])[0] = cast([*] const u64, top + offset)[0]
+                    cast([*] u32, ref reference.available[index])[0] = available ? 0x01010101_u32 : 0_u32
+                    if available
+                    {
+                        cast([*] u64, ref reference.samples[index])[0] = cast([*] const u64, top + offset)[0]
+                    }
                 }
-            }
-            else
-            {
-                cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
-                if available
+                else
                 {
-                    cast([*] u32, ref reference.samples[index])[0] = cast([*] const u32, top + offset)[0]
+                    cast([*] u16, ref reference.available[index])[0] = available ? 0x0101_u16 : 0_u16
+                    if available
+                    {
+                        cast([*] u32, ref reference.samples[index])[0] = cast([*] const u32, top + offset)[0]
+                    }
                 }
-            }
 
-            offset += stepX
+                offset += stepX
+            }
         }
 
-        .substituteReference(reference, bitDepth)
+        if missing
+        {
+            .substituteReference(reference, bitDepth)
+        }
     }
 
     // Reports whether a neighbouring sample may be used for intra prediction, clause 8.4.4.2.1.
+    //
+    // Constrained intra prediction refuses everything an inter block reconstructed, so a picture
+    // stays decodable when the pictures it predicted from were lost.
     private mtd const isIntraNeighbourAvailable(xCurr, yCurr, xNb, yNb: s32, constrained: bool)->bool
-    {
-        if not .isAvailable(xCurr, yCurr, xNb, yNb)
-        {
-            return false
-        }
-
-        // Constrained intra prediction refuses everything an inter block reconstructed, so a
-        // picture stays decodable when the pictures it predicted from were lost.
-        if constrained and .predMode[.blockIndex(xNb, yNb)] != ModeIntra
-        {
-            return false
-        }
-
-        return true
-    }
+        => .isAvailable(xCurr, yCurr, xNb, yNb) and (not constrained or .predMode[.blockIndex(xNb, yNb)] == ModeIntra)
 
     // Fills the reference samples that were not available, clause 8.4.4.2.2.
     private mtd const substituteReference(reference: *IntraReference, bitDepth: u32)
@@ -734,7 +742,7 @@ impl Decoder
         var index    = 1_u32
         let end      = reference.count - 1
         let rounding = Simd.splat(2_u16)
-        while index + 8 <= end
+        while bitDepth <= 12 and index + 8 <= end
         {
             let previous = Simd.load(ref reference.samples[index - 1])
             let current  = Simd.load(ref reference.samples[index])
@@ -761,7 +769,7 @@ impl Decoder
         // Eight 10-bit top/left pairs accumulated over a 32-wide block sum
         // to at most 65472, which fits in unsigned 16-bit lanes.
         var total = 0_u32
-        if bitDepth == 12
+        if bitDepth > 10
         {
             for index in size
             {
@@ -814,7 +822,7 @@ impl Decoder
 
         .predSamples[0] = cast(u16, ((cast(u32, reference.left(0)) + 2 * dc + cast(u32, reference.top(0)) + 2) >> 2))
         var x = 1_u32
-        if size == 16
+        if size == 16 and bitDepth <= 12
         {
             let bias = Simd.splat(cast(u16, (3 * dc + 2)))
             let top  = Simd.load(ref reference.samples[2 * size + 2])
@@ -877,7 +885,11 @@ impl Decoder
             }
         }
 
-        if bitDepth == 12 and angle != 0
+        if bitDepth > 12 and angle != 0
+        {
+            predictDeepAngular(ref main[origin], ref .predSamples[0], size, angle, vertical)
+        }
+        else if bitDepth > 10 and angle != 0
         {
             .predictAngular12(ref main[origin], size, angle, vertical)
         }
@@ -906,7 +918,11 @@ impl Decoder
             return
         }
 
-        if mode == IntraAngular26
+        if bitDepth > 12
+        {
+            blendDeepEdge(reference, ref .predSamples[0], size, mode, maximum)
+        }
+        else if mode == IntraAngular26
         {
             blendAngularLeftEdge(reference, ref .predSamples[0], size, maximum)
         }

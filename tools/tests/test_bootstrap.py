@@ -89,6 +89,24 @@ class BootstrapTests(unittest.TestCase):
                 self.assertEqual(bootstrap.build_step(compiler, commit, self.output).read_bytes(), b'step')
         self.assertEqual(printed.getvalue(), f'step {commit}\n')
 
+    def test_each_step_is_built_by_the_one_before(self):
+        self.output.mkdir()
+        base = bootstrap.program(self.output / 'base')
+        base.parent.mkdir()
+        base.write_bytes(b'base')
+        pin = self.root / 'pin.json'
+
+        def build_step(compiler, commit, output):
+            target = self.root / f'step-{commit}'
+            target.write_bytes(compiler.read_bytes() + b' ' + commit.encode())
+            return target
+        with patch.dict(os.environ), patch.object(bootstrap, 'build_step', build_step):
+            os.environ.pop('SWC_BASE', None)
+            for step, expected in ((None, b'base'), ([], b'base'), ('a', b'base a'), (['a', 'b'], b'base a b')):
+                asset = {'sha256': bootstrap.digest(base)}
+                pin.write_text(json.dumps({'tag': 'swc-1', 'step': step, 'assets': {bootstrap.host(): asset}}))
+                self.assertEqual(bootstrap.find_base(None, self.output, pin).read_bytes(), expected)
+
     def test_a_published_release_is_pinned_and_gives_the_next_number(self):
         source, pin, packaged = (self.root / name for name in ('version.swg', 'pin.json', 'packaged.json'))
         source.write_text('const CompilerVersion  = 0\nconst CompilerRevision = 1\nconst CompilerBuildNum = 1198\n')

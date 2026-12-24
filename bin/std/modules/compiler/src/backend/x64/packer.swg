@@ -885,6 +885,16 @@ private impl Packer
                 continue
             }
 
+            if inst.op == .Nop and inst.form == .Pack
+            {
+                if not .isPackApart(inst, at)
+                {
+                    return false
+                }
+
+                continue
+            }
+
             if .isBarrier(inst)
             {
                 return false
@@ -910,6 +920,34 @@ private impl Packer
                not .isApart(inst.c, 1_u32 << sizeLog2(inst.type), at, true)
             {
                 return false
+            }
+        }
+
+        return true
+    }
+
+    // Tells whether what pack `inst`, which is done, reads and writes can stay before the accesses of this one that came
+    // first.
+    mtd isPackApart(inst: *const Inst, at: u32)->bool
+    {
+        let done = .body().vectorLoops[inst.a]
+        for i in done.first until done.end
+        {
+            let op    = .packOp(i)
+            let isAll = op.shape == .Load or op.shape == .Store
+            if not isAll and op.shape != .BroadcastLoad and op.shape != .Gather
+            {
+                continue
+            }
+
+            let size = 1_u32 << sizeLog2(op.type)
+            for k in op.shape == .Gather ? op.count : 1
+            {
+                let address = op.addresses[k]
+                if address != NoValue and not .isApart(address, isAll ? size * op.count : size, at, op.shape == .Store)
+                {
+                    return false
+                }
             }
         }
 

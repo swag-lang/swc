@@ -60,6 +60,20 @@ func hasPack(module: *const IrModule)->bool
     return not body.packOps.isEmpty()
 }
 
+// Returns the number of packs of the first function of `module`.
+func countPacks(module: *const IrModule)->u64
+{
+    var body: X64.Body
+    body.build(module, 0)
+    var count = 0_u64
+    for ref inst in body.insts where inst.op == .Nop and inst.form == .Pack
+    {
+        count += 1
+    }
+
+    return count
+}
+
 impl IrPackWriter
 {
     mtd write()

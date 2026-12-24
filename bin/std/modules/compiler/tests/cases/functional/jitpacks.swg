@@ -208,3 +208,77 @@ private func requireWork(body: func(b: *IrWriter), expected: func(out: [*] f32, 
         Swag.require(hasPack(ref module) == isNew)
     }
 }
+
+#[Swag.CallingConvention(.C)]
+private alias Product = func(*void, *void, *void)
+
+// The product of two matrices: each row needs the second one, whose numbers are loaded before the first row is written.
+//
+// The result can only be written by rows when it is not one of the matrices.
+#test
+{
+    for isNew in [false, true]
+    {
+        var module:  IrModule
+        var b = IrWriter.start(ref module, "work", .Void, [.I64, .I64, .I64])
+        var columns: [16] u32
+        for ref value, i in columns
+        {
+            deref value = b.op(.Load, .F32, 2, imm: i * 4)
+        }
+
+        for i in 4_u64
+        {
+            var row: [4] u32
+            for ref value, k in row
+            {
+                deref value = b.op(.Load, .F32, 1, imm: i * 16 + k * 4)
+            }
+
+            for j in 4_u64
+            {
+                var sum = b.op(.MulF, .F32, row[0], columns[j])
+                for k in 1_u64 until 4
+                {
+                    sum = b.op(.AddF, .F32, sum, b.op(.MulF, .F32, row[k], columns[k * 4 + j]))
+                }
+
+                b.store(.F32, 0, sum, i * 16 + j * 4)
+            }
+        }
+
+        b.retVoid()
+        module.functions[0].hasNewResult = isNew
+        Swag.require(countPacks(ref module) == (isNew ? 4_u64 : 1), Format.toString("% packs", countPacks(ref module)).toString())
+        let program = expect JitProgram.compile(ref module)
+        for apart in isNew ? 1_u32 : 20
+        {
+            var found, wanted: [64] f32
+            for i in found.count
+            {
+                found[i]  = cast(f32, i * i % 11) + 0.5
+                wanted[i] = found[i]
+            }
+
+            // The first matrix is `apart` floats from the result when they can meet.
+            let first = isNew ? 20_u32 : apart
+            cast(Product, program.address(0))(ref found[0], ref found[first], ref found[40])
+            for i in 4
+            {
+                let row = [wanted[first + i * 4], wanted[first + i * 4 + 1], wanted[first + i * 4 + 2], wanted[first + i * 4 + 3]]
+                for j in 4
+                {
+                    var sum = row[0] * wanted[40 + j]
+                    for k in 1 until 4
+                    {
+                        sum += row[k] * wanted[40 + k * 4 + j]
+                    }
+
+                    wanted[i * 4 + j] = sum
+                }
+            }
+
+            Swag.require(found == wanted, Format.toString("wrong product % apart", apart).toString())
+        }
+    }
+}

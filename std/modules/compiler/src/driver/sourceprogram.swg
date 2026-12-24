@@ -28,7 +28,9 @@ struct SourceProgram
     isAlone: bool                               // No other program uses the sources of these modules
 
     cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
-    passed: u32     // Number of tests that passed
+    held:   HeldImports                     // Keeps what is known of the imports
+    record: maybe *BuildRecord = null       // Remembers the files that `build` writes
+    passed: u32                             // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
 
     private
@@ -54,6 +56,12 @@ struct SourceProgram
         madeCount:   u64                   // Number of functions of the program it holds
         madeTests:   u32                   // Number of tests of the program it holds
         making:      Time.Stopwatch        // Time that this file takes
+
+        evaluations:   String     // Directory that keeps the results of the long evaluations, or nothing
+        evaluationKey: String     // Tells which compiler finds them
+        linked:      Array!{String}        // Files that the linker looked for
+        written:     Array!{String}        // Files that `build` wrote
+        copied:      Array!{String}        // Libraries that it put beside them
     }
 }
 
@@ -191,9 +199,10 @@ impl SourceProgram
         let isTest  = options.command == .Test
         if options.command == .Build
         {
-            if .artifact != .Export
+            let isWritten = .artifact == .Export or .writeMade(.artifact).length != 0
+            if .record != null and isWritten
             {
-                discard .writeMade(.artifact)
+                .record.save(ref .lowered, .linked.toSlice(), .written.toSlice(), .copied.toSlice(), .writer)
             }
 
             return
@@ -221,6 +230,16 @@ impl SourceProgram
 
             .stage("test", [testText(passed, refused).toString()], .watch.elapsedMicroseconds())
         }
+    }
+
+    // Returns the path of the file that `build` writes, which has no extension when it only checks the sources.
+    mtd const outputPath()->String => Path.combine(.directoryOf(.artifact), .artifact == .Export ? .name : .fileNameOf(.artifact))
+
+    // Ends the command when the file is there already, and as the last build wrote it.
+    mtd reportKept(elapsed: u64)
+    {
+        let isChecked = .artifact == .Export
+        .stage(isChecked ? "sema" : "build", ["up to date", isChecked ? "" : .fileNameOf(.artifact).toString()], elapsed)
     }
 
     // Ends a stage, which is wrong when the writer has more errors than the `errors` it started with.
@@ -323,8 +342,20 @@ impl SourceProgram
             .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count), isLoaded: isLoaded})
         }
 
+        let stamp = .options.cacheDirectory.length != 0 ? stampOfFile(.options.compiler) : 0
+        if stamp != 0
+        {
+            .evaluations   = Path.combine(.options.cacheDirectory, "evaluations")
+            .evaluationKey = Format.toString("%\n%", .options.compiler, stamp)
+        }
+
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         let options = .loweringOptions(cast(u64, ref .printed))
+        if .held.lower(ref .sources, ref .imports, options, ref .lowered)
+        {
+            return
+        }
+
         if .cache == null or .options.workers == 1 or .imports.isEmpty()
         {
             .lowered = lowerSources(.sources.toSlice(), options)
@@ -456,6 +487,9 @@ impl SourceProgram
             isLoaded: isBuild and .artifact == .SharedLibrary and .options.exportDirectory.length == 0,
             isRuntime: .isRuntime,
             facts: .facts,
+            evaluations: .evaluations.toString(),
+            evaluationKey: .evaluationKey.toString(),
+            skipsKept: .options.isRebuild,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
@@ -757,22 +791,65 @@ impl SourceProgram
 
         let directory = absolutePath(options.directory, options.exportDirectory)
         let first     = Path.combine(.home, "src")
-        var files     = 1_u64
-        var isWritten = writeProgram(Path.combine(directory, "module.swg"), cast([..] const u8, setup.toString()), false)
+        let included  = .interfaceFiles(.home.length ? first.toString() : "")
+        var files: Array!{String}
+        files.add(Path.combine(directory, "module.swg"))
+        for ref file in included
+        {
+            files.add(Path.combine(directory, file.place))
+        }
+
+        var isWritten = writeProgram(files[0], cast([..] const u8, setup.toString()), false) and copyFiles(included.toSlice(), directory)
         for ref source, i in .sources where source.module == .imports.count
         {
             let path  = source.file.path.toString()
             let isIn  = .home.length and Utf8.startsWith(cast([..] const u8, path), first.toString())
-            let place = Path.combine(directory, "src", isIn ? displayPath(first, path) : Path.fileName(path) orelse "")
-            let text  = .artifact == .Export ? String.from(cast(string, source.file.slice(0, source.file.count()))) : writeInterface(source, cast(u32, i), ref .lowered, .name)
-            isWritten = isWritten and writeProgram(place, cast([..] const u8, text.toString()), false)
-            files     += 1
+            let place = Path.combine("src", isIn ? displayPath(first, path) : Path.fileName(path) orelse "")
+            let text  = writeInterface(source, cast(u32, i), ref .lowered, .artifact == .Export ? "" : .name.toString(), place, included.toSlice())
+            files.add(Path.combine(directory, place))
+            isWritten = isWritten and writeProgram(files.back(), cast([..] const u8, text.toString()), false)
         }
 
+        .written.add(files.toSlice())
         if not isWritten
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write the interface in '%': the system refuses it", displayPath(options.directory, directory)))
         }
+    }
+
+    // Lists the files that the sources of the module read with `#include`, with their places in its interface.
+    //
+    // Those of `first`, the directory of these sources, keep their place there.
+    private mtd const interfaceFiles(first: string)->Array!{InterfaceFile}
+    {
+        var result: #returntype
+        var known:  HashSet!{String}
+        var others: HashSet!{String}
+        for ref path in .lowered.included
+        {
+            let whole = absolutePath(.options.directory, path.toString())
+            let place = displayPath(first, whole)
+            if place.count == whole.length
+            {
+                others.add(path)
+            }
+            else if not known.contains(path)
+            {
+                known.add(path)
+                result.add(InterfaceFile{path, Path.combine("src", place)})
+            }
+        }
+
+        for ref source in .sources where source.module == .imports.count
+        {
+            for ref path in includedPaths(source) where others.contains(path) and not known.contains(path)
+            {
+                known.add(path)
+                result.add(InterfaceFile{path, Format.toString("%/%/%", IncludedDirectory, result.count, Path.fileName(path.toString()) orelse "")})
+            }
+        }
+
+        return result
     }
 
     // Puts the shared libraries that the program uses beside its file.
@@ -792,6 +869,7 @@ impl SourceProgram
                 return false
             }
 
+            .copied.add(path)
             if not writeProgram(path, bytes.toSlice(), true)
             {
                 .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
@@ -867,7 +945,14 @@ impl SourceProgram
             return
         }
 
-        var runner: ProgramRunner
+        // A test that stops can leave code that still runs, which nothing can take away then.
+        let runner      = Memory.new!{ProgramRunner}()
+        var isAbandoned = false
+        defer if not isAbandoned
+        {
+            Memory.delete(runner)
+        }
+
         let reason = runner.load(ref .lowered.module, engine, ref .printed, .options.workers)
         if reason.length
         {
@@ -893,6 +978,7 @@ impl SourceProgram
         let first        = deref passed
         let firstRefused = deref refused
         var isReady      = true
+        var test         = 0_u64
         for kind in entryOrder(isTest) where isReady
         {
             if kind == .Test and isIsolated and .hasEntry(.Test) and not Directory.exists(sandbox)
@@ -905,7 +991,17 @@ impl SourceProgram
             {
                 if kind == .Test
                 {
-                    .runTest(ref runner, name, entry, passed, refused)
+                    test += 1
+                    if .runTest(runner, name, entry, passed, refused) or not .canGoOn(engine)
+                    {
+                        continue
+                    }
+
+                    // It keeps its locks and its threads. The other tests run without them.
+                    isAbandoned = true
+                    isReady     = false
+                    runner.abandon()
+                    .runOthers(test, name, isIsolated, passed, refused)
                 }
                 else
                 {
@@ -933,25 +1029,41 @@ impl SourceProgram
         }
     }
 
-    // Runs one test between the lines that a tool reads to follow the run.
-    private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)
+    // Returns whether other processes can run the tests that follow one that was stopped.
+    private mtd const canGoOn(engine: Engine)->bool => engine == .Jit and .options.testCompiler.length != 0
+
+    // Runs one test between the lines that a tool reads to follow the run. Returns false when it was stopped, and no
+    // source expected it.
+    private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)->bool
     {
-        let place = nameOfTest(.sources.toSlice(), entry.position)
-        let done  = deref passed + deref refused
-        .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, deref refused, place))
+        .startTest(entry, deref passed + deref refused, deref refused)
         for ready in .lowered.entries where ready.kind == .Ready
         {
             discard runner.call(ready.function)
         }
 
-        let stop = runner.callTest(entry.function)
-        for ref check in .printed.checks
+        let stop   = runner.callTest(entry.function)
+        let checks = #move .printed.checks
+        return .endTest(engine, entry, stop, checks.toSlice(), passed, refused)
+    }
+
+    private mtd startTest(entry: LoweredEntry, done, refused: u32)
+    {
+        .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, refused, nameOfTest(.sources.toSlice(), entry.position)))
+    }
+
+    // Counts a test and writes what it did. Returns false when it was stopped, and no source expected it.
+    private mtd endTest(engine: string, entry: LoweredEntry, stop: ProgramStop, checks: [..] const ProgramStop, passed, refused: *u32)->bool
+    {
+        let place = nameOfTest(.sources.toSlice(), entry.position)
+        let done  = deref passed + deref refused
+        for ref check in checks
         {
             discard .finishes(check)
         }
 
-        let isPassed = (.meetsStop(stop) or .finishes(stop)) and .printed.checks.isEmpty()
-        .printed.checks.clear()
+        let isEnded  = .meetsStop(stop) or .finishes(stop)
+        let isPassed = isEnded and checks.count == 0
         if isPassed
         {
             deref passed += 1
@@ -963,6 +1075,173 @@ impl SourceProgram
         }
 
         .writer.write(Format.toString("[swag.test] event=% executed=% failed=% name=%\n", isPassed ? "pass" : "fail", done + 1, deref refused, place))
+        return isEnded
+    }
+
+    // Runs the tests from the one of index `first` in other processes, each one until a test stops it.
+    private mtd runOthers(first: u64, engine: string, isIsolated: bool, passed, refused: *u32)
+    {
+        var tests: Array!{LoweredEntry}
+        for entry in .lowered.entries where entry.kind == .Test
+        {
+            tests.add(entry)
+        }
+
+        if first == tests.count
+        {
+            return
+        }
+
+        let directory = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-tests-%", Env.Process.currentProcessId()))
+        let path      = Path.combine(directory, "tests")
+        let sandbox   = isIsolated ? String.join("", sandboxOfTests(), "-next") : String{}
+        defer
+        {
+            discard catch Directory.delete(directory, recurse: true)
+            if isIsolated
+            {
+                discard removeSandbox(sandbox)
+            }
+        }
+
+        var image: TestImage
+        if not .makeTests(ref image, tests.toSlice(), sandbox) or not saveTests(path, ref image)
+        {
+            .writer.error("cmd_err_program_not_loaded", "cannot write the program for the tests that follow the one that was stopped")
+            return
+        }
+
+        image = {}
+        var next = first
+        while next < tests.count
+        {
+            if isIsolated and not removeSandbox(sandbox)
+            {
+                .writer.error("cmd_err_program_not_loaded", Format.toString("cannot empty the sandbox of the tests, '%'", sandbox))
+                return
+            }
+
+            if not .runProcess(path, tests.toSlice(), ref next, engine, passed, refused)
+            {
+                return
+            }
+        }
+    }
+
+    // Runs the tests from `next` in one process, and moves `next` after the last one that ran. Returns false when the
+    // process cannot run them.
+    private mtd runProcess(path: string, tests: [..] const LoweredEntry, next: *u64, engine: string, passed, refused: *u32)->bool
+    {
+        var process = catch TestProcess.start(.options.testCompiler, path, deref next)
+        {
+            .writer.error("cmd_err_program_not_loaded", "cannot start a process for the tests that follow the one that was stopped")
+            return false
+        }
+
+        // What the program prints before its first test was already written.
+        let writer        = .writer
+        let write: Output = func|writer|(text) { writer.write(text) }
+        let hide:  Output = func||(_) {}
+        var event: TestEvent
+        if not process.next(ref event, hide) or event.mark != .Ready
+        {
+            if event.mark != .Refused or .finishes(event.result.stop)
+            {
+                .writer.error("cmd_err_program_not_loaded", Format.toString("the process of the tests ended with code % before the first one", process.exitCode()))
+            }
+
+            return false
+        }
+
+        while deref next < tests.count
+        {
+            let entry = tests[deref next]
+            .startTest(entry, deref passed + deref refused, deref refused)
+            deref next += 1
+            if not process.next(ref event, write)
+            {
+                let stop = ProgramStop{message: Format.toString("the process of the test ended with code %", process.exitCode()), position: entry.position}
+                discard .endTest(engine, entry, stop, [], passed, refused)
+                return true
+            }
+
+            discard .endTest(engine, entry, event.result.stop, event.result.checks.toSlice(), passed, refused)
+            if event.result.stop.message.length
+            {
+                process.stop()
+                return true
+            }
+        }
+
+        if process.next(ref event, write)
+        {
+            discard .finishes(event.result.stop)
+        }
+
+        return true
+    }
+
+    // Makes the code of the program for other processes.
+    private mtd makeTests(image: *TestImage, tests: [..] const LoweredEntry, sandbox: string)->bool
+    {
+        // The addresses are those of this process.
+        for ref host in .lowered.module.hosts where not host.isIndirect and not host.isWindows
+        {
+            host.address = null
+        }
+
+        if not .makeImage(ref image.code, ref .lowered, .options.workers)
+        {
+            return false
+        }
+
+        image.code.entries.clear()
+        for entry in tests
+        {
+            image.code.entries.add(entry.function)
+        }
+
+        for kind in entryOrder(true) where kind != .Test
+        {
+            for entry in .lowered.entries where entry.kind == kind
+            {
+                if kind == .Drop or kind == .Stop
+                {
+                    image.ends.add(entry.function)
+                    continue
+                }
+
+                image.starts.add(entry.function)
+                if kind == .Run
+                {
+                    image.runs.add(entry.function)
+                }
+            }
+        }
+
+        for entry in .lowered.entries where entry.kind == .Ready
+        {
+            image.readies.add(entry.function)
+        }
+
+        // Each process gets the same directory, which is empty when it starts.
+        image.sandbox = sandbox
+        for argument in Tokenize.split(.printed.arguments, 0_u8) where argument.count != 0
+        {
+            if sandbox.count != 0 and (argument == "swag.sandbox" or Utf8.startsWith(argument, "swag.sandbox="))
+            {
+                image.arguments.append("swag.sandbox=")
+                image.arguments.append(sandbox)
+            }
+            else
+            {
+                image.arguments.append(argument)
+            }
+
+            image.arguments.append(0_u8)
+        }
+
+        return true
     }
 
     // Tells that the messages that did not come yet and stop a program are expected from the tests.
@@ -1129,6 +1408,13 @@ impl SourceProgram
             symbols.add(host.name.toString())
         }
 
+        // The interface names the functions of the library already, each one by a symbol of its own.
+        let hasInterface = .options.exportDirectory.length != 0 and (artifact == .SharedLibrary or artifact == .StaticLibrary)
+        for ref it in .lowered.functions where hasInterface and it.module == .imports.count
+        {
+            symbols.add(it.symbol.toString())
+        }
+
         for ref name in names
         {
             // Another function has the short name already, here or in a library: the whole name tells them apart. Two
@@ -1191,9 +1477,8 @@ impl SourceProgram
             libraryModules.add(cast(u32, i))
         }
 
-        let isLibrary = artifact == .SharedLibrary or artifact == .StaticLibrary
-        let choices   = ProgramOptions{
-            interfaceName: isLibrary and .options.exportDirectory.length ? .name.toString() : "",
+        let choices = ProgramOptions{
+            interfaceName: hasInterface ? .name.toString() : "",
             libraries: libraries.toSlice(),
             libraryArchives: archives.toSlice(),
             libraryModules: libraryModules.toSlice(),
@@ -1259,6 +1544,7 @@ impl SourceProgram
 
         .made      = #move program.bytes
         .madeDebug = #move program.debugFile
+        .linked    = #move program.linked
         if artifact == .StaticLibrary
         {
             var defined: Array!{string}
@@ -1278,13 +1564,13 @@ impl SourceProgram
 
         if isWindows and artifact == .SharedLibrary
         {
-            var symbols: Array!{string}
-            for ref name in names
+            var shown: Array!{string}
+            for ref it in exports
             {
-                symbols.add(lastPart(name.toString()))
+                shown.add(it.symbol orelse "")
             }
 
-            .madeLibrary = buildImportLibrary(file, symbols.toSlice())
+            .madeLibrary = buildImportLibrary(file, shown.toSlice())
         }
 
         return true
@@ -1377,6 +1663,12 @@ impl SourceProgram
         let bytes = #move .made
         let extra = #move .madeLibrary
         let debug = #move .madeDebug
+        .written.add(path)
+        for extension, i in [".lib", ".pdb"] where (i ? debug.count : extra.count) != 0
+        {
+            .written.add(Path.combine(.directoryOf(artifact), String.join(.name, extension)))
+        }
+
         if not writeProgram(path, bytes.toSlice(), artifact != .Object and artifact != .StaticLibrary) or
            not writeBeside(path, ".lib", extra.toSlice()) or
            not writeBeside(path, ".pdb", debug.toSlice())

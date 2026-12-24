@@ -132,13 +132,24 @@ private func unitAt(program: *const Program, position, unit: u32)->u32
         return 0
     }
 
-    // The other ones have their positions in order.
-    var low  = 0_u64
-    var high = program.units.count
+    // The few sources of the compiler can be between the others.
+    if position >= LibraryBase
+    {
+        for ref it, i in program.units where it.base >= LibraryBase and holds(it, position)
+        {
+            return cast(u32, i)
+        }
+
+        return unit
+    }
+
+    let units = ref program.placed
+    var low   = 0_u64
+    var high  = units.count
     while low + 1 < high
     {
         let middle = (low + high) / 2
-        if program.units[middle].base <= position
+        if program.units[units[middle]].base <= position
         {
             low = middle
         }
@@ -148,7 +159,7 @@ private func unitAt(program: *const Program, position, unit: u32)->u32
         }
     }
 
-    return low != 0 and holds(ref program.units[low], position) ? cast(u32, low) : unit
+    return high != 0 and holds(ref program.units[units[low]], position) ? units[low] : unit
 }
 
 private func holds(unit: *const SourceUnit, position: u32)->bool => position >= unit.base and position - unit.base <= unit.source.count()
@@ -184,7 +195,7 @@ private func makeLocation(program: *Program, unit: u32, extent: Extent, function
     let type = locationType(program)
 
     // The hash of the key mixes its halves with an exclusive or: two positions would give the same few numbers.
-    let key = cast(u64, extent.first) << 32 | extent.end - extent.first
+    let key = cast(u64, program.units[unit].base + extent.first) << 32 | (extent.end - extent.first)
     if function.count == 0
     {
         if let known = program.locations.tryFind(key)

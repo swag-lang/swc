@@ -489,6 +489,8 @@ namespace Stop
         case 9:  return "a breakpoint was reached without a debugger"
         case 10: return "uncaught runtime error"
         case 11: return "memory access violation"
+        case 12: return "shift amount is negative or not below the bit width of the shifted value"
+        case 13: return "loop count is negative"
         default: return "runtime error"
         }
     }

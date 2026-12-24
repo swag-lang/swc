@@ -72,6 +72,20 @@ private func requireResult(module: *const IrModule, a: u64, expected: u64)
     requireResult(ref module, 40, 38)
 }
 
+// Two variables whose addresses are compared stay apart, even when nothing reads them any more.
+#test
+{
+    for op in [IrOp.Eq, .Ne, .LtU]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "main", .I8, [.I64, .I64])
+        let first  = addVariable(ref b, 0)
+        let second = addVariable(ref b, 1)
+        b.ret(b.op(op, .I64, first, second))
+        Swag.require(sizeAfter(ref module) == 16)
+    }
+}
+
 // Half of a variable is not all of it: what the other half holds is still needed.
 #test
 {

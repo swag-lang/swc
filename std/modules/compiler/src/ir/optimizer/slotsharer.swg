@@ -255,6 +255,18 @@ private impl SlotSharer
         default:
             if isComputed(inst)
             {
+                // The addresses of two variables are never equal.
+                if traits & .Compares and
+                   a != NoValue and
+                   b != NoValue and
+                   .places[a].slot != .places[b].slot and
+                   .places[a].slot != NoValue and
+                   .places[b].slot != NoValue
+                {
+                    .expose(a)
+                    .expose(b)
+                }
+
                 break
             }
 

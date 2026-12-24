@@ -139,6 +139,16 @@ impl ExecutableMemory
         }
     }
 
+    // Makes the pages of the first `size` bytes readable only.
+    #static if #os == Swag.TargetOs.Linux
+    {
+        mtd disarm(size: u64)
+        {
+            const ReadOnly = 1_s32
+            discard mprotect(unwrap .pages, size & ~(pageSize() - 1), ReadOnly)
+        }
+    }
+
     // Gives the pages back to the system.
     mtd release()
     {

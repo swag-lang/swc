@@ -113,6 +113,23 @@ impl JitProgram
         }
     }
 
+    // Takes the right to run from the code, for a program that other threads can still run and that is never dropped.
+    //
+    // They sleep from their next instruction on. On Windows, they go on.
+    internal mtd abandon()
+    {
+        #static if #os == Swag.TargetOs.Linux
+        {
+            for ref map in .faults
+            {
+                Swag.atomicStore(ref map.isAbandoned, 1)
+                Faults.takeSignals(map.code, map.code + map.end)
+            }
+
+            .memory.disarm(cast(u64, unwrap .context) - cast(u64, unwrap .memory.pages))
+        }
+    }
+
     // Returns the address of function `index`, to be called with the C convention.
     mtd const address(index: u32)->*const void => unwrap .memory.pages + .entries[index]
 

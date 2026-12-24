@@ -136,6 +136,108 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     }
 }
 
+// Declarations that an interface has to write again without a change of meaning: values that look like a body, functions
+// that share their name, a parameter that makes two functions, and files.
+const Declarations = """
+    #global public
+    struct Box { public size: s32 = 3 }
+
+    func sizeOf(box: Box = {}, more: func()->s32 = func()->s32 { return 4 })->s32 { return box.size + more() }
+    func shortSizeOf(box: Box = {})->s32 => box.size
+    var Kept: s32
+    func keep(box: Box = {}) { Kept += box.size }
+    func bothOf(box: Box = {})->{first, second: s32} { return {box.size, box.size + 1} }
+    func pass(box: #fwd Box)->s32 => box.size
+
+    namespace First { func same()->s32 => 1 }
+    namespace Second
+    {
+        func same()->s32 => 2
+        func same(more: s32)->s32 => 20 + more
+        func same(text: string)->s32 => 30 + cast(s32, text.count)
+    }
+
+    const Near = #include("near.txt")
+    const Far  = #include("../far.txt")
+    """
+
+const DeclarationsUse = """
+    using Provider
+    #main
+    {
+        var box: Box
+        keep()
+        Swag.print(sizeOf(), " ", shortSizeOf(), " ", bothOf().second, " ", pass(box) + pass(Box{5}), " ", Kept, "\\n")
+        Swag.print(First.same(), " ", Second.same(), " ", Second.same(3), " ", Second.same("four"), "\\n")
+        Swag.print(cast(string, cast([..] const u8, Near)), " ", cast(string, cast([..] const u8, Far)), "\\n")
+    }
+    """
+
+private func makeDeclarations()->DriverWorkspace
+{
+    var work: #returntype
+    work.add("source/provider/module.swg", ProviderSetup)
+    work.add("source/provider/src/inside/provider.swg", Declarations)
+    work.add("source/provider/src/inside/near.txt", "near")
+    work.add("source/provider/src/far.txt", "far")
+    work.add("consumer/module.swg", "#import(\"provider\")\n")
+    work.add("consumer/src/consumer.swg", DeclarationsUse)
+    return work
+}
+
+// What an interface writes again means the same, and each function keeps a symbol of its own.
+#test
+{
+    for kind in ["shared-library", "static-library"]
+    {
+        var work = makeDeclarations()
+        discard exportProvider(ref work, kind, "release")
+        work.require("run --module consumer -bc release -od out --import-api-dir api -s", "7 3 4 8 3\n1 2 23 34\nnear far\nexit 0\n")
+    }
+}
+
+// A file that is not beside the sources of the module comes with the interface too.
+#test
+{
+    for kind in ["shared-library", "export"]
+    {
+        var work = makeDeclarations()
+        work.add("source/provider/src/inside/provider.swg", "#global public\nconst Far = #include(\"../../../far.txt\")\n")
+        work.add("source/far.txt", "away")
+        work.add("consumer/src/consumer.swg", "#main { Swag.print(cast(string, cast([..] const u8, Provider.Far)), \"\\n\") }\n")
+        discard exportProvider(ref work, kind, "release")
+        expect Directory.delete(Path.combine(work.directory, "source"), recurse: true)
+        work.require("run --module consumer -bc release -od out --import-api-dir api -s", "away\nexit 0\n")
+    }
+}
+
+// A library for Windows has the symbols that its interface names, and its import library those that it exports.
+#test
+{
+    var work  = makeDeclarations()
+    let place = "api/provider/shared-library/release/x86_64"
+    work.require(Format.toString("build --module source/provider --os windows -ak shared-library -bc release -od % --export-api-dir % -s", place, place), "exit 0\n")
+    let text    = expect File.readAllText(Path.combine(work.directory, place, "src/inside/provider.swg"))
+    let library = expect File.readAllBytes(Path.combine(work.directory, place, "provider.dll"))
+    let imports = expect File.readAllBytes(Path.combine(work.directory, place, "provider.lib"))
+    for symbol in ["Provider.sizeOf", "Provider.First.same", "Provider.Second.same", "Provider.Second.same#2", "Provider.Second.same#3"]
+    {
+        let named = Format.toString("#[Swag.Foreign(\"provider\", \"%\")]", symbol)
+        Swag.require(Utf8.contains(cast([..] const u8, text), named.toString()), named.toString())
+        Swag.require(Utf8.contains(library.toSlice(), Format.toString("%\0", symbol).toString()), symbol)
+    }
+
+    Swag.require(Utf8.contains(imports.toSlice(), "__imp_sizeOf\0"))
+    Swag.require(Utf8.contains(library.toSlice(), "\0sizeOf\0"))
+    work.require("build --module consumer --os windows -bc release -od out --import-api-dir api -s", "exit 0\n")
+
+    // Without an interface, a function whose short name is taken is exported by its whole name.
+    work.require("build --module source/provider --os windows -ak shared-library -bc release -od alone -s", "exit 0\n")
+    let named = expect File.readAllBytes(Path.combine(work.directory, "alone/provider.lib"))
+    Swag.require(Utf8.contains(named.toSlice(), "__imp_same\0"))
+    Swag.require(Utf8.contains(named.toSlice(), "__imp_Provider.Second.same\0"))
+}
+
 // Sources that are no module take the interface by its files.
 #test
 {
@@ -152,10 +254,10 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
 {
     var work = makeWorkspace()
     const Cases: [..] const {options, message: string} = [
-        {options: "--module consumer --import-api-dir none", message: "cannot import module 'provider'"},
+        {options: "--module consumer --import-api-dir none",                                  message: "cannot import module 'provider'"},
         {options: "-f consumer/src/consumer.swg --import-api-file consumer/src/consumer.swg", message: "it belongs to no interface"},
-        {options: "-f source/provider/src/provider.swg --import-api-file none.swg", message: "it belongs to no interface"},
-        {options: "-w source --export-api-dir api", message: "argument '--workspace' cannot be combined with '--export-api-dir'"}]
+        {options: "-f source/provider/src/provider.swg --import-api-file none.swg",           message: "it belongs to no interface"},
+        {options: "-w source --export-api-dir api",                                           message: "argument '--workspace' cannot be combined with '--export-api-dir'"}]
     for ref it in Cases
     {
         let actual = work.run(Format.toString("build %", it.options))

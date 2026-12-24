@@ -12,15 +12,17 @@ private struct ChangedPlace
     last:   u64
     whole:  PlaceSet          // All that the block that ends can be, or `NoPlace` when each place ends
     owner:  u32 = NoValue     // Region that leads to a block that a call made, or `NoValue`
+    isEnd:  bool              // A variable that owns it ends with its block
 }
 
 // Holds a variable that can show some of this storage when the instruction runs.
 private struct KeptView
 {
-    change: u32     // In the changes of the function
-    mark:   u32     // Place of the variable in the marks of the function
-    slot:   u32     // Region that holds the address when it is in memory, or `NoValue`
-    offset: u64     // Where the address is in this region
+    change: u32             // In the changes of the function
+    mark:   u32             // Place of the variable in the marks of the function
+    slot:   u32             // Region of the variable when it is in memory, or `NoValue`
+    place:  BorrowPlace     // Where the address is, in this region or in one that it leads to
+    isAny:  bool            // An element at an index that is not known counts as the one that holds the address
 }
 
 // Holds a view that is read after the storage it shows was changed.
@@ -31,6 +33,7 @@ struct ChangedView
     mark:    u32      // Place of the variable in the marks of the function
     readAt:  u32      // Index of an instruction that reads the variable
     isNamed: bool     // The call that changed it received the address of this storage
+    isEnd:   bool     // The storage ended with the block of its variable
 }
 
 // Holds a change of a value that a loop visits, after which the loop goes on.
@@ -91,6 +94,7 @@ impl ViewChanges
     mtd end(analyzer: *BorrowAnalyzer, set, receiver: PlaceSet, isHeld = false, isNamed = false)
     {
         let table = ref analyzer.table
+        let isEnd = (unwrap analyzer.marks).changes.isBlockEnd(analyzer.at)
         for i in table.placesOf(set).count
         {
             let place = table.placesOf(set)[i]
@@ -103,11 +107,11 @@ impl ViewChanges
             {
                 // A call gave the receiver this block, and returned its address.
                 let owner = table.placesOf(receiver)[0].region
-                .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max, isNamed ? set : NoPlace, owner}, true)
+                .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max, isNamed ? set : NoPlace, owner, isEnd}, true)
             }
             else if table.isOne(place.region)
             {
-                .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max, isNamed ? set : NoPlace}, leadsTo(table, receiver, place.region, isHeld))
+                .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max, isNamed ? set : NoPlace, NoValue, isEnd}, leadsTo(table, receiver, place.region, isHeld))
             }
         }
     }
@@ -140,6 +144,12 @@ impl ViewChanges
         if mark.kind == .Set
         {
             .setting = mark
+            return
+        }
+
+        if mark.kind == .End
+        {
+            // What the variable owns is told by the call itself.
             return
         }
 
@@ -345,7 +355,7 @@ impl ViewChanges
             {
                 if .shows(analyzer, analyzer.factOf(mark.value), ref change)
                 {
-                    .keep({cast(u32, index), cast(u32, i), NoValue, 0})
+                    .keep({cast(u32, index), cast(u32, i), NoValue})
                 }
 
                 continue
@@ -366,10 +376,50 @@ impl ViewChanges
                     break
                 }
 
-                if not entry.isRange and entry.stride == 0 and .shows(analyzer, entry.set, ref change)
+                if not entry.isRange and
+                   (entry.stride == 0 or change.isEnd) and
+                   .shows(analyzer, entry.set, ref change)
                 {
-                    .keep({cast(u32, index), cast(u32, i), slot, entry.offset})
+                    .keep({cast(u32, index), cast(u32, i), slot, entry.place(), change.isEnd})
                 }
+            }
+        }
+
+        if isShown and change.isEnd
+        {
+            .addHeld(analyzer, ref change, cast(u32, index))
+        }
+    }
+
+    // Adds the variables that lead to an address of the storage that changes, such as a list that holds a view.
+    private mtd addHeld(analyzer: *BorrowAnalyzer, change: *const ChangedPlace, index: u32)
+    {
+        let table = ref analyzer.table
+        let marks = unwrap analyzer.marks
+        let owner = table.regions[change.owner != NoValue ? change.owner : change.region].root
+        for ref entry in analyzer.now.entries
+        {
+            if entry.region == RegisterRegion
+            {
+                break
+            }
+
+            let region = ref table.regions[entry.region]
+            if region.kind != .Content or
+               region.root == owner or
+               table.regions[region.root].kind != .Slot or
+               entry.isRange or
+               not .shows(analyzer, entry.set, change)
+            {
+                continue
+            }
+
+            let mark = analyzer.markOf(region.root)
+            if mark != NoValue and
+               marks.places[mark].kind == .Named and
+               not marks.changes.isBetween(marks.places[mark].at)
+            {
+                .keep({index, mark, region.root, entry.place(), true})
             }
         }
     }
@@ -381,7 +431,7 @@ impl ViewChanges
             let known = ref .kept[i]
             if known.change == view.change and
                known.mark == view.mark and
-               known.offset == view.offset
+               known.place == view.place
             {
                 return
             }
@@ -424,6 +474,7 @@ impl ViewChanges
         for ref change in .changes
         {
             if change.last == Swag.U64.Max and
+               not change.isEnd and
                .isGiven(table, change.region) and
                not .ended.contains(change.region) and
                .comesFromStart(analyzer, change)
@@ -452,7 +503,7 @@ impl ViewChanges
             let read = .findRead(analyzer, change.at, view)
             if read != NoValue
             {
-                .views.add({change.at, change.owner != NoValue ? change.owner : change.region, view.mark, read, change.whole != NoPlace})
+                .views.add({change.at, change.owner != NoValue ? change.owner : change.region, view.mark, read, change.whole != NoPlace, change.isEnd})
             }
         }
     }
@@ -744,7 +795,8 @@ private impl ViewChanges
             // What runs at the end of a value is not in the source, nor is what the checks of the program add.
             if (unwrap analyzer.marks).isEnd(at) or
                inst.op == .Call and
-               (unwrap analyzer.summaries).watchers.contains(inst.a)
+               (unwrap analyzer.summaries).watchers.contains(inst.a) or
+               .changesHolder(analyzer, inst, view)
             {
                 return false
             }
@@ -777,11 +829,44 @@ private impl ViewChanges
 
         switch inst.op
         {
-        case .Store: return .covers(analyzer, inst.a, inst.imm, sizeOf(inst.type), view)
-        case .MemCopy, .MemZero: return .covers(analyzer, inst.a, 0, inst.imm, view)
-        case .Call:  return .fillsResult(analyzer, inst) and .isInside(analyzer, function.arguments[inst.b], view)
-        default:     return false
+        case .Store:                   return .covers(analyzer, inst.a, inst.imm, sizeOf(inst.type), view) or .startsAgain(analyzer, inst.a, view)
+        case .MemCopy, .MemZero:       return .covers(analyzer, inst.a, 0, inst.imm, view) or .startsAgain(analyzer, inst.a, view)
+        case .Call:                    return .fillsResult(analyzer, inst) and .isInside(analyzer, function.arguments[inst.b], view) or .changesHolder(analyzer, inst, view)
+        case .CallIndirect, .CallHost: return .changesHolder(analyzer, inst, view)
+        default:                       return false
         }
+    }
+
+    // Returns whether an instruction writes in a variable that only leads to a view, which can then lead elsewhere.
+    mtd const startsAgain(analyzer: *const BorrowAnalyzer, address: IrValue, view: *const KeptView)->bool
+    {
+        let places = analyzer.table.placesOf(analyzer.fixedFact(address))
+        return view.place.region != view.slot and places.count == 1 and places[0].region == view.slot
+    }
+
+    // Returns whether a call can write the variable that holds a view, or that leads to it, such as a method that adds to
+    // a list. For the end of a block, nothing tells then that the view is still there.
+    mtd const changesHolder(analyzer: *const BorrowAnalyzer, inst: *const IrInst, view: *const KeptView)->bool
+    {
+        if not view.isAny
+        {
+            return false
+        }
+
+        let all     = unwrap analyzer.summaries
+        let isKnown = inst.op == .Call and all.isKnown(inst.a)
+        for i in inst.imm where not isKnown or all.records[inst.a].writes >> Math.min(cast(u64, i), 63) & 1 != 0
+        {
+            for place in analyzer.table.placesOf(analyzer.fixedFact((unwrap analyzer.function).arguments[inst.b + i]))
+            {
+                if place.region == view.slot
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     mtd const fillsResult(analyzer: *const BorrowAnalyzer, inst: *const IrInst)->bool
@@ -793,10 +878,24 @@ private impl ViewChanges
     mtd const covers(analyzer: *const BorrowAnalyzer, address: IrValue, offset, size: u64, view: *const KeptView)->bool
     {
         let places = analyzer.table.placesOf(analyzer.fixedFact(address))
-        return places.count == 1 and
-               places[0].region == view.slot and
-               places[0].stride == 0 and
-               view.offset - #wrap (places[0].offset + #wrap offset) < size
+        if places.count != 1 or places[0].region != view.place.region
+        {
+            return false
+        }
+
+        if view.isAny
+        {
+            let held = BorrowEntry{
+                region: view.place.region,
+                stride: view.place.stride,
+                offset: view.place.offset,
+                first: view.place.first,
+                last: view.place.last,
+                size: 8}
+            return held.touches(places[0].after({0, 0, offset}), size)
+        }
+
+        return places[0].stride == 0 and view.place.offset - #wrap (places[0].offset + #wrap offset) < size
     }
 
     // Returns whether an address is the one of the value around a view, or of the view.
@@ -804,9 +903,10 @@ private impl ViewChanges
     {
         let places = analyzer.table.placesOf(analyzer.fixedFact(address))
         return places.count == 1 and
-               places[0].region == view.slot and
-               places[0].stride == 0 and
-               places[0].offset <= view.offset
+               places[0].region == view.place.region and
+               (places[0].stride == 0 and view.place.stride == 0
+                ? places[0].offset <= view.place.offset
+                : view.isAny)
     }
 
     // Returns whether an instruction always gives another address to the field that leads to the storage of a change.

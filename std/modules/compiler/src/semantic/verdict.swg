@@ -108,7 +108,7 @@ func judgeTests(program: *Program)->bool
         builder.start("#test.judged", .Void)
         discard callLibrary(ref body, "__beginTest", [], 0)
         discard builder.call(.Call, .Void, test, [])
-        discard callLibrary(ref body, "__endTest", [Operand.constant(Native.U64, program.context)], 0)
+        discard callLibrary(ref body, "__endTest", [Operand.value(Native.U64, hostContext(ref body))], 0)
         builder.leave()
         builder.finish()
         deref ref program.module.functions[target] = #move builder.target

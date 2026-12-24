@@ -107,6 +107,7 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
+    placed:          Array!{u32}                        // Those that the compiler did not write itself, in the order of their positions
     scanned:         u64                                // Number of them that were searched for those names
     makesMessages:   bool                               // One of the sources names `errorAllocator`
     readsPanics:     bool                               // One of them names `Swag.catchPanic`
@@ -170,6 +171,7 @@ struct Program
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     linked:          Array!{String}                     // Names that `#foreignlib` gives
+    asksSystem:      bool                               // What ran at compile time asked the system for what can change, such as a file
     facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
     needs:           Array!{SymbolId}                   // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
@@ -245,6 +247,7 @@ struct Program
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     constrained:     Array!{u32}                        // Functions that have a `where`
     constrainedIn:   HashSet!{SymbolId}                 // Scopes that hold them
+    evaluations:     EvaluationCache                    // Results of the long evaluations, from one build to the next
     optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
     judged:          Array!{JudgedTest}                 // Functions that run the tests, when one of the checks can fail
@@ -287,6 +290,7 @@ impl Program
     mtd clear()
     {
         .units.clear()
+        .placed.clear()
         .modules.clear()
         .types.clear()
         .names.clear()
@@ -310,6 +314,7 @@ impl Program
         .linked.clear()
         .evaluated.clear()
         .included.clear()
+        .asksSystem = false
         .printed.clear()
         .lookup.clear()
         .nameHeads.clear()
@@ -378,6 +383,7 @@ impl Program
         .library.contextUnit = 0
         .library.runtime.clear()
         .library.count = 0
+        .library.end   = 0
         .literals.clear()
         .literalData.clear()
         .locations.clear()

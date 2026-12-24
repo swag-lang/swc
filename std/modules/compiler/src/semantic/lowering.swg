@@ -48,6 +48,9 @@ struct LoweringOptions
     public canStop:         bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
     public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
     public isLoaded:        bool                                      // The file is a library that a program can load itself: it shares the context of that program
+    public evaluations:     string                    = ""            // Directory that keeps the results of the long evaluations at compile time for the next programs, or nothing. It must belong to the user
+    public evaluationKey:   string                    = ""            // Text that changes with the compiler, which uses no result of another one
+    public skipsKept:       bool                                      // Use no result of `evaluations`, and only write them
     internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
@@ -150,6 +153,12 @@ struct LoweredProgram
 
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
+
+    internal reused, kept: u32     // Number of results of evaluations that [[Compiler.LoweringOptions.evaluations]] gave, and that it received
+
+    // What ran at compile time asked the system for what can change between two builds, such as a file or the environment.
+    // Neither the memory, the threads nor the clock count.
+    public asksSystem: bool
 
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
@@ -512,6 +521,7 @@ internal struct Lowering
         syntax:  SyntaxUnit
         sources: [..] const LoweringSource = []
         options: LoweringOptions
+        end:     u32     // Position after the sources of the imported modules
     }
 }
 
@@ -532,6 +542,15 @@ internal impl Lowering
 {
     // Checks everything, and writes the functions that are not in `later`. The arguments must stay alive.
     mtd start(sources: [..] const LoweringSource, options: LoweringOptions, later: maybe *const HashSet!{u64} = null)
+    {
+        .startImports(sources, options, later)
+        .startOwn(sources, options)
+    }
+
+    // Checks the imported modules alone: what the program always needs of them, then what is in `use`.
+    //
+    // Of the sources of the program itself, only the names that change the code of the imported modules matter.
+    mtd startImports(sources: [..] const LoweringSource, options: LoweringOptions, later: maybe *const HashSet!{u64} = null, use: maybe *const Semantic.ImportUse = null)
     {
         .sources = sources
         .options = options
@@ -571,6 +590,7 @@ internal impl Lowering
         program.configuration   = options.configuration
         program.cpu             = options.cpu
         program.warnings        = 0
+        program.evaluations.open(options.evaluations, options.evaluationKey, not options.skipsKept)
         Semantic.setWarnings(ref program.warnings, ref options.warnings)
         if let config = options.config
         {
@@ -581,23 +601,87 @@ internal impl Lowering
         var base = 0_u32
         program.units.reserve(sources.count + 1 + Semantic.LibrarySources)
         program.units.add({ref .limits, ref .syntax, 0, true, true, true})
-        for ref source in sources
+
+        // The imported modules are checked first, without the others.
+        let first = importedCount(sources, options.modules)
+        for ref source in sources[0 until first]
         {
-            let hasModule = source.module < options.modules.count
-            let isLazy    = hasModule and options.modules[source.module].isImported
-            program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages, isLoaded: source.isLoaded})
-            base += cast(u32, source.file.count()) + 1
+            .addSource(source, ref base)
         }
 
-        program.units[0].base = base
-        if options.workers != 1 and options.modules.count > 1
+        program.units[0].base = Semantic.LibraryBase
+        if options.workers != 1 and options.modules.count > 1 and use == null
         {
             // The modules that others need are large enough to use the whole runtime.
             program.library.runtime.start(program)
         }
 
         Semantic.addModules(program, options.modules)
-        Semantic.lowerProgram(program)
+        if first != 0
+        {
+            // Some names of the program change the code of the modules that it imports.
+            for ref source in sources[first until sources.count]
+            {
+                Semantic.scanText(program, source.file.text(), isLazy: false)
+            }
+
+            Semantic.lowerImports(program)
+            if use != null
+            {
+                use.ask(program)
+            }
+        }
+
+        .end = base
+    }
+
+    // Checks the sources of the program itself, after [[startImports]] with the same arguments. Those of the imported
+    // modules can be at another place since then.
+    mtd startOwn(sources: [..] const LoweringSource, options: LoweringOptions)
+    {
+        let program = ref .program
+        let first   = importedCount(sources, options.modules)
+        var base    = .end
+
+        // Nothing holds the address of a source between both parts, and nothing moves them after this.
+        program.units.reserve(program.units.count + sources.count - first + Semantic.LibrarySources)
+        .sources        = sources
+        .options        = options
+        program.context = options.context
+        program.config  = cast(u64, options.config)
+        program.facts   = options.facts
+        for i in first
+        {
+            program.units[i + 1].messages = sources[i].messages
+        }
+
+        for ref module, i in options.modules
+        {
+            program.modules[i].needs = module.needs
+        }
+
+        let start = first == 0 ? 0_u32 : cast(u32, program.units.count)
+        for ref source in sources[first until sources.count]
+        {
+            .addSource(source, ref base)
+            let unit = ref program.units[program.units.count - 1]
+            if unit.module != Semantic.NoModule
+            {
+                unit.place = program.modules[unit.module].space
+            }
+        }
+
+        Semantic.lowerProgram(program, start)
+    }
+
+    private mtd addSource(source: *const LoweringSource, base: *u32)
+    {
+        let options   = ref .options
+        let hasModule = source.module < options.modules.count
+        let isLazy    = hasModule and options.modules[source.module].isImported
+        .program.placed.add(cast(u32, .program.units.count))
+        .program.units.add({source.file, source.syntax, deref base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages, isLoaded: source.isLoaded})
+        deref base += cast(u32, source.file.count()) + 1
     }
 
     // Writes what [[start]] left, and returns the whole program. `keys` receives [[Semantic.functionKey]] for each
@@ -623,10 +707,13 @@ internal impl Lowering
             Semantic.describeLinks(ref .program, ref result)
         }
 
-        result.included = #move .program.included
-        result.linked   = #move .program.linked
-        result.printed  = #move .program.printed
-        result.module   = #move .program.module
+        result.included   = #move .program.included
+        result.asksSystem = .program.asksSystem
+        result.linked     = #move .program.linked
+        result.printed    = #move .program.printed
+        result.module     = #move .program.module
+        result.reused     = .program.evaluations.reused
+        result.kept       = .program.evaluations.kept
         return result
     }
 
@@ -662,12 +749,13 @@ internal impl Lowering
             program.module.functions[info.target].isKept = true
         }
 
-        split.slotData  = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
-        split.calls     = program.addData(count, 1, isVariable: true)
-        result.module   = program.module
-        result.included = program.included
-        result.linked   = program.linked
-        result.printed  = #move program.printed
+        split.slotData    = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
+        split.calls       = program.addData(count, 1, isVariable: true)
+        result.module     = program.module
+        result.included   = program.included
+        result.asksSystem = program.asksSystem
+        result.linked     = program.linked
+        result.printed    = #move program.printed
         return result
     }
 
@@ -840,6 +928,23 @@ internal impl Lowering
 
         return result
     }
+}
+
+// Returns the number of sources of imported modules at the start, or zero when others follow the first source of the program.
+private func importedCount(sources: [..] const LoweringSource, modules: [..] const LoweringModule)->u64
+{
+    var count = 0_u64
+    for ref source, i in sources where source.module < modules.count and modules[source.module].isImported
+    {
+        if i != count
+        {
+            return 0
+        }
+
+        count += 1
+    }
+
+    return count
 }
 
 // Returns the tags of a program: those of the compiler, then those that were asked for.

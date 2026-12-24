@@ -142,7 +142,7 @@ so it still answers on a tree that no longer builds.
 | '--workspace PATH' | The '.output' directory of that workspace |
 | '--workspace-module NAME' | That module's artifacts |
 | '--module PATH' | The '.output' directory under that module root, and '--out-dir' and '--work-dir' when they are set |
-| '--cache' | The code that is kept for the next run of the scripts |
+| '--cache' | The code that is kept for the next run of the scripts, and what is kept of the builds |
 | '--cache-days N' | With '--cache', only the copies unused for at least N days |
 
 ```text
@@ -160,6 +160,9 @@ reports what each target holds while removing nothing.
 The first run of a script keeps its code, and the next one starts from it while neither the
 script, nor a module that it imports, nor the compiler has changed. '--cache' removes this
 code, and the next run of each script compiles it again.
+
+A module keeps the results of its long evaluations at compile time in the same place, and the
+next build uses them while nothing that they come from has changed. '--rebuild' uses none.
 
 # Formatting
 

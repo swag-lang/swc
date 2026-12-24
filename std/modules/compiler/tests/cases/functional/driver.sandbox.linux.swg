@@ -5,18 +5,6 @@ using Core
 
 private const Setup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
 
-// Returns the directory that holds the runtime and the library of this repository.
-private func rootOfSources()->String
-{
-    var result = String.from(unwrap #curlocation.fileName)
-    for 7
-    {
-        result = Path.directoryName(result.toString()) orelse ""
-    }
-
-    return result
-}
-
 // The tests of a module cannot reach the machine, whatever runs them, and its `#main` is as it is outside.
 #test
 {

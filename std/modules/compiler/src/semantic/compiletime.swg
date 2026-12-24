@@ -19,7 +19,7 @@ const TotalSteps = 4_000_000_000_s64
 private const ResultLimit = 64_u64 * 1024 * 1024
 
 // Holds the part of the program that one evaluation runs.
-private struct Image
+struct Image
 {
     module:   IrModule                 // Host functions, and the functions once they are optimized
     code:     *IrFunction              // Computes the result
@@ -59,7 +59,7 @@ impl OptimizedFunctions
     }
 }
 
-private impl Image
+impl Image
 {
     // Notes that a function cannot run yet.
     mtd stop(place: u64)
@@ -173,6 +173,7 @@ struct ResultReader
     copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
     memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
+    log:     maybe *ResultLog            = null     // Records what is added to the data
     inUnion: bool                     // Another field can show the same bytes as an address
     refusal: ReadRefusal
     doubts:  Array!{u64}     // Places in the evaluation of the numbers that are also addresses of its memory
@@ -605,6 +606,8 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         used   += Math.min(limit, ShortSteps) - interpreter.budget
     }
 
+    let quickSteps = used
+    var kept       = KeptEvaluation.of(body, ref image, value.type)
     var isPartial: bool
     while result.status == .OutOfBudget and (isPartial or limit > ShortSteps and image.module.functions.isEmpty())
     {
@@ -612,6 +615,17 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         {
             // No machine code can take over in a program for another system.
             limit = program.steps
+        }
+
+        if not isPartial and not callsForeign(program, ref image)
+        {
+            // Another build can have found the result. What a library gives can change from one to the next.
+            kept.open(contextOf(body, ref image, ref memory))
+            if kept.find(limit)
+            {
+                program.steps -= used + kept.steps
+                return body.loadData(value.type, kept.addResult())
+            }
         }
 
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again. A
@@ -670,6 +684,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.nothing()
     }
 
+    kept.isOpen = kept.isOpen and memory.isSilent()
     let at = placeOfRun(body, interpreter.dataAddress(moved), node)
     if not tellPrinted(body, ref memory, at)
     {
@@ -694,6 +709,12 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     let offset = program.addData(record.size, record.align)
+    if kept.isOpen
+    {
+        kept.start(offset, record.size, record.align)
+        reader.log = ref kept.log
+    }
+
     if not reader.readResult(value.type, reader.start + moved, offset)
     {
         if reader.refusal == .Absent
@@ -728,8 +749,31 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         }
     }
 
+    kept.steps = used - quickSteps
+    kept.close()
+    reader.log = null
     keepWrites(body, ref reader)
+    kept.save(reader.doubts.isEmpty() and not readsDigits(program, ref image))
     return body.loadData(value.type, offset)
+}
+
+// Returns what changes an evaluation besides its code and its data.
+private func contextOf(body: *const Body, image: *const Image, memory: *const CompilerMemory)->[7] u64
+{
+    let program = body.program
+    var processor = 0_u64
+    for feature in Swag.CpuFeature where Swag.hasCpuFeature(feature)
+    {
+        processor |= cast(u64, feature)
+    }
+
+    return [cast(u64, program.system),
+            processor,
+            memory.canPrint ? 1 : 0,
+            body.readsGlobals or not callsRuntimeOnly(program, image.code) ? 1 : 0,
+            body.runsBlock ? 1 : 0,
+            image.isPart ? 1 : 0,
+            image.isWhole ? 1 : 0]
 }
 
 // Keeps what an evaluation printed, for whoever compiles the program. Only `#run` and a function with `Swag.ConstExpr`
@@ -845,6 +889,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     native.begin()
     defer native.end()
     let trap = native.run(module)
+    program.asksSystem = program.asksSystem or native.askedSystem()
     if native.why.length
     {
         return body.reject(.SemaErrCompilerError, node, {"because", native.why})
@@ -1953,6 +1998,37 @@ impl ResultReader
 
     private
     {
+        mtd addData(size, align: u64)->u64
+        {
+            let result = .program.addData(size, align, isVariable: true)
+            if .log
+            {
+                .log.addData(result, size, align, true)
+            }
+
+            return result
+        }
+
+        mtd addText(text: string)->u64
+        {
+            let result = .program.addText(text)
+            if .log
+            {
+                .log.addText(result, text)
+            }
+
+            return result
+        }
+
+        mtd relocate(offset, target: u64, isFunction = false)
+        {
+            .program.relocate(offset, target, isFunction)
+            if .log
+            {
+                .log.addAddress(offset, target, isFunction)
+            }
+        }
+
         // Returns whether an address is still the one that the data had.
         mtd const leadsTo(address: u64, item: *const IrRelocation)->bool
         {
@@ -2050,14 +2126,14 @@ impl ResultReader
 
             .room -= size
             .touch(address - #wrap .start, size)
-            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1), isVariable: true)
+            let place = .addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1))
             if not .read(type, address, place)
             {
                 return false
             }
 
-            .program.relocate(target, place)
-            .program.relocate(target + 8, info)
+            .relocate(target, place)
+            .relocate(target + 8, info)
             return true
         }
 
@@ -2072,7 +2148,7 @@ impl ResultReader
                     return false
                 }
 
-                .program.relocate(target, .image.sources[function], true)
+                .relocate(target, .image.sources[function], true)
                 return true
             }
 
@@ -2080,14 +2156,14 @@ impl ResultReader
                address >= AbsentFunction and
                (address - AbsentFunction) / AbsentTokenSize < .program.module.functions.count
             {
-                .program.relocate(target, (address - AbsentFunction) / AbsentTokenSize, true)
+                .relocate(target, (address - AbsentFunction) / AbsentTokenSize, true)
                 return true
             }
 
             let offset = address - #wrap .start
             if offset < .image.dataSize
             {
-                .program.relocate(target, offset)
+                .relocate(target, offset)
                 return true
             }
 
@@ -2130,7 +2206,7 @@ impl ResultReader
                 let copy = .copies[index]
                 if copy.type == type and copy.count == count
                 {
-                    .program.relocate(target, copy.place + part)
+                    .relocate(target, copy.place + part)
                     return true
                 }
 
@@ -2146,10 +2222,10 @@ impl ResultReader
             }
 
             .room -= size
-            let place = .program.addData(size, Math.max(cast(u64, record.align), 1), isVariable: true)
+            let place = .addData(size, Math.max(cast(u64, record.align), 1))
             .copies.add({address, type, count, place, known ? known.value : Swag.U64.Max})
             discard .copyOf.add(address, .copies.count - 1)
-            .program.relocate(target, place + part)
+            .relocate(target, place + part)
             return true
         }
 
@@ -2181,7 +2257,7 @@ impl ResultReader
             if .isWhole and offset < .image.dataSize
             {
                 // A part of another variable stays one.
-                .program.relocate(target, offset)
+                .relocate(target, offset)
                 .program.writeData(target + 8, 8, count)
                 return true
             }
@@ -2205,11 +2281,11 @@ impl ResultReader
                 .touch(offset, count * size)
                 if isText
                 {
-                    place = .program.addText(Swag.makeString(cast([*] const u8, address), count))
+                    place = .addText(Swag.makeString(cast([*] const u8, address), count))
                 }
                 else
                 {
-                    place = .program.addData(count * size, .program.types.get(element).align, isVariable: true)
+                    place = .addData(count * size, .program.types.get(element).align)
                     for i in count
                     {
                         if not .read(element, address + i * size, place + i * size)
@@ -2220,7 +2296,7 @@ impl ResultReader
                 }
             }
 
-            .program.relocate(target, place)
+            .relocate(target, place)
             .program.writeData(target + 8, 8, count)
             return true
         }

@@ -209,7 +209,7 @@ private func stopWithError(body: *Body, state: IrValue, node: NodeId)
     if not program.hasRuntime
     {
         discard loadProcess(program)
-        let host  = Operand.constant(Native.U64, program.context)
+        let host  = Operand.value(Native.U64, hostContext(body))
         let error = Operand.value(program.types.pointerTo(errorType(program)), state)
         discard callLibrary(body, "__stopWithError", [host, error, expressionLocation(body, node)], node)
     }
@@ -528,15 +528,19 @@ func lowerTexts(program: *Program, index: u32)
     builder.start("Swag.textsOf", .I64)
     let kind = builder.newValue(.I64)
     builder.target.paramCount = 1
-    for key in program.infos.order where key < ReadOnlyKey
+    var keys: Array!{u64}
+    for key in program.infos.order where key < ReadOnlyKey and
+                                         program.types.sizeOf(cast(u32, key)) <= ErrorCapacity and
+                                         textsOf(program, cast(u32, key), 0) != 0
+    {
+        keys.add(key)
+    }
+
+    keys.sort(func|program|(a, b) => rankOf(program, a) <=> rankOf(program, b))
+    for key, i in keys where i == 0 or keys[i - 1] != key
     {
         let type  = cast(u32, key)
-        let texts = program.types.sizeOf(type) <= ErrorCapacity ? textsOf(program, type, 0) : 0_u64
-        if texts == 0
-        {
-            continue
-        }
-
+        let texts = textsOf(program, type, 0)
         let found = builder.addBlock()
         let next  = builder.addBlock()
         builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: describe(program, type))), found, next)
@@ -608,6 +612,11 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let failures = body.failures
     let onFail   = builder.addBlock()
     let after    = builder.addBlock()
+
+    // An error that is caught holds a copy of its texts: the messages made on the way to it serve nothing then.
+    let program  = body.program
+    let isMaking = guard.word == .KwdCatch and makesMessages(program)
+    let messages = isMaking ? markMessages(body, node) : MessageMark{}
     let state    = enterGuard(body, guard, onFail)
     let accepted = body.acceptsFailure
     let assumed  = body.isAssuming
@@ -692,6 +701,11 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     var onFailure: Array!{Deferred}
+    if isMaking
+    {
+        closeMessages(body, messages, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), node)
+    }
+
     let mark = openScope(body)
     let held = keepCaught(body, target, true)
     bindError(body, guard.name, held, held == state)
@@ -833,7 +847,11 @@ func lowerGuarded(body: *Body, node: NodeId)
     let facts     = saveFacts(body)
     let onFail    = isTry ? 0_u32 : builder.addBlock()
     let after     = isTry ? 0_u32 : builder.addBlock()
-    let state     = isTry ? NoValue : enterGuard(body, guard, onFail)
+
+    // An error that is caught holds a copy of its texts: the messages made on the way to it serve nothing then.
+    let isMaking = guard.word == .KwdCatch and makesMessages(program)
+    let messages = isMaking ? markMessages(body, node) : MessageMark{}
+    let state    = isTry ? NoValue : enterGuard(body, guard, onFail)
     if isTry
     {
         warnRedundantTry(body, node)
@@ -891,6 +909,11 @@ func lowerGuarded(body: *Body, node: NodeId)
         restoreFacts(body, ref passed)
         beginAfter(builder, after)
         return
+    }
+
+    if isMaking
+    {
+        closeMessages(body, messages, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), node)
     }
 
     let mark = openScope(body)
@@ -1222,7 +1245,7 @@ private func lookInsideInterfaces(program: *Program, body: *Body, index: u32, ad
     if info.isWritable
     {
         let flags = builder.compute(.And, .I32, builder.load(.I32, kind, #offsetof(Swag.TypeInfo.flags)), builder.constant(.I32, ReadOnly))
-        isInside  = builder.compute(.And, .I8, isInside, builder.compare(.Eq, .I32, flags, builder.constant(.I32, 0)))
+        isInside = builder.compute(.And, .I8, isInside, builder.compare(.Eq, .I32, flags, builder.constant(.I32, 0)))
     }
 
     lookInside(program, body, index, isInside, address, view)
@@ -1251,11 +1274,36 @@ func lowerView(program: *Program, index: u32)
     {
         candidates = viewCandidates(program, index, goal)
     }
-
-    for place in isShape ? program.infos.order.count : candidates.count
+    else
     {
-        let i          = isShape ? place : candidates[place]
-        let key        = program.infos.order[i]
+        for key, i in program.infos.order
+        {
+            let type   = cast #wrap (u32, key)
+            let record = deref types.get(type)
+            var made: ViewTarget
+            if record.kind == .Interface or
+               findShape(program, type, goal, ref made) or
+               record.kind == .Pointer and
+               record.element != Native.Invalid and
+               findShape(program, record.element, goal, ref made)
+            {
+                candidates.add(cast(u32, i))
+            }
+        }
+    }
+
+    candidates.sort(func|program|(a, b) => rankOf(program, program.infos.order[a]) <=> rankOf(program, program.infos.order[b]))
+    var last = Swag.U64.Max
+    for i in candidates
+    {
+        // A type comes again once its description is complete.
+        let key = program.infos.order[i]
+        if key == last
+        {
+            continue
+        }
+
+        last = key
         let type       = cast #wrap (u32, key)
         let record     = deref types.get(type)
         let isReadOnly = key >= ReadOnlyKey

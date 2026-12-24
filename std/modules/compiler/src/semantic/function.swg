@@ -7,9 +7,9 @@ using Core
 private const FirstLocals = 8_u64
 
 // Checks every source and writes the module, or as much of it as the errors allow.
-func lowerProgram(program: *Program)
+func lowerProgram(program: *Program, first = 0_u32)
 {
-    for i in program.units.count
+    for i in first until cast(u32, program.units.count)
     {
         if program.hasRuntime and i != 0
         {
@@ -46,6 +46,19 @@ func lowerProgram(program: *Program)
     }
 
     runAtBuild(program)
+}
+
+// Checks what the sources of the imported modules need whatever the program does with them.
+func lowerImports(program: *Program)
+{
+    for i in program.units.count
+    {
+        collectUnit(program, cast(u32, i), program.units[i].place)
+    }
+
+    resolveAll(program)
+    discard checkAttributes(program)
+    lowerNeeded(program)
 }
 
 // Writes the functions that the code written so far needs, except those that can wait.
@@ -467,7 +480,10 @@ func lowerFunction(program: *Program, index: u32)
     deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 
-    if isClean and program.errors == errors and errors != hadErrors and isComplete(ref program.module.functions[target])
+    if isClean and
+       program.errors == errors and
+       errors != hadErrors and
+       isComplete(ref program.module.functions[target])
     {
         program.spare.add(target, ref body.unused)
     }

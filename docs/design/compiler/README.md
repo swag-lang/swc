@@ -63,6 +63,21 @@ Under the same condition, an evaluation can print. The text waits until the eval
 that starts again would print twice, and comes out before the program runs. The code of a script that prints
 while it is compiled is not kept, so that each run says the same.
 
+An evaluation that passes the first limit can have its result kept for the next programs. Who calls `lowerSources` gives
+the directory; the driver gives `evaluations`, beside the code of the scripts. `EvaluationWalk` writes all that decides the
+result: the code of the functions that it can reach, the data that they read, and what this data leads to. It names them by
+the order that it meets them in, never by an index or a place, so an edit elsewhere leaves the key as it was. The key also
+has the compiler, the system, the processor and the layout of the type of the result.
+
+- `ResultLog` records what reading the result adds to the data. The same steps in the same order give another program the same
+  data, so the file is the same with the cache, without it, and with `--rebuild`.
+- What an evaluation prints or reports, and the variables that it changes, are not in the result: it is not kept. Neither
+  is one whose code can reach a library, such as the clock: it is evaluated in each build.
+- When the evaluation can take an address for a number, the first result is not used. A second build evaluates again, in
+  another process with its memory elsewhere. The same result can be used from there on, and another one makes the file
+  useless for good.
+- A file of someone else, or one that is not whole, is not read. The directory keeps 256 MB at most.
+
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
 that needs it writes it again when types came since. When its code comes out the same, the functions that call it stay
 as an earlier evaluation optimized them. `viewCandidates` remembers which ones can hold the type, and
@@ -251,7 +266,16 @@ it, so discuss the contract before the code.
 - `--import-api-dir`, `--import-api-module` and `--import-api-file` find such an interface before the sources of an
   import. The build puts the shared libraries beside the program, which looks for them there.
 - A library exports every function that is not generic, private ones too, by its whole name, since the code of a generic
-  function can call them. The second function with a name gets `#2`, and the interface says which one it means.
+  function can call them. The first function with a name keeps it, the second one gets `#2`, the next one `#3`, in the
+  order of the declarations. Nobody computes this symbol again: the interface, written by the same build, says which one
+  each declaration means. The numbers can change when the library is built again, or for another system, so an interface
+  only goes with its own library.
+- A public function also has a short symbol for C, the last part of its name. When another function has it already, the
+  symbol is the whole name, and a library with an interface has that one already. The other overloads
+  have no short symbol.
+- A parameter `#fwd` makes two functions of one declaration, which can name only one symbol, so its body stays.
+- The files that `#include` reads come with the interface. Those in `src` keep their place, and the others go to
+  `included`, where the new text of the source finds them. A path that the source computes must stay in `src`.
 - Each library holds its own copy of the runtime and of the modules it took from sources, but they must share their
   variables: the context, the allocator, the scheduler, and the globals. The first program that has a variable owns it.
   The others read its address in a slot, which `runtime/links.swg` adds and which their start fills from the keys of the
@@ -359,6 +383,8 @@ it, so discuss the contract before the code.
   hold its zeros again, so from 4096 bytes only the values of the fields are there. The code clears the memory, sets the
   fields that are not zero, and fills a large array with a loop. The whole value is only written for the code that
   needs it as data, such as a global variable.
+- An error holds a copy of its texts. A `catch` that catches one frees the messages made in the error
+  allocator since it started.
 - A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
   must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
   the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
@@ -426,6 +452,9 @@ it, so discuss the contract before the code.
   back to where the variable was given its value, and from the change to an instruction that reads it.
 - Only a variable that the source names is judged there. The ones that a collection declares to go from an element to
   the next are not, nor is a view of what a variable shows without owning it.
+- The end of a variable with its block is a change too, for what it owns. A view that is read later is an error at the
+  place that reads it, also when an array, a field or a list holds it. There, an element at an unknown index counts as
+  the one with the view, and a call that can write the holder of the view ends the search.
 - A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
   source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
   collection provides.
@@ -467,6 +496,53 @@ it, so discuss the contract before the code.
   together by the word of the variable that leads to them, then above 48 into one. The function is judged again
   from the start with this known.
 
+### Unchanged builds
+
+- `swc build` keeps the files of a program when nothing that they come from changed. It then reads neither the sources
+  nor the imports, and its stage says `build ok: up to date, <file>`. For `swagscope`, this takes 30 ms instead of 17 s.
+  In a workspace, each module is kept or compiled on its own.
+- `BuildInputs` describes what is known before the compilation: the compiler, the options, and for the module and those that
+  it imports, the text of `module.swg`, the configuration that it leaves, the sources, their dates and the library
+  of an interface. The setups run at each build, so that a change in what they read shows in the configuration.
+- `BuildRecord` keeps this with what only the build knows: the files that it included, those that the linker looked for
+  even without success, and those that it wrote. They are compared by size, identity and date. A shared library copied beside
+  a program is compared by its content, since another program can copy it to the same place. A file that is changed or
+  missing is made again.
+- The records are in `builds`, beside the code of the scripts: everything in the directory of a program can be given to its
+  users. `--rebuild` ignores them, and `clean --cache` removes them. `test`, `run` and `sema` have none.
+- A build that wrote a warning or that printed something at compile time leaves no record: the next one shows it again.
+- Neither does a build whose evaluations read what nothing can list, such as a file, a directory, the environment, the
+  number of processors or a library that is not of the system. `NativeRun` gives the address of a jump that notes the call
+  in place of each function of the system, but for those that `staysInside` names. Only a call counts, as most evaluations
+  hold functions that they never reach.
+- The clock and the identity of the process are no input: a build that nothing changed keeps the former date.
+  `#swcversion` and the other numbers of the compiler change with the compiler.
+
+### Kept imports
+
+- Most of the time of the semantic pass goes to the modules that a program imports, which rarely change. `HeldImports`
+  keeps what the compiler knows of them, and the next builds only check the sources of the program itself.
+- `Lowering` works in two parts. `startImports` declares the imports and checks what every program needs of them, then
+  what an earlier build used. `startOwn` adds the sources of the program. Its positions come after those of the imports, and
+  the ones of the runtime library after all.
+- A first build notes in a `.use` file the functions, types, constants and variables that it used. The next build of the
+  same imports checks these first, in a `HeldMemory`, and writes this memory to a `.held` file. The ones after it map this
+  file: a page is read when something looks at it, and a change stays in the process.
+- `HeldMemory` is an allocator at an address that its file names, where no system puts anything by itself, so that every
+  pointer in it stays right. While it is open, all that the imports need comes from it. Once closed it only lends:
+  a collection that grows moves to the allocator of the process, and nothing goes back to the memory. When
+  the place is taken, or on Windows, which can load the compiler elsewhere after a restart, the build starts from nothing.
+- `BuildInputs.stateOfImports` is the key, with the identity of the running system: the memory also holds addresses of the
+  compiler. The files that the imports include are compared one by one. Three names in the sources of the program change the
+  code of the imports, and `HeldNames` lists them.
+- Nothing is kept when an evaluation of the imports read something outside, or when they gave a message: the next build has
+  to show it again. The build of a whole workspace keeps nothing, as the memories of its modules would be there together.
+- The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all of them at most
+  6 GB: the oldest ones leave. `clean --cache` removes them.
+- The file of a program does not depend on what was kept. `orderModule` puts the functions, the data and the shown types in
+  the order that the entry leads to, `orderHosts` sorts the functions of the system, and the functions that compare types
+  follow `rankOf`, which depends on the name of a type and not on when it was met.
+
 ### Scripts
 
 - `swc name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
@@ -503,6 +579,12 @@ it, so discuss the contract before the code.
 - A program that uses memory that it does not own stops at the place of the mistake, and `swc` goes on. When a
   function of a library made it, the place is the call of the program that led there.
 - The file is code that the process runs. On Linux, one that another user owns or can write is not read.
+- A test that stops keeps its locks and its threads, and leaves the global variables as they are. When the JIT runs it
+  and no source expects the stop, `runOthers` therefore writes the program as `modules` does for a script, and this
+  compiler loads it in a new process, which runs the next tests until one stops. No source is compiled again, and
+  nothing is made while no test stops. The first process still writes every record and compares the stops with what the
+  sources expect. On Linux, its code can no longer run, and a thread of the stopped test sleeps in the handler of
+  the fault.
 
 ### Documentation
 

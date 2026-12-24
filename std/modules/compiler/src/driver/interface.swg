@@ -33,6 +33,25 @@ func interfacePlace(options: *const Options, name: string, roots: [..] const Str
     return ""
 }
 
+// Copies the files that the sources of an interface read, and returns whether the system accepts it.
+func copyFiles(files: [..] const InterfaceFile, directory: string)->bool
+{
+    for ref file in files
+    {
+        let bytes = catch File.readAllBytes(file.path)
+        {
+            return false
+        }
+
+        if not writeProgram(Path.combine(directory, file.place), bytes.toSlice(), false)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 // Returns the name of the file of a library.
 func libraryFile(name: string, isStatic: bool, system: Swag.TargetOs)->String
 {

@@ -459,18 +459,20 @@ private func spaceOf(options: *const Options, path: string)->String
 // Only the directory that the command names, and those inside, tell it: a checkout can be anywhere.
 private func isOnlyChecked(options: *const Options, path: string)->bool
 {
+    let whole = absolutePath(options.directory, path)
     var outer = 0_u64
     for ref directory in options.directories
     {
-        let isInside = path.count > directory.length and path[0 until directory.length] == directory.toString()
-        let parent   = Path.directoryName(directory.toString())
+        let base     = absolutePath(options.directory, directory.toString())
+        let isInside = whole.length > base.length and whole[0 until base.length] == base.toString()
+        let parent   = Path.directoryName(base.toString())
         if isInside and parent != null
         {
             outer = Math.max(outer, parent.count)
         }
     }
 
-    var rest = Path.directoryName(path)
+    var rest = Path.directoryName(whole.toString())
     while rest != null and rest.count > outer
     {
         let name = Path.fileName(rest)

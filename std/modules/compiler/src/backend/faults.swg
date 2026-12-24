@@ -17,6 +17,8 @@ struct FaultMap
     known:   maybe *X64.TrapSite        // This site
     entries: Array!{u32}                // Offset of the entry of each function
     context: u64                        // Address of the [[X64.Context]] of the program
+
+    isAbandoned: u32     // Nothing waits for the program any more: a thread that runs it sleeps
 }
 
 // States what the processor could not do.
@@ -73,6 +75,30 @@ func forget(map: *FaultMap)
     {
         uninstall()
     }
+}
+
+// Returns whether `instruction` belongs to a program that was abandoned. The handler of the system calls it.
+#[Swag.Safety(.All, false)]
+func isAbandoned(instruction: u64)->bool
+{
+    for ref place in g_Maps
+    {
+        let known = Swag.atomicLoad(place)
+        if known == 0
+        {
+            continue
+        }
+
+        let map = cast(*FaultMap, known)
+        if Swag.atomicLoad(ref map.isAbandoned) != 0 and
+           instruction >= map.code and
+           instruction < map.code + map.end
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Finds what stops the program whose code is at `instruction`, or called the function that is there and that no

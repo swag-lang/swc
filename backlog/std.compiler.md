@@ -196,15 +196,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `opDrop` module by module, the importing module first, each one after its own `#drop`.
 - Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
 
-### std.compiler.033 — Decide what a loop on a negative count does
-
-- Evidence: the reference says that the count of `for count` must not be negative, but no check says so while the
-  program runs. `for i in v.count` with `v.count == -3` runs no iteration, in every configuration.
-  A constant count is refused.
-- Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
-  count runs no iteration.
-- Done when: `reference/modules/language/src/005_002_for.swg` and a test agree.
-
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
 - Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
@@ -253,17 +244,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the start of the program is not slower.
 - Related: std.compiler.020
 
-### std.compiler.038 — Release the storage of a caught error on Windows
-
-- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swc` because blocks remain after a
-  `catch ... into`: `std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
-  `std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
-  Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
-  in the whole suite of `prism`, and passes alone.
-- Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
-- Done when: the three tests pass with `swc`.
-
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
 - Evidence: `std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
@@ -286,18 +266,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   needs the marker of std.compiler.046. Both change nearly all the declarations that receive an address.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.046
-
-### std.compiler.045 — Report a view that is read after the block of its variable
-
-- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
-  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
-  `s` is accepted too.
-- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
-  refused, also when an array holds it or when a plain pointer leads to the block.
-- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
-  before must stay without error.
-- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
-- Related: std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
 
@@ -540,8 +508,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` starts from nothing, even when no file changed. Only the scripts keep something: their code when
-  nothing changed, and the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
+- Evidence: `swc build` keeps the files of a module when none of its inputs changed. On Linux it also keeps what it knows of
+  the imports of one module, see `HeldImports`. Before that, with four threads, on 2026-12-24, in seconds:
 
   | | `swagcapture` release | devmode | `swagscope` release | devmode |
   | --- | --- | --- | --- | --- |
@@ -558,20 +526,24 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   optimizer and 1 076 after it, 3.4% of the code. A key made of all that a function reaches would drop 29 445 of them:
   it must name the functions that the optimizer read.
 - Evidence: two builds of the same sources give the same file, but for the date that `actionabout.swg` asks at compile time.
+- Evidence: the results of the long evaluations that reach no library are kept, under a key made of their code and of the data
+  that they read. In `swagscope`, 42 of them take 7 ms instead of 0.14 s; `swagcapture` gains nothing. What reaches a library
+  still runs in each build, for 0.25 s in the interpreter and about 0.6 s as machine code in `sky.builtin.swg`. Most
+  only reach the system calls of the allocator: the interpreter never makes one, so those that it finishes could be kept too.
 - Evidence: 800 MB written in a file are mapped again at a fixed address in 0.1 ms, and a change in 2% of the pages takes
   10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
 - Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.
+- Evidence: with the kept imports, on a loaded machine, an edit takes 5.2 s in place of 7.2 for `swagcapture` and 13.0 in
+  place of 19.0 for `swagscope`. The semantic pass of `swagcapture` takes 2.0 s in place of 4.1: 0.3 for the bodies, 0.7 for
+  evaluations and 0.9 for the views, which `reportViews` judges again for every function of the imports.
+- Not verified: Windows should give the compiler one address until it restarts, and `MapViewOfFileEx` takes one, so that
+  `HeldMemory` can work there. Nothing was tried.
 - Next, in this order, each step being useful alone:
-  1. When no input changed, keep the file. The list of the inputs is the one of the scripts.
-  2. Keep the results of the long evaluations, under a key made of their code and of the data that it reads. One that
-     asks the clock, a file or the environment is not kept.
-  3. Keep the memory of the semantic pass once the imported modules are checked, in a file mapped at a fixed address, private
-     to the process. The key holds the compiler, the options and the imports. When the address is not free, build from nothing.
-     The functions that the last build needed are written first, and the order in the final file must not depend on it.
+  3. Keep the summaries of the views with the imports, and make `HeldMemory` work on Windows.
   4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
      The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
-  5. Keep the module itself in the memory of step 3. When only bodies changed, check these again, with what ran
-     them, copied them or inferred a type from them. Any other change goes back to step 3. Each source then needs
+  5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
+     them, copied them or inferred a type from them. Any other change goes back to the imports alone. Each source then needs
      room of its own for its positions.
 - Decision to take: whether step 5 can give a file with the same code in other places than a build from nothing.
 - Done when: an edit in one body writes again only the functions that depend on it, the result is identical to a build
@@ -768,32 +740,21 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
 - Done when: the declaration compiles in a local, a global and a field, and a test covers it.
 
-### std.compiler.095 — Keep a failed test on the JIT from disturbing the next ones
-
-- Evidence: on the JIT, a test that stops on a runtime error does not run its `defer` actions, and the next test runs in
-  the same process. Two tests show it in release and devmode: the first sets a global flag, defers its reset and reads a
-  null, and the second finds the flag still set. A native executable stops at the first failure.
-- Evidence: in a run of `swagscope`, `explorer.swg:767` stopped on "value is null" at `.postedEvents.add(event)` of
-  `Application.postEvent`, which holds `mutexPostedEvents` there. The next test never ended, with every sampled thread
-  on a futex. That this lock blocked it is likely and not proved. The null itself is not explained: it came after two
-  other failed tests.
-- Evidence: `modelreopen.swg` failed on its time limit in devmode, then the process stopped with a memory access
-  violation in one run and a segmentation fault in another. Threads of the failed test that still run would explain it,
-  which is not proved.
-- Next: choose between running the deferred actions of a failed test and continuing with the next test in a new process.
-- Done when: a test that fails while it holds a lock or owns a thread changes nothing in the tests after it.
-
 ### std.compiler.096 — Build an application on the interfaces of the standard modules
 
-- Evidence: with `--import-api-dir` for every module but `gui`, the semantic pass of `swagcapture` takes 1.2 s instead of 4.8,
-  then stops on the errors below.
-- Evidence: `build --module std/modules/gui -ak shared-library --export-api-dir <dir>` writes `bounds: Math.Rectangle =;` in
-  `toast.swg`, for a parameter whose value is `{}`. It then stops, as two functions have the symbol `Gui.registerStrings`.
-  `net` stops in the same way on `Net.Dns.resolve`.
-- Evidence: a `#run` cannot call a function whose code is only in a library, such as `Core.String.opDrop` or
-  `Core.Time.DateTime.now`, so `pixel`, `gui` and `swagcapture` do not compile.
-- Next: give each overload a symbol of its own, write the values of the parameters as they are, then let a `#run` load the
-  library of the host.
+- Put off by the owner: a program is compiled from the sources of its modules, and std.compiler.072 looks for the same
+  speed. Do not start it before the owner asks for it.
+- Evidence: with `--import-api-dir` for every module but `gui`, the semantic pass of `swagcapture` took 1.2 s instead of
+  4.8, then stopped on the errors below.
+- Evidence: every module of `std` exports its interface, for Linux and for Windows. Then `swc sema` of a program that
+  imports one passes, except for `pixel`, `video`, `screen`, `gui` and `prism`: a `#run` cannot call a function whose
+  code is only in a library. All of them stop on `Core.Latin1.compare` in `svg/parse.swg:1185` of `pixel`. Checked whole,
+  their interfaces also stop in `image/decode/decode.swg:299` of `pixel`, `decode/reader.swg:26`, `encode/writer.swg:27`
+  and `encode/heif/jpeg.swg:117` of `video`, `controls/pdf/encode.swg:253` of `gui`, and
+  `device/vulkan/api/shader/glsl/builtintable.swg:100` of `prism`.
+- Next: let a `#run` load the library of the host. First say what happens when the target is another system, whose
+  library cannot be loaded, and what the variables, the context and the `#init` of a loaded library are. Then compile the
+  three applications on the interfaces.
 - Done when: the three applications compile on the interfaces of the standard modules and pass their smoke tests.
 - Related: std.compiler.009, std.compiler.072
 

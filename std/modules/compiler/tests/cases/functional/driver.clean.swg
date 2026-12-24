@@ -28,15 +28,16 @@ using Core
     Swag.require(not work.has("m/.output/x") and not work.has("out/x") and work.has("m/src/x.swg"))
 }
 
-// The code of the scripts goes away as a whole, or when no run used it for some days.
+// The code of the scripts and the results of the evaluations go away as a whole, or when no run used them for some days.
 #test
 {
     var work: DriverWorkspace
-    work.add("a.swgs", "#main { Swag.print(1, \"\\n\") }\n")
+    work.add("a.swgs", "func work()->u32 { var x = 1_u32\nfor i in 100000_u32 { x = x * #wrap 31 + #wrap i }\nreturn x > 0 ? 1 : 0 }\n#main { Swag.print(#run work(), \"\\n\") }\n")
     work.add("compiler", "1")
     work.options.cacheDirectory = Path.combine(work.directory, "cache")
     work.options.compiler       = Path.combine(work.directory, "compiler")
     work.require("a.swgs", "1\nexit 0\n")
+    Swag.require(Directory.exists(Path.combine(work.options.cacheDirectory, "evaluations")))
     work.require("clean -s --cache --cache-days 1", "exit 0\n")
     Swag.require(Directory.exists(work.options.cacheDirectory))
     work.require("clean -s --cache", "exit 0\n")

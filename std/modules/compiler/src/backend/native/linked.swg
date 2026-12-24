@@ -82,7 +82,8 @@ struct Linked
 // Symbol of the function that runs the constructors of the objects. The writer makes it.
 const LinkedStart = "Swag.startLinked"
 
-// Symbols of the ones that run the destructors, and that end the process after them. Only Windows needs them.
+// Symbols of the ones that run the destructors, and that end the process after them. Linux only needs the first one, for a
+// library.
 const LinkedStop = "Swag.stopLinked"
 const LinkedExit = "Swag.exitLinked"
 

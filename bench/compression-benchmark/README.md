@@ -8,7 +8,7 @@ Build it from the repository root with the compiler from the active Swag checkou
 
 ```sh
 bench=/absolute/path/outside/the/checkout
-tools/compiler/swcs/.output/release/swcs build --module bench/compression-benchmark --build-cfg release \
+tools/compiler/swc/.output/release/swc build --module bench/compression-benchmark --build-cfg release \
   --out-dir "$bench/bin" --work-dir "$bench/work"
 ```
 

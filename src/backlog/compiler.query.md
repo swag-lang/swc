@@ -10,7 +10,7 @@ This file owns semantic queries, analyzed-snapshot comparison, and verified sour
   symbol, the callers of a function. Semantic analysis resolves each of them
   (`NodePayload::resolveSymbols`); nothing prints them. A definition reached through an import
   resolves to the generated API file, and a generated source view has no physical mapping.
-- Next: add a one-shot `swc query` beside `swc sema` that analyzes a module and answers one
+- Next: add a one-shot `swc-cpp query` beside `swc-cpp sema` that analyzes a module and answers one
   question about a source position or a symbol. Start with the type and definition, then
   add refined types, the selected signature, implicit conversions and defaults, applicable
   methods and UFCS functions, and references keyed by symbol identity.

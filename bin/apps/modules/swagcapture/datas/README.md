@@ -8,7 +8,7 @@ the SVG path. The adjacent application tile is a separate product asset.
 Regenerate and verify from the repository root:
 
 ```text
-bin/swc.dm.exe run -f tools/apps/swagcapture/rasterize-icons.swgs
+swc run -f tools/apps/swagcapture/rasterize-icons.swgs
 python tools/tool.py apps dm test swagcapture --test-file icons.rasters.swg
 ```
 

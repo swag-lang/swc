@@ -6,7 +6,7 @@ game with the standard GUI, Pixel, Core, and Audio modules. From the repository
 root, run:
 
 ```text
-swcs bin/examples/scripts/flappy.swgs
+swc bin/examples/scripts/flappy.swgs
 ```
 
 The walkthrough focuses on how a complete script is assembled: module imports,
@@ -74,7 +74,7 @@ using Core, Pixel, Gui
 # Entry point
 
 The '#main' hook is the entry point for an executable or script. In script mode,
-'swcs' compiles the hook and calls it through the JIT.
+'swc' compiles the hook and calls it through the JIT.
 
 > NOTE:
 > Global declaration order does not affect name resolution. '#main' can call

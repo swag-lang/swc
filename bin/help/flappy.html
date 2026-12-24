@@ -27,7 +27,7 @@
 <section class="right"><article class="right-page" id="content">
 <p><img src="imgs/flappy.png" alt="Flappy Bird running in a Swag window"></p>
 <p>This single-file script implements a small <a href="https://en.wikipedia.org/wiki/Flappy_Bird">Flappy Bird</a> game with the standard GUI, Pixel, Core, and Audio modules. From the repository root, run:</p>
-<div class="code-block"><span class="SCde">swcs bin/examples/scripts/flappy.swgs</span></div>
+<div class="code-block"><span class="SCde">swc bin/examples/scripts/flappy.swgs</span></div>
 <p>The walkthrough focuses on how a complete script is assembled: module imports, compile-time configuration, lifecycle hooks, events, painting, audio, owned collections, and asset loading. Read the <a href="language.html#_001_002_language_tour_swg">language tour</a> first if the syntax is new.</p>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
@@ -68,7 +68,7 @@
 <p>Each standard module exposes its API in a namespace. File-scope <span class="code-inline">using</span> declarations make the frequently used Core, Pixel, and Gui names available without a prefix. Audio remains qualified so sound operations stay visible at their call sites.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">using</span> <span class="SCst">Core</span>, <span class="SCst">Pixel</span>, <span class="SCst">Gui</span></span></div>
 <h3 id="Entry_point">Entry point</h3>
-<p>The <span class="code-inline">#main</span> hook is the entry point for an executable or script. In script mode, <span class="code-inline">swcs</span> compiles the hook and calls it through the JIT.</p>
+<p>The <span class="code-inline">#main</span> hook is the entry point for an executable or script. In script mode, <span class="code-inline">swc</span> compiles the hook and calls it through the JIT.</p>
 <div class="blockquote blockquote-note">
 <div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
 <p>Global declaration order does not affect name resolution. <span class="code-inline">#main</span> can call <span class="code-inline">onEvent</span> before its declaration later in the file.</p>
@@ -451,7 +451,7 @@
 }</span></div>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swcs</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

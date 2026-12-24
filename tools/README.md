@@ -3,14 +3,14 @@
 Use `tools/tool.py` for repository builds, tests, documentation and host setup. It requires
 Python 3.9 or newer. Run the examples with `python` on Windows and `python3` on Linux.
 
-Two compilers exist during the switch. `swcs`, written in Swag, is the one that these commands use.
-`swc`, the C++ one, is the fallback. Everything that serves only `swc` is under [src/](../src/): its project, its
+Two compilers exist during the switch. `swc`, written in Swag, is the one that these commands use.
+`swc-cpp`, the C++ one, is the fallback. Everything that serves only `swc-cpp` is under [src/](../src/): its project, its
 [build tools](../src/tools/README.md) and its backlog in `src/backlog/`.
 
-Build `swcs` first, and again after a change of its sources:
+Build `swc` first, and again after a change of its sources:
 
 ```sh
-python3 tools/tool.py swcs
+python3 tools/tool.py swc
 ```
 
 Run the checkout's own compiler whenever more than one worktree exists. `dm` selects the local
@@ -37,7 +37,7 @@ The root contains the command runner and its host helpers. Other tools are group
 | `apps/` | Prepare application assets and run application-specific checks. |
 | `help/` | Generate website assets and audit published API pages. |
 | `design/` | Refresh charter images from approved application goldens. |
-| `compiler/` | Build `swcs` from its predecessor, and check workspace dependency tracking and build determinism. |
+| `compiler/` | Build `swc` from its predecessor, and check workspace dependency tracking and build determinism. |
 | `tests/` | Test the repository tools. |
 
 Benchmarks, their measurement reports and the TagBin reference codec live in [bench/](../bench/README.md), outside this directory.
@@ -51,25 +51,25 @@ program configuration independently.
 
 ## Build the compiler with its predecessor
 
-`swcs` is written in Swag, so it needs a compiler that already exists: the base. `python tools/tool.py swcs` has the
+`swc` is written in Swag, so it needs a compiler that already exists: the base. `python tools/tool.py swc` has the
 base build the current sources, then the result build them again, until two results in a row are identical. That one
-no longer depends on the base. It is installed in `tools/compiler/swcs/.output/release`, and it builds the one of
-`tools/compiler/swcs/.output/devmode`. These directories are ignored by Git. When the cycle fails, the compiler that
+no longer depends on the base. It is installed in `tools/compiler/swc/.output/release`, and it builds the one of
+`tools/compiler/swc/.output/devmode`. These directories are ignored by Git. When the cycle fails, the compiler that
 was there stays.
 
 | Command | Result |
 | --- | --- |
-| `tool.py swcs` | Build and install `swcs` |
-| `tool.py swcs check` | Build, then run the tests of the compiler module |
-| `tool.py swcs package` | Increment the build number of `swcs`, check it, then write the files of the next release |
-| `tool.py swcs package-apps` | Write the applications of the release for the other system |
+| `tool.py swc` | Build and install `swc` |
+| `tool.py swc check` | Build, then run the tests of the compiler module |
+| `tool.py swc package` | Increment the build number of `swc`, check it, then write the files of the next release |
+| `tool.py swc package-apps` | Write the applications of the release for the other system |
 
 The base is, in this order:
 
-1. The file of `--base`, or of the `SWCS_BASE` environment variable.
-2. The release that `tools/compiler/swcs-base.json` pins, with the SHA-256 of its compilers. The archive is downloaded once,
-   and only `swcs` is kept.
-3. `bin/swc[.exe]`, when no release is pinned.
+1. The file of `--base`, or of the `SWC_BASE` environment variable.
+2. The release that `tools/compiler/swc-base.json` pins, with the SHA-256 of its compilers. The archive is downloaded once,
+   and only `swc` is kept.
+3. `bin/swc-cpp[.exe]`, when no release is pinned.
 
 Each release has its own version, such as `0.1.1199`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.
@@ -78,27 +78,27 @@ A release is also what users download, for Windows and for Linux:
 
 | File | For |
 | --- | --- |
-| `swag-<version>-<system>` | A user of the language: `swcs`, the one with its internal checks, and the whole `bin/` directory. `tool.py swcs` takes its base from it too |
+| `swag-<version>-<system>` | A user of the language: `swc`, the one with its internal checks, and the whole `bin/` directory. `tool.py swc` takes its base from it too |
 | `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>[-devmode]` | A user of an application |
 
 Each archive has a `README.md` that tells its user what to do. These texts and the page of the release are in
 `tools/compiler/release/`. Before publishing, extract each archive in an empty folder outside the checkout, and follow its
 text. To publish a release:
 
-1. On Windows, run `python tools/tool.py swcs package`. It writes the new build number in
+1. On Windows, run `python tools/tool.py swc package`. It writes the new build number in
    `bin/std/modules/compiler/src/version.swg`. Commit and push that file.
-2. On Linux, on that commit, run `python3 tools/tool.py swcs package-apps`. The programs hold the path of their sources,
+2. On Linux, on that commit, run `python3 tools/tool.py swc package-apps`. The programs hold the path of their sources,
    so use a checkout outside the home directory. An application evaluates code of its system
    while it compiles, so Windows cannot build the ones of Linux.
-3. Publish the files of both `tools/compiler/swcs/.output/package` directories, except `swcs-base.json`, under the tag that
-   this file names. The text of the page is `tools/compiler/swcs/.output/texts/page.md`.
-4. Copy `swcs-base.json` to `tools/compiler/` and commit it. Every machine then starts from this release.
+3. Publish the files of both `tools/compiler/swc/.output/package` directories, except `swc-base.json`, under the tag that
+   this file names. The text of the page is `tools/compiler/swc/.output/texts/page.md`.
+4. Copy `swc-base.json` to `tools/compiler/` and commit it. Every machine then starts from this release.
 
 Publish a new base only when the current one no longer builds the sources, for example before they use a new form of
-the language: first a commit that teaches the form to `swcs`, then the release, then the sources that use it.
+the language: first a commit that teaches the form to `swc`, then the release, then the sources that use it.
 
-Do not alternate the two compilers in one checkout. They write in the same `.output` directories, and `swc` can
-take a library of `swcs` for its own (std.compiler.042).
+Do not alternate the two compilers in one checkout. They write in the same `.output` directories, and `swc-cpp` can
+take a library of `swc` for its own (std.compiler.042).
 
 ## Shared Windows and Linux launchers
 
@@ -112,9 +112,9 @@ python3 tools/tool.py examples test gui1
 python3 tools/tool.py tests functional -bc release
 ```
 
-Without `dm`, the launcher uses `tools/compiler/swcs/.output/release/swcs[.exe]`. `dm` uses the one of `devmode`.
-`SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select another compiler with its runtime, such as `bin/swc[.exe]`
-and `bin/swc.dm[.exe]`.
+Without `dm`, the launcher uses `tools/compiler/swc/.output/release/swc[.exe]`. `dm` uses the one of `devmode`.
+`SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select another compiler with its runtime, such as `bin/swc-cpp[.exe]`
+and `bin/swc-cpp.dm[.exe]`.
 These direct commands use normal workspace outputs and caches. Tests detect the available processor
 count; explicit compiler options retain precedence. An existing `SWAG_RUNTIME_THREADS` is preserved.
 The default `tests` pass is `functional`. It includes the C++ tests with `dm`
@@ -144,7 +144,7 @@ python3 tools/tool.py apps run swagscope
 python3 tools/tool.py std test gui --test-file appearancebutton.swg
 ```
 
-The session sets `SWAG_PATH`, `TMPDIR` and the compiler search path. Run `python3 tools/tool.py swcs` once, then again
+The session sets `SWAG_PATH`, `TMPDIR` and the compiler search path. Run `python3 tools/tool.py swc` once, then again
 after each `sync` that changes the compiler. WSLg displays Linux application windows on the Windows desktop.
 
 From Windows:
@@ -161,7 +161,7 @@ python tools/tool.py wsl exec pwd
 
 `sync` fetches committed `master` changes from the Windows checkout containing this launcher,
 then fast-forwards the Linux checkout. It never copies uncommitted edits. Commit Windows work
-before syncing, then run `build`, which is `tool.py swcs` on Linux. Linux commits that diverge from Windows `master`
+before syncing, then run `build`, which is `tool.py swc` on Linux. Linux commits that diverge from Windows `master`
 need an explicit merge or rebase. Build and workspace outputs remain separate on each OS.
 
 Defaults are distribution `Ubuntu-24.04` and source `~/swag/swc`. Override them with `SWC_WSL_DISTRO` and
@@ -177,7 +177,7 @@ A sandboxed Linux session (cloud agent, container, VM) runs the same commands as
 One-time prerequisite: `libegl1` for the GUI and renderer stages (`apt-get install -y libegl1`).
 
 ```sh
-python3 tools/tool.py swcs
+python3 tools/tool.py swc
 python3 tools/tool.py linux-tests std --build-cfg release --module core
 ```
 
@@ -225,7 +225,7 @@ python3 tools/tool.py linux-tests native --execution native
 python3 tools/tool.py linux-tests native --file-filter global_cache_line_alignment.swg
 ```
 
-The compiler is the release `swcs` of the checkout. `--compiler` selects another one. To run the complete campaign:
+The compiler is the release `swc` of the checkout. `--compiler` selects another one. To run the complete campaign:
 
 ```sh
 python3 tools/tool.py linux-tests all \
@@ -693,15 +693,15 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 The golden campaign discovers `golden` tags in module case sources under `tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument forwarding and failure propagation are checked by the Python runner tests.
 
-On Windows, `setup` adds the directory of the release `swcs` to the user `PATH` and
+On Windows, `setup` adds the directory of the release `swc` to the user `PATH` and
 sets `SWAG_PATH` to `bin/`. Run it again to refresh an existing setup, then open a new terminal.
 
 On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
-block. Run `python3 tools/tool.py setup --install` to select this checkout's compiler. Use `--compiler /absolute/path/to/swcs`
+block. Run `python3 tools/tool.py setup --install` to select this checkout's compiler. Use `--compiler /absolute/path/to/swc`
 to select a specific build. The script updates only its marked block in `~/.bashrc` or `~/.zshrc`,
 and `python3 tools/tool.py setup --remove` removes it. Open a new shell after either change. The compiler path
 and this checkout's `bin/` directory are refreshed when setup is rerun after moving the checkout.
-These shells do not execute `.swgs` files directly; run `swcs file.swgs`.
+These shells do not execute `.swgs` files directly; run `swc file.swgs`.
 
 To stage a Linux GUI build without changing the host system, run
 `python3 tools/tool.py package-linux swagcapture --build-dir /path/to/executable/release/x86_64 --output /tmp/swagcapture-linux.tar.gz`.

@@ -199,7 +199,7 @@ a `Pixel.LinePath` and hands it to `Pixel.Svg.Document` and `Pixel.ImageCanvas`.
 before `python tools/tool.py docs` when the brand assets change. To regenerate the assets on their own:
 
 ```
-swcs run -f tools/help/brand.swgs
+swc run -f tools/help/brand.swgs
 ```
 
 It writes `bin/help/imgs/swag_mark.svg`, `bin/help/imgs/swag_mark.png`, `bin/help/imgs/swag_icon.png`,
@@ -217,7 +217,7 @@ When changing the geometry, update the generator and styles together.
 show syntax the compiler no longer accepts.
 
 1. Edit the snippet in `tools/help/syntax/src/syntax.md` when the language changes.
-2. Generate the page: `swcs doc --module tools/help/syntax --doc-output-dir <out>`.
+2. Generate the page: `swc doc --module tools/help/syntax --doc-output-dir <out>`.
 3. Capture the `.code-block` element at a device scale of 2, and write the result to
    `bin/help/imgs/syntax.png`.
 
@@ -344,7 +344,7 @@ Papier. When the intrinsic catalogue changes, compare both lexers against `Token
 
 ## Keep The Voice
 
-The compiler's output carries no identity mark: it is read by the agent that launches `swcs`, as
+The compiler's output carries no identity mark: it is read by the agent that launches `swc`, as
 plain ASCII records. What remains of the voice there is its discipline:
 
 - **The style comes from invariance, not variation.** One line grammar, one closed set of
@@ -359,7 +359,7 @@ Console output, diagnostics and documentation prose follow
 
 ## Verify
 
-1. Regenerate the assets and the site: `swcs run -f tools/help/brand.swgs`, then
+1. Regenerate the assets and the site: `swc run -f tools/help/brand.swgs`, then
    `python tools/tool.py docs dm`.
 2. Look at a page in both palettes and at a narrow width.
 3. Look at the mark at 16, 32 and 128 pixels. If the counters close up, the crop is wrong before

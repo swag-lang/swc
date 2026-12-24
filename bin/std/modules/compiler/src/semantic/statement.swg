@@ -726,7 +726,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         builder.jump(yes)
     }
 
-    // As in `swc`, a `where` proves nothing to the code it guards.
+    // As in `swc-cpp`, a `where` proves nothing to the code it guards.
     builder.begin(yes)
 
     let after = builder.addBlock()
@@ -763,7 +763,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         mergeFacts(body, ref thenFacts)
     }
 
-    // As in `swc`, what the branches prove ends with the name.
+    // As in `swc-cpp`, what the branches prove ends with the name.
     for i in reversed(body.checked.count)
     {
         let path = body.checked[i]
@@ -1263,7 +1263,7 @@ private func lowerScope(body: *Body, node: NodeId)
     lowerStatement(body, inner)
     body.jumps.removeBack()
 
-    // As in `swc`, what the block proves is not known after it.
+    // As in `swc-cpp`, what the block proves is not known after it.
     forgetProofs(body, ref facts)
     if body.builder.isReached(after)
     {
@@ -1383,7 +1383,7 @@ private func lowerWith(body: *Body, node: NodeId)
             body.openEnums.add(subject.type)
         }
 
-        // As in `swc`, what the block proves about fields is not known after it.
+        // As in `swc-cpp`, what the block proves about fields is not known after it.
         let facts = saveFacts(body)
         body.subjects.add(subject)
         lowerStatement(body, inner)

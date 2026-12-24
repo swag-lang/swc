@@ -39,7 +39,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
 | Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
-| Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources, modules and workspaces |
+| Driver | `src/driver/` | The commands of `swc-cpp` as a library: options in, records out | Exists for sources, modules and workspaces |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
 | Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
 | Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux and Windows |
@@ -151,7 +151,7 @@ it, so discuss the contract before the code.
 
 ### Commands
 
-- Each command of `swc` exists, and each is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
+- Each command of `swc-cpp` exists, and each is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
   `Information` for `info`. A library reads the `edit` records of an output with the public `EditSet`.
 - `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
   knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
@@ -191,7 +191,7 @@ it, so discuss the contract before the code.
 
 - `buildNative` returns the bytes of a file and calls no other tool. The code comes from the emitter of
   the JIT, and `code.swg` is all that a file format sees of it.
-- `NativeFormat` chooses the system and the calling convention, never the host: `swcs build --os windows` writes
+- `NativeFormat` chooses the system and the calling convention, never the host: `swc build --os windows` writes
   the same file on Linux and on Windows.
 - A Windows program asks everything from `kernel32.dll`, since the numbers of the system calls change there. The
   process ends with `ExitProcess`, also when other threads still run.
@@ -223,7 +223,7 @@ it, so discuss the contract before the code.
   a `link`, such as `c`, is ignored: the `module` of `Swag.Foreign` already names the library.
 - For Windows, an archive can also be an import library, whose functions are then those of its `.dll`. What is missing
   comes from the libraries that `#foreignlib` and the `/DEFAULTLIB` of the objects name, a `.lib` or else a `.dll`, in the
-  directory of the compiler, in those of the variable `LIB`, then in the directory of the system. An object of `swcs`
+  directory of the compiler, in those of the variable `LIB`, then in the directory of the system. An object of `swc`
   names the library of each import in a section `.swagimp`, so a program can hold it without any of these files.
 - The constructors run before any code of the program, and `exit` of the C library runs the destructors. Windows may
   have no such library: `pe.linker.swg` then writes `atexit`, the function that touches the pages of a large frame, and
@@ -254,10 +254,10 @@ it, so discuss the contract before the code.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
-  with `backend.math.fma`, which `release` and `release-safe` set, as with `swc`.
-- `swc` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
+  with `backend.math.fma`, which `release` and `release-safe` set, as with `swc-cpp`.
+- `swc-cpp` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
   merged and not the other. We copy the part that a rule can state: never `a * b - c`, a product read twice, a
-  total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc` can
+  total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc-cpp` can
   differ from ours: by one level in most cases, and by more where a rounding decides the side of an edge or the sign of
   a zero.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
@@ -322,7 +322,7 @@ it, so discuss the contract before the code.
 - A moved value is a mask of abandoned bytes for each word of its variable. A write gives them a value again,
   and a call can do so for all of them. A pointer older than the move cannot write there, a new one can.
 - `Swag.Safety(.Lifecycle)` fills what is moved or dropped with `0xDD`, except a value that holds the identity
-  of its place. A build has it only where the source asks for it, while `swc` puts it in `devmode`.
+  of its place. A build has it only where the source asks for it, while `swc-cpp` puts it in `devmode`.
 - Only the known facts are kept, and only where paths meet. A function of any size is judged: one with loops
   that settle too slowly loses facts instead.
 - `ValueAnalyzer` owns all its state, so functions can be judged at the same time. `skipsValues` leaves the
@@ -366,7 +366,7 @@ it, so discuss the contract before the code.
 - A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
   source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
   collection provides.
-- A collection cannot change while a loop visits it, unless the loop ends there. `swc` refuses every method without
+- A collection cannot change while a loop visits it, unless the loop ends there. `swc-cpp` refuses every method without
   `const`; here one that does not write its receiver, such as a `toSlice` that gives a mutable slice, is accepted.
 - An owned field that was emptied, or that was given another block, no longer leads to the views taken before.
 - The code under `if false` is written and judged, although nothing goes there. The optimizer removes it.
@@ -395,7 +395,7 @@ it, so discuss the contract before the code.
 
 ### Scripts
 
-- `swcs name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
+- `swc name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
 - The first run keeps the machine code of the script, and the next ones start it without reading a source.
   With `core`, a run takes 3 to 4 ms instead of 45 ms. Each script and configuration has one file, in
   `~/.cache/swag/scripts` or `%LOCALAPPDATA%\swag\scripts`.
@@ -426,7 +426,7 @@ it, so discuss the contract before the code.
   something uses it, and `Swag.NoSandboxArgument` tells `core` that no argument asks for its sandbox.
 - The text of the messages is not kept. A script with a warning is compiled at each run. One that stops reads
   its sources again to show the place.
-- A program that uses memory that it does not own stops at the place of the mistake, and `swcs` goes on. When a
+- A program that uses memory that it does not own stops at the place of the mistake, and `swc` goes on. When a
   function of a library made it, the place is the call of the program that led there.
 - The file is code that the process runs. On Linux, one that another user owns or can write is not read.
 
@@ -492,7 +492,7 @@ Two results of the vector types follow the language reference, where the C++ com
 - Unary minus on a float lane changes its sign, so `-(+0)` is `-0` as on a scalar. The C++ compiler
   subtracts the lane from zero, which gives `+0`.
 
-The pages of the documentation were first made identical to those of `swc doc`, then corrected where
+The pages of the documentation were first made identical to those of `swc-cpp doc`, then corrected where
 the C++ generator has a defect:
 
 - Colored code keeps its encoding, goes on after a byte that is not a character, gives a color to character
@@ -511,33 +511,33 @@ the C++ generator has a defect:
 - The value of an enum has its link after a comparison with a generic parameter, and in the arguments of an
   attribute.
 
-The `doc` command has a `syntax` record where `swc` has a `sema` one, and counts the sources of the
-imported modules where `swc` counts their published interfaces.
+The `doc` command has a `syntax` record where `swc-cpp` has a `sema` one, and counts the sources of the
+imported modules where `swc-cpp` counts their published interfaces.
 
-The commands differ from those of `swc` in these cases:
+The commands differ from those of `swc-cpp` in these cases:
 
-- The options of the backend of `swc` do not exist: `--no-runtime-symbols`, `--print-micro`, `--optimizer-stats`,
+- The options of the backend of `swc-cpp` do not exist: `--no-runtime-symbols`, `--print-micro`, `--optimizer-stats`,
   `--optimizer-remarks`, `--guard-report` and `--guard-sites`. `--os` is for `build`, `sema` and `doc`, as the
   other commands run what they make on this machine.
-- `--workspace` accepts `--out-dir` and `--work-dir`, which `swc` refuses.
-- The help that goes with an error is a `help:` record of its own. `swc` writes it inside some messages.
+- `--workspace` accepts `--out-dir` and `--work-dir`, which `swc-cpp` refuses.
+- The help that goes with an error is a `help:` record of its own. `swc-cpp` writes it inside some messages.
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
-  ASCII. `swc` counts it each time, and leaves the others out without a word.
+  ASCII. `swc-cpp` counts it each time, and leaves the others out without a word.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
 
 The semantic layer differs on purpose in these cases:
 
-- A variable declared `public` can be used by the modules that need its own, as the reference says. `swc`
+- A variable declared `public` can be used by the modules that need its own, as the reference says. `swc-cpp`
   leaves it out of the published interface.
-- A type that is internal to a module stays so when a public declaration names it. `swc` writes it in the
+- A type that is internal to a module stays so when a public declaration names it. `swc-cpp` writes it in the
   published interface, which gives it to the other modules.
-- A name that a module takes from another with `using` is not one of its own names. `swc` finds
+- A name that a module takes from another with `using` is not one of its own names. `swc-cpp` finds
   `Beta.Depth` when the published interface of `beta` holds `using Delta`.
 - The checks and the optimization of a program are those of its own module, also in the code of the modules it
   needs.
-- Arguments run in the order they are written, also when they are named. `swc` uses the order of the
+- Arguments run in the order they are written, also when they are named. `swc-cpp` uses the order of the
   parameters.
-- A method that changes its receiver is refused on a `let` value. `swc` accepts the call, and the
+- A method that changes its receiver is refused on a `let` value. `swc-cpp` accepts the call, and the
   program stops with an invalid memory access.
 - The name of a function without a call is an error where its value would be dropped.
 - A struct literal that a function returns is built in the place that receives it, also when the function
@@ -545,8 +545,8 @@ The semantic layer differs on purpose in these cases:
   the one that the C++ compiler runs, so it fails here.
 - A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
 - `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
-  `swc` the write goes to a copy of the argument, and the caller never sees it.
-- A function value that reads a variable around it without capturing it is refused. `swc` accepts it, and
+  `swc-cpp` the write goes to a copy of the argument, and the caller never sees it.
+- A function value that reads a variable around it without capturing it is refused. `swc-cpp` accepts it, and
   the program reads something else.
 - A function value without captures is a constant, also as the default value of a field.
 - A program has one `Swag.Context`, so one that starts a thread and uses it is refused. The fields that hold
@@ -555,7 +555,7 @@ The semantic layer differs on purpose in these cases:
 - The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
 - `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
-- The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc`
+- The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.
 
 ## Defects not to repeat
@@ -623,13 +623,13 @@ that role after the C++ sources are gone.
 
 ## Trying it
 
-`tools/compiler/swcs` is the program over the driver. It takes the commands of `swc` for sources that
+`tools/compiler/swc` is the program over the driver. It takes the commands of `swc-cpp` for sources that
 the semantic pass accepts:
 
 ```text
-bin/swc build --module tools/compiler/swcs -bc release -od <output>
-<output>/swcs run -f hello.swg
-<output>/swcs hello.swgs arguments
+swc build --module tools/compiler/swc -bc release -od <output>
+<output>/swc run -f hello.swg
+<output>/swc hello.swgs arguments
 ```
 
 ## Validation

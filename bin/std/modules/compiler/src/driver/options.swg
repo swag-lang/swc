@@ -310,7 +310,7 @@ private const Specs: [?] OptionSpec = [
 
 // Reads the arguments of a command line, without the name of the program.
 //
-// The first one is the command, and the options are those of `swc` where both have them. Without a command, the
+// The first one is the command, and the options are those of `swc-cpp` where both have them. Without a command, the
 // arguments are the options of `run`, then the path of a script and the arguments of this script. An argument
 // `@path` stands for those that a file holds, separated by blanks.
 //

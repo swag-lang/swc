@@ -862,7 +862,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     body.acceptsFailure = accepted
     body.isAssuming     = assumed
 
-    // As in `swc`, what the operand proves is not known after it.
+    // As in `swc-cpp`, what the operand proves is not known after it.
     forgetProofs(body, ref facts)
     if isTry
     {
@@ -1245,7 +1245,7 @@ func lowerView(program: *Program, index: u32)
         let isReadOnly = key >= ReadOnlyKey
         var offset     = 0_u64
 
-        // As in `swc`, a strict alias hides what it stands for, except when it can be null.
+        // As in `swc-cpp`, a strict alias hides what it stands for, except when it can be null.
         let isSame   = types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe)
         let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
         if record.kind == .Interface and not isOpaque

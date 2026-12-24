@@ -1,10 +1,10 @@
 # Compiler Module Backlog
 
-This file owns `swcs`, the Swag compiler: the module `bin/std/modules/compiler` and the program
-`tools/compiler/swcs`. Its design and its contracts are in
+This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` and the program
+`tools/compiler/swc`. Its design and its contracts are in
 [docs/design/compiler/README.md](../docs/design/compiler/README.md). Only std.compiler.020 and 042 concern
-`swc`, the C++ compiler it replaces, until `src/` is deleted. Where an evidence names `swc`, it is a result
-that `swcs` has to reach, not work on `swc`.
+`swc-cpp`, the C++ compiler it replaces, until `src/` is deleted. Where an evidence names `swc-cpp`, it is a result
+that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.003 — Report where a syntax error came from
 
@@ -16,11 +16,11 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.004 — Pass the whole language suite
 
-- Evidence: `swcs suite -d bin/unittests/<suite> -bc release` is the measure. The 367 sources of `errors/sema` pass.
+- Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The 367 sources of `errors/sema` pass.
   Left: 3 rejected of `jit`, 4 rejected of `sema`, 5 of `safety`, 7 of `native`, 2 wrong of `errors/native`
   (`sema_err_constant_storage_not_static` never comes) and 15 of `sanity`.
 - Evidence: the suite compares the identifier and the line of a message only. A throwaway script compared the rest with
-  the errors of `swc` on `errors/sema`. Of 1220 errors, 47 have another text, 41 have other notes, 4 have other helps
+  the errors of `swc-cpp` on `errors/sema`. Of 1220 errors, 47 have another text, 41 have other notes, 4 have other helps
   and 93 start at another place of the line. About half of them are choices, which the design document lists.
 - Next: report `sema_err_constant_storage_not_static`. Then say what is still missing: the chain of a cyclic dependency
   with its notes, the note of an attribute that the runtime declares, what a function that is not constant reads,
@@ -109,36 +109,34 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.020 — Retire the C++ sources
 
-- Evidence: decisions of the owner. `swcs` is the compiler of the repository, and keeps this name. It fuses the
+- Evidence: decisions of the owner. The compiler written in Swag is `swc`, the name that the C++ one had, which is now `swc-cpp`. It fuses the
   multiplications in `release`, and records every golden image. `src/` stays as a fallback until the known
   differences are settled, then goes away. No compiler is stored in the repository: a published release holds the
-  base that builds the current sources, `tools/compiler/swcs-base.json` pins it, and it is replaced only when
+  base that builds the current sources, `tools/compiler/swc-base.json` pins it, and it is replaced only when
   the sources need a newer one.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools, its backlog
   and its coding rules. Outside it, `tools/tool.py`, `tools/linux.py`, `tools/linux-tests.py`, `tools/windows_tools.py`,
   `tools/setup.sh` and `tools/README.md` still name it.
-- Evidence: `python3 tools/tool.py setup` only finds `bin/swc` on Linux without `--compiler`. It needs the directory of
-  the installed `swcs`.
 - Evidence: `performance.md` and the table of `README.md` give figures measured with the C++ compiler, and link to its
-  backlog, as `why-swag.md` does. `why-swag.md` shows `sanity_err_collection_mutated`, which `swcs` does not find
+  backlog, as `why-swag.md` does. `why-swag.md` shows `sanity_err_collection_mutated`, which `swc` does not find
   yet (std.compiler.022).
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
-- Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
+- Evidence: the pages of `bin/help` were not written again since `swc` became the compiler of the repository.
 - Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
   `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
   before the rename, which needs every session to pause.
 - Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
   `python tools/tool.py docs`. Measure the figures of
-  `performance.md` again with `swcs`.
-- Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swcs` and every
+  `performance.md` again with `swc`.
+- Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swc` and every
   workspace.
 - Related: std.compiler.035, std.compiler.042
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
-  applications and `swcs` give no false error, in `release` and in `devmode`.
+  applications and `swc` give no false error, in `release` and in `devmode`.
 - Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
   an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
 - Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
@@ -176,8 +174,8 @@ that `swcs` has to reach, not work on `swc`.
 
 - Evidence: a library loaded at run time holds its own runtime, so `Swag.getContext()` is not the one of the program
   that loads it. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that both share
-  it, and looks for the symbols by the names that `swc` made, such as `__swc_api_<module>__ctx_dynamic_read_context`.
-  With the names of swcs and without the comparison of the contexts, it passes on Linux in release and devmode.
+  it, and looks for the symbols by the names that `swc-cpp` made, such as `__swc_api_<module>__ctx_dynamic_read_context`.
+  With the names of swc and without the comparison of the contexts, it passes on Linux in release and devmode.
 - Evidence: each image has its own default allocator, and a library that closes can leave the context pointing into it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
@@ -185,7 +183,7 @@ that `swcs` has to reach, not work on `swc`.
   `const Valid = #run Path.isValidPathName("a")`. The message says so.
 - Next: give the loader of a library a way to call its `name#start` with the tables of the program, or state that such
   a library has a runtime of its own and change the consumer.
-- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swcs`, or the reference states the other rule.
+- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`, or the reference states the other rule.
 - Related: std.compiler.009
 
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
@@ -197,7 +195,7 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.028 — Account for the wrong sources of `bin/unittests/native`
 
-- Evidence: `swcs suite -d bin/unittests/native` reports four sources whose assertion does not hold, on Linux and on
+- Evidence: `swc suite -d bin/unittests/native` reports four sources whose assertion does not hold, on Linux and on
   Windows alike.
 - Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
   difference is intended and described in `docs/design/compiler/README.md`.
@@ -239,8 +237,8 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.032 — Say what ends the global variables of a program
 
-- Evidence: `swcs` does not run `opDrop` for a global variable. The runtime has `__dropGlobalVariables`, which
-  reads `Swag.globalsToDrop()`, but nothing calls it, and the reference only promises the `#drop` functions. `swcs`
+- Evidence: `swc` does not run `opDrop` for a global variable. The runtime has `__dropGlobalVariables`, which
+  reads `Swag.globalsToDrop()`, but nothing calls it, and the reference only promises the `#drop` functions. `swc`
   ran `opDrop` after every `#drop` until it broke the end of the applications: `Application.opDrop` hid its windows
   after `gui` had closed its connection.
 - Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
@@ -267,14 +265,14 @@ that `swcs` has to reach, not work on `swc`.
   product whose fusion moves the sample.
 - Done when: the native tests of `pixel` pass in release, with a tolerance that has a stated reason.
 
-### std.compiler.035 — Record the last golden images with `swcs`
+### std.compiler.035 — Record the last golden images with `swc`
 
-- Evidence: decision of the owner: `release` fuses the multiplications, and every golden image comes from `swcs`. 202
+- Evidence: decision of the owner: `release` fuses the multiplications, and every golden image comes from `swc`. 202
   images were recorded again on Linux for that reason alone, and Windows passes them.
 - Evidence: the four video images `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
   and `viewer.video.shortcuts.ink` do not depend on the fusion. The images of `prism` were not all compared.
 - Next: compare the images of `prism` file by file, and explain the four video images.
-- Done when: every golden pass of the repository is green with `swcs` on both systems.
+- Done when: every golden pass of the repository is green with `swc` on both systems.
 - Related: std.compiler.020
 
 ### std.compiler.036 — Accept every program of the language suites
@@ -295,9 +293,9 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
 
-- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB, against 43.8 MB with `swc`. The code is
+- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB, against 43.8 MB with `swc-cpp`. The code is
   close, 31.9 MB and 26.1 MB. The constants are not: `.const` has 54.7 MB, against 15.3 MB.
-  `swagcapture` has 33.4 MB and 25.0 MB for the same reason, and `swagvault` is smaller with `swcs`, 9.3 MB and 15.1 MB.
+  `swagcapture` has 33.4 MB and 25.0 MB for the same reason, and `swagvault` is smaller with `swc`, 9.3 MB and 15.1 MB.
 - Evidence: about 36 MB of these constants, from the third to the 38th megabyte of `.const`, are zeros for 81 to 96 %.
   Runs of zeros of the same length come back many times: at least eleven of 51567 bytes, one every 3.7 MB for most,
   and at least eight of 49391 bytes. The section compresses to 6 MB. The likely cause is the initial value of large
@@ -309,19 +307,19 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.038 — Release the storage of a caught error on Windows
 
-- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swcs` because blocks remain after a
+- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swc` because blocks remain after a
   `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
   `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
   Run `python tools/tool.py std test win32 -bc release`.
 - Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` failed once with `each run keeps blocks`
   in the whole suite of `prism`, and passes alone.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
-- Done when: the three tests pass with `swcs`.
+- Done when: the three tests pass with `swc`.
 
 ### std.compiler.039 — Index the one-element array that ends a Windows structure
 
 - Evidence: `bin/std/modules/core/src/filesystem/watcher.win32.swg:200` stops with `index is outside the collection` in
-  a program of `swcs`, in release. It takes `ref info.FileName[0]`, where `FileName` is a `[1] WCHAR`. The test
+  a program of `swc`, in release. It takes `ref info.FileName[0]`, where `FileName` is a `[1] WCHAR`. The test
   `explorer.swg:242` of `swagscope` ends there, and hides the tests that follow it.
 - Next: reduce it to `ref p.items[0]` on a `*const` structure, then look at the bound that the guard compares.
 - Done when: `python tools/tool.py apps test swagscope -bc release --test-file explorer.swg` passes.
@@ -329,13 +327,13 @@ that `swcs` has to reach, not work on `swc`.
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
 - Evidence: `bin/std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
-  [[Net.NetworkError]]` at line 176 with `swcs`, on Windows 11 in release.
+  [[Net.NetworkError]]` at line 176 with `swc`, on Windows 11 in release.
 - Next: print the code of the error, then compare the call of WinHTTP that fails.
 - Done when: `python tools/tool.py std test net -bc release` passes.
 
 ### std.compiler.042 — Keep the outputs of the two compilers apart
 
-- Evidence: `swc` and `swcs` write a module in the same `.output` directory. After `swcs` built `std`, `swc` takes the
+- Evidence: `swc-cpp` and `swc` write a module in the same `.output` directory. After `swc` built `std`, `swc-cpp` takes the
   library of `win32` for its own and stops with `cannot resolve external symbol '__swc_rt_stage_c26d131b'`, even with
   `--rebuild`. It passes once `bin/std/.output/win32` is removed.
 - Next: use one compiler in a checkout until `src/` is removed.
@@ -344,7 +342,7 @@ that `swcs` has to reach, not work on `swc`.
 ### std.compiler.044 — Use the borrow summary that a foreign declaration writes
 
 - Evidence: `Swag.BorrowSummary` is accepted and never read. With `strrchr` declared as `Swag.Foreign(...)` and
-  `Swag.BorrowSummary(1)`, `return strrchr(ref a[0], 66)` on a local array gets no error, and `swc` reports
+  `Swag.BorrowSummary(1)`, `return strrchr(ref a[0], 66)` on a local array gets no error, and `swc-cpp` reports
   `sanity_err_borrow_escape`. The reference tells to write this attribute on a foreign declaration.
 - Evidence: a foreign function without a summary is taken as one that keeps nothing. No diagnostic tells that the
   borrow rules stop there.
@@ -392,7 +390,7 @@ that `swcs` has to reach, not work on `swc`.
 ### std.compiler.048 — Let a module declare the unchecked operations that it uses
 
 - Evidence: a program that imports a module does not learn whether it makes addresses, calls foreign code or touches
-  the disk. A `#run` that calls `File.writeAllText` writes its file during `swcs run`, before the program starts.
+  the disk. A `#run` that calls `File.writeAllText` writes its file during `swc run`, before the program starts.
 - Next: after the list of std.compiler.046, count which modules of `bin/std` need each kind of operation. If most need
   none, choose the field of `module.swg` and the diagnostic.
 - Done when: a module that uses an undeclared operation does not compile, an importer can refuse one, and the code that
@@ -446,11 +444,11 @@ that `swcs` has to reach, not work on `swc`.
 ### std.compiler.053 — Offer an edit for a mistyped name
 
 - Evidence: `unknown name 'compte'` and `struct 'Item' has no member 'valeu'` come with `help: use 'compute' instead`,
-  but without an `edit` record, so `swcs fix` cannot apply them. Only corrections of the parser write one, such as
+  but without an `edit` record, so `swc fix` cannot apply them. Only corrections of the parser write one, such as
   `and` for `&&`.
 - Next: write the edit when only one name is near enough, in a source that the user wrote. Then look at the missing
   closing token, when its place is certain.
-- Done when: `swcs fix` repairs both programs, and two names at the same distance give no edit.
+- Done when: `swc fix` repairs both programs, and two names at the same distance give no edit.
 - Related: std.compiler.057
 
 ### std.compiler.054 — Answer a question about the meaning of a source
@@ -459,7 +457,7 @@ that `swcs` has to reach, not work on `swc`.
   or the uses of a symbol. `sema` computes them and prints none. No command shows the text of an expanded macro and
   where each part comes from. The semantic pass of a script that imports `core` takes about 0.1 s, so a command that
   answers one question can start from nothing.
-- Next: add `swcs query`, with a place in a source. Start with the type and the declaration, then the overload with
+- Next: add `swc query`, with a place in a source. Start with the type and the declaration, then the overload with
   its conversions and defaults, then the uses in a workspace, then the expansion of a macro.
 - Done when: one command each gives them, with places in the sources that the user wrote, and says when a place has no
   answer or several.
@@ -499,7 +497,7 @@ that `swcs` has to reach, not work on `swc`.
 
 - Evidence: `--dry-run` shows the inputs and the stages, but not which `#run` would start, which directories would be
   written, or that a cache would be. The help of a command does not say that it executes code of the project.
-- Next: list for each command what it reads, writes and starts. Put it in `swcs help <command>`, and let `--dry-run`
+- Next: list for each command what it reads, writes and starts. Put it in `swc help <command>`, and let `--dry-run`
   name the setups and the directories. State which commands never run code of the project.
 - Done when: a caller learns all of this without running code of the project.
 - Related: std.compiler.048, std.compiler.059, platform.portability.009, platform.portability.080
@@ -510,7 +508,7 @@ that `swcs` has to reach, not work on `swc`.
   `hellot002.swg:3:53-59: error[sema_err_assert_failed]`. The text of the program and the records share the same output, so
   a program can also print a line that reads as a record.
 - Next: give the text of the program its own channel, in the JIT and as a file, and at least start each record on a new
-  line. Show the text of a failed test with its test, and the version of the format in `swcs info`.
+  line. Show the text of a failed test with its test, and the version of the format in `swc info`.
 - Done when: a tool reads the records alone, whatever the program prints, also when it stops early.
 - Related: std.compiler.054, std.compiler.058, std.compiler.061
 
@@ -556,7 +554,7 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.064 — Check the format without writing
 
-- Evidence: `swcs format --dry-run` counts the files that it would rewrite, exits with 0 and names none. A source that
+- Evidence: `swc format --dry-run` counts the files that it would rewrite, exits with 0 and names none. A source that
   does not parse is only counted, as `1 parse-error file`, also with the exit code 0.
 - Next: add a mode that names each file that differs, also when only its line endings do, and exits with an error. Name
   the files that do not parse in every mode.
@@ -565,7 +563,7 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.065 — Format what an editor holds
 
-- Evidence: `swcs format` reads paths and writes the files back. An editor cannot format a text that is not saved, nor
+- Evidence: `swc format` reads paths and writes the files back. An editor cannot format a text that is not saved, nor
   a selection, and a source that does not parse is left as it is.
 - Next: read a text from the standard input and write the result, with a file name that finds its `.swc-format`. Then
   accept a range of lines, and state how far it extends. Then format the parts of an incomplete source that parse.
@@ -603,10 +601,10 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.069 — Give the documentation and the examples without a network
 
-- Evidence: `swcs help <command>` lists options, without an example or a default. `swcs new` makes a script or a module
+- Evidence: `swc help <command>` lists options, without an example or a default. `swc new` makes a script or a module
   and nothing else. The reference, the pages and `bin/examples` are only found in a checkout or on the site, whose
   version can differ from the compiler.
-- Next: use the data of std.compiler.067 for `swcs docs show` and `swcs docs search`. Describe each example: what it
+- Next: use the data of std.compiler.067 for `swc docs show` and `swc docs search`. Describe each example: what it
   teaches, what it needs, what it writes or opens, and how to check it. Then list, show, copy and run them.
 - Done when: without a network, a newcomer finds a language rule, a function of `core` and an example of the same
   version as the compiler, and gets from an empty directory to a program with a test.
@@ -614,7 +612,7 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.070 — Compile the examples of the documentation comments
 
-- Evidence: `swcs doc` colors a block of Swag code and compiles none. A comment with `let a = zork(1)` gives a page and no
+- Evidence: `swc doc` colors a block of Swag code and compiles none. A comment with `let a = zork(1)` gives a page and no
   message.
 - Next: make a test of each block, with a mark for the ones that are not complete and one for an expected error. [Rust
   does so](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html).
@@ -624,15 +622,15 @@ that `swcs` has to reach, not work on `swc`.
 ### std.compiler.071 — Report a documentation reference that leads nowhere
 
 - Evidence: a comment with `[[nowhere]]` and `[text](#zork)` gives a page that shows the first one as plain text and
-  links to an anchor that does not exist. `swcs doc` says `doc ok`.
+  links to an anchor that does not exist. `swc doc` says `doc ok`.
 - Next: report a reference that has no target, several, or one that is not public, at its place in the comment or the
   page. Leave links to other sites alone.
-- Done when: `swcs doc --no-output-doc` fails on both, and accepts a reference to another module.
+- Done when: `swc doc --no-output-doc` fails on both, and accepts a reference to another module.
 - Related: std.compiler.067, std.compiler.068
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swcs build` starts from nothing. It parses the modules, the runtime included, checks them, and optimizes
+- Evidence: `swc build` starts from nothing. It parses the modules, the runtime included, checks them, and optimizes
   and writes all the code, so an edit of one line of `swagscope` costs its whole release build, about 10 s on
   Windows 11 on 2026-12-24. Only the scripts keep something: their code when nothing changed, and the syntax of the modules.
 - Next: measure the share of each stage with `bench/edit-build-benchmark`. Then keep the machine code of a function
@@ -644,7 +642,7 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
-- Evidence: on Linux with two threads, `swcs sema` of `gui` and its imports takes 450 MB at its peak, and the build of a
+- Evidence: on Linux with two threads, `swc sema` of `gui` and its imports takes 450 MB at its peak, and the build of a
   script of one line that imports `core` 50 MB. Nothing sets a limit, and nothing reports a build that needs more than
   before. The largest builds, such as `swagscope` in release, were not measured for this entry.
 - Next: measure the peak of `core`, `gui` and `swagscope` in release, and what holds the memory: trees, types, IR or code.
@@ -790,7 +788,7 @@ that `swcs` has to reach, not work on `swc`.
 
 ### std.compiler.086 — End a script with a window on SIGTERM
 
-- Evidence: on 2026-12-24, in WSL, `swcs examples/scripts/flappy.swgs` stays open after SIGTERM, with `timeout 8`, and only
+- Evidence: on 2026-12-24, in WSL, `swc examples/scripts/flappy.swgs` stays open after SIGTERM, with `timeout 8`, and only
   SIGKILL ends it. `/proc/<pid>/status` shows that a handler catches the signal, although `backend/faults.linux.swg`
   installs none for it.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.

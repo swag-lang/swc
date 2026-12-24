@@ -16,7 +16,7 @@ enum Outcome: u8
 
 // Writes what a command reports, one plain ASCII record per line.
 //
-// It writes the records of `swc`, byte for byte. A record that starts in the first column can be followed
+// It writes the records of `swc-cpp`, byte for byte. A record that starts in the first column can be followed
 // by indented lines, which belong to it:
 //
 // ```text

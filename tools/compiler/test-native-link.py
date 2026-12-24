@@ -1,4 +1,4 @@
-"""Exercise the linker of swcs with a static archive of C and C++ objects."""
+"""Exercise the linker of swc with a static archive of C and C++ objects."""
 
 import argparse
 import os
@@ -53,7 +53,7 @@ func foreign_cpp()->s32;
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     root = Path(__file__).resolve().parents[2]
-    default = root / 'tools/compiler/swcs/.output/release' / ('swcs.exe' if os.name == 'nt' else 'swcs')
+    default = root / 'tools/compiler/swc/.output/release' / ('swc.exe' if os.name == 'nt' else 'swc')
     parser.add_argument('--compiler', default=default, type=Path)
     args = parser.parse_args()
     windows = os.name == 'nt'

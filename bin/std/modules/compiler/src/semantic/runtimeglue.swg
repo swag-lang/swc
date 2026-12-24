@@ -6,7 +6,7 @@ using Core
 // Names the functions of [[LinkText]] that only a program with shared libraries, or such a library, has.
 const LinkNames = ["__linkVariables", "__viewElsewhere", "__textsElsewhere"]
 
-// What `swc` writes itself where a program asks for the context of its thread or for what the compiler knows,
+// What `swc-cpp` writes itself where a program asks for the context of its thread or for what the compiler knows,
 // over the functions of the runtime.
 //
 // The compiler writes the function that ends the global variables, so that the runtime has none to end.

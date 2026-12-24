@@ -1,6 +1,6 @@
 bin/*.exe
-bin/swc
-bin/swc.dm
+bin/swc-cpp
+bin/swc-cpp.dm
 bin/*.pdb
 .tmp/
 .output/

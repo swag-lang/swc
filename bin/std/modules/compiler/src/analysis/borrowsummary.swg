@@ -52,6 +52,14 @@ struct CallSummary
     canTrap:                    bool     // One of its checks can fail
 }
 
+// Tells what the analysis of a function can use of another one.
+enum SummaryState: u8
+{
+    Known
+    Unknown
+    ToCome     // Its own analysis is not over, and comes first
+}
+
 // Holds the summaries of the functions of a module.
 struct BorrowSummaries
 {
@@ -66,6 +74,8 @@ struct BorrowSummaries
     viewers:  Array!{bool}           // Whether each function looks for a value of a type in one that is known at run time
     levels:   Array!{MergeLevel}     // How far each function had to put together the places it reaches
     watchers: Array!{u32}            // Functions of the runtime that only note the address they receive, for the checks of the program
+    groupOf:  Array!{u32}            // Group of each function in [[CallGroups]], or nothing when they are analyzed in this order
+    isDone:   Array!{bool}           // Whether the functions of each group are analyzed
     settled:  u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
 
     private
@@ -252,6 +262,70 @@ impl BorrowSummaries
 
     mtd const isKnown(function: u32)->bool => .records[function].isKnown
 
+    // Returns what the analysis of function `reader` can use of another one.
+    //
+    // It does not depend on the number of threads: what a later group does is unknown, even when it is analyzed.
+    mtd const stateFor(function, reader: u32)->SummaryState
+    {
+        let record = ref .records[function]
+        if .groupOf.isEmpty() or .groupOf[function] == .groupOf[reader] or record.isKnown and record.isFixed
+        {
+            return record.isKnown ? .Known : .Unknown
+        }
+
+        if .groupOf[function] > .groupOf[reader]
+        {
+            return .Unknown
+        }
+
+        return not .isDone[.groupOf[function]] ? .ToCome : record.isKnown ? .Known : .Unknown
+    }
+
+    // Takes the summaries that a thread wrote, for the functions of `list`, and empties them.
+    mtd take(part: *BorrowSummaries, list: [..] const u32)
+    {
+        let places = cast(u32, .places.count)
+        for function, i in list
+        {
+            let record = ref part.records[i]
+            .levels[function] = part.levels[i]
+            if record.isFixed
+            {
+                // Either it was fixed before, or nothing is known of it.
+                .giveUp(function)
+                continue
+            }
+
+            record.firstRegion  += cast(u32, .regions.count)
+            record.firstEntry   += cast(u32, .entries.count)
+            record.firstResult  += cast(u32, .places.count)
+            record.firstLost    += cast(u32, .lost.count)
+            record.firstEnded   += cast(u32, .ended.count)
+            record.firstTrapped += cast(u32, .trapped.count)
+            .records[function]  = deref record
+        }
+
+        for ref entry in part.entries
+        {
+            entry.firstPlace += places
+        }
+
+        .regions.add(part.regions.toSlice())
+        .entries.add(part.entries.toSlice())
+        .places.add(part.places.toSlice())
+        .lost.add(part.lost.toSlice())
+        .ended.add(part.ended.toSlice())
+        .trapped.add(part.trapped.toSlice())
+        part.records.clear()
+        part.levels.clear()
+        part.regions.clear()
+        part.entries.clear()
+        part.places.clear()
+        part.lost.clear()
+        part.ended.clear()
+        part.trapped.clear()
+    }
+
     // Returns the function whose address is at an offset of the data, or `NoValue`.
     mtd const functionAt(offset: u64)->u32
     {
@@ -266,15 +340,16 @@ impl BorrowSummaries
         return entry == null ? Swag.U64.Max : entry.value
     }
 
-    // Writes what the last function analyzed does for its caller. Returns whether it is not what was known.
-    mtd keep(function: u32, analyzer: *BorrowAnalyzer)->bool
+    // Writes what the last function analyzed does for its caller, in the record `index`. Returns whether it is not
+    // what was known.
+    mtd keep(function: u32, analyzer: *BorrowAnalyzer, index: u32)->bool
     {
-        if analyzer.level > .levels[function]
+        if analyzer.level > .levels[index]
         {
-            .levels[function] = analyzer.level
+            .levels[index] = analyzer.level
         }
 
-        if .records[function].isFixed
+        if .records[index].isFixed
         {
             return false
         }
@@ -382,7 +457,7 @@ impl BorrowSummaries
 
         // Once places are put together, what is written in one seems to be in the others too.
         let isLarge = .owner.entryCount > MaxEntries or analyzer.level != .Apart
-        if isLarge or .isSame(ref .records[function], ref .owner)
+        if isLarge or .isSame(ref .records[index], ref .owner)
         {
             .regions.resize(.owner.firstRegion)
             .entries.resize(.owner.firstEntry)
@@ -392,13 +467,13 @@ impl BorrowSummaries
             .trapped.resize(.owner.firstTrapped)
             if isLarge
             {
-                .giveUp(function)
+                .giveUp(index)
             }
 
             return isLarge
         }
 
-        .records[function] = .owner
+        .records[index] = .owner
         return true
     }
 
@@ -603,8 +678,9 @@ impl BorrowSummaries
 // The functions that call each other are one group.
 struct CallGroups
 {
-    functions: Array!{u32}     // Every function that has code
-    starts:    Array!{u32}     // First function of each group, then their number
+    functions: Array!{u32}          // Every function that has code
+    starts:    Array!{u32}          // First function of each group, then their number
+    links:     Array!{CallLink}     // The calls between functions, when they are asked for; one can be there several times
 
     private
     {
@@ -613,7 +689,15 @@ struct CallGroups
         isOpen:  Array!{bool}
         pending: Array!{u32}
         path:    Array!{CallStep}
+        linked:  Array!{u32}     // Last caller of each function that has a link plus one
+        isAsked: bool
     }
+}
+
+// Tells that a function calls another one, or gives its address.
+struct CallLink
+{
+    caller, callee: u32
 }
 
 private struct CallStep
@@ -628,9 +712,16 @@ private const MaxMethods = 256_u32
 
 impl CallGroups
 {
-    mtd build(module: *const IrModule, summaries: *const BorrowSummaries)
+    // Returns the functions of group number `index`.
+    mtd const groupAt(index: u32)->[..] const u32 => .functions.toSlice()[.starts[index] until .starts[index + 1]]
+
+    // Finds the groups. With `asksLinks`, [[links]] receives the calls between the functions.
+    mtd build(module: *const IrModule, summaries: *const BorrowSummaries, asksLinks = false)
     {
         let count = module.functions.count
+        .isAsked = asksLinks
+        .links.clear()
+        reset(ref .linked, asksLinks ? count : 0, 0_u32)
         .functions.clear()
         .starts.clear()
         .pending.clear()
@@ -660,6 +751,12 @@ impl CallGroups
             let callee = nextCallee(module, summaries, step)
             if callee != NoValue
             {
+                if .isAsked and .linked[callee] != source + 1
+                {
+                    .linked[callee] = source + 1
+                    .links.add(CallLink{source, callee})
+                }
+
                 if .number[callee] == 0
                 {
                     count += 1

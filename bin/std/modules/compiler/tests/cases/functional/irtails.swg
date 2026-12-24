@@ -124,6 +124,38 @@ private func copyTargets(function: *IrFunction)
     checkTails(ref module, 3)
 }
 
+// Two traps stay apart when they come from two source lines.
+#test
+{
+    for isSame in [false, true]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "stops", .I64, [.I64, .I64, .I64, .I64])
+        let first = b.addBlock()
+        let next  = b.addBlock()
+        let last  = b.addBlock()
+        let done  = b.addBlock()
+        b.branch(b.op(.Eq, .I64, 0, b.integer(.I64, 1)), first, next)
+        b.begin(first)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Assert), position: 5})
+        b.begin(next)
+        b.branch(b.op(.Eq, .I64, 1, b.integer(.I64, 100)), last, done)
+        b.begin(last)
+        b.emit(IrInst{op: .Trap, dst: NoValue, imm: cast(u8, IrTrap.Assert), position: isSame ? 5_u32 : 9})
+        b.begin(done)
+        b.ret(0)
+        mergeTails(ref module)
+        Swag.require(verifyModule(ref module).isValid())
+        var traps = 0_u32
+        for ref inst in module.functions[0].code where inst.op == .Trap
+        {
+            traps += 1
+        }
+
+        Swag.require(traps == (isSame ? 1_u32 : 2))
+    }
+}
+
 // The place where a part of a loop is shared never lets the code into another loop.
 #test
 {

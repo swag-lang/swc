@@ -78,8 +78,9 @@ that `swc` has to reach, not work on `swc-cpp`.
 ### std.compiler.013 — Compile the sources of a module in parallel
 
 - Evidence: the driver reads, lexes and parses the sources of a module on `Core` jobs, with the same
-  output for any number of workers. Its scaling was only measured on a loaded machine. The semantic
-  pass runs on one thread.
+  output for any number of workers. Its scaling was only measured on a loaded machine. In the semantic
+  pass, threads share the judgments of the values and of the views. The bodies stay on one thread, and take the
+  largest part: with four threads in devmode, 3.1 of 4.2 s for `swagcapture` and 6.4 of 10.0 s for `swagscope`.
 - Next: measure the scaling of the parsing on a quiet machine, then design the
   semantic tables so that their content does not depend on the order of the jobs.
 - Done when: the semantic pass of `bin/std/modules/core` takes less than half the time with eight workers, and builds
@@ -141,10 +142,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
-- Evidence: 63 of the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
+- Evidence: the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
   applications and `swc` give no false error, in `release` and in `devmode`.
-- Evidence: `union_constant_relocations.swg` is the one left. It expects the refusal of a constant that holds a part of
-  an address, which this compiler accepts: see std.compiler.028 and std.compiler.036.
 - Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
   `verify_expectations` of `bin/unittests/workspace`, expects it.
 - Evidence: a function that stores the address of its own variable in the memory of its caller, then clears it, is
@@ -158,6 +157,9 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: most of the 1261 evaluations of the semantic pass of `core` run a few instructions, and four run
   millions. The P-256 table alone charges 38 million, after the fusion of instructions. The interpreter
   spends about 3 ns on each, and a third of that finds the next one, so fusing more brings little.
+- Evidence: `swagscope` makes 20500 evaluations, and most take less than 1 ms. Two of its `#run` take 1.8 s together,
+  sky.builtin.swg and localization.swg, 0.75 s of it to write the functions that they call. The second one runs as
+  machine code, for which the 86 MB of data of the program are copied three times.
 - Next: compile an evaluation that passes the first limit with the JIT, where the optimizer already runs. The
   code must keep what the interpreter guarantees: a budget charged by each loop and each call, and accesses
   that stay in the memory of the evaluation. Both can be instructions added to the IR. The interpreter
@@ -224,6 +226,8 @@ that `swc` has to reach, not work on `swc-cpp`.
   `bin/unittests/sanity` expects in place of 243. It took 57 % on `gui` before the first corrections.
 - Evidence: no function is slow by itself on `gui`. The 100 slowest of 20000 take a third of the time, and the
   time goes to the blocks that are visited again, five times in the large functions with loops.
+- Evidence: in devmode, the analysis takes 14 % of the time of the semantic pass of `swagcapture` with one thread and
+  16 % of the one of `swagscope`, then 10 % of both with four. The functions that call each other stay on one thread.
 - Next: skip a function that neither stores nor returns an address. Then visit again only the instructions that
   depend on a fact that changed, in place of the whole block. Generic instances with the same code can share
   one summary.
@@ -775,3 +779,13 @@ that `swc` has to reach, not work on `swc-cpp`.
   installs none for it.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
+
+### std.compiler.087 — Refuse a constant computed from the digits of an address
+
+- Evidence: a constant that holds a whole address as a number is refused. One computed from it is not when it has other
+  bits: `const A = cast(u64, "abc".buffer) >> 4`, or the low half of an address that a `#run` returns, depend on where the
+  compiler put the text, without a message.
+- Next: when a short evaluation converts an address to a number, run it again with its data elsewhere, and refuse a result
+  that changes. A remainder by the alignment and a comparison with null then stay constants.
+- Done when: both constants are errors, and the semantic pass of `std` costs no more time.
+- Related: std.compiler.036

@@ -81,7 +81,7 @@ its branch. Do not leave a worktree or a branch behind when the work it holds is
 
 [version.swg](../../../bin/std/modules/compiler/src/version.swg) holds the version that a program can read.
 Keep its build number during ordinary source changes, including optimization iterations: only
-`python tools/tool.py swc package` increments it, for a release.
+`python tools/tool.py swc published` increments it, once a release is public.
 
 When a changed compiler may produce different cached artifacts, isolate or clear the affected
 caches before validating it against an older binary's output. The compiler cache can be cleared

@@ -1853,6 +1853,12 @@ private impl ValueNumbering
         {
         case .Eq, .Ne:
 
+            // Nothing the program declares is at address zero.
+            if bits == 0 and (isObject(fact.op) or fact.op == .FuncAddress) and fact.imm <= Swag.S32.Max
+            {
+                return .numberOfConstant(.I8, inst.op == .Ne ? 1 : 0)
+            }
+
             // `x == true` is `x`, and `x == false` the opposite comparison.
             let condition = fact.op == .ExtendU ? fact.a : a
             if fact.isBool and bits <= 1 and .facts[condition].result == .I8

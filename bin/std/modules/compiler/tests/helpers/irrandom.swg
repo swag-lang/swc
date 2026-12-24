@@ -47,6 +47,7 @@ struct IrRandomizer
     places:      Array!{IrPlace}     // Addresses used before, as visible as the temporaries
     loopExits:   Array!{u32}         // Block after each enclosing loop
     budget:      s32                 // Statements left to write in this function
+    hasScopes:   bool                // Nested blocks can have stack variables of their own
     callCount:   u32
 }
 
@@ -58,7 +59,9 @@ private const IntegerTypes: [4] IrType = [.I8, .I16, .I32, .I64]
 private const FloatTypes:   [2] IrType = [.F32, .F64]
 
 // Returns the module that `seed` gives. Function zero is the one to call, with two integers.
-func buildRandomModule(seed: u64)->IrModule
+//
+// With `hasScopes`, some stack variables are only used in a nested block.
+func buildRandomModule(seed: u64, hasScopes = false)->IrModule
 {
     var module: IrModule
     module.data.resize(DataSize)
@@ -90,7 +93,7 @@ func buildRandomModule(seed: u64)->IrModule
     addPointerFunction(ref module)
     for i in FunctionCount
     {
-        var randomizer = IrRandomizer{dice: {dice.next()}, module: ref module, builder: {ref module, cast(u32, i), 0}}
+        var randomizer = IrRandomizer{dice: {dice.next()}, module: ref module, builder: {ref module, cast(u32, i), 0}, hasScopes: hasScopes}
         randomizer.writeFunction()
     }
 
@@ -573,7 +576,16 @@ impl IrRandomizer
     {
         let count      = .temporaries.count
         let placeCount = .places.count
+        let slotCount  = .slots.count
+        if .hasScopes and .dice.chance(70)
+        {
+            let slot = .builder.slot(SlotSize, 16)
+            .slots.add(slot)
+            .builder.emit({op: .MemZero, dst: NoValue, a: .builder.op(.SlotAddress, .I64, slot), imm: SlotSize})
+        }
+
         .writeStatements(depth + 1)
+        .slots.resize(slotCount)
         .temporaries.resize(count)
         .places.resize(placeCount)
     }
@@ -690,9 +702,11 @@ func areSame(first, second: *const IrObservation)->bool
 }
 
 // Checks that optimizing the module of `seed` changes nothing it does. Returns false when it does.
-func checkRandomModule(seed: u64, level: OptimizationLevel)->bool
+//
+// `sharesSlots` also gives the same place to the stack variables that can share it.
+func checkRandomModule(seed: u64, level: OptimizationLevel, sharesSlots = false)->bool
 {
-    var module = buildRandomModule(seed)
+    var module = buildRandomModule(seed, sharesSlots)
     var check  = verifyModule(ref module)
     if not check.isValid()
     {
@@ -709,6 +723,11 @@ func checkRandomModule(seed: u64, level: OptimizationLevel)->bool
     }
 
     optimizeModule(ref module, level)
+    if sharesSlots
+    {
+        shareSlots(ref module, 1)
+    }
+
     check = verifyModule(ref module)
     if not check.isValid()
     {

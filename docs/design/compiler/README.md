@@ -318,6 +318,9 @@ it, so discuss the contract before the code.
   is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
   instruction that can stop the program is only shared with one of the same source line. The pass does not run when
   any instruction can fault, or when a debugger shows them all.
+- `shareSlots` comes last: it gives one place in the frame to the stack variables that never hold something at the same
+  time. `ParameterUses` tells it which functions keep the address that they receive, for the whole module at once. A
+  variable whose address goes elsewhere is taken as in use from there on, wherever the code leads.
 - Only `--debug` writes debug information, in any configuration: the lines and the variables.
   `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
   the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these

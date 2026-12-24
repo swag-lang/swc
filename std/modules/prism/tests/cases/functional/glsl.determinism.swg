@@ -102,3 +102,19 @@ func largeProgram(count: u32)->String
         Swag.require(smallWords[index].toSlice() == expectedSmall.toSlice())
     }
 }
+
+// A work that is asked to stop still gets every function of a large shader: others can wait for the same words.
+#test
+{
+    var text     = largeProgram(400)
+    let expected = expect compileGlsl(text)
+    var words: Array!{u32}
+    var task:  Task!{void}
+    task.submit(func|ref task, ref words, ref text|()
+    {
+        task.cancel()
+        words = expect compileGlsl(text)
+    })
+    task.wait()
+    Swag.require(words.toSlice() == expected.toSlice())
+}

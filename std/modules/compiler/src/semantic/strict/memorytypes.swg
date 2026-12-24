@@ -147,7 +147,8 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
         }
     }
 
-    if type == allocator or kind == .Function
+    // The field can be `maybe IAllocator`, which is another type.
+    if kind == .Function or kind == .Interface and allocator != 0 and types.get(type).index == types.get(allocator).index
     {
         return .None
     }

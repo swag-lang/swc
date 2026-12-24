@@ -65,6 +65,7 @@ struct BorrowSummaries
     changers: Array!{bool}           // Whether each function is a method that can write its receiver
     viewers:  Array!{bool}           // Whether each function looks for a value of a type in one that is known at run time
     levels:   Array!{MergeLevel}     // How far each function had to put together the places it reaches
+    watchers: Array!{u32}            // Functions of the runtime that only note the address they receive, for the checks of the program
     settled:  u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
 
     private

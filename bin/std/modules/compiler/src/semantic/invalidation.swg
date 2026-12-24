@@ -589,8 +589,9 @@ private impl ViewChanges
 
         case .Call, .CallIndirect, .CallHost:
 
-            // What runs at the end of a value is not in the source.
-            if (unwrap analyzer.marks).isEnd(at)
+            // What runs at the end of a value is not in the source, nor is what the checks of the program add.
+            if (unwrap analyzer.marks).isEnd(at) or
+               inst.op == .Call and (unwrap analyzer.summaries).watchers.contains(inst.a)
             {
                 return false
             }

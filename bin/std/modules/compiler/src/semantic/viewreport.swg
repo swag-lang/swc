@@ -56,6 +56,16 @@ func reportViews(program: *Program)
         summaries.settled = program.function(program.symbols[keep].index).target
     }
 
+    let runtime = program.hasRuntime ? 0_u32 : runtimeScope(program)
+    for name in ["__openBorrow", "__guardWrite"] where runtime != 0
+    {
+        let symbol = program.find(runtime, program.names.intern(name))
+        if symbol != 0
+        {
+            summaries.watchers.add(program.function(program.symbols[symbol].index).target)
+        }
+    }
+
     order.build(ref program.module, ref summaries)
     for i in order.starts.count - 1
     {

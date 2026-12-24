@@ -2,8 +2,8 @@
 
 // Expects each error of `body` to be `ids`, in the order of the source, on a line that ends with `//!`.
 //
-// `body` can use a list that owns its elements.
-private func expectChanges(body: string, ids: [..] const DiagnosticId, caller = #callerlocation)
+// `body` can use a list that owns its elements. `guardsValues` adds the checks of the values that a call holds.
+private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsValues = false, caller = #callerlocation)
 {
     let source = Format.toString("""#global private
 struct List { data: maybe [*] s32, count: u64, room: u64 }
@@ -50,7 +50,7 @@ struct Pair { first, second: List, other: maybe *List }
     var file   = SourceFile.fromText("t.swg", source.toString())
     var unit: SyntaxUnit
     unit.parse(ref file)
-    let program = lowerSources([LoweringSource{ref file, ref unit}])
+    let program = lowerSources([LoweringSource{ref file, ref unit}], {safety: {borrows: guardsValues}})
     var count: u64
     for ref item in unit.diagnostics.items where item.severity == .Error
     {
@@ -101,6 +101,14 @@ struct Pair { first, second: List, other: maybe *List }
     expectChanges("""#main { var pair: Pair; pair.first.add(1); let view = pair.first.view(); pair.second.add(2); discard keep(view[0]) }""", [])
     expectChanges("""#main { var list: List; list.add(1); let view = list.view(); list.set(0, 2); discard keep(view[0]) }""", [])
 
+    // Only one of the values that a call returns together shows the list.
+    expectChanges("""#[Swag.NoInline]
+func resolve(list: *List, path: string)->{parent: *s32, name: string} => {ref list.slice()[0], path}
+#main { var list: List; list.add(1); let {parent, name} = resolve(ref list, "ab"); discard keep(deref parent); list.add(2); discard keep(cast(s32, name.count)) }""", [])
+    expectChanges("""#[Swag.NoInline]
+func resolve(list: *List, path: string)->{parent: *s32, name: string} => {ref list.slice()[0], path}
+#main { var list: List; list.add(1); let {parent, name} = resolve(ref list, "ab"); discard keep(cast(s32, name.count)); list.add(2); discard keep(deref parent) }     //!""", [.SanityErrBorrowInvalidated])
+
     // The list was moved away with what it held.
     expectChanges("""func refill(list: *List)->s32
 {
@@ -124,6 +132,23 @@ struct Pair { first, second: List, other: maybe *List }
     return item == null ? 0 : deref item
 }
 #main { var list: List; discard keep(test(ref list, false)) }""", [])
+}
+
+// The check that a build adds before a write receives the address of the variable, and reads nothing.
+#test
+{
+    expectChanges("""struct Shown { items: [..] const s32; count: s32 }
+#[Swag.NoInline]
+func total(shown: Shown)->s32 => shown.count
+func work(list: *List)->s32
+{
+    var shown = Shown{items: list.view()}
+    discard total(shown)
+    list.add(1)
+    shown.items = list.view()
+    return total(shown)
+}
+#main { var list: List; discard work(ref list) }""", [], guardsValues: true)
 }
 
 // A list that changes while a loop visits it.

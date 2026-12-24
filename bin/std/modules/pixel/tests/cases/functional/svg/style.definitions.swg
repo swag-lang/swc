@@ -2,30 +2,6 @@
 
 using Core
 
-private struct ExpectedPixel
-{
-    x, y: s32
-    argb: u32
-}
-
-// Compares pixels, multiplied by their opacity, with the values Chromium paints.
-private func requirePixels(source: string, width, height: s32, pixels: [..] const ExpectedPixel)
-{
-    func isNear(value, alpha, expected, expectedAlpha: u8)->bool => Math.abs(cast(s32, value) * alpha - cast(s32, expected) * expectedAlpha) <= 3 * 255
-
-    let drawing = expect Svg.Drawing.parse(source)
-    let image   = drawing.rasterize(width, height, 1)
-    for expected in pixels
-    {
-        let actual = image.pixelColor(expected.x, expected.y)
-        let wanted = Color.fromArgb(expected.argb)
-        Swag.require(Math.abs(cast(s32, actual.a) - wanted.a) <= 2)
-        Swag.require(isNear(actual.r, actual.a, wanted.r, wanted.a) and
-                     isNear(actual.g, actual.a, wanted.g, wanted.a) and
-                     isNear(actual.b, actual.a, wanted.b, wanted.a))
-    }
-}
-
 // A `use` supplies the paint that the referenced element leaves unset. The paint of the
 // elements around the definition does not reach it.
 #test

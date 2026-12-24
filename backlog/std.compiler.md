@@ -122,8 +122,8 @@ in the `compiler.*` files.
   first in the module data.
 - Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
   print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
-  Nothing ran on Windows itself. A Windows program has no debug information, no resources and no library to link
-  with (`.lib`).
+  A Windows executable has an icon, a version and a manifest, which the functions of Windows read there, and
+  MinGW and `lld-link` link C with the `.lib` of a shared library.
 - Evidence: `swcs suite -d bin/unittests/native` passes 1209 sources under Wine and 1205 on Linux. The only
   difference caused by Windows is a call of a foreign function at compile time.
 - Next: run the same suites on a real Windows.
@@ -136,8 +136,11 @@ in the `compiler.*` files.
 
 - Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
   It shows no variable, because the IR keeps neither their names nor their types.
-- Next: carry the variables of a function and their types from the semantic pass to `debug.swg`, then
-  write the CodeView equivalent.
+- Evidence: a Windows program built in `devmode` comes with a `.pdb`. Under Wine 9, `winedbg` breaks on a function,
+  steps and shows a source backtrace, and `llvm-pdbutil` reads the file of `swcs` without an error. Visual Studio
+  has not opened one. A COFF object has no debug information.
+- Next: open a program in Visual Studio. Carry the variables of a function and their types from the semantic pass to
+  `debug.swg` and `pdb.swg`. Then describe the COFF objects.
 - Done when: a debugger shows the variables of every type of the language on both hosts.
 - Related: std.compiler.010
 
@@ -195,8 +198,7 @@ in the `compiler.*` files.
 
 - Evidence: under Wine 9, `swcs.exe` runs programs with the JIT, which call C with structures, extra arguments and
   callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
-  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
-  compiler itself, on both systems.
+  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`).
 - Evidence: on 2026-12-23, on Windows 11, the 2398 tests of the module pass in Release and in `devmode`. They
   had never linked there. One fault was in the module: the text of the Windows runtime had an unused parameter,
   which the analysis refuses. `lowerRuntime` only asserts that its text has no error, so `swcs` in Release hid it.
@@ -205,16 +207,11 @@ in the `compiler.*` files.
 - Evidence: on 2026-12-23, Windows 11 and Ubuntu 24.04 compared on the same sources. Four sources pass on Linux
   only, and none on Windows only. All four hold `#global if #os == Swag.TargetOs.Windows`, so Linux passes them
   without reading them. No source that both systems compile gives two results.
-- Evidence: `functions/call_constexpr_foreign.swg:10:15`, `callback_windows.swg:60:27` and `foreign_link.swg:9:20`
-  give `sema_err_compiler_error`, `it calls a function that only the running program has`: each calls a foreign
-  function at compile time. `foreign.swg:34:20` is refused with `the call of a foreign function that does not follow
-  the C convention is not supported yet by this compiler`: the default convention of `Swag.Foreign`, at compile time.
-- Next: turn a fault inside JIT code into a stop of the program. The Linux form is being written; it leaves a
-  file for the vectored handler and `RtlAddFunctionTable` of Windows.
-- Next: load the library of a foreign function when the compile-time evaluation calls it, on both systems. Then
-  let the suite count apart a source that its `#global if` leaves out.
+- Evidence: under Wine 9, all of them pass since an evaluation at compile time can call a foreign function, and the
+  two systems pass the same 405 sources.
+- Next: confirm it on Windows 11. Then let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
-  systems, and a trap in JIT code returns to the host.
+  systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010
 
 ### std.compiler.019 — Build the compiler with itself
@@ -234,28 +231,47 @@ in the `compiler.*` files.
 
 ### std.compiler.020 — Ship this compiler and retire the C++ sources
 
-- Next: run every suite, every application and `bench/` with both compilers, and record the build
-  time, the peak memory and the speed of the programs of each.
-- Done when: `bin/published/` holds this compiler for one release without a return to the previous
-  one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
+- Evidence: decision of the owner: `master` moves to `swcs` as soon as every application of `bin/apps` works when
+  `swcs` compiles it, tried on Linux first. Debug information, `new`, `fix`, `info`, `smoke`, the sanity analysis
+  and the wording of the errors can follow the switch. The three applications were driven on a
+  Linux display, compiled by `swcs` in release: `swagvault` creates and mounts a vault that returns the files written
+  in it, `swagcapture` captures the screen and draws on it, and `swagscope` shows images, code, Markdown, PDF, fonts,
+  sound, archives and a scene. They end with exit code 0. The programs for Windows were not run.
+- Evidence: these files exist only for the C++ sources: `src/`, `swc.sln`, `swc.vcxproj`, `swc.manifest`,
+  `.clang-format`, `tools/linux-build.py`, `tools/linux-host.py` and the `compiler` command of
+  `tools/windows_tools.py`. These name them and need an edit: `tools/tool.py`, `tools/linux-tests.py`,
+  `tools/setup.sh`, `tools/linux.py`, `tools/README.md`, `AGENTS.md`, five skills with their `cpp-coding-rules.md`,
+  `bin/PORTABILITY.md` and `how-to-build-swag.md`. No test reads `src/` any more.
+- Evidence: decisions of the owner: no compiler is published in a release of the repository, the compilers at the
+  root of `bin/` go away, and the golden images are recorded again with `swcs`. About 52 of them differ from those of
+  `swc` by one level of color.
+- Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
+  `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
+  that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the
+  result in an ignored output directory instead of the root of `bin/`, where the compiler looks for the modules today.
+  Record the golden images that differ by one level only, and explain any other one before it is accepted. Read the
+  entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
+- Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
+  a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
 
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
   loop visits it. This module has the eight that need the values of one function (null, division, bounds,
-  domains and moved values), and 19 of the 64 sources of `bin/unittests/sanity` pass.
-- Next: write the summaries of the called functions, which the escape, release and invalidation messages
-  need. `docs/design/compiler/README.md` states where the analysis runs.
+  domains and moved values) and the four of the views that escape, and 36 of the 64 sources of
+  `bin/unittests/sanity` pass.
+- Next: write the release messages, then the invalidation ones. They also read a view after its owner has
+  ended, which the escape messages leave out. `docs/design/compiler/README.md` states where the analysis runs.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has no `new`, `clean`, `fix`, `info` and `smoke`, and does not run a script from its path
-  (`swc hello.swgs`).
-- Next: write the script form first, with its imports, as the tools of the repository use it. Then
-  compare the options of the shared commands with `swc help <command>`.
+- Evidence: `swcs` has no `new`, `fix`, `info` and `smoke`. The shared commands lack `--module-file`,
+  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--debug`, `--config-file` and the
+  `--no-test-jit` of `test`, which `--engine` replaces.
+- Next: add the options that the scripts of `tools/` give, `--no-test-jit` and `--work-dir` first.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
 
@@ -301,16 +317,74 @@ in the `compiler.*` files.
 - Next: find the type through the whole path of names when the receiver of a call is checked.
 - Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.
 
-### std.compiler.028 — Account for the two wrong sources of `bin/unittests/native`
+### std.compiler.028 — Account for the three wrong sources of `bin/unittests/native`
 
-- Evidence: `swcs suite -d bin/unittests/native` reports two sources whose assertion does not hold, on Linux and on
+- Evidence: `swcs suite -d bin/unittests/native` reports three sources whose assertion does not hold, on Linux and on
   Windows alike, so neither comes from the system.
 - Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
   difference is intended and described in `docs/design/compiler/README.md`.
 - Evidence: `lifecycle_return_storage_local.swg:45` counts the moves of a returned local. This compiler makes one
   move where `swc` makes none, for locals of separate scopes and for a local that a closure captures by `ref`.
   In one other case it makes none and `swc` makes one. The values are right.
-- Next: build the returned local in the storage of the caller in these cases. Then let the suite know an intended
+- Evidence: `runtime/error_storage.swg:261` counts the blocks that hold the errors of a thread after each level of
+  handling. It expects 1 each time, as `swc` gives back an arena at each level, and finds 4, 6 then 7.
+- Next: give back the storage of an error with the level that handled it. Build the returned local in the storage
+  of the caller in the cases above. Then let the suite know an intended
   difference, so that it reports no wrong source.
 - Done when: the suite reports no wrong source on both systems, without an assertion removed.
 - Related: std.compiler.017
+
+### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
+
+- Evidence: the analysis adds 14 % to the instructions of the semantic pass on `core` and `pixel`, and 18 % on
+  `gui`. Without the summaries of the calls, it adds 8 to 9 %, but finds 81 of the errors that
+  `bin/unittests/sanity` expects in place of 243. It took 57 % on `gui` before the first corrections.
+- Evidence: no function is slow by itself on `gui`. The 100 slowest of 20000 take a third of the time, and the
+  time goes to the blocks that are visited again, five times in the large functions with loops.
+- Next: skip a function that neither stores nor returns an address. Then visit again only the instructions that
+  depend on a fact that changed, in place of the whole block. Generic instances with the same code can share
+  one summary.
+- Done when: the analysis adds less than 10 % on `core`, `pixel` and `gui`, with the same reports.
+- Related: std.compiler.021, std.compiler.022.
+
+### std.compiler.030 — Shorten the first run of a script
+
+- Evidence: on four threads, the first run of a script that imports `core` and prints one line takes 32 ms once
+  the syntax of the modules is in the cache. A script that opens a window starts with the functions that others
+  used, while the rest is compiled. After a change, `bin/examples/scripts/chess.swgs` runs after 0.45 s and draws
+  its window after 0.8 s; 0.25 s of this are its own work. The lowering of the first part takes 0.33 s on one
+  thread. The very first script of a set of modules still waits for all of them: 2 s for `chess.swgs`.
+- Next: make the lowering of the first part cheaper.
+- Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
+- Related: std.compiler.022, std.compiler.023, std.compiler.024
+
+### std.compiler.032 — Say what ends the global variables of a program
+
+- Evidence: neither compiler runs `opDrop` for a global variable. The runtime has `__dropGlobalVariables`, which
+  reads `Swag.globalsToDrop()`, but nothing calls it, and the reference only promises the `#drop` functions. `swcs`
+  ran them after every `#drop` until it broke the end of the applications: `Application.opDrop` hid its windows
+  after `gui` had closed its connection.
+- Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
+  `opDrop` module by module, the importing module first, each one after its own `#drop`.
+- Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
+- Related: std.compiler.020
+
+### std.compiler.033 — Decide what a loop on a negative count does
+
+- Evidence: the reference says that the count of `for count` must not be negative, but no check says so while the
+  program runs. `for i in v.count` with `v.count == -3` runs no iteration with `swc`, in every configuration, and
+  `swcs` does the same. A constant count is refused by both.
+- Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
+  count runs no iteration.
+- Done when: `bin/reference/modules/language/src/005_002_for.swg` and a test agree.
+- Related: std.compiler.020
+
+### std.compiler.034 — Fuse the multiplications that `swc` fuses in a release program
+
+- Evidence: the test of `bin/std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
+  1e-3 after a second lossy pass. In a release executable of this compiler, one sample of 1360 is at 1.27e-3. The
+  largest distance is 0.32e-3 with `swc`. In devmode, where nothing is fused, both compilers give 0.954e-3.
+- Evidence: the release library of `pixel` has 3346 fused instructions with `swc`, and 1621 with this compiler.
+- Next: find which products of the wavelet of JPEG 2000 are not fused, and why. Decide then whether the tolerance
+  of the test, which the exact computation nearly reaches, is too small.
+- Done when: the native tests of `pixel` pass in release with this compiler.

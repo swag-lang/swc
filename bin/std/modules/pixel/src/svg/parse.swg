@@ -185,14 +185,13 @@ private struct SvgGradientBrush
 //
 // [[Pixel.Svg.Drawing.parse]] reads the SVG subset used by standalone artwork and the
 // standard themes: basic shapes and paths, groups, definitions, uses, symbols and their
-// viewports, clipping paths, start/mid/end markers, linear and radial gradients
+// viewports, clipping paths, alpha and luminance masks, start/mid/end markers, linear and radial gradients
 // with their inheritance chains and affine radial coordinates, repeating patterns, text runs with
 // letter and word spacing, bounded raster images, simple blur and shadow filters,
-// and bounded sRGB filter graphs, CSS Color 3 solid paints, opacity, path-length-calibrated stroke dashes, the
+// and bounded filter graphs, CSS Color 3 solid paints, opacity, path-length-calibrated stroke dashes, the
 // complete affine `transform` list, and element/class/id style rules with ancestor conditions.
 //
-// Masks, focal radii with an offset center, arbitrary font fallback and the remaining SVG filter
-// primitives are out of contract; a `font-family` list is reduced to serif, monospace or
+// Arbitrary font fallback and the remaining SVG filter primitives are out of contract; a `font-family` list is reduced to serif, monospace or
 // the default face rather than resolved against installed fonts. Because vector geometry
 // is not rasterized at parse time, the same drawing renders sharply at any size.
 struct Drawing
@@ -227,7 +226,8 @@ struct Drawing
     patterns:        HashTable!{u64, Pattern}       // Resolved repeating paint servers by their interned identifier.
     filters:         HashTable!{u64, SvgFilter}     // Resolved filters by their interned identifier.
     filterScopes:    Array!{SvgFilterScope}         // Authored element ranges in closing order.
-    filterStarts:    Array!{u64}     // First graph scope at each item, plus one.
+    filterStarts:    Array!{u64}                    // First graph scope at each item, plus one.
+    visibleItems:    u64                            // Items of the picture. Those after them belong to its masks.
     preferScanFills: bool
     scanInk:         u32 = Swag.U32.Max
 }
@@ -490,6 +490,8 @@ private struct GroupState
     clipTransform: Math.Transform2 = Math.Transform2.Identity     // Transform of the element that named the clip.
     hasOverflow:   bool            // Whether this element shows what its viewport does not hold.
     hasClip:       bool            // Whether this element or an ancestor names a clip.
+    maskId:        string = ""     // `mask` reference of this element.
+    isAlphaMask:   bool            // Whether this `mask` element selects its alpha channel.
 
     currentColor: Color = Color.fromArgb(Argb.Black)     // Inherited `currentColor` value.
 
@@ -544,6 +546,7 @@ private func definitionState(state: *const GroupState)->GroupState
     result.transform   = Math.Transform2.Identity
     result.clipPathId  = ""
     result.hasClip     = false
+    result.maskId      = ""
     result.filterId    = ""
     result.ownsFilter  = false
     result.opacity     = 1
@@ -778,6 +781,28 @@ private struct DefinitionStyle
     dashScale: f32 = 1        // Calibration of the dash lengths by `pathLength`.
 }
 
+// A `mask` element, read again under the coordinates of each element that names it.
+private struct MaskDefinition
+{
+    state:           GroupState     // Paint its content inherits.
+    ancestors:       Array!{StyledElement}     // Elements around the content, for selectors.
+    pos:             u64            // Source position of the content.
+    x, y:            SvgLength
+    width, height:   SvgLength
+    userSpace:       bool     // `maskUnits` is `userSpaceOnUse`.
+    contentInBounds: bool     // `maskContentUnits` is `objectBoundingBox`.
+    isActive:        bool     // Guards a mask against its own references.
+}
+
+// Content already read for one mask under one placement.
+private struct MaskPlacement
+{
+    id:        u64
+    transform: Math.Transform2
+    region:    Rectangle
+    content:   u64
+}
+
 private struct ClipPlacement
 {
     definition: ClipRange
@@ -806,6 +831,10 @@ private struct Parser
     definitionStyles:  HashTable!{u64, DefinitionStyle}     // Authored paint of each hidden shape.
     clipPaths:         HashTable!{string, { first: u64, count: u64 }}
     lastClip:          ClipPlacement
+    masks:             HashTable!{u64, MaskDefinition}
+    maskPlacements:    Array!{MaskPlacement}
+    maskWork:          u64
+    inMask:            bool     // Whether the content of a mask is being read for painting.
     symbols:           HashTable!{string, SymbolViewport}
     markers:           HashTable!{string, MarkerDefinition}
     gradients:         HashTable!{string, Gradient}
@@ -993,8 +1022,8 @@ private func attributeKind(name: string)->AttributeKind
     case "gradientUnits":               return .GradientUnits
     case "gradientTransform":           return .GradientTransform
     case "spreadMethod":                return .SpreadMethod
-    case "patternUnits":                return .PatternUnits
-    case "patternContentUnits":         return .PatternContentUnits
+    case "patternUnits", "maskUnits":   return .PatternUnits
+    case "patternContentUnits", "maskContentUnits": return .PatternContentUnits
     case "stdDeviation":                return .StdDeviation
     case "offset":                      return .Offset
     case "stop-color":                  return .StopColor
@@ -1255,7 +1284,7 @@ private struct SymbolViewport
     aspect:        ViewBoxAspect
 }
 
-private struct SvgLength
+internal struct SvgLength
 {
     value:     f32
     isPercent: bool
@@ -2008,6 +2037,12 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
 
     case "clip-path":
         state.clipPathId = parsePaintId(value)
+
+    case "mask":
+        state.maskId = parsePaintId(value)
+
+    case "mask-type":
+        state.isAlphaMask = not Latin1.compare(Latin1.trim(value), "alpha", ignoreCase: true)
 
     case "overflow":
         let overflow = Latin1.trim(value)
@@ -5642,8 +5677,10 @@ private impl Parser
         var filter: SvgFilter
         var names:  HashTable!{u64, s32}
         var supported = true
-        filter.region = {.geoNumber(geo, .X), .geoNumber(geo, .Y),
-                         .geoNumber(geo, .Width), .geoNumber(geo, .Height)}
+        filter.x      = .geoLength(geo, .X, {-0.1, true})
+        filter.y      = .geoLength(geo, .Y, {-0.1, true})
+        filter.width  = .geoLength(geo, .Width, {1.2, true})
+        filter.height = .geoLength(geo, .Height, {1.2, true})
         if not selfClosed
         {
             let len = (.text).count
@@ -5693,6 +5730,11 @@ private impl Parser
                 let result = attrs.tryFind(.FilterResult)
                 filter.graph = filter.graph or input != null or input2 != null or result != null
                 let previous = cast(s32, filter.primitives.count) - 1
+                if let space = attrs.tryFind(.FilterColorSpace)
+                {
+                    primitive.colorSpace = space.value == "sRGB" ? .Srgb : .Linear
+                }
+
                 primitive.first  = .filterInput(ref names, input, previous)
                 primitive.second = .filterInput(ref names, input2, InvalidFilterInput)
                 if not .readFilterPrimitive(ref primitive, name, ref attrs, ref filter.graph)
@@ -5726,18 +5768,15 @@ private impl Parser
             let units      = geo.tryFind(.FilterUnits)
             let primitives = geo.tryFind(.PrimitiveUnits)
             let colorSpace = geo.tryFind(.FilterColorSpace)
-            supported = supported and
-                        units and
-                        units.value == "userSpaceOnUse" and
-                        (not primitives or primitives.value == "userSpaceOnUse") and
-                        colorSpace and
-                        colorSpace.value == "sRGB" and
-                        .validFilterRegion(geo)
+            filter.userSpace = units != null and units.value == "userSpaceOnUse"
+            filter.isLinear  = not colorSpace or colorSpace.value != "sRGB"
+            supported        = supported and (not primitives or primitives.value == "userSpaceOnUse")
             if supported
             {
                 for ref primitive in filter.primitives
                 {
-                    if primitive.kind == .DropShadow
+                    if primitive.kind == .DropShadow or
+                       (primitive.colorSpace != .Unstated and (primitive.colorSpace == .Linear) != filter.isLinear)
                     {
                         supported = false
                         break
@@ -5760,30 +5799,6 @@ private impl Parser
         {
             .filters.add(.internReference(id.value), #move filter)
         }
-    }
-
-    mtd const validFilterRegion(geo: *const AttributeMap)->bool
-    {
-        for kind in [AttributeKind.X, .Y, .Width, .Height]
-        {
-            let attribute = geo.tryFind(kind)
-            if not attribute
-            {
-                return false
-            }
-
-            var pos: u64
-            let value = scanNumber(attribute.value, ref pos)
-            if not pos or
-               skipNumberSeparators(attribute.value, pos) != attribute.value.count or
-               not Math.isFinite(value) or
-               ((kind == .Width or kind == .Height) and value <= 0)
-            {
-                return false
-            }
-        }
-
-        return true
     }
 
     mtd filterInput(names: *HashTable!{u64, s32}, attribute: maybe *const AttributeValue, fallback: s32)->s32
@@ -5981,6 +5996,7 @@ private impl Parser
             // subtree below, after any clip that a descendant declares for itself.
             state.clipPathId  = ""
             state.hasOverflow = false
+            state.maskId      = ""
             state.ownsFilter  = false
             state.opacity     = 1
             state.depth       = cast(u32, .ancestors.count) + 1
@@ -6006,6 +6022,7 @@ private impl Parser
             var groupIndex = NoDrawingGroup
             if not .dimensionsOnly and
                not state.inDefs and
+               not .inMask and
                (name == "svg" or name == "g" or name == "a" or name == "use")
             {
                 groupIndex = .beginDrawingGroup(firstItem)
@@ -6268,6 +6285,22 @@ private impl Parser
                     .symbols.add(id, viewport)
                 }
 
+            case "mask":
+                consumedChildren = true
+
+                // This pass only registers the identifiers of the content. Its shapes need the
+                // coordinates of the masked element and are read once the document is known.
+                let maskPos = .pos
+                if not selfClosed
+                {
+                    try .parseContent(definitionState(ref state))
+                }
+
+                if let maskId = .inMask ? null : geo.tryFind(.Id)
+                {
+                    .addMask(maskId.value, ref state, ref geo, selfClosed ? (.text).count : maskPos)
+                }
+
             case "marker":
                 consumedChildren = true
 
@@ -6479,6 +6512,12 @@ private impl Parser
         {
             .drawing.filterScopes.add({first: firstItem, end: .drawing.items.count,
                                        filterId: .internReference(state.filterId), transform: state.transform})
+        }
+
+        if state.maskId.count and not state.inDefs and .drawing.items.count > firstItem
+        {
+            .drawing.filterScopes.add({first: firstItem, end: .drawing.items.count,
+                                       maskId: .internReference(state.maskId), transform: state.transform})
         }
 
         if groupIndex != NoDrawingGroup
@@ -6850,6 +6889,235 @@ private impl Parser
         }
     }
 
+    mtd addMask(id: string, state: *GroupState, geo: *AttributeMap, pos: u64)
+    {
+        var mask: MaskDefinition
+        mask.state             = definitionState(state)
+        mask.state.inDefs      = false
+        mask.state.isAlphaMask = state.isAlphaMask
+        mask.ancestors         = .ancestors
+        mask.pos               = pos
+        mask.x                 = .geoLength(geo, .X, {-0.1, true})
+        mask.y                 = .geoLength(geo, .Y, {-0.1, true})
+        mask.width             = .geoLength(geo, .Width, {1.2, true})
+        mask.height            = .geoLength(geo, .Height, {1.2, true})
+        if let units = geo.tryFind(.PatternUnits)
+        {
+            mask.userSpace = units.value == "userSpaceOnUse"
+        }
+
+        if let units = geo.tryFind(.PatternContentUnits)
+        {
+            mask.contentInBounds = units.value == "objectBoundingBox"
+        }
+
+        .masks.add(.internReference(id), #move mask)
+    }
+
+    // Places every filter on its element and reads the content of the masks, after the document's
+    // definitions.
+    mtd resolveEffects() fail
+    {
+        .drawing.visibleItems = .drawing.items.count
+        .inMask = true
+        for index in .drawing.filterScopes.count
+        {
+            .resolveFilterRegion(index)
+            try .resolveMask(index, 0)
+        }
+    }
+
+    // Finds the rectangle that a filter graph covers, in the space of its element. A range whose
+    // rectangle is not known paints without the filter.
+    mtd resolveFilterRegion(index: u64)
+    {
+        let effectRange = .drawing.filterScopes[index]
+        let entry       = .filters.tryFind(effectRange.filterId)
+        if not entry or not entry.value.graph
+        {
+            return
+        }
+
+        let filter = ref entry.value
+        var bounds: Rectangle
+        if not filter.userSpace
+        {
+            let measured = .itemBounds(effectRange.first, effectRange.end, ref effectRange.transform)
+            if not measured.isKnown
+            {
+                .drawing.filterScopes[index].filterId = 0
+                return
+            }
+
+            bounds = measured.bounds
+        }
+
+        let region = Rectangle{.gradientCoordinate(filter.x, bounds.x, bounds.width, .drawing.width, filter.userSpace),
+                               .gradientCoordinate(filter.y, bounds.y, bounds.height, .drawing.height, filter.userSpace),
+                               .gradientCoordinate(filter.width, 0, bounds.width, .drawing.width, filter.userSpace),
+                               .gradientCoordinate(filter.height, 0, bounds.height, .drawing.height, filter.userSpace)}
+        if region.width > 0 and
+           region.height > 0 and
+           Vector2{region.x, region.y}.isFinite() and
+           Vector2{region.right(), region.bottom()}.isFinite()
+        {
+            .drawing.filterScopes[index].region = region
+        }
+        else
+        {
+            .drawing.filterScopes[index].filterId = 0
+        }
+    }
+
+    mtd resolveMask(index: u64, depth: u32) fail
+    {
+        const MaxDepth      = 8_u32
+        const MaxReadLength = 64_u64 * 1024 * 1024
+
+        let effectRange = .drawing.filterScopes[index]
+        if not effectRange.maskId or depth >= MaxDepth
+        {
+            return
+        }
+
+        let entry = .masks.tryFind(effectRange.maskId)
+        if not entry or entry.value.isActive
+        {
+            return
+        }
+
+        let mask = ref entry.value
+
+        // A mask is measured against the geometry of its element, without strokes or clips.
+        let {bounds, isKnown} = .itemBounds(effectRange.first, effectRange.end, ref effectRange.transform)
+        if not isKnown and mask.contentInBounds
+        {
+            return
+        }
+
+        var transform = effectRange.transform
+        if mask.contentInBounds
+        {
+            transform = Math.Transform2{bounds.width, 0, 0, bounds.height, bounds.x, bounds.y}
+            transform.multiply(effectRange.transform)
+        }
+
+        var region: Rectangle
+        region.x      = .gradientCoordinate(mask.x, bounds.x, bounds.width, .drawing.width, mask.userSpace)
+        region.y      = .gradientCoordinate(mask.y, bounds.y, bounds.height, .drawing.height, mask.userSpace)
+        region.width  = .gradientCoordinate(mask.width, 0, bounds.width, .drawing.width, mask.userSpace)
+        region.height = .gradientCoordinate(mask.height, 0, bounds.height, .drawing.height, mask.userSpace)
+        let isBounded = isKnown or mask.userSpace
+        let covered   = isBounded ? effectRange.transform.transformBounds(region) : Rectangle{0, 0, .drawing.width, .drawing.height}
+        if not Vector2{covered.x, covered.y}.isFinite() or not Vector2{covered.right(), covered.bottom()}.isFinite()
+        {
+            return
+        }
+
+        .drawing.filterScopes[index].maskBounds  = covered
+        .drawing.filterScopes[index].isAlphaMask = mask.state.isAlphaMask
+        for i in .maskPlacements.count
+        {
+            let previous = ref .maskPlacements[i]
+            if previous.id == effectRange.maskId and
+               previous.region == region and
+               Memory.compare(ref previous.transform, ref transform, #sizeof(Math.Transform2)) == 0
+            {
+                .drawing.filterScopes[index].mask = previous.content
+                return
+            }
+        }
+
+        if .maskWork > MaxReadLength
+        {
+            return
+        }
+
+        let firstItem  = .drawing.items.count
+        let firstRange = .drawing.filterScopes.count
+        if region.width > 0 and region.height > 0
+        {
+            var state = mask.state
+            state.transform = transform
+            .pos            = mask.pos
+            .ancestors      = mask.ancestors
+            .svgDepth       = 1
+            let start = .pos
+            try .parseContent(state)
+            .maskWork += .pos - start + 256
+            if isBounded and .drawing.items.count > firstItem
+            {
+                .clipToViewport(region, ref effectRange.transform, firstItem)
+            }
+        }
+
+        // The content closes after the ranges inside it, which keeps their order by nesting.
+        let endRange = .drawing.filterScopes.count
+        .drawing.filterScopes.add({first: firstItem, end: .drawing.items.count})
+        .drawing.filterScopes[index].mask = endRange + 1
+        if .maskPlacements.count == 64
+        {
+            .maskPlacements.clear()
+        }
+
+        .maskPlacements.add({effectRange.maskId, transform, region, endRange + 1})
+
+        // Reading the content does not add masks: their identifiers were known before.
+        mask.isActive = true
+        defer mask.isActive = false
+        for nested in firstRange until endRange
+        {
+            .resolveFilterRegion(nested)
+            try .resolveMask(nested, depth + 1)
+        }
+    }
+
+    // Returns the box of the geometry some items paint, in the space `transform` leaves.
+    // Text is only measured when it is painted, so its box is not known here.
+    mtd itemBounds(first, end: u64, transform: *const Math.Transform2)->{bounds: Rectangle, isKnown: bool}
+    {
+        let toLocal = transform.inverse()
+        var min     = Vector2.Max
+        var max     = Vector2.Min
+        for index in first until end
+        {
+            let item = ref .drawing.items[index]
+            switch item.kind
+            {
+            case .Text:
+                return {{}, false}
+
+            case .Shape:
+                let paths = .drawing.materializeShape(ref .drawing.shapes[item.index])
+                for path in paths.paths
+                {
+                    path.flattenPoints(.Normal, 1)
+                    for point in path.polygon.points
+                    {
+                        let local = toLocal.transformPoint(point)
+                        min = Vector2.min(min, local)
+                        max = Vector2.max(max, local)
+                    }
+                }
+
+            case .Image:
+                let image     = ref .drawing.images[item.index]
+                var placement = image.transform
+                placement.multiply(toLocal)
+                let rect = placement.transformBounds(image.rect)
+                min = Vector2.min(min, Vector2{rect.x, rect.y})
+                max = Vector2.max(max, Vector2{rect.right(), rect.bottom()})
+            }
+        }
+
+        if not min.isFinite() or not max.isFinite() or min.x > max.x or min.y > max.y
+        {
+            return {{}, false}
+        }
+
+        return {Rectangle{min.x, min.y, max.x - min.x, max.y - min.y}, true}
+    }
+
     // Normalize each clip shape before unioning its contours, so independently authored
     // winding directions do not turn overlapping clip shapes into holes.
     mtd clipGeometry(first, count: u64)->LinePathList
@@ -6979,13 +7247,15 @@ private impl Parser
                 return Brush.createSolid(Color.fromArgb(Argb.Zero))
             }
 
-            result.type            = .RadialGradient
-            result.gradientStart   = placement.transformPoint(center)
-            result.gradientEnd     = result.gradientStart
-            result.gradientRadius0 = Math.max(inner, 0)
-            result.gradientRadius1 = Math.max(outer, result.gradientRadius0)
+            result.type          = .RadialGradient
+            result.gradientStart = placement.transformPoint(center)
+            result.gradientEnd   = result.gradientStart
+
+            // Without an outer radius, the last stop covers everything.
+            result.gradientRadius1 = Math.max(outer, 0)
+            result.gradientRadius0 = result.gradientRadius1 > 0 ? Math.max(inner, 0) : 0.0
             result.radialTransform = {inverse.m11, inverse.m21, inverse.m12, inverse.m22}
-            if result.gradientRadius0 == 0 and result.gradientRadius1 > 0 and focus != center
+            if result.gradientRadius1 > 0 and focus != center
             {
                 let x = (cast(f64, focus.x) - center.x) / result.gradientRadius1
                 let y = (cast(f64, focus.y) - center.y) / result.gradientRadius1
@@ -7811,7 +8081,7 @@ impl Drawing
     // is turned by. A positive absolute `textLength` uses either `lengthAdjust` mode
     // when the element's text forms one run. Raster images honor `preserveAspectRatio`, with centered `meet`
     // as the default. Patterns repeat vector shape tiles in user or object-bounding-box units. Filters support either a
-    // simple blur and offset or shadow, plus sRGB graphs with user-space bounds and
+    // simple blur and offset or shadow, plus graphs in sRGB or linear light with
     // named inputs, flood, matrix, blur, offset, normal blend and selected composite operators.
     // Unsupported graphs leave the source visible.
     //
@@ -7848,6 +8118,7 @@ impl Drawing
         let root = GroupState{currentColor: options.inheritedColor}
         try parser.parseStyleSheets()
         try parser.parseContent(root)
+        try parser.resolveEffects()
         parser.resolveGradientInheritance()
         parser.resolvePaints()
         result.patterns = #move parser.patterns
@@ -8706,7 +8977,7 @@ impl Drawing
         let axisAligned  = tr.m12 == 0 and tr.m21 == 0
         let useBlocks    = .filterStarts.isEmpty() and .paintBlocks.count and painter.hasClippingRect()
         let sourceFirst  = filterScope ? .filterScopes[filterScope - 1].first : 0_u64
-        let sourceEnd    = filterScope ? .filterScopes[filterScope - 1].end : .items.count
+        let sourceEnd    = filterScope ? .filterScopes[filterScope - 1].end : .visibleItems
         var skipUntil    = sourceFirst
         var candidates:    Array!{u32}
         let useBins      = useBlocks and .collectPaintCandidates(tr, visible, axisAligned, ref candidates)
@@ -8768,7 +9039,10 @@ impl Drawing
                             activeClip = 0
                         }
 
-                        if .paintSvgFilterScope(painter, graphScope, tr, visible, cancellable)
+                        let painted = .filterScopes[graphScope - 1].mask ?
+                                      .paintSvgMaskScope(painter, graphScope, tr, visible, cancellable) :
+                                      .paintSvgFilterScope(painter, graphScope, tr, visible, cancellable)
+                        if painted
                         {
                             skipUntil = .filterScopes[graphScope - 1].end
                             continue

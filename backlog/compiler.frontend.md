@@ -250,6 +250,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   (`006_002_impl.swg`) says that `mtd const` has a read-only receiver.
 - Evidence: `native/specops/operator_cast.swg` counts its calls in a field from a `const` method, so it
   depends on the defect.
+- Evidence: the compiler written in Swag follows the reference, and rejects these other sources for that reason, on
+  2026-12-23: `jit/compiler/generic_specialization_drop_isolation.swg:165`, and under `native/`
+  `compiler/generic_specialization_drop_isolation.swg:165`, `operators/self_pointer_literal.swg:33` and
+  `specops/operator_slice_extra.swg:137`. Each one takes the address of a field, or a slice of it, that can be written.
 - Next: treat the receiver of a `const` method as read-only storage for assignments, `ref` and calls of
   methods that are not `const`, then correct the sources that this rejects.
 - Done when: the method above is an error at the assignment, and `core` and the unit tests compile.
@@ -422,3 +426,13 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: find what the body is analyzed against before `T` is known, and either wait for the type of the
   parameter or infer the result from the `return`, as the arrow form does.
 - Done when: the program runs and a test covers it, and a body whose result does not fit reports an error.
+
+### compiler.frontend.045 — Refuse a read-only field as a writable interface
+
+- Evidence: in `struct H { s: S }`, `func f(p: *const H) { let i: I = p.s }` compiles, and so does `let i: I = .s`
+  in a `mtd const`. A method of `I` can then write the field. `p.l[1]`, `deref p` and a field of a `let` are
+  refused with `sema_err_cannot_cast_const`, as they should be.
+- Evidence: `swcs` refuses the field of a read-only place. It accepts the field of a `let`, which is the
+  opposite mistake.
+- Next: give the field of a read-only place the `const` that an element of an array already gets.
+- Done when: both compilers refuse the two forms, unless the interface is `const`.

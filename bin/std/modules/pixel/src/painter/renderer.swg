@@ -183,7 +183,8 @@ interface IRenderer
 
     // Copies a planar 4:2:0, 4:2:2, or 4:4:4 picture into a texture owned by this renderer.
     //
-    // The result carries the view's planar format and draws like any other texture. A backend
+    // The result carries the view's planar format and draws like any other texture, through the
+    // opacity of the view if it has one. A backend
     // with shaders keeps the planes and converts while it samples, which is why a decoder is
     // allowed to hand its picture over unconverted; one without converts here, once per upload.
     // Returns an invalid texture if the backend cannot allocate or upload every plane.
@@ -193,7 +194,7 @@ interface IRenderer
     //
     // Planar bytes are ordered as luma, chromaB, then chromaR, with top-down rows and no padding;
     // 4:2:0 chroma planes use rounded-up half dimensions. This overload keeps the texture's YUV
-    // matrix and range; use the planar view overload to replace those as well.
+    // matrix and range and makes it opaque; use the planar view overload to replace those as well.
     // Returns false when the backend cannot complete the upload. The caller must stop using
     // the texture because its contents may have changed before the failure was reported.
     mtd updateTexture(texture: Texture, pixels: *const u8)->bool
@@ -201,7 +202,7 @@ interface IRenderer
     // Replaces the planar picture held by a texture created from a view.
     //
     // The view must have the texture's dimensions and chroma subsampling: a texture's storage
-    // geometry is fixed when it is created. Returns false when the view is incompatible or the
+    // geometry is fixed when it is created. Its opacity can come and go. Returns false when the view is incompatible or the
     // backend cannot complete every plane upload.
     mtd updateTexture(texture: Texture, view: *const YuvPlanarView)->bool
 

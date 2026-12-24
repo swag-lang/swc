@@ -229,24 +229,25 @@ impl Writer
         return firstImport
     }
 
-    // Writes the sections of the debug information. `text` is the address of the code.
-    mtd debugInfo(program: *const Native.Program, text: u64)->Dwarf.DebugInfo
+    // Writes the sections of the debug information. `text` is the address of the code, and `data` the one of the module data.
+    mtd debugInfo(program: *const Native.Program, text, data: u64)->Dwarf.DebugInfo
     {
-        func fill(bytes: *Array!{u8}, fields: *const Array!{Dwarf.DebugField}, text: u64)
+        func fill(bytes: *Array!{u8}, fields: *const Array!{Dwarf.DebugField}, text, data: u64)
         {
-            for ref it in deref fields where it.target == .Code
+            for ref it in deref fields where it.target == .Code or it.target == .Data
             {
-                Math.writeLittleEndian(bytes.storage() + it.offset, text + it.addend)
+                Math.writeLittleEndian(bytes.storage() + it.offset, (it.target == .Code ? text : data) + it.addend)
             }
         }
 
         var debug = Dwarf.buildDebugInfo(program)
-        fill(ref debug.info, ref debug.infoFields, text)
-        fill(ref debug.lines, ref debug.lineFields, text)
-        for i in 3
+        fill(ref debug.info, ref debug.infoFields, text, data)
+        fill(ref debug.lines, ref debug.lineFields, text, data)
+        for i in debug.ranges.isEmpty() ? 3_u64 : 4
         {
-            const Names: [3] string = [".debug_abbrev", ".debug_info", ".debug_line"]
-            let bytes = i == 0 ? ref debug.abbreviations : i == 1 ? ref debug.info : ref debug.lines
+            const Names: [4] string = [".debug_abbrev", ".debug_info", ".debug_line", ".debug_ranges"]
+            let parts = [ref debug.abbreviations, ref debug.info, ref debug.lines, ref debug.ranges]
+            let bytes = parts[i]
             let start = .size()
             .copy(bytes.storage(), bytes.count)
             discard .endSection(Section{name: Names[i], type: .Program}, start)

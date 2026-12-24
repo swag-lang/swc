@@ -605,7 +605,12 @@ private impl Inliner
         let firstBlock    = cast(u32, .blocks.count) + 1
         let after         = firstBlock + cast(u32, callee.blocks.count)
         function.values.add(callee.values.toSlice())
-        function.slots.add(callee.slots.toSlice())
+        for slot in callee.slots
+        {
+            // The debugger only knows the variables of the caller.
+            function.slots.add(IrSlot{slot.size, slot.align})
+        }
+
         for argument in callee.arguments
         {
             function.arguments.add(argument == shared ? shared : argument + firstValue)

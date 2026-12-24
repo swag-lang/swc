@@ -139,6 +139,7 @@ struct Program
     imports:         Array!{LoweredImport}              // Those that it imports
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
+    showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
     runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one

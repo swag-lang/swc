@@ -75,6 +75,7 @@ struct Options
         moduleNamespace: String                          // Namespace that holds the declarations of the sources given one by one or by directory, or nothing for their name
         outputDirectory: String                          // Directory of the file, or nothing for `.output`
         configuration:   BuildConfiguration              // Choices about the generated code
+        hasDebugInfo:    bool                            // Let a debugger show the lines and the variables, whatever the configuration
         engines:         Array!{Engine}                  // What executes the program, one after the other; when empty, the JIT, then a file for the tests of an executable
         testsInMemory:   bool             = true         // Run the tests with the JIT, without `engines`
         testsAsFile:     bool             = true         // Run the tests of an executable as a file, without `engines`
@@ -141,6 +142,7 @@ private enum OptionKind: u8
     ArtifactName
     ModuleNamespace
     BuildCfg
+    Debug
     Arch
     OutDir
     WorkDir
@@ -191,7 +193,7 @@ private const CommandHelps = [
     "Remove the written files of a workspace or a module, and the kept code of the scripts",
     "Run the program as a file for a few frames, away from the machine, to check that it starts"]
 
-private const Specs: [42] OptionSpec = [
+private const Specs: [43] OptionSpec = [
     {"--directory",        "-d",  .Directory,       "",                                         "!clean",                             "Take every source of a directory and of the directories inside; repeat the option to add more"},
     {"--file",             "-f",  .File,            "",                                         "!clean",                             "Take one source; repeat the option to add more"},
     {"--file-filter",      "-ff", .FileFilter,      "",                                         "!clean",                             "Keep the sources of the directories whose path contains this text"},
@@ -202,6 +204,7 @@ private const Specs: [42] OptionSpec = [
     {"--artifact-name",    "-n",  .ArtifactName,    "",                                         "build",                              "Set the name of the file, without its extension"},
     {"--module-namespace", "",    .ModuleNamespace, "",                                         "sema, test, build, run, suite",      "Set the name of the module of the sources, which holds their declarations"},
     {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "!clean",                             "Set the checks and the optimizations of the generated code"},
+    {"--debug",            "",    .Debug,           "",                                         "test, build, run, smoke, suite",     "Let a debugger show the lines and the variables of the written files, kept under '<config>-debug' directories"},
     {"--arch",             "-a",  .Arch,            "x86_64",                                   "!clean",                             "Set the processor that the program is made for"},
     {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite, clean",     "Set the directory of the written files"},
     {"--work-dir",         "-wd", .WorkDir,         "",                                         "!clean",                             "Accepted for the tools: this compiler writes no intermediate file"},
@@ -399,7 +402,7 @@ private impl ArgumentReader
         case .PageOutput, .NoPageOutput, .DryRun, .Cache,
              .Rebuild, .RebuildModule, .Silent, .LexOnly, .SyntaxOnly,
              .SemaOnly, .TestJit, .NoTestJit, .TestNative, .NoTestNative,
-             .Output, .NoOutput:
+             .Output, .NoOutput, .Debug:
             if value
             {
                 return .refuse("cmd_err_unexpected_value", "argument '%' does not accept a value", argument)
@@ -435,6 +438,7 @@ private impl ArgumentReader
         {
         case .PageOutput, .NoPageOutput: .options.hasPages = kind == .PageOutput
         case .DryRun:     .options.isDryRun = true
+        case .Debug:      .options.hasDebugInfo = true
         case .Cache:      .options.cleansCache = true
         case .Rebuild, .RebuildModule:     .options.isRebuild = true
         case .TestJit, .NoTestJit:       .options.testsInMemory = kind == .TestJit

@@ -158,6 +158,7 @@ private impl FunctionMerger
            x.code.count != y.code.count or
            x.blocks.count != y.blocks.count or
            x.slots.count != y.slots.count or
+           not isShownAlike(x, y) or
            x.values.toSlice() != y.values.toSlice() or
            x.arguments.toSlice() != y.arguments.toSlice()
         {
@@ -198,4 +199,21 @@ private impl FunctionMerger
 
         return true
     }
+}
+
+// Tells whether a debugger shows two functions in the same way: two instances of a generic one can only differ by the
+// types of their variables.
+private func isShownAlike(x, y: *const IrFunction)->bool
+{
+    if x.shown.count != y.shown.count or x.shownResult != y.shownResult
+    {
+        return false
+    }
+
+    for ref it, i in x.shown where it.type != y.shown[i].type or it.position != y.shown[i].position
+    {
+        return false
+    }
+
+    return true
 }

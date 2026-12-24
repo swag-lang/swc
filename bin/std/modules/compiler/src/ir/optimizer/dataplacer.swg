@@ -57,6 +57,11 @@ internal func addDataBefore(module: *IrModule, size: u64)->u64
         it.offset += shift
     }
 
+    for ref it in module.shown.globals
+    {
+        it.offset += shift
+    }
+
     module.interpreted += module.interpreted ? shift : 0
     module.sources     += module.sources ? shift : 0
     return shift
@@ -139,6 +144,7 @@ private impl DataPlacer
 
         .isMoving = true
         .visitAll(module, ref targets)
+        .moveShown(module)
         .dropLinks(module)
         module.variables.clear()
         module.data = #move data
@@ -184,6 +190,25 @@ private impl DataPlacer
             .visit(module, ref offset)
             deref place = offset + 1
         }
+    }
+
+    // Tells a debugger where the variables are now. One that the program does not use has no place.
+    mtd const moveShown(module: *IrModule)
+    {
+        var count = 0_u64
+        for i in module.shown.globals.count
+        {
+            var it    = module.shown.globals[i]
+            let owner = findVariable(module, it.offset)
+            if owner != NoValue
+            {
+                it.offset = .places[owner] + (it.offset - module.variables[owner].offset)
+                module.shown.globals[count] = it
+                count += 1
+            }
+        }
+
+        module.shown.globals.resize(count)
     }
 
     // Finds the value of an address, then moves the address with the value.

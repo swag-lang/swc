@@ -357,7 +357,7 @@ func lowerFunction(program: *Program, index: u32)
     let target = targetOf(program, index)
     body.builder.marks.returnsAddress = returnsPointer(program, info.returnType)
     body.builder.marks.keepsViews     = info.kind == .Run or info.kind == .Compute
-    body.builder.target.isKept        = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isKept        = info.attributes.flags & .NoInline != .Zero or not body.builder.target.shown.isEmpty()
     body.builder.target.isOpening     = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
     body.builder.target.isInlined     = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
@@ -447,6 +447,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
                    : body.irType(result)
     let builder = ref body.builder
     builder.start(name.toString(), type)
+    body.shown         = {}
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
     builder.target.hasNewResult = inMemory
 
@@ -552,6 +553,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         }
     }
 
+    openShown(body, info, content, first)
     openCaptures(body, info, captures)
 }
 

@@ -197,7 +197,8 @@ it, so discuss the contract before the code.
 - `swc` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
   merged and not the other. We copy the part that a rule can state: never `a * b - c`, a product read twice, a
   total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc` can
-  differ from ours by one level in a few pixels.
+  differ from ours: by one level in most cases, and by more where a rounding decides the side of an edge or the sign of
+  a zero.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
@@ -214,6 +215,13 @@ it, so discuss the contract before the code.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
   becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
+- `--debug` shows the variables too, in any configuration. `shownvariable.swg` copies each local variable to a slot
+  marked `isShown` when it starts and after each store, and the optimizer keeps these copies. The program computes as
+  without them, and a debugger that changes one of these copies does not change the program. A name already in memory needs
+  no copy. A function with shown variables is only inlined when `Swag.Inline` asks for it.
+- `IrModule.shown` holds the types, the globals and the variables. `shownscopes.swg` finds the code where each
+  name exists from the line rows, and the emitter gives the places in the frame. `debug.variables.swg` writes them as DWARF 4,
+  and `codeview.swg` as the records that a `.pdb` and a COFF object share. An object leaves the addresses to the linker.
 - The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
   its own functions leaves it out.
 

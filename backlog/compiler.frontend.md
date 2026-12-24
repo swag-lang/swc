@@ -436,3 +436,14 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   opposite mistake.
 - Next: give the field of a read-only place the `const` that an element of an array already gets.
 - Done when: both compilers refuse the two forms, unless the interface is `const`.
+
+### compiler.frontend.046 — A `using` of an imported module fails from time to time
+
+- Evidence: on 2026-12-24, on Windows 11, `swc build --rebuild --module tools/compiler/swcs -bc release` failed 1 time in
+  14 on the same sources, and once more just before, whose message was not kept. It stops at
+  `tools/compiler/swcs/src/main.swg:1:13` with `sema_err_using_not_scope`: `'using' needs a namespace, struct, or enum,
+  but 'Compiler' is neither`. The other runs pass, so `Compiler` is resolved before the import has published its
+  namespace, or to another symbol of that name.
+- Next: print the kind of the symbol that was found. Then make a `using` wait for the namespaces of the imports.
+- Done when: 200 builds in a row pass.
+- Related: std.compiler.020, whose first `swcs` comes from this build.

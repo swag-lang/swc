@@ -951,7 +951,8 @@ private impl Reader
                     let bytes = catch Base64.decode(inlineData[index], 2 * 1024 * 1024) { continue }
                     if .encodedBytes + bytes.count <= 8 * 1024 * 1024
                     {
-                        image = Package.embeddedImageHtml(bytes.toSlice(), mediaTypes[index], 0, 0, imageDescription)
+                        let kind = Metafile.isMetafile(bytes.toSlice()) ? Package.MetafileType : mediaTypes[index].toString()
+                        image = Package.embeddedImageHtml(bytes.toSlice(), kind, 0, 0, imageDescription)
                         if not image.isEmpty()
                         {
                             .encodedBytes += bytes.count

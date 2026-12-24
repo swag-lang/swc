@@ -1593,6 +1593,14 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     let sampleDrift    = switchedSample > currentSample ? switchedSample - currentSample : currentSample - switchedSample
     Swag.require(switchedSample >= seekSample and sampleDrift < 4_410)
 
+    // Another index of the track that plays takes over without another voice.
+    var earlier = deref view.audio
+    expect pausedVoice.continueWith(ref earlier)
+    view.audio = ref earlier
+    view.updatePlayback()
+    Swag.require(view.voice == pausedVoice and view.audio == view.video.audioTrack(1))
+    Swag.require(pausedVoice.playbackSampleFrame() == switchedSample)
+
     view.setMuted(false)
     Swag.require(view.volumeControl.slider.isEnabled() and Math.isEqualEpsilon(expect view.voice.volume(), 0.4, 0.001))
     view.togglePlayback()

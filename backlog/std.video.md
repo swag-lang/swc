@@ -19,27 +19,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   with exact Baseline, Main, High and 4:4:4 planes and unchanged truncated-input handling.
 - Related: std.video.013, std.compiler.012
 
-### std.video.002 — Refreshing a bounded sound window interrupts playback
-
-- Evidence: every Matroska sound-window rebuild publishes a new `SoundFile`
-  (`publishSeekSound`), so the player replaces its voice and the listener hears the seam.
-  `Audio.SoundFile.openPacketStream` copies its packet table and a voice reads it without a
-  lock.
-- Next: define an ownership and synchronization contract that lets a playing packet stream
-  observe appended packets, then grow or hand off the window without replacing the voice.
-- Done when: a long network-share playback crosses several refresh boundaries without an
-  audio interruption.
-- Related: std.video.003
-
-### std.video.003 — Retired sound windows remain alive until the video closes
-
-- Evidence: `FileIndex.seekSounds` keeps every published `PublishedSound` until `opDrop`.
-- Next: make the last consumer of a window observable (player voice and decoder) and release a
-  superseded window when it is gone.
-- Done when: several refreshes keep only the active and genuinely referenced windows, and a
-  seek cannot read freed packet storage.
-- Related: std.video.002
-
 ### std.video.005 — Reduce the remaining serial cost of H.265 decoding
 
 - Evidence: a one-worker comparison with equal packed output gives Swag/FFmpeg 9.1 CPU times
@@ -256,17 +235,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   libaom, and an image sequence plays.
 - Related: std.pixel.image.036, app.scope.viewers.009
 
-### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
-
-- Evidence: a recording whose program changes its picture codec is refused.
-  `Reader.decodeFrameNear` reaches a time past the indexed part from the clocks around it, but a
-  capture of more than 26.5 hours wraps its clock, and one part of it cannot tell which turn it is on.
-- Next: open a second picture decoder where the codec changes, and count the turns of the clock between the
-  indexed part and the sought one.
-- Done when: a capture joined from two codecs plays through, and a time past 26.5 hours is reached before the whole
-  capture is indexed.
-- Related: std.video.049, std.video.053
-
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
@@ -275,7 +243,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   been decoded.
 - Next: run the other conformance streams.
 - Done when: the conformance streams match their references.
-- Related: std.video.048
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
 
@@ -334,7 +301,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   requires capabilities the source lacks.
 - Done when: the same MP4 opens for metadata, pictures and sound through file, memory and a
   caller source with matched timestamps, predictable ownership and no full-file copy.
-- Related: std.video.002
 
 ### std.video.056 — Write HEVC-coded HEIF still images
 

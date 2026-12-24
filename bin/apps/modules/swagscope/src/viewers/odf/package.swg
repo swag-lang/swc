@@ -104,6 +104,7 @@ func imageHtml(fileName: string, archive: *const Archive.Zip, path: string, widt
     case ".png":          media = "image/png"
     case ".gif":          media = "image/gif"
     case ".webp":         media = "image/webp"
+    case ".wmf", ".emf":  media = Package.MetafileType
     default:              return {}
     }
 

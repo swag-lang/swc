@@ -212,6 +212,71 @@ impl Voice
         .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
     }
 
+    // Returns the packet of the source that the next buffer starts in.
+    mtd const nextPacket()->u64
+    {
+        let file = unwrap .file
+        if file.usesPacketCodec()
+        {
+            return .streamPacketIdx
+        }
+
+        let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
+        return .streamCurSeek < file.dataSize ? file.packetAtDecodedFrame(.streamCurSeek / bytesPerFrame) : file.packets.count
+    }
+
+    // Moves decoding to `next`, which indexes other packets of the same stored sound, and keeps the decoder.
+    //
+    // `heard` is the frame that the output plays. Returns its number in `next`. The caller holds `dataMutex`.
+    mtd continueSource(next: *const SoundFile, heard: u64)->u64 fail
+    {
+        let file = unwrap .file
+        if not file.hasSameStream(next) or .requestedEncoding != next.voiceEncoding()
+        {
+            fail BadParameterError{"the sound is not another part of the one that the voice plays"}
+        }
+
+        // A source read to its end continues behind its last packet.
+        let wanted = .nextPacket()
+        let isRead = wanted == file.packets.count
+        let shared = isRead ? wanted - 1 : wanted
+        if isRead and file.trailingTrim
+        {
+            fail BadParameterError{"the voice has played its sound to the end"}
+        }
+
+        let found = file.findPacket(shared, next)
+        if found == next.packets.count
+        {
+            fail BadParameterError{"the sound does not hold what the voice plays next"}
+        }
+
+        let advance = cast(s64, next.packetStarts[found]) - cast(s64, file.packetStarts[shared])
+        let shift   = advance - cast(s64, next.leadingTrim) + cast(s64, file.leadingTrim)
+        if cast(s64, heard) + shift < 0
+        {
+            fail BadParameterError{"the sound does not hold what the voice plays now"}
+        }
+
+        if file.usesPacketCodec()
+        {
+            .streamPacketIdx = found + cast(u64, isRead)
+            .packetCodecEnd  = next.packets.count
+        }
+        else
+        {
+            let bytesPerFrame = cast(s64, file.channelCount) * cast(s64, (file.bitsPerSample / 8))
+            .streamCurSeek = cast(u64, (cast(s64, .streamCurSeek) + advance * bytesPerFrame))
+        }
+
+        // The opened stream can present its bytes through the sound that goes away.
+        .stream.close()
+        .file            = next
+        .readFrame       = cast(u64, (cast(s64, .readFrame) + shift))
+        .decodedCapacity = 0
+        return cast(u64, (cast(s64, heard) + shift))
+    }
+
     private mtd readSourceBuffer()->{ buffer: maybe [*] void, size: u64 } fail
     {
         let file = unwrap .file

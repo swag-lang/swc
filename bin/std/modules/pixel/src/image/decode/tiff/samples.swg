@@ -255,6 +255,7 @@ struct SampleLayout
     littleEndian: bool
     integers:     bool     // `F32` storage holds converted integers.
     signed:       bool
+    inks:         maybe *const Icc.Transform     // Colors of the inks of a page that names them.
 }
 
 impl SampleLayout
@@ -343,7 +344,18 @@ impl SampleLayout
         switch .photometric
         {
         case PHOTO_CMYK:
-            if .storage == .U8
+            if let inks = .inks
+            {
+                if .storage == .U8
+                {
+                    Icc.convertInkRow!{u8, true}(source, target, pixels, .samples, inks, isLight: false)
+                }
+                else
+                {
+                    Icc.convertInkRow!{u16, true}(cast([*] const u16, source), cast([*] u16, target), pixels, .samples, inks, isLight: false)
+                }
+            }
+            else if .storage == .U8
             {
                 convertCmykRow!{u8}(source, target, pixels, .samples, 255)
             }

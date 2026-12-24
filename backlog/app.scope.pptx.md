@@ -62,14 +62,13 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.008 — Draw the remaining metafile records of slides
 
-- Evidence: WMF and EMF pictures and object previews are drawn by a bounded reader in
-  `src/viewers/package/metafile/`; "Graph Data" and "Euclidean Distance" in `pptx/chap2-data.pptx` show
-  theirs. Flood fills, MaskBlt, PlgBlt, glyph-number text, text inside a path and pattern pens are left out
-  with a notice. EMF+ records are not read: a file that holds nothing else stays omitted, and so does
-  `image38.emf` of that deck, whose GDI records fall outside its frame.
-- Next: find published documents that need these records before adding them.
-- Done when: a published sample that needs one of them is drawn, or the entry is closed for lack of one.
-- Related: app.scope.pptx.002, app.scope.pptx.006
+- Evidence: `Metafile.convert` of Pixel draws the WMF, EMF and EMF+ pictures and object previews of
+  slides. A picture that needs one of the records of
+  [std.pixel.image.098](std.pixel.image.md) shows the notice of a simplified slide. `image38.emf` of
+  `pptx/chap2-data.pptx` stays omitted, because its records fall outside its frame.
+- Next: follow std.pixel.image.098.
+- Done when: that entry is closed.
+- Related: app.scope.pptx.002, app.scope.pptx.006, std.pixel.image.098
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
 

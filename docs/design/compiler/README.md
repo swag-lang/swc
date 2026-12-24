@@ -271,6 +271,8 @@ it, so discuss the contract before the code.
   writes in the other.
 - `splitConstants` runs before `placeData`. A constant that the program only copies, such as the first value of a
   large structure, keeps its long runs of zeros out of the file: each copy clears their place and writes the rest.
+  Words that come back at a regular distance, as in an array of structures, are listed as runs that one function
+  of the program writes.
   The shortest run that it takes out is chosen for each constant, from the size of the code that the copies need.
 - `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
   address never changes, and the places in the sources count only where a trap or a debugger shows them.
@@ -286,6 +288,10 @@ it, so discuss the contract before the code.
 - An executable has a symbol table only when it has debug information.
 - A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
   rows out of the unwind tables.
+- `mergeTails` makes the blocks of a function that end in the same way share their last instructions, once each function
+  is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
+  instruction that can stop the program is only shared with one of the same source line. The pass does not run when
+  any instruction can fault, or when a debugger shows them all.
 - Only `--debug` writes debug information, in any configuration: the lines and the variables.
   `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
   the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these
@@ -554,6 +560,9 @@ The semantic layer differs on purpose in these cases:
   function are on its stack.
 - The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
 - `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
+- A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
+  replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
+  variables. `swc-cpp` has the same rule.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.

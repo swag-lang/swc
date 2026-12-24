@@ -673,6 +673,9 @@ impl Decoder
     {
         var directory: Directory
         try directory.init(file, offset)
+
+        // The reader of the page borrows them.
+        var inks: Icc.Transform
         var page   = try parsePage(file, ref directory, options)
         let reader = ref page.reader
 
@@ -704,6 +707,25 @@ impl Decoder
         if options.decodeMetadata and directory.iccProfile
         {
             result.metadata.add(try directory.readIccProfile(file, options))
+        }
+
+        // The pixels of a CMYK page are RGB, so its profile no longer describes them.
+        if reader.samples.photometric == PHOTO_CMYK and directory.iccProfile
+        {
+            for ref record in result.metadata
+            {
+                record.tag = "ICC.CMYK"
+            }
+
+            if options.decodePixels
+            {
+                let profile = try directory.readIccProfile(file, options)
+                inks = catch Icc.Transform.parse(profile.value.toSlice()) orelse {}
+                if inks.space == .Cmyk
+                {
+                    reader.samples.inks = ref inks
+                }
+            }
         }
 
         if not options.decodePixels

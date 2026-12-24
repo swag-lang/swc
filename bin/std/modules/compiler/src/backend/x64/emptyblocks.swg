@@ -17,7 +17,9 @@ impl Emitter
         .isSkipped.clear()
 
         // A value moves between two places at the start or at the end of a block.
-        if not .allocator.regions.isEmpty() or not .allocator.leavings.isEmpty() or not .allocator.transfers.isEmpty()
+        if not .allocator.regions.isEmpty() or
+           not .allocator.leavings.isEmpty() or
+           not .allocator.transfers.isEmpty()
         {
             return
         }
@@ -89,12 +91,59 @@ impl Emitter
     mtd const following()->u32
     {
         var next = .block + #wrap 1
-        while next < .isSkipped.count and .isSkipped[next]
+        while next < .labels.count and .isLeftOut(next)
         {
             next += 1
         }
 
         return next
+    }
+
+    // Tells whether the code goes on without block `index`: it only leads to another one, or to the epilogue.
+    mtd const isLeftOut(index: u32)->bool
+    {
+        return .epilogue != NoLabel and .labels[index] == .epilogue or not .isSkipped.isEmpty() and .isSkipped[index]
+    }
+
+    // Makes what goes to the blocks that only return, and that are not written yet, go to the epilogue just written.
+    mtd leaveFromReturns()
+    {
+        if not .allocator.regions.isEmpty() or
+           not .allocator.leavings.isEmpty() or
+           not .allocator.transfers.isEmpty()
+        {
+            return
+        }
+
+        for i in .block + #wrap 1 until cast(u32, .labels.count) where .isBareReturn(i)
+        {
+            .labels[i] = .epilogue
+        }
+    }
+
+    // Tells whether a block writes no code before the epilogue.
+    private mtd const isBareReturn(index: u32)->bool
+    {
+        let block = .body.blocks[index]
+        let last  = ref .body.insts[block.end - 1]
+        if last.op != .Return or
+           .module.functions[.function].words[0] != .Void or
+           .body.hasWide and
+           .body.wideBlocks[index]
+        {
+            return false
+        }
+
+        if last.a != NoValue
+        {
+            let result = isFloat(.typeOf(last.a)) ? Xmm0 : Rax
+            if .body.values[last.a].remat or .allocator.places[last.a] != result
+            {
+                return false
+            }
+        }
+
+        return .writesNothing(ref block)
     }
 
     private mtd const wayOf(block: u32)->u32
@@ -118,6 +167,12 @@ impl Emitter
             return false
         }
 
+        return .writesNothing(ref block)
+    }
+
+    // Tells whether the instructions of a block before its last one write no code.
+    private mtd const writesNothing(block: *const Block)->bool
+    {
         for i in block.first until block.end - 1
         {
             let inst = ref .body.insts[i]

@@ -92,6 +92,9 @@ impl RestoredPackets
         return low
     }
 
+    // Returns where the file stores the packet that the presented stream has at `offset`.
+    mtd const storedOffset(offset: u64)->u64 => .entries[.entryAt(offset)].storedOffset
+
     // Fills `buffer` with the bytes of a deflated packet from `skipped` on.
     private mtd const readDeflated(stored: *ByteSource, entry: RestoredPacket, skipped: u64, buffer: [..] u8) fail
     {

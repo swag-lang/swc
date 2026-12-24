@@ -17,7 +17,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   measuring the decoder thread and caller.
 - Done when: serial decode is at most four-thirds of single-threaded FFmpeg on the same fixtures,
   with exact Baseline, Main, High and 4:4:4 planes and unchanged truncated-input handling.
-- Related: std.video.013, compiler.codegen.005
+- Related: std.video.013, std.compiler.012
 
 ### std.video.002 — Refreshing a bounded sound window interrupts playback
 
@@ -54,7 +54,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   forward runs and measure the threads doing decode work.
 - Done when: serial Main10 decode costs at most four-thirds of FFmpeg on identical output and
   fixtures, with exact conformance and reference planes.
-- Related: std.video.001, std.video.009, compiler.codegen.005
+- Related: std.video.001, std.video.009, std.compiler.012
 
 ### std.video.009 — Decode the H.265 formats left outside the common range extensions
 
@@ -382,3 +382,27 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: a file whose labels group its mono tracks into stereo and 5.1 plays each group as one sound, and one
   without labels plays as today.
 - Related: std.video.059
+
+### std.video.074 — Open the last long recordings without indexing them whole
+
+- Evidence: a file above 32 MiB opens on its first pictures (`src/decode/progressive.swg`), and a Flash Video or
+  Material Exchange Format file that holds only sound opens on its beginning too. A transport or program stream that
+  holds only sound is still indexed whole first: `holdsSoundAlone` of `mpegts/mpegts.swg` and `mpegps/mpegps.swg`
+  answers false. While an MXF file is being indexed, `mxf/mxf.swg` reaches a time through the index tables only when
+  each element holds one picture or one field. The others wait for the index: MPEG pictures wrapped as one clip or in
+  pieces of any length, and simple and main profile VC-1 pictures of a clip.
+- Next: let the program tables of a transport stream, and the streams found in the first window of a program stream,
+  tell that no picture comes. Cut the clip-wrapped pictures of MXF with the offsets of the index table, as `splitClip`
+  of `mxf/index.swg` does for VC-1.
+- Done when: a long radio recording opens on its first window, and `decodeFrameNear` reaches the middle of a long
+  clip-wrapped MXF file before its index is complete.
+
+### std.video.075 — Play simple and main profile VC-1 clips of MXF without an index table
+
+- Evidence: these pictures have no start codes, and SMPTE ST 2037 names nothing but the index table to find them in a
+  clip (`splitClip` of `mxf/index.swg`). A clip without one is refused with that reason. The setup comes from
+  `VC1InitializationMetadata`, which FFmpeg 6.1.1 does not read, and no recording of these profiles in MXF was at
+  hand: the two fixtures `generated-mxf-wmv9` are synthetic.
+- Next: find a recording by an independent writer, and compare its metadata and its index table with what is read.
+- Done when: a recording by an independent writer plays, frame-wrapped or clip-wrapped, or no writer is found and the
+  profiles are declared as covered by the standard alone.

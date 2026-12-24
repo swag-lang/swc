@@ -80,6 +80,10 @@ struct Options
         workspace:       String             // Directory of a workspace, or nothing
         script:          String             // Source with its own imports, as `name.swgs`, or nothing
         arguments:       Array!{String}     // Arguments of the program
+        importModules:   Array!{String}     // Modules of the standard library to use through their interface
+        importDirs:      Array!{String}     // Directories where the interface of an import is, in `<module>/<kind>/<configuration>/<processor>`
+        importFiles:     Array!{String}     // Sources of interfaces to add to the program
+        exportDirectory: String             // Where to write the interface of the module, or nothing
         workspaceModule: String             // Module of the workspace, with those that it imports from it; all of them when empty
         directory:       String             // Absolute directory that the other paths start from, also left out of the shown ones
 
@@ -174,6 +178,10 @@ private enum OptionKind: u8
     File
     Directory
     FileFilter
+    ImportModule
+    ImportDir
+    ImportFile
+    ExportDir
     Module
     Workspace
     WorkspaceModule
@@ -251,6 +259,10 @@ private const Specs: [?] OptionSpec = [
     {"--workspace",             "-w",   .Workspace,       "",                                         "!fix",                                      "Take the modules of this workspace directory, each one after those it imports; new makes it when it does not exist"},
     {"--workspace-module",      "-m",   .WorkspaceModule, "",                                         "!new, fix",                                 "With --workspace, take this module and those that it imports from the workspace"},
     {"--module-file",           "",     .ModuleFile,      "",                                         "!clean, new, fix, info",                    "Set up the module with this file; its directory is the one of the module, and only the sources of --file and --directory are taken"},
+    {"--import-api-module",     "",     .ImportModule,    "",                                         "sema, doc, build, run, test, smoke",        "Use a module of the standard library through its interface, in std/.output/<module>/<kind>/<configuration>/x86_64; repeat the option to add more"},
+    {"--import-api-dir",        "",     .ImportDir,       "",                                         "sema, doc, build, run, test, smoke",        "Look for the interface of the imports in <module>/<kind>/<configuration>/x86_64 of this directory, before their sources; repeat the option to add more"},
+    {"--import-api-file",       "",     .ImportFile,      "",                                         "sema, doc, build, run, test, smoke",        "Add one source of an interface that --export-api-dir wrote; repeat the option to add more"},
+    {"--export-api-dir",        "",     .ExportDir,       "",                                         "sema, build",                               "Write the interface of the module in this directory: its sources, without the code that its library gives"},
     {"--config-file",           "-cf",  .ConfigFile,      "",                                         "!new",                                      "Read options from a file of 'name = value' lines before those of the command line; its paths start from its own directory"},
     {"--show-config",           "",     .ShowConfig,      "",                                         "!suite, clean, new, fix, info",             "Show the value of the options, and do nothing else"},
     {"--dump-config",           "",     .DumpConfig,      "",                                         "format",                                    "Show the layout that the first source or directory gets, as a complete '.swc-format' file, and do nothing else"},
@@ -298,7 +310,7 @@ private const Specs: [?] OptionSpec = [
 
 // Reads the arguments of a command line, without the name of the program.
 //
-// The first one is the command, and the options are those of `swc` where both have them. Without a command, the
+// The first one is the command, and the options are those of `swc-cpp` where both have them. Without a command, the
 // arguments are the options of `run`, then the path of a script and the arguments of this script. An argument
 // `@path` stands for those that a file holds, separated by blanks.
 //
@@ -830,6 +842,18 @@ private impl ArgumentReader
         case .OutDir:
             options.outputDirectory = value
 
+        case .ImportModule:
+            options.importModules.add(value)
+
+        case .ImportDir:
+            options.importDirs.add(value)
+
+        case .ImportFile:
+            options.importFiles.add(value)
+
+        case .ExportDir:
+            options.exportDirectory = value
+
         case .WorkDir:
             options.workDirectory = value
 
@@ -998,7 +1022,7 @@ private func isPath(kind: OptionKind)->bool
     switch kind
     {
     case .File, .Directory, .Module, .ModuleFile,
-         .Workspace, .OutDir, .WorkDir, .PageDir, .Edits:
+         .Workspace, .OutDir, .WorkDir, .PageDir, .Edits, .ImportDir, .ImportFile, .ExportDir:
         return true
 
     default: return false

@@ -4,8 +4,7 @@ This backlog covers `std/core`, measured against the standard libraries it compe
 the Go standard library, the .NET base class library, Rust's `std` plus its de-facto crates, the
 Python standard library, and Zig's `std`.
 
-Compiler issues belong in [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.build.md](../src/backlog/compiler.build.md),
-[compiler.codegen.md](../src/backlog/compiler.codegen.md), or [compiler.optimization.md](../src/backlog/compiler.optimization.md). Language changes belong in
+Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). This file keeps the evidence, investigations, and intended outcomes
 owned by `bin/std/modules/core` together. [README.md](README.md) has the whole layout.
 
@@ -188,7 +187,7 @@ acting on an entry that proposes a boundary change.
 - Done when: callers express both roles and the collision policy. Tests on Linux and Windows
   cover refusing to replace an existing or concurrently created destination, preserving the
   old destination on a failed replacement copy, same-file calls, and cross-filesystem moves.
-- Related: compiler.query.003. The `#[Swag.Named]` parameter attribute now exists for the source and destination roles.
+- Related: std.compiler.057. The `#[Swag.Named]` parameter attribute now exists for the source and destination roles.
 
 ### std.core.042 — Packed numeric lane conversion is incomplete
 
@@ -211,7 +210,7 @@ acting on an entry that proposes a boundary change.
   loads. A masked or partial API must make those preconditions explicit.
 - Done when: arbitrary byte counts can be processed without reading or writing outside the
   slice, sanitizer-style guard-page tests cover both ends, and AVX-512 uses native masks.
-- Related: compiler.codegen.020, std.core.048, std.video.019, std.pixel.040.
+- Related: std.compiler.082, std.core.048, std.video.019, std.pixel.040.
 
 ### std.core.044 — Gather supports one shape; scatter, compress and expand are absent
 
@@ -226,7 +225,7 @@ acting on an entry that proposes a boundary change.
   scalar lane operations.
 - Done when: bounds and aliasing semantics are explicit, AVX2 gather and AVX-512 scatter/
   compress/expand are encoded, and the fallback never performs an invalid masked access.
-- Related: compiler.codegen.020, std.pixel.image.053, std.pixel.image.056, std.gui.pdf.044.
+- Related: std.compiler.082, std.pixel.image.053, std.pixel.image.056, std.gui.pdf.044.
 
 ### std.core.045 — Packed memory access has no alignment or cache policy
 
@@ -255,7 +254,7 @@ acting on an entry that proposes a boundary change.
   path measured 20.76 to 20.42 GiB/s and was rejected.
 - Done when: malformed boundaries and arbitrary tails match the scalar implementation and an
   ASCII-heavy benchmark improves rather than only replacing the load width.
-- Related: std.core.043, compiler.optimization.138.
+- Related: std.core.043, std.compiler.080.
 
 ### std.core.049 — Vector4 and Pixel.Color do not use their native packed shape
 
@@ -458,7 +457,7 @@ acting on an entry that proposes a boundary change.
 - Done when: both executable formats shrink, allocator and lifecycle tests keep
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
-- Related: compiler.optimization.119
+- Related: std.compiler.078
 
 ### std.core.072 — Compute sin, exp, log and pow on several values at once
 
@@ -477,3 +476,12 @@ acting on an entry that proposes a boundary change.
 - Open decision: whether a packed result must have the bits of the scalar one. That needs `f64` lanes, so half as
   many values at once.
 - Done when: a measured consumer uses a packed function, or the measure shows that none is worth it.
+
+### std.core.073 — Write an `f32` with its own shortest digits
+
+- Evidence: on 2026-12-24, `Console.printf("%", 20.992_f32)` writes `20.992000579833984`, the digits of the value
+  widened to `f64`, with `swc` and with `swc-cpp`. `Commands.arguments` writes `0.1` for `0.1_f32`.
+- Evidence: `Svg.Document` therefore writes paths about twice as long. `swc run -f tools/help/brand.swgs` turns
+  `bin/help/favicon.svg` from 471 to 984 bytes, so the committed files were kept.
+- Next: find whether `%` ever used the digits of the `f32`, then give it the shortest digits that read back as the same `f32`.
+- Done when: `20.992_f32` is written `20.992`, and the brand generator reproduces its two SVG files.

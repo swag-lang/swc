@@ -36,42 +36,20 @@ implemented capabilities, not native source-line counts. `Windows` below means a
 exists in the named owner; it does not imply that a Windows campaign ran on the Linux host.
 `Missing` means Linux has no implementation of that contract, even when common policy exists.
 
-The Linux host-adapter boundary is `python3 tools/tool.py linux-host`, on Linux x86-64 with
-GCC 14 and C++23, glibc 2.36 or later and Linux 5.9 or later (pidfds, subreapers and
-`close_range` must be permitted). It tests actual compiler host adapters independently.
-`tools/linux-build.py` builds complete DevMode and Release compilers. Lexer/parser suites and
-all C++ tests pass, including filesystem, JIT and native validation. The generated target defaults
-to the compiler host; Linux selects System V, the Linux runtime and GNU-linked ELF output.
-`--os linux` and `--os windows` explicitly override the target.
-Native executables cover startup, arguments, synchronization and fault recovery. Static/shared
-imports execute initialization and cleanup, and published .so files survive executable relocation.
-ELF executables and shared libraries resolve imports at load time: the lazy System V resolver
-would clobber the fifth and sixth Swag argument registers (R10/R11) on the first call.
-Compile-time shared imports execute through the same runtime hooks. Dynamic load/unload preserves
-shared context and initialization/final-close ownership. Shared libraries are position-independent,
-reject text relocations, and protect relocated constants after loading. Native `--debug` emits DWARF
-source/function/type records and recorded stack-home locations, validated with readelf, addr2line and GDB.
-Optimized-away variables and richer type/location records remain. Executables reuse eligible
-self-contained function objects from an output-local ELF cache; compiler identity, IR/ABI changes,
-source-coordinate changes and damaged cache bytes invalidate reuse. Unchanged executable modules also
-relink cached objects against updated static dependencies; API changes or damaged/missing caches
-fall back to compilation.
-The C++ JIT page allocator and `bin/runtime`'s `__hostPage*` hooks have separate tests.
+The compiler, `swc`, uses Core for files, processes, threads and the terminal, as any other program, so its own
+host code is limited to the rows below. It writes the programs of both systems on either host: `--os linux`
+and `--os windows` select another target than the host. Its tests with `linux` or `windows` in their name start the
+programs they build. Executables and shared libraries need no assembler, no `cc` and no linker.
 
 | Capability | Owner / Windows adapter | Linux implementation |
 | --- | --- | --- |
-| Compiler executable pages, protection, proximity reservation, physical release | `src/Support/Os/Os.Windows.cpp` | `src/Support/Os/Os.Memory.Linux.cpp`; native host tests |
-| Compiler immutable mapped-cache generations | `src/Support/Os/ReadOnlyFileMapping.Windows.cpp` | `src/Support/Os/ReadOnlyFileMapping.Linux.cpp`; native host tests |
-| Compiler directory identity locks and atomic cache publication | `src/Support/Os/DirectoryLock.h`, `src/Main/FileSystem.IO.cpp` | `DirectoryLock.Linux.cpp` and common I/O tests; advisory inode locking, alias coordination and waiter identity recheck. Concurrent directory cleanup still needs coordination |
-| Compiler terminal, environment, executable path and process identity | `src/Support/Os/Os.Windows.cpp` | `Os.Console.Linux.cpp`, `Os.Linux.cpp`; terminal/redirection and environment tests |
-| Compiler process lifecycle and output capture | `src/Support/Os/Os.Windows.cpp` | `Os.Process.Linux.cpp` and common `ProcessOutput.cpp`; argv, capture/filtering, silent/noisy timeouts, detached descendants, callback unwinding and caller SIGKILL tests |
-| Compiler shared-library lookup and TLS | `src/Support/Os/Os.Windows.cpp` | `Os.Module.Linux.cpp`, `Os.Thread.Linux.cpp`; shared-library C calls, search paths and thread isolation tests |
-| Compiler file-user diagnostics and explicit Windows cross-toolchain inputs | `src/Support/Os/Os.Windows.cpp` | `Os.File.Linux.cpp`; executable, descriptor and mapped-file users by inode; mounted SDK discovery through explicit environment paths |
-| Compiler native stack capture and symbol resolution | `src/Support/Os/Os.Windows.cpp` | `Os.Stack.Linux.cpp`; bounded unwinding, frame skipping and demangled ELF symbols; safe diagnostic reads use `process_vm_readv` or checked procfs fallback. DWARF source locations remain unavailable |
-| Compiler signal stacks and generated-code unwinding | `src/Support/Os/Os.Windows.cpp`, `src/Backend/JIT/` | Guarded per-thread alternate stacks, DWARF CIE/FDE construction and libgcc registration; native tests cover stack overflow, generated frames and C++ cleanup after a generated fault. The fault boundary preserves C++ cleanup and rejects native faults. Instruction-level CFI follows the control-flow graph, including multiple returns, dynamic stack allocation, saved registers and indirect jumps |
-| Compiler startup CPU/OS-state check | `src/Main/HostCpuGuard.cpp` | ELF preinit guard checks GCC’s x86-64-v3 predicate, including OS AVX state; rejection tested before C++ initialization |
-| Foreign calls, argument/return classification and callee-save registers | `src/Backend/ABI/`, Windows x64 | System V scalar/aggregate calls, source parameter homes, result storage and cached JIT invokers tested against native C; native suites also cover owned-value cleanup and over-aligned values |
-| Object emission, linking, startup, dynamic imports and debug artifacts | `src/Backend/Native/`, `src/Backend/Linker/`, COFF/PE/PDB | ELF objects and internal executable/shared/archive linking, exact argc/argv startup, static/shared dependencies and relocatable publication execute; compile-time shared imports and dynamic load/unload preserve runtime context. Executables on either host can opt into the host C++ toolchain to link native archives and run C++ static initialization and destruction. PIC function pointers and relative unwind records permit strict text-relocation rejection. DWARF source stepping and recorded stack-home variables work; eligible function objects and whole-module relink inputs use checksummed ELF caches. Richer debug records remain |
+| Compiler executable pages and their protection | `bin/std/modules/compiler/src/backend/executablememory.swg` | The same file, with `mmap` and `mprotect` |
+| Compiler recovery of the faults of machine code | `bin/std/modules/compiler/src/backend/faults.win32.swg`, a vectored handler | `faults.linux.swg`, signal handlers on another stack; other signals go to the handler that was there before |
+| Compiler evaluation of the other system's functions | `bin/std/modules/compiler/src/semantic/crosswindows.swg` | A Linux host answers some functions of Windows at compile time, and refuses files, threads and windows |
+| Foreign calls, argument and result classification | `bin/std/modules/compiler/src/semantic/foreign.swg`, Windows x64 | System V: structures in the registers that their parts choose, or on the stack |
+| Unwind tables | `bin/std/modules/compiler/src/backend/native/unwind.windows.swg` | `unwind.swg`, `.eh_frame` |
+| Executables, shared libraries, objects and archives of other languages | `bin/std/modules/compiler/src/backend/native/pe.*.swg` | `elf.*.swg`; variables of threads and `IFUNC` in an archive are refused |
+| Debug information | `bin/std/modules/compiler/src/backend/native/codeview.swg`, `pdb.swg` | `debug.swg` and `debug.variables.swg`, DWARF 4 |
 | Runtime reserve/commit/decommit/release and allocation-base lookup | `bin/runtime/os.win32.swg`, `__hostPage*` | Linux reservation tracking over mmap/mprotect/madvise/munmap; JIT probes cover decommit/recommit and base lookup; native ELF fork probe keeps child reservations out of the parent registry; native electric allocator probes fault on a guard page and freed payload, and a dynamic consumer resolves and frees a DLL-owned block; JIT and native ELF probes recover protected-page faults |
 | Runtime TLS and thread-exit cleanup | `bin/runtime/os.win32.swg`, `__hostTls*`, `__hostThreadStorage*` | pthread keys; compiler-owned callbacks use a host destructor, drain live-thread values and finish active cleanup before JIT code is unmapped; rearming and explicit deletion are tested |
 | Runtime threads, priorities, processor count, pool ceiling and work pressure | `bin/runtime/os.win32.swg`, `__hostThread*`, `__hostWorkPressure` | pthread creation/join and procfs counters pass JIT probes; scheduler contention, affinity limits and cgroup pressure need broader coverage |
@@ -126,6 +104,5 @@ architectures and freestanding builds have no validated target contract yet.
 | Freestanding | No selected contract | No implicit hosted services | Not implemented |
 
 Modern glibc integrates pthread and dl symbols into libc; keeping the toolchain flags does not
-mean shipping private copies of those libraries. The Linux C++ host-test launcher currently uses
-libc/libstdc++, `-pthread` and `-ldl`, with the C++ toolchain supplying its own startup objects.
+mean shipping private copies of those libraries.
 Runtime math needs no library: `bin/runtime/math.swg` returns the same bits on every target.

@@ -42,6 +42,9 @@ enum Routine: u8
     Unwind     // Goes back to the innermost call from the host
     Raise      // Tells the program about a trap, whose number, position and site are the arguments, then stops
     Await      // Waits for the function of slot `r11`, and keeps the arguments
+    Equal      // Tells by the zero flag whether `rcx` bytes at `rsi` and `rdi` are the same
+    Copy       // Copies `rcx` bytes, [[MaxInlineBytes]] or more, from `rsi` to `rdi`
+    Clear      // Clears them at `rdi`
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -118,29 +121,31 @@ const FirstHost = 4_u32
 // with the host. With `isNative` it stands alone, and [[generateNative]] describes what it needs.
 struct Emitter
 {
-    module:     *const IrModule
-    abi:        Abi
-    asm:        Assembler
-    pool:       Array!{u64}     // Constants, 16-byte aligned
-    isPart:     bool            // The constants are only listed in `requests`, for whoever joins the parts
-    requests:   Array!{PoolRequest}
-    sites:      Array!{TrapSite}
-    functions:  Array!{u32}                       // Offset of the body of each function
-    sizes:      Array!{u32}                       // Bytes of the body of each function
-    split:      maybe *const JitSplit  = null     // How the program finds the functions that come later
-    outer:      maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
-    routines:   [5] u32                           // Offset of each [[Routine]]
-    checkStack: bool
-    isNative:   bool
-    hasPlaces:  bool               // Records in `map` where the code comes from
-    isOpen:     bool               // Code for this process that foreign functions can call on other threads
-    trap:       u32 = NoValue      // Function that native code calls to stop, if any
-    map:        Native.CodeMap     // Describes native code to a debugger, and the lines of any code
+    module:       *const IrModule
+    abi:          Abi
+    asm:          Assembler
+    pool:         Array!{u64}     // Constants, 16-byte aligned
+    isPart:       bool            // The constants are only listed in `requests`, for whoever joins the parts
+    requests:     Array!{PoolRequest}
+    sites:        Array!{TrapSite}
+    functions:    Array!{u32}                       // Offset of the body of each function
+    sizes:        Array!{u32}                       // Bytes of the body of each function
+    split:        maybe *const JitSplit  = null     // How the program finds the functions that come later
+    outer:        maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
+    routines:     [8] u32                           // Offset of each [[Routine]]
+    byteRoutines: u32                               // Offset of the ones that work on bytes, which end where the functions start
+    checkStack:   bool
+    isNative:     bool
+    hasPlaces:    bool               // Records in `map` where the code comes from
+    isOpen:       bool               // Code for this process that foreign functions can call on other threads
+    trap:         u32 = NoValue      // Function that native code calls to stop, if any
+    map:          Native.CodeMap     // Describes native code to a debugger, and the lines of any code
 
     private
     {
         body:      Body
         allocator: Allocator
+        epilogue:  u32     // Place of the first return of the function, or `NoLabel`
         labels:    Array!{u32}
         jumps:     Array!{BlockJump}
         cold:      Array!{ColdJump}
@@ -218,9 +223,15 @@ impl Emitter
         {
             .emitRoutines()
         }
-        else if .trap != NoValue
+        else
         {
-            .emitNativeTrap()
+            if .trap != NoValue
+            {
+                .emitNativeTrap()
+            }
+
+            .byteRoutines = .asm.size()
+            .emitByteRoutines()
         }
     }
 
@@ -600,6 +611,46 @@ private impl Emitter
         asm.undefined()
     }
 
+    // Writes the routines that native functions share to work on many bytes. They use the registers that the
+    // instruction gives to them, and no stack. Only the ones that the module can need are there.
+    mtd emitByteRoutines()
+    {
+        func isMove(inst: *const IrInst)->bool => inst.imm > MaxInlineBytes and inst.imm <= MaxVectorBytes
+
+        var isUsed: [8] bool
+        for ref function in .module.functions
+        {
+            for ref inst in function.code
+            {
+                switch inst.op
+                {
+                case .MemEqual: isUsed[cast(u8, Routine.Equal)] = true
+                case .MemCopy:  isUsed[cast(u8, Routine.Copy)] = isUsed[cast(u8, Routine.Copy)] or isMove(inst)
+                case .MemZero:  isUsed[cast(u8, Routine.Clear)] = isUsed[cast(u8, Routine.Clear)] or isMove(inst)
+                default:        break
+                }
+            }
+        }
+
+        let asm = ref .asm
+        asm.need(1024)
+        for routine in [Routine.Equal, .Copy, .Clear] where isUsed[cast(u8, routine)]
+        {
+            asm.alignCode()
+            .routines[cast(u8, routine)] = asm.size()
+            if routine == .Equal
+            {
+                .emitEqualBytes()
+            }
+            else
+            {
+                .emitMoveBytes(routine == .Copy)
+            }
+
+            asm.ret()
+        }
+    }
+
     // Writes the entry of the function for the host, which ends where the body starts.
     mtd emitStub()
     {
@@ -648,6 +699,7 @@ private impl Emitter
         .labels.clear()
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
+        .epilogue = NoLabel
         .layFrame()
         .atBody = false
         if .isNative
@@ -852,9 +904,15 @@ private impl Emitter
     // calls, the spilled values, the stack slots and the saved vector registers.
     mtd layFrame()
     {
-        let function = ref .module.functions[.function]
-        var stack    = 0_u32
+        let function    = ref .module.functions[.function]
+        var stack       = 0_u32
+        var hasRoutines = false
         .hasCalls = false
+        for ref inst in .body.insts where .callsRoutine(inst)
+        {
+            hasRoutines = true
+        }
+
         for ref inst in .body.insts where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {
             var cursor: ArgumentCursor
@@ -909,9 +967,9 @@ private impl Emitter
             size += 8
         }
 
-        // A function that calls nothing can use the 128 bytes below the stack pointer on System V.
+        // A function that calls nothing, not even a routine, can use the 128 bytes below the stack pointer on System V.
         .frame = size
-        .moved = size and (.hasCalls or .abi.kind == .Windows or size > 128)
+        .moved = size and (.hasCalls or hasRoutines or .abi.kind == .Windows or size > 128)
         if not .moved
         {
             .spillBase -= size
@@ -923,6 +981,22 @@ private impl Emitter
         }
 
         .incoming = (.moved ? size : 0) + above + cast(s32, own.shadow)
+    }
+
+    // Returns whether a routine does the work of an instruction.
+    mtd const callsRoutine(inst: *const Inst)->bool
+    {
+        if not .isNative
+        {
+            return false
+        }
+
+        switch inst.op
+        {
+        case .MemEqual: return not (inst.flags & .ImmB)
+        case .MemCopy, .MemZero: return inst.imm > MaxInlineBytes and inst.imm <= MaxVectorBytes
+        default:        return false
+        }
     }
 
     // Returns the convention that the callers of the function follow, which its own calls can differ from.
@@ -999,8 +1073,20 @@ private impl Emitter
         .receiveParameters()
     }
 
+    // Leaves the function. A second return goes back to what the first one wrote when a jump is shorter: the
+    // instructions and their unwind rows are there once.
     mtd emitEpilogue()
     {
+        const MinSharedSteps = 3_u32     // Registers and frame to give back
+
+        let steps = Math.countOnes(.saved) + (.moved ? 1_u32 : 0)
+        if .epilogue != NoLabel and steps >= MinSharedSteps
+        {
+            .asm.jumpBack(.epilogue)
+            return
+        }
+
+        .epilogue = .asm.size()
         .moveSavedVectors(false)
         var offset = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
         let inside = offset + (.moved ? .frame : 0)
@@ -3475,18 +3561,7 @@ private impl Emitter
         let label = .labels[block]
         if label != NoLabel
         {
-            let distance = cast(s64, label) - cast(s64, .asm.size() + 2)
-            if fits8(distance)
-            {
-                .asm.byte(0xEB)
-                .asm.byte(cast #wrap(u8, distance))
-            }
-            else
-            {
-                .asm.byte(0xE9)
-                .asm.dword(label - #wrap (.asm.size() + 4))
-            }
-
+            .asm.jumpBack(label)
             return
         }
 
@@ -3700,7 +3775,7 @@ private impl Emitter
             return
         }
 
-        // A 32-bit result is rounded from the 64-bit one, as `swc` does.
+        // A 32-bit result is rounded from the 64-bit one, as `swc-cpp` does.
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
         asm.testSelf(3, R10)
         let isLarge = asm.skipIf(.Sign)
@@ -3940,51 +4015,63 @@ private impl Emitter
         }
     }
 
-    // Copies or clears `size` bytes, more than one block, 32 at a time: the string instructions take long
-    // to start. `Rdi` holds the end of the blocks to write, and `Rsi` of the ones to read.
-    mtd emitVectorMove(size: u64, isCopy: bool)
+    // Copies or clears 128 bytes or more, 32 at a time: the string instructions take long to start. `Rdi` is the
+    // place to write, `Rsi` the one to read, and `Rcx` the number of bytes.
+    mtd emitMoveBytes(isCopy: bool)
     {
         let asm     = ref .asm
         let scratch = .abi.floatScratch
 
         #[Swag.Macro]
-        func move(asm: *Assembler, scratch: Reg, isCopy: bool, index: Reg, disp: s32)
+        func move(asm: *Assembler, scratch: Reg, isCopy: bool, index: Reg)
         {
-            if isCopy
+            for i in 4
             {
-                asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(Mem{base: Rsi, index: index, disp: disp}))
-            }
+                let disp = cast(s32, i * VectorBytes)
+                if isCopy
+                {
+                    asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(Mem{base: Rsi, index: index, disp: disp}))
+                }
 
-            asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(Mem{base: Rdi, index: index, disp: disp}))
+                asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(Mem{base: Rdi, index: index, disp: disp}))
+            }
         }
 
-        if not isCopy
+        if isCopy
+        {
+            asm.lea(true, Rsi, Mem{base: Rsi, index: Rcx, disp: -cast(s32, MoveBlockBytes)})
+        }
+        else
         {
             .clearVector(scratch)
         }
 
-        let blocks = cast(s64, size / MoveBlockBytes * MoveBlockBytes)
-        asm.movImm(Rcx, cast #bit (u64, -blocks))
-        let start = asm.size()
-        for i in 4
-        {
-            move(asm, scratch, isCopy, Rcx, cast(s32, i * VectorBytes))
-        }
-
+        asm.lea(true, Rdi, Mem{base: Rdi, index: Rcx, disp: -cast(s32, MoveBlockBytes)})
+        asm.op(0, 0xF7, 0x48, 3, regOperand(Rcx))
         asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, MoveBlockBytes))
-        let end = asm.skipIf(.NotEqual)
+        let start = asm.size()
+        move(asm, scratch, isCopy, Rcx)
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, MoveBlockBytes))
+        let end = asm.skipIf(.Less)
         asm.code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
 
-        // The last vector overlaps what is already done.
-        let rest = cast(s32, cast(s64, size) - blocks)
-        var at   = 0
-        while at < rest
-        {
-            move(asm, scratch, isCopy, NoReg, Swag.min(at, rest - cast(s32, VectorBytes)))
-            at += cast(s32, VectorBytes)
-        }
-
+        // The last block overlaps what is already done.
+        move(asm, scratch, isCopy, NoReg)
         asm.clearHighVectors()
+    }
+
+    // Copies or clears `size` bytes, whose places are in the registers of [[emitMoveBytes]].
+    mtd emitVectorMove(size: u64, isCopy: bool)
+    {
+        .asm.movImm(Rcx, size)
+        if .isNative
+        {
+            .asm.callTo(.Label, cast(u8, isCopy ? Routine.Copy : Routine.Clear))
+        }
+        else
+        {
+            .emitMoveBytes(isCopy)
+        }
     }
 
     mtd emitLargeCopy(inst: *const Inst)
@@ -3997,9 +4084,6 @@ private impl Emitter
         asm.movFromFloat(true, regOperand(Rdi), scratch)
         if inst.imm <= MaxVectorBytes
         {
-            let blocks = cast(s32, inst.imm / MoveBlockBytes * MoveBlockBytes)
-            asm.lea(true, Rsi, Mem{base: Rsi, disp: blocks})
-            asm.lea(true, Rdi, Mem{base: Rdi, disp: blocks})
             .emitVectorMove(inst.imm, true)
             return
         }
@@ -4073,45 +4157,16 @@ private impl Emitter
                 .emitEqualEnds(log2, Mem{base: Rsi, disp: cast(s32, size) - (1 << log2)}, Mem{base: Rdi, disp: cast(s32, size) - (1 << log2)})
             }
         }
+        else if .isNative
+        {
+            asm.callTo(.Label, cast(u8, Routine.Equal))
+        }
         else
         {
-            asm.aluImm(.Cmp, true, regOperand(Rcx), cast(s32, VectorBytes))
-            let isSmall = asm.skipIf(.Below)
-            asm.lea(true, Rsi, Mem{base: Rsi, index: Rcx, disp: -cast(s32, VectorBytes)})
-            asm.lea(true, Rdi, Mem{base: Rdi, index: Rcx, disp: -cast(s32, VectorBytes)})
-            asm.op(0, 0xF7, 0x48, 3, regOperand(Rcx))
-            asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
-            let differs = .emitEqualVectors()
-            asm.byte(0xE9)
-            asm.dword(0)
-            let done = asm.size()
-            asm.bind(isSmall)
-            var ends: [5] u32
-            for k in 5
-            {
-                let log2 = cast(u8, 4 - k)
-                let size = 1_s32 << log2
-                asm.aluImm(.Cmp, true, regOperand(Rcx), size)
-                let next = asm.skipIf(.Below)
-                .emitEqualEnds(log2, Mem{base: Rsi, index: Rcx, disp: -size}, Mem{base: Rdi, index: Rcx, disp: -size})
-                asm.byte(0xE9)
-                asm.dword(0)
-                ends[k] = asm.size()
-                asm.bind(next)
-            }
-
-            // Nothing to compare.
-            asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
-            for end in ends
-            {
-                .patchHere(end)
-            }
-
-            .patchHere(done)
-            .patchHere(differs)
+            .emitEqualBytes()
         }
 
-        if not isKnown or inst.imm >= VectorBytes
+        if isKnown and inst.imm >= VectorBytes
         {
             asm.clearHighVectors()
         }
@@ -4120,6 +4175,46 @@ private impl Emitter
         asm.setcc(.Equal, target)
         asm.extend(false, 0, false, target, regOperand(target))
         .storePlace(inst.dst, target)
+    }
+
+    // Compares `Rcx` bytes at `Rsi` and `Rdi`, and tells by the zero flag whether they are the same.
+    mtd emitEqualBytes()
+    {
+        let asm = ref .asm
+        asm.aluImm(.Cmp, true, regOperand(Rcx), cast(s32, VectorBytes))
+        let isSmall = asm.skipIf(.Below)
+        asm.lea(true, Rsi, Mem{base: Rsi, index: Rcx, disp: -cast(s32, VectorBytes)})
+        asm.lea(true, Rdi, Mem{base: Rdi, index: Rcx, disp: -cast(s32, VectorBytes)})
+        asm.op(0, 0xF7, 0x48, 3, regOperand(Rcx))
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
+        .patchHere(.emitEqualVectors())
+        asm.clearHighVectors()
+        asm.byte(0xE9)
+        asm.dword(0)
+        let done = asm.size()
+        asm.bind(isSmall)
+        var ends: [5] u32
+        for k in 5
+        {
+            let log2 = cast(u8, 4 - k)
+            let size = 1_s32 << log2
+            asm.aluImm(.Cmp, true, regOperand(Rcx), size)
+            let next = asm.skipIf(.Below)
+            .emitEqualEnds(log2, Mem{base: Rsi, index: Rcx, disp: -size}, Mem{base: Rdi, index: Rcx, disp: -size})
+            asm.byte(0xE9)
+            asm.dword(0)
+            ends[k] = asm.size()
+            asm.bind(next)
+        }
+
+        // Nothing to compare.
+        asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
+        for end in ends
+        {
+            .patchHere(end)
+        }
+
+        .patchHere(done)
     }
 
     mtd patchHere(end: u32) { .patch(end, .asm.size()) }
@@ -4199,7 +4294,6 @@ private impl Emitter
         var mem = .addressOf(inst.c)
         if inst.imm > MaxInlineBytes and inst.imm <= MaxVectorBytes
         {
-            mem.disp += cast(s32, inst.imm / MoveBlockBytes * MoveBlockBytes)
             asm.lea(true, Rdi, mem)
             .emitVectorMove(inst.imm, false)
             return

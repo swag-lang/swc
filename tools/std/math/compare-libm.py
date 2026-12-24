@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compare the runtime math functions with MPFR and with the C library of a Linux host.
 
-    python tools/std/math/compare-libm.py accuracy --compiler <swc>     # f64, on many kinds of arguments
-    python tools/std/math/compare-libm.py exhaustive --compiler <swc>   # f32, all 2^32 arguments, or as many random pairs: an hour
-    python tools/std/math/compare-libm.py speed --compiler <swc>        # throughput and latency, in TSC ticks
+    python tools/std/math/compare-libm.py accuracy --compiler <compiler>     # f64, on many kinds of arguments
+    python tools/std/math/compare-libm.py exhaustive --compiler <compiler>   # f32, all 2^32 arguments, or as many random pairs: an hour
+    python tools/std/math/compare-libm.py speed --compiler <compiler>        # throughput and latency, in TSC ticks
 
 Run it after any change to `bin/runtime/math*.swg`. `--functions sin,cos` narrows a run. The accuracy
 run fails on a result of the wrong kind or above one unit in the last place; the exhaustive run fails
@@ -267,7 +267,7 @@ def speed(program, environment):
 def main():
     parser = argparse.ArgumentParser(description='Compare the runtime math functions with MPFR and the C library.')
     parser.add_argument('mode', choices=['accuracy', 'exhaustive', 'speed'])
-    parser.add_argument('--compiler', type=Path, required=True, help='swc executable, with its runtime beside it')
+    parser.add_argument('--compiler', type=Path, required=True, help='compiler executable')
     parser.add_argument('--functions', default=','.join(FUNCTIONS), help='comma-separated names; all by default')
     parser.add_argument('--count', type=int, default=200000, help='random arguments per range of the accuracy run')
     parser.add_argument('--jobs', type=int, default=os.cpu_count(), help='processes of the accuracy and exhaustive runs')

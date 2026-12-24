@@ -15,6 +15,9 @@ struct SummaryRegion
 // Place of the context of the thread, in a summary.
 const ContextEntry = NoValue - 1
 
+// Number of parameter that stands for what a function creates, and returns.
+const FreshEntry = NoValue
+
 // What a function writes for its caller, past which nothing is known of it.
 private const MaxEntries = 64
 
@@ -30,30 +33,40 @@ struct SummaryEntry
     isRange:    bool     // As in [[Compiler.BorrowEntry]]
     fix:        u8       // The same
     isWeak:     bool     // The function does not always write them
+    isOther:    bool     // They are an address that the caller does not know
 }
 
 // Tells what a function does with the addresses that its caller gives it.
 struct CallSummary
 {
-    isKnown:                  bool
-    isFixed:                  bool     // Its code does not tell it
-    isLeaky:                  bool     // It copies an address from a variable of the module to a place that lasts
-    firstRegion, regionCount: u32
-    firstEntry, entryCount:   u32
-    firstResult, resultCount: u32     // What it returns in a register, as places
-    firstLost, lostCount:     u32     // Parameters whose memory something unknown can write
+    isKnown:                    bool
+    isFixed:                    bool     // Its code does not tell it
+    writes:                     u64      // One bit for each parameter whose own bytes it can write, the last one for those after it too
+    isLeaky:                    bool     // It copies an address from a variable of the module to a place that lasts
+    firstRegion, regionCount:   u32
+    firstEntry, entryCount:     u32
+    firstResult, resultCount:   u32      // What it returns in a register, as places
+    firstLost, lostCount:       u32      // Regions that something unknown can write
+    firstEnded, endedCount:     u32      // Regions that it can release or move, one path at least leading there
+    firstTrapped, trappedCount: u32      // Addresses that are in the memory of its caller when one of its checks fails
+    canTrap:                    bool     // One of its checks can fail
 }
 
 // Holds the summaries of the functions of a module.
 struct BorrowSummaries
 {
-    records: Array!{CallSummary}
-    regions: Array!{SummaryRegion}
-    entries: Array!{SummaryEntry}
-    places:  Array!{BorrowPlace}     // Their regions are those of the summary that holds them
-    lost:    Array!{u32}
-    levels:  Array!{MergeLevel}     // How far each function had to put together the places it reaches
-    settled: u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
+    records:  Array!{CallSummary}     // Those of the functions, then those of the hosts
+    regions:  Array!{SummaryRegion}
+    entries:  Array!{SummaryEntry}
+    places:   Array!{BorrowPlace}     // Their regions are those of the summary that holds them
+    lost:     Array!{u32}
+    ended:    Array!{u32}
+    trapped:  Array!{TrappedWord}
+    changers: Array!{bool}           // Whether each function is a method that can write its receiver
+    viewers:  Array!{bool}           // Whether each function looks for a value of a type in one that is known at run time
+    levels:   Array!{MergeLevel}     // How far each function had to put together the places it reaches
+    watchers: Array!{u32}            // Functions of the runtime that only note the address they receive, for the checks of the program
+    settled:  u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
 
     private
     {
@@ -70,7 +83,7 @@ impl BorrowSummaries
     // Starts with nothing known of the functions of `module`.
     mtd start(module: *const IrModule)
     {
-        reset(ref .records, module.functions.count, CallSummary{})
+        reset(ref .records, module.functions.count + module.hosts.count, CallSummary{})
         reset(ref .levels, module.functions.count, .Apart)
         for ref item in module.relocations
         {
@@ -115,10 +128,64 @@ impl BorrowSummaries
         let start = cast(u32, .lost.count)
         for i in first until count
         {
-            .lost.add(i)
+            .regions.add(SummaryRegion{parent: NoValue, index: i})
+            .lost.add(i - first)
         }
 
-        .records[function] = {isKnown: true, isFixed: true, firstLost: start, lostCount: cast(u32, .lost.count) - start}
+        .records[function] = {isKnown: true, isFixed: true, writes: Swag.U64.Max, firstRegion: cast(u32, .regions.count) - (count - first), regionCount: count - first, firstLost: start, lostCount: cast(u32, .lost.count) - start}
+    }
+
+    // Starts what a declaration states of the function without a body at `target`, which does nothing until then.
+    //
+    // Its results come first, then its stores.
+    mtd openForeign(target: u32)
+    {
+        .records[target] = {
+            isKnown: true,
+            isFixed: true,
+            writes: Swag.U64.Max,
+            firstRegion: cast(u32, .regions.count),
+            firstEntry: cast(u32, .entries.count),
+            firstResult: cast(u32, .places.count),
+            firstLost: cast(u32, .lost.count)}
+    }
+
+    // States that the function can return what it received as argument `param`, or the address it finds there.
+    mtd returnForeign(target, param: u32, isIndirect: bool)
+    {
+        .places.add(BorrowPlace{.foreignRegion(target, param, isIndirect), 0, 0})
+        .records[target].resultCount += 1
+    }
+
+    // States that the function can write such an address where argument `goal` points to, or in a place that lasts
+    // when it is `NoValue`.
+    mtd storeForeign(target, goal, param: u32, isIndirect: bool)
+    {
+        let first = cast(u32, .places.count)
+        .places.add(BorrowPlace{.foreignRegion(target, param, isIndirect), 0, 0})
+        .entries.add(SummaryEntry{
+            region: goal == NoValue ? NoValue : .foreignRegion(target, goal, false),
+            size: 8,
+            firstPlace: first,
+            placeCount: 1,
+            isWeak: true})
+        .records[target].entryCount += 1
+    }
+
+    // States that the function can write anything where argument `param` points to.
+    mtd loseForeign(target, param: u32)
+    {
+        .lost.add(.foreignRegion(target, param, false))
+        .records[target].lostCount += 1
+    }
+
+    private mtd foreignRegion(target, param: u32, isIndirect: bool)->u32
+    {
+        let summary = ref .records[target]
+        let parent  = isIndirect ? .foreignRegion(target, param, false) : NoValue
+        .regions.add(SummaryRegion{parent: parent, index: isIndirect ? 0 : param})
+        summary.regionCount += 1
+        return summary.regionCount - 1
     }
 
     // States that nothing is known of a function.
@@ -216,17 +283,23 @@ impl BorrowSummaries
         reset(ref .known, table.regions.count, NoValue)
         .owner = {
             isKnown: true,
+            writes: analyzer.writes,
             isLeaky: analyzer.isLeaky,
+            canTrap: analyzer.canTrap,
             firstRegion: cast(u32, .regions.count),
             firstEntry: cast(u32, .entries.count),
             firstResult: cast(u32, .places.count),
-            firstLost: cast(u32, .lost.count)}
+            firstLost: cast(u32, .lost.count),
+            firstEnded: cast(u32, .ended.count),
+            firstTrapped: cast(u32, .trapped.count)}
 
+        .findFresh(analyzer)
         .owner.resultCount = .keepPlaces(table, analyzer.returned)
         for ref entry in analyzer.leaving.entries where entry.region != RegisterRegion
         {
-            let root = table.regions[table.regions[entry.region].root].kind
-            if root == .Slot or root == .Result
+            let root    = table.regions[table.regions[entry.region].root].kind
+            let isFresh = .known[entry.region] != NoValue and table.isCreated(entry.region)
+            if (root == .Slot or root == .Result) and not isFresh
             {
                 continue
             }
@@ -236,7 +309,7 @@ impl BorrowSummaries
                 continue
             }
 
-            let isParam   = root == .Parameter
+            let isParam   = root == .Parameter or isFresh
             let isContext = root == .Context
             if function == .settled and isParam and not entry.isRange and .showsItself(table, entry)
             {
@@ -245,7 +318,13 @@ impl BorrowSummaries
 
             let first = cast(u32, .places.count)
             let count = .keepPlaces(table, entry.set)
-            if count == 0 and (not isParam and not isContext or entry.isWeak)
+            if isFresh and count == 0
+            {
+                continue
+            }
+
+            let isOther = isParam and not entry.isRange and count == 0 and entry.set > NullPlace
+            if count == 0 and (not isParam and not isContext or entry.isWeak) and not isOther
             {
                 continue
             }
@@ -275,17 +354,31 @@ impl BorrowSummaries
                 placeCount: count,
                 isRange: entry.isRange,
                 fix: entry.fix,
-                isWeak: entry.isWeak or not isParam and not isContext})
+                isWeak: entry.isWeak or not isParam and not isContext,
+                isOther: isOther})
         }
 
         for isLost, i in analyzer.lost where isLost
         {
-            .lost.add(cast(u32, i))
+            .lost.add(.keepRegion(table, cast(u32, i)))
         }
 
-        .owner.regionCount = cast(u32, .regions.count) - .owner.firstRegion
-        .owner.entryCount  = cast(u32, .entries.count) - .owner.firstEntry
-        .owner.lostCount   = cast(u32, .lost.count) - .owner.firstLost
+        for region in analyzer.changes.ended where table.isOwnedByRoot(region)
+        {
+            .ended.add(.keepRegion(table, region))
+        }
+
+        for word in analyzer.trapped
+        {
+            let shown = BorrowPlace{.keepRegion(table, word.shown.region), word.shown.stride, word.shown.offset}
+            .trapped.add(TrappedWord{.keepRegion(table, word.region), word.offset, shown})
+        }
+
+        .owner.trappedCount = cast(u32, .trapped.count) - .owner.firstTrapped
+        .owner.endedCount   = cast(u32, .ended.count) - .owner.firstEnded
+        .owner.regionCount  = cast(u32, .regions.count) - .owner.firstRegion
+        .owner.entryCount   = cast(u32, .entries.count) - .owner.firstEntry
+        .owner.lostCount    = cast(u32, .lost.count) - .owner.firstLost
 
         // Once places are put together, what is written in one seems to be in the others too.
         let isLarge = .owner.entryCount > MaxEntries or analyzer.level != .Apart
@@ -295,6 +388,8 @@ impl BorrowSummaries
             .entries.resize(.owner.firstEntry)
             .places.resize(.owner.firstResult)
             .lost.resize(.owner.firstLost)
+            .ended.resize(.owner.firstEnded)
+            .trapped.resize(.owner.firstTrapped)
             if isLarge
             {
                 .giveUp(function)
@@ -353,11 +448,42 @@ impl BorrowSummaries
                place.offset == 0
     }
 
+    // Makes one region of the memory that a function creates and returns, when it leads to what the caller gave.
+    private mtd findFresh(analyzer: *BorrowAnalyzer)
+    {
+        let table = ref analyzer.table
+        var fresh = NoValue
+        for place in table.placesOf(analyzer.returned) where table.isCreated(place.region)
+        {
+            for ref entry in analyzer.leaving.entries where entry.region == place.region and .showsParameter(table, entry.set)
+            {
+                if fresh == NoValue
+                {
+                    fresh = cast(u32, .regions.count) - .owner.firstRegion
+                    .regions.add(SummaryRegion{parent: NoValue, index: FreshEntry})
+                }
+
+                .known[place.region] = fresh
+                break
+            }
+        }
+    }
+
+    private mtd const showsParameter(table: *BorrowTable, set: PlaceSet)->bool
+    {
+        for place in table.placesOf(set) where table.regions[table.regions[place.region].root].kind == .Parameter
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Writes the addresses of a set that the caller knows, and returns their number.
     private mtd keepPlaces(table: *BorrowTable, set: PlaceSet)->u32
     {
         var count = 0_u32
-        for place in table.placesOf(set) where table.regions[table.regions[place.region].root].kind == .Parameter
+        for place in table.placesOf(set) where .known[place.region] != NoValue or table.regions[table.regions[place.region].root].kind == .Parameter
         {
             let region = .keepRegion(table, place.region)
             .places.add(BorrowPlace{region, place.stride, place.offset})
@@ -386,9 +512,13 @@ impl BorrowSummaries
     {
         if a.isKnown != b.isKnown or
            a.isLeaky != b.isLeaky or
+           a.canTrap != b.canTrap or
+           a.trappedCount != b.trappedCount or
+           a.writes != b.writes or
            a.regionCount != b.regionCount or
            a.entryCount != b.entryCount or
            a.resultCount != b.resultCount or
+           a.endedCount != b.endedCount or
            a.lostCount != b.lostCount
         {
             return false
@@ -418,6 +548,7 @@ impl BorrowSummaries
                left.size != right.size or
                left.isRange != right.isRange or
                left.isWeak != right.isWeak or
+               left.isOther != right.isOther or
                left.fix != right.fix or
                left.placeCount != right.placeCount or
                not .isSamePlaces(left.firstPlace, right.firstPlace, left.placeCount)
@@ -429,6 +560,22 @@ impl BorrowSummaries
         for i in a.lostCount
         {
             if .lost[a.firstLost + i] != .lost[b.firstLost + i]
+            {
+                return false
+            }
+        }
+
+        for i in a.trappedCount
+        {
+            if .trapped[a.firstTrapped + i] != .trapped[b.firstTrapped + i]
+            {
+                return false
+            }
+        }
+
+        for i in a.endedCount
+        {
+            if .ended[a.firstEnded + i] != .ended[b.firstEnded + i]
             {
                 return false
             }

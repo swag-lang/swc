@@ -1,7 +1,7 @@
 # Backlog of the C++ Compiler
 
-Unfinished work and known problems of `swc`, the C++ compiler of `src/`. This directory is deleted with the sources.
-Problems of `swcs`, the compiler written in Swag, belong in [std.compiler.md](../../backlog/std.compiler.md).
+Unfinished work and known problems of `swc-cpp`, the C++ compiler of `src/`. It was named `swc` until 2026-12-24. This directory is deleted with the sources.
+Problems of `swc`, the compiler written in Swag, belong in [std.compiler.md](../../backlog/std.compiler.md).
 [The shared conventions](../../backlog/README.md) apply. The entries keep their identifiers.
 
 | File | Area |

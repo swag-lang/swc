@@ -760,6 +760,22 @@ impl Assembler
     mtd callOperand(operand: Operand) { .op(0, 0xFF, 0, 2, operand) }
     mtd jumpOperand(operand: Operand) { .op(0, 0xFF, 0, 4, operand) }
 
+    // Jumps to a place that is already written.
+    mtd jumpBack(place: u32)
+    {
+        let distance = cast(s64, place) - cast(s64, .size() + 2)
+        if fits8(distance)
+        {
+            .byte(0xEB)
+            .byte(cast #wrap(u8, distance))
+        }
+        else
+        {
+            .byte(0xE9)
+            .dword(place - #wrap (.size() + 4))
+        }
+    }
+
     // Jumps ahead by less than 128 bytes. Give the result to [[bind]] at the destination.
     mtd skipIf(cond: Cond)->u32
     {

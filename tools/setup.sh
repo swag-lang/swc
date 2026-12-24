@@ -34,20 +34,16 @@ if [[ -z $profile ]]; then
     case "$shell_name" in
         bash) profile=$HOME/.bashrc ;;
         zsh) profile=$HOME/.zshrc ;;
-        *) printf 'Unsupported shell: %s. Use SWAG_PATH=%q /absolute/path/to/swc file.swgs\n' "$shell_name" "$library" >&2; exit 2 ;;
+        *) printf 'Unsupported shell: %s. Use %q file.swgs\n' "$shell_name" "$checkout/tools/compiler/swc/.output/release/swc" >&2; exit 2 ;;
     esac
 fi
 
 if [[ $action == install ]]; then
     if [[ -z $compiler ]]; then
-        for candidate in "$library/swc" "$library/swc.dm" \
-                         "${SWC_BUILD_DIR:-$checkout/../build}/release/swc" \
-                         "${SWC_BUILD_DIR:-$checkout/../build}/devmode/swc.dm"; do
-            if [[ -x $candidate ]]; then compiler=$candidate; break; fi
-        done
+        compiler=$checkout/tools/compiler/swc/.output/release/swc
     fi
     if [[ $compiler != /* || ! -x $compiler ]]; then
-        printf 'Compiler missing. Build it first or pass --compiler /absolute/path/to/swc[.dm].\n' >&2
+        printf 'Compiler missing. Run python3 tools/tool.py swc first, or pass --compiler /absolute/path/to/swc.\n' >&2
         exit 2
     fi
     compiler=$(realpath -- "$compiler")
@@ -86,10 +82,8 @@ else:
             after += 1
         old = old[:begin] + old[after:]
     if action == 'install':
-        variable = 'SWC_DEVMODE_COMPILER' if Path(compiler).name == 'swc.dm' else 'SWC_COMPILER'
         block = '\n'.join((start,
                            f'export SWAG_PATH={shlex.quote(library)}',
-                           f'export {variable}={shlex.quote(compiler)}',
                            f'export PATH={shlex.quote(str(Path(compiler).parent))}:"$PATH"',
                            end, ''))
         if old and not old.endswith('\n'):
@@ -112,5 +106,5 @@ PY
 if [[ $action == install ]]; then
     printf 'Open a new %s shell, then run: %s file.swgs\n' "$shell_name" "$(basename -- "$compiler")"
 elif [[ $action == status ]]; then
-    printf 'Bare .swgs execution is unsupported. Run: swc file.swgs (or swc.dm file.swgs).\n'
+    printf 'Bare .swgs execution is unsupported. Run: swc file.swgs.\n'
 fi

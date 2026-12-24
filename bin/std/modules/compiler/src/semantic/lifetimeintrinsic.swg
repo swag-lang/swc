@@ -165,6 +165,7 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
     emitHook(body, hook, loop.value)
     if hook == .Drop
     {
+        markChange(body, .Drop, loop.value, "Swag.drop")
         spoil(body, loop.value)
     }
 

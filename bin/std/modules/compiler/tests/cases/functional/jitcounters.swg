@@ -1,0 +1,93 @@
+#global #[Swag.Safety(.Math | .Overflow, false)]     // The IR defines these results
+
+using Core
+
+#[Swag.CallingConvention(.C)]
+private alias Loop = func(*const void, *void, u64)->u64
+
+private const Count = 70_u64
+
+private enum CounterUse
+{
+    Address     // Only addresses read the counter after it grows
+    Value       // The loop also stores it
+    Choice      // A comparison between the two chooses what to store
+}
+
+// Writes `loop(from, into, count)`, which stores `from[i] ^ from[i + 1]` and makes the counter grow between the two reads.
+private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
+{
+    var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
+    let index = b.value(.I64)
+    b.copy(index, b.integer(.I64, 0))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let size  = b.integer(.I64, 4)
+    let into  = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, size))
+    let first = b.op(.Load, .I32, b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, size)))
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, step)))
+    let next = b.op(.Load, .I32, b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, size)))
+    var sum  = b.op(.Xor, .I32, first, next)
+    switch shape
+    {
+    case .Address: break
+    case .Value:   sum = b.op(.Xor, .I32, sum, b.op(.Truncate, .I32, index))
+    case .Choice:  sum = b.op(.Select, .I32, sum, next, b.op(.LtS, .I32, first, next))
+    }
+
+    b.store(.I32, into, sum)
+    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+    b.begin(done)
+    b.ret(index)
+}
+
+// A loop that reads the next element with a counter which has already grown.
+#test
+{
+    for shape in CounterUse
+    {
+        for step in [1_u32, 2]
+        {
+            let name = Format.toString("% %", shape, step)
+            var module: IrModule
+            buildNeighbors(ref module, shape, step)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            var body: X64.Body
+            body.build(ref module, 0)
+            Swag.require((body.vectorLoops.count == 1) == (shape != .Value and step == 1), name.toString())
+            let program = expect JitProgram.compile(ref module)
+            for count in [1_u64, 2, 7, 8, 9, 16, 33, Count - 2]
+            {
+                // The arrays apart, then the same one at several distances.
+                for distance in [100_u64, 0, 1, 2, 9]
+                {
+                    var bytes, wanted: [200] s32
+                    for i in 200
+                    {
+                        bytes[i]  = cast #wrap (s32, i * 0x9E37_79B9)
+                        wanted[i] = bytes[i]
+                    }
+
+                    let last = cast(Loop, program.address(0))(ref bytes[0], ref bytes[distance], count)
+                    var i    = 0_u64
+                    while true
+                    {
+                        let x    = wanted[i]
+                        let y    = wanted[i + step]
+                        let into = i + distance
+                        i += step
+                        wanted[into] = shape == .Value ? x ^ y ^ cast(s32, i) : shape == .Choice and x >= y ? y : x ^ y
+                        if i >= count
+                        {
+                            break
+                        }
+                    }
+
+                    Swag.require(last == i and bytes == wanted, Format.toString("% count % distance %", name, count, distance).toString())
+                }
+            }
+        }
+    }
+}

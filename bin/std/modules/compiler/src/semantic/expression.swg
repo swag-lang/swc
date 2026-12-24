@@ -160,9 +160,15 @@ private func evaluateNamed(body: *Body, node: NodeId, expected: TypeId)->Operand
     var value = Operand.nothing()
     switch kind
     {
-    case .Identifier:       value = evaluateName(body, node)
-    case .MemberAccessExpr: value = evaluateMember(body, node)
-    default: value = evaluateAutoMember(body, node, expected)
+    case .Identifier:
+        value = evaluateName(body, node)
+
+    case .MemberAccessExpr:
+        value = evaluateMember(body, node)
+
+    default:
+        value = evaluateAutoMember(body, node, expected)
+        noteValue(body, node, value)
     }
 
     return readLate(body, value, node)
@@ -310,7 +316,9 @@ func evaluateSuffix(body: *Body, node: NodeId, isNegative: bool)->Operand
         if TypeTable.isInteger(body.kindOf(type)) and not TypeTable.isSigned(body.kindOf(type))
         {
             let text = Format.toString("-%", body.program.constantText(value))
-            return body.reject(.SemaErrSignedUnsigned, node, {"value", text}, {"requested-type", body.program.typeName(type)})
+            body.report(.SemaErrSignedUnsigned, node, {"value", text}, {"requested-type", body.program.typeName(type)})
+            body.program.explain(.SemaNoteSignedUnsigned)
+            return Operand.error()
         }
 
         value = literalOf(body.program.wideOf(value).negated())
@@ -1097,7 +1105,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         body.kindOf(left.type) == .CString or
         body.isPair(left.type))
     {
-        // An empty collection can have no address: as in `swc`, what receives it is not proven.
+        // An empty collection can have no address: as in `swc-cpp`, what receives it is not proven.
         var result = bufferOf(body, left, node)
         result.flags |= .Unproven
         return result
@@ -1233,7 +1241,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             var part = readLate(body, placeOfField(body, subject, ref field), 0)
             part = subject.path == 0 ? part : withPath(body, part, findPath(body, subject.path, field.name))
 
-            // As in `swc`, what is borrowed through a pointer that can be null asks for no proof.
+            // As in `swc-cpp`, what is borrowed through a pointer that can be null asks for no proof.
             part.flags |= .Checked
             let inner = followPointer(body, part, node)
             if inner.isError()
@@ -1849,7 +1857,7 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
     let record = deref types.get(value.type)
     if record.kind == .Array
     {
-        let isConst = record.flags & .Const or not value.lendsElements()
+        let isConst = record.flags & .Const or not value.hasWritableElements()
         let type    = types.blockPointerTo(types.leafOf(value.type), isConst ? .Const : .Zero)
         let place   = isConst ? value : body.lent(value)
         return place.kind == .Data ? Operand.data(type, place.bits) : Operand.value(type, body.addressOf(place))
@@ -2264,7 +2272,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 
     let isString = record.kind == .String
     let element  = isString ? Native.U8 : record.element
-    let isConst  = record.flags & .Const or record.kind == .Array and not value.lendsElements()
+    let isConst  = record.flags & .Const or record.kind == .Array and not value.hasWritableElements()
     let type     = isString ? Native.String : types.sliceOf(element, isConst ? .Const : .Zero)
     value = record.kind == .Array and not isConst ? body.lent(value) : value
     let size   = body.sizeOf(element)
@@ -2521,7 +2529,7 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
     let operator = body.operatorOf(node)
     if operator != .SymBang and operator != .KwdUnwrap
     {
-        // As in `swc`, what the operand proves is not known after it when nothing uses its value.
+        // As in `swc-cpp`, what the operand proves is not known after it when nothing uses its value.
         let facts       = saveFacts(body)
         let isDiscarded = body.isDiscarding
         let result      = evaluateGuarded(body, node, expected)
@@ -3503,7 +3511,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         let id = word == .CompilerSizeOf
                  ? DiagnosticId.SemaErrInvalidSizeof
                  : DiagnosticId.SemaErrInvalidAlignof
-        return word == .CompilerTypeOf or word == .CompilerDeclType ? rejectNonValue(body, value, argument) : body.reject(id, argument)
+        return word == .CompilerTypeOf or word == .CompilerDeclType ? rejectNonValue(body, value, argument) : rejectFamily(body, id, value, argument)
     }
 
     completeType(program, value.type)

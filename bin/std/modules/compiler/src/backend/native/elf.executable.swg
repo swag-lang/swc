@@ -57,6 +57,7 @@ private enum DynamicTag: u64
     Initialize   = 12              // Function that the loader calls first
     Finalize     = 13              // Function that the loader calls last
     Name         = 14              // Name that the programs linked with the library look for
+    RunPath      = 29              // Where to look first for the libraries
     Debug        = 21              // A place for the loader to help a debugger
     Versions     = 0x6FFF_FFF0     // Version of each symbol
     RelativeRela = 0x6FFF_FFF9     // Number of relocations that need no symbol, which come first
@@ -241,10 +242,20 @@ private impl ImageWriter
     {
         switch place.target
         {
-        case .Nothing: return cast(s64, place.offset) - cast(s64, .base)
-        case .Part:    return cast(s64, .linked[cast(u8, place.part)] + place.offset)
-        case .Slot:    return cast(s64, .slots + place.index * 8_u64)
-        case .Import:  return -cast(s64, .base)     // The loader writes it
+        case .Nothing:
+            return cast(s64, place.offset) - cast(s64, .base)
+
+        case .Part:
+            return cast(s64, .linked[cast(u8, place.part)] + place.offset)
+
+        case .Slot:
+            return cast(s64, .slots + place.index * 8_u64)
+
+        case .Import:
+            return -cast(s64, .base)     // The loader writes it
+
+        case .Image:
+            unreachable     // Only Windows has it
         }
     }
 
@@ -262,6 +273,7 @@ private impl ImageWriter
             case .Address4:  Math.writeLittleEndian(bytes + place, cast(u32, target + cast(s64, .base)))
             case .Distance:  Math.writeLittleEndian(bytes + place, cast(s32, target - cast(s64, place)))
             case .Distance8: Math.writeLittleEndian(bytes + place, target - cast(s64, place))
+            case .Image4, .SectionIndex: unreachable
             }
         }
     }
@@ -395,6 +407,11 @@ private impl ImageWriter
         if program.name.count
         {
             .addDynamic(.Name, names.add(program.name))
+        }
+
+        if program.runPath.count
+        {
+            .addDynamic(.RunPath, names.add(program.runPath))
         }
 
         start = .size()

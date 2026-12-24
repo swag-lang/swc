@@ -3,7 +3,7 @@
 
 using Core
 
-// The program that `build` writes runs alone, and its panic ends it as the one of `swc`.
+// The program that `build` writes runs alone, and its panic ends it as the one of `swc-cpp`.
 #test
 {
     var work: DriverWorkspace
@@ -198,5 +198,19 @@ using Core
             Swag.require(process.exitCode() == 0)
             Swag.require(process.standardOutput() == expected, process.standardOutput())
         }
+    }
+}
+
+// The names of the private functions are for a debugger: a program only has them with `--debug`.
+#test
+{
+    var work: DriverWorkspace
+    work.add("n.swg", "#main { Swag.print(\"names\\n\") }\n")
+    for options in ["-bc release", "-bc release --debug", "-bc devmode", "-bc devmode --debug"]
+    {
+        let built = work.run(Format.toString("build -f n.swg -od out %", options))
+        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        let bytes = expect File.readAllBytes(Path.combine(work.directory, "out/n"))
+        Swag.require((ElfReader.open(bytes.toSlice(), 2).find(".symtab") != 0) == Utf8.contains(cast([..] const u8, options), "--debug"), options)
     }
 }

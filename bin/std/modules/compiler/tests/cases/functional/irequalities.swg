@@ -18,6 +18,23 @@ func countOf(function: *const IrFunction, op: IrOp)->u64
     return count
 }
 
+// Returns the constant number of bytes that the comparison of `function` has, or zero.
+func comparedSize(function: *const IrFunction)->u64
+{
+    var size = 0_u32
+    for ref inst in function.code where inst.op == .MemEqual
+    {
+        size = cast(u32, inst.imm)
+    }
+
+    for ref inst in function.code where inst.dst == size and inst.op == .Const
+    {
+        return inst.imm
+    }
+
+    return 0
+}
+
 // Writes a function that compares `n` bytes at its first parameter with a constant text, where `n` is its
 // second one: only when `n` is `size`, or whatever it is.
 func buildComparison(size: u64, isInside: bool)->IrModule
@@ -65,6 +82,10 @@ func buildComparison(size: u64, isInside: bool)->IrModule
             optimizeModule(ref module, .Full)
             Swag.require(verifyModule(ref module).isValid())
             Swag.require(countOf(ref module.functions[0], .MemEqual) == (not isInside or size > 16 ? 1_u64 : 0))
+            if isInside and size > 16
+            {
+                Swag.require(comparedSize(ref module.functions[0]) == size)
+            }
 
             let program = expect JitProgram.compile(ref module)
             for changed in 0_u64 to 34

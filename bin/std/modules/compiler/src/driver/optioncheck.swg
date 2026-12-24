@@ -41,6 +41,7 @@ func checkOptions(options: *const Options, writer: *RecordWriter)->bool
     if isWorkspace
     {
         let others = [
+            {name: "--export-api-dir", isGiven: options.exportDirectory.length != 0},
             {name: "--module-file", isGiven: options.moduleFile.length != 0},
             {name: "--module",      isGiven: options.module.length != 0},
             {name: "--directory",   isGiven: not options.directories.isEmpty()},

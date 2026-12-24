@@ -5,7 +5,7 @@ using Core
 
 // What a method that is not `const` does to its receiver, which tells whether a `let` accepts it.
 //
-// The code is only read, without the types of its variables. Only what is proven to write counts: `swc` lets a
+// The code is only read, without the types of its variables. Only what is proven to write counts: `swc-cpp` lets a
 // `let` call any method, so what cannot be followed is accepted.
 
 // What the code of a function reaches from its first parameters.

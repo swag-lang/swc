@@ -108,7 +108,9 @@ func isSame(left, right: *const IrModule)->bool => compileVariant(left, 0).call(
         Swag.require(verifyModule(ref source).isValid())
         var module       = source
         let constantSize = placeData(ref module)
-        Swag.require(verifyModule(ref module).isValid() and not (constantSize & 15) and constantSize <= module.data.count)
+        Swag.require(verifyModule(ref module).isValid() and
+                     not (constantSize & 15) and
+                     constantSize <= module.data.count)
         Swag.require(module.variables.isEmpty())
         Swag.require(isSame(ref module, ref source), Format.toString("%", seed).toString())
 
@@ -158,7 +160,9 @@ func isSame(left, right: *const IrModule)->bool => compileVariant(left, 0).call(
         dropped += source.variables.count - part.variables.count
         discard placeData(ref part)
         discard removeUnusedFunctions(ref rest, [1])
-        Swag.require(rest.variables.count == source.variables.count and verifyModule(ref part).isValid() and isSame(ref part, ref rest))
+        Swag.require(rest.variables.count == source.variables.count and
+                     verifyModule(ref part).isValid() and
+                     isSame(ref part, ref rest))
     }
 
     Swag.require(moved != 0 and dropped != 0)
@@ -206,7 +210,9 @@ func isSame(left, right: *const IrModule)->bool => compileVariant(left, 0).call(
     let code = module.functions[0].code.toSlice()
     Swag.require(code[0].imm == code[1].imm)
     Swag.require(code[2].imm >= size and code[3].imm != code[0].imm and code[4].imm != code[0].imm)
-    Swag.require(module.data[code[2].imm] == 5 and module.data[code[3].imm] == 6 and module.relocations[0].target == code[0].imm)
+    Swag.require(module.data[code[2].imm] == 5 and
+                 module.data[code[3].imm] == 6 and
+                 module.relocations[0].target == code[0].imm)
 }
 
 // Returns the place that each value of 16 bytes has once the data is placed, for values that start with a number,
@@ -358,5 +364,38 @@ func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64
         let target = place + 4 + #wrap cast #wrap (u64, cast #bit (s32, bits))
         Swag.require(module.data[target] == 77)
         Swag.require(bits != distance)
+    }
+}
+
+#test
+{
+    // Large arrays of zeros start where a vector fits, and two of them are never a multiple of a page apart.
+    var module: IrModule
+    module.data.resize(3 * 8193 + 40)
+    module.variables.add(IrVariable{0, 9, 4, false})
+    module.data[0] = 1
+    for i in 3_u64
+    {
+        module.variables.add(IrVariable{16 + i * 8193, 8193, 4, false})
+    }
+
+    var b = IrWriter.start(ref module, "f", .I64)
+    for i in 3_u64
+    {
+        discard b.op(.GlobalAddress, .I64, imm: 16 + i * 8193)
+    }
+
+    discard b.op(.GlobalAddress, .I64, imm: 0)
+    b.ret(b.integer(.I64, 0))
+    discard placeData(ref module)
+    let code = module.functions[0].code.toSlice()
+    for i in 3
+    {
+        Swag.require(code[i].imm % 32 == 0)
+        for k in i
+        {
+            let apart = (code[i].imm - code[k].imm) % 4096
+            Swag.require(apart >= 512 and apart <= 4096 - 512)
+        }
     }
 }

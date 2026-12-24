@@ -881,8 +881,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
+    let isOurs   = item.attributes.foreign != 0 and program.origins[item.attributes.foreign - 1].convention == .Swag
     var info     = FunctionInfo{
-        kind: hasBody ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
+        kind: hasBody or isOurs ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
@@ -914,9 +915,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
             return
         }
 
-        if info.isFallible or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+        if info.isFallible and not isOurs or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
         {
-            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible ? "a foreign function that can fail" : "a generic foreign function"})
+            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible and not isOurs ? "a foreign function that can fail" : "a generic foreign function"})
             return
         }
     }
@@ -2450,9 +2451,10 @@ private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeI
 
 private func collectParams(body: *Body, children: [..] const u32, params: *Array!{Parameter})
 {
-    let program    = body.program
-    let tree       = body.tree()
-    var hasDefault = not params.isEmpty() and params.back().init != 0
+    let program     = body.program
+    let tree        = body.tree()
+    var hasDefault  = not params.isEmpty() and params.back().init != 0
+    var withDefault = hasDefault ? params.back().name : 0_u32     // The last parameter with a default value
     for child in children
     {
         var param = Parameter{token: tree.node(child).token}
@@ -2519,13 +2521,15 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
                                program.types.kindOf(param.type) == .Variadic or
                                body.isPattern and
                                namesVariadic(body, typeNode)
+            let nameToken = kind == .SingleVarDecl ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
             if param.init != 0
             {
-                hasDefault = true
+                hasDefault  = true
+                withDefault = program.nameOf(body.unit, nameToken)
             }
             else if hasDefault and not param.isVariadic and not isCodeParam(program, body.unit, ref param)
             {
-                body.report(.SemaErrParameterDefaultValueNotLast, child)
+                body.report(.SemaErrParameterDefaultValueNotLast, child, {"sym", program.names.get(program.nameOf(body.unit, nameToken))}, {"value", program.names.get(withDefault)})
             }
 
             if kind == .SingleVarDecl
@@ -2555,7 +2559,8 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
 
         case .VarDeclList:
             collectParams(body, tree.listOf(child, 0), params)
-            hasDefault = params.back().init != 0
+            hasDefault  = params.back().init != 0
+            withDefault = params.back().name
 
         default:
             discard body.unsupported(child, "this parameter")

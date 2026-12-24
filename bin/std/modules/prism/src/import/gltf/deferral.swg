@@ -112,7 +112,7 @@ impl PrimitiveRecipe
 {
     // Builds the primitive from `ranges`, the decoded bytes of the ranges of its file, as the
     // importer builds a primitive it reads.
-    mtd const decode(ranges: [..] [..] const u8)->Primitive fail
+    mtd const decode(ranges: [..] const ([..] const u8))->Primitive fail
     {
         // The import counted the vertices and the indices against its own limits.
         var parser: Parser

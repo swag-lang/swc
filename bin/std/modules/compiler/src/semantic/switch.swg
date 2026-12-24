@@ -14,21 +14,21 @@ private struct CaseRange
 // Holds what a `switch` needs while its sections are lowered.
 private struct SwitchState
 {
-    node:     NodeId              // The statement
-    value:    Operand             // What is compared, or `Nothing` for conditions
-    after:    u32                 // Block that follows the statement
-    entries:  Array!{u32}         // Block of the statements of each section
-    tests:    Array!{u32}         // Block of the tests of each section, when the type of the value is compared
-    known:    Array!{Operand}     // Constants already met, without condition
-    places:   Array!{NodeId}      // Where each of them is written
-    ranges:   Array!{CaseRange}   // Ranges already met, without condition
-    facts:    Array!{u32}         // What is known before the statement
-    isStatic: bool                // The choice is made at compile time
-    tagged:   TypeId              // Tagged union whose case is compared, or `Invalid`
-    path:     u32                 // Its path, or zero
-    labels:   Array!{u32}         // Cases that lead to the current section, by place in the tag
-    isLoose:  bool                // Something else leads there too
-    isBroken: bool                // One of the values was refused
+    node:     NodeId                // The statement
+    value:    Operand               // What is compared, or `Nothing` for conditions
+    after:    u32                   // Block that follows the statement
+    entries:  Array!{u32}           // Block of the statements of each section
+    tests:    Array!{u32}           // Block of the tests of each section, when the type of the value is compared
+    known:    Array!{Operand}       // Constants already met, without condition
+    places:   Array!{NodeId}        // Where each of them is written
+    ranges:   Array!{CaseRange}     // Ranges already met, without condition
+    facts:    Array!{u32}           // What is known before the statement
+    isStatic: bool                  // The choice is made at compile time
+    tagged:   TypeId                // Tagged union whose case is compared, or `Invalid`
+    path:     u32                   // Its path, or zero
+    labels:   Array!{u32}           // Cases that lead to the current section, by place in the tag
+    isLoose:  bool                  // Something else leads there too
+    isBroken: bool                  // One of the values was refused
 }
 
 func lowerSwitch(body: *Body, node: NodeId)
@@ -41,7 +41,7 @@ func lowerSwitch(body: *Body, node: NodeId)
     let isGuarded = body.has(.Switch) or not body.isFollowed
     var state     = SwitchState{node: node}
     state.value = Operand.nothing()
-    let known   = saveFacts(body)
+    let known = saveFacts(body)
     if valueNode != 0
     {
         state.value = body.detach(settle(body, valueOfType(body, evaluate(body, valueNode)), valueNode))
@@ -675,7 +675,8 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
     let stored  = program.types.enumOf(state.value.type).underlying
     var hasZero = isAsked or
                   state.tagged != Native.Invalid or
-                  not TypeTable.isNumeric(program.types.storageKind(state.value.type)) and not program.types.allowsNull(stored)
+                  not TypeTable.isNumeric(program.types.storageKind(state.value.type)) and
+                  not program.types.allowsNull(stored)
     var isWhole = true
     for i in layout.memberCount
     {
@@ -702,7 +703,11 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
 
         isWhole = false
         let name = Format.toString("%.%", program.typeName(state.value.type).toString(), program.names.get(member.name))
-        body.report(.SemaNoteSwitchMissingEnumValue, state.node, {"value", name})
+        program.explain(.SemaNoteSwitchMissingEnumValue, {"value", name})
+        if layout.symbol != 0 and member.token != NoToken
+        {
+            program.reportToken(program.symbols[layout.symbol].unit, .SemaNoteSwitchMissingEnumValueHere, member.token)
+        }
     }
 
     // A cast can name zero when the enum does not.
@@ -758,6 +763,7 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
     let isType          = state.value.kind == .Type or isInfoPointer(program, state.value.type)
     let expected        = isType ? Native.Invalid : state.value.type
     var selected, other = 0_u32
+    var firstDefault    = 0_u32
     for child in tree.childList(node, Slot.CompilerSwitch.Cases)
     {
         let content = tree.child(child, Slot.CompilerSwitchCase.Body)
@@ -766,13 +772,15 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
             if other != 0
             {
                 outer.report(.SemaErrStaticSwitchMultipleDefault, child)
+                outer.report(.SemaNotePreviousDefaultCase, firstDefault)
             }
             else if isWhole
             {
                 outer.report(.SemaErrSwitchCompleteHasDefault, child)
             }
 
-            other = content
+            other        = content
+            firstDefault = child
             continue
         }
 

@@ -605,7 +605,14 @@ func applySpecialBinary(body: *Body, operator: TokenKind, left, right: Operand, 
         let isRightExact = takesExactly(body, ref onRight, other)
         if isLeftExact == isRightExact and first.function != other
         {
-            return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            body.report(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            for index in [first.function, other]
+            {
+                let symbol = deref ref program.symbols[program.function(index).symbol]
+                program.reportToken(symbol.unit, .SemaNoteCouldBe, symbol.token, {"sym", program.names.get(symbol.name)}, {"a-sym-fam", "a function"})
+            }
+
+            return Operand.error()
         }
 
         isRight = isRightExact and not isLeftExact
@@ -1046,7 +1053,7 @@ func literalStruct(body: *Body, type: TypeId, node: NodeId)->Operand
 // ------------------------------------------------------------------------------------------------
 // Elements
 
-// Gives a struct in a `let` the functions that write through it, as `swc` does for its elements.
+// Gives a struct in a `let` the functions that write through it, as `swc-cpp` does for its elements.
 private func asWritable(value: Operand)->Operand
 {
     var result = value
@@ -1319,7 +1326,7 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     var given = value
     if isFresh(value) or value.flags & .Temporary
     {
-        // As in `swc`, a part of a value without a name can be written, and the whole value is only read.
+        // As in `swc-cpp`, a part of a value without a name can be written, and the whole value is only read.
         let form   = tree.kindOf(insideParens(tree, tree.slot(node, 1)))
         let isPart = form == .MemberAccessExpr or form == .IndexExpr
         given.flags &= ~OperandFlags.Mutable
@@ -1338,6 +1345,12 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     let type = body.program.types.codeOf(Native.Void)
     let code = Operand{kind: .Code, type: type, first: cast(u32, body.codes.count - 1)}
     site.arguments.add(CallArgument{node: node, value: code, isEvaluated: true, isCode: true})
-    discard callSpecial(body, ref site, "opVisit", chooseSpecial(body, ref site, "opVisit"))
+    let choice = chooseSpecial(body, ref site, "opVisit")
+    let source = site.arguments[0].value
+    let first  = body.builder.target.code.count
+    body.builder.marks.changes.open += 1
+    discard callSpecial(body, ref site, "opVisit", choice)
+    body.builder.marks.changes.open -= 1
+    markVisit(body, source, first, tree.slot(node, 1), tree.slot(node, 3))
     return true
 }

@@ -48,8 +48,7 @@ impl SoundFile
     // keep their value, also beyond full scale, and one that is infinite or not a number is silence. A lossy codec
     // can go beyond full scale too, where [[Audio.SoundFile.decodePcm16]] saturates.
     //
-    // The frames are the same as those of [[Audio.SoundFile.decodePcm16]], which is faster on long sounds because
-    // it can share the work between threads. `consumer` borrows each chunk only until it returns; returning
+    // The frames are the same as those of [[Audio.SoundFile.decodePcm16]]. `consumer` borrows each chunk only until it returns; returning
     // `false` cancels the remaining work without failure.
     mtd const decodeFloat32(consumer: SoundFloat32Consumer)->void fail
         => try .decodeFloat32(0, .frameCount, consumer)
@@ -84,19 +83,19 @@ impl SoundFile
             return
         }
 
-        if .linkTable.isEmpty()
+        if (try .resolvePacketCodec()).canWriteFloat32
         {
-            discard try .decodeFloat32Run({0, .packets.count, firstFrame, frameCount}, consumer)
+            try .decodePackets!{f32}(firstFrame, frameCount, consumer)
             return
         }
 
-        for run in .linkRuns(firstFrame, frameCount)
+        var samples: Array!{f32}
+        try .decodePackets!{s16}(firstFrame, frameCount, func|ref samples, ref consumer|(part)
         {
-            if not (try .decodeFloat32Run(run, consumer))
-            {
-                return
-            }
-        }
+            samples.reserve(part.count)
+            widenPcm16(samples.storage(), part)
+            return consumer(Swag.makeSlice(samples.storage(), part.count))
+        })
     }
 
     // Decodes a selected range to a caller-owned buffer of interleaved Float32 samples.
@@ -165,59 +164,6 @@ impl SoundFile
 
             offset += wanted
         }
-    }
-
-    // Decodes the packets of one decoder. Returns false once `consumer` stops.
-    private mtd const decodeFloat32Run(run: PacketRun, consumer: SoundFloat32Consumer)->bool fail
-    {
-        let descriptor  = try .resolvePacketCodec()
-        let isNative    = descriptor.canWriteFloat32
-        let codec       = descriptor.create(.encoding, unwrap Swag.getContext().allocator, isNative ? .Float32 : .Pcm16)
-        let sampleBytes = isNative ? #sizeof(f32) : #sizeof(s16)
-        defer cast(*Codec, codec.buffer).destroy()
-        try codec.initialize(.packetConfig(run.beginPacket), .sampleRate, .channelCount)
-
-        var source = try .openSource(.ReadWrite)
-        let first  = .firstDecodedPacket(ref descriptor, run.beginPacket, run.firstFrame)
-        var range  = SampleRange{.leadingTrim + run.firstFrame - .packetStarts[first], run.frameCount}
-        var packetBytes: Array!{u8}
-        var narrow:      Array!{s16}
-        var samples:     Array!{f32}
-        for packet in .packets.toSlice()[first until run.endPacket]
-        {
-            let count = cast(u64, packet.sampleFrameCount) * .channelCount
-            samples.reserve(count)
-            var output = cast([*] u8, samples.storage())
-            if not isNative
-            {
-                narrow.reserve(count)
-                output = cast([*] u8, narrow.storage())
-            }
-
-            try readPacketSamples(codec, ref source, ref packetBytes, packet, .channelCount * sampleBytes, output, count * sampleBytes)
-            let {skipped, delivered} = range.take(packet.sampleFrameCount)
-            if not delivered
-            {
-                continue
-            }
-
-            if not isNative
-            {
-                widenPcm16(samples.storage(), Swag.makeSlice(narrow.storage(), count))
-            }
-
-            if not consumer(Swag.makeSlice(samples.storage() + skipped * .channelCount, delivered * .channelCount))
-            {
-                return false
-            }
-
-            if not range.framesLeft
-            {
-                break
-            }
-        }
-
-        return true
     }
 }
 

@@ -3,7 +3,7 @@
 
 using Core
 
-// Holds the results that a driver gives to the process that called it, with the values of `swc`.
+// Holds the results that a driver gives to the process that called it, with the values of `swc-cpp`.
 namespace ExitCode
 {
     const Success      = 0_s32     // Everything was accepted
@@ -14,7 +14,7 @@ namespace ExitCode
 
 // Runs a command on the sources that the options select, and returns an [[Compiler.Driver.ExitCode]].
 //
-// It writes the records of `swc` with `writer` and prints nothing itself. The records are the same whatever
+// It writes the records of `swc-cpp` with `writer` and prints nothing itself. The records are the same whatever
 // the number of threads, the durations aside.
 //
 // ```swag
@@ -194,7 +194,19 @@ private impl Session
             name = nameOfSources(.options, paths[0])
         }
 
-        var program = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
+        var program  = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
+        var set: ModuleSet
+        var imported = ImportedSources{.options, ref set}
+        if not isReadOnly(.options.command) and (.options.importModules.count or .options.importFiles.count)
+        {
+            if not set.loadInterfaces(.options, .writer)
+            {
+                return ExitCode.CompileError
+            }
+
+            program.imports = imported.importsOf(0, .writer)
+        }
+
         .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
@@ -291,7 +303,7 @@ private impl Session
         var done   = 0_u64
         if .options.command == .Doc
         {
-            done = DocumentationWriter{.options, .writer, ref set}.run()
+            done = DocumentationWriter{.options, .writer, ref set, ImportedSources{.options, ref set, isShared: true}}.run()
         }
         else
         {
@@ -417,7 +429,7 @@ private impl ModuleQueue
         .done   += .writer.errorCount == errors ? 1 : 0
     }
 
-    // What needs a wrong module would repeat its errors, and `swc` stops there too.
+    // What needs a wrong module would repeat its errors, and `swc-cpp` stops there too.
     mtd isStopped()->bool => .writer.errorCount != 0 and not isReadOnly(.options.command)
 }
 

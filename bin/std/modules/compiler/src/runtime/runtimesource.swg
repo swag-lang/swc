@@ -66,13 +66,15 @@ namespace Fault
     // processor refused. The kernel ends the signal first, so this stop is like any other.
     //
     // Each row holds an offset in the code, then the position from there on in its upper half. The code of the
-    // program starts at `base` with this routine, and the last row is its end.
+    // program starts at `base` with this routine, and the last row is its end. The code before the first row reads and
+    // writes bytes for a function, and leaves the stack as it is: the place is the one of its call.
     func handle(signal: s32, info, context, rows: u64, count: u32, base: u64)
     {
         let registers = cast([*] u64, context + 40)
         let known     = cast([*] const u64, rows)
-        let place     = registers[16] - #wrap base
+        var place     = registers[16] - #wrap base
         var position  = 0xFFFF_FFFF_u64
+        if place < known[0] & 0xFFFF_FFFF { place = deref cast(*const u64, registers[15]) - #wrap base - #wrap 1 }
         if count != 0 and place < known[count - 1] & 0xFFFF_FFFF
         {
             var low  = 0_u32
@@ -458,7 +460,7 @@ namespace Text
 
 namespace Stop
 {
-    // The exit code of a program that `swc` builds, after a panic.
+    // The exit code of a program that `swc-cpp` builds, after a panic.
     const ExitCode = 102_s32
 
     // A source of the program, as `nativeruntime.swg` writes it. The places count from the start of the table.

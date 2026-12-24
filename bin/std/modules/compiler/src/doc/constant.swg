@@ -31,18 +31,14 @@ private const MaxConstantDepth = 32_u32
 // Returns whether a condition of the source holds.
 func evaluateCondition(table: *const ScopeTable, file: u32, place: DeclId, node: NodeId)->Answer
 {
-    if table.semantics and table.files[file].module == 0
-    {
-        let answer = table.semantics.evaluate(file, node)
-        if answer != .Unknown
-        {
-            return answer
-        }
-    }
-
     var reader = ConstantReader{table: table}
     let value  = reader.read(file, place, node)
-    return value.kind != .Bool ? .Unknown : value.number ? .Yes : .No
+    if value.kind == .Bool
+    {
+        return value.number ? .Yes : .No
+    }
+
+    return table.semantics and table.files[file].module == 0 ? table.semantics.evaluate(file, node) : .Unknown
 }
 
 // Returns the value of an integer, unless only a compilation can tell.

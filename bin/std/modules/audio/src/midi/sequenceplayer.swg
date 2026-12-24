@@ -165,7 +165,7 @@ private impl SequencePlayer
 
 public impl ISampleSource for SequencePlayer
 {
-    mtd impl readFrames(firstFrame: u64, samples: [..] s16)
+    mtd impl readFrames(firstFrame: u64, samples: [..] f32)
     {
         .lock.lock()
         defer .lock.unlock()

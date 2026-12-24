@@ -15,16 +15,15 @@ their proper reports and Git history.
 
 Each domain has one `<scope>[.<subscope>...].md` file, named for where the work will be fixed.
 Use the narrowest real owner. Examples include `std.truetype`, `std.pixel.image`,
-`app.scope.midi`, and `compiler.command.doc`. Cross-cutting operating-system portability belongs
+`app.scope.midi`, and `std.gui.markdown`. Cross-cutting operating-system portability belongs
 in [platform.portability.md](platform.portability.md).
 
 Design specifications and images live in [docs/design/](../docs/design/README.md). Their
 unfinished work follows the same domain file format as the rest of the backlog.
 
-The compiler written in Swag, `swcs`, is in [std.compiler.md](std.compiler.md). What concerns only the
-C++ compiler, `swc`, is in [src/backlog/](../src/backlog/README.md), next to its sources, and goes away with
-them. Do not mix the two: record a problem in the file of the compiler that shows it. When both show it, record
-it in `std.compiler.md`, and name the entry of `swc` in `Related:`.
+Everything about the compiler, `swc`, is in [std.compiler.md](std.compiler.md): its commands, its semantic
+layer, its safety rules, its backends and its optimizer. Entries name `swc`, its commands and its sources only.
+The retired C++ compiler has no entry here.
 
 The table below is a navigation index, ordered by file name. Add or remove a row with its domain
 file. Do not add status, dates, or progress summaries to the index.
@@ -81,7 +80,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [runtime.allocator.md](runtime.allocator.md) | Runtime allocator |
 | [std.assets.md](std.assets.md) | Asset pipeline in `std/prism`: streaming, packs and cooking |
 | [std.audio.md](std.audio.md) | `std/audio` |
-| [std.compiler.md](std.compiler.md) | `std/compiler`, the self-hosted Swag compiler |
+| [std.compiler.md](std.compiler.md) | `std/compiler` and `swc`, the Swag compiler |
 | [std.core.md](std.core.md) | `std/core` |
 | [std.gui.html.md](std.gui.html.md) | HTML engine in `std/gui` |
 | [std.gui.markdown.md](std.gui.markdown.md) | Markdown engine in `std/gui` |

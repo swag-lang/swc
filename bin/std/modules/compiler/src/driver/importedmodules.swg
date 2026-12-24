@@ -10,6 +10,12 @@ struct ImportedModule
     needs:    Array!{u32}                // Those of the same list that it needs itself
     shared:   maybe *SourceSet           // Its sources, which the programs of a command share
     messages: Array!{DiagnosticList}     // What this program says about each source
+    library:  String                     // Absolute path of the library that goes with the interface, or nothing for a module made from its sources
+    isStatic: bool                       // That library is an archive
+    module:   String                     // Name of the module in the imports
+    location: String                     // Where an import of another module finds it
+    home:     String                     // Absolute directory of the module
+    name:     String                     // Name of that library in the interface
 }
 
 impl ImportedModule
@@ -57,6 +63,17 @@ impl ImportedSources
         {
             let setup    = ref .set.modules[other]
             var imported = ImportedModule{space: setup.space, shared: .sourcesOf(other, writer)}
+            let above = String.from(Path.directoryName(setup.directory) orelse "")
+            imported.module   = setup.name
+            imported.home     = setup.directory
+            imported.location = .options.root.length and Path.equals(above, Path.combine(.options.root, "std", "modules")) ? String.from("swag@std") : above
+            if setup.isInterface and setup.artifact != .Export
+            {
+                imported.name    = setup.config.name orelse ""
+                imported.isStatic = setup.artifact == .StaticLibrary
+                imported.library = Path.combine(setup.directory, libraryFile(imported.name.toString(), setup.artifact == .StaticLibrary, .options.os))
+            }
+
             for ref unit in imported.sources().units
             {
                 imported.messages.add(#copy unit.diagnostics)
@@ -86,9 +103,10 @@ impl ImportedSources
         if not .isRead[index]
         {
             .isRead[index] = true
-            let source = Path.combine(.set.modules[index].directory, "src")
+            let setup  = ref .set.modules[index]
+            let source = Path.combine(setup.directory, "src")
             let cached = ref .caches[index]
-            if .cache.length and Directory.exists(source)
+            if .cache.length and setup.kept.isEmpty() and Directory.exists(source)
             {
                 cached.open(.cache, .options, source, .script != null ? .script.stampOfSources(source) : 0)
                 if not .options.isRebuild and cached.load(ref .read[index], .options.workers)
@@ -100,7 +118,11 @@ impl ImportedSources
             var everything: Options     // Selects every source
             var paths:      Array!{String}
             everything.directory = .options.directory
-            if Directory.exists(source)
+            if not setup.kept.isEmpty()
+            {
+                paths = setup.kept
+            }
+            else if Directory.exists(source)
             {
                 appendDirectory(ref paths, ref everything, source, writer)
             }

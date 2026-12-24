@@ -130,7 +130,7 @@ impl ISource for Source
 {
     mtd impl decompresses(_: Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Read, completions: *CompletionQueue)
+    mtd impl submit(reads: [..] const (*Read), completions: *CompletionQueue)
     {
         .prepareCallback()
         var failed: Array!{*Read}

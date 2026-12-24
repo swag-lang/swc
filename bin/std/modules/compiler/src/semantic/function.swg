@@ -32,6 +32,12 @@ func lowerProgram(program: *Program)
         program.testGuard = addTestGuard(program)
     }
 
+    if program.describesLinks
+    {
+        // The programs of the process share its state.
+        discard loadContext(program)
+    }
+
     lowerNeeded(program)
     checkEntryPoints(program)
     runAtBuild(program)
@@ -108,6 +114,7 @@ private func checkEntryPoints(program: *Program)
         if known != NoValue
         {
             program.report(info.unit, .SemaErrAlreadyDefined, info.node, {"tok", "#main"})
+            program.report(program.function(known).unit, .SemaNoteOtherDefinition, program.function(known).node, {"tok", "#main"})
         }
 
         known = cast(u32, i)
@@ -202,6 +209,12 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Entry
     {
         lowerEntry(program, index)
+        return
+    }
+
+    if info.attributes.foreign != 0
+    {
+        lowerImported(program, index)
         return
     }
 
@@ -350,8 +363,10 @@ func lowerFunction(program: *Program, index: u32)
 
     closeFunction(ref body, info)
     body.dropLocals(body.captured)
+    let isClean = program.errors == hadErrors and program.quiet == 0
     body.reportUnused()
     reportContracts(ref body, info)
+    let errors = program.errors
     body.builder.finish()
     guardWrites(ref body)
     let target = targetOf(program, index)
@@ -378,6 +393,11 @@ func lowerFunction(program: *Program, index: u32)
 
     deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
+
+    if isClean and program.errors == errors and errors != hadErrors and isComplete(ref program.module.functions[target])
+    {
+        program.spare.add(target, ref body.unused)
+    }
 
     // One that only uses what was refused elsewhere has no error of its own, and lacks some of its code.
     let isWhole = program.errors == hadErrors and isComplete(ref program.module.functions[target])

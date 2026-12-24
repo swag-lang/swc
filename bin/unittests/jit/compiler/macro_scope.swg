@@ -174,7 +174,7 @@ func runNestedBlock()->bool
 
 func runGenericAliasFold()->bool
 {
-    let values = [1, 2, 3]
+    var values = [1, 2, 3]
     var sum    = 0
     genericAliasFold(values, 10, ref sum)
     {
@@ -218,7 +218,7 @@ func runMemberMacroWithPositionalThenNamedArg()->bool
 
 func runQualifiedGenericMacro()->bool
 {
-    let values = [1, 2, 3]
+    var values = [1, 2, 3]
     var sum    = 0
     QualifiedMacroScope.fold(values, 10, ref sum)
     {

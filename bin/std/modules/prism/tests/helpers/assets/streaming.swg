@@ -108,7 +108,7 @@ impl Streaming.ISource for FakeSource
 {
     mtd impl decompresses(_: Streaming.Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
     {
         .completions = completions
         .batches     += 1

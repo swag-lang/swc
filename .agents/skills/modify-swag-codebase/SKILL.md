@@ -1,6 +1,6 @@
 ---
 name: modify-swag-codebase
-description: Modify, refactor, fix, test, and validate the Swag compiler repository. Use whenever changing C++ compiler sources, Swag language features, unit tests, examples, build scripts, or other code in this repository; it enforces root-cause fixes, project C++ rules, test placement.
+description: Modify, refactor, fix, test, and validate the Swag compiler repository. Use whenever changing the sources of the compiler, Swag language features, unit tests, examples, build scripts, or other code in this repository; it enforces root-cause fixes and test placement.
 ---
 
 # Modify The Swag Codebase
@@ -54,14 +54,8 @@ for agent working files, and do not add ignore rules to hide them.
 
 Keep the project's normal build outputs in their established locations. For a preserved or
 instrumented compiler, place its copy outside the checkout and configure its resource paths
-explicitly; `swcs` finds `bin/` from its own directory or from the current one.
-For a custom MSBuild target, redirect both final outputs (`SwcOutputDir`/`OutDir`) and
-intermediates (`IntDir`) outside the checkout. Changing `TargetName` can create extra `.pch`,
-`.ilk`, and `.recipe` files in `IntDir` even when the executable goes elsewhere. Prefer copying
-a completed normal build outside the checkout when no separate intermediate tree is needed.
-For a separate MSBuild tree that is not a worktree, prefer a session directory such as
-`%LOCALAPPDATA%/swc-agent-builds/<session>` outside the operating system's temporary directory
-as well: MSBuild warns that temporary output or intermediate roots can impair incremental builds.
+explicitly; `swc` finds `bin/` from its own directory or from the current one.
+To build another version of `swc`, give `swc build` an `--out-dir` outside the checkout.
 Run temporary reproducers from the external scratch directory, with absolute compiler and source
 paths, and set output/cache directories where supported so default paths cannot create artifacts
 in the checkout. Permanent regression tests and deliberately maintained result artifacts belong
@@ -83,19 +77,15 @@ folder and in `git worktree list`, and remove them easily.
 Once a branch is merged or abandoned, remove its worktree with `git worktree remove` and delete
 its branch. Do not leave a worktree or a branch behind when the work it holds is finished.
 
-Use a Release compiler build only when validation requires one or the user requests it.
-Release disables whole-program optimization and LTCG to keep iteration practical.
-
 ## Keep The Compiler Version Stable During Ordinary Changes
 
-[src/Main/Version.h](../../../src/Main/Version.h) carries the compiler identity, which is part
-of the key of the caches the compiler fills. Keep `SWC_BUILD_NUM` at its current value during
-ordinary source changes, including optimization iterations. Change it only for an explicit
-release or cache-identity decision, not for each code batch.
+[version.swg](../../../bin/std/modules/compiler/src/version.swg) holds the version that a program can read.
+Keep its build number during ordinary source changes, including optimization iterations: only
+`python tools/tool.py swc package` increments it, for a release.
 
 When a changed compiler may produce different cached artifacts, isolate or clear the affected
 caches before validating it against an older binary's output. The compiler cache can be cleared
-with `swcs clean --cache`; use the checkout-local compiler and avoid deleting another
+with `swc clean --cache`; use the checkout-local compiler and avoid deleting another
 session's live artifacts. A stable build number alone cannot distinguish those binaries, so do
 not trust a cached result as evidence of the new compiler's behavior.
 
@@ -168,12 +158,11 @@ identifier does not.
 
 ## Keep One Backlog Per Domain
 
-The whole backlog lives in [backlog/](../../../backlog/) — nowhere else, except what concerns only
-the C++ compiler, which lives in [src/backlog/](../../../src/backlog/README.md) and is deleted with its sources. Each domain has one file
+The whole backlog lives in [backlog/](../../../backlog/) — nowhere else. Each domain has one file
 that contains only unresolved outcomes and the minimum evidence needed to act. Read
 [backlog/README.md](../../../backlog/README.md) for the inventory and entry format.
 
-- `src/backlog/compiler.command.doc.md`, `compiler.optimization.md`, `std.gui.html.md`,
+- `backlog/std.compiler.md`, `std.gui.html.md`,
   `app.scope.midi.md`, and their peers are split by the domain where the issue will be
   investigated or fixed, not by the task that noticed it.
 - `backlog/platform.portability.md` is the cross-domain exception: every operating-system backend, product
@@ -192,7 +181,9 @@ place and keep its identifier.
 
 ## Establish The Applicable Rules
 
-1. Read [references/cpp-coding-rules.md](references/cpp-coding-rules.md) before designing or editing C++.
+1. Read [the design of the compiler](../../../docs/design/compiler/README.md) before changing its module.
+   Compare its time and its peak memory before and after a change to a stage that every build runs. Give each
+   iteration cap, search window and growth limit of the optimizer a named constant with its purpose.
 2. Read [../write-swag-compiler-messages/SKILL.md](../write-swag-compiler-messages/SKILL.md) before changing any English text emitted to users.
 3. Inspect nearby code and tests before deciding where the change belongs.
 4. Preserve unrelated working-tree changes.
@@ -205,19 +196,18 @@ place and keep its identifier.
 
 ## Add Tests At The Correct Boundary
 
-Three test surfaces exist, and they are not interchangeable:
+Two test surfaces exist, and they are not interchangeable:
 
 | Surface | Location | What belongs there |
 | --- | --- | --- |
 | Language suites | `bin/unittests/<suite>/` | The language and the compiler, reduced to a standalone source |
-| C++ unit tests | `src/Unittest/` | Compiler internals reachable from C++ alone |
-| Module tests | `<module>/tests/` | The behavior a `bin/` module or application publishes |
+| Module tests | `<module>/tests/` | The behavior a `bin/` module or application publishes, and the internals of the compiler module |
 
 `unittests` names the language suites and nothing else. A module never has one: its tests live in
 `tests/`, beside `src/`, whether the module sits under `bin/std/modules` or under `bin/apps`.
 
 - Add relevant tests for every new Swag language feature under the appropriate `bin/unittests` folder.
-- Put C++ unit tests in `src/Unittest`.
+- Put the tests of the internals of the compiler in `bin/std/modules/compiler/tests`.
 - Keep each individual test below 40 seconds of runtime, excluding compilation time.
 - Judge a test by assertions on its result. Measure execution time outside the test runner's cases.
   Use timestamps or a controlled clock as inputs when testing time-dependent behavior. Let the
@@ -335,9 +325,7 @@ finished until they would.
 - Watch it fail without the fix before keeping it. A test that passes either way records nothing.
 - Reduce it to the language construct. A suite source is standalone: a case that still needs
   `gui` to reproduce is a `bin/std` test, not a suite test.
-- Record an entry in the backlog of the compiler that shows it ([swcs](../../../backlog/std.compiler.md) or
-  [swc](../../../src/backlog/README.md)) when
-  the case genuinely does not reduce, saying why. That is the only accepted outcome other than a
+- Record an entry in [std.compiler.md](../../../backlog/std.compiler.md) when the case genuinely does not reduce, saying why. That is the only accepted outcome other than a
   new test.
 
 This is also what makes validation cheaper over time. As long as a class of regression can only be

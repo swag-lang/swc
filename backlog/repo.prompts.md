@@ -23,6 +23,11 @@ must not cost memory and memory must not cost speed, so measure both before clai
 quantitative win. Campaign 7 covers `bin/runtime/` and the standard modules used by shipped
 applications, in substance and presentation alike; a formatter pass alone completes neither.
 
+The compiler of every campaign is `swc`, written in Swag: its module is `bin/std/modules/compiler` and its
+program is `tools/compiler/swc`. `python tools/tool.py swc` builds it with its predecessor, in release and in
+devmode, and the other commands of `tools/tool.py` use it. Open work of the compiler is in
+[std.compiler.md](std.compiler.md).
+
 ## Common rules
 
 These rules apply to every campaign. A prompt that departs from one says so explicitly.
@@ -34,7 +39,7 @@ These rules apply to every campaign. A prompt that departs from one says so expl
   only when it reproduces a specific failure or answers the next implementation question.
 - Work in coherent batches. Do not rebuild or retest after each edit or failed hypothesis; rebuild
   early only when the next edit depends on current compiler output, generated code, a crash, or a
-  diagnostic. When the batch is complete, inspect the diff, build only the executable whose inputs
+  diagnostic. When the batch is complete, inspect the diff, build only the programs whose inputs
   changed, and run the smallest focused check that can catch its regression, following
   validate-swag-changes. Reverted trials need no validation. Commit each retained batch with its
   tests and documentation.
@@ -48,8 +53,9 @@ These rules apply to every campaign. A prompt that departs from one says so expl
   and do not park it in the backlog or the report. A prompt's restrictions on planned work never
   prevent such a repair. A failed idea with no defect is simply reverted. A genuine external
   blocker is described precisely and does not complete the campaign.
-- Keep `SWC_BUILD_NUM` unchanged unless the prompt says otherwise. Isolate or clear caches when an
-  older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
+- Keep the build number of `bin/std/modules/compiler/src/version.swg` unchanged: only
+  `python tools/tool.py swc package` increments it, for a release. Clear the kept code of the scripts with
+  `swc clean --cache` when an older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
   outside the checkout.
 - The backlog records unresolved work. Add an entry only for a
   new, concrete, actionable issue not already recorded; update one only when new evidence changes
@@ -63,7 +69,7 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
-Validate the repository on Windows first, then on native Linux. Use the Release compiler for
+Validate the repository on Windows first, then on native Linux. Use the release swc for
 campaign builds and tests under bin/. On Windows, validate both release and devmode program
 configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
 program configuration as independent choices when diagnosing a failure.
@@ -75,7 +81,7 @@ Execution order
    Read AGENTS.md, modify-swag-codebase, validate-swag-changes, and the applicable launcher
    guidance in tools/README.md. Work in the main checkout on master. Record the starting
    commit, git status, existing local changes, and toolchain versions. Preserve local work.
-   Keep logs outside the checkout and reuse valid incremental objects and caches.
+   Keep logs outside the checkout.
    Review the dependency layers described in bin/PORTABILITY.md when a change touches native imports.
 
    For a local Windows session, including a resumed campaign, keep the unlocked desktop
@@ -87,15 +93,13 @@ Execution order
    Keep manual locking and managed policies in force. If the desktop becomes unavailable,
    record the affected checks and resume them on the active desktop.
 
-   Increment SWC_BUILD_NUM in src/Main/Version.h by one before the first build. Keep that
-   number for both hosts and resumed sessions. Record each resulting Release compiler's hash.
-   Use the checkout-local Windows compiler and a native Linux compiler built from the same
-   committed sources. Keep each host's build outputs and caches separate.
+   Record the hash of the release swc of each host. Build both from the same committed sources, each
+   one in its own checkout, and keep each host's build outputs and caches separate.
 
-2. On Windows, run shared step A to build the Release compiler and the bin/ workspaces.
+2. On Windows, run shared step A to build swc and the bin/ workspaces.
    Also compile the core standard module once with `--debug` to verify debug output generation;
    this is a compilation check, not an additional test pass.
-3. Run repository maintenance once with the Release compiler. Rebuild only targets whose
+3. Run repository maintenance once with the release swc. Rebuild only targets whose
    inputs changed during maintenance.
 4. On Windows, run shared step B, then the host checks in release and devmode.
    Resolve failures and commit the validated batch on master. Prefix campaign commits with
@@ -118,7 +122,7 @@ exactly which checks remain pending.
 
 Shared build and test pass
 
-   A. Build the Release compiler incrementally, then build std, examples, apps and reference
+   A. Build swc and run the tests of its module, then build std, examples, apps and reference
       in that order. Start with the aggregate commands below. The
       workspaces handle dependency builds, including the runtime. Test-only fixtures,
       scripts and expected diagnostics are covered at the test or smoke boundary that
@@ -126,8 +130,8 @@ Shared build and test pass
 
    B. Run the functional and golden passes separately. The functional pass includes scale cases.
       Run lexer, parser, sema, jit, safety, sanity, native and workspace fixtures with the
-      Release compiler. The launcher schedules C++ unit tests only with the DevMode
-      compiler. Use those tests as a focused check for a suspected compiler defect.
+      release swc. Use the tests of the compiler module as a focused check for a suspected
+      compiler defect.
       Headless fixtures always render on CPU. Run the golden pass once per host in release,
       the configuration selected by the golden launcher.
       Clear any golden-continue override. Finish independent groups after a failure, then narrow
@@ -139,11 +143,11 @@ Shared build and test pass
       --module. A panic still hides the later tests of its own file, so rerun that file after the
       fix. Lower --workers when another heavy pass shares the machine.
 
-   On Windows, resolve MSBuild from PATH or the Visual Studio installation.
+   On Windows
 
-     A. MSBuild.exe swc.sln /t:Build /m /p:Configuration=Release /p:Platform=x64
+     A. python tools/tool.py swc check
         python tools/tool.py build -bc release
-        python tools/tool.py std build core -bc release --debug --rebuild
+        python tools/tool.py std build core -bc release --debug
      B. For release, then devmode:
         python tools/tool.py batches -bc <configuration>
         python tools/tool.py unittests -bc <configuration> --keep-going
@@ -154,21 +158,19 @@ Shared build and test pass
 
    In WSL 2
 
-     A. python tools/tool.py wsl --release build
+     A. python tools/tool.py wsl exec python3 tools/tool.py swc check
         python tools/tool.py wsl exec python3 tools/tool.py <workspace> build -bc release
         Run the workspace command in order for std, examples, apps and reference.
-        python tools/tool.py wsl exec python3 tools/tool.py std build core -bc release --debug --rebuild
+        python tools/tool.py wsl exec python3 tools/tool.py std build core -bc release --debug
      B. python tools/tool.py wsl exec python3 tools/tool.py batches -bc release
         python tools/tool.py wsl exec python3 tools/tool.py unittests -bc release --keep-going
         python tools/tool.py wsl exec python3 tools/tool.py examples test -bc release
         python tools/tool.py wsl exec python3 tools/tool.py reference test -bc release
         python tools/tool.py wsl exec python3 tools/tool.py batches --goldens
 
-   The WSL wrapper sets the compiler and runtime paths. The shared tool uses the Linux
-   checkout's normal incremental outputs for both builds and tests. On a native Linux
-   host, run the Python commands directly. Build with python3 tools/tool.py compiler
-   --build-dir <external path> --configuration release, copy bin/runtime beside the compiler,
-   then set SWAG_PATH to <checkout>/bin and SWC_COMPILER to the external Release swc executable.
+   The WSL wrapper sets the paths. The shared tool uses the outputs of the Linux checkout for both
+   builds and tests. On a native Linux host, run the Python commands directly. tools/README.md says
+   which base builds swc on a machine that has none.
 
 Failure diagnosis and reruns
 
@@ -191,15 +193,15 @@ Failure diagnosis and reruns
 
    Use the equivalent tool.py commands on Linux. Reproduce on the failing host with the
    original program configuration. If a compiler defect is suspected, switch only the focused
-   reproducer to swc.dm.exe on Windows or swc.dm on Linux. Keep the same -bc value to test the
+   reproducer to the devmode swc, which dm selects. Keep the same -bc value to test the
    same program configuration. Compare configurations on the focused reproducer when relevant.
    Confirm the correction in each affected configuration and resume from the affected stage.
    Use assertions and runner status to validate tests. Keep test code free of prints, log
    checks and output files used as pass markers.
 
    Group failures by root cause. Fix them in batches, add focused regression coverage where
-   needed, and verify the failing boundary first. Rebuild a compiler only when the batch
-   changes its inputs, and use the existing incremental build. Rerun failed, newly
+   needed, and verify the failing boundary first. Rebuild swc only when the batch
+   changes its inputs. Rerun failed, newly
    unblocked, unvisited and invalidated work. A workspace-only fix ordinarily affects its
    own checks and any affected consumers. Broaden reruns when the change can reach shared
    behavior or the impact is uncertain. Keep independent green evidence. Investigate
@@ -239,13 +241,11 @@ Host integrations
 
 Repository maintenance
 
-   - Run python tools/tool.py format, then clang-format on project-owned .cpp, .h and .inc files
-      under src/, excluding vendored mimalloc. Review the diff and verify that a second pass
-     of each formatter is idempotent.
+   - Run python tools/tool.py format. Review the diff and verify that a second pass changes nothing.
    - Run python tools/tool.py docs -bc release to generate std and reference help. Review the diff and
      verify idempotence with a second generation. On a Linux-only host, use Release format
      -d bin and doc --workspace <bin/std or bin/reference>
-     --doc-output-dir bin/help --rebuild -bc release for target-specific validation. The
+     --doc-output-dir bin/help -bc release for target-specific validation. The
      canonical help publication also needs the mixed-target sequence in python tools/tool.py docs.
    - Review backlog entries and actionable TODO/FIXME/HACK/XXX markers. Keep the backlog
       limited to unresolved outcomes and remove completed or disproved entries. Clean only
@@ -258,7 +258,7 @@ Progress and final report
    the current command and the next one. When reporting test counts, use runner evidence
    and count reruns separately. Keep validation checks separate from test-case totals.
 
-   Report the final revision and build number, the result of each pass, the focused reruns,
+   Report the final revision and the hash of each swc, the result of each pass, the focused reruns,
    and any blockers. If work remains, record the exact next command and resume from it.
 ```
 
@@ -268,8 +268,8 @@ Progress and final report
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
-Read AGENTS.md, its applicable skills, and the open work in src/backlog/compiler.build.md,
-src/backlog/compiler.codegen.md and src/backlog/compiler.optimization.md.
+Read AGENTS.md, its applicable skills, docs/design/compiler/README.md, and the open work in
+backlog/std.compiler.md, starting with std.compiler.012.
 
 Improve the Swag backend until ordinary Swag programs reach or exceed comparable production
 compilers. Choose work by its impact on real callers and by how widely the mechanism applies.
@@ -308,7 +308,7 @@ SIMD, different runtime or best shipping configuration that changes those contra
 Describe missing tools or platforms precisely.
 
 Verify the same outputs or checksums before comparing execution. Look at the final native
-disassembly and use Micro to explain the Swag lowering. Identify the actual inlined or
+disassembly, and at the IR of swc before and after its optimizer to explain the Swag lowering. Identify the actual inlined or
 out-of-line region, trip counts, dependencies, loads, stores, spills, calls and branches.
 Weight the changed path by its executions. Check matching and mismatching inputs and shared
 paths reached by the change. Instruction counts and assembly similarity alone do not establish
@@ -319,7 +319,7 @@ WORK IN FOCUSED ROUNDS
 
   1. State the observed cost, the relevant compiler reference, the general property that
      could remove the cost, and the observable behavior that the property preserves.
-  2. Preserve the baseline compiler and its adjacent runtime outside the checkout. Capture
+  2. Preserve the baseline swc outside the checkout, and the revision of its sources. Capture
      the baseline code of the target and the reachable hot paths relevant to the mechanism.
      Keep sources, options and inputs identical across Swag revisions. Force regeneration
      and isolate caches and output directories. Keep build and toolchain identities.
@@ -367,7 +367,7 @@ Git history and the session report.
 Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a long campaign on Swag's safety guarantees. Read AGENTS.md and the skills it
-points to first, then src/backlog/compiler.safety.md, src/backlog/compiler.build.md, and the language
+points to first, then docs/design/compiler/README.md, backlog/std.compiler.md, and the language
 reference page bin/reference/modules/language/src/013_004_borrowing.swg, which states what the
 language currently guarantees.
 
@@ -395,12 +395,12 @@ The classes that must be caught at compile time, with no annotation:
     a container store, or a captured closure.
 
 The current tests exercise all four classes. Open ownership, escape and invalidation cases are
-tracked in src/backlog/compiler.safety.md and backlog/language.design.md. The borrow rules live in
-src/Compiler/Sema/Helpers/SemaEscape.cpp, are always on, and consult no attribute and no build
+tracked in backlog/std.compiler.md and backlog/language.design.md. The borrow rules live in
+bin/std/modules/compiler/src/analysis (borrowanalyzer.swg and its neighbours), are always on, and consult no attribute and no build
 configuration - they are the language, and the reference says so. What stays under
-#[Swag.Sanity] is the other half: the backend analyses that PROVE a runtime fault (division by
+#[Swag.Sanity] is the other half: the analyses of the IR that PROVE a runtime fault (division by
 zero, overflow, null dereference, constant out-of-bounds, undefined read, use after free, use
-after move) in src/Backend/Sanitizer/Checks. Tests live in bin/unittests/sanity - borrow_escape,
+after move), in valueanalyzer.swg and releaseanalyzer.swg of the same directory. Tests live in bin/unittests/sanity - borrow_escape,
 borrow_invalidation, collection_mutation - and bin/unittests/safety.
 
 Read those entries before choosing a round. Exercise both missed faults and incorrect rejections.
@@ -458,8 +458,8 @@ RULES
   - A language rule must reach the same verdict in every build configuration, so never branch it on
     something the configuration also drives. Testing '#[Inline]' is the trap: it reads like a
     property of the callee and behaves like a property of the build, and it made a view visible in
-    devmode and invisible in release. Ask what actually happened - an expanded call no longer
-    resolves to a CallExpr - instead of asking what was requested. Run the focused cases with
+    devmode and invisible in release. Ask what actually happened to the call instead of asking
+    what was requested. Run the focused cases with
     `-bc release` and `-bc devmode` explicitly.
   - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
     Measure it.
@@ -488,16 +488,16 @@ investigation when they are needed. If a change needs timing to establish that i
 try a change whose saving can be proved from the code.
 
 You are running a compiler-speed campaign on swc. Read AGENTS.md and the skills it points to first.
-Search `src/backlog/compiler.build.md` and `src/backlog/compiler.optimization.md` for unresolved entries
+Search `backlog/std.compiler.md` for unresolved entries, such as 013, 024, 025, 029 and 030,
 about compilation time or compiler work. Confirm each lead against current code, and check Git
 history and any available prior reports before repeating an experiment. Start editing compiler
 code after this review.
 
-DEVMODE COMPILER ONLY
+CORRECTNESS REFERENCE
 
-Build and validate planned speed work only with the DevMode compiler, `bin/swc.dm.exe`.
-Use an existing recent green DevMode campaign as the correctness reference. Do not build
-`bin/swc.exe` for this campaign; it does not measure compilation timings.
+Validate planned speed work with the devmode swc, whose guards show an invalid access that the
+release one hides. Use a recent green run as the correctness reference. swc builds itself, so
+three generations must also be identical, with one thread and with several.
 
 GOAL
 
@@ -514,17 +514,14 @@ measured command. The same source inputs must go through the same required compi
 produce equivalent output. A cache or pipeline change belongs to another campaign even if it
 improves one of the edit-loop numbers below.
 
-Targets and historical context from the 2026-09-25 comparison with Release build 1150
-and six workers:
+Targets, with the release swc and six workers:
 
-  - Full `std/core` rebuild (360 files): 2.241 s. Target under 1.0 s.
-  - Warm no-op build of the same: 42 ms. Guardrail under 100 ms; not an optimization target here.
-  - Edit one file in core, rebuild: 1.935 s. Use it to expose repeated compiler work, but do not
-    solve it with cache or invalidation changes in this campaign.
-  - Hello world, source to linked executable: 126 ms. Target under 50 ms.
+  - Full `std/core` build: under 1.0 s.
+  - Hello world, source to linked executable: under 50 ms.
 
-Use the historical values to select compiler work. A fresh quantitative comparison needs matched
-revisions and inputs. Keep the generated program's runtime comparisons in prompt 2.
+swc compiles a program from its sources each time, so a build after the edit of one file is a full
+build. Measure the present values once, separately, before any claim. A quantitative comparison needs
+matched revisions and inputs. Keep the generated program's runtime comparisons in prompt 2.
 
 STRUCTURAL EVIDENCE
 
@@ -538,15 +535,15 @@ THE LOOP — PRIORITIZE CODE ITERATIONS
   1. Use a recent profile to select one costly internal stage. Give one concrete hypothesis and a
      predicted effect; spend minutes, not hours, on investigation before the first edit.
   2. Group related edits into a coherent code batch. Inspect the final diff for equivalent output
-     and a clear reduction in compiler work, then rebuild DevMode once for the batch. Rebuild
+     and a clear reduction in compiler work, then rebuild swc once for the batch. Rebuild
      earlier only when compiler output determines the next edit. Discard an uncertain tradeoff
      rather than timing it in this campaign.
   3. Retain a structurally proven saving after its focused correctness check. Record the operation
      removed without assigning a percentage or claiming a measured speedup. At a milestone,
      review accumulated changes for hidden CPU, memory, and generated-code tradeoffs; send any
      change that needs measurement to its owning campaign.
-  4. Before retaining a speed batch, use a focused DevMode-compiler check that exercises it.
-     Broader DevMode checks follow the common milestone and risk rules.
+  4. Before retaining a speed batch, use a focused check with the devmode swc that exercises it.
+     Broader checks follow the common milestone and risk rules.
   5. Keep failed experiments out of retained batches; summarize their reason briefly so the same
      dead end is not retried.
 
@@ -561,11 +558,11 @@ Choose the next item from existing profiles and structural evidence, not from th
      repeated decoding and syntax-tree construction.
   2. Semantic analysis: symbol and type lookup, overload/generic work, substitute chains, repeated
      AST walks, compile-time dependency discovery and JIT preparation.
-  3. Scheduling and synchronization: job granularity, queues, wakeups, barriers, mutex/RW-lock
-     contention, false sharing and serial critical paths. Preserve deterministic compiler behavior;
+  3. Scheduling and synchronization: the stages that still run on one thread, job granularity,
+     barriers, contention, false sharing and serial critical paths. Preserve deterministic compiler behavior;
      investigate changes that depend on scaling measurements separately.
-  4. Lowering and backend: `CodeGenJob`, Micro construction, SSA construction, pass-manager
-     convergence, repeated analyses, optimizer data structures, register allocation, instruction
+  4. Lowering and backend: construction and verification of the IR, convergence of the optimizer
+     passes, repeated analyses, optimizer data structures, register allocation, instruction
      selection, encoding and object construction.
   5. Allocation and locality inside those phases: reuse capacity, shrink hot records, release
      phase-local storage and replace pointer-heavy structures when existing evidence attributes
@@ -577,7 +574,7 @@ uncertain quality tradeoff to campaign 2.
 
 DO NOT STOP AT THE FIRST FAILURE
 
-Compiler hot paths are mature, so many valid improvements will land below the noise floor. Retain
+Many valid improvements will land below the noise floor. Retain
 a correctness-certified change when its mechanical proof shows less compiler work. Accumulate
 these small savings and measure aggregate timing separately. Label an unmeasured
 saving as structural, without a percentage claim. Revert speculative rewrites and unjustified
@@ -610,7 +607,7 @@ rejected ideas in a sentence each. Do not commit raw logs or long chronological 
 Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a memory campaign on swc. Read AGENTS.md and the skills it points to first, then
-src/backlog/compiler.build.md compiler.build.005.
+docs/design/compiler/README.md and backlog/std.compiler.md.
 
 Use the last accepted memory and compile-time measurements as context. Start with the highest
 attributed memory cost and edit before launching a broad test or measurement run. When a retained
@@ -623,31 +620,31 @@ Make swc need a fraction of what it needs today, at the same speed. Memory is wh
 modules can compile at once, and it is what makes the difference between a language you can run as
 a script and one you cannot.
 
-compiler.build.005 asks for a fresh six-worker DevMode `core` rebuild and hello-build peak
-before choosing a reduction. Compare production compilers on equivalent real or temporary
+Measure the peak of a `core` build in devmode with six workers, and of a hello build, before choosing a
+reduction. Compare production compilers on equivalent real or temporary
 sources when the artifact, toolchain state and work performed support the comparison.
 
 Targets:
 
-  - core rebuild under 250 MB devmode.
+  - core build under 250 MB in devmode.
   - Hello world under 50 MB.
   - Use at most the peak memory of a comparable production compiler on matched source builds.
   - Compile time unchanged, measured, not assumed.
 
 MAKE THE NUMBER ATTRIBUTABLE WHEN CHOOSING A LEVER
 
-Start with compiler.build.097's owner census and remaining attribution work. Compare requested
+Start with a census of the owners of the memory at the peak. Compare requested
 bytes, committed bytes and peak working set as distinct measurements. Use an external heap
 profile on one affected workload when existing owner data cannot identify the next lever.
 
 TWO SUSPECTS WORTH CHECKING EARLY
 
-Both are already written down and neither is confirmed:
+Neither is confirmed on swc:
 
-  - Nothing is released between stages. Post-codegen, the whole AST and every Micro function are
-    probably still resident for the entire module.
-  - Per-function Micro state is retained for the whole module rather than freed as each function
-    finishes.
+  - Little is released between stages. Once the IR exists, the trees, the tokens and the semantic records
+    may still be resident for the whole program.
+  - The IR and the machine code of each function may be retained until the file is written, rather than
+    freed as each function finishes.
 
 Inspect the relevant ownership and lifetime code before changing either. Use focused accounting
 when source inspection cannot establish which one matters.
@@ -664,7 +661,7 @@ THE LOOP
   4. Measure peak AND wall time on the affected workload when the batch's benefit or speed cost
      cannot be established from source. Compare with a baseline from the same measurement session.
      A memory win that costs speed is not a win here.
-  5. At a measurement milestone, compare DevMode, Release, and the affected workloads as needed
+  5. At a measurement milestone, compare the devmode and release swc on the affected workloads as needed
      for a quantitative campaign claim; record peak memory and wall time together.
 
 DO NOT STOP AT THE FIRST FAILURE
@@ -686,10 +683,10 @@ RULES
   - Peak working set is the number, not allocations or bytes requested.
   - Compile time is a hard constraint. Measure it alongside memory when judging a retained memory
     gain, using order-alternated medians for quantitative claims rather than timing every edit.
-  - Check the compiler allocator in src/Support/Memory/Allocator.cpp. Track address reservations,
-    committed pages and working set separately, including pages that have been decommitted.
-  - Coordinate with campaign 4 on the parallel module scheduler: it multiplies peak memory by the
-    number of concurrent modules. Evaluate its structural changes together with this campaign's at
+  - Check the allocators that the compiler uses, those of `bin/runtime` and of Core. Track address
+    reservations, committed pages and working set separately, including pages that have been decommitted.
+  - Coordinate with campaign 4 on parallel stages: each one can multiply the peak by the number of its
+    threads. Evaluate its structural changes together with this campaign's at
     the next measurement milestone.
 
 REPORT
@@ -706,8 +703,8 @@ workload - always both, so a trade is visible the moment it happens.
 Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running a mechanical code-health campaign on the swc compiler itself. Read AGENTS.md and
-the skills it points to first, especially modify-swag-codebase,
-modify-swag-codebase/references/cpp-coding-rules.md, and validate-swag-changes. This is an
+the skills it points to first, especially modify-swag-codebase, write-idiomatic-swag-code,
+design-swag-bin-modules and validate-swag-changes, then docs/design/compiler/README.md. This is an
 implementation campaign, not an audit, but its safety boundary is absolute: make only changes whose
 semantic equivalence can be established directly from the source. If a proposed improvement needs
 design judgment, changes a contract, or carries any plausible regression risk, leave it unchanged
@@ -716,23 +713,20 @@ validating the source still follows the common repair rule.
 
 SCOPE
 
-Restrict edits to project-owned compiler and support code under src/ and the project files needed
-to describe it. Exclude vendored code, generated output, language behavior, public module APIs,
-diagnostic wording, command-line behavior, serialized formats, ABI, runtime contracts, cache
-formats, and build-system semantics.
+Restrict edits to bin/std/modules/compiler, its tests and helpers, and tools/compiler/swc. Exclude
+language behavior, the public API of the module, diagnostic wording, command-line behavior, serialized
+formats, ABI, runtime contracts and cache formats.
 
-Remove references from compiler implementation code to specific content under bin/, including
-examples, tests, reference pages, applications, and standard modules. The compiler must not know
-which sample happens to exercise it. Keep bin/ paths in test fixtures, repository tools, and
-documentation that actually operate on those workspaces; replace compiler-side special cases with
-the existing general contract only when source inspection proves equivalent behavior. If a path
-is part of a user-visible default or another contract, leave that mechanical cleanup untouched;
-repair an actual broken contract under the common defect rule.
+Remove references from the compiler to specific content of the repository, such as an example, a reference
+page, an application or a standard module that happens to exercise it. The compiler must not know which
+sample exercises it. Keep the paths that a contract needs, such as those of the runtime and of the standard
+library, and the ones of test fixtures. Replace a special case with the existing general contract only when
+source inspection proves equivalent behavior.
 
-Remove references to the x64 encoder from compiler code outside the backend areas that own x64
-instruction selection, encoding, and their direct integration. Keep target-specific details at
-those boundaries; use an existing target-neutral interface when that is mechanically equivalent.
-Do not disguise x64 work behind a new generic name or change the supported target contract.
+Keep each layer to its own work, as docs/design/compiler/README.md states: another program can take only the
+parser, or the interpreter. Remove references to x64 outside src/backend/x64 and its direct integration, and
+a use of the driver by a layer below it, where an existing interface makes that mechanically equivalent. Do
+not disguise x64 work behind a new generic name or change the supported target contract.
 
 Campaign 4 owns changes intended to reduce compile time, CPU work, contention, or memory traffic
 on compilation paths, with measurements and performance guardrails. This campaign owns source
@@ -743,92 +737,78 @@ campaign 4.
 
 The campaign covers these mechanical improvements:
 
-  - Include health: remove unused and duplicate includes; replace accidental transitive includes
-    with direct includes at the real use site; move implementation-only dependencies from headers
-    to source files; use forward declarations where a complete type is not required; split stable
-    enums, keys, lightweight value types, and persistent data contracts from heavy service headers;
-    break unnecessary include cycles; and keep every public header self-sufficient.
-  - Dependency fanout: identify broadly consumed headers that aggregate unrelated facilities and
-    separate them into cohesive leaf contracts. Use dependency counts or the existing build
-    dependency graph as structural evidence, not elapsed-time or memory benchmarks. Do not add a
-    pointer, allocation, virtual dispatch, PIMPL, type erasure, or runtime indirection merely to
-    reduce include fanout. Fanout is the weakest goal here: when cutting it would force a
-    duplicate to survive, delete the duplicate and accept the wider include.
-  - Code reduction: the campaign's first priority, ahead of fanout and ahead of diff size. Remove
-    exact duplication, near-identical copies that differ only in spelling, a local binding, an
-    assertion or a diagnostic id, redundant wrappers, repeated declarations, unreachable
-    duplication after an unconditional exit, and equivalent boilerplate. A file-local helper
-    written a second time in another file is already the defect: collapse the whole family the
-    moment a twin turns up, and never leave a copy standing because one of its users would then
-    have to include more, qualify a call, or gain a header. Finding the shared version a home is
-    part of the work, not a reason to stop — put it on the type it interrogates, in the domain
-    namespace that owns the area, or in a new cohesive leaf header, whichever reads best. When the
-    copies are not textually identical, unify them on the strictest behavior any copy has: an
-    assertion present in one and absent from another is kept. That is a deliberate behavioral
+  - Dependencies: remove unused imports and `using`; keep private what only one file or one layer needs;
+    break needless cycles between files; separate stable enums, keys and lightweight records from the
+    services that use them; split a file that holds unrelated responsibilities.
+  - Code reduction: the campaign's first priority, ahead of diff size. Remove exact duplication,
+    near-identical copies that differ only in spelling, a local binding, an assertion or a diagnostic
+    id, redundant wrappers, repeated declarations, unreachable duplication after an unconditional
+    exit, and equivalent boilerplate. A file-local helper written a second time in another file is
+    already the defect: collapse the whole family the moment a twin turns up. Finding the shared
+    version a home is part of the work, not a reason to stop: put it on the type it interrogates, in the
+    namespace that owns the area, in Core when it is general, or in a new cohesive file, whichever reads
+    best. When the copies are not textually identical, unify them on the strictest behavior any copy has:
+    an assertion present in one and absent from another is kept. That is a deliberate behavioral
     change, so validate it and say so in the report; if the assertion then fires, it has found a
     real defect and you fix it in a separate focused repair batch.
   - Simplification: simplify control flow, expressions, local initialization, and helper structure
     only when evaluation order, conversions, overflow behavior, lifetime, ownership, allocation,
     synchronization, and generated code remain unchanged.
   - Naming: perform complete, mechanical renames of private or internal identifiers when the new
-    name is materially clearer. Do not rename exported symbols, externally visible strings, files
+    name is materially clearer. Do not rename public symbols, externally visible strings, files
     consumed by tools, reflection targets, configuration keys, or compatibility surfaces.
-  - Comments: remove stale, duplicated, or narrating comments; correct comments that no longer
-    match the code; and add concise English comments for non-obvious invariants, ownership,
-    lifetimes, concurrency assumptions, binary layout, or intentionally unusual low-level code.
-    Never use comments to excuse unclear code that can be made clear mechanically.
+  - Comments: remove stale, duplicated, or narrating comments, above all those that explain the code by
+    the C++ compiler it was written from; correct comments that no longer match the code; and add
+    concise English comments for non-obvious invariants, ownership, lifetimes, concurrency assumptions,
+    binary layout, or intentionally unusual low-level code. Never use comments to excuse unclear code
+    that can be made clear mechanically.
   - Local consistency: align nearby code with established repository idioms, reuse an existing
-    equivalent helper, remove obsolete suppressions whose cause no longer exists, and keep project
-    file entries and filters accurate after header splits or renames.
+    equivalent helper of the module or of Core, and remove obsolete workarounds whose cause no longer
+    exists.
 
 HARD SAFETY BOUNDARY
 
 Preserve observable behavior exactly. In particular, do not change algorithms, public or internal
-contracts, object layout, data-member order, virtual dispatch, ownership, allocation count or
-arena, locking, atomics, exception behavior, error propagation, evaluation order, integer or
+contracts, record layout, field order, interface dispatch, ownership, allocation count,
+locking, atomics, error propagation, evaluation order, integer or
 floating-point semantics, generated machine code intentionally selected by the implementation, or
 hot-path work. A behavioral defect discovered during the campaign is handled as a separate focused
 repair batch under the common rules, with its own regression test; it is not disguised as a
 mechanical cleanup.
 
-Introduce a shared helper, a member on the owning type or a leaf header when real call sites can
-share it. A reduction must stay as direct to read and as fast to run as the original — share
-through an inline or header-side definition wherever the copies were being inlined, so the emitted
-code does not move — but a longer include closure, a qualified call site, a call-site sweep, or one
-more file is an acceptable price for deleting a copy.
+Introduce a shared helper or a method on the owning type when real call sites can share it. A
+reduction must stay as direct to read and as fast to run as the original, but a qualified call site, a
+call-site sweep, or one more file is an acceptable price for deleting a copy.
 
-Do not apply unreviewed bulk fix-its, blanket formatting, speculative modernizations, global
+Do not apply unreviewed bulk edits, blanket formatting, speculative modernizations, global
 search-and-replace without symbol verification, warning suppressions, or cosmetic churn. When
 equivalence is not obvious in the diff, the edit is out of scope.
 
 DISCOVERY
 
-Build a short source-based inventory before editing. Look for high-fanout headers, include cycles,
-headers depending on service implementations for a small type, repeated code sequences, trivial
-wrappers, stale comments, unclear private names, redundant branches, and project-file drift. Static
-analysis and compiler warnings may supply leads, but no tool diagnostic is authority and no
+Build a short source-based inventory before editing. Look for cycles between files, a layer that uses
+one above it, repeated code sequences, trivial wrappers, stale comments, unclear private names and
+redundant branches. Compiler warnings may supply leads, but no tool diagnostic is authority and no
 tool-specific report is the campaign's completion gate.
 
 Prioritize changes with broad maintenance value. Prefer a small, mechanically provable diff, but
 never drop a duplication because collapsing it touches many call sites: a qualification sweep is
 mechanical and belongs in the campaign. Group the inventory into coherent batches such as one
-header family, one internal rename, or one duplication pattern. A duplication spanning two
+family of helpers, one internal rename, or one duplication pattern. A duplication spanning two
 subsystems is still collapsed, at the boundary they already share; only a genuine compatibility
 decision is grounds to skip.
 
 THE LOOP — PRIORITIZE CODE ITERATIONS
 
   1. Select one small source-quality issue from the inventory. Read its affected declarations,
-     definitions, include paths, and callers. State the equivalence argument and the exact
-     dependency, duplication, bin/ reference, or misplaced x64 dependency being removed. Spend
+     definitions, and callers. State the equivalence argument and the exact
+     dependency, duplication, repository reference, or misplaced x64 dependency being removed. Spend
      minutes, not hours, investigating before the first edit.
-  2. Make the smallest complete edit. Add direct includes to real users before removing a
-     transitive include. Keep lightweight types by value; do not hide real layout dependencies.
-     Search for all exact references and update them in the same batch.
+  2. Make the smallest complete edit. Keep lightweight types by value. Search for all exact references and update them in the same batch.
   3. Inspect the completed batch's diff. Reject unrelated formatting, line-ending churn,
      reordered code, or an edit whose safety depends on an assumption not visible in the source.
-  4. Choose the evidence for the changed surface: an incremental DevMode build for executable
-     compiler changes, a project-file parse for entry changes, or a static diff check for comments.
+  4. Choose the evidence for the changed surface: `python tools/tool.py swc` for code, whose program
+     must have the same behavior, or a static diff check for comments.
      Use a focused test when moved or refactored behavior has a meaningful test seam. Broader
      checks follow the common milestone and risk rules.
   5. Retain only changes whose equivalence argument remains clear after review.
@@ -839,12 +819,10 @@ but each transformation must remain locally obvious.
 
 EVIDENCE
 
-Also build Release when a mechanical batch crosses compiler architecture, shared headers,
-conditional compilation, or source sets. Do not run performance measurements for a purely
+Run `python tools/tool.py swc check` when a mechanical batch crosses several layers or files that a
+system selects. The files that swc writes for one unchanged program must stay identical. Do not run performance measurements for a purely
 mechanical cleanup; if an edit needs benchmarking to establish equivalence, it is outside this
 campaign's mechanical work.
-
-Verify that every new header is present in the project and filters.
 
 THE CAMPAIGN MAY END ONLY WHEN
 
@@ -852,13 +830,10 @@ THE CAMPAIGN MAY END ONLY WHEN
     behavior-preserving, except where a deliberate unification onto the strictest copy is reported
     as such.
   - No family of duplicated definitions is knowingly left standing. Each one is collapsed, or
-    reported with the specific contract, layout, or behavioral difference that blocks it. An
-    include cost, a call-site sweep, a namespace qualification, or the need to choose a home are
-    not such reasons.
-  - Headers are self-sufficient, direct users own their includes, and each new leaf header has one
-    cohesive purpose.
-  - No incomplete rename, stale reference, obsolete project entry, new suppression, generated file,
-    vendored edit, line-ending-only change, or misplaced output remains.
+    reported with the specific contract, layout, or behavioral difference that blocks it. A
+    call-site sweep, a namespace qualification, or the need to choose a home are not such reasons.
+  - Each new file has one cohesive purpose.
+  - No incomplete rename, stale reference, generated file, line-ending-only change, or misplaced output remains.
   - The validation selected from the final diff is green after the last source edit.
   - Mechanical batches contain only the intended code-health changes; defect repairs are separate
     focused batches.
@@ -870,9 +845,9 @@ behavioral difference genuinely blocks it, and the report must name which.
 
 REPORT
 
-Report the starting and final commits, coherent cleanup batches, important include
-or dependency reductions, comments added or removed, internal renames, code reductions, skipped
-non-mechanical findings, unchanged SWC_BUILD_NUM, files changed, and every validation command with its
+Report the starting and final commits, coherent cleanup batches, important
+dependency reductions, comments added or removed, internal renames, code reductions, skipped
+non-mechanical findings, files changed, and every validation command with its
 result. Report structural dependency counts when useful, but no timing or memory measurements.
 ```
 
@@ -943,7 +918,7 @@ keep them separate from reviewed counts.
 RESUME A PREVIOUS PASS
 
 Keep durable campaign state in a session directory outside every checkout, such as
-$env:TEMP/swc-code-health-YYYYMMDD. Store coverage.json and validation-summary.json there, with
+$env:TEMP/swag-code-health-YYYYMMDD. Store coverage.json and validation-summary.json there, with
 the current_commit, per-file review evidence, and exact validation commands and
 results. Update both after every validated batch. On resumption, load the matching session state
 before making a fresh inventory. Compare the
@@ -1132,9 +1107,9 @@ any remaining blockers or uncertain cases so the whole-tree review can be verifi
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
-Read AGENTS.md, the applicable skills, tools/README.md, and the open work in
-src/backlog/compiler.build.md, src/backlog/compiler.codegen.md, src/backlog/compiler.optimization.md, and the
-relevant application and module backlogs.
+Read AGENTS.md, the applicable skills, tools/README.md, docs/design/compiler/README.md, and the open work
+in backlog/std.compiler.md, starting with std.compiler.037, and in the relevant application and module
+backlogs.
 
 Reduce the size of Release executables produced by Swag on Linux and Windows. Use all three
 official applications — Swag Capture, Swag Vault, and Swag Scope — as real consumers. Prefer
@@ -1159,8 +1134,8 @@ time shipping isolated sub-megabyte savings while a credible multi-megabyte oppo
 
 BASELINES AND COMPARISONS
 
-  - Record the starting revision and exact compiler, linker, SDK, target, configuration, and
-    relevant flags. Capture byte sizes for each official Release executable on Linux and Windows.
+  - Record the starting revision and exact swc, target, configuration, and relevant flags. swc links
+    the files itself. Capture byte sizes for each official Release executable on Linux and Windows.
     Keep the app source and build inputs fixed in every before/after comparison.
   - Compare final Release artifacts with the same stripping, debug-info, runtime, and hardening
     policy. Record file bytes and useful PE/ELF section totals; distinguish packaged files from

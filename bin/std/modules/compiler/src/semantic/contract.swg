@@ -119,10 +119,12 @@ func reportContracts(body: *Body, info: FunctionInfo)
     {
         let symbol = deref ref program.symbols[info.symbol]
         program.reportToken(symbol.unit, .SemaErrNullableReturnContract, symbol.token)
+        body.unused.add(UnusedName{.SemaErrNullableReturnContract, symbol.unit, symbol.token, symbol.name})
     }
 
     for item in body.contracts where not item.isKept
     {
         program.reportToken(body.unit, .SemaErrNullableLocalContract, item.token, {"sym", program.names.get(item.name)})
+        body.unused.add(UnusedName{.SemaErrNullableLocalContract, body.unit, item.token, item.name})
     }
 }

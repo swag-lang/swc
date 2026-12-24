@@ -46,6 +46,8 @@ struct LoweringOptions
     public isRuntime:       bool                                      // The sources are those of the runtime, which declare all that others find in it
     public tellsAdded:      bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
     public canStop:         bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
+    public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
+    internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
@@ -100,6 +102,26 @@ struct LoweredEntry
     public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
 }
 
+// Describes a function that another program can call.
+struct LinkedFunction
+{
+    public symbol:   String     // Name for the other programs, which no other function has
+    public function: u32        // Index in [[Compiler.IrModule.functions]]
+    public source:   u32        // Source that declares it
+    public module:   u32        // Module that declares it
+    public node:     u32        // Its declaration there
+    public isKept:   bool       // The other programs need its code too
+}
+
+// Describes a variable that the programs of a process share.
+struct LinkedVariable
+{
+    public key:    u64     // Number that stands for its name in every program
+    public offset: u64     // Place in [[Compiler.IrModule.data]]
+    public size:   u64     // Number of bytes
+    public module: u32     // Module that declares it, or [[Swag.U32.Max]] for the runtime
+}
+
 // Holds the code of a program.
 struct LoweredProgram
 {
@@ -120,6 +142,10 @@ struct LoweredProgram
     public broken: Array!{u32}
 
     public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
+
+    // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
+    public functions: Array!{LinkedFunction}
+    public variables: Array!{LinkedVariable}
 
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
@@ -489,6 +515,8 @@ internal impl Lowering
         program.isDevmode       = options.isDevmode
         program.contractsFloats = options.contractsFloats
         program.showsVariables  = options.showsVariables
+        program.describesLinks  = options.describesLinks
+        program.facts           = options.facts
         program.configuration   = options.configuration
         program.cpu             = options.cpu
         program.warnings        = 0
@@ -538,6 +566,12 @@ internal impl Lowering
         }
 
         Semantic.describeShown(ref .program)
+        Semantic.noteFieldTypes(ref .program)
+        if .options.describesLinks and result.errorCount == 0
+        {
+            Semantic.describeLinks(ref .program, ref result)
+        }
+
         result.included = #move .program.included
         result.linked   = #move .program.linked
         result.printed  = #move .program.printed

@@ -1,9 +1,8 @@
 # Runtime Allocator Backlog
 
 This backlog tracks the performance, memory, and safety contracts still required for the Swag
-runtime allocator to demonstrate behavior comparable to the vendored
-[mimalloc](../src/Support/Memory/mimalloc/readme.md). The C++ compiler already uses mimalloc
-through `src/Support/Memory/Allocator.cpp`. [README.md](README.md) defines the backlog format;
+runtime allocator to demonstrate behavior comparable to
+[mimalloc](https://github.com/microsoft/mimalloc). [README.md](README.md) defines the backlog format;
 completed implementation history lives in Git.
 
 The page path serves requests up to 64 KiB with alignment at most 64 bytes. Blocks carry no
@@ -48,7 +47,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
   binary controls to separate concurrent noise and layout effects from generated work.
 - Done when: throughput and retention meet runtime.allocator.001's gates with ownership and
   allocator fallback behavior intact.
-- Related: runtime.allocator.001, compiler.optimization.113, compiler.optimization.114
+- Related: runtime.allocator.001, std.compiler.075, std.compiler.079
 
 ### runtime.allocator.005 — Scale the large-block cache with threads
 
@@ -97,26 +96,11 @@ replace the allocator; a similar architecture alone does not establish comparabl
   how much `trim()` can reclaim from each source.
 - Related: runtime.allocator.001, runtime.allocator.005, runtime.allocator.007.
 
-### runtime.allocator.020 — Explain the cost of fresh 128 KiB blocks in JIT programs
-
-- Evidence: a JIT-run script (`swc run` on a `.swgs`) allocates through the compiler's
-  `runtimeAllocatorAlloc`, which is plain `mi_malloc`; the Swag runtime allocator never runs.
-  On the Linux release compiler, 8000 fresh 128 KiB `Memory.alloc` calls took 0.9 to 1.3 s
-  there, every sampled stack in `mi_page_free_list_extend` under `_mi_page_fresh`, while the
-  same loop built natively took 57 to 82 ms. Reused blocks are fast in both. A scaling
-  reproducer for the runtime allocator must therefore be built natively.
-- Next: reproduce with a C++ loop over `mi_malloc(128 * 1024)` in the compiler's mimalloc
-  configuration, and compare its page kind, free-list extension and options with upstream
-  defaults before changing either allocator.
-- Done when: fresh 128 KiB allocations in JIT programs cost no more than a page fault per
-  touched page, or the cost is explained by a documented mimalloc setting the compiler keeps.
-- Related: runtime.allocator.001.
-
 ### runtime.allocator.021 — Use every name that the sources of the runtime declare
 
 - Evidence: the Linux `allocatorHostPageRelease` reads `committedSize` only when the `ValueBorrow` check is on,
   and one loop of `core.swg` (`for x in g.count`) never reads `x`. A compiler that reports unused names has
-  to make an exception for the runtime, as `swcs` does now.
+  to make an exception for the runtime, as `swc` does now.
 - Next: discard the parameter where the check is off, and write the loop without a name.
-- Done when: `swcs sema -d bin/runtime` reports nothing with the exception removed.
+- Done when: `swc sema -d bin/runtime` reports nothing with the exception removed.
 - Related: std.compiler.009

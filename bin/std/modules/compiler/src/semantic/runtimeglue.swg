@@ -3,7 +3,10 @@
 
 using Core
 
-// What `swc` writes itself where a program asks for the context of its thread or for what the compiler knows,
+// Names the functions of [[LinkText]] that only a program with shared libraries, or such a library, has.
+const LinkNames = ["__linkVariables", "__viewElsewhere", "__textsElsewhere"]
+
+// What `swc-cpp` writes itself where a program asks for the context of its thread or for what the compiler knows,
 // over the functions of the runtime.
 //
 // The compiler writes the function that ends the global variables, so that the runtime has none to end.
@@ -46,6 +49,97 @@ namespace Swag
         let known = Swag.atomicLoad(ref __contextSlot)
         let slot  = known != 0 ? known : __openContextSlot()
         return cast(*Context, unwrap __tlsGetPtr(slot - 1, ref __contextOffset))
+    }
+
+    // What a program shares with the others of its process, which `runtime/links.swg` writes.
+    struct __ProgramLinks
+    {
+        next:          maybe *__ProgramLinks
+        variables:     [*] const __SharedVariable     // In the order of the keys
+        variableCount: u64
+        slots:         [*] const __SharedSlot
+        slotCount:     u64
+    }
+
+    struct __SharedVariable { key, address: u64 }
+    struct __SharedSlot { key: u64; place: *u64; offset: u64 }
+
+    // Writes the addresses of the variables that the programs before this one own, then adds it to the chain.
+    #[Swag.NoInline]
+    func __linkVariables(links, chain: *__ProgramLinks)
+    {
+        for i in links.slotCount
+        {
+            let slot  = links.slots[i]
+            var owner: maybe *__ProgramLinks = chain
+            while owner != null
+            {
+                var first = 0_u64
+                var last  = owner.variableCount
+                while first < last
+                {
+                    let middle = (first + last) / 2
+                    if owner.variables[middle].key < slot.key { first = middle + 1 } else { last = middle }
+                }
+
+                if first < owner.variableCount and owner.variables[first].key == slot.key
+                {
+                    deref slot.place = owner.variables[first].address + #wrap slot.offset
+                    break
+                }
+
+                owner = owner.next
+            }
+        }
+
+        if links == chain { return; }
+        var tail = chain
+        while tail.next != null { tail = tail.next }
+        tail.next = links
+    }
+
+    // Finds a value in a dynamic one whose type this program does not describe itself.
+    #[Swag.NoInline]
+    func __viewElsewhere(kind: maybe typeinfo, address: maybe *void, target: typeinfo, view: maybe *Interface, readOnly: bool)->maybe *void
+    {
+        return __dynamicCastImpl(target, kind, address, view, false, null, true, readOnly)
+    }
+
+    // Tells which words of an error of another program are the address of a string, one bit each.
+    #[Swag.NoInline]
+    func __textsElsewhere(kind: maybe typeinfo)->u64 => kind == null ? 0_u64 : __textsInside(kind, 0)
+
+    func __textsInside(kind: typeinfo, offset: u64)->u64
+    {
+        let type   = __concreteAlias(kind)
+        var result = 0_u64
+        if offset >= 496 { return 0; }
+        switch type.kind
+        {
+        case .Native:
+            let native = cast(*const TypeInfoNative, cast(*const void, type))
+            if native.nativeKind == .String { result = 1_u64 << cast(u32, offset / 8) }
+
+        case .Array:
+            let array = cast(*const TypeInfoArray, cast(*const void, type))
+            let count = array.count < 62 ? array.count : 62_u64
+            for i in count
+            {
+                result |= __textsInside(array.pointedType, offset + i * array.pointedType.sizeof)
+            }
+
+        case .Struct:
+            let record = cast(*const TypeInfoStruct, cast(*const void, type))
+            for ref field in record.fields
+            {
+                if let inside = field.pointedType() { result |= __textsInside(inside, offset + field.offset) }
+            }
+
+        default:
+            break
+        }
+
+        return result
     }
 
     func __closeContextSlot()

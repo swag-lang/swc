@@ -44,11 +44,7 @@ func rejectAmbiguous(body: *Body, node: NodeId, name: NameId, choices: [..] cons
             continue
         }
 
-        let isVowel = item.kind == .Enum or
-                      item.kind == .Interface or
-                      item.kind == .Alias or
-                      item.kind == .Attribute
-        program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", Format.toString(isVowel ? "an %" : "a %", what)})
+        program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", articleOf(item.kind)})
     }
 
     return Operand.error()

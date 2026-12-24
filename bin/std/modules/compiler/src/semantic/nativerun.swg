@@ -169,7 +169,7 @@ impl NativeRun
         {
             var handle = catch NativeLibrary.load(host.library)
             {
-                .why = Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
+                .why = host.isShared ? Format.toString("only the library '%' holds the code of '%', which cannot run while the program is compiled", host.library, host.name) : Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
                 return false
             }
 

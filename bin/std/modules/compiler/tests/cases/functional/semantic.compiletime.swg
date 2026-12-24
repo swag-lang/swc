@@ -62,7 +62,9 @@
             Swag.print(A, B, c) }"""
     let expected =
         """4:12 sema_err_expr_not_const: expression needs a compile-time value
+           4:14 sema_note_not_constant: 'w' is not a compile-time constant (it is a variable)
            5:17 sema_err_expr_not_const: expression needs a compile-time value
+           5:17 sema_note_not_constant: 'w' is not a compile-time constant (it is a variable)
            6:24 sema_err_unknown_symbol: unknown name 'w'"""
     expectMessages(source, expected)
 }
@@ -374,7 +376,7 @@
            const B = #location(1 + 2)"""
     let expected =
         """1:11 sema_err_caller_location_default_only: '#callerlocation' can only be used as the direct default value of a function parameter
-           3:21 sema_err_invalid_location: '#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name
+           3:21 sema_err_invalid_location: '#location' cannot be applied to this expression because it does not name a symbol; [help] pass a variable, function, type, namespace, or enum value name
            2:17 sema_err_cannot_cast: cannot cast from 'SourceCodeLocation' to 's32'"""
     expectMessages(source, expected)
 }
@@ -388,6 +390,7 @@
             #run { Swag.assert(v == 2) } }"""
     let expected =
         """3:21 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'v'; [help] use a closure expression if you need to capture outer locals
+           1:2 sema_note_function_declared_here: function '' is declared here
            1:13 sema_note_capture_source_declared_here: outer-scope variable 'v' is declared here"""
     expectMessages(source, expected)
 }

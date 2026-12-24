@@ -42,7 +42,7 @@ func openScore(host: *Testing.HeadlessHost, fileName: string)->{window: *ViewerW
 // Returns the pitch of the left channel from the times it crosses zero upward.
 func renderedHertz(player: *Audio.Midi.SequencePlayer, seconds: f64)->f64
 {
-    var samples: [2 * 8820] s16
+    var samples: [2 * 8820] f32
     let source:  Audio.ISampleSource = player
     source.readFrames(cast(u64, seconds * 44_100), samples)
     var first, last, count: u64

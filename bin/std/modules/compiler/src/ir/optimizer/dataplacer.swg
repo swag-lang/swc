@@ -67,6 +67,15 @@ internal func addDataBefore(module: *IrModule, size: u64)->u64
     return shift
 }
 
+// Zeros take no place in a file, so that the arrays which a program fills can start where a loop reads them best:
+// a vector then never lies on two cache lines.
+private const VectorSize = 32_u64
+
+// The processor compares the last twelve bits of addresses to tell whether a read needs an earlier write, so two
+// arrays that a loop goes through together must not be close to a multiple of this size apart.
+private const PageSize = 4096_u64
+private const ArrayGap = 1024_u64 + VectorSize
+
 // Order of the values in the data.
 private enum DataPart: u8
 {
@@ -121,13 +130,13 @@ private impl DataPlacer
 
             for ref it, i in module.variables where .parts[i] == part and .shared[i] == i
             {
-                let place = Memory.align(data.count, it.align)
+                let isWide = part == .Zero and it.size >= VectorSize
+                let gap    = part == .Zero and it.size >= PageSize ? ArrayGap : 0
+                let place  = Memory.align(data.count + gap, isWide ? Math.max(it.align, cast(u32, VectorSize)) : it.align)
                 .places[i] = place
                 data.resize(place)
                 if part == .Zero
                 {
-                    // The byte after a variable keeps two large arrays from starting a power of two apart, where
-                    // the processor takes the writes in one for writes in the other.
                     data.resize(place + it.size)
                 }
                 else
@@ -204,7 +213,7 @@ private impl DataPlacer
             {
                 it.offset = .places[owner] + (it.offset - module.variables[owner].offset)
                 module.shown.globals[count] = it
-                count += 1
+                count     += 1
             }
         }
 

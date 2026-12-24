@@ -388,7 +388,7 @@ func assertPlanarOpacity(renderer: IRenderer)
         {
             for x in cast(u64, Width)
             {
-                alpha[y * Stride + x] = cast(u8, x * 14 + y)
+                alpha[y * Stride + x] = cast(u8, x * 13 + y)
             }
         }
 

@@ -2,7 +2,6 @@ using Core
 
 alias PacketCodecResolver      = func(SoundFileEncoding)->PacketCodecDesc
 alias PacketCodecBinder        = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
-alias PacketRangeDecoder       = func(*const SoundFile, u64, u64, SoundPcm16Consumer)->bool fail
 alias PacketOfflinePreparation = func(IPacketCodec, [..] const u8) fail
 
 struct PacketCodecDesc
@@ -10,7 +9,6 @@ struct PacketCodecDesc
     type:              maybe *const Swag.TypeInfoStruct
     bind:              maybe PacketCodecBinder
     independentFrames: bool
-    decodeRange:       maybe PacketRangeDecoder
     prepareOffline:    maybe PacketOfflinePreparation
     canWriteFloat32:   bool     // The codec writes Float32 samples when its destination encoding says so.
 }
@@ -27,12 +25,12 @@ impl PacketCodecDesc
     }
 }
 
-func describePacketCodec!{T}(independentFrames = false, decodeRange: maybe PacketRangeDecoder = null, prepareOffline: maybe PacketOfflinePreparation = null, canWriteFloat32 = false)->PacketCodecDesc
+func describePacketCodec!{T}(independentFrames = false, prepareOffline: maybe PacketOfflinePreparation = null, canWriteFloat32 = false)->PacketCodecDesc
 {
     #assert(Reflection.hasInterface(#typeof(T), IPacketCodec))
     #assert(startsWithCodecHeader(#typeof(T)))
     let bind: PacketCodecBinder = func(codec, _) => Swag.makeInterface(codec, #typeof(T), IPacketCodec)
-    return {#typeof(T), bind, independentFrames, decodeRange, prepareOffline, canWriteFloat32}
+    return {#typeof(T), bind, independentFrames, prepareOffline, canWriteFloat32}
 }
 
 // Selects a built-in decoder for indexed audio packets.

@@ -14,6 +14,8 @@ private enum ObjectFlags: u32
     Code       = 0x0000_0020
     Data       = 0x0000_0040
     Zeros      = 0x0000_0080
+    Note       = 0x0000_0200     // It only speaks to the linker
+    Removed    = 0x0000_0800     // The linker leaves it out
     Discarded  = 0x0200_0000     // Nothing loads it
     Align1     = 0x0010_0000
     Align4     = 0x0030_0000
@@ -28,11 +30,15 @@ private enum ObjectFlags: u32
 private enum FieldType: u16
 {
     Address64   = 1
-    ImageOffset = 3     // 32-bit distance from the start of the file
-    Distance    = 4     // 32-bit distance from the end of the field
-    Section     = 10    // 16-bit number of the section in the file
-    Offset      = 11    // 32-bit distance from the start of the section
+    ImageOffset = 3      // 32-bit distance from the start of the file
+    Distance    = 4      // 32-bit distance from the end of the field
+    Section     = 10     // 16-bit number of the section in the file
+    Offset      = 11     // 32-bit distance from the start of the section
 }
+
+// Section with the library of each import, for [[linkObjects]]: the other linkers look for the archives of these
+// libraries, and leave this section out. Each symbol and each library ends with a zero.
+const ImportNotes = ".swagimp"
 
 private struct Field
 {
@@ -115,10 +121,21 @@ private impl ObjectWriter
         let table   = program.hasUnwind ? buildUnwind(code) : UnwindTable{}
         let isShown = program.sources.count != 0
         let count   = table.entries.isEmpty() ? 3_u64 : 5
-        .zeros(FileHeaderSize + (count + (isShown ? 2_u64 : 0)) * SectionEntrySize)
+        var notes: Array!{u8}
+        for ref it in program.imports where it.library.count
+        {
+            for text in [it.symbol, it.library]
+            {
+                notes.add(cast([..] const u8, text))
+                notes.add(0_u8)
+            }
+        }
+
+        .zeros(FileHeaderSize + (count + (isShown ? 2_u64 : 0) + (notes.isEmpty() ? 0_u64 : 1)) * SectionEntrySize)
 
         .add(".text", .Code | .Execute | .Read | .Align16, code.text.storage(), code.text.count)
         .add(".rdata", .Data | .Read | .Align16, code.constants.storage(), code.constants.count * 8)
+
         // Powers of two are numbered from one, in these four bits.
         let alignment  = cast(ObjectFlags, (Swag.trailingZeros(module.dataAlign) + 1) << 20)
         let isConstant = module.data.count and program.constantSize == module.data.count
@@ -157,6 +174,11 @@ private impl ObjectWriter
             .writeDebug()
         }
 
+        if not notes.isEmpty()
+        {
+            .add(ImportNotes, .Note | .Removed | .Align1, notes.storage(), notes.count)
+        }
+
         .names.addLittleEndian(0_u32)
         let firstImport = .writeSymbols()
         .writeFields(firstImport)
@@ -166,9 +188,9 @@ private impl ObjectWriter
     // Writes the functions, the lines and the names of the sources in one section, and the types in another.
     mtd writeDebug()
     {
-        const Signature   = 4_u32
-        const SymbolPart  = 0xF1_u32
-        const NamePart    = 0xF3_u32
+        const Signature  = 4_u32
+        const SymbolPart = 0xF1_u32
+        const NamePart   = 0xF3_u32
         const DebugFlags: ObjectFlags = .Data | .Read | .Discarded | .Align1
 
         var view = CodeView.of(.program, 0)
@@ -291,6 +313,11 @@ private impl ObjectWriter
         if code.trap.size and program.hasSymbols
         {
             .symbol("_trap", code.trap.start, Text + 1, true, false)
+        }
+
+        if code.routines.size and program.hasSymbols
+        {
+            .symbol("_bytes", code.routines.start, Text + 1, true, false)
         }
 
         // The name that linkers look for when nothing else is asked.

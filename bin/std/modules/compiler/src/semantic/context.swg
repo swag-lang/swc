@@ -589,7 +589,8 @@ func loadContext(program: *Program)->bool
     let start = program.isFile ? "__startProgram" : "__startHosted"
     let stop  = program.isFile ? "__stopProgram" : "__stopHosted"
     let ready = program.hasTests and not program.isFile ? "__readyForTest" : start
-    for name in [start, stop, ready, "__trapped"]
+    let isShared = program.describesLinks
+    for name in [start, stop, ready, "__trapped", isShared ? LinkNames[0] : start, isShared ? LinkNames[1] : start, isShared ? LinkNames[2] : start]
     {
         let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
         resolveSignature(program, index)

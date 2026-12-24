@@ -169,3 +169,53 @@
            }"""
     expectOutput(source, "truefalse\n")
 }
+
+// A dynamic value that holds an interface gives the object behind it, and what this one implements. A read-only
+// interface only gives them to a test that writes nothing.
+#test
+{
+    let source =
+        """interface IShape { mtd const area()->s32; }
+           interface INamed { mtd const name()->string; }
+           struct Square { side: s32 }
+           struct Circle { radius: s32 }
+           impl IShape for Square { mtd const area()->s32 => .side * .side }
+           impl INamed for Square { mtd const name()->string => "square" }
+           impl IShape for Circle { mtd const area()->s32 => 3 * .radius * .radius }
+
+           #[Swag.NoInline]
+           func read(value: maybe const any)
+           {
+               if value is Square as s { Swag.print("square ", s.side, " ") }
+               if value is Circle as c { Swag.print("circle ", c.radius, " ") }
+               if value is INamed as n { Swag.print("named ", n.name(), " ") }
+               if value is IShape as s { Swag.print("area ", s.area(), " ") }
+               Swag.print("\\n")
+           }
+
+           #[Swag.NoInline]
+           func tell(value: maybe any)
+           {
+               if value is Square as s { Swag.print("square ", s.side, " ") }
+               if value is Circle as c { Swag.print("circle ", c.radius, " ") }
+               if value is INamed as n { Swag.print("named ", n.name(), " ") }
+               if value is IShape as s { Swag.print("area ", s.area(), " ") }
+               Swag.print("\\n")
+           }
+
+           #main
+           {
+               var square = Square{3}
+               var circle = Circle{2}
+               let shape: IShape = square
+               let named: INamed = square
+               let round: const IShape = circle
+               let none: maybe IShape = null
+               tell(square); tell(shape); tell(named); tell(none); tell(circle); tell(5); tell(null)
+               read(square); read(shape); read(named); read(round); read(none); read(ref circle); read(5); read(null)
+           }"""
+    const Object = "square 3 named square area 9 \n"
+    const Round  = "circle 2 area 12 \n"
+    let expected = String.join("", Object, Object, Object, "\n", Round, "\n", "\n", Object, Object, Object, Round, "\n", Round, "\n", "\n")
+    expectOutput(source, expected.toString())
+}

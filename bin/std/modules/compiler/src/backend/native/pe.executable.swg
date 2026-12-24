@@ -24,6 +24,7 @@ private enum Directory: u8
     Exceptions  = 3
     Relocations = 5
     Debug       = 6
+    Threads     = 9      // What describes the variables that each thread has a copy of
     Addresses   = 12     // Slots that the loader fills with the addresses of the imports
 }
 
@@ -69,8 +70,11 @@ private struct ImageWriter
     data:        u64
     dataOffset:  u64     // Place of the module data in the file
     textOffset:  u64
-    identity:    u64     // Place in the file of the number of the debug information
-    isFixed:     bool    // The system must load the file at `base`
+    identity:    u64                              // Place in the file of the number of the debug information
+    linked:      [Native.LinkedPartCount] u64     // Address of each part of the linked objects
+    linkedPlace: [Native.LinkedPartCount] u64     // Place of each one in the file
+    linkedIndex: [Native.LinkedPartCount] u16     // Number of the section of each one
+    isFixed:     bool                             // The system must load the file at `base`
 }
 
 // Writes an executable or a shared library for Windows.
@@ -97,8 +101,18 @@ func writeImage(program: *const Native.Program)->Array!{u8} fail
         try Native.requireMoving(module, 0x03)
     }
 
-    let size   = module.data.count + program.code.text.count + program.code.constants.count * 8 + (program.imports.count + program.exports.count) * 128 +
-                 program.code.functions.count * 256 + 16 * PageSize + (program.output == .Executable ? (unwrap program.resources).icon.count : 0)
+    var size = module.data.count + program.code.text.count + program.code.constants.count * 8 + (program.imports.count + program.exports.count) * 128 +
+               program.code.functions.count * 256 + 16 * PageSize + (program.output == .Executable ? (unwrap program.resources).icon.count : 0)
+    if let linked = program.linked
+    {
+        for ref part in linked.parts
+        {
+            size += part.count + PageSize
+        }
+
+        size += linked.fields.count * 4
+    }
+
     if size > cast(u64, Swag.S32.Max)
     {
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
@@ -145,7 +159,14 @@ private impl ImageWriter
         let infos = .address()
         .copy(table.bytes.storage(), table.bytes.count)
         .endSection()
-        if not table.entries.isEmpty()
+        if let linked = program.linked
+        {
+            .writeLinked(linked, .Text)
+            .writeLinked(linked, .Constants)
+            .writeLinked(linked, .Data)
+        }
+
+        if not table.entries.isEmpty() or program.linked
         {
             .writeFrames(ref table, infos)
         }
@@ -281,6 +302,14 @@ private impl ImageWriter
         for ref it in program.imports
         {
             .align(2)
+            if it.ordinal != NoValue
+            {
+                const HasNoName = 1_u64 << 63
+
+                names.add(HasNoName | it.ordinal)
+                continue
+            }
+
             names.add(.address())
             .bytes.addLittleEndian(0_u16)
             .name(it.symbol)
@@ -430,6 +459,78 @@ private impl ImageWriter
         Memory.copy(.bytes.storage() + .identity, ref identity, #sizeof(DebugIdentity))
     }
 
+    ////////////////////////////////////////////////////////////////////////////////////////////////
+    // Linked objects
+
+    // Writes a part of the linked objects in a section of its own.
+    mtd writeLinked(linked: *const Native.Linked, part: Native.LinkedPart)
+    {
+        const Names: [3] string       = [".rdata2", ".text2", ".data2"]
+        const Flags: [3] SectionFlags = [.Data | .Read, .Code | .Execute | .Read, .Data | .Read | .Write]
+
+        let index = cast(u8, part)
+        let bytes = ref linked.parts[index]
+        if bytes.isEmpty()
+        {
+            return
+        }
+
+        .beginSection(Names[index], Flags[index])
+        .linked[index]      = .address()
+        .linkedPlace[index] = .bytes.count
+        .linkedIndex[index] = cast(u16, .sections.count)
+        .copy(bytes.storage(), bytes.count)
+        .endSection()
+        if part == .Constants and linked.threads != NoValue
+        {
+            const DirectorySize = 40_u64
+
+            .setDirectory(.Threads, .linked[index] + linked.threads, DirectorySize)
+        }
+    }
+
+    // Writes the addresses that the linked objects need.
+    mtd relocateLinked(linked: *const Native.Linked)
+    {
+        let bytes = .bytes.storage()
+        let slots = .slotsOfImports()
+        for ref it in linked.fields
+        {
+            let part    = cast(u8, it.part)
+            let address = cast(s64, .linked[part] + it.offset)
+            let place   = bytes + .linkedPlace[part] + it.offset
+            var target  = it.addend + cast(s64, it.place.offset)
+            switch it.place.target
+            {
+            case .Nothing: target -= cast(s64, .base)
+            case .Part:    target += cast(s64, .linked[cast(u8, it.place.part)])
+            case .Slot:    target += cast(s64, .slots + slots[it.place.index] * 8_u64)
+            case .Image:   break
+            case .Import:  unreachable
+            }
+
+            switch it.form
+            {
+            case .Address:
+                Math.writeLittleEndian(place, target + cast(s64, .base))
+
+            case .Distance:
+                Math.writeLittleEndian(place, cast(s32, target - address))
+
+            case .SectionIndex:
+                Math.writeLittleEndian(place, .linkedIndex[cast(u8, it.place.part)])
+
+            case .Address4, .Distance8:
+                unreachable
+
+            case .Image4:
+
+                // Zero stands for nothing here.
+                Math.writeLittleEndian(place, it.place.target == .Nothing ? 0_u32 : cast(u32, target))
+            }
+        }
+    }
+
     // Writes the table that finds the description of a frame, among those at `infos`, by the address of the function.
     // The tools that read a file look for it in a section of its own.
     mtd writeFrames(table: *const UnwindTable, infos: u64)
@@ -443,6 +544,16 @@ private impl ImageWriter
             .bytes.addLittleEndian(cast(u32, infos + it.info))
         }
 
+        if let linked = .program.linked
+        {
+            // Their code comes after ours.
+            let part  = cast(u8, Native.LinkedPart.Frames)
+            let bytes = ref linked.parts[part]
+            .linked[part]      = .address()
+            .linkedPlace[part] = .bytes.count
+            .copy(bytes.storage(), bytes.count)
+        }
+
         .setDirectory(.Exceptions, start, .address() - start)
         .endSection()
     }
@@ -453,16 +564,29 @@ private impl ImageWriter
         const Address64 = 0xA000_u16
 
         let module = .program.module
-        if module.relocations.isEmpty() or .isFixed
+        if .isFixed
         {
             return
         }
 
         var places: Array!{u64}
         places.reserve(module.relocations.count)
+        if let linked = .program.linked
+        {
+            for ref it in linked.fields where it.form == .Address and it.place.target != .Nothing
+            {
+                places.add(.linked[cast(u8, it.part)] + it.offset)
+            }
+        }
+
         for ref it in module.relocations
         {
             places.add(.data + it.offset)
+        }
+
+        if places.isEmpty()
+        {
+            return
         }
 
         places.sort()
@@ -538,11 +662,17 @@ private impl ImageWriter
             case .Data:      target = .data
             case .Import:    target = .slots + places[it.target] * 8_u64
             case .Image:     target = 0
-            case .Loaded, .Protected, .ProtectedLimit, .Linked: unreachable
+            case .Linked:    target = .linked[cast(u8, Native.LinkedPart.Data)] + it.target
+            case .Loaded, .Protected, .ProtectedLimit: unreachable
             }
 
             let place = .text + it.offset
             Math.writeLittleEndian(bytes + .textOffset + it.offset, cast(s32, cast(s64, target) + it.addend - cast(s64, place)))
+        }
+
+        if let linked = .program.linked
+        {
+            .relocateLinked(linked)
         }
 
         for ref it in .program.module.relocations
@@ -598,7 +728,11 @@ private impl ImageWriter
         header.addLittleEndian(0_u32)     // No date: the same program is always the same file
         header.addLittleEndian(0_u64)     // No symbols
         header.addLittleEndian(OptionalSize)
-        header.addLittleEndian(cast(u16, IsExecutable | CanUseAllMemory | (isLibrary ? IsLibrary : 0) | (.isFixed ? HasNoRelocation : 0)))
+        header.addLittleEndian(cast(u16,
+                                    IsExecutable |
+                                    CanUseAllMemory |
+                                    (isLibrary ? IsLibrary : 0) |
+                                    (.isFixed ? HasNoRelocation : 0)))
 
         header.addLittleEndian(HasWideAddresses)
         header.addLittleEndian(0_u16)

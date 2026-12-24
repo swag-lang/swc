@@ -53,7 +53,8 @@ func reportReleases(program: *Program, groups: *const CallGroups, isWrong: *cons
     var follower: ReleaseFollower
     follower.program = program
     follower.isWrong = isWrong
-    follower.summaries.resize(count)
+    follower.summaries.resize(count + program.module.hosts.count)
+    fixReleases(program, ref follower.summaries)
     follower.lost.resize(count)
     follower.isTried.resize(count)
     for ref code, i in program.module.functions where findsContext(code)
@@ -123,9 +124,10 @@ private impl ReleaseFollower
             return true
         }
 
-        for ref inst in program.module.functions[function].code where inst.op == .Call
+        for ref inst in program.module.functions[function].code where inst.op == .Call or inst.op == .CallHost
         {
-            if not .summaries[inst.a].releases.isEmpty()
+            let target = inst.op == .CallHost ? program.module.functions.count + inst.a : cast(u64, inst.a)
+            if not .summaries[target].releases.isEmpty()
             {
                 return true
             }

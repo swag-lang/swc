@@ -1,13 +1,13 @@
 #global private
 /**
-# The 'swc' Command Line
+# The 'swcs' Command Line
 
-The language is named Swag; the compiler executable is 'swc'. Ask the installed
+The language is named Swag; the compiler executable is 'swcs'. Ask the installed
 binary for the authoritative option set:
 
 ```text
-swc help
-swc help test
+swcs help
+swcs help test
 ```
 
 The current commands are:
@@ -24,15 +24,17 @@ The current commands are:
 | 'syntax' | Parse source without semantic analysis or code generation |
 | 'sema' | Parse and type-check source without backend code generation |
 | 'doc' | Parse and type-check source, then generate configured documentation |
-| 'unittest' | Run the DevMode compiler's internal C++ unit tests |
+| 'suite' | Compile and run each source alone, and count the results |
+| 'fix' | Apply the 'edit' records of a saved output to the sources |
+| 'info' | Show the compiler, its libraries, and the directories where it keeps files |
 
 # Creating a Starter
 
 Create and run the smallest script:
 
 ```text
-swc new script hello
-swc hello.swgs
+swcs new script hello
+swcs hello.swgs
 ```
 
 The path defaults to 'hello.swgs'. When a path has no extension, 'new script'
@@ -41,8 +43,8 @@ adds '.swgs'. Existing paths are never overwritten.
 Create an executable module in a new workspace:
 
 ```text
-swc new module hello
-swc run --workspace hello --workspace-module hello
+swcs new module hello
+swcs run --workspace hello --workspace-module hello
 ```
 
 By default, the workspace and module share the requested name. Use
@@ -50,8 +52,8 @@ By default, the workspace and module share the requested name. Use
 workspace with a different name:
 
 ```text
-swc new module tools --workspace hello
-swc new module app --workspace my-project
+swcs new module tools --workspace hello
+swcs new module app --workspace my-project
 ```
 
 # Selecting Input
@@ -70,8 +72,8 @@ Use one input model per invocation:
 '--workspace' is available to 'new', 'clean', 'build', 'run', 'smoke', 'test', 'sema',
 and 'doc'. '--workspace-module' is available to 'clean', 'sema', 'doc', 'test',
 'build', 'run', and 'smoke'. The
-'format', 'syntax', and compiler-internal 'unittest' commands use the direct
-module, module-file, directory, or file modes instead.
+'format' and 'syntax' commands use the direct module, module-file, directory, or
+file modes instead.
 
 Where workspace mode is accepted, it excludes the direct module, directory,
 and file input modes. '--workspace-module' is meaningful only with
@@ -107,43 +109,33 @@ between the two rebuilds neither.
 
 The target architecture currently exposed by '--arch' is 'x86_64'. Select the
 artifact with '--artifact-kind' ('-ak'): 'executable', 'shared-library',
-'static-library', or 'export'.
+'object', or 'test'.
 
 # Common Workflows
 
 ```text
-swc new script hello
-swc new module app --workspace my-project
-swc build -w <workspace> -m app -bc release
-swc run   -w <workspace> -m app --run-arg first --run-arg second
-swc sema  -w <workspace> -m app
-swc doc   -w <workspace> -m app --doc-output-dir <directory>
-swc syntax -mf <workspace>/modules/app
-swc format -mf <workspace>/modules/app --dry-run
+swcs new script hello
+swcs new module app --workspace my-project
+swcs build -w <workspace> -m app -bc release
+swcs run   -w <workspace> -m app --run-arg first --run-arg second
+swcs sema  -w <workspace> -m app
+swcs doc   -w <workspace> -m app --doc-output-dir <directory>
+swcs syntax -mf <workspace>/modules/app
+swcs format -mf <workspace>/modules/app --dry-run
 ```
 
 '--dry-run' previews planned stages without executing compile-time code, native
 tools, tests, or emitted programs. '--show-config' prints the resolved command,
 environment, toolchain, and artifact configuration, then exits.
 
-Workspace builds reuse every compatible result by default. A module remains current
-while its inputs and the dependency API it consumed are unchanged. An executable
-keeps its existing image when only a private implementation inside a dynamically
-linked library changed, and the fresh library is published before the executable
-runs. When code incorporated from a static library changes, a non-debug executable
-reuses its stored module object and only links again. After a source edit,
-sufficiently large unchanged native leaf functions without external references reuse
-their cached object members instead of repeating microcode optimization and encoding.
-Debug executables and results obtained by executing imported code at compile time
-remain strict invalidation boundaries. Use '--rebuild' to recompile every selected
-module and its dependencies without consuming these cached compilation results.
-With '--workspace-module NAME', use '--rebuild-module' to force just that module;
-dependencies are still checked and rebuilt if stale. The two rebuild options cannot
-be combined.
+A build compiles the selected module and those that it imports from their sources, each
+time, into one file. It keeps no compiled code between two builds, so nothing can be out of
+date. '--rebuild' only matters for a script, whose code is kept after a run: it compiles the
+script again and replaces that code.
 
 # Cleaning
 
-'swc clean' removes what a build wrote, and nothing else. It compiles nothing,
+'swcs clean' removes what a build wrote, and nothing else. It compiles nothing,
 so it still answers on a tree that no longer builds.
 
 | Option | Removes |
@@ -151,36 +143,28 @@ so it still answers on a tree that no longer builds.
 | '--workspace PATH' | The '.output' and '.tmp' directories of that workspace |
 | '--workspace-module NAME' | That module's artifacts and intermediate files |
 | '--module PATH' | The '.output' directory under that module root, and '--out-dir' and '--work-dir' when they are set |
-| '--cache' | The global dependency cache and machine-code cache |
+| '--cache' | The code that is kept for the next run of the scripts |
 | '--cache-days N' | With '--cache', only the copies unused for at least N days |
 
 ```text
-swc clean -w <workspace>
-swc clean -w <workspace> -m app
-swc clean --cache
-swc clean --cache --cache-days 7
-swc clean -w <workspace> --dry-run
+swcs clean -w <workspace>
+swcs clean -w <workspace> -m app
+swcs clean --cache
+swcs clean --cache --cache-days 7
+swcs clean -w <workspace> --dry-run
 ```
 
 The command needs at least one of those targets, and never chooses one on its
 own. A directory that is not there counts as already clean, and '--dry-run'
 reports what each target holds while removing nothing.
 
-A script reads its dependencies from a copy rather than from where they were
-built, because the compiler loads their shared libraries into its own process:
-a script that rebuilds a library it uses cannot replace a file the run has locked. Each copy is named after what it holds, so
-every script importing the same build shares one, a rebuilt dependency lands
-beside the copy a running script is reading instead of replacing it, and no run
-can observe a copy while it is being filled.
-
-Nothing invalidates a copy, because nothing can make one wrong: a dependency
-built again is different bytes, and different bytes are a different copy. What
-the old ones cost is disk. Publishing a copy removes the ones no run has used
-for a week, and '--cache' gives back the rest on demand.
+The first run of a script keeps its code, and the next one starts from it while neither the
+script, nor a module that it imports, nor the compiler has changed. '--cache' removes this
+code, and the next run of each script compiles it again.
 
 # Formatting
 
-'swc format' rewrites sources in the canonical Swag style, which is built into
+'swcs format' rewrites sources in the canonical Swag style, which is built into
 the compiler. A Swag tree needs no configuration file to be formatted the way
 every other Swag tree is.
 
@@ -211,7 +195,7 @@ values, so redirecting the output into a '.swc-format' file gives a complete,
 documented starting point:
 
 ```text
-swc format --dump-config -d src > src/.swc-format
+swcs format --dump-config -d src > src/.swc-format
 ```
 
 The canonical style deliberately leaves two dimensions alone. Line endings
@@ -224,7 +208,7 @@ break at a time, as high in the expression as it can.
 
 # Documentation Generation
 
-`swc doc` uses the module's 'Swag.Build.Config.genDoc' configuration. The documentation
+`swcs doc` uses the module's 'Swag.Build.Config.genDoc' configuration. The documentation
 kind can generate a public API page, a numbered examples document, or one page
 per source file.
 
@@ -249,7 +233,7 @@ For comment placement, Markdown, symbol links, and module guides, see
 
 # Test Controls
 
-By default, 'swc test' runs '#test' functions through both the JIT and native
+By default, 'swcs test' runs '#test' functions through both the JIT and native
 backend and emits native output. Narrow that behavior when diagnosing a layer:
 
 | Option | Effect |

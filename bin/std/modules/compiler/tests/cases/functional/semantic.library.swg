@@ -362,7 +362,8 @@
            func f(b: Base)->u64 => b.n
            #main { Swag.print(f("x"), "\\n") }"""
     let expected =
-        """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'b' needs 'Base'"""
+        """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'b' needs 'Base'
+           3:8 sema_note_parameter_declared_here: parameter 'b' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 

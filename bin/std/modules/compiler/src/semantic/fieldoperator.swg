@@ -62,6 +62,7 @@ private func addOperator(program: *Program, type: TypeId, id: SymbolId, text: st
         if isCompared(program, field) and not isSupported(program, field.type, name, flag)
         {
             program.reportToken(owner.unit, .SemaErrOperatorGenerationFieldUnsupported, field.token, {"spec-op", text}, {"decl-sym", title}, {"sym", program.names.get(field.name)})
+            helpMissing(program, field.type, text)
             return
         }
     }

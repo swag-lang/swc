@@ -278,10 +278,9 @@ private func findImplemented(body: *Body, site: *CallSite, place: SymbolId, node
 
 private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected: TypeId)->Operand
 {
-    let program = body.program
-    let name    = body.tree().child(node, Slot.AutoMemberAccessExpr.Name)
-    let id      = body.nameOf(name)
-    var i       = body.subjects.count
+    let name = body.tree().child(node, Slot.AutoMemberAccessExpr.Name)
+    let id   = body.nameOf(name)
+    var i    = body.subjects.count
     while i != 0
     {
         i -= 1
@@ -296,6 +295,16 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     if self != 0
     {
         body.locals[self - 1].isUsed = true
+        let type = body.locals[self - 1].value.type
+        if body.program.quiet == 0 and
+           body.subjects.isEmpty() and
+           findSymbol(body, id) == 0 and
+           not lendsCallee(body, type, id, 0) and
+           not hasField(body, targetOfSubject(body, type), id)
+        {
+            return rejectAutoName(body, node, id)
+        }
+
         return findMethod(body, site, withPath(body, body.locals[self - 1].value, findPath(body, 0, self)), name)
     }
 
@@ -309,7 +318,7 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
         return memberOf(body, Operand.typeName(isThere ? owner : around), name)
     }
 
-    return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", program.names.get(id)})
+    return rejectAutoName(body, node, id)
 }
 
 // Returns whether a type has a function of this name, its own or one of what it lends with `using`.
@@ -812,7 +821,9 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if fitting.count == 1
     {
-        return callFunction(body, fitting[0], site)
+        return takesArguments(body, site, fitting[0])
+               ? callFunction(body, fitting[0], site)
+               : rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     if fitting.count == 0
@@ -822,9 +833,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
             discard evaluateQuietly(body, argument.node)
         }
 
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
-        noteCandidates(body, site, candidates.toSlice())
-        return Operand.error()
+        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     // The arguments that have a type of their own choose the function.
@@ -912,9 +921,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if best == NoValue
     {
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
-        noteCandidates(body, site, hasGenerics ? candidates.toSlice() : fitting.toSlice())
-        return Operand.error()
+        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     if unbeaten != 1
@@ -926,6 +933,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     if best == NoValue
     {
         return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
+    }
+
+    if copiesUnique(body, site, best)
+    {
+        // The form that copies does not exist for this type.
+        return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
     return callFunction(body, best, site)
@@ -1102,6 +1115,7 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             break
 
         case .StructLiteral, .ArrayLiteral:
+
             // It is written once its type is chosen, and what follows it must wait.
             if not body.isConstant and not argument.isTried and runsCode(body, argument.node)
             {
@@ -1148,7 +1162,9 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             argument.value       = body.detach(evaluateGivenItem(body, argument.node))
             argument.isEvaluated = true
             isRight              = isRight and not argument.value.isError()
-            if argument.value.kind == .Place and body.kindOf(argument.value.type) == .Struct and guardsBorrows(body)
+            if argument.value.kind == .Place and
+               body.kindOf(argument.value.type) == .Struct and
+               guardsBorrows(body)
             {
                 // The call holds it while the next ones are computed.
                 isWaiting = true
@@ -1211,8 +1227,7 @@ private func changes(body: *Body, node: NodeId)->bool
          .CharacterLiteral, .StringLiteral, .BoolLiteral, .NullLiteral:
         return false
 
-    default:
-        return true
+    default: return true
     }
 }
 
@@ -1227,9 +1242,9 @@ private func runsCode(body: *Body, node: NodeId)->bool
 
     switch tree.kindOf(node)
     {
-    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral, .SuffixLiteral,
-         .CharacterLiteral, .StringLiteral, .BoolLiteral, .NullLiteral,
-         .Identifier, .AutoMemberAccessExpr, .FunctionExpr:
+    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral,
+         .SuffixLiteral, .CharacterLiteral, .StringLiteral, .BoolLiteral,
+         .NullLiteral, .Identifier, .AutoMemberAccessExpr, .FunctionExpr:
         return false
 
     case .ParenExpr, .MemberAccessExpr, .ArrayLiteral, .StructLiteral, .NamedArgument,
@@ -1243,11 +1258,8 @@ private func runsCode(body: *Body, node: NodeId)->bool
 
         return false
 
-    case .UnaryExpr:
-        return body.operatorOf(node) != .SymMinus or runsCode(body, tree.slot(node, 0))
-
-    default:
-        return true
+    case .UnaryExpr: return body.operatorOf(node) != .SymMinus or runsCode(body, tree.slot(node, 0))
+    default:         return true
     }
 }
 
@@ -1471,7 +1483,7 @@ func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
                 continue
             }
 
-            if not acceptsArgument(body, site, j, type, params[i].isVariadic and body.typeOf(params[i].type).flags & .Open != .Zero)
+            if not acceptsArgument(body, site, function, j, type, params[i].isVariadic and body.typeOf(params[i].type).flags & .Open != .Zero)
             {
                 return false
             }
@@ -1482,7 +1494,7 @@ func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
 }
 
 // Returns whether the arguments that a function received are the ones that another one takes, unchanged.
-private func isForwarded(site: *const CallSite, first: u32, param: Parameter)->bool
+func isForwarded(site: *const CallSite, first: u32, param: Parameter)->bool
 {
     return param.isVariadic and
            first != NoValue and
@@ -1495,10 +1507,11 @@ private func rejectLent(body: *Body, value: Operand, type: TypeId, node: NodeId,
 {
     let program = body.program
     let goal    = Format.toString("#move %", program.typeName(type))
+    let given   = Format.toString(isTakenFromLet(value) ? "#move const %" : "%", program.typeName(value.type))
     let index   = Format.toString("%", context.index)
     return body.reject(.SemaErrCannotCast,
                        node,
-                       {"type", program.typeName(value.type)},
+                       {"type", given},
                        {"requested-type", goal},
                        {"index", index},
                        {"sym", program.names.get(context.callee)},
@@ -1514,7 +1527,7 @@ private func lendsAddress(body: *Body, value: Operand, type: TypeId)->bool
            body.isAggregate(type)
 }
 
-private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId, isOpen: bool)->bool
+private func acceptsArgument(body: *Body, site: *const CallSite, function, index: u32, type: TypeId, isOpen: bool)->bool
 {
     let argument = ref site.arguments[index]
     if argument.value.kind == .Code
@@ -1534,6 +1547,14 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
 
     if not argument.isEvaluated
     {
+        if body.kindOf(type) == .Slice and
+           not (body.typeOf(type).flags & .Const) and
+           body.tree().kindOf(insideParens(body.tree(), argument.node)) == .ArrayLiteral
+        {
+            // Nothing can write in the literal.
+            return false
+        }
+
         if argument.isLiteral and (body.kindOf(type) == .Slice or body.kindOf(type) == .Array)
         {
             let element = body.typeOf(type).element
@@ -1549,7 +1570,7 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
 
     if index == 0 and site.hasReceiver
     {
-        return acceptsReceiver(body, argument.value, type)
+        return acceptsReceiver(body, argument.value, type, isOperator(body.program, function))
     }
 
     return accepts(body.program, argument.value, type, {role: .Argument, isOpen: isOpen})
@@ -1869,141 +1890,6 @@ func isExact(body: *Body, value: Operand, type: TypeId)->bool
            cast(bool, record.flags & .Const) != cast(bool, value.flags & .Mutable)
 }
 
-// Tells why each candidate cannot take the arguments: first those that a type stops, then the others.
-func noteCandidates(body: *Body, site: *const CallSite, candidates: [..] const u32)
-{
-    let program = body.program
-    var others: Array!{u32}
-    var order:  Array!{u32}
-    for index in candidates
-    {
-        if program.function(index).symbol == 0
-        {
-            continue
-        }
-
-        if noteGeneric(body, site, index)
-        {
-            continue
-        }
-
-        if not matchArguments(body, site, index, ref order) or not noteMismatch(body, site, index, ref order)
-        {
-            others.add(index)
-        }
-    }
-
-    for index in others
-    {
-        let info   = deref program.function(index)
-        let params = program.paramsOf(index)
-        let given  = site.arguments.count - (site.hasReceiver ? 1_u64 : 0_u64)
-        let wanted = cast(u64, info.paramCount) - (site.hasReceiver and info.isMethod ? 1_u64 : 0_u64)
-        if given <= wanted
-        {
-            continue
-        }
-
-        var name = String.from("func(")
-        for ref param, i in params
-        {
-            name.appendFormat("%%: %", i ? ", " : "", program.names.get(param.name), program.typeName(param.type))
-        }
-
-        name.append(")")
-        if info.returnType != Native.Void and info.returnType != Native.Invalid
-        {
-            name.appendFormat("->%", program.typeName(info.returnType))
-        }
-
-        let node   = site.arguments[site.arguments.count - given + wanted].node
-        let reason = Format.toString("accepts %, found %", countText(wanted).toString(), given)
-        body.report(.SemaNoteOverloadCandidateFailed, node, {"sym", name}, {"what", reason})
-    }
-}
-
-// Tells why a candidate has no instance for the arguments. Returns false when it needs none.
-private func noteGeneric(body: *Body, site: *const CallSite, index: u32)->bool
-{
-    let program = body.program
-    let info    = deref program.function(index)
-    let given   = countText(site.arguments.count - (site.hasReceiver ? 1_u64 : 0_u64))
-    var reason  = Format.toString("its parameters do not accept %", given.toString())
-    var isNoted = info.generic != 0
-    for item in site.rejected where item.function == index
-    {
-        switch item.reason
-        {
-        case .SemaErrFunctionWhereFailed, .SemaErrFunctionWhereNotBool,
-             .SemaErrFunctionWhereNotConst:
-            reason  = "its constraint refuses these arguments"
-            isNoted = true
-
-        case .SemaErrGenericParameterNotDeduced, .SemaErrGenericTypeDeductionConflict,
-             .SemaErrGenericValueDeductionConflict:
-            reason  = "its generic parameters cannot be deduced from these arguments"
-            isNoted = true
-
-        default:
-            break
-        }
-    }
-
-    if isNoted
-    {
-        let symbol = deref ref program.symbols[info.symbol]
-        program.reportToken(symbol.unit, .SemaNoteOverloadCandidateFailed, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", reason})
-    }
-
-    return isNoted
-}
-
-// Tells which argument a candidate refuses. Returns false when none is.
-private func noteMismatch(body: *Body, site: *const CallSite, index: u32, order: *const Array!{u32})->bool
-{
-    let program = body.program
-    let info    = deref program.function(index)
-    for i in info.paramCount
-    {
-        let param = deref ref program.params[info.firstParam + i]
-        let place = order[i]
-        if place == NoValue or param.isVariadic or param.type == Native.Invalid
-        {
-            continue
-        }
-
-        let argument = ref site.arguments[place]
-        if argument.node == 0 or
-           not argument.isEvaluated or
-           accepts(program, argument.value, param.type, {role: .Argument})
-        {
-            continue
-        }
-
-        let name   = program.names.get(param.name)
-        let number = place + (site.hasReceiver ? 0_u32 : 1_u32)
-        let source = program.typeName(argument.value.type)
-        let target = program.typeName(param.type)
-        var reason = Format.toString("parameter '%' needs '%', but argument % has type '%'", name, target, number, source)
-        if body.kindOf(argument.value.type) == .Struct and body.kindOf(param.type) == .Struct
-        {
-            let first  = program.types.structOf(argument.value.type).fieldCount
-            let second = program.types.structOf(param.type).fieldCount
-            reason = Format.toString("parameter '%' cannot accept argument %: cannot cast from '%' to '%'", name, number, source, target)
-            if first != second
-            {
-                reason.appendFormat("; source provides % %, destination needs %", first, first == 1 ? "field" : "fields", second)
-            }
-        }
-
-        let callee = program.names.get(program.symbols[info.symbol].name)
-        body.report(.SemaNoteOverloadCandidateFailed, argument.node, {"sym", callee}, {"what", reason})
-        return true
-    }
-
-    return false
-}
-
 func countText(count: u64)->String
 {
     return Format.toString("% %", count, count == 1 ? "argument" : "arguments")
@@ -2012,7 +1898,10 @@ func countText(count: u64)->String
 // ------------------------------------------------------------------------------------------------
 // Calls
 
-private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
+// Returns whether a method accepts the value it is called on.
+//
+// As in `swc`, an operator can also be called on a constant that it could change.
+private func acceptsReceiver(body: *Body, value: Operand, type: TypeId, isOperator: bool)->bool
 {
     let record = body.typeOf(type)
     if body.kindOf(value.type) == .Interface
@@ -2027,10 +1916,17 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
                isHeldByLet(value) or
                value.kind == .Place and
                value.flags & .Dotted or
-               value.kind == .Data
+               value.kind == .Data and
+               (isOperator or not (value.flags & .Constant))
     }
 
     return accepts(body.program, value, type, {})
+}
+
+// Returns whether an operator of the language calls a function.
+private func isOperator(program: *const Program, function: u32)->bool
+{
+    return isReserved(program.names.get(program.symbols[program.functions[function].symbol].name))
 }
 
 // Returns whether a value is a whole `let` variable that has a place of its own.
@@ -2041,7 +1937,7 @@ func isHeldByLet(value: Operand)->bool
 
 // Converts the value written before the dot to the first parameter of a function, taking its address
 // if needed.
-private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
+func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
 {
     let program = body.program
     let record  = deref body.typeOf(type)
@@ -2054,6 +1950,12 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     if record.kind != .Pointer or record.element != value.type
     {
         return convert(body, value, type, node, {role: .Argument, name: ReceiverName, callee: callee, index: 1})
+    }
+
+    if program.types.kindOf(value.type) == .Struct and isBroken(program, value.type)
+    {
+        // Nothing is known about what its methods do.
+        return Operand.error()
     }
 
     // What a method does to a temporary value would be lost, unless the value has an end of its own.
@@ -2071,7 +1973,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     let isMacro    = program.function(function).attributes.flags & .Macro != .Zero
     let isExpanded = value.kind == .Data and isMacro and not (record.flags & .Const)
     let isPlace    = program.names.get(callee) == "opIndexPtr"
-    let isKnown    = isLost and not isPlace or cast(bool, value.flags & (OperandFlags.Let | .Dotted)) or value.kind == .Data
+    let isKnown    = isLost and not isPlace or cast(bool, value.flags & (OperandFlags.Let | .Dotted)) or value.kind == .Data and (isOperator(program, function) or not (value.flags & .Constant))
     let isHeld     = isKnown and not writesReceiver(program, function)
     if not (record.flags & .Const) and
        not (value.flags & .Mutable) and
@@ -2079,7 +1981,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
        not isHeld and
        not isExpanded
     {
-        let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
+        let source = program.typeName(isLost or value.flags & .Constant ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)
         return body.reject(.SemaErrCannotCastConst, node, {"type", source}, {"requested-type", program.typeName(type)}, {"receiver-fn", name})
     }
@@ -2170,7 +2072,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     var values = program.takeOperands()
     defer program.giveOperands(#move values)
-    var rest: Array!{Operand}
+    var rest:   Array!{Operand}
     var opened: Array!{Operand}
     var isWrong = false
     let holds   = guardsBorrows(body) and info.kind != .Foreign and info.kind != .Host
@@ -2244,7 +2146,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             }
 
             value = info.shared != 0 ? fitErased(program, value, param.type) : value
-            value = param.isMove and lendsAddress(body, value, param.type)
+            value = param.isMove and (lendsAddress(body, value, param.type) or not param.isForward and isTakenFromLet(value))
                     ? rejectLent(body, value, param.type, argument.node, context)
                     : convert(body, value, param.type, argument.node, context)
             if param.type != base and value.isValue()
@@ -2255,16 +2157,18 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
             if value.isError() and
                program.errors != hadErrors and
-               info.unit == body.unit and
-               param.token != NoToken and
-               not argument.value.isError()
+               program.lastPlace.id == .SemaErrCannotCast and
+               param.token != NoToken
             {
                 noteParameter(body, param, symbol)
             }
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
-        if holds and not param.isVariadic and argument.node != 0 and not isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
+        if holds and
+           not param.isVariadic and
+           argument.node != 0 and
+           not isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
         {
             value = openBorrow(body, value, ref param, index, argument.node, ref opened)
         }
@@ -2364,7 +2268,9 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     let isValue = site.target.isValue()
     if info.kind == .Prototype and not isSlot and not isValue
     {
-        return body.unsupported(site.node, "a method of an interface without its object")
+        return info.slot == 0
+               ? body.reject(.SemaErrUnknownSymbol, site.calleeNode, {"sym", program.names.get(symbol.name)})
+               : body.unsupported(site.node, "a method of an interface without its object")
     }
 
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
@@ -2491,8 +2397,10 @@ private func typeOfGiven(body: *const Body, given: Operand, param: Parameter, no
     let types = ref body.program.types
     if not types.allowsNull(param.type) or
        body.kindOf(given.type) == .Null or
-       given.kind == .Constant and body.tree().kindOf(node) == .Identifier or
-       types.allowsNull(given.type) and given.flags & .Checked == .Zero
+       given.kind == .Constant and
+       body.tree().kindOf(node) == .Identifier or
+       types.allowsNull(given.type) and
+       given.flags & .Checked == .Zero
     {
         return param.type
     }
@@ -2610,9 +2518,9 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
         }
         else if order[i] == NoValue
         {
-            values[i] = missingArgument(body, info, param, site.node)
+            values[i]       = missingArgument(body, info, param, site.node)
             values[i].flags |= .Late     // A default value, for `bindParam`
-            isWrong   = isWrong or values[i].isError()
+            isWrong         = isWrong or values[i].isError()
         }
     }
 
@@ -2813,7 +2721,23 @@ func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *cons
 
         if not isKnown
         {
-            return body.rejectToken(.SemaErrNamedArgumentUnknown, argument.nameNode, {"value", program.names.get(argument.name)}, {"sym", name})
+            var names: NameList
+            for i in hidden until params.count where params[i].name != 0
+            {
+                names.add(program.names.get(params[i].name))
+            }
+
+            discard body.rejectToken(.SemaErrNamedArgumentUnknown, argument.nameNode, {"value", program.names.get(argument.name)}, {"sym", name})
+            if names.count == 0
+            {
+                program.explain(.SemaNoteCallHasNoNamedArguments)
+            }
+            else
+            {
+                program.explain(.SemaNoteAvailableNamedArguments, {"values", names.text})
+            }
+
+            return Operand.error()
         }
 
         var isPlaced = false
@@ -3120,10 +3044,9 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         }
     }
 
-    let name = program.names.get(program.symbols[value.first].name)
     if count > 1
     {
-        return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function"}, {"sym", name})
+        return rejectAmbiguous(body, node, program.symbols[value.first].name, choices.toSlice())
     }
 
     if program.function(found).kind == .Host
@@ -3145,6 +3068,11 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
 
         let host = addressedHost(program, found)
         return Operand.value(type, body.builder.compute(.HostAddress, .I64, host))
+    }
+
+    if program.function(found).kind == .Prototype
+    {
+        return body.reject(.SemaErrUnknownSymbol, node, {"sym", program.names.get(program.symbols[value.first].name)})
     }
 
     // Calls by name do not depend on the convention, but C expects it.

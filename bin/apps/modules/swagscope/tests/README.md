@@ -33,13 +33,8 @@ the source files' licences.
 | Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/imageset-animation.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
-<<<<<<< origin/master
-| Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae`, `zae/tetrahedron.zae`, `3ds/tetrahedron.3ds` |
-=======
 | Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka`, `m4b/chapters.m4b`, `mka/chapters.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae`, `3ds/tetrahedron.3ds` |
->>>>>>> aae7bc732362ed4c75b3719988def584a7d5f646
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae`, `zae/tetrahedron.zae`, `3ds/tetrahedron.3ds` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -1129,7 +1124,7 @@ samples and no audio. It verifies RV40 opening and seeking through Swag Scope's 
 - License: same as this repository.
 
 `exe/console.exe` is a Windows console program built by this repository's compiler from a module
-whose `#main` is empty (`swc build -bc release`). The binary viewer's report page is photographed
+whose `#main` is empty (`swcs build -bc release`). The binary viewer's report page is photographed
 on it: a PE32+ image with its sections and its imports, small enough to keep in the tree.
 
 - SHA-256: `3bde0ddc065ea3b2497607f7d615ea420dad2e96b3fcd18d8a02d6cc1d35a0c9`

@@ -487,3 +487,40 @@ Operating-system integrations, including native accessibility and input methods,
   outer frame. It was the same when the releases tested `inModalLoop`.
 - Next: measure a dialog that stays open while timers and tasks post events. The events are the first candidates: each belongs to the frame that sent it.
 - Done when: a test keeps a dialog open for many frames with a bounded number of objects that wait for their release.
+
+### std.gui.079 — Keep the command identifier while a shortcut runs its command
+
+- Tags: #bug #crash #robustness
+- Evidence: `Application.routeUnhandledKey` takes the identifier that `Wnd.keyShortcut` returns and
+  gives it to `Wnd.sendCommandEvent`. For a customized shortcut, this text is storage of
+  `Application.shortcutOverrides`. A handler that calls `updateShortcuts` releases it, and
+  `CommandEvent.id` then shows released memory for the rest of the dispatch.
+- Next: write the test. Customize the shortcut of a command with an identifier of 32 characters,
+  send the chord through `routeUnhandledKey`, and let `hookOnEvent` call `updateShortcuts({})` when
+  the `CommandEvent` arrives, then add 64 texts of 32 characters to a list. `event.id` has changed:
+  it has other bytes in place of the first ones. Then copy the identifier before the dispatch.
+- Done when: this test passes in `release` and in `devmode`.
+
+### std.gui.080 — Let a handler change a menu that asks for its state
+
+- Tags: #bug #crash #robustness
+- Evidence: `MenuCtrl.updateState` walks `.items` and sends a state event for each item. A handler
+  that changes the menu releases the item, and the loop writes the answer in it.
+- Next: write the test. Put four items in a menu, let `hookOnEvent` call `clear` and then `addItem`
+  on the menu at its first state event, and call `updateState`. It stops with `value is null` in
+  `release`, and in `devmode` the check of borrowed storage names the call of
+  `sendComputeCommandStateEvent`. Then keep the identifier apart, and find the item again after
+  each event.
+- Done when: this test passes in both configurations, and the new items also get their state.
+
+### std.gui.081 — Drop the notification of a task whose window is gone
+
+- Tags: #bug #crash #concurrency
+- Evidence: the closure of `Wnd.taskNotifier` keeps the window, and posts a `TaskEvent` to it when the task ends.
+  `Application.unregisterWnd` clears the target of the events that already wait, and not of those that come later. A window
+  with a `Swag.Task` field that still runs is destroyed: its release waits for the task, which posts its event during this
+  wait, and the next frame sends it to released memory.
+- Next: write the test. A window submits a task that sleeps for 100 ms with `taskNotifier`, then `destroy` and
+  `runFrame`: `postedEvents` holds an event for the address of the old window, and the next frame stops with `value is null`.
+  Then let the application hold what a notification leads to, and clear it with the window.
+- Done when: this test passes in both configurations, and no closure of a task holds the address of a window.

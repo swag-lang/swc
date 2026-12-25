@@ -83,7 +83,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
   closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
   function no longer has the errors of today's analyses on views, releases and changes.
-- Evidence: not judged yet: an arena. Its case is in `tests/strict/open`. An `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
+- Question, for the language: an arena and `pin`. `Memory.withAllocator` and `Memory.withTemporaryAllocator` install an allocator that can
+  release everything at once, and nothing says which ones do: strict code can read a list after `releaseAll` of the allocator that
+  gave its storage. Proposal: a type `Arena` in `core`, the only allocator of this kind that strict code can install, by a block that the
+  checker knows; what a call in this block returns or can write then shows the arena (language.design.074). `Swag.pin` needs the
+  runtime to hold back the release of one object. Neither exists, so the two cases stay in `tests/strict/open`
+  (`memory.arena.later.swg`, `memory.pin.later.swg`).
+- Evidence: an `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
 - Decided: the operation that needs a trusted block is the access, and not the arithmetic: a `[*] T` can be moved, returned and kept, and its
   element is refused, read or given as a `*T` (`memory.trusted.swg`, `memory.raw_operations.swg`, `memory.foreign.swg`). The block is not
   followed back to a slice of the same function: this would settle 39 of the 729 functions of `core`. The count by operation is in step 3 of

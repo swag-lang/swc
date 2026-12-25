@@ -257,7 +257,7 @@ impl MemoryChecker
         let type  = .graph.regions[.graph.find(place.region)].type
         var words: Array!{AddressWord}
         var shown: Array!{ShownPart}
-        .types.addWords(type, place.first, ref words)
+        .listWords(type, place.first, ref words)
         for word in words where types.kindOf(types.plainOf(word.type)) != .String
         {
             if word.use == .View or word.use == .Up or word.use == .Unknown
@@ -479,7 +479,7 @@ impl MemoryChecker
         // An offset in a block of elements is the same in each one.
         let size = .program!.types.sizeOf(type)
         let rest = start == AnyOffset or size == 0 ? 0_u64 : start % size
-        .types.addWords(type, 0, ref words)
+        .listWords(type, 0, ref words)
         for word in words
         {
             let isAny = start == AnyOffset or word.offset == AnyOffset
@@ -543,7 +543,7 @@ impl MemoryChecker
         var words: Array!{AddressWord}
         if type != Native.Invalid
         {
-            .types.addWords(type, 0, ref words)
+            .listWords(type, 0, ref words)
         }
 
         for word in words

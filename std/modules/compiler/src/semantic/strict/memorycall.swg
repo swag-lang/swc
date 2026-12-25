@@ -47,6 +47,14 @@ struct ShownList
 
 impl MemoryChecker
 {
+    // Lists the addresses that a value of a type has, which is a part of the work of the function.
+    private mtd listWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
+    {
+        let first = words.count
+        .types.addWords(type, offset, words)
+        .graph.steps += words.count - first
+    }
+
     mtd readCall(at: u32, inst: *const IrInst)
     {
         let args   = rangeOf(ref .code!.arguments, inst.b, inst.imm)
@@ -544,7 +552,7 @@ impl MemoryChecker
         var words: Array!{AddressWord}
         if target.type != Native.Invalid
         {
-            .types.addWords(target.type, 0, ref words)
+            .listWords(target.type, 0, ref words)
         }
         else
         {
@@ -582,7 +590,7 @@ impl MemoryChecker
                 if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
                 {
                     var inner: Array!{AddressWord}
-                    .types.addWords(word.target, 0, ref inner)
+                    .listWords(word.target, 0, ref inner)
                     .keepWords(at, place, .graph.words[index].target, 0, inner.toSlice(), sources, callee, depth + 1)
                 }
 
@@ -609,7 +617,7 @@ impl MemoryChecker
         }
 
         var words: Array!{AddressWord}
-        .types.addWords(type, 0, ref words)
+        .listWords(type, 0, ref words)
         for word in words where not .graph.isOver()
         {
             let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)

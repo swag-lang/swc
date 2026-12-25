@@ -89,8 +89,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
-- Holes found by the attack, each with its case in `tests/strict/open`. A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
-  which goes with the drop that reads its parent.
+- Holes found by the attack, each with its case in `tests/strict/open`. An `opDrop` that reads its parent
+  (`memory.drop_parent.swg`).
+- Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
+  that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
+  what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
+- Evidence: the addresses of a type count in the work of a function, and arrays inside arrays no longer list each one of their elements
+  (`memory.nested_arrays.swg`).
 - Decided: a text never shows a field that is one number of 8 bits, so that two records with a text and such a number can change places
   (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
@@ -116,7 +121,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `core`, `compiler` and `swagvault`, marked as strict without one clause, are read to their end, in 1, 3 and 20 seconds.
   Past 256 places that one call can show, those of one type are no longer told apart.
 - Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
-  `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect the opposite, and leave.
+  `memory.apart_parameters.swg` checks each way to call: by name, a closure, a function value and an interface.
 - Evidence: a raised error owns its texts. The runtime copies each field `string` and cuts what does not fit in the 760 bytes of the
   error, as the owner decided, so no text stays a view (`tests/jit/flow/error_text_limit.swg`). So `fail` is the only place to check,
   for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an

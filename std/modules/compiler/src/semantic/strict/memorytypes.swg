@@ -263,6 +263,7 @@ struct MemoryTypes
         met:     HashTable!{u64, bool}     // The same, and what the tables of handles find
         ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
+        unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
         seen:    HashSet!{u32}
         waiting: Array!{TypeStep}
         listed:  MarkTable     // By type: the place of its addresses in `words`
@@ -292,6 +293,7 @@ impl MemoryTypes
             .met.clear()
             .ended.clear()
             .viewing.clear()
+            .unions.clear()
             .listed.clear()
             .words.clear()
             .placed.clear()
@@ -357,6 +359,39 @@ impl MemoryTypes
         default:
             return false
         }
+    }
+
+    // Returns whether a value of a type has a tagged union inside, by itself.
+    mtd hasUnion(type: TypeId)->bool
+    {
+        let types  = ref .program!.types
+        let first  = types.plainOf(type)
+        let record = types.get(first)
+        if record.kind == .Array
+        {
+            return .hasUnion(record.element)
+        }
+
+        if record.kind != .Struct and record.kind != .Record
+        {
+            return false
+        }
+
+        let answer = .unions.tryFind(first)
+        if answer != null
+        {
+            return answer.value
+        }
+
+        let layout = types.structOf(first)
+        var result = record.flags & .Union and layout.tag != Native.Invalid
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            result = result or .hasUnion(types.fields[i].type)
+        }
+
+        .unions.add(first, result)
+        return result
     }
 
     // Returns whether a value of a type shows something, by itself or in what it owns.
@@ -698,6 +733,11 @@ impl MemoryTypes
             use  = .facts!.useOf(found)
             rest -= types.fields[found].offset
             item = types.plainOf(types.fields[found].type)
+            if use == .None and types.kindOf(item) == .Array and not .facts.finds(found)
+            {
+                // The field has no address itself, and its elements can.
+                use = .View
+            }
         }
 
         let kind = types.storageKind(item)
@@ -819,16 +859,41 @@ impl MemoryTypes
         where ends words
     {
         const MaxElements = 8_u64
+        const MaxWords    = 64_u64
         let types  = ref .program!.types
         let item   = types.plainOf(type)
         let record = types.get(item)
         switch record.kind
         {
         case .Array:
-            let size = types.sizeOf(record.element)
-            for i in Math.min(record.count, MaxElements)
+            if not record.count
             {
-                .listWords(record.element, record.count > MaxElements ? AnyOffset : offset + i * size, words)
+                return
+            }
+
+            // One element tells what they all have when their places are not told apart.
+            let first = words.count
+            let isAny = offset == AnyOffset or record.count > MaxElements
+            .listWords(record.element, isAny ? AnyOffset : offset, words)
+            if isAny
+            {
+                return
+            }
+
+            if (words.count - first) * record.count > MaxWords
+            {
+                for i in first until words.count
+                {
+                    words[i].offset = AnyOffset
+                }
+
+                return
+            }
+
+            let size = types.sizeOf(record.element)
+            for i in 1 until record.count
+            {
+                .listWords(record.element, offset + i * size, words)
             }
 
         case .Struct, .Record:

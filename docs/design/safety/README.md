@@ -117,7 +117,7 @@ These are the events:
 | --- | --- |
 | The owner ends or is moved | end of a block, `#move value` |
 | The content is released, moved out or replaced | `clear`, an `add` that grows, an assignment |
-| A tagged union gets another case | `shape = .Circle{...}` |
+| A tagged union gets another case, which ends the address of a number too | `shape = .Circle{...}` |
 | A lock is released | end of `scopedLock`, or a wait that gives it back, for what the lock guards |
 | Storage is lent to a task that writes it | `spawn`, until `join` |
 | Another task can run on this thread | `join`, `parallel for`, `helpUntil`, for the `tls` storage |
@@ -179,6 +179,8 @@ These rules make a call safe without its body:
 - An address leads to what its type can show. A `string`, a `cstring` and a slice of `u8` only show the bytes of a text: those that
   a value owns, a constant, or an array of `u8`. They never show a field that is one number of 8 bits, since only trusted code
   makes a text from the address of a number, and this code answers for it.
+- The result is given once all that the function puts off has run: its `defer` blocks and the ends of its variables. What it shows
+  must still be there.
 - An error that a call raises shows nothing. It has its own copy of its fields `string`, and `fail` refuses any other view of a
   parameter or of a local, such as a slice, a pointer or an `any`.
 - A place whose content was moved out by a call has received another value, or its type is `maybe`.
@@ -226,7 +228,8 @@ The end of a value runs code that no line of the source shows. `Array!{Own!{Wnd}
 of a `Task` waits for it. The compiler computes for each type, once, what its end does: the types that it releases,
 the locks that it takes, what it waits for, its other effects. This is the union of its fields and of its `opDrop`.
 
-Each end of a value counts as a call with this signature: the end of a block, an assignment over the old value, an
+A type with an `opDrop` reads at its end what its fields show, as a method that receives it can: a `Report` that shows a text ends
+before the owner of this text. Each end of a value counts as a call with this signature: the end of a block, an assignment over the old value, an
 element that is removed. Generic code says `drops T`, which each instance replaces by what its type does. An interface
 or an `any` that owns its value states the most that the end can do, and the conversion checks it.
 

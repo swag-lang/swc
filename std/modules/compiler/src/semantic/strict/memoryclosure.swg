@@ -54,6 +54,14 @@ impl MemoryChecker
         return word != NoValue and .graph.regions[.graph.find(.graph.words[word].target)].firstCode != NoValue ? word : NoValue
     }
 
+    // Returns whether a parameter is a closure, which belongs to the function with what it captured.
+    mtd const isClosureParam(index: u32)->bool
+    {
+        let info  = unwrap .info
+        let types = ref .program!.types
+        return index < info.paramCount and types.kindOf(types.plainOf(.program.params[info.firstParam + index].type)) == .Closure
+    }
+
     // Copies a closure with all that it captured. Returns false when there is none at this place.
     private mtd copyClosure(at: u32, target, source: MemoryPlace, callee: u32)->bool
     {

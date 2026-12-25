@@ -96,6 +96,9 @@ impl StrictSignatures
     // Lists the functions `opDrop` with clauses that end more than what their type owns.
     mtd const enders()->[..] const u32 => .ending.toSlice()
 
+    // Returns whether a struct runs code of the source at its end.
+    mtd const endsItself(index: u32)->bool => index < .owners.count and .owners[index]
+
     // Returns the function of the program that a call of the code names, or `NoValue`.
     mtd const calledBy(inst: *const IrInst)->u32
     {

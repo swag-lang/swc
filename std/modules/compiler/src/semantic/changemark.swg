@@ -306,12 +306,45 @@ func markTurn(body: *Body, code: *const CodeValue, first: u64)
     }
 }
 
+// Returns whether a struct has a tagged union inside, by itself. Only the strict checkers ask it.
+private func holdsTagged(program: *Program, type: TypeId, depth: u32)->bool
+{
+    const MaxDepth = 8
+    let item   = program.types.plainOf(type)
+    let record = deref program.types.get(item)
+    if record.kind == .Array
+    {
+        return holdsTagged(program, record.element, depth + 1)
+    }
+
+    if record.kind != .Struct and record.kind != .Record
+    {
+        return false
+    }
+
+    if isTagged(program, item)
+    {
+        return true
+    }
+
+    let layout = deref program.types.structOf(item)
+    for i in layout.fieldCount where depth < MaxDepth
+    {
+        if holdsTagged(program, program.types.fields[layout.firstField + i].type, depth + 1)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 // Tells that the instruction just written gives a value to a place, which changes the case of a tagged union.
 func markCase(body: *Body, place: Operand)
 {
     if place.kind == .Place and
        body.program.types.kindOf(place.type) == .Struct and
-       isTagged(body.program, place.type)
+       (isTagged(body.program, place.type) or body.builder.isStrict and holdsTagged(body.program, place.type, 0))
     {
         markChange(body, .Case, place, "assignment")
     }

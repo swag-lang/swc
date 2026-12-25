@@ -35,6 +35,8 @@ struct MemoryFlow
     waiting:     Array!{u32}
     isWaiting:   Array!{bool}
     next:        Array!{u32}
+    inner:       Array!{u32}     // Bits of the addresses of the values of a case that each event ends
+    wordOwner:   Array!{u32}     // By word: the region that has it, once something asks
     outlined:    MarkTable     // The same as `told`, for the words that a region has in its outline
 }
 
@@ -53,7 +55,7 @@ impl MemoryFlow
     }
 
     // Returns whether a mistake about a holder is a new one: the first read is where it must be corrected.
-    private mtd isNew(bit: u64)->bool
+    mtd isNew(bit: u64)->bool
     {
         let result = not .told[bit]
         .told[bit] = true
@@ -69,7 +71,7 @@ impl MemoryFlow
         return result
     }
 
-    private mtd const isSet(bit: u64)->bool => .low[bit / 64] & 1_u64 << (bit % 64) != 0
+    mtd const isSet(bit: u64)->bool => .low[bit / 64] & 1_u64 << (bit % 64) != 0
 }
 
 impl MemoryChecker
@@ -204,6 +206,11 @@ impl MemoryChecker
     // Returns whether an address leads to something that an event ends.
     private mtd const hasHolder(event: *const MemoryEvent)->bool
     {
+        if event.innerCount != 0
+        {
+            return true
+        }
+
         for region in .endedBy(event)
         {
             for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
@@ -325,6 +332,7 @@ impl MemoryChecker
             flow.next[event.at] += 1
         }
 
+        .findCases()
         flow.isOuter.clear()
         for i in .moved.count
         {
@@ -367,6 +375,11 @@ impl MemoryChecker
                         .flow.set(holder)
                     }
                 }
+            }
+
+            for k in event.firstInner until event.firstInner + event.innerCount
+            {
+                .flow.set(.flow.inner[k])
             }
         }
     }
@@ -525,6 +538,7 @@ impl MemoryChecker
 
         case .Return:
             .readValue(at, inst.a, 0)
+            .readResult(at)
             for i in .moved.count where .flow.isOuter[i] and .flow.isSet(.flow.firstMove + i)
             {
                 .reportMoved(at, cast(u32, i), 0)
@@ -603,11 +617,59 @@ impl MemoryChecker
         }
     }
 
+    // What a function gives is good, once what it put off and the end of its variables ran. What a variable of its own has is an error of
+    // the line that gives it.
+    private mtd readResult(at: u32)
+    {
+        if .result == NoValue
+        {
+            return
+        }
+
+        let region = .graph.find(.result)
+        if .graph.regions[region].flags != .Result
+        {
+            return
+        }
+
+        var word = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let index = word
+            let item  = .graph.words[word]
+            word = item.next
+            if item.use == .Owned or item.use == .None or not .flow.isSet(.flow.firstWord + index)
+            {
+                continue
+            }
+
+            .climb(item.target, 0, WholeSize, [])
+            var isOther, isOwn: bool
+            for ref root in .climbed
+            {
+                isOwn   = isOwn or root.flags == .Local and root.shown == NoValue
+                isOther = isOther or root.flags & (RegionFlags.Param | RegionFlags.Global) and not (root.flags & .Given and root.shown == NoValue)
+            }
+
+            if isOther and not isOwn and .flow.isNew(.flow.firstWord + index)
+            {
+                .reportEnded(at, .graph.find(item.target), 0, 0)
+                return
+            }
+        }
+    }
+
     // What a function receives is good, with all that it leads to.
     private mtd readCallArguments(at: u32, inst: *const IrInst)
     {
         let callee = .callees[at]
-        if .isEnd[at] or callee != NoValue and .signatures!.of(callee).isRuntime
+        if .isEnd[at]
+        {
+            .readEnd(at, inst)
+            return
+        }
+
+        if callee != NoValue and .signatures!.of(callee).isRuntime
         {
             return
         }
@@ -707,7 +769,7 @@ impl MemoryChecker
         var found = NoValue
         for ref event, i in .events where event.at < at or found == NoValue
         {
-            if Slice.contains(.endedBy(event), region)
+            if Slice.contains(.endedBy(event), region) or event.innerCount != 0 and event.place.region != NoValue and .graph.find(event.place.region) == region
             {
                 found = cast(u32, i)
             }

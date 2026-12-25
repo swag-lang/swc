@@ -54,6 +54,17 @@ struct MemoryEvent
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
     regionCount: u32
+    firstPart:   u32               // The same for the regions that also stand for a part of themselves
+    partCount:   u32
+    firstInner:  u32               // The same for the addresses of the values of a case, in [[Compiler.Semantic.MemoryFlow.inner]]
+    innerCount:  u32
+}
+
+// Holds a region that stands for an object and for what a call found inside it.
+struct FoundPart
+{
+    region: u32
+    type:   TypeId     // Of the content that ends
 }
 
 // Holds a view that goes to a place.
@@ -159,6 +170,7 @@ struct MemoryChecker
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one
     ended:      Array!{u32}
+    foundParts: Array!{FoundPart}
     isEnd:      Array!{bool}     // By instruction: it runs what a value does at its end
     isTrusted:  Array!{bool}     // By instruction
 
@@ -169,6 +181,7 @@ struct MemoryChecker
     facts:        Array!{StrictFact}     // What a function without clause does
     kept:         Array!{KeptClosure}     // Closures that calls put somewhere
     captured:     Array!{u32}             // Regions that the captures of this closure show, as its parameters do
+    holders:      Array!{u32}             // Regions of the closures that belong to the function
     captures:     u32 = NoValue           // Region of what this closure captured
     called:       HashTable!{u32, u32}     // By instruction: a closure that it calls
     circles:      Array!{MemoryCircle}
@@ -264,6 +277,7 @@ impl MemoryChecker
         .copyMarks()
         .readAll()
         .readScopes()
+        .readCases()
         .finish()
         if not .graph.isOver()
         {
@@ -668,7 +682,7 @@ impl MemoryChecker
             }
 
             words.clear()
-            .types.addWords(capture.type, capture.offset, ref words)
+            .listWords(capture.type, capture.offset, ref words)
             for ref word in words where word.use != .None
             {
                 var fact = deref word

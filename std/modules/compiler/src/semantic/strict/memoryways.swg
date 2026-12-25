@@ -185,6 +185,7 @@ impl MemoryChecker
         ways.wroteOf.clear()
         reset(ref ways.changed, .graph.regions.count, 0_u32)
         .forgetLists()
+        Swag.assert(ways.done.isEmpty() and ways.sorted.isEmpty() and ways.sides.isEmpty() and ways.fits.isEmpty())
         .graph.trim()
 
         // Most functions have no such region.

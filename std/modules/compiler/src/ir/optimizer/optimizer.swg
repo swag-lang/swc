@@ -105,7 +105,7 @@ internal impl OptimizationPlan
             (i == 0 ? ref me.calls : ref me.links).build(module, names, hasAddresses: i == 1)
         })
 
-        if level == .Full
+        if level == .Full and not targetFor(module.arch).isDevice
         {
             var parameters: ParameterPropagator
             parameters.run(module, names, ref .calls)
@@ -242,6 +242,12 @@ internal impl Optimizer
         .evaluator.startFunction(index)
         let plan = unwrap .plan
         .callees = {ref plan.parameters, ref plan.links, plan.links.cycleOf[index]}
+        if targetFor(module.arch).isDevice
+        {
+            .optimizeForDevice(module, function, index)
+            return
+        }
+
         if level == .Full
         {
             discard .evaluator.run(module, function)
@@ -432,6 +438,46 @@ internal impl Optimizer
         {
             .graph.findLoops()
             discard .ranges.run(function, ref .graph)
+        }
+
+        .deadCode.run(module, function)
+        .deadCode.compact(function)
+        function.fit()
+    }
+
+    // Improves a function for a device, whose own compiler does what depends on its registers.
+    //
+    // Every call is replaced, and the loops and the choices keep the shape that the source gives them: a device wants to
+    // know where each one ends.
+    mtd optimizeForDevice(module: *IrModule, function: *IrFunction, index: u32)
+    {
+        let plan = unwrap .plan
+        discard .inliner.runAll(module, index, ref plan.calls, ref .reads)
+        discard .cfg.run(function)
+        .slots.isForDevice = true
+        discard .slots.run(function)
+        discard .forwardSlots(module, function)
+        .numberValues(module, function)
+        .resolveIndirects(module, function, index)
+        discard .cfg.run(function)
+
+        // What the numbers show can leave variables that only hold values.
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            if not .slots.run(function)
+            {
+                break
+            }
+
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+
+        .graph.build(function)
+        if .stores.run(function, ref .graph, ref .callees)
+        {
+            .graph.forgetValues()
         }
 
         .deadCode.run(module, function)

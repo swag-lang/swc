@@ -37,6 +37,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
 | Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
+| SPIR-V | `src/backend/spirv/` | The words of a module for Vulkan, from a compute shader of an `IrModule` | Exists for buffers, push constants and numbers; no command writes it yet |
 | Driver | `src/driver/` | The commands as a library: options in, records out | Exists for sources, modules and workspaces |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
 | Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
@@ -232,6 +233,19 @@ it, so discuss the contract before the code.
   Each list of argument types of such a function is a host function of its own.
 - An instruction holds the source offset it comes from. It has 32 bytes: the instructions are the largest part of what
   a large program holds in memory. A function that is written, or optimized, gives back what its lists do not use.
+
+### Architectures
+
+- `IrModule.arch` names the machine that the module was lowered for, and `CodeTarget` (`src/ir/target.swg`) tells what it
+  can do. The code before the backends asks it whether registers have lanes and whether the machine is a device, never
+  which machine it is.
+- The program of a device only has the functions that `Swag.Shader` marks and what they need. It has no `#main`, no
+  runtime and no test of the mistakes, since the host program is lowered from the same functions and checks them.
+- `optimizeModule` picks the passes from the same description. The ones shaped for x64 do not run for a device.
+- The SPIR-V backend reads the function in two steps that write nothing: `structure.swg` finds the loops and selections
+  again from the dominators, and `needs.swg` finds which form each value is read in. `memory.swg` turns an address into
+  a member of a typed block, and `writer.swg` follows the structure and writes. `words.swg` only knows the format of a
+  module. The [design of the shaders](../shaders/README.md) gives the reasons.
 
 ### Native
 

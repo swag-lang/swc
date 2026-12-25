@@ -216,12 +216,12 @@ Swag sources --> tree --> semantic --> IR --> optimizer (x64 plan) --> x64
 
 ### Device program
 
-The semantic layer lowers the tree straight to IR, and a target changes what it finds: `#cpu`, `#static if`, the
+The semantic layer lowers the tree straight to IR, and a target changes what it finds: `#arch`, `#static if`, the
 meaning of `Math.sin`. So the shaders of a program are lowered as a second program, with the same trees, as
 `module.swg` already is. Everything in it is compiled only when an entry point reaches it, as in an imported module.
 The host program gets the words in its data. A program without `shaderOf` pays nothing.
 
-`#cpu` is `"spirv"` there. A module can then give another body to a function; the runtime does it for `Math.sin` and
+`#arch` is `.SpirV` there. A module can then give another body to a function; the runtime does it for `Math.sin` and
 the others, which become one instruction instead of a table of `f64`.
 
 ### Why start from the IR
@@ -246,13 +246,15 @@ The IR of today is not enough, though. It turns a vector into separate floats an
 
 `IrType` gets the vectors of the language: two, three and four lanes of `F32` and of `I32`, masks being vectors of `I32`.
 
-The operations are those of the scalars: `MulF` on an `F32x3` multiplies three lanes. So value numbering, dead code,
-loop invariants and the inliner treat a vector as one value. Four operations are new: `Compose`, `Extract`, `Insert`
-and `Shuffle`. A pass that reads the bits of a constant or the size of a register has to be checked. A vector may be a
-parameter or a result of a function.
+The operations are those of the scalars, under one operation, `Each`, whose `detail` names the one that each lane gets:
+`Each.F32x3 MulF` multiplies three lanes. The passes that look for a scalar `MulF` thus never meet a vector, while value
+numbering, dead code and the inliner treat it as one value. Four operations handle the lanes: `Spread`, `Extract`,
+`Insert` and `Shuffle`. `Compute` names a function of a device on values, such as a cross product or the index of the
+invocation.
 
-For x64, a step before the machine code gives them the registers of 16 bytes that the backend already has for `V128`.
-Reading an `F32x3` in memory never reads the four bytes that follow it.
+Only a device has these types. On x64, `#simd [3] f32` is lowered to the registers of 16 bytes that the backend already
+has, and reading one in memory never reads the four bytes that follow it. `CodeTarget`, in `ir/target.swg`, says for each
+architecture whether its registers have lanes and whether it is a device, so a new backend states it in one place.
 
 ### GPU plan
 
@@ -261,7 +263,8 @@ Reading an `F32x3` in memory never reads the four bytes that follow it.
 - It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization, constant splitting,
   unrolling and rotation of loops. The IR of the check above had a counter of 64 bits and two floats copied as one
   `I64`.
-- Large functions stay calls. Prism measured that inlining all of them costs tens of seconds in the driver, and that
+- In step 1.2 every call is expanded: `lights.comp` needs it to match a GLSL compiler. Large functions then stay calls,
+  which is the work of step 1.3. Prism measured that inlining all of them costs tens of seconds in the driver, and that
   copying a function with several returns raises the estimated cost of its shaders by 31%
   ([measures](../../../std/modules/prism/src/device/vulkan/api/shader/glsl/README.md#optimization)). A structure
   passed by address and only read becomes values, and a result by address becomes a returned structure.
@@ -272,10 +275,10 @@ Reading an `F32x3` in memory never reads the four bytes that follow it.
 
 ### Operations of the GPU
 
-One operation, `Gpu`, whose `detail` names the function and whose operands are a list, as those of a call. A sample of
+One operation, `Device`, whose `detail` names the function and whose operands are a list, as those of a call. A sample of
 a texture gives an `F32x4`. A ray query is a stack slot that only `Gpu` operations use.
 
-Atomics of the GPU are `Gpu` operations too. Those of the IR order all memory, which a shader must not pay for, and
+Atomics of the GPU are `Device` operations too. Those of the IR order all memory, which a shader must not pay for, and
 lack minimum and maximum.
 
 ### Addresses
@@ -298,6 +301,10 @@ A `Gpu.buffer!{T}` is a typed block, `T data[]`, as in GLSL. The operation that 
 `T`, and each `Load` and `Store` keeps its type and its constant offset. The backend finds the member of `T` at this
 offset and writes the same access chain as a GLSL compiler: one load for a vector, the member of an array by its
 index.
+
+Several loads of the same element by the same block become one load of the whole structure, when they use at least a
+quarter of its bytes. A driver removes what is not used, and SoftGpu reads an element once: `lights.comp` goes from 43
+to 29 ms.
 
 The offsets written in the module are those of Swag, so no `std140`, no `std430` and no padding to add by hand. A
 `F32x3` that is not on 16 bytes needs `scalarBlockLayout`, which is optional in Vulkan 1.3. On a device without it,

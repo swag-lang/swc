@@ -1,0 +1,426 @@
+#global internal
+
+using Core
+
+// Tells how the code that a shader runs reads a value. An instruction whose value has no form is not written.
+#[Swag.EnumFlags]
+enum ValueForm: u8
+{
+    Whole     // As its type says
+    Low       // The low 32 bits of an integer of 64 bits
+    Place     // As a part of an address: what it adds up is known, see [[Compiler.SpirvPlaces]]
+    Mask      // As one truth value for each lane, rather than as lanes whose bits are all the same
+}
+
+// Finds the forms of the values of a function.
+//
+// The IR counts addresses in 64 bits, which a device rarely has and never does fast. Starting from what the program
+// writes, most of these integers are only read as an index or as an address, and 32 bits are enough.
+struct ValueNeeds
+{
+    forms:     Array!{ValueForm}
+    isBoolean: Array!{bool}     // Values of 8 bits that are always 0 or 1
+    slots:     Array!{bool}     // Stack variables that are read or written
+
+    private
+    {
+        function:    maybe *IrFunction
+        definitions: maybe *Definitions
+        hasChanged:  bool
+    }
+}
+
+impl ValueNeeds
+{
+    mtd build(function: *IrFunction, definitions: *Definitions)
+        where .function keeps function
+        where .definitions keeps definitions
+    {
+        .function    = function
+        .definitions = definitions
+        reset(ref .forms, function.values.count, cast(ValueForm, 0))
+        reset(ref .slots, function.slots.count, false)
+        .findBooleans()
+        .hasChanged = true
+        while .hasChanged
+        {
+            .hasChanged = false
+            var i = function.blocks.count
+            while i != 0
+            {
+                i -= 1
+                let block = function.blocks[i]
+                var at    = block.first + block.count
+                while at != block.first
+                {
+                    at -= 1
+                    .visit(ref function.code[at])
+                }
+            }
+        }
+    }
+
+    // Returns the only instruction that writes `value`, or null for a parameter and for a variable.
+    mtd definitionOf(value: u32)->maybe *IrInst
+    {
+        let at = .definitions!.at[value]
+        return .definitions.isVariable[value] or at == NoValue ? null : ref .function!.code[at]
+    }
+
+    // Tells whether `value` only holds truth values, one for each lane.
+    mtd isMask(value: u32, depth = 0_u32)->bool
+    {
+        let inst = .definitionOf(value)
+        if not inst or depth > 8 or not hasLanes(inst.type)
+        {
+            return false
+        }
+
+        if inst.op == .Const
+        {
+            return cast(u32, inst.imm) == 0 or cast(u32, inst.imm) == Swag.U32.Max
+        }
+
+        if inst.op != .Each
+        {
+            return false
+        }
+
+        let op = eachOpOf(inst.detail)
+        return traitsOf(op) & .Compares or
+               op == .Not and
+               .isMask(inst.a, depth + 1) or
+               (op == .And or op == .Or or op == .Xor) and
+               .isMask(inst.a, depth + 1) and
+               .isMask(inst.b, depth + 1)
+    }
+
+    // Finds the lane that lane `lane` of `value` is a copy of, behind the operations that only move lanes.
+    //
+    // It stops at a variable, which can have changed since.
+    mtd sourceOf(value, lane: u32)->{value: u32, lane: u32}
+    {
+        var at    = value
+        var index = lane
+        for
+        {
+            let inst = .definitionOf(at)
+            if not inst or not .movesLanes(inst)
+            {
+                return {at, index}
+            }
+
+            let next = .laneIn(inst, index)
+            at    = next.value
+            index = next.lane
+        }
+    }
+
+    // Returns the vector and the number that a product on lanes multiplies, or `NoValue` as the number when both sides are
+    // vectors.
+    mtd factorOf(inst: *const IrInst)->{vector: u32, lane: u32}
+    {
+        for sides in [[inst.a, inst.b], [inst.b, inst.a]]
+        {
+            let factor = .definitionOf(sides[1])
+            if factor and factor.op == .Spread and not .definitions!.isVariable[factor.a]
+            {
+                return {sides[0], factor.a}
+            }
+        }
+
+        return {inst.a, NoValue}
+    }
+
+    // Returns which lane of its operands lane `lane` of an insertion or of a shuffle is.
+    mtd laneIn(inst: *const IrInst, lane: u32)->{value: u32, lane: u32}
+    {
+        if inst.op == .Insert
+        {
+            return inst.detail == lane ? {inst.b, 0_u32} : {inst.a, lane}
+        }
+
+        let place = shuffledLane(inst.detail, lane)
+        let count = laneCount(.function!.values[inst.a])
+        return place < count ? {inst.a, place} : {inst.b, place - count}
+    }
+}
+
+private impl ValueNeeds
+{
+    // Tells whether an instruction moves lanes of values that never change.
+    mtd movesLanes(inst: *const IrInst)->bool
+    {
+        let isVariable = ref .definitions!.isVariable
+        return (inst.op == .Insert or inst.op == .Shuffle) and
+               not isVariable[inst.a] and
+               not isVariable[inst.b]
+    }
+
+    mtd findBooleans()
+    {
+        let function = unwrap .function
+        reset(ref .isBoolean, function.values.count, false)
+        for type, i in function.values
+        {
+            .isBoolean[i] = type == .I8 and i >= function.paramCount
+        }
+
+        var hasChanged = true
+        while hasChanged
+        {
+            hasChanged = false
+            for ref inst in function.code where writesValue(inst) and .isBoolean[inst.dst] and not .givesBoolean(inst)
+            {
+                .isBoolean[inst.dst] = false
+                hasChanged = true
+            }
+        }
+    }
+
+    mtd givesBoolean(inst: *const IrInst)->bool
+    {
+        switch inst.op
+        {
+        case .Const:   return inst.imm <= 1
+        case .Copy:    return .isBoolean[inst.a]
+        case .And, .Or, .Xor, .Select: return .isBoolean[inst.a] and .isBoolean[inst.b]
+        case .Compute: return true
+        default:       return (traitsOf(inst.op) & .Compares) != 0
+        }
+    }
+
+    mtd ask(value: u32, wanted: ValueForm)
+    {
+        let form: ValueForm = wanted == .Mask and not .isMask(value) ? .Whole : wanted
+        if .forms[value] & form != form
+        {
+            .forms[value] |= form
+            .hasChanged   = true
+        }
+    }
+
+    // Asks for the low bits of an integer.
+    mtd askLow(value: u32) { .ask(value, .function!.values[value] == .I64 ? .Low : .Whole); }
+
+    // Asks for the operands of an instruction, given how its own value is read.
+    mtd visit(inst: *IrInst)
+    {
+        let function = unwrap .function
+        switch inst.op
+        {
+        case .Nop, .Jump, .Return, .Trap, .Prefetch, .Breakpoint:
+            return
+
+        case .Branch:
+            .ask(inst.dst, .Whole)
+            return
+
+        case .Store:
+            .askPlace(inst.a)
+            .ask(inst.b, .Whole)
+            return
+
+        case .MemCopy:
+            .askPlace(inst.a)
+            .askPlace(inst.b)
+            return
+
+        case .MemZero:
+            .askPlace(inst.a)
+            return
+
+        case .Device:
+            for i in inst.imm
+            {
+                .ask(function.arguments[inst.b + i], .Whole)
+            }
+
+            return
+
+        default:
+            break
+        }
+
+        if inst.dst == NoValue or .forms[inst.dst] == 0
+        {
+            return
+        }
+
+        let form = .forms[inst.dst]
+        if function.values[inst.dst] == .I64
+        {
+            .visitWide(inst, form)
+            return
+        }
+
+        switch inst.op
+        {
+        case .Load:
+            .askPlace(inst.a)
+
+        case .Truncate:
+            .askLow(inst.a)
+
+        case .Extract:
+            let source = .sourceOf(inst.a, inst.detail)
+            .ask(source.value, .Whole)
+
+        case .Insert, .Shuffle:
+            for i in laneCount(inst.type)
+            {
+                let next   = .laneIn(inst, i)
+                let source = .sourceOf(next.value, next.lane)
+                .ask(source.value, .Whole)
+            }
+
+        case .Each:
+            .visitEach(inst, form)
+
+        case .Compute:
+            let call = deviceCallOf(inst.detail)
+            for i in inst.imm
+            {
+                .ask(function.arguments[inst.b + i], call == .Any or call == .All ? .Mask : .Whole)
+            }
+
+        default:
+            visitReads(function, inst)
+            {
+                .ask(deref operand, .Whole)
+            }
+        }
+    }
+
+    // Does the same for an instruction that gives 64 bits.
+    mtd visitWide(inst: *IrInst, form: ValueForm)
+    {
+        if form & .Place and .definitionOf(inst.dst)
+        {
+            .askTerms(inst)
+        }
+
+        if form & .Whole
+        {
+            if inst.op == .Load
+            {
+                .askPlace(inst.a)
+                return
+            }
+
+            visitReads(unwrap .function, inst)
+            {
+                .ask(deref operand, .Whole)
+            }
+        }
+        else if form & .Low or form & .Place and not .definitionOf(inst.dst)
+        {
+            switch inst.op
+            {
+            case .Copy, .Neg, .Not:
+                .askLow(inst.a)
+
+            case .Add, .Sub, .Mul, .And, .Or, .Xor:
+                .askLow(inst.a)
+                .askLow(inst.b)
+
+            case .Select:
+                .askLow(inst.a)
+                .askLow(inst.b)
+                .ask(cast(u32, inst.imm), .Whole)
+
+            case .Shl where .isSmall(inst.b):
+                .askLow(inst.a)
+                .askLow(inst.b)
+
+            case .ExtendS, .ExtendU:
+                .ask(inst.a, .Whole)
+
+            case .Const:
+                break
+
+            default:
+
+                // The other bits change these ones.
+                .ask(inst.dst, .Whole)
+            }
+        }
+    }
+
+    // Tells whether a constant amount of bits leaves some of the low 32 bits.
+    mtd isSmall(value: u32)->bool
+    {
+        let inst = .definitionOf(value)
+        return inst and inst.op == .Const and inst.imm < 32
+    }
+
+    // Asks for what an address is the sum of.
+    mtd askTerms(inst: *IrInst)
+    {
+        switch inst.op
+        {
+        case .Add, .Sub:
+            .askPlace(inst.a)
+            .askPlace(inst.b)
+
+        case .Mul, .Shl:
+            .askPlace(inst.a)
+            if .isConstant(inst.b)
+            {
+                return
+            }
+
+            .askLow(inst.dst)
+
+        case .ExtendU, .ExtendS, .ResourceAddress:
+            .ask(inst.a, .Whole)
+
+        case .SlotAddress:
+            .slots[inst.a] = true
+
+        case .Const, .GlobalAddress:
+            break
+
+        default:
+            .askLow(inst.dst)
+        }
+    }
+
+    mtd isConstant(value: u32)->bool
+    {
+        let inst = .definitionOf(value)
+        return inst and inst.op == .Const
+    }
+
+    mtd askPlace(value: u32) { .ask(value, .definitions!.isVariable[value] ? .Low : .Place); }
+
+    mtd visitEach(inst: *IrInst, form: ValueForm)
+    {
+        let op = eachOpOf(inst.detail)
+        if op == .Select
+        {
+            .ask(inst.a, .Whole)
+            .ask(inst.b, .Whole)
+            .ask(cast(u32, inst.imm), .Mask)
+            return
+        }
+
+        if op == .MulF
+        {
+            let sides = .factorOf(inst)
+            if sides.lane != NoValue
+            {
+                .ask(sides.vector, .Whole)
+                .ask(sides.lane, .Whole)
+                return
+            }
+        }
+
+        // Truth values are combined as they are, when every operand has some.
+        let isMask = not (form & .Whole) and .isMask(inst.dst) and not (traitsOf(op) & .Compares)
+        visitReads(unwrap .function, inst)
+        {
+            .ask(deref operand, isMask ? .Mask : .Whole)
+        }
+    }
+}

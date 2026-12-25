@@ -6,20 +6,20 @@ using Core
 // Holds one source of the program.
 struct SourceUnit
 {
-    source:   *const SourceFile         // Text
-    syntax:   *SyntaxUnit               // Tokens, tree and diagnostics
-    base:     u32                       // Position of its first byte among the sources, which follow each other
-    isHost:   bool                      // Declares the functions of the host, without their body
-    isOwn:    bool                      // Belongs to the compiler
-    isLazy:   bool                      // Only what something uses is checked and written
-    module:   u32      = NoModule       // Module it is a part of
-    place:    SymbolId = RootSymbol     // Scope that holds its declarations
-    usings:   u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
-    messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
-    isStrict: bool                      // Has `Swag.StrictSafety`
-    isCalm:   bool                      // Strict, and a function says that it never panics
-    neverLocks: bool                  // Has `Swag.NeverLocks`
-    isLoaded: bool                      // The setup of the module loads it, so it can import too
+    source:     *const SourceFile         // Text
+    syntax:     *SyntaxUnit               // Tokens, tree and diagnostics
+    base:       u32                       // Position of its first byte among the sources, which follow each other
+    isHost:     bool                      // Declares the functions of the host, without their body
+    isOwn:      bool                      // Belongs to the compiler
+    isLazy:     bool                      // Only what something uses is checked and written
+    module:     u32      = NoModule       // Module it is a part of
+    place:      SymbolId = RootSymbol     // Scope that holds its declarations
+    usings:     u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
+    messages:   maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
+    isStrict:   bool                      // Has `Swag.StrictSafety`
+    isCalm:     bool                      // Strict, and a function says that it never panics
+    neverLocks: bool                      // Has `Swag.NeverLocks`
+    isLoaded:   bool                      // The setup of the module loads it, so it can import too
 }
 
 impl SourceUnit
@@ -164,6 +164,10 @@ struct Program
     showsVariables:  bool                                // A debugger shows the variables of its functions
     hasRuntime:      bool                                // Its sources include those of the runtime
     system:          Swag.TargetOs                       // System the program is made for
+    machine:         CodeTarget                          // What its code is made of
+    shaders:         Array!{u32}                         // Functions that a device starts
+    layouts:         HashTable!{TypeId, u32}             // Place of each type in [[Compiler.IrDevice.layouts]]
+    tables:          Array!{DeviceTable}                 // Type of the elements of each table of descriptors, as in [[Compiler.IrDevice.resources]]
     runtimeHosts:    [RuntimeCall] u32                   // Place of each one in the hosts plus one
     context:         u64                                 // First argument of the printing functions
     checks:          SafetyChecks                        // Checks to generate, unless a source changes them

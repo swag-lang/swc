@@ -2570,6 +2570,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
+    if info.kind == .Device
+    {
+        return callDevice(body, index, values.toSlice(), result, site)
+    }
+
     if info.kind == .Foreign
     {
         markRaw(body, .Foreign, site.node)

@@ -91,6 +91,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   can release at once all that it gave (`memory.installed_allocator.swg`).
 - Next, at the start of step 3: `Arena` in `core`, the allocator of this kind that strict code can install without such a block. What a call in
   its block returns or can write shows the arena (language.design.074). The case stays in `tests/strict/open` (`memory.arena.later.swg`).
+  Two things come with it. A function that lets an owner of the program grow without `useProcessAllocator()` is refused, with a wrong case
+  that is called from the block of an arena. And the runtime gives each task and each thread the default allocator, with a test.
+- Evidence: a task gets the allocator of a block today. On 2026-12-25, 64 tasks started and joined one by one in a block of
+  `Memory.withTemporaryAllocator` all ran with the temporary allocator, because the thread that waits runs them, and so did a thread
+  made in the block, because `Thread.init` copies the context. What they keep there ends with the block.
   `Swag.pin` waits for `gui`, in step 5: it needs the runtime to hold back the release of one object (`memory.pin.later.swg`).
 - Evidence: an `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
 - Decided: the operation that needs a trusted block is the access, and not the arithmetic: a `[*] T` can be moved, returned and kept, and its

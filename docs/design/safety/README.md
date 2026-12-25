@@ -356,6 +356,11 @@ level that `Swag.Level` gives to what holds its ends decides:
 - who has the sending ends of several channels can wait to send to each one;
 - who has the receiving ends of several channels cannot wait to receive from one of them.
 
+The last two cannot both be right. One task sends to `first` then to `second`, and another one receives from `second` then from
+`first`: when `first` is full, both wait. No level tells them apart, since each task only follows its own order. So a stage spreads
+its work over several channels, and a stage with two sources is written in another way: the values of both kinds go through one
+channel, or each source has its own task.
+
 Follow a circle of such waits. A wait to send leads to who receives there, which can only wait to send, and higher. A
 wait to receive leads to who sends there, which can wait to receive from lower, or to send. So the levels go down, then
 turn once and go up, and never come back. Two channels for questions and answers need both orders at once, and are

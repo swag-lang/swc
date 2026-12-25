@@ -269,7 +269,8 @@ impl StrictSignatures
 
         for ref symbol, i in program.symbols where symbol.kind == .Global and
                                                    symbol.state == .Done and
-                                                   symbol.value.kind == .Data
+                                                   symbol.value.type != Native.Invalid and
+                                                   symbol.value.count == 0
         {
             .globals.add(StrictGlobal{symbol.value.bits, program.types.sizeOf(symbol.type), symbol.type, cast(u32, i)})
         }

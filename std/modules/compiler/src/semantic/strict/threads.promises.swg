@@ -80,6 +80,7 @@ struct PromiseChecker
         kept:     Array!{OwedValue}     // Those at the start of the blocks that something jumps to
         states:   Array!{OwedState}     // Where they are in `kept`, by block
         order:    Array!{u32}           // Blocks in the order of their code
+        sources:  Array!{u32}           // Instructions that wait to receive from one channel while the function has the end of another one
         ends:     Array!{KnownEnd}      // Places of the variables where a promise ends or is given
         names:    Array!{NameId}        // For each instruction, what is still owed there, or `None`
         offsets:  Array!{EndPlace}
@@ -96,6 +97,7 @@ impl PromiseChecker
     // Adds to `findings` the promises that a function lets go where nobody owes them, and notes where it owes one.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
     {
+        .sources.clear()
         .names.clear()
         if not function.effects.hasPromises()
         {
@@ -134,6 +136,9 @@ impl PromiseChecker
         deref name = .names[at]
         return true
     }
+
+    // Returns whether an instruction waits for one channel while the function can receive from another one.
+    mtd const isBetweenSources(at: u32)->bool => Slice.contains(.sources.toSlice(), at)
 
     // Returns whether the function that was checked last owes a promise somewhere.
     mtd const owesSomething()->bool => not .names.isEmpty()
@@ -388,13 +393,13 @@ private impl PromiseChecker
                 .at = at
                 .visitFields()
                 .visit(code.code.opIndexPtr(at))
-                .names[at] = .nameOwed(code.code.opIndexPtr(at))
+                .names[at] = .nameOwed(at, code.code.opIndexPtr(at))
             }
         }
     }
 
     // Returns the name of what is still owed after an instruction, or `None`. An end of a channel can wait for the other one.
-    mtd const nameOwed(inst: *const IrInst)->NameId
+    mtd nameOwed(at: u32, inst: *const IrInst)->NameId
     {
         let function = unwrap .function
         let program  = function.program
@@ -414,6 +419,11 @@ private impl PromiseChecker
             isFound = true
             for ref item in .owed where not item.place.isSame(used) and .canBeWaited(waited, item)
             {
+                if waited.kind == .Receiver and item.kind == .Receiver
+                {
+                    .sources.add(at)
+                }
+
                 return item.name
             }
         }

@@ -37,6 +37,13 @@ impl MemoryChecker
             event.firstInner = cast(u32, .flow.inner.count)
             .addFoundParts(event)
             event.innerCount = cast(u32, .flow.inner.count) - event.firstInner
+            if event.guarded != Native.Invalid
+            {
+                .addField(event)
+                event.innerCount = cast(u32, .flow.inner.count) - event.firstInner
+                continue
+            }
+
             let isClass = event.kind == .Class
             let type    = isClass and not event.isStorage ? .typeAt(event.place.type, event.place.first, event.place.size) : event.place.type
             if type == Native.Invalid or event.kind == .Leaves or not .types.hasUnion(type)

@@ -236,6 +236,20 @@ These rules make a call safe without its body:
   an object that comes from elsewhere. `pin` keeps one object alive for a block, and its
   release then waits for the end of the block. If its owner goes first, its `Up` is cleared.
 
+**Hidden storage.** No clause is owed for storage that no signature shows, such as a list that an object keeps for itself. The
+compiler checks it, for the whole module that declares the struct, in its strict sources:
+
+- the field is not `public`, the struct is no instance of a public generic, and no public generic, macro or mixin names a field like it;
+- no function shows this storage: by its result, by what it leaves in a parameter, a variable of the program or a task, or by an argument of
+  a call that can come back to the module. A private function can, since its source reads its body. The first function that shows it makes
+  each clause about it owed again, and the message is where the clause is missing.
+
+In exchange, a function that holds a view of such storage loses it at each call that can end it: the module has a function that ends it
+without a clause, and the call can reach an object that has it. A call reaches what its parameters and the variables of the program lead to by
+their types, and anything when it runs code that it received, such as a callback, an interface or a stored closure. A callee that `never
+writes` ends nothing, and what a private function of the same source runs is known. A constant object does not change, but an object that
+one of its pointers shows can.
+
 A type whose objects are reached from everywhere, such as `Wnd`, does not release them where they are closed. It gives
 them to the loop that owns them, which releases them between two events. Closing a window then ends nothing, a handler
 of a click needs no clause, and `ends any Wnd` stays on the functions that run this loop: the ones that open a modal
@@ -745,6 +759,9 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
 
 On 2026-12-25, by the owner:
 
+12. **No clause for storage that no signature shows.** In `gui`, most of the clauses `ends any` named a private list, that the reader of the
+    signature cannot see. The functions that hold a view of such a list pay for it: each call ends this view, unless the callee says `never
+    writes` or cannot reach the list.
 13. **A theme ends between two events**, as a window does. The last style that leaves a `Theme` gives it to its `Application`, which
     releases it once the event is over, so that a function that measures a control ends no theme. A style without an application, or
     that outlives it, keeps the themes that it left until it ends itself.

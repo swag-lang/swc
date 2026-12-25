@@ -59,6 +59,7 @@ struct StrictSignature
     isInferred:  bool                        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool                        // Its body was read, and `found` holds what it does
     leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
+    runsModule:  bool                        // It has a call that can end storage that no signature shows
     found:       Array!{StrictFact}
 }
 
@@ -81,6 +82,7 @@ struct StrictSignatures
 
     structs: StructFacts
     selves:  SelfViews
+    hidden:  HiddenViews
 }
 
 impl StrictSignatures
@@ -224,6 +226,7 @@ impl StrictSignatures
         }
 
         .readEnders(program)
+        .hidden.read(program)
     }
 
     // Reads the facts of the structs again when what came after them added others, as the end of a value of a generic type does.

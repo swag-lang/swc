@@ -39,6 +39,7 @@ struct MemoryEvent
     at:          u32     // Index of the instruction
     kind:        MemoryEventKind
     place:       MemoryPlace
+    isHidden:    bool                   // A call that can come back to the module does it, to storage that no signature shows
     isStorage:   bool                   // The place itself ends too, and not only what it owns
     isEntry:     bool                   // Before the instruction, and not after it
     isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
@@ -221,6 +222,32 @@ struct MemoryChecker
     selfTypes:    MarkTable             // By type: 1 when one of its objects can have a view of itself that a call gave it
     selfFacts:    MarkTable             // By type and offset: what the address can show, once the function asked
     sources:      RegionVisits          // The regions that are perhaps the one that a store writes, or a part of it
+    hiddenShown:  Array!{SelfPlace}     // Fields whose storage the functions of the source show to others
+    shownKnown:   MarkTable             // These
+    hiddenRelied: Array!{SelfPlace}     // Fields that the functions of the source take as hidden
+    hiddenKnown:  MarkTable             // These
+    hiddenSilent: Array!{SilentEnd}     // Fields whose storage they end without saying it
+    hiders:       Array!{SelfPlace}     // Fields that hide what the event under judgment ends
+    hiddenWays:   Array!{HiddenWay}     // Parts that a search of the hidden fields still has to follow
+    hiddenVisits: RegionVisits          // Links or regions that this search met
+    hidersAt:     MarkTable             // By object: its place in the next list
+    hidersOfKept: Array!{ClimbedHiders} // Objects whose hiders are known
+    hidersKept:   Array!{SelfPlace}     // Their hiders
+    tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
+    toldAt:       MarkTable             // Their numbers
+    isTelling:    bool                  // The call that is read is to such a function
+    ownersFound:  MarkTable             // By type of an object: whether a call can reach one
+    shownFrom:    RegionVisits          // Regions from which a search noted what the function shows
+    typeWays:     Array!{TypeId}        // Types that a search still has to follow
+    typeVisits:   RegionVisits          // Types that this search met
+    silentKnown:  MarkTable             // These
+    hiddenHeld:   Array!{SelfPlace}     // Fields that they have a view of, and take as ended by no function silently
+    heldKnown:    MarkTable             // These
+    isHeldFar:    bool                  // One of them has a view of something, and which fields are around it is not known
+    isFar:        bool                  // The same, for the view under judgment
+    hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
+    moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
+    hiddenSeen:   RegionVisits          // Regions whose fields were noted
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
     ended:        Array!{u32}
@@ -344,6 +371,8 @@ impl MemoryChecker
         .firstFinding = findings.count
         .firstFinding = findings.count
         .graph.clear()
+        .tolds.clear()
+        .toldAt.clear()
         .splitVariables()
         .start()
         .readParams()
@@ -355,6 +384,7 @@ impl MemoryChecker
         .readOwnersEnd()
         .readShared()
         .nameOwnViews()
+        .readModuleCalls()
         let known = .events.count
         .addLaterEnds()
         .finish()
@@ -363,6 +393,7 @@ impl MemoryChecker
         {
             .findSelfStores()
             .judgeStores()
+            .readShownByCalls()
             .judgeItems()
             .judgeEvents()
             .judgeArguments()
@@ -416,6 +447,7 @@ impl MemoryChecker
             signature.found   = .facts
             signature.isFound = not .graph.isOver()
             signature.leaves  = .leaves
+            signature.runsModule = .hasSilentEnd or not .moduleCalls.isEmpty()
         }
     }
 

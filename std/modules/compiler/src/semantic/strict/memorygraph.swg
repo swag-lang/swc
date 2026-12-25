@@ -40,6 +40,7 @@ struct RegionLink
     size:   u64
     from:   u64     // For `Shares`, start of the part of the other one
     next:   u32
+    told:   u32     // A function of the module made the view: place given to it in [[MemoryChecker.tolds]] plus one, or zero
 }
 
 // Holds an address that is in a region.
@@ -201,7 +202,7 @@ private func linkKey(start, goal: u32, link: *const RegionLink)->u64
         result = mixed(result, part)
     }
 
-    return result
+    return link.told ? mixed(result, link.told) : result
 }
 
 // Returns the sum of two offsets, one of which can be unknown.
@@ -387,7 +388,8 @@ impl RegionGraph
                .find(known.region) == goal and
                known.first == link.first and
                known.size == link.size and
-               known.from == link.from
+               known.from == link.from and
+               known.told == link.told
             {
                 return
             }

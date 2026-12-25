@@ -1053,7 +1053,7 @@ impl MemoryChecker
         for i in .events.count
         {
             let event = .events[i]
-            if event.isGiven
+            if event.isGiven or event.isHidden
             {
                 continue
             }
@@ -1116,9 +1116,19 @@ impl MemoryChecker
 
                 if .isInferred()
                 {
-                    .addFound(StrictFact{kind: .Ends, place: .factOf(root, true)})
+                    // Its callers know the place, unless it is too far from what they give. The rest is as for any other function.
+                    let place = .factOf(root, true)
+                    let isFar = place.root == .Class or place.isDeep or .program!.checksClauses
+                    if isFar and .endSilently(ref event)
+                    {
+                        .hasSilentEnd = true
+                    }
+                    else
+                    {
+                        .addFound(StrictFact{kind: .Ends, place: place})
+                    }
                 }
-                else
+                else if not .endSilently(ref event)
                 {
                     let text = .placeText(root)
                     .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(ref event))}, {"what", Format.toString("ends %", text)})
@@ -1183,6 +1193,12 @@ impl MemoryChecker
         {
             place.count    = 1
             place.steps[0] = {event.place.first, event.place.size}
+        }
+
+        if .endSilently(event)
+        {
+            .hasSilentEnd = true
+            return
         }
 
         if .isInferred()
@@ -1353,6 +1369,7 @@ impl MemoryChecker
             return
         }
 
+        .showStored(store, ref goal)
         if .canBeOwn(store)
         {
             .climbGoal = .Own

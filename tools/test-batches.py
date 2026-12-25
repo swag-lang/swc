@@ -36,7 +36,9 @@ WORKSPACES = ('std', 'apps')
 HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
 MINIMUM_FREE_MEMORY = 1536 * 1024 * 1024
 BATCHES_PER_WORKER = 2
-WORKER_MEMORY = 2 * 1024 * 1024 * 1024      # What one batch takes at its largest
+# What one batch takes at its largest, by program configuration. Devmode batches that fill the memory swap, and
+# the pass then takes longer than with fewer of them.
+WORKER_MEMORY = {'release': 2 * 1024 * 1024 * 1024, 'devmode': 3 * 1024 * 1024 * 1024}
 MAXIMUM_BATCHES_PER_WORKER = 6
 BATCH_SECONDS = 30      # What one batch should take, its build included
 BUILD_ONLY_TAG = 'batches.build-only'
@@ -84,7 +86,7 @@ def total_memory():
     return windows_memory().total if sys.platform == 'win32' else linux_memory('MemTotal')
 
 
-def default_workers(cores, memory, *, vulkan=False):
+def default_workers(cores, memory, configuration, *, vulkan=False):
     """Return the batches to run side by side: tests run jobs of their own, and each batch takes memory."""
     if vulkan:
         # Those tests mostly wait for one another.
@@ -92,7 +94,7 @@ def default_workers(cores, memory, *, vulkan=False):
     workers = cores * 2 // 5
     if memory is not None:
         # The system keeps a part of the memory that the host reports.
-        workers = min(workers, round(memory / WORKER_MEMORY))
+        workers = min(workers, round(memory / WORKER_MEMORY[configuration]))
     return max(1, min(8, workers))
 
 
@@ -328,7 +330,7 @@ def main(arguments=None):
     args.build_cfg = args.build_cfg or ('release' if args.goldens or args.vulkan else 'devmode')
     tag = 'golden' if args.goldens else (LONG_VULKAN_TAG if args.long else VULKAN_TAG) if args.vulkan else None
     if args.workers is None:
-        args.workers = default_workers(os.cpu_count() or 1, total_memory(), vulkan=args.vulkan)
+        args.workers = default_workers(os.cpu_count() or 1, total_memory(), args.build_cfg, vulkan=args.vulkan)
     if args.workers < 1 or args.timeout < 1:
         raise ValueError('--workers and --timeout need a positive count')
     root = Path(__file__).resolve().parent.parent

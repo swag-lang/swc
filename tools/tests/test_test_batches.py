@@ -92,11 +92,12 @@ class BatchTests(unittest.TestCase):
 
     def test_the_workers_follow_the_cores_and_the_memory(self):
         gigabyte = 1024 * 1024 * 1024
-        self.assertEqual(test_batches.default_workers(20, 16 * gigabyte), 8)
-        self.assertEqual(test_batches.default_workers(20, 14 * gigabyte), 7)
-        self.assertEqual(test_batches.default_workers(64, None), 8)
-        self.assertEqual(test_batches.default_workers(2, 4 * gigabyte), 1)
-        self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, vulkan=True), 5)
+        self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, 'release'), 8)
+        self.assertEqual(test_batches.default_workers(20, 14 * gigabyte, 'release'), 7)
+        self.assertEqual(test_batches.default_workers(20, 14 * gigabyte, 'devmode'), 5)
+        self.assertEqual(test_batches.default_workers(64, None, 'devmode'), 8)
+        self.assertEqual(test_batches.default_workers(2, 4 * gigabyte, 'release'), 1)
+        self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, 'release', vulkan=True), 5)
 
     def test_a_failed_check_is_attributed_to_its_own_test(self):
         output = event('start', 'a.swg:1') + event('fail', 'a.swg:1') + event('start', 'b.swg:1') + event('pass', 'b.swg:1') + TALLY

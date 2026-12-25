@@ -200,6 +200,9 @@ These rules make a call safe without its body:
 - An address leads to what its type can show. A `string`, a `cstring` and a slice of `u8` only show the bytes of a text: those that
   a value owns, a constant, or an array of `u8`. They never show a field that is one number of 8 bits, since only trusted code
   makes a text from the address of a number, and this code answers for it.
+- Bytes that are those of numbers leave a function only when its signature names the view of these numbers: a parameter such as
+  `numbers: [..] const u64`, or a field that is one, as in `result from frame.samples`. From an object that owns them, the function is
+  refused: its caller looks for bytes in the object, finds numbers, and would tie the result to nothing.
 - The result is given once all that the function puts off has run: its `defer` blocks and the ends of its variables. What it shows
   must still be there.
 - An error that a call raises shows nothing. It has its own copy of its fields `string`, and `fail` refuses any other view of a
@@ -796,6 +799,11 @@ On the same day, by the lead of the work, from the questions of the agents:
   only.
 - **A private function that another source calls has clauses.** This happens for a private method of a type whose methods are in
   several sources, and through inline code. The sources are checked apart, on any thread, and must say the same each time.
+- **The bytes of numbers leave a function only through a view of these numbers that it received**, else in a trusted block. The
+  other choice was that each `string` and each slice of `u8` can show every block of numbers of an argument: 316 more lines were refused in
+  the compiler, 607 in `pixel`, 225 in `gui` and 5 in `swagvault`, all in code that is right. The rule that was taken refuses the callee, asks
+  nothing of its callers, and refuses no more function in `core`, the compiler, `pixel`, `swagvault` and `gui`, with every source strict.
+  No type other than bytes needs it: a strict function cannot read a view of numbers as another number.
 
 ### To take
 

@@ -842,7 +842,7 @@ impl RegionGraph
     }
 
     // Tells that a region stands for objects of one more type, which is `Invalid` for one that is not known.
-    private mtd addType(region: u32, type: TypeId)
+    mtd addType(region: u32, type: TypeId)
         where ends .regionTypes
     {
         const MaxTypes = 16

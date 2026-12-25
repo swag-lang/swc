@@ -651,6 +651,7 @@ impl Painter
     // Rendering is synchronous. Call [[Pixel.Painter.end]] before this method.
     // Backend failures follow [[Pixel.IRenderer.draw]]; do not present a failed submission.
     mtd render() fail
+        where ends me
     {
         Swag.assert(not .drawingBegin)
         try .renderer().draw(me)
@@ -1297,7 +1298,7 @@ impl Painter
     // A previous scope must have ended. Existing commands and vertices are discarded.
     // Set `layoutOnly` to compute layout without emitting text geometry.
     mtd begin(layoutOnly = false)
-        where ends .commandBuffer
+        where ends me
     {
         .discardPendingSubmission()
 
@@ -1361,6 +1362,7 @@ impl Painter
     // Restores default transform, clipping, blending, interpolation, and color masks.
     mtd resetState()
         where ends .commandBuffer
+        where ends .curState.stackClipRect
     {
         let previousColorMask = .curState.colorMask
         with me.curState
@@ -1383,6 +1385,7 @@ impl Painter
     // Replaces the current drawing state and emits its renderer-visible changes.
     mtd setState(state: PaintState)
         where ends .commandBuffer
+        where ends .curState
     {
         let hadClippingRect   = .curState.clippingRectOn
         let previousClipRect  = .curState.clippingRect
@@ -1436,6 +1439,7 @@ impl Painter
     // Pops and restores the most recently pushed drawing state.
     mtd popState()
         where ends .commandBuffer
+        where ends .curState
     {
         let state = .stackState.popBack()
         .setState(state)
@@ -1686,6 +1690,7 @@ impl Painter
     // Disables rectangular clipping and forgets every pushed clipping rectangle.
     mtd resetClippingRect()
         where ends .commandBuffer
+        where ends .curState.stackClipRect
     {
         if .curState.clippingRectOn
         {
@@ -1738,6 +1743,7 @@ impl Painter
     // Popping the outermost rectangle disables rectangular clipping.
     mtd popClippingRect()
         where ends .commandBuffer
+        where ends .curState.stackClipRect
     {
         if .curState.stackClipRect.isEmpty()
         {
@@ -1886,9 +1892,7 @@ impl Painter
     // the draws recorded while the target was bound.
     mtd bindRenderTarget(tgt: *RenderTarget, paintAlpha = false)
         where .curRT keeps tgt
-        where ends .commandBuffer
-        where ends .stackPaintAlpha
-        where ends .stackRT
+        where ends me
     {
         // The backend recomputes its model matrix when the target changes.
         .lastTransformValid = false
@@ -1912,7 +1916,7 @@ impl Painter
 
     // Restores the target and drawing state active before the matching [[Pixel.Painter.bindRenderTarget]].
     mtd unbindRenderTarget()
-        where ends .commandBuffer
+        where ends me
     {
         // Unbinding recalculates the backend matrix before `popState` restores this one.
         .lastTransformValid = false
@@ -1944,8 +1948,8 @@ impl Painter
     mtd releaseRenderTarget(tgt: maybe *RenderTarget)
         where .commandBuffer keeps tgt
         where .transientTargets keeps tgt
-        where ends .commandBuffer
-        where ends .transientTargets
+        where ends me
+        where ends tgt
     {
         if not tgt
         {

@@ -229,6 +229,7 @@ impl Image
     // preserving each destination pixel's alpha. Kernels with negative weights preserve alpha and
     // filter color channels directly.
     public mtd applyKernel(kernel: Kernel)
+        where ends .pixels
     {
         Swag.assert(.pixels.buffer != null)
         .allocWorkingBuffer()

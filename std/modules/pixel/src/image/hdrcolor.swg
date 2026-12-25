@@ -212,6 +212,7 @@ public impl HdrColor
     //
     // The image must have no alpha. Metadata is kept. The result is [[Pixel.ColorEncoding.Linear]].
     mtd const convert(image: *Image)
+        where ends image
     {
         Swag.assert(not image.pixelFormat.hasAlpha() and not image.pixelFormat.isFloat(), "HDR conversion needs integer samples without alpha")
         let gray = image.pixelFormat == .Gray8 or image.pixelFormat == .Gray16

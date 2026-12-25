@@ -258,6 +258,7 @@ impl Image
     // An integer destination holds display values: light is clipped at one, without tone mapping, and
     // encoded as [[Pixel.ColorEncoding.Srgb]].
     public mtd convertTo(newPf: PixelFormat)
+        where ends .pixels
     {
         Swag.assert(.pixels.buffer != null)
 

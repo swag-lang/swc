@@ -699,6 +699,7 @@ impl Image
 
     // Releases all owned image content and restores an empty value.
     mtd release()
+        where ends me
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)

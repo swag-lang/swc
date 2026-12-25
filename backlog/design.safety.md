@@ -201,6 +201,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`tests/strict/open/memory.own_view.later.swg`).
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. These functions are trusted blocks of `core`.
+- Question, from `core` and `pixel`: a list of raw pointers that owns its objects, as `ArrayPtr`, `LinePathList.paths` and
+  `FontCache.glyphCaches`. `ends .items` says nothing of the objects, and `ends any T` ends the list itself, so a strict caller cannot add to an
+  `ArrayPtr` that it cleared. Proposal: `Swag.Owns` is accepted on a list of pointers, and `ends .items` then covers its objects, in the body as at
+  the call (`tests/strict/open/memory.owned_list.later.swg`).
+- Hole: `Memory.delete(item)` says `ends item`, which leaves the object itself, and `item.count` can be read after it. It is a raw operation, that
+  only a trusted block can call (`tests/strict/open/memory.raw_delete.swg`).
+- Evidence for the next question, from `pixel`: its bodies ask for 1030 clauses that they do not have. 204 are about storage that a program
+  that imports it can see, and are written. The others name internal functions, or private lists as `FontCache.fonts` and `Image.workingBuffer`.
 - Question for the owner, from `gui`: a clause that names a list that nobody outside can see. 175 of the 323 clauses `ends any` of `gui`, counted by
   text, name a private or internal list: 79 for `Application` and its animations, 70 for `FontCache.fonts` and `glyphCaches`, 21 for
   `HtmlDocument`, 5 others. What they end is mostly the storage of the list. Proposal: a list that no signature shows needs no clause. In

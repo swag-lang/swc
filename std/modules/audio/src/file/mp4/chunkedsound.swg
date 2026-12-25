@@ -79,6 +79,9 @@ impl Track
     //
     // `versionData` is where the fields that a version of the entry adds start.
     mtd parseChunkedDescription(source: *ByteSource, version: u16, versionData, start, end: u64) fail
+        where ends .channelOrder
+        where ends .soundConfig
+        where ends source.window
     {
         if .channelCount > MaxChunkedChannels
         {
@@ -265,7 +268,7 @@ impl Track
     //
     // A table can count sample frames or packets. It counts sample frames when it states a size too small for a packet.
     mtd cutChunks(count: u32, sourceSize: u64) fail
-        where ends .sizes
+        where ends me
     {
         let countsFrames  = .fixedSize < .packetBytes
         let groupPackets  = .isGrouped() ? Math.max(1_u32, PieceFrames / .packetFrames) : 1_u32
@@ -411,6 +414,7 @@ impl Track
     // Opens uncompressed samples. They are cut at any frame, so the trimmed ones leave the index.
     mtd openChunkedPcm(path: string, packets: *SoundPackets, options: *PacketStreamOptions)->SoundFile fail
         where result from options
+        where ends packets.packets
     {
         var leading = options.leadingTrimFrames
         var first   = 0_u64

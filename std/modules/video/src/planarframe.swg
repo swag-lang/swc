@@ -148,6 +148,7 @@ impl PlanarFrame
     // halves both axes for 4:2:0, or only the width for 4:2:2 when `fullHeightChroma` is set.
     // The picture is opaque unless `hasAlpha` asks for the plane of its opacity.
     mtd resize(width, height: s32, chromaShift = 1_s32, fullHeightChroma = false, hasAlpha = false)
+        where ends me
     {
         Swag.assert(width >= 0 and height >= 0, "planar frame dimensions cannot be negative")
         Swag.assert(chromaShift == 0 or chromaShift == 1, "planar frame chroma shift must be zero or one")

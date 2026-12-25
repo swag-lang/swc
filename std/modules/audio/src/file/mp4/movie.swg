@@ -68,6 +68,8 @@ impl Movie
 {
     // Walks the top-level boxes. `tracks` reads the movie box, and receives the samples of the fragments.
     mtd parseBoxes(source: *ByteSource, tracks: IMovieTracks) fail
+        where ends tracks
+        where ends source.window
     {
         var pending:   Array!{FragmentTrackSamples}
         var hasPending  = false
@@ -218,6 +220,7 @@ impl Movie
     // Reads a child of the movie box that is not a track.
     mtd parseMovieBox(source: *ByteSource, box: Box) fail
         where ends .fragmentDefaults
+        where ends source.window
     {
         if box.kind == FragmentDefaultsId
         {

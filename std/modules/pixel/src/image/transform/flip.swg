@@ -22,6 +22,7 @@ impl Image
 
     // Flips the image upside down, in place.
     public mtd flip()
+        where ends .pixels
     {
         Swag.assert(.pixels.buffer != null)
         .allocWorkingBuffer()

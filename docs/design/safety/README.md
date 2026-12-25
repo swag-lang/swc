@@ -244,7 +244,8 @@ of a `Task` waits for it. The compiler computes for each type, once, what its en
 the locks that it takes, what it waits for, its other effects. This is the union of its fields and of its `opDrop`.
 
 A type with an `opDrop` reads at its end what its fields show, as a method that receives it can: a `Report` that shows a text ends
-before the owner of this text. Each end of a value counts as a call with this signature: the end of a block, an assignment over the old value, an
+before the owner of this text. An `opDrop` cannot use, by a view, an object of a type that can own its own object: this owner can be
+ending too. Each end of a value counts as a call with this signature: the end of a block, an assignment over the old value, an
 element that is removed. Generic code says `drops T`, which each instance replaces by what its type does. An interface
 or an `any` that owns its value states the most that the end can do, and the conversion checks it.
 

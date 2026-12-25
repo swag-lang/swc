@@ -143,3 +143,26 @@ using Core, Gui, Pixel
     Swag.require(scene.layout == .SideBySide and scene.views.count == 2)
     Swag.require(scene.views[scene.viewInCell(0)].document == workspace.primary)
 }
+
+// The layouts sheet also adds a pane: its row opens the two-column menu.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    workspace.openDocument(scopeTestFixturePath("cpp/sample.cpp"))
+    openViews(ref host, workspace)
+    Swag.require(workspace.documentCount() == 1)
+
+    host.activateOptionRowWhenShown(appStrings().scene_PaneAdd)
+    host.thenClickPopupMenuItem("scope.pane.add")
+    host.clickWnd(workspace.mediaTransport)
+    for 8
+    {
+        host.finishAnimations()
+        host.pump()
+    }
+
+    Swag.require(workspace.scene()!.views.count == 2)
+}

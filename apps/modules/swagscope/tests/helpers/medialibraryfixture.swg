@@ -99,7 +99,7 @@ impl MediaLibraryFixture
                 return
             }
 
-            // The state is printed once when a stage is slow; only a hang of ten minutes fails.
+            // The state is printed once when a stage is slow; only a hang of one minute fails.
             if not dumped and stageWatch.elapsedMilliseconds() > 30_000
             {
                 dumped = true
@@ -142,7 +142,7 @@ impl MediaLibraryFixture
                 }
             }
 
-            if stageWatch.elapsedMilliseconds() > 600_000
+            if stageWatch.elapsedMilliseconds() > 60_000
             {
                 fail Errors.InvalidFormatError{Errors.mkString(Format.toString("Viewer stage '%' never completed", stage))}
             }

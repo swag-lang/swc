@@ -339,9 +339,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict, `core` has 8 loops that are refused for what two turns write, `pixel` 91 and `video` 24. None of them reads the element of a
   collection other than `Array` and `StaticArray`. They write through raw pointers with a computed offset, split the work in uneven
   ranges, or give a whole object to each task.
-- Evidence: 28 sources of `pixel` give their rows to the turns of a loop with `Swag.partsOf` or `Swag.tilesOf`. With every source strict, `pixel`
-  went from 150 such refusals in 71 sources to 91 in 50. The pictures have the same checksums on 367 filters, decoders and planar
-  conversions. On one core, none of the filters that were measured again is slower. A turn that writes bytes copies first in local
+- Evidence: 27 sources of `pixel` give their rows to the turns of a loop with `Swag.partsOf` or `Swag.tilesOf`. With every source strict, `pixel`
+  went from 150 such refusals in 71 sources to 91 in 50. The pictures have the same checksums on 434 filters, decoders and planar
+  conversions. The instructions of 125 filters were counted before and after: the worst are `crop` and `flip`, with 1.0% to 1.7% more, which
+  is about 4,000 instructions for each call to make the splitter. A turn that writes bytes copies first in local
   variables what the closure captured: a write of a byte could change it, so that it is read again for each pixel.
 - Question: `Image.visitPixels` is public and gives `image` to its block, which can read any pixel while other turns write theirs. This is 20
   of the 91, and `applyKernel` really reads the neighbours, in another picture. Proposal: a second macro that gives the size and the

@@ -16,7 +16,7 @@ repeat it. Where Swag is slower, the table says so.
 | Runs | Best of 3 for compile times, best of 5 for programs, one process at a time |
 | Correctness | Each program prints a checksum, the same for every compiler up to the last printed digits of floating-point sums |
 
-Release 0.1.1200 has a known defect that can make some `release` code wrong (std.compiler.089). The kernels
+Release 0.1.1200 had a defect that could make some `release` code wrong, which 0.1.1201 corrects. The kernels
 here print the expected checksums.
 
 Kernels are the same algorithm written once per language, with plain loops and fixed-size global

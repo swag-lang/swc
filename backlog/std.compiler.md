@@ -774,17 +774,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
 
-### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
-
-- Tags: #bug #build #compiler
-- Evidence: in a loop of one block, `f(i + 1)` can receive `i` in release code. It comes from 3517b923, which is in the
-  commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
-- Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
-  release and a new base. Until then, compare a strange release result with devmode.
-- Done when: the latest published release and the base compiler hold the correction. That release also finds its
-  standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
-  `getting-started.md`.
-
 ### std.compiler.091 — Bring the checks of the CPU shaders to the speed they had
 
 - Tags: #optim #safety #gpu #3d #compiler

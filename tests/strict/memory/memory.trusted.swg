@@ -47,6 +47,17 @@ func trusted(values: [*] u32, count, index: u64)->u32
     }
 }
 
+// Right: the reason covers the body of a generic function too, and not only its parameters.
+#[Swag.Trusted("The caller gives 'Count' values")]
+func trustedGeneric!{Count: u64}(values: [*] const u32)->Array!{u32}
+{
+    var result: Array!{u32}
+    result.add(values[Count - 1])
+    return result
+}
+
+func usesGeneric(values: [4] u32)->u64 => trustedGeneric!{4}(values.buffer).count
+
 // Right: a slice knows its bound.
 func bounded(values: [..] u32, index: u64)->u32 => values[index]
 

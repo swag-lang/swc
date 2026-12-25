@@ -76,6 +76,15 @@ private func rangeOf(program: *const Program, use: *const AttributeUse)->Trusted
             program.extentOf(use.unit, tree.child(use.group, Slot.FunctionDecl.Body), ref start, ref last)
             return {use.unit, tokens.items[first].start, tokens.items[last].start + 1}
 
+        case .SymLeftCurly where nested == 0 and braces == 0 and tokens.items[at - 1].kind == .SymBang:
+            // The generic parameters, or those of a type, and not the body.
+            var depth = 1
+            while depth != 0 and tokens.items[at + 1].kind != .EndOfFile
+            {
+                at    += 1
+                depth += tokens.items[at].kind == .SymLeftCurly ? 1 : tokens.items[at].kind == .SymRightCurly ? -1 : 0
+            }
+
         case .SymLeftCurly where nested == 0:
             braces += 1
 

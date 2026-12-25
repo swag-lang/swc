@@ -52,7 +52,7 @@ impl StructFacts
         .allocator = allocator
         .uses.resize(types.fields.count)
         reset(ref .isHandled, types.fields.count, false)
-        .error = knownErrorType(program)
+        .error    = knownErrorType(program)
         .hasAnyUp = false
         .globals.clear()
         for ref symbol in program.symbols where symbol.kind == .Global and
@@ -72,7 +72,10 @@ impl StructFacts
         reset(ref .isReset, types.structs.count, false)
         for ref layout, i in types.structs
         {
-            .isReset[i] = layout.state == .Done and layout.type != Native.Invalid and lifetimeOf(program, layout.type) & .Drop != .Zero
+            .isReset[i] = layout.state == .Done and
+                          layout.type != Native.Invalid and
+                          lifetimeOf(program, layout.type) & .Drop != .Zero
+
             // A table of handles finds an object, and does not keep it: what `Handle` finds is asked for again each time.
             let name    = layout.symbol != 0 ? program.names.get(program.symbols[layout.symbol].name) : ""
             let isTable = name == "HandleSlot"
@@ -646,8 +649,8 @@ impl MemoryTypes
     // Returns what an address of a type shows, for the search of a place that has it: a text only shows bytes of texts.
     mtd const goalOf(type, target: TypeId)->TypeId
     {
-        let types = ref .program!.types
-        let kind  = types.kindOf(types.plainOf(type))
+        let types  = ref .program!.types
+        let kind   = types.kindOf(types.plainOf(type))
         let isText = kind == .String or kind == .CString or kind == .Slice and types.plainOf(target) == Native.U8
         return isText ? TextBytes : target
     }
@@ -693,6 +696,26 @@ impl MemoryTypes
             result.use    = result.use == word.use ? word.use : .Unknown
             result.target = result.target == word.target ? word.target : Native.Invalid
             result.size   = Math.max(result.size, word.size)
+        }
+
+        return result
+    }
+
+    // Returns the types that the addresses of a value show, without those that have none.
+    mtd targetsOf(type: TypeId)->Array!{TypeId}
+        where ends .words
+    {
+        var result: Array!{TypeId}
+        if .isOpaque(type)
+        {
+            return result
+        }
+
+        var words: Array!{AddressWord}
+        .addWords(type, 0, ref words)
+        for word in words where word.target != Native.Invalid and not Slice.contains(result.toSlice(), word.target)
+        {
+            result.add(word.target)
         }
 
         return result
@@ -870,7 +893,7 @@ impl MemoryTypes
 
         var words: Array!{AddressWord}
         .addWords(type, 0, ref words)
-        let start  = cast(u32, .ways.count)
+        let start = cast(u32, .ways.count)
         var isTold, isSome, isFixed: bool
         isTold  = true
         isFixed = words.count <= MaxWords

@@ -189,6 +189,7 @@ struct MemoryChecker
     ownViews:     Array!{OwnView}
     chain:        Array!{u32}             // Regions that have the one under judgment as a part, itself first
     selfStores:   Array!{SelfStore}       // Of all the functions of the source
+    heldTypes:    Array!{TypeId}          // Types of the objects that a region stands for
     shownBy:      Array!{u64}             // Fields of an object that show the region under judgment
     selfKnown:    MarkTable               // Stores that were looked at for them
     selfAccepted: MarkTable               // Those that give an object a view of itself, in the source of its type

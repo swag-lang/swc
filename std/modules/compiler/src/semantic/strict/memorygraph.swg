@@ -68,9 +68,18 @@ struct Region
     isEmpty:    bool     // What a variable of the function shows before anything is known of it
     isMixed:    bool     // It is perhaps not the variable that it stands for, but something without a name
     isLost:     bool     // It is perhaps something that no link tells the place of
+    isVaried:   bool     // It stands for objects of several types: `type` is `Invalid`, whatever joins it
+    firstType:  u32      // These types, as in [[Compiler.Semantic.RegionType]], or `NoValue` when one of them is not known
     isOutline:  bool     // It only has the words of several others, which are each one a place
     firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
     firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
+}
+
+// Holds one of the types of the objects that a region stands for.
+struct RegionType
+{
+    type: TypeId
+    next: u32
 }
 
 // Holds a variable or a parameter that a region stands for beside its first one.
@@ -96,17 +105,19 @@ private struct RegionPair
 // Holds the regions of a function.
 struct RegionGraph
 {
-    regions: Array!{Region}
-    words:   Array!{RegionWord}
-    links:   Array!{RegionLink}
-    aliases: Array!{RegionAlias}
-    codes:   Array!{RegionCode}
-    steps:   u64     // Work done for the function, which has a limit
-    limit:   u64
+    regions:     Array!{Region}
+    words:       Array!{RegionWord}
+    links:       Array!{RegionLink}
+    aliases:     Array!{RegionAlias}
+    regionTypes: Array!{RegionType}
+    codes:       Array!{RegionCode}
+    steps:       u64     // Work done for the function, which has a limit
+    limit:       u64
 
-    private outlines: MarkTable     // By type: the region with the words of those that the code does not name
-    private pending:  Array!{RegionPair}
-    private known:    MarkTable     // By what a link says: the region that has it, and its number
+    private outlines:  MarkTable     // By type: the region with the words of those that the code does not name
+    private isMerging: bool          // The regions are not the same object: they are put together to have fewer of them
+    private pending:   Array!{RegionPair}
+    private known:     MarkTable     // By what a link says: the region that has it, and its number
 }
 
 // Tells which regions a search already met, and forgets them all at once.
@@ -158,7 +169,7 @@ impl RegionVisits
 const WholeSize = Swag.U64.Max
 
 // Words of a region above which they are no longer told apart.
-const MaxWords = 64_u32
+const MaxWords = 1024_u32
 
 // Stands for the offset of the word at the start of an outline, which shows nothing: the words of each region that has this
 // outline end with it.
@@ -209,6 +220,7 @@ impl RegionGraph
         .words.clear()
         .links.clear()
         .aliases.clear()
+        .regionTypes.clear()
         .codes.clear()
         .known.clear()
         .outlines.clear()
@@ -224,7 +236,7 @@ impl RegionGraph
     {
         let index = cast(u32, .regions.count)
         .steps += 1
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, NoValue, NoValue})
+        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, NoValue, false, NoValue, NoValue})
         return index
     }
 
@@ -245,7 +257,11 @@ impl RegionGraph
     mtd isFixed(region: u32)->bool
     {
         let item = ref .regions[.find(region)]
-        return item.flags == .Fixed and item.firstLink == NoValue and item.firstAlias == NoValue
+        return item.flags == .Fixed and
+               item.firstLink == NoValue and
+               item.firstAlias == NoValue and
+               not item.isMixed and
+               not item.isLost
     }
 
     // Returns whether a region is one variable or one parameter, and nothing else.
@@ -268,7 +284,11 @@ impl RegionGraph
     mtd const isKnownCode(region: u32)->bool
     {
         let item = ref .regions[region]
-        return item.firstCode != NoValue and item.flags == .Fixed and not item.isMixed and not item.isLost and not .hasPlace(region)
+        return item.firstCode != NoValue and
+               item.flags == .Fixed and
+               not item.isMixed and
+               not item.isLost and
+               not .hasPlace(region)
     }
 
     // Returns whether a link tells where a region is.
@@ -381,7 +401,7 @@ impl RegionGraph
                 let link = ref .links[at]
                 let next = link.next
                 link.region = .find(link.region)
-                let key  = linkKey(cast(u32, i), link.region, link)
+                let key = linkKey(cast(u32, i), link.region, link)
                 if last != NoValue and .known.contains(key)
                 {
                     .links[last].next = next
@@ -554,19 +574,64 @@ impl RegionGraph
         let known  = .wordOf(start, offset)
         if known != NoValue and (offset != AnyOffset or .words[known].offset == AnyOffset)
         {
+            if .words[known].offset == AnyOffset
+            {
+                .widen(start, known, offset, .factAt(start, offset, types), types)
+            }
+
             return known
         }
 
+        let fact = .factAt(start, offset, types)
         if .hasWords(start) and (offset == AnyOffset or .regions[start].wordCount >= MaxWords)
         {
             .fold(start)
             .settle()
-            return .firstOwn(.find(start))
+            let next  = .find(start)
+            let whole = .firstOwn(next)
+            .widen(next, whole, offset, fact, types)
+            return whole
         }
 
+        let index = .addWord(start, offset, fact)
+        if offset == AnyOffset and fact.target == Native.Invalid
+        {
+            .addTargets(.words[index].target, .regions[start].type, types)
+        }
+
+        return index
+    }
+
+    // Returns what the type of a region says of the address at an offset.
+    private mtd factAt(start: u32, offset: u64, types: *MemoryTypes)->AddressWord
+    {
         var fact = offset == AnyOffset ? types.anyWord(.regions[start].type) : types.wordAt(.regions[start].type, offset)
         fact.use = .regions[start].isShowing and fact.use != .None ? AddressUse.View : fact.use
-        return .addWord(start, offset, fact)
+        return fact
+    }
+
+    // Adds what the type says of one more address to the word that stands for all those of a region.
+    private mtd widen(start, index: u32, offset: u64, fact: AddressWord, types: *MemoryTypes)
+        where ends .links
+    {
+        let target = .find(.words[index].target)
+        if fact.use == .None or .isFixed(target)
+        {
+            return
+        }
+
+        let word = ref .words[index]
+        word.use = word.use == fact.use or word.use == .None ? fact.use : .Unknown
+        if offset == AnyOffset and fact.target == Native.Invalid
+        {
+            .addTargets(target, .regions[start].type, types)
+        }
+        else
+        {
+            .addType(target, fact.target)
+        }
+
+        .linkWord(start, target, AnyOffset, {offset: AnyOffset, size: 8, use: fact.use})
     }
 
     // Does the same for an address without a type, which a region keeps for itself beside its outline.
@@ -620,6 +685,123 @@ impl RegionGraph
         return index
     }
 
+    // Adds the types of what all the addresses of a value show. An address without a type tells nothing.
+    private mtd addTargets(region: u32, type: TypeId, types: *MemoryTypes)
+        where ends .regionTypes
+    {
+        let targets = types.targetsOf(type)
+        if targets.count < 2
+        {
+            return
+        }
+
+        for target in targets
+        {
+            if .regions[region].type == Native.Invalid and not .regions[region].isVaried
+            {
+                .regions[region].type = target
+            }
+            else
+            {
+                .addType(region, target)
+            }
+        }
+    }
+
+    // Tells that a region stands for objects of one more type, which is `Invalid` for one that is not known.
+    private mtd addType(region: u32, type: TypeId)
+        where ends .regionTypes
+    {
+        const MaxTypes = 16
+        let item = ref .regions[region]
+        if not item.isVaried
+        {
+            if item.type == type
+            {
+                return
+            }
+
+            let first = item.type
+            item.type     = Native.Invalid
+            item.isVaried = true
+            if first == Native.Invalid or type == Native.Invalid
+            {
+                return
+            }
+
+            .regionTypes.add({first, NoValue})
+            .regionTypes.add({type, cast(u32, .regionTypes.count) - 1})
+            item.firstType = cast(u32, .regionTypes.count) - 1
+            return
+        }
+
+        if item.firstType == NoValue
+        {
+            return
+        }
+
+        var at    = item.firstType
+        var count = 0
+        while at != NoValue
+        {
+            if .regionTypes[at].type == type
+            {
+                return
+            }
+
+            at    = .regionTypes[at].next
+            count += 1
+        }
+
+        if type == Native.Invalid or count >= MaxTypes
+        {
+            item.firstType = NoValue
+            return
+        }
+
+        .regionTypes.add({type, item.firstType})
+        item.firstType = cast(u32, .regionTypes.count) - 1
+    }
+
+    // Adds the types of a region to those of the one that it becomes.
+    private mtd joinTypes(into: u32, item: *const Region)
+        where ends .regionTypes
+    {
+        let kept      = ref .regions[into]
+        let isUnknown = kept.type == Native.Invalid and not kept.isVaried
+        if isUnknown and not .isMerging
+        {
+            kept.type      = item.type
+            kept.isVaried  = item.isVaried
+            kept.firstType = item.firstType
+            return
+        }
+
+        if not item.isVaried
+        {
+            if item.type != Native.Invalid or .isMerging
+            {
+                .addType(into, item.type)
+            }
+
+            return
+        }
+
+        if item.firstType == NoValue
+        {
+            .addType(into, Native.Invalid)
+            return
+        }
+
+        var at = item.firstType
+        while at != NoValue
+        {
+            let known = .regionTypes[at]
+            .addType(into, known.type)
+            at = known.next
+        }
+    }
+
     // Tells what a word shows that a region has it.
     private mtd linkWord(start, target: u32, offset: u64, fact: AddressWord)
         where ends .links
@@ -645,6 +827,7 @@ impl RegionGraph
             return
         }
 
+        .isMerging = true
         let end = .regions[start].outline != NoValue ? .regions[.regions[start].outline].firstWord : NoValue
         var at  = .words[first].next
         .words[first].next        = end
@@ -675,8 +858,18 @@ impl RegionGraph
         .settle()
     }
 
+    // Does the same for two regions that are perhaps not the same object: the type of one tells nothing of the other.
+    mtd merge(first, second: u32)
+        where ends .aliases
+        where ends .pending
+    {
+        .isMerging = true
+        .unite(first, second)
+    }
+
     private mtd settle()
     {
+        defer .isMerging = false
         while not .pending.isEmpty()
         {
             let pair = .pending.popBack()
@@ -717,6 +910,20 @@ impl RegionGraph
                 kept.firstWord = head
             }
 
+            // Bytes that never end can be of any type, which tells nothing of the other ones.
+            let isKeptBytes = kept.flags == .Fixed and not kept.isMixed and not kept.isLost
+            let isBytes     = item.flags == .Fixed and not item.isMixed and not item.isLost
+            if isKeptBytes
+            {
+                kept.type      = item.type
+                kept.isVaried  = item.isVaried
+                kept.firstType = item.firstType
+            }
+            else if not isBytes
+            {
+                .joinTypes(into, ref item)
+            }
+
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
             kept.isLost    = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
             kept.isEmpty   = kept.isEmpty and item.isEmpty
@@ -742,7 +949,7 @@ impl RegionGraph
             {
                 let next = .codes[code].next
                 .codes[code].next = kept.firstCode
-                kept.firstCode = code
+                kept.firstCode    = code
                 code = next
             }
 
@@ -753,16 +960,6 @@ impl RegionGraph
                 .aliases[other].next = kept.firstAlias
                 kept.firstAlias      = other
                 other = next
-            }
-
-            // Bytes that never end can be of any type.
-            if kept.type == Native.Invalid or kept.flags == .Fixed
-            {
-                kept.type = item.type
-            }
-            else if item.type != kept.type and item.flags != .Fixed and item.type != Native.Invalid
-            {
-                kept.type = Native.Invalid
             }
 
             var link = item.firstLink

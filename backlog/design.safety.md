@@ -132,6 +132,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   behind addresses follows types for 4 addresses, and after them what the code wrote. `strictways.swg`, a test of the compiler module,
   writes 3,456 functions: a chain of 1 to 6 objects, by a view, an `Own`, an `Array` or a field, with one or two fields of the same
   type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
+- Evidence: a place of the checker can stand for several objects, and keeps the list of their types (`RegionType` in `memorygraph.swg`,
+  `memory.joined_types.swg`, `memory.mixed_constant.swg`). It kept one type before, which depended on the order: a view was good after
+  the end of its object when an array of another type stood beside it in the same value.
+- Lead: an address with an index joins all the addresses of its value, while an index never leaves its array. In a method such as
+  `Program.clear` of the compiler, which clears one list after the other, each line is refused after the first one. Only the addresses
+  of the arrays have to be joined.
 - Evidence: a variable of a function ends with what it owns, whatever can show it, so what a function writes in an object
   that came by `#move` needs no clause. What this object showed before still does (`memory.moved_object_field.swg`).
 - Decided: a value moved out of an element of the caller leaves a place without a value, so the function must put another one

@@ -131,6 +131,7 @@ private func readAxis(line: string, offset: *u64)->Axis fail
     return {line[start + 1] == 'X', line[start] == '+', length}
 }
 
+#[Swag.Trusted("The caller gives a pixel of 3 samples")]
 #[Swag.Inline]
 private func writePixel(dst: [*] f32, red, green, blue, exponent: u8)
 {
@@ -143,6 +144,7 @@ private func writePixel(dst: [*] f32, red, green, blue, exponent: u8)
 
 // Converts four byte planes of `width` samples into adjacent pixels. Returns the number of pixels
 // written, which leaves at least one, because each vector also covers the sample behind its pixel.
+#[Swag.Trusted("'planes' has 4 rows of 'width' bytes, the exponents last, and a group of 16 stays below 'width'")]
 private func writePixels(dst: [*] f32, planes: [*] const u8, width: u64)->u64
 {
     using Math
@@ -236,6 +238,7 @@ private func decodePlane(input: *Input, dst: [*] u8, width: u64) fail
     input.offset = cursor
 }
 
+#[Swag.Trusted("'index' stays below 'width', and a run was compared with the pixels that are left")]
 private func decodeScanline(input: *Input, first: [..] const u8, dst: [*] f32, step: s64, width: u64) fail
 {
     var pixel = first
@@ -287,6 +290,7 @@ private func decodeScanline(input: *Input, first: [..] const u8, dst: [*] f32, s
 // Places the scanlines of a file in the image.
 private struct ScanlineTarget
 {
+    #[Swag.View]
     pixels:         [*] f32     // First sample of the first scanline.
     lines:          u64
     width:          u64
@@ -302,6 +306,7 @@ private impl ScanlineTarget
         .supportsPlanar and first[0] == 2 and first[1] == 2 and first[2] < 128
 
     // Decodes consecutive scanlines from the current position of `input`.
+    #[Swag.Trusted("'planes' has 4 rows of 'width' bytes, and 'index' stays below 'width'")]
     mtd const decodeLines(input: *Input, firstLine, endLine: u64) fail
     {
         var planes: Array!{u8}

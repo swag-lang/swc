@@ -233,6 +233,43 @@ impl MemoryChecker
         return false
     }
 
+    // Lists in `heldTypes` the types of the objects that a region stands for. Returns false when one of them is not known.
+    private mtd listTypes(region: u32)->bool
+    {
+        .heldTypes.clear()
+        let item = ref .graph.regions[region]
+        if not item.isVaried
+        {
+            .heldTypes.add(item.type)
+            return true
+        }
+
+        var at = item.firstType
+        while at != NoValue
+        {
+            .heldTypes.add(.graph.regionTypes[at].type)
+            at = .graph.regionTypes[at].next
+        }
+
+        return item.firstType != NoValue
+    }
+
+    // Returns whether one of the objects that a region stands for can have a view of itself that a call gave it.
+    private mtd canHaveOwnViews(region: u32)->bool
+    {
+        if not .listTypes(region)
+        {
+            return true
+        }
+
+        for type in .heldTypes where .canHaveOwnView(type)
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Returns whether an object of a type can own what an address shows.
     private mtd canOwn(type, target: TypeId)->bool => .types.isOpaque(target) or .types.ownsInside(type, target)
 
@@ -260,15 +297,21 @@ impl MemoryChecker
                 }
             }
 
-            let type = .graph.regions[holder].type
-            var word = .canHaveOwnView(type) ? .graph.regions[holder].firstWord : NoValue
+            var word = .canHaveOwnViews(holder) ? .graph.regions[holder].firstWord : NoValue
+            let isKnown = .listTypes(holder)
             while word != NoValue
             {
                 let item = .graph.words[word]
                 word = item.next
                 .graph.steps += 1
                 let shown = .graph.regions[.graph.find(item.target)].type
-                if item.use == .View and .canOwn(type, shown) and .factOf(type, item.offset) == .Itself
+                var isOwn = not isKnown
+                for type in .heldTypes where not isOwn
+                {
+                    isOwn = .canOwn(type, shown) and .factOf(type, item.offset) == .Itself
+                }
+
+                if item.use == .View and isOwn
                 {
                     .push(item.target)
                 }
@@ -411,8 +454,7 @@ impl MemoryChecker
 
             let holder = .graph.find(store.target.region)
             let source = .graph.find(store.source)
-            let kind   = .program!.types.kindOf(.program.types.plainOf(.graph.regions[holder].type))
-            if .graph.isFixed(source) or .graph.isFixed(holder) or kind != .Struct and kind != .Record
+            if .graph.isFixed(source) or .graph.isFixed(holder)
             {
                 continue
             }
@@ -424,14 +466,22 @@ impl MemoryChecker
             }
 
             .selfKnown.set(known, 1)
-            .readSelfStore(ref store, holder, source)
+            discard .listTypes(holder)
+            for k in .heldTypes.count
+            {
+                let type = .program!.types.plainOf(.heldTypes[k])
+                let kind = .program.types.kindOf(type)
+                if kind == .Struct or kind == .Record
+                {
+                    .readSelfStore(ref store, holder, source, type)
+                }
+            }
         }
     }
 
-    private mtd readSelfStore(store: *const MemoryStore, holder, source: u32)
+    private mtd readSelfStore(store: *const MemoryStore, holder, source: u32, type: TypeId)
     {
         let types = ref .program!.types
-        let type  = types.plainOf(.graph.regions[holder].type)
         let shown = .graph.regions[source].type
         if shown != Native.Invalid and not .types.ownsInside(type, shown) and not .types.holds(type, shown)
         {
@@ -474,7 +524,7 @@ impl MemoryChecker
                         .addForEach(store, type, word, shown, from)
                     }
                 }
-                else if .canShowHolder(store, holder, source, word, isOwn)
+                else if .canShowHolder(store, holder, source, word, isOwn, type)
                 {
                     .addForEach(store, type, word, shown, NoEntry)
                 }
@@ -711,10 +761,10 @@ impl MemoryChecker
 
     // Returns whether a view from elsewhere can show the object that receives it, by a way that the caller of the function does not judge:
     // from a global, or from something that the same parameter leads to.
-    private mtd canShowHolder(store: *const MemoryStore, holder, source: u32, word: *const AddressWord, isOwn: u64)->bool
+    private mtd canShowHolder(store: *const MemoryStore, holder, source: u32, word: *const AddressWord, isOwn: u64, type: TypeId)->bool
     {
         // An object that is copied as a whole gives each field what the same field had.
-        let size    = .program!.types.sizeOf(.graph.regions[holder].type)
+        let size    = .program!.types.sizeOf(type)
         let isWhole = store.target.size != WholeSize and store.target.size >= size and size != 0
         if isWhole
         {
@@ -736,7 +786,7 @@ impl MemoryChecker
         for ref root in .climbed
         {
             let isGlobal = root.flags & .Global and
-                           (root.shown != NoValue or .types.holds(.graph.regions[root.region].type, .graph.regions[holder].type))
+                           (root.shown != NoValue or .types.holds(.graph.regions[root.region].type, type))
             if isGlobal or root.flags & .Param and isOwn & 1_u64 << Math.min(root.index, 63)
             {
                 return true

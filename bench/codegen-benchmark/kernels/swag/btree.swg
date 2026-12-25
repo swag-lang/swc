@@ -7,11 +7,11 @@ struct Node
     leaf:   bool
     keys:   [M] u32
     values: [M] u32
-    kids:   [M + 1] maybe *Node
+    kids:   [M + 1] u32
 }
 
 var g_Nodes: [Most] Node
-var g_Made:  s32
+var g_Made:  u32
 var g_Seed:  u32 = 12345
 
 func next()->u32
@@ -20,12 +20,12 @@ func next()->u32
     return g_Seed >> 8
 }
 
-func make(leaf: bool)->*Node
+func make(leaf: bool)->u32
 {
-    let n = ref g_Nodes[g_Made]
-    g_Made += 1
-    n.leaf = leaf
-    return n
+    let index = g_Made
+    g_Nodes[index].leaf = leaf
+    g_Made              += 1
+    return index
 }
 
 func place(n: *const Node, key: u32)->s32
@@ -51,8 +51,9 @@ func place(n: *const Node, key: u32)->s32
 func split(n: *Node, at: s32)
 {
     const Half = M / 2
-    let left  = unwrap n.kids[at]
-    let right = make(left.leaf)
+    let left  = ref g_Nodes[n.kids[at]]
+    let index = make(left.leaf)
+    let right = ref g_Nodes[index]
     right.count = M - Half - 1
     for i in right.count
     {
@@ -80,21 +81,21 @@ func split(n: *Node, at: s32)
 
     n.keys[at]     = left.keys[Half]
     n.values[at]   = left.values[Half]
-    n.kids[at + 1] = right
+    n.kids[at + 1] = index
     n.count += 1
 }
 
-func insert(root: *Node, key, value: u32)->*Node
+func insert(root, key, value: u32)->u32
 {
     var top = root
-    if root.count == M
+    if g_Nodes[root].count == M
     {
-        top         = make(false)
-        top.kids[0] = root
-        split(top, 0)
+        top                  = make(false)
+        g_Nodes[top].kids[0] = root
+        split(ref g_Nodes[top], 0)
     }
 
-    var n = top
+    var n = ref g_Nodes[top]
     while true
     {
         var at = place(n, key)
@@ -120,7 +121,7 @@ func insert(root: *Node, key, value: u32)->*Node
             break
         }
 
-        if (unwrap n.kids[at]).count == M
+        if g_Nodes[n.kids[at]].count == M
         {
             split(n, at)
             if n.keys[at] == key
@@ -135,7 +136,7 @@ func insert(root: *Node, key, value: u32)->*Node
             }
         }
 
-        n = unwrap n.kids[at]
+        n = ref g_Nodes[n.kids[at]]
     }
 
     return top
@@ -157,7 +158,7 @@ func find(root: *const Node, key: u32)->maybe *const u32
             break
         }
 
-        n = unwrap n.kids[at]
+        n = ref g_Nodes[n.kids[at]]
     }
 
     return null
@@ -170,13 +171,13 @@ func walk(n: *const Node, before: u64)->u64
     {
         if not n.leaf
         {
-            sum = walk(unwrap n.kids[i], sum)
+            sum = walk(ref g_Nodes[n.kids[i]], sum)
         }
 
         sum = sum * 31 + (n.keys[i] ^ n.values[i])
     }
 
-    return n.leaf ? sum : walk(unwrap n.kids[n.count], sum)
+    return n.leaf ? sum : walk(ref g_Nodes[n.kids[n.count]], sum)
 }
 
 #main
@@ -191,7 +192,7 @@ func walk(n: *const Node, before: u64)->u64
     var sum:   u64
     for 1000000
     {
-        let v = find(root, next() % 2000000)
+        let v = find(ref g_Nodes[root], next() % 2000000)
         if v
         {
             found += 1
@@ -201,7 +202,7 @@ func walk(n: *const Node, before: u64)->u64
 
     for 10
     {
-        sum = walk(root, sum)
+        sum = walk(ref g_Nodes[root], sum)
     }
 
     Swag.print(g_Made, " ", found, " ", sum, "\n")

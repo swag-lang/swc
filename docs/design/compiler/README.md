@@ -384,6 +384,8 @@ it, so discuss the contract before the code.
   module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
   register while it reads a text. A larger function that two loops call is copied too when the constants that it
   gets remove a third of it, such as the direction of an image filter.
+  A small function that calls itself gets copies of itself, up to 160 instructions. What its first level keeps during the
+  calls can be in memory: only one call out of several levels reads it again.
 - `indexstepper.swg`, in the backend, reads the memory at an index that was just moved from the new index: `text[at]` after
   `next = at + 1` becomes `text[next - 1]`, whose displacement costs nothing. The old index then ends where the new one
   starts, and `mergeCopies` in the allocator gives one register to all the variables that follow each other this way.

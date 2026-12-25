@@ -281,6 +281,7 @@ struct MemoryChecker
     outside:      Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
     lentOut:      Array!{u32}     // Variables of the function that it writes where others can read
     leadingStart: Array!{u32}
+    hasLeading:   bool            // It is the one of the function
     leading:      Array!{u32}
     rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
     isQueued:     Array!{bool}     // The same: it waits in `queue`

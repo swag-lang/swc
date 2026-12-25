@@ -57,6 +57,59 @@ impl MemoryChecker
         .isSettled = true
         .hasRoots  = false
         .findNamed()
+        .hasLeading = false
+        .lentOut.clear()
+        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty()
+        {
+            // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
+            reset(ref .outside, .graph.regions.count, OnlyLocal)
+            reset(ref .backStart, .graph.regions.count + 1, 0_u32)
+        }
+        else
+        {
+            .readBackLinks()
+            .readOutside()
+            .readLentOut()
+        }
+
+        .foundParts.clear()
+        .flow.wordOwner.clear()
+        for i in .events.count where not .graph.isOver()
+        {
+            let event = .events.opIndexPtr(i)
+            if .isOfCaller(event)
+            {
+                event.isGiven = true
+                continue
+            }
+
+            .spread(event)
+        }
+    }
+
+    // Ties the regions, or takes those of the last time that the function was judged: what the fields show of their own object only
+    // counts from here.
+    private mtd tieRegions()
+    {
+        if let kept = .tied.find(.index)
+        {
+            .graph = kept.graph
+            return
+        }
+
+        let steps = .graph.steps
+        .joinLoose()
+        .tieWays()
+        .graph.trim()
+        if .graph.steps - steps > KeptSteps and not .graph.isOver()
+        {
+            .tied.graphs.add({.index, .graph})
+        }
+    }
+
+    // Lists, by region, those that can be a part of it.
+    private mtd readBackLinks()
+    {
         let count = .graph.regions.count
         reset(ref .backStart, count + 1, 0_u32)
         for ref region, i in .graph.regions where region.up == i
@@ -99,42 +152,6 @@ impl MemoryChecker
 
                 at = link.next
             }
-        }
-
-        .readOutside()
-        .readLentOut()
-        .foundParts.clear()
-        .flow.wordOwner.clear()
-        for i in .events.count where not .graph.isOver()
-        {
-            let event = .events.opIndexPtr(i)
-            if .isOfCaller(event)
-            {
-                event.isGiven = true
-                continue
-            }
-
-            .spread(event)
-        }
-    }
-
-    // Ties the regions, or takes those of the last time that the function was judged: what the fields show of their own object only
-    // counts from here.
-    private mtd tieRegions()
-    {
-        if let kept = .tied.find(.index)
-        {
-            .graph = kept.graph
-            return
-        }
-
-        let steps = .graph.steps
-        .joinLoose()
-        .tieWays()
-        .graph.trim()
-        if .graph.steps - steps > KeptSteps and not .graph.isOver()
-        {
-            .tied.graphs.add({.index, .graph})
         }
     }
 

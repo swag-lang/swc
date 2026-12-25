@@ -316,6 +316,22 @@ struct SharedPlace
     end:   u64     // Where this array ends, or zero when there is none
 }
 
+// Holds what values have inside. All of what a type has is found once, whatever is asked of it first.
+private struct TypeFinds
+{
+    known: MarkTable     // By type: 1 once what it has is in `items`, and 2 when it can have anything
+    items: MarkTable     // By type and type inside
+}
+
+impl TypeFinds
+{
+    mtd clear()
+    {
+        .known.clear()
+        .items.clear()
+    }
+}
+
 // Answers the questions about types of one thread, each one once.
 struct MemoryTypes
 {
@@ -323,11 +339,11 @@ struct MemoryTypes
     {
         program: maybe *const Program
         facts:   maybe *const StructFacts
-        owned:   HashTable!{u64, bool}     // What a value has inside, itself included
-        content: HashTable!{u64, bool}     // The same, behind the addresses that it owns
-        reached: HashTable!{u64, bool}     // The same, behind every address
-        met:     HashTable!{u64, bool}     // The same, and what the tables of handles find
-        ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
+        owned:   TypeFinds                  // What a value has inside, itself included
+        content: TypeFinds                  // The same, behind the addresses that it owns
+        reached: TypeFinds                  // The same, behind every address
+        met:     TypeFinds                  // The same, and what the tables of handles find
+        ended:   TypeFinds                  // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
         unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
         longs:   Array!{u8}    // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
@@ -562,7 +578,7 @@ impl MemoryTypes
         return false
     }
 
-    private mtd find(known: *HashTable!{u64, bool}, type, item: TypeId, isContent, isAny, isOpen: bool)->bool
+    private mtd find(finds: *TypeFinds, type, item: TypeId, isContent, isAny, isOpen: bool)->bool
     {
         if .isOpaque(type) or .isOpaque(item)
         {
@@ -572,23 +588,22 @@ impl MemoryTypes
         let types  = ref .program!.types
         let first  = types.plainOf(type)
         let goal   = item == TextBytes ? TextBytes : types.plainOf(item)
-        let key    = cast(u64, first) << 32 | goal
-        let answer = known.tryFind(key)
-        if answer != null
+        var answer = finds.known.find(first)
+        if answer == Swag.U64.Max
         {
-            return answer.value
+            answer = .search(ref finds.items, first, isContent, isAny, isOpen) ? 2_u64 : 1
+            finds.known.set(first, answer)
         }
 
-        let result = .search(first, goal, isContent, isAny, isOpen)
-        known.add(key, result)
-        return result
+        return answer == 2 or finds.items.contains(cast(u64, first) << 32 | goal)
     }
 
-    private mtd search(type, goal: TypeId, isContent, isAny, isOpen: bool)->bool
+    private mtd search(items: *MarkTable, type: TypeId, isContent, isAny, isOpen: bool)->bool
     {
         let program = unwrap .program
         let types   = ref program.types
         let facts   = unwrap .facts
+        let row     = cast(u64, type) << 32
         .seen.clear()
         .waiting.clear()
         .waiting.add({type, not isContent})
@@ -601,9 +616,13 @@ impl MemoryTypes
         {
             let step   = .waiting.popBack()
             let record = types.get(step.type)
-            if step.isContent and (step.type == goal or goal == TextBytes and step.type == Native.U8)
+            if step.isContent
             {
-                return true
+                items.set(row | step.type, 1)
+                if step.type == Native.U8
+                {
+                    items.set(row | TextBytes, 1)
+                }
             }
 
             switch record.kind
@@ -630,16 +649,21 @@ impl MemoryTypes
                     }
                     else if use == .None
                     {
-                        if step.isContent and types.plainOf(types.fields[i].type) == goal or isAny and isOpen and facts.finds(i) and .follow(types.fields[i].type)
+                        if step.isContent
+                        {
+                            items.set(row | types.plainOf(types.fields[i].type), 1)
+                        }
+
+                        if isAny and isOpen and facts.finds(i) and .follow(types.fields[i].type)
                         {
                             return true
                         }
                     }
                     else
                     {
-                        if step.isContent and types.plainOf(types.fields[i].type) == goal
+                        if step.isContent
                         {
-                            return true
+                            items.set(row | types.plainOf(types.fields[i].type), 1)
                         }
 
                         if (isAny or use == .Owned or use == .Unknown) and .follow(types.fields[i].type, step.isOwner)

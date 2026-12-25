@@ -104,11 +104,11 @@ public impl Image
         #[Swag.Mixin]
         mtd doIt!{PF: PixelFormat}()
         {
-            .visitPixels(ref ctx)
+            .transformPixels(ref ctx)
             {
                 let colors  = cast(*FillGradient4Context, unwrap userData)
-                let factor0 = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0
-                let factor1 = image.height > 1 ? y / cast(f32, (image.height - 1)) : 0
+                let factor0 = layout.width > 1 ? x / cast(f32, (layout.width - 1)) : 0
+                let factor1 = layout.height > 1 ? y / cast(f32, (layout.height - 1)) : 0
                 let colH1   = Color.lerp(colors.topLeft, colors.topRight, factor0)
                 let colH0   = Color.lerp(colors.bottomLeft, colors.bottomRight, factor0)
                 let col     = Color.lerp(colH0, colH1, factor1)

@@ -96,9 +96,9 @@ impl FormImage
     {
         let renderer = .prepareTextureApp().renderer
 
-        .image.visitPixels(mask)
+        .image.transformPixels(mask)
         {
-            var maskImg = cast(*Image, userData)
+            var maskImg = cast(*const Image, userData)
             var pix1    = maskImg.pixels.storage() + x * 4
             pix1 += maskImg.width * y * 4
             if not pix1[0]

@@ -1334,7 +1334,14 @@ private func applyFile(body: *Body, item: Postponed)
         if tree.child(child, Slot.CompilerGlobal.Mode) == mode and
            not evaluateDeclarationCondition(body, tree.child(child, Slot.CompilerGlobal.What))
         {
-            body.program.units[item.unit].syntax.tokens.skipped = true
+            let unit = ref body.program.units[item.unit]
+            unit.isSkipped = true
+            if unit.messages == null
+            {
+                // Who reads the syntax after this program is told too. Several programs only read the one that they share.
+                unit.syntax.tokens.skipped = true
+            }
+
             return
         }
     }

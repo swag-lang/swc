@@ -130,7 +130,7 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         let info = ref program.functions[use.function]
         for unit, source in program.placed where unit == info.unit
         {
-            var place = ShaderPlace{cast(u32, source), info.node}
+            var place = ShaderPlace{source: cast(u32, source), node: info.node}
             for argument in argumentsOf(program, use.function)
             {
                 place.arguments.add(argument.bits)

@@ -2115,18 +2115,19 @@ impl Encoder
         }
 
         var fragments: [MaxPartitions] EncodeBitWriter
+        var outputs = Swag.lanesOf(fragments, 1, MaxPartitions)
         var tasks:     Swag.TaskGroup
         for partition in partitions
         {
-            let start = cuts[partition]
-            let end   = cuts[partition + 1]
+            let start  = cuts[partition]
+            let end    = cuts[partition + 1]
+            let output = outputs.take().buffer
             if start == end
             {
                 continue
             }
 
             let segment = pixels[start until end]
-            let output  = ref fragments[partition]
             let encode  = func|segment, output, channels, alphaCodes, allocator|()
             {
                 Memory.withAllocator(allocator)
@@ -2134,7 +2135,7 @@ impl Encoder
                     var fragment: EncodeBitWriter
                     fragment.bytes.reserve(segment.count * (Alpha ? 2 : 1))
                     writePixels!{true, false, #typeof(segment[0]), Alpha, Gray, NarrowChroma}(ref fragment, segment, channels, predictedAlphaCodes: alphaCodes)
-                    deref output = #move fragment
+                    output[0] = #move fragment
                 }
             }
 

@@ -41,6 +41,7 @@ struct LoweringOptions
     public tags:            [..] const CompilerTag    = []            // What `#hastag` and `#gettag` find, besides what the compiler gives
     public isSetup:         bool                                      // The source is the `module.swg` of a module, which can import others
     public target:          Swag.TargetOs             = #os           // Value of `#os` in a setup, whose own code runs on `system`
+    internal isShaderText:  bool                                      // The sources are the text of shaders alone, which use nothing of the runtime
     public skipsValues:     bool                                      // Leave out the analysis of the values, which only finds more mistakes
     public workers:         u32                                       // Largest number of threads, or zero for one per processor
     public isFile:          bool                                      // The program has a process of its own, or shares one that expects it
@@ -182,9 +183,10 @@ struct LoweredProgram
     internal lentCount: u32     // First functions of the module, whose code is in the memory of a file
 }
 
-// Names a function of the sources by its declaration.
+// Names a function of the sources by its declaration, or by its name.
 struct ShaderPlace
 {
+    public name:      String          // Its name, or nothing for the declaration that the next two give
     public source:    u32             // Index in the sources
     public node:      NodeId          // Its declaration there
     public arguments: Array!{u64}     // Bits of its generic arguments, which are all constants
@@ -630,7 +632,8 @@ internal impl Lowering
             program.otherChecks = program.checks
         }
 
-        program.hasTests = options.hasTests
+        program.hasTests     = options.hasTests
+        program.isShaderText = options.isShaderText
         program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
         program.isFile          = options.isFile

@@ -384,7 +384,7 @@ impl CrowdWriter
         var allocator: X64.Allocator
         let abi = X64.abiOf(.SystemV)
         body.build(ref module, cast(u32, module.functions.count - 1))
-        allocator.run(ref body, ref abi, ref abi)
+        allocator.run(ref module, cast(u32, module.functions.count - 1), ref body, ref abi, ref abi)
         regions += allocator.regions.count
         exits   += allocator.leavings.count
         for ref transfer in allocator.transfers

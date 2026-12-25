@@ -69,7 +69,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
             var allocator: X64.Allocator
             let abi = X64.abiOf(.SystemV)
             body.build(ref module, 1)
-            allocator.run(ref body, ref abi, ref abi)
+            allocator.run(ref module, 1, ref body, ref abi, ref abi)
             var stores, loads: u32
             for ref move in allocator.moves
             {
@@ -122,58 +122,71 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     var allocator: X64.Allocator
     let abi = X64.abiOf(.SystemV)
     body.build(ref module, 1)
-    allocator.run(ref body, ref abi, ref abi)
+    allocator.run(ref module, 1, ref body, ref abi, ref abi)
     Swag.require(allocator.saved.isEmpty() and allocator.moves.isEmpty())
     Swag.require(checkModule(ref module))
 }
 
 // A function that keeps many values over its calls restores their registers in one place, whatever its number of
-// returns.
+// returns, when they are rare. One that runs often does it on its own, which spares a jump.
 #test
 {
     const Kept = 6_u32
-    var rows: Array!{u64}
-    for exits in [2_u32, 3, 6]
+    for isRare in [false, true]
     {
-        var module: IrModule
-        var b = IrWriter.start(ref module, "work", .I64, [.I64])
-        b.ret(b.op(.Mul, .I64, 0, 0))
-        module.functions[0].isKept = true
-
-        b = IrWriter.start(ref module, "exits", .I64, [.I64, .I64])
-        var values: [Kept] u32
-        for i in Kept
+        var rows: Array!{u64}
+        for exits in [2_u32, 3, 6]
         {
-            values[i] = b.call(.Call, .I64, 0, [b.op(.Add, .I64, 0, b.integer(.I64, i))])
-        }
+            var module: IrModule
+            var b = IrWriter.start(ref module, "work", .I64, [.I64])
+            b.ret(b.op(.Mul, .I64, 0, 0))
+            module.functions[0].isKept = true
 
-        for exit in exits
-        {
-            let leave = b.addBlock()
-            let next  = b.addBlock()
-            b.branch(b.op(.Eq, .I64, b.op(.And, .I64, 1, b.integer(.I64, 7)), b.integer(.I64, exit)), leave, next)
-            b.begin(leave)
-            var result = b.call(.Call, .I64, 0, [b.integer(.I64, exit)])
-            for value in values
+            b = IrWriter.start(ref module, "exits", .I64, [.I64, .I64])
+            var values: [Kept] u32
+            for i in Kept
             {
-                result = b.op(.Add, .I64, b.op(.Mul, .I64, result, b.integer(.I64, 31)), value)
+                values[i] = b.call(.Call, .I64, 0, [b.op(.Add, .I64, 0, b.integer(.I64, i))])
             }
 
-            b.ret(result)
-            b.begin(next)
+            for i in isRare ? 5_u32 : 0
+            {
+                let other = b.addBlock()
+                let next  = b.addBlock()
+                b.branch(b.op(.LtU, .I64, values[i], b.integer(.I64, 1000 + i)), next, other)
+                b.begin(other)
+                b.trap(.Unreachable)
+                b.begin(next)
+            }
+
+            for exit in exits
+            {
+                let leave = b.addBlock()
+                let next  = b.addBlock()
+                b.branch(b.op(.Eq, .I64, b.op(.And, .I64, 1, b.integer(.I64, 7)), b.integer(.I64, exit)), leave, next)
+                b.begin(leave)
+                var result = b.call(.Call, .I64, 0, [b.integer(.I64, exit)])
+                for value in values
+                {
+                    result = b.op(.Add, .I64, b.op(.Mul, .I64, result, b.integer(.I64, 31)), value)
+                }
+
+                b.ret(result)
+                b.begin(next)
+            }
+
+            b.trap(.Unreachable)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            Swag.require(checkModule(ref module), Format.toString("% returns", exits).toString())
+
+            var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
+            emitter.begin()
+            emitter.emit(1)
+            rows.add(emitter.map.frames.count)
         }
 
-        b.trap(.Unreachable)
-        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
-        Swag.require(checkModule(ref module), Format.toString("% returns", exits).toString())
-
-        var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
-        emitter.begin()
-        emitter.emit(1)
-        rows.add(emitter.map.frames.count)
+        Swag.require(rows[0] >= Kept and (rows[1] == rows[0]) == isRare and (rows[2] == rows[0]) == isRare, Format.toString("% % %", rows[0], rows[1], rows[2]).toString())
     }
-
-    Swag.require(rows[0] >= Kept and rows[1] == rows[0] and rows[2] == rows[0], Format.toString("% % %", rows[0], rows[1], rows[2]).toString())
 }
 
 // Values that live across a call made once in a while leave the registers that survive it: saving them there costs less than
@@ -212,7 +225,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
         var allocator: X64.Allocator
         let abi = X64.abiOf(.SystemV)
         body.build(ref module, 1)
-        allocator.run(ref body, ref abi, ref abi)
+        allocator.run(ref module, 1, ref body, ref abi, ref abi)
         Swag.require((allocator.used & abi.calleeSaved == 0) == isRare)
         Swag.require(allocator.saved.isEmpty() == not isRare)
         Swag.require(checkModule(ref module))

@@ -598,7 +598,7 @@ func applyUsings(program: *Program, isLast: bool)
 
 private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bool
 {
-    if program.units[item.unit].syntax.tokens.skipped
+    if program.units[item.unit].isSkipped or program.units[item.unit].syntax.tokens.skipped
     {
         // The conditions of the source are false.
         return true

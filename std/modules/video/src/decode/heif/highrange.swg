@@ -201,13 +201,16 @@ impl DeepPlanes
         deref image = Image.create(.width, .height, format)
         image.setColorEncoding(.Linear)
         let planes = me
-        parallel for |planes, image, color, matrix, identity, studioRange| row in .height
+        let layout = image.layout()
+        let rows   = Swag.partsOf(image.pixels.toSlice()[until image.byteCount], cast(u64, image.rowStride))
+        parallel for |planes, const layout, const rows, color, matrix, identity, studioRange| row in rows.count()
         {
-            planes.convertRow(image, cast(s32, row), color, matrix, identity, studioRange)
+            planes.convertRow(rows.fromEnd(row), ref layout, cast(s32, row), color, matrix, identity, studioRange)
         }
     }
 
-    private mtd const convertRow(image: *Image, y: s32, color: *const HdrColor, matrix: YuvMatrix, identity, studioRange: bool)
+    // Converts the row `y` of the picture to `output`, the bytes of this row in an image that `layout` describes.
+    private mtd const convertRow(output: [..] u8, layout: *const ImageLayout, y: s32, color: *const HdrColor, matrix: YuvMatrix, identity, studioRange: bool)
     {
         let width     = cast(u64, .width)
         let unit      = cast(f32, 1_u32 << (.bitDepth - 8))
@@ -227,7 +230,7 @@ impl DeepPlanes
 
         if not .chromaWidth
         {
-            color.storeRow(image, y, first, first, first)
+            color.writeRow(output, layout, first, first, first)
             return
         }
 
@@ -236,7 +239,7 @@ impl DeepPlanes
             // The coded planes contain green, blue and red.
             .chromaRow(.chromaB.storage(), y, second, black, lumaScale)
             .chromaRow(.chromaR.storage(), y, third, black, lumaScale)
-            color.storeRow(image, y, third, first, second)
+            color.writeRow(output, layout, third, first, second)
             return
         }
 
@@ -257,6 +260,6 @@ impl DeepPlanes
             third[x] = blue
         }
 
-        color.storeRow(image, y, first, second, third)
+        color.writeRow(output, layout, first, second, third)
     }
 }

@@ -321,8 +321,15 @@ func addRuntime(program: *Program)
 }
 
 // Returns whether the sources of the runtime declare a name that programs can use.
+//
+// They have nothing for the text of a shader. A shader inside a module needs them for the types of the module.
 func isRuntimeName(program: *Program, name: string)->bool
 {
+    if program.isShaderText
+    {
+        return false
+    }
+
     let runtime = ref program.library.runtime
     if runtime.isStarted
     {

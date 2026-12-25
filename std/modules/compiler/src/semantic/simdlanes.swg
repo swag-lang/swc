@@ -243,7 +243,7 @@ func joinVector(body: *Body, node: NodeId, children: [..] const u32, type: TypeI
         isKnown = isKnown and (part.kind == .Constant or part.kind == .Data)
     }
 
-    return program.machine.hasLanes and not isKnown and not rejectShape(body, shape, node)
+    return not isKnown and usesLanes(body, shape, node)
            ? joinDeviceVector(body, type, parts.toSlice())
            : joinLanes(body, type, ref lanes)
 }

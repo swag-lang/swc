@@ -135,7 +135,7 @@ func lowerVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         return rejectArgument(body, value, node)
     }
 
-    if body.program.machine.hasLanes
+    if usesLanes(body, shapeOf(body, value.type), node)
     {
         return lowerDeviceVector(body, kind, node, list, value)
     }
@@ -160,7 +160,8 @@ func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 {
     let shape   = shapeOf(body, values[0].type)
     let isTurn  = kind == .Rol or kind == .Ror
-    let isWhole = hasVectorForm(kind) and not shape.isSmall and not body.program.machine.hasLanes
+    let hasLane = usesLanes(body, shape, node)
+    let isWhole = hasVectorForm(kind) and not shape.isSmall and not hasLane
     for i in 1 until values.count
     {
         // A number stands for a vector filled with it.
@@ -195,9 +196,9 @@ func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return rejectArgument(body, values[0], node)
     }
 
-    if body.program.machine.hasLanes
+    if hasLane
     {
-        return lowerDeviceNumbers(body, kind, shape, node, values)
+        return lowerDeviceNumbers(body, kind, shape, values)
     }
 
     if not isWhole

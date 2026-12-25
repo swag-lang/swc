@@ -177,11 +177,9 @@ private func storeFloatRow!{CHANNELS: u64}(destination: [*] u8, first, second, t
     }
 }
 
-private func storePlanarRow(image: *Image, y: s32, first, second, third, fourth: [*] const u8)
+private func storePlanarRow(target: [*] u8, format: PixelFormat, width: u64, first, second, third, fourth: [*] const u8)
 {
-    let target = image.pixels.storage() + cast(u64, (image.height - y - 1)) * cast(u64, image.rowStride)
-    let width  = cast(u64, image.width)
-    switch image.pixelFormat
+    switch format
     {
     case .Gray8:        Memory.copy(target, first, width)
     case .Gray16:       copyBigEndianWords(target, first, width)
@@ -536,7 +534,8 @@ impl ColorLayout
         const MaxBatches = 64
         let minBatchBytes = planes[0].stored ? 256 * 1024_u64 : 64 * 1024
         let height        = cast(u64, image.height)
-        var batches: u64  = Math.min(image.byteCount / minBatchBytes, height, MaxBatches)
+        let shape         = image.layout()
+        var batches       = Math.min(image.byteCount / minBatchBytes, height, MaxBatches)
         if batches >= 4
         {
             batches = Math.min(batches, cast(u64, Swag.workerCount()) * 4)
@@ -544,43 +543,46 @@ impl ColorLayout
 
         if batches < 4 or Swag.workerCount() < 2
         {
-            try .storeRowRange(image, planes, 0, height)
+            try .storeRowRange(image.pixels.toSlice(), ref shape, planes, 0)
             return
         }
 
         // Each packed row starts where the previous one ends.
-        var parts:  [MaxBatches][MaxPlanes] Plane
-        var errors: [MaxBatches] Swag.Error
+        var planeParts: [MaxBatches * MaxPlanes] Plane
+        var errors:     [MaxBatches] Swag.Error
+        let lanes = Swag.lanesOf(image.pixels.toSlice(), cast(u64, image.rowStride), batches)
         for batch in batches
         {
-            let first = batch * height / batches
-            let end   = (batch + 1) * height / batches
+            let first = height - lanes.firstRow(batches - batch)
+            let end   = height - lanes.firstRow(batches - batch - 1)
             for ref plane, index in planes
             {
-                parts[batch][index] = deref plane
+                planeParts[(batches - 1 - batch) * MaxPlanes + index] = deref plane
                 plane.skipRows(first, end - first)
             }
         }
 
         let layout: *const ColorLayout = me
         let count = planes.count
-        parallel for |layout, image, height, batches, count, ref parts, ref errors| batch in batches
+        let parts = Swag.partsOf(planeParts, MaxPlanes)
+        parallel for |layout, const shape, const lanes, const parts, count, ref errors| lane in lanes.count()
         {
-            let first = batch * height / batches
-            let end   = (batch + 1) * height / batches
-            catch layout.storeRowRange(image, parts[batch][until count], first, end) as e { errors[batch].capture(e) }
+            // The image stores its rows from the bottom.
+            catch layout.storeRowRange(lanes[lane], ref shape, parts[lane][until count], lanes.firstRow(lane)) as e { errors[lane].capture(e) }
         }
 
         for batch in batches
         {
-            try errors[batch].raise()
+            try errors[batches - 1 - batch].raise()
         }
     }
 
-    // Converts the rows from `first` until `end`. The planes are positioned on `first`.
-    private mtd const storeRowRange(image: *Image, planes: [..] Plane, first, end: u64) fail
+    // Fills whole rows of an image, stored from the bottom one, above its `below` last rows. The planes are positioned on the top one.
+    private mtd const storeRowRange(output: [..] u8, image: *const ImageLayout, planes: [..] Plane, below: u64) fail
     {
         let width    = cast(u64, image.width)
+        let stride   = cast(u64, image.rowStride)
+        let end      = cast(u64, image.height) - below
         let rowBytes = .rowBytes(width)
         let channels = cast(u32, image.pixelFormat.channels())
         let count    = .colors() + cast(u32, image.pixelFormat.hasAlpha())
@@ -588,14 +590,14 @@ impl ColorLayout
         scratch.reserve(rowBytes * count)
         let unused = cast([*] const u8, scratch.storage())
         var rows   = [unused, unused, unused, unused, unused]
-        for y in cast(s32, first) until cast(s32, end)
+        for y in end - output.count / stride until end
         {
             for i in count
             {
-                rows[i] = try planes[i].readRow(cast(u64, y), scratch.storage() + i * rowBytes, rowBytes)
+                rows[i] = try planes[i].readRow(y, scratch.storage() + i * rowBytes, rowBytes)
             }
 
-            let target = image.pixels.storage() + cast(u64, image.height - y - 1) * cast(u64, image.rowStride)
+            let target = output.buffer + (end - y - 1) * stride
             switch .mode
             {
             case ModeBitmap:
@@ -636,7 +638,7 @@ impl ColorLayout
                 }
 
             default:
-                storePlanarRow(image, y, rows[0], rows[1], rows[2], rows[3])
+                storePlanarRow(target, image.pixelFormat, width, rows[0], rows[1], rows[2], rows[3])
             }
         }
     }

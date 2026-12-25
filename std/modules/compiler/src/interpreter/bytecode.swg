@@ -93,6 +93,7 @@ enum ByteOp: u8
     CeilF64
     TruncF64
     RoundF64
+    Device     // d = the function `extra` of a device on a and b
 
     // Comparisons: d = 1 or 0
     Eq

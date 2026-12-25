@@ -259,7 +259,7 @@ struct MemoryTypes
         met:     HashTable!{u64, bool}     // The same, and what the tables of handles find
         ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
-        seen:    HashSet!{u32}
+        seen:    MarkTable     // Types of a search, twice their number, with one more for the content
         waiting: Array!{TypeStep}
         listed:  MarkTable     // By type: the place of its addresses in `words`
         words:   Array!{AddressWord}
@@ -479,7 +479,7 @@ impl MemoryTypes
                     continue
                 }
 
-                discard .seen.add(mark)
+                .seen.set(mark, 0)
                 let layout = types.structOf(step.type)
                 for i in layout.firstField until layout.firstField + layout.fieldCount
                 {

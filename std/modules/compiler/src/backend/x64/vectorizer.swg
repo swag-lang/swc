@@ -1144,6 +1144,13 @@ private impl Vectorizer
         .mask  = NoValue
         for addend in .addends
         {
+            // The condition can be on lanes of another size.
+            if .hasOneSize() and addend.mask != NoValue
+            {
+                .body().vectorOps.resize(.firstOp)
+                return false
+            }
+
             .merge(addend)
         }
 

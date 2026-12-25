@@ -90,8 +90,19 @@ impl LaneWriter
 
         if .dice.chance(20)
         {
-            let part = .read(.dice.chance(60))
-            b.copy(total, b.op(.Add, small, total, small == .I32 ? part : b.op(.Truncate, small, part)))
+            let part  = .read(.dice.chance(60))
+            let grown = b.op(.Add, small, total, small == .I32 ? part : b.op(.Truncate, small, part))
+            if .dice.chance(50)
+            {
+                // The condition can be on elements of another size.
+                let from = b.op(.Load, .I8, b.op(.Add, .I64, .area, .index), imm: 160 + .dice.below(64))
+                let test = .dice.chance(50) ? b.op(.LtS, .I32, .read(false), .read(true)) : b.op(.Ne, .I8, from, b.integer(.I8, .dice.below(3)))
+                b.copy(total, b.op(.Select, small, grown, total, test))
+            }
+            else
+            {
+                b.copy(total, grown)
+            }
         }
 
         let lane = .dice.pick(Stored)

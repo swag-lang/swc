@@ -27,14 +27,18 @@ private func addTable(module: *IrModule, shape: CounterShape, seed: u64)
         b.store(.I64, b.op(.Add, .I64, table, b.integer(.I64, i * 8)), b.op(.Mul, .I64, b.op(.Add, .I64, i & 3, b.integer(.I64, i)), b.integer(.I64, 0x9E37_79B1)))
     }
 
-    let factor = b.integer(.I64, dice.pick(Factors))
-    let other  = b.integer(.I64, dice.chance(50) ? 8 : dice.pick(Factors))
-    let step   = 1 + dice.below(2)
-    let zero   = b.integer(.I64, 0)
-    let row    = b.value(.I64)
-    let k      = b.value(.I64)
-    let sum    = b.value(.I32)
-    let limit  = b.op(.And, .I64, 0, b.integer(.I64, 7))
+    // The caller can tell what the counter is multiplied by: 12, 20, 28 or 36.
+    let isStride = dice.chance(40)
+    let narrow   = b.op(.Add, .I64, b.op(.And, .I64, 3, b.integer(.I64, 1)), b.integer(.I64, 1))
+    let stride   = b.op(.Add, .I64, b.op(.Mul, .I64, b.op(.And, .I64, 3, b.integer(.I64, 3)), b.integer(.I64, 8)), b.integer(.I64, 12))
+    let factor   = isStride ? stride : b.integer(.I64, dice.pick(Factors))
+    let other    = b.integer(.I64, dice.chance(50) ? 8 : dice.pick(Factors))
+    let step     = 1 + dice.below(2)
+    let zero     = b.integer(.I64, 0)
+    let row      = b.value(.I64)
+    let k        = b.value(.I64)
+    let sum      = b.value(.I32)
+    let limit    = b.op(.And, .I64, 0, b.integer(.I64, 7))
     b.copy(row, zero)
     b.copy(sum, b.integer(.I32, 1))
     let outer = b.addBlock()
@@ -59,6 +63,14 @@ private func addTable(module: *IrModule, shape: CounterShape, seed: u64)
     if dice.chance(50)
     {
         b.store(.I32, last, sum)
+    }
+
+    // The shift can come after the counter changed.
+    let product = dice.chance(50) ? b.op(.Mul, .I64, plain, narrow) : b.op(.Mul, .I64, narrow, plain)
+    let isLate  = dice.chance(50)
+    if isStride and not isLate
+    {
+        addWide(ref b, table, sum, product, plain)
     }
 
     let half    = b.op(.Truncate, .I32, k)
@@ -97,12 +109,26 @@ private func addTable(module: *IrModule, shape: CounterShape, seed: u64)
         addScaled(ref b, table, sum, dice.chance(50) ? half : b.op(.Truncate, .I32, k))
     }
 
+    if isStride and isLate
+    {
+        addWide(ref b, table, sum, product, plain)
+    }
+
     b.branch(b.op(.LtU, .I64, k, b.integer(.I64, 12)), inner, next)
     b.begin(next)
     b.copy(row, b.op(.Add, .I64, row, b.integer(.I64, 1)))
     b.branch(b.op(.LtU, .I64, row, limit), outer, done)
     b.begin(done)
     b.ret(b.op(.Add, .I64, b.op(.ExtendU, .I64, sum), b.op(.Mul, .I64, k, factor)))
+}
+
+// Adds what the table has at elements `product` and `index`, of 16 bytes, to `sum`. They are at most 34.
+private func addWide(b: *IrWriter, table, sum, product, index: u32)
+{
+    let four = b.integer(.I64, 4)
+    let far  = b.op(.Load, .I64, b.op(.Add, .I64, table, b.op(.Shl, .I64, product, four)))
+    let near = b.op(.Load, .I64, b.op(.Add, .I64, table, b.op(.Shl, .I64, index, four)))
+    b.copy(sum, b.op(.Xor, .I32, sum, b.op(.Truncate, .I32, b.op(.Add, .I64, far, near))))
 }
 
 // Adds what the table has at `half * 408 >> 5` to `sum`.
@@ -131,7 +157,10 @@ private func addScaled(b: *IrWriter, table, sum, half: u32)
 }
 
 // Returns the number of products in the loops of the only function of `module`.
-private func countLoopProducts(module: *IrModule, type: IrType)->u32
+private func countLoopProducts(module: *IrModule, type: IrType)->u32 => countLoopInsts(module, .Mul, type)
+
+// Returns the number of operations `op` in the loops of the only function of `module`.
+private func countLoopInsts(module: *IrModule, op: IrOp, type: IrType)->u32
 {
     var graph: FlowGraph
     var count    = 0_u32
@@ -140,7 +169,7 @@ private func countLoopProducts(module: *IrModule, type: IrType)->u32
     graph.findLoops()
     for ref block, i in function.blocks where graph.loopOf[i] != NoValue
     {
-        for at in block.first until block.first + block.count where function.code[at].op == .Mul and function.code[at].type == type
+        for at in block.first until block.first + block.count where function.code[at].op == op and function.code[at].type == type
         {
             count += 1
         }
@@ -206,4 +235,62 @@ private func addColumn(module: *IrModule, factor: u64, isNumber: bool)
     Swag.require(countLoopProducts(ref column, .I64) == 0)
     Swag.require(countLoopProducts(ref column, .I32) == 1)
     Swag.require(countLoopProducts(ref number, .I32) + countLoopProducts(ref number, .I64) == 2)
+}
+
+// Writes `sum += p[i * step][0] * q[i][1]` for elements of `1 << shift` bytes, where the loop can change the step.
+private func addStride(module: *IrModule, shift: u64, isSteady: bool, others: u32)
+{
+    var b    = IrWriter.start(module, "stride", .I64, [.I64, .I64, .I64, .I64])
+    let i    = b.value(.I64)
+    let sum  = b.value(.I64)
+    let step = b.value(.I64)
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    var more: Array!{u32}
+    for k in others
+    {
+        more.add(b.op(.Load, .I64, 1, imm: k * 8))
+    }
+
+    b.copy(i, b.integer(.I64, 0))
+    b.copy(sum, i)
+    b.copy(step, 2)
+    b.jump(loop)
+    b.begin(loop)
+    let bits  = b.integer(.I64, cast(s64, shift))
+    let first = b.op(.Load, .I64, b.op(.Add, .I64, 0, b.op(.Shl, .I64, b.op(.Mul, .I64, i, isSteady ? 2_u32 : step), bits)))
+    let next  = b.op(.Load, .I64, b.op(.Add, .I64, 1, b.op(.Shl, .I64, i, bits)), imm: 8)
+    b.copy(sum, b.op(.Add, .I64, sum, b.op(.Xor, .I64, first, next)))
+    for value in more
+    {
+        b.copy(sum, b.op(.Xor, .I64, b.op(.Add, .I64, sum, sum), value))
+    }
+
+    b.copy(step, b.op(.And, .I64, sum, b.integer(.I64, 7)))
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, i, 3), loop, done)
+    b.begin(done)
+    b.ret(sum)
+    optimizeModule(module, .Full)
+}
+
+// A stride that only the caller knows needs no product in the loop, unless the loop changes it or has no register left.
+#test
+{
+    const TooMany = 10_u32
+    for shift in [3_u64, 4, 5]
+    {
+        for isSteady in [false, true]
+        {
+            for others in [0_u32, TooMany]
+            {
+                var module: IrModule
+                addStride(ref module, shift, isSteady, others)
+                let isReduced = isSteady and not others
+                let shifts    = countLoopInsts(ref module, .Shl, .I64)
+                Swag.require(countLoopInsts(ref module, .Mul, .I64) == (isReduced ? 0 : 1))
+                Swag.require(shifts == (not isReduced ? 2_u32 : shift == 3 ? 1 : 0), Format.toString("% shifts by %", shifts, shift).toString())
+            }
+        }
+    }
 }

@@ -493,7 +493,9 @@ private impl Inliner
                               not callee.isKept and
                               (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
                               sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
-                              (isFit or (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)))
+                              (isFit or
+                               (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)) or
+                               (isPair and calls.isRecursive[index] and size <= MaxPairSize))
                 if chosen and not isFit
                 {
                     reads.add(target << 2 | cast(u32, copy ? KeptRead.Input : .Output))

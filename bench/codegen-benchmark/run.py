@@ -24,7 +24,8 @@ HERE = Path(__file__).resolve().parent
 KERNELS = ['nbody', 'matmul', 'matmulT', 'matmulS', 'sieve', 'collatz', 'mandel', 'fib',
            'spectral', 'saxpy', 'cmul', 'imix', 'qsort', 'fnv', 'particles', 'trialdiv', 'reduce', 'bytes',
            'lz', 'json', 'hashmap', 'rays', 'sha256', 'vm', 'paths', 'words', 'blur',
-           'fft', 'lu', 'edit', 'queens', 'treap', 'life', 'bigint', 'huffman']
+           'fft', 'lu', 'edit', 'queens', 'treap', 'life', 'bigint', 'huffman',
+           'base64', 'sudoku', 'raster', 'kmeans', 'regex']
 # tag -> (source language, command prefix)
 TOOLS = {
     'gcc-O2': ('c', ['gcc', '-O2']),

@@ -10,9 +10,11 @@ enum PackShape: u8
     Broadcast         // Value `sources[0]` in every lane
     BroadcastLoad     // What is at address `addresses[0]` in every lane
     Gather            // Each lane from a value, or from an address when `sources` has none
+    Permute           // The lanes of `a` that `imm` tells, two bits for each
     Load              // Reads consecutive lanes at address `addresses[0]`
     LoadBytes         // The same, where each lane of 32 bits is a byte
     Unary             // `code` on `a`
+    Negate            // `a` with the sign of the lanes that `imm` tells changed, one bit for each
     Shift             // `a` by `imm` bits, as the operation `op`
     Narrow            // The low byte of each lane of `a`, together
     Binary            // `code` on `a` and `b`
@@ -111,6 +113,8 @@ private const MaxRecentStores = 24_u64
 // in between can touch the same bytes.
 //
 // Four bytes, such as the ones of a pixel, are computed on lanes of 32 bits, as the scalar code does.
+//
+// Two lanes can also only differ by the sign of an operand, as in the product of two complex numbers.
 //
 // Two groups of stores that need the same vector make one pack. Each operation is done as the scalar code
 // would, so that no result changes.
@@ -405,6 +409,9 @@ func hasSameBase(a, b: *const Address)->bool
            (a.index == NoValue or a.scale == b.scale)
 }
 
+// Tells whether `op` is a sum or a difference of floats.
+private func isSumOp(op: IrOp)->bool => op == .AddF or op == .SubF
+
 // Vectors.
 private impl Packer
 {
@@ -484,7 +491,21 @@ private impl Packer
         if isMemory
         {
             let load = .packLoad(lanes, type)
-            return load != NoValue ? load : .gather(lanes, type)
+            if load != NoValue
+            {
+                return load
+            }
+        }
+
+        let permuted = isSameValue ? NoValue : .permute(lanes, type)
+        if permuted != NoValue
+        {
+            return permuted
+        }
+
+        if isMemory
+        {
+            return .gather(lanes, type)
         }
 
         if isSameValue
@@ -505,7 +526,8 @@ private impl Packer
             let ops      = .packCount()
             let accesses = .accesses.count
             let shared   = .shared
-            let result   = .packOperation(lanes, type, depth)
+            let isSigned = isFloat(type) and .isAnyOpposite(lanes)
+            let result   = isSigned ? .packOpposites(lanes, type, depth) : .packOperation(lanes, type, depth)
             if result != NoValue
             {
                 return result
@@ -567,6 +589,89 @@ private impl Packer
         }
 
         return NoValue
+    }
+
+    // Takes the lanes from a vector that has all of them at other places.
+    mtd permute(lanes: *const LaneSet, type: IrType)->u32
+    {
+        if not isFloat(type)
+        {
+            return NoValue
+        }
+
+        for i in .firstOp until .packCount()
+        {
+            let source = .packOp(i)
+            if source.type != type or
+               source.count != .count or
+               source.shape == .Store or
+               source.shape == .Permute
+            {
+                continue
+            }
+
+            var op    = PackOp{shape: .Permute, type: type, count: .count, a: i}
+            var found = 0_u32
+            setValues(ref op, lanes)
+            for k in .count where lanes.items[k].value != NoValue
+            {
+                for from in .count where source.values[from] == lanes.items[k].value
+                {
+                    op.imm |= from << (2 * k)
+                    found  += 1
+                    break
+                }
+            }
+
+            if found == .count
+            {
+                return .add(ref op)
+            }
+        }
+
+        return NoValue
+    }
+
+    // Returns the instruction that computes the opposite of a number in `lane`.
+    mtd oppositeOf(lane: Lane)->maybe *Inst
+    {
+        let def = lane.kind == .Value ? .localDef(lane.value) : null
+        return def and def.op == .NegF and def.form == .None and def.flags == .Zero ? def : null
+    }
+
+    mtd isAnyOpposite(lanes: *const LaneSet)->bool
+    {
+        for k in .count where .oppositeOf(lanes.items[k])
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Packs lanes, some of which are the opposite of a number.
+    mtd packOpposites(lanes: *const LaneSet, type: IrType, depth: u32)->u32
+    {
+        var op    = PackOp{shape: .Negate, type: type, count: .count}
+        var plain = deref lanes
+        setValues(ref op, lanes)
+        for k in .count
+        {
+            let def = .oppositeOf(lanes.items[k])
+            if def
+            {
+                plain.items[k] = .laneOf(def.a, .body().values[lanes.items[k].value].lastDef)
+                op.imm         |= 1_u64 << k
+            }
+            else
+            {
+                // The vector of the numbers already has this one.
+                op.values[k] = NoValue
+            }
+        }
+
+        op.a = .pack(ref plain, type, depth + 1)
+        return op.a == NoValue ? NoValue : .add(ref op)
     }
 
     mtd packConstant(lanes: *const LaneSet, type: IrType)->u32
@@ -913,7 +1018,7 @@ private impl Packer
 
             defs[k] = def
             let kind = unwrap defs[0]
-            if def.op != kind.op or
+            if (def.op != kind.op and not (isSumOp(def.op) and isSumOp(kind.op))) or
                def.form != kind.form or
                (def.flags & .ImmB) != (kind.flags & .ImmB)
             {
@@ -921,14 +1026,23 @@ private impl Packer
             }
         }
 
-        let kind = unwrap defs[0]
-        var op   = PackOp{type: type, count: .count}
+        let kind  = unwrap defs[0]
+        var op    = PackOp{type: type, count: .count}
+        var minus = 0_u64     // Lanes that subtract
+        var first = 0_u32     // The one that tells the order of the operands
         setValues(ref op, lanes)
+        for k in .count where (unwrap defs[k]).op == .SubF
+        {
+            first = minus ? first : k
+            minus |= 1_u64 << k
+        }
+
+        let isMixed = minus != 0 and minus != (1_u64 << .count) - 1
         switch kind.op
         {
         case .AddF, .SubF, .MulF, .DivF, .Add, .Sub, .And, .Or, .Xor, .Mul:
             op.shape = kind.form == .None ? .Binary : .MulAdd
-            op.code  = kind.form == .None ? vectorCodeOf(kind.op, type) : VectorCode{.P66, .Op0F38, MulAddCode}
+            op.code  = kind.form == .None ? vectorCodeOf(isMixed ? .AddF : kind.op, type) : VectorCode{.P66, .Op0F38, MulAddCode}
 
         case .ExtendU:
             return .packByteLoad(lanes, defs)
@@ -968,7 +1082,7 @@ private impl Packer
         }
 
         // Exchange the operands of a lane that has them in the other order.
-        op.commutes = kind.form != .None or (traits(kind.op) & .Commutes) != .Zero
+        op.commutes = not isMixed and (kind.form != .None or (traits(kind.op) & .Commutes) != .Zero)
         var a, b, c: LaneSet
         for k in .count
         {
@@ -1002,15 +1116,15 @@ private impl Packer
             {
                 c.items[k] = .laneOf(def.b, at)
             }
+        }
 
-            if k and op.commutes
+        for k in .count where k != first and (op.commutes or (isMixed and (unwrap defs[k]).op == .AddF))
+        {
+            let straight = .likeness(ref a, first, ref a, k, type) + .likeness(ref b, first, ref b, k, type)
+            let crossed  = .likeness(ref a, first, ref b, k, type) + .likeness(ref b, first, ref a, k, type)
+            if crossed > straight
             {
-                let straight = .likeness(a.items[0], a.items[k], k, type) + .likeness(b.items[0], b.items[k], k, type)
-                let crossed  = .likeness(a.items[0], b.items[k], k, type) + .likeness(b.items[0], a.items[k], k, type)
-                if crossed > straight
-                {
-                    swap(ref a.items[k], ref b.items[k])
-                }
+                swap(ref a.items[k], ref b.items[k])
             }
         }
 
@@ -1040,6 +1154,26 @@ private impl Packer
             }
         }
 
+        // One instruction subtracts the even lanes and adds the odd ones. For the others, subtracting is adding the opposite.
+        if isMixed and minus == (0b0101 & ((1_u64 << .count) - 1))
+        {
+            op.code = VectorCode{type == .F64 ? .P66 : .PF2, .Op0F, 0xD0}
+        }
+        else if isMixed
+        {
+            var opposite = PackOp{shape: .Negate, type: type, count: .count, a: op.b, imm: minus}
+            for k in MaxLanes
+            {
+                opposite.values[k] = NoValue
+            }
+
+            op.b = .add(ref opposite)
+            if op.b == NoValue
+            {
+                return NoValue
+            }
+        }
+
         if op.shape == .MulAdd
         {
             op.c = .pack(ref c, type, depth + 1)
@@ -1058,9 +1192,11 @@ private impl Packer
         return NoValue
     }
 
-    // Tells how well lane `k` of an operand goes with its first one.
-    mtd likeness(x, y: Lane, k: u32, type: IrType)->u32
+    // Tells how well lane `second` of `others` goes with lane `first` of `lanes`.
+    mtd likeness(lanes: *const LaneSet, first: u32, others: *const LaneSet, second: u32, type: IrType)->u32
     {
+        let x = .withoutSign(lanes.items[first])
+        let y = .withoutSign(others.items[second])
         if x.kind != y.kind
         {
             return 0
@@ -1075,7 +1211,8 @@ private impl Packer
             let from  = ref .body().addresses[x.address]
             let next  = ref .body().addresses[y.address]
             let delta = next.disp - #wrap from.disp
-            return hasSameBase(from, next) and (delta == 0 or delta == cast(s64, k << sizeLog2(type))) ? 4 : 1
+            let apart = (cast(s64, second) - cast(s64, first)) << sizeLog2(type)
+            return hasSameBase(from, next) and (delta == 0 or delta == apart) ? 4 : 1
 
         case .Value:
             if x.value == y.value
@@ -1087,6 +1224,13 @@ private impl Packer
             let other = .localDef(y.value)
             return one and other and one.op == other.op and one.form == other.form ? 2 : 0
         }
+    }
+
+    // Returns what `lane` is the opposite of, or `lane`.
+    mtd withoutSign(lane: Lane)->Lane
+    {
+        let def = .oppositeOf(lane)
+        return def ? .laneOf(def.a, .body().values[lane.value].lastDef) : lane
     }
 }
 
@@ -1212,7 +1356,7 @@ private impl Packer
         return true
     }
 
-    // The vectors are stored one group after the other, whatever the order of their lanes was.
+    // Tells whether the stores of two groups can be done one group after the other, whatever the order of their lanes was.
     mtd areStoresApart()->bool
     {
         for ref access, i in .accesses where access.isStore
@@ -1220,7 +1364,7 @@ private impl Packer
             for k in i where .accesses[k].isStore
             {
                 let other = .accesses[k]
-                if not .areDisjoint(access.address, access.size, other.address, other.size)
+                if other.at > access.at and not .areDisjoint(access.address, access.size, other.address, other.size)
                 {
                     return false
                 }
@@ -1455,8 +1599,9 @@ private impl Packer
             default:             cost += 2
             }
 
-            if op.shape == .Store
+            if op.shape == .Store or op.shape == .Permute
             {
+                // The vector that a permutation reads has the same values.
                 continue
             }
 
@@ -1485,7 +1630,9 @@ private impl Packer
 
                 for operand in [op.a, op.b, op.c] where operand != NoValue
                 {
-                    let source = .packOp(operand)
+                    let read   = .packOp(operand)
+                    let isSame = read.shape == .Negate and read.values[k] == NoValue
+                    let source = isSame ? .packOp(read.a) : read
                     .take(source.values[k])
                     let isLoad = source.shape == .Load or
                                  source.shape == .BroadcastLoad or
@@ -1700,6 +1847,22 @@ impl Emitter
             {
                 asm.byte(cast(u8, op.imm))
             }
+
+        case .Permute:
+            let isWide = op.type == .F64
+            let picked = isWide ? (op.imm & 1) | (op.imm >> 1 & 2) : op.imm
+            asm.vex(false, .P66, .Op0F3A, isWide ? 0x05 : 0x04, dst, NoReg, regOperand(ops[op.a].reg), trail: 1)
+            asm.byte(cast(u8, picked))
+
+        case .Negate:
+            var signs: [4] u64
+            for k in op.count where op.imm >> k & 1
+            {
+                let bit = (k + 1) << (sizeLog2(op.type) + 3)
+                signs[(bit - 1) / 64] |= 1_u64 << ((bit - 1) & 63)
+            }
+
+            asm.vex(false, .None, .Op0F, 0x57, dst, ops[op.a].reg, memOperand(.poolVector(signs)))
 
         case .Binary:
             asm.vex(false, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, ops[op.a].reg, .packOperand(op.b))

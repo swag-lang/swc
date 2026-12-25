@@ -234,8 +234,10 @@ impl IrPackWriter
         }
 
         // A later group can read all of these lanes.
-        if .lanes == 4
+        if .lanes != 3
         {
+            row[2] = .lanes == 2 ? row[0] : row[2]
+            row[3] = .lanes == 2 ? row[1] : row[3]
             .rows.add(row)
         }
     }
@@ -283,7 +285,8 @@ impl IrPackWriter
             let row = same.next()
             if not .rows.isEmpty() and same.chance(60)
             {
-                return .rows[row % .rows.count][lane]
+                // Often in another order.
+                return .rows[row % .rows.count][lane ^ (same.chance(40) ? same.below(4) : 0)]
             }
 
             return .constant(same.chance(50) ? cast(u32, row % 7) : .dice.below(7))
@@ -298,6 +301,14 @@ impl IrPackWriter
             let op    = .isDifferent() ? .dice.pick(PackInteger) : PackInteger[choice % PackInteger.count]
             let turns = isTurned and op != .Sub
             return b.op(op, .type, turns ? c : a, turns ? a : c)
+        }
+
+        // Some lanes work on the opposite of what the others do, or subtract what the others add.
+        if same.chance(25)
+        {
+            let isMinus = same.next() >> lane & 1 != 0
+            return same.chance(50) ? b.op(isMinus ? .SubF : .AddF, .type, isTurned ? c : a, isTurned ? a : c) :
+                   isMinus ? b.op(.NegF, .type, a) : a
         }
 
         // A product has a small factor, for the values to stay finite.

@@ -308,6 +308,7 @@ func caseChangeTo(wCase: WantedCase, r: rune, caseRange: [..] const CaseRange)->
 }
 
 internal func appendCaseFold(result: *String, value: rune, turkic: bool)
+    where ends result
 {
     var low  = 0_u64
     var high = cast(u64, TableCaseFold.count)

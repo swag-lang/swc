@@ -51,6 +51,7 @@ func countPercent(fmt: string)->u32
 // Formatting completes before the destination changes, so `fmt` and `values` may borrow it.
 // The destination keeps its allocator and contains a null-terminated string, including when empty.
 func replaceString(dest: *String, fmt: string, values: ...)
+    where ends dest
 {
     var buf: ConcatBuffer
     buf.allocator = dest.allocator
@@ -93,6 +94,7 @@ func toString(fmt: string, values: ...)->String
 
 // Appends `fmt` formatted with `values` to `buf`, following the rules of [[Core.Format.toString]].
 func append(buf: *ConcatBuffer, fmt: string, values: ...)
+    where ends buf.firstBucket
 {
     let bytes     = fmt.buffer
     let byteCount = fmt.count

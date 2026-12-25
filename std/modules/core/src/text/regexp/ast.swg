@@ -207,6 +207,8 @@ impl Ast
     // Adds a class node. The class is final: its case is already folded, because folding a
     // negated class would put back the very values the negation removed.
     mtd addClassNode(value: RuneClass)->u32
+        where ends .classes
+        where ends .nodes
     {
         // A class holding one scalar value is a literal, which is what literal extraction
         // and the prefilters look for.
@@ -250,6 +252,7 @@ impl Ast
     // Adds a literal node, which becomes a class when the flags fold its case.
     mtd addLiteralNode(value: rune)->u32
         where ends .nodes
+        where ends .classes
     {
         if not .flags.ignoreCase
         {
@@ -267,8 +270,7 @@ impl Ast
     //
 
     mtd parseAlternate()->u32 fail
-        where ends .kids
-        where ends .nodes
+        where ends me
     {
         var branches: Array!{u32}
         branches.add(try .parseConcat())
@@ -283,8 +285,7 @@ impl Ast
     }
 
     mtd parseConcat()->u32 fail
-        where ends .kids
-        where ends .nodes
+        where ends me
     {
         var items: Array!{u32}
         while not .atEnd() and .peek() != '|' and .peek() != ')'
@@ -301,8 +302,7 @@ impl Ast
 
     // Parses one item and the repetition operators applied to it.
     mtd parseRepeat()->u32 fail
-        where ends .kids
-        where ends .nodes
+        where ends me
     {
         var current = try .parseSingle()
         if current == NoNode
@@ -429,7 +429,7 @@ impl Ast
     // Parses one item. Returns 'NoNode' when the construct produces nothing, as an inline
     // flag group does.
     mtd parseSingle()->u32 fail
-        where ends .nodes
+        where ends me
     {
         switch .peek()
         {
@@ -490,6 +490,7 @@ impl Ast
     }
 
     mtd parseGroup()->u32 fail
+        where ends me
     {
         .advance()
 
@@ -644,6 +645,7 @@ impl Ast
 
     mtd parseEscape()->u32 fail
         where ends .nodes
+        where ends .classes
     {
         .advance()
         if .atEnd()

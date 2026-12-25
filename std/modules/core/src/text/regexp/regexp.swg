@@ -131,6 +131,7 @@ public impl RegExp
 
     // Compiles a pattern into this expression, replacing whatever it held.
     mtd compile(expr: string, ignoreCase = false) fail
+        where ends me
     {
         try .compile(expr, {patternBytes: Swag.U64.Max, expansionSteps: Swag.U64.Max}, ignoreCase)
     }
@@ -140,6 +141,7 @@ public impl RegExp
     // Raises [[Core.Errors.OverflowError]] when it would exceed a limit and leaves the expression
     // uncompiled. A syntax error also leaves it uncompiled.
     mtd compile(expr: string, limits: RegExpCompileLimits, ignoreCase = false) fail
+        where ends me
     {
         .clear()
         defer #fail .clear()
@@ -171,7 +173,7 @@ public impl RegExp
 
     // Releases everything the expression holds and leaves it uncompiled.
     mtd clear()
-        where ends .captureNames
+        where ends me
     {
         .program    = {}
         .reverse    = {}
@@ -205,12 +207,17 @@ public impl RegExp
     // inside a subject.
     mtd match(str: maybe string)->bool
         where .subject keeps str
-        where ends .backtracker.slots => .search(str orelse "", 0, true, true)
+        where ends .forwardDfa
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm => .search(str orelse "", 0, true, true)
 
     // Compiles the pattern, then returns whether the whole subject matches it.
     mtd match(expr: string, str: string, ignoreCase = false)->bool fail
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends me
     {
         try .compile(expr, ignoreCase)
         return .match(str)
@@ -222,7 +229,11 @@ public impl RegExp
     mtd partialMatch(str: maybe string)->maybe string
         where result from str
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         if str == null
         {
@@ -245,7 +256,11 @@ public impl RegExp
     mtd grep(str: maybe string)->maybe string
         where result from str
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         if str == null
         {
@@ -279,7 +294,11 @@ public impl RegExp
     mtd grepAll(str: maybe string)->Array!{string}
         where result from str
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         var result: #returntype
 
@@ -306,7 +325,11 @@ public impl RegExp
     // readable afterwards, like after any other successful match.
     mtd find(str: maybe string, start: u64 = 0)->{ found: bool, span: Span }
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         var result: #returntype
 
@@ -334,7 +357,11 @@ public impl RegExp
     // and exhausted searches clear the last match and its captures.
     mtd find(str: maybe string, start: u64, budget: *RegExpSearchBudget)->{ status: RegExpFindStatus, span: Span }
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         var result: #returntype
         let subject = str orelse ""
@@ -387,7 +414,11 @@ public impl RegExp
     // The rule for empty occurrences is the one [[Core.Parser.RegExp.grepAll]] describes.
     mtd findAll(str: maybe string)->Array!{Span}
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         var result: #returntype
 
@@ -500,7 +531,11 @@ public impl RegExp
     // did not take part in the occurrence contributes nothing.
     mtd replaceAll(str: maybe string, replacement: string)->String
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         var result: #returntype
 
@@ -536,7 +571,11 @@ public impl RegExp
     mtd split(str: maybe string)->Array!{string}
         where result from str
         where .subject keeps str
-        where ends .backtracker.slots
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         var result: #returntype
 

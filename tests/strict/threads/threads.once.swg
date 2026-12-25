@@ -24,6 +24,7 @@ struct Service
 
 struct Node
 {
+    #[Swag.View]
     next:  maybe *Node
     value: u32
 }

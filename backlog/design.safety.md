@@ -261,8 +261,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (language.parallelism.013).
 - Limit: two slices in fields of one variable that a loop captures count as the same storage, so that a turn cannot read one and write
   the other. Capture them apart: the loop then knows that they are two.
-- Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
-  then the waits of the runtime.
+- Limit: `Swag.Barrier.arrive` is refused (`threads.barrier.swg`), since nothing counts the tasks that still have to arrive. The design has a
+  barrier with parts that move and that arrive when they are dropped. No module uses a barrier.
+- Next: `threads.guarded_views.swg` and `threads.tls.swg` of `open`, which wait for the events of design.safety.004.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

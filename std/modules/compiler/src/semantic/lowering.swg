@@ -49,6 +49,7 @@ struct LoweringOptions
     public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
     public isLoaded:        bool                                      // The file is a library that a program can load itself: it shares the context of that program
     internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
+    public checksClauses:   bool                                      // Report the public functions of the module that do more than their clauses say
     internal proposal:      maybe *Semantic.ClauseProposal            // Receives the clauses that the signatures of the module lack
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
@@ -618,6 +619,7 @@ internal impl Lowering
         program.isLoaded        = options.isLoaded and options.isFile
         program.facts           = options.facts
         program.proposal        = options.proposal
+        program.checksClauses   = options.checksClauses
         program.configuration   = options.configuration
         program.cpu             = options.cpu
         program.warnings        = 0
@@ -689,6 +691,7 @@ internal impl Lowering
         program.config  = cast(u64, options.config)
         program.facts   = options.facts
         program.proposal = options.proposal
+        program.checksClauses = options.checksClauses
         program.workers = options.workers
         for i in first
         {

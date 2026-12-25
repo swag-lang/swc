@@ -142,6 +142,18 @@ func checkStrict(program: *Program, workers = 0_u32)
     var signatures: StrictSignatures
     var effects:    ThreadEffects
     signatures.read(program)
+    if program.checksClauses
+    {
+        // What each function does beside its clauses goes to those that call it, whatever their source.
+        for index in list
+        {
+            signatures.change(index).isInferred = true
+        }
+
+        units.clear()
+        units.add(list)
+    }
+
     effects.read(program, ref signatures, ref list)
     readLends(program, ref signatures, ref effects)
 
@@ -169,6 +181,15 @@ func checkStrict(program: *Program, workers = 0_u32)
                     code: ref shared.module.functions[info.target],
                     marks: ref shared.marks[info.target],
                     effects: ref effects}
+                if shared.checksClauses
+                {
+                    // Nothing was known of those that call each other in a circle.
+                    signatures.change(index).isInferred = true
+                    state.memory.check(ref function, ref state.findings)
+                    state.memory.tell(signatures.change(index))
+                    continue
+                }
+
                 state.memory.check(ref function, ref state.findings)
                 state.threads.check(ref function, ref state.findings)
                 state.values.check(ref function, ref state.findings)
@@ -178,6 +199,13 @@ func checkStrict(program: *Program, workers = 0_u32)
             at += states.count
         }
     })
+
+    if program.checksClauses
+    {
+        var check = ClauseCheck{program: program, signatures: ref signatures}
+        check.run(ref list)
+        return
+    }
 
     checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
     checkFields(program, ref signatures.structs, ref states[0].findings)
@@ -254,7 +282,7 @@ impl StrictWorker
             if callee != NoValue and
                signatures.of(callee).isInferred and
                program.functions[callee].bodyState == .Done and
-               program.functions[callee].unit == info.unit
+               (program.functions[callee].unit == info.unit or program.checksClauses)
             {
                 .visit(program, signatures, callee)
             }

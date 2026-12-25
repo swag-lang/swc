@@ -1254,7 +1254,7 @@ impl MemoryChecker
         {
             for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
             {
-                .addFound(StrictFact{kind: .Result, place: .factOf(root, false)})
+                .addFound(StrictFact{kind: .Result, place: .factOf(root, false), isView: root.shown != NoValue})
             }
 
             return
@@ -1729,6 +1729,7 @@ impl MemoryChecker
     private mtd addFound(fact: StrictFact)
     {
         for ref known in .facts where known.kind == fact.kind and
+                                      known.isView == fact.isView and
                                       samePlace(ref known.place, ref fact.place) and
                                       samePlace(ref known.source, ref fact.source)
         {
@@ -1905,7 +1906,7 @@ impl MemoryChecker
 }
 
 // Returns whether a place contains another one, whose steps are at least as many.
-private func startsPlace(place, inner: *const StrictPlace)->bool
+func startsPlace(place, inner: *const StrictPlace)->bool
 {
     for i in place.count
     {

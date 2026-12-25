@@ -268,10 +268,15 @@ the second judgment would take the regions that each call can reach, which the f
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Threads: writes behind a `const` view, tiles, pointers that move in a part, and no signature read for nothing | 3,495, 3,511 | 10,187, 10,244 | 13,020, 12,998 | 40,534, 40,561 |
 | 2026-12-25 | Threads: lanes, the part that a call shows, views in a table, and what is below a `const` | 3,659, 3,661 | 9,887, 9,893 | 11,952, 11,953 | 50,304, 50,309 |
+| 2026-12-25 | Memory: the object of an `any` that a call gives | 6,754, 6,749 | 22,927, 22,917 | 22,537, 22,531 | 72,747, 72,733 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
 `clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
 4,166 of the right programs for 8,530 accepted.
+
+The third, in `checkStrict` alone: 1,666 to 1,664 in `core`, 11,972 to 11,968 in the compiler, 7,242 to 7,241 in `swagvault` and 46,661 to 46,654 in
+`gui`. It is measured with the four modules compiled as they are in its commit, so its figures do not compare with the lines above. The refusal of
+a slice made from a pointer came after this measure. It adds one mark for each such slice.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:

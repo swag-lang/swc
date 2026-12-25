@@ -1,6 +1,6 @@
 #global namespace ThreeMf
 
-using Core, Core.Math, Prism.Vulkan, Swag
+using Core, Core.Math, Swag
 
 private const RelationshipsNamespace = "http://schemas.openxmlformats.org/package/2006/relationships"
 private const ModelRelationship      = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"

@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math
 
 // Head of a packed cluster page, followed by its indices, its vertices and its second stream
 // ([[ClusterPage]]). Every field is a 32-bit word, as the shaders read it (`shaders/clusterpage.glsl`).

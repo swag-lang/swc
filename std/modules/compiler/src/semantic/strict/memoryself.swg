@@ -494,7 +494,6 @@ impl MemoryChecker
     {
         .selfKnown.clear()
         .selfAccepted.clear()
-        .selfTold.clear()
         for i in .stores.count where not .graph.isOver()
         {
             let store = .stores[i]
@@ -576,25 +575,9 @@ impl MemoryChecker
                         .addForEach(store, type, word, shown, from)
                     }
                 }
-                else
+                else if .canShowHolder(store, holder, source, word, isOwn, type)
                 {
-                    // One store tells it for all of those that say the same, except where each has its own error.
-                    let told = mixed(cast(u64, type) << 32 | shown, word.offset)
-                    if not .selfTold.contains(told) and .canShowHolder(store, holder, source, word, isOwn, type)
-                    {
-                        let count = .selfStores.count
-                        .addForEach(store, type, word, shown, NoEntry)
-                        var isApart = false
-                        for i in count until .selfStores.count where .selfStores[i].isApart
-                        {
-                            isApart = true
-                        }
-
-                        if not isApart
-                        {
-                            .selfTold.set(told, 1)
-                        }
-                    }
+                    .addForEach(store, type, word, shown, NoEntry)
                 }
             }
         }

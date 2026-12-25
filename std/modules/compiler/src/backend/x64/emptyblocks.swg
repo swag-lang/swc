@@ -214,6 +214,7 @@ impl Emitter
 
         let call = ref .body.insts[at]
         var cursor: ArgumentCursor
+        cursor.start(ref .module.functions[call.a])
         for i in cast(u32, call.imm)
         {
             let value = .body.arguments[call.b + i]

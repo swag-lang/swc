@@ -290,6 +290,7 @@ impl Emitter
         .function     = index
         .body.isFixed = .asm.isFixed
         .body.build(.module, index)
+        .body.findHeld(.module)
         .orderSlots(ref .module.functions[index])
         let entry = .ownAbi()
         var abi   = .abi
@@ -298,8 +299,10 @@ impl Emitter
             abi.reserved |= 1_u32 << Rbp
         }
 
+        abi.reserved |= .body.held
+
         .findLastCalls()
-        .allocator.run(ref .body, ref abi, ref entry)
+        .allocator.run(.module, index, ref .body, ref abi, ref entry)
         .skipEmptyBlocks()
         .findLateBlocks()
     }
@@ -1032,6 +1035,7 @@ private impl Emitter
         for ref inst in .body.insts where (inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect) and inst.form != .Last
         {
             var cursor: ArgumentCursor
+            cursor.start(.calledBy(inst))
             .hasCalls = true
             let isWindows = .isWindowsCall(inst)
             let abi       = isWindows ? abiOf(.Windows) : .abi
@@ -1144,7 +1148,7 @@ private impl Emitter
         const MinUses = 6_u32
         .frameReg = NoReg
         let used = .saved & (1_u32 << Rbp) ? Rbx : Rbp
-        if .saved & (1_u32 << used)
+        if (.saved | .body.held) & (1_u32 << used)
         {
             return
         }
@@ -1392,11 +1396,13 @@ private impl Emitter
     {
         const MinSharedSteps = 3_u32     // Registers and frame to give back
         const MinLongSteps   = 6_u32     // The same, when the return comes without a call
+        const MinOwnCost     = 1_f32 / 16
 
         let steps = Math.countOnes(.saved) + (.moved ? 1_u32 : 0)
         if next == NoValue and
            .epilogue != NoLabel and
            steps >= MinSharedSteps and
+           .allocator.costOf(.block) < MinOwnCost and
            (steps >= MinLongSteps or .body.hasCall(.block, .block))
         {
             .asm.jumpBack(.epilogue)
@@ -1511,6 +1517,7 @@ private impl Emitter
         let abi      = .ownAbi()
         var cursor: ArgumentCursor
         var moves:  MoveList
+        cursor.start(function)
         .asm.need(64 * MaxInstruction + function.paramCount * 2 * MaxInstruction)
         for i in function.paramCount
         {
@@ -1534,7 +1541,7 @@ private impl Emitter
 
         .moveAll(ref moves)
 
-        cursor = {}
+        cursor.start(function)
         for i in function.paramCount
         {
             let type  = function.values[i]
@@ -5152,6 +5159,9 @@ private impl Emitter
         return regOperand(R11)
     }
 
+    // Returns the function that a call names, if it is one of the module.
+    mtd const calledBy(call: *const Inst)->maybe *const IrFunction => call.op == .Call ? ref .module.functions[call.a] : null
+
     // Returns whether a call follows the convention of Windows in a program for another system.
     mtd const isWindowsCall(inst: *const Inst)->bool => inst.op == .CallHost and .module.hosts[inst.a].isWindows
 
@@ -5248,8 +5258,10 @@ private impl Emitter
     mtd passArguments(inst: *const Inst, count: u32, abi: *const Abi)->u32
     {
         // The arguments on the stack come first, while every register still holds its value.
+        let callee = .calledBy(inst)
         var cursor: ArgumentCursor
         var moves:  MoveList
+        cursor.start(callee)
         for i in count
         {
             let value = .body.arguments[inst.b + i]
@@ -5292,7 +5304,7 @@ private impl Emitter
         .moveAll(ref moves)
 
         // What is not in a register can be read once the moves are done.
-        cursor = {}
+        cursor.start(callee)
         for i in count
         {
             let value   = .body.arguments[inst.b + i]

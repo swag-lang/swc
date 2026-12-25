@@ -6,7 +6,7 @@ using Core
 //
 // A computation goes directly before the outermost loop where its operands do not change. Only what
 // cannot trap moves, since it then runs even if the loop would not have reached it. A load also
-// needs a loop that does not write memory, and an address that is read in any case.
+// needs a loop that does not write what it reads, and an address that is read in any case.
 //
 // In `(x * a) * b`, when only `x` changes, nothing can leave. Written `x * (a * b)`, a product does.
 struct LoopInvariantMover
@@ -16,8 +16,8 @@ struct LoopInvariantMover
         definitions: maybe *Definitions
         writers:     Array!{Merge}     // Blocks that define each variable, as linked lists
         firstWriter: Array!{u32}
-        home:        Array!{u32}      // Innermost loop around the definition of each value
-        isChanging:  Array!{bool}     // Loops that write memory
+        home:        Array!{u32}     // Innermost loop around the definition of each value
+        stores:      LoopStores
         moved:       Array!{MovedInst}
         lastMoved:   Array!{u32}     // Last instruction moved before each loop
         firstMoved:  Array!{u32}
@@ -42,7 +42,8 @@ private struct MovedInst
 impl LoopInvariantMover
 {
     // Moves what can be moved, and tells whether something was. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    // `places` tells where the variables of the module are.
+    mtd run(function: *IrFunction, places: [..] const KeptPlace, graph: *FlowGraph)->bool
         where ends .moved
         where ends .reads
     {
@@ -52,6 +53,7 @@ impl LoopInvariantMover
         }
 
         .prepare(function, graph)
+        .stores.prepare(function, places, graph)
         for block in graph.order where graph.loopOf[block] != NoValue
         {
             let range   = function.blocks[block]
@@ -60,7 +62,7 @@ impl LoopInvariantMover
             {
                 let inst = ref function.code[at]
                 .groupInvariants(function, graph, inst, block)
-                let loop = .outermostLoop(function, graph, inst, block, certain)
+                let loop = .outermostLoop(function, graph, inst, at, block, certain)
                 if traitsOf(inst.op) & .Divides
                 {
                     certain = false
@@ -90,7 +92,6 @@ private impl LoopInvariantMover
         .definitions = graph.describeValues(function)
         reset(ref .firstWriter, function.values.count, NoValue)
         reset(ref .home, function.values.count, NoValue)
-        reset(ref .isChanging, graph.loops.count, false)
         reset(ref .firstMoved, graph.loops.count, NoValue)
         reset(ref .lastMoved, graph.loops.count, NoValue)
         .writers.clear()
@@ -103,13 +104,6 @@ private impl LoopInvariantMover
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
-                if inst.op != .Prefetch and
-                   traitsOf(inst.op) & .Effect and
-                   not (traitsOf(inst.op) & .Ends)
-                {
-                    .isChanging[loop] = true
-                }
-
                 if not writesValue(inst)
                 {
                     continue
@@ -122,12 +116,6 @@ private impl LoopInvariantMover
                     .firstWriter[inst.dst] = cast(u32, .writers.count - 1)
                 }
             }
-        }
-
-        // The loops come after the ones they contain.
-        for ref loop, i in graph.loops where .isChanging[i] and loop.parent != NoValue
-        {
-            .isChanging[loop.parent] = true
         }
     }
 
@@ -155,8 +143,8 @@ private impl LoopInvariantMover
         return true
     }
 
-    // Returns the outermost loop that `inst` can leave, or `NoValue`.
-    mtd outermostLoop(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32, certain: bool)->u32
+    // Returns the outermost loop that `inst` can leave, or `NoValue`. `at` is its place, or `NoValue` for a new one.
+    mtd outermostLoop(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, at, block: u32, certain: bool)->u32
     {
         let traits = traitsOf(inst.op)
         if not (traits & .Writes) or traits & .Effect or .definitions!.isVariable[inst.dst]
@@ -184,7 +172,7 @@ private impl LoopInvariantMover
             {
                 // The first block of a loop runs whenever the loop is reached.
                 let isRead = certain and graph.loops[loop].header == block or .isValidAddress(function, inst)
-                if .isChanging[loop] or not isRead
+                if not isRead or at == NoValue or .stores.canChange(loop, at)
                 {
                     break
                 }
@@ -279,7 +267,7 @@ private impl LoopInvariantMover
         inst.a = changed
         inst.b = sum.dst
 
-        let target = .outermostLoop(function, graph, ref sum, block, false)
+        let target = .outermostLoop(function, graph, ref sum, NoValue, block, false)
         .move(graph, ref sum, target)
     }
 

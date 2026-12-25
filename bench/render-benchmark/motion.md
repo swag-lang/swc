@@ -62,6 +62,10 @@ records measurements. Check the process status before using a partial CSV.
 - `still` measures consecutive stationary differences. `stop1` through `stop32` compare
   recovery with frame 80 after stopping. `repeat` compares that frame with the independently
   settled final pose. `mean` guards against both images changing brightness together.
+- With at least two launches, `replay` compares the eight moving images at identical poses
+  against the first launch of the same driver. It reports the median of those mean absolute
+  differences, excluding the first launch. A baseline without this metric still checks all
+  previous limits. Each log records `load_frames` to identify a shift in the sampling phase.
 - Inspect the saved `f.move.N.png` and `f.settled.N.png` side by side. The local checks in
   [motion.py](motion.py) cover fixed 32 × 32 patches, wall stripes, corners, seams, peaks
   and bright trails on clear backgrounds. Whole-image averages can hide these defects.

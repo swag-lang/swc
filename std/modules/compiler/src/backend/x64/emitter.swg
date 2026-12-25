@@ -3,6 +3,9 @@
 
 using Core
 
+// Opcodes that put an element of 1, 2, 4 or 8 bytes in every lane.
+private const SpreadCodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
+
 // Lays out the state that compiled code shares with the host, just before the module data.
 struct Context
 {
@@ -3296,6 +3299,24 @@ private impl Emitter
     mtd emitNegateFloat(inst: *const Inst)
     {
         let target = .floatTarget(inst.dst)
+        if inst.form == .FlipSign
+        {
+            let sign = .abi.floatScratch + 1
+            .asm.movToFloat(inst.type == .F64, sign, .source(inst.b, R10))
+
+            // Memory would need the sixteen bytes of a vector.
+            var from = .source(inst.a, target)
+            if from.reg == NoReg
+            {
+                .load(target, inst.a)
+                from = regOperand(target)
+            }
+
+            .asm.vex(false, .None, .Op0F, 0x57, target, sign, from)
+            .storePlace(inst.dst, target)
+            return
+        }
+
         .load(target, inst.a)
         .asm.vex(false, .None, .Op0F, 0x57, target, target, memOperand(Mem{fix: .Pool, disp: inst.type == .F64 ? NegateF64 : NegateF32}))
         .storePlace(inst.dst, target)
@@ -4559,6 +4580,42 @@ private impl Emitter
         .asm.clearHighVectors()
     }
 
+    // Returns whether the only way from the current instruction goes to another vector loop, without a call.
+    mtd goesToVectors()->bool
+    {
+        const MostSteps = 64_u32
+
+        // The place of an instruction is not known in the copy of a block.
+        var at = .current + 1
+        for MostSteps where not .isCopying and at < .body.insts.count
+        {
+            let inst = ref .body.insts[at]
+            if inst.flags & .Vector and inst.form == .Setup
+            {
+                return true
+            }
+
+            if inst.op == .Jump and inst.form != .Table
+            {
+                at = .body.blocks[inst.a].first
+                continue
+            }
+
+            // What has no trait or writes memory can call something.
+            let isPlain = inst.op == .Store or
+                          (inst.op == .Nop and not (inst.flags & .Vector)) or
+                          (traits(inst.op) != .Zero and not (traits(inst.op) & .Writes))
+            if not isPlain
+            {
+                return false
+            }
+
+            at += 1
+        }
+
+        return false
+    }
+
     mtd copyPiece(inst: *const Inst, offset, size: u32)
     {
         let scratch = .abi.floatScratch
@@ -5313,7 +5370,10 @@ private impl Emitter
             .storePlace(inst.dst, target)
 
         case .Leave:
-            .asm.clearHighVectors()
+            if not .goesToVectors()
+            {
+                .asm.clearHighVectors()
+            }
 
         default:
             break
@@ -5413,8 +5473,6 @@ private impl Emitter
     // Puts scalar `value` in every lane of `dst`.
     mtd broadcast(dst: Reg, value: u32, type: IrType)
     {
-        const Opcodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
-
         let size = sizeLog2(type)
         var from = .source(value, R10)
         if from.reg != NoReg and not isXmm(from.reg)
@@ -5423,7 +5481,7 @@ private impl Emitter
             from = regOperand(dst)
         }
 
-        .asm.vex(true, .P66, .Op0F38, Opcodes[size], dst, NoReg, from)
+        .asm.vex(true, .P66, .Op0F38, SpreadCodes[size], dst, NoReg, from)
     }
 
     // Returns part `c` of the result of operation `index`, or the memory that holds what is the same through the loop.
@@ -5444,6 +5502,7 @@ private impl Emitter
         let ops = .body.vectorOps.storage()
         var mem: Mem
         if op.shape == .Load or
+           op.shape == .Spread or
            op.shape == .Fetch or
            op.shape == .Store or
            (op.shape == .Pick and op.a == NoValue)
@@ -5507,6 +5566,14 @@ private impl Emitter
                 }
 
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
+
+            case .Spread:
+                // The high lanes of a half would change a total.
+                asm.vex(not .isHalfStep, .P66, .Op0F38, SpreadCodes[sizeLog2(op.from)], dst, NoReg, memOperand(mem))
+                if op.type != op.from
+                {
+                    .emitExtension(op, dst, regOperand(dst))
+                }
 
             case .Pick:
                 if op.a == NoValue
@@ -5867,12 +5934,18 @@ private impl Emitter
             return
         }
 
+        .emitExtension(op, dst, memOperand(mem))
+    }
+
+    // Extends the elements of `source` to the lanes of `op`.
+    mtd emitExtension(op: *const VectorOp, dst: Reg, source: Operand)
+    {
         // 0x20 to 0x25: a byte to 2, 4 and 8 bytes, two bytes to 4 and 8, four bytes to 8.
         const Starts: [3] u8 = [0x20, 0x23, 0x25]
 
         let from   = sizeLog2(op.from)
         let opcode = Starts[from] + (sizeLog2(op.type) - from - 1) + (op.isSigned ? 0_u8 : 0x10)
-        .asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, dst, NoReg, memOperand(mem))
+        .asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, dst, NoReg, source)
     }
 
     // Merges the partial results of accumulator `op` in `value`.

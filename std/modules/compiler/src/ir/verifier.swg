@@ -371,7 +371,7 @@ private impl IrVerifier
     // Checks an operation on each lane, whose operands have as many of them as its result.
     mtd requireEach(inst: *const IrInst)->bool
     {
-        if inst.detail >= #typeof(IrOp).values.count
+        if (inst.detail & ~RoundedEach) >= #typeof(IrOp).values.count
         {
             return .fails("operation % does not exist", inst.detail)
         }

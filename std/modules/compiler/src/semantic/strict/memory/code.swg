@@ -7,12 +7,12 @@ using Core, Swag
 
 impl MemoryChecker
 {
-    // Reads the code, and reads it again when a loop can give a closure to what comes before it.
+    // Reads the code, and reads it again when a loop can give an address or a closure to what comes before it.
     private mtd readAll()
     {
         const MaxTurns = 8
         .readCode()
-        if .graph.codes.isEmpty() or not .hasLoop()
+        if not .hasLoop() or .graph.codes.isEmpty() and not .isReadBefore()
         {
             return
         }
@@ -27,6 +27,7 @@ impl MemoryChecker
 
             .events.clear()
             .stores.clear()
+            .innerStores.clear()
             .items.clear()
             .gives.clear()
             .moved.clear()
@@ -36,9 +37,10 @@ impl MemoryChecker
             .circles.clear()
             .drops.clear()
             .findings!.resize(.firstFinding)
+            reset(ref .changedAt, .regionOf.count, 0_u32)
             .readCode()
             let count = .countKnown()
-            if count == known
+            if count == known and not .isReadBefore()
             {
                 break
             }
@@ -70,6 +72,46 @@ impl MemoryChecker
 
         return result
     }
+
+    // Returns whether an instruction read a value before the one that tells what this value leads to, or where.
+    private mtd isReadBefore()->bool
+    {
+        let code = unwrap .code
+        for ref inst, i in code.code
+        {
+            switch inst.op
+            {
+            case .Copy, .Load, .Return:
+                if .isLater(inst.a, i)
+                {
+                    return true
+                }
+
+            case .Select, .Add, .Sub, .And, .Store, .MemCopy, .AtomicLoad,
+                 .AtomicStore, .AtomicExchange, .AtomicCompare:
+                if .isLater(inst.a, i) or .isLater(inst.b, i)
+                {
+                    return true
+                }
+
+            case .Call, .CallHost, .CallIndirect:
+                for value in rangeOf(ref code.arguments, inst.b, inst.imm)
+                {
+                    if .isLater(value, i)
+                    {
+                        return true
+                    }
+                }
+
+            default:
+                break
+            }
+        }
+
+        return false
+    }
+
+    private mtd const isLater(value: IrValue, at: u64)->bool => value < .changedAt.count and .changedAt[value] >= at and .changedAt[value] != 0
 
     private mtd hasLoop()->bool
     {
@@ -573,7 +615,7 @@ impl MemoryChecker
             return
         }
 
-        .graph.putInside(target, {kind: .Inside, region: source, first: 0, size: WholeSize})
+        .graph.putInside(target, {kind: .Inside, region: source, first: 0, size: WholeSize, from: StoredPart})
         if not isExact
         {
             .graph.regions[.graph.find(target)].isLoose = true

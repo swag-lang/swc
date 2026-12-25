@@ -148,7 +148,7 @@ private func addLimit(module: *IrModule, limit: Limit)
         var module = source
         var graph  = built(ref module)
         var rotator: LoopRotator
-        Swag.require(rotator.run(ref module.functions[0], ref graph), place.toString())
+        Swag.require(rotator.run(ref module.functions[0], [], ref graph), place.toString())
         let isFixed = limit == .Sum or limit == .Loaded
         Swag.require(countOf(ref module, 0, .Mul) == (isFixed ? 2_u32 : 3), place.toString())
         Swag.require(checkModule(ref module, ref source), place.toString())

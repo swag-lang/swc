@@ -564,7 +564,7 @@ namespace Swag
     // NaN, infinities and the sign of zero keep their meaning, and no multiplication and addition merge,
     // whatever [[Swag.Build.BackendMath]] allows. The results then depend neither on the build
     // configuration nor on the optimizer. The policy of a function applies to the bodies inlined in it: add
-    // [[NoInline]] to a function that must keep its own policy.
+    // [[NoInline]] to a function that must keep its own policy. In a shader, a block only covers its own operations.
     #[AttrUsage(AttributeUsage.Function | AttributeUsage.File | AttributeUsage.Scope)]
     attr StrictFloat()
 

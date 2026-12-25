@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Wrong code that is accepted: a private function without clause gives the bytes of the numbers that an object owns. Its caller sees their end
-// when it reads the view itself, but not when it gives the view to another function, nor when the function stored the view.
+// A private function without clause gives the bytes of the numbers that an object owns. Its caller sees their end when it reads the view, when it
+// gives the view to another function, and when the function stored the view.
 
 struct Keeper
 {
@@ -43,7 +43,6 @@ func readsStored()->u8
     return bytes ? firstOf(bytes) : 0
 }
 
-// Refused today.
 func readsByName()->u8
 {
     var list: Array!{u64}

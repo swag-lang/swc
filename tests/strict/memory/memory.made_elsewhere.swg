@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Wrong code that is accepted: a function gives its caller an object that another function made, with a view of a parameter in it. The clause
-// says nothing of an object that is behind an address, or there is none.
+// A function gives its caller an object that another function made, with a view of a parameter in it. The clause has to name the address of this
+// object.
 
 struct Leaf
 {

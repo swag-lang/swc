@@ -150,6 +150,7 @@ internal struct Optimizer
     webs:      WebRenamer
     numbers:   ValueNumbering
     textures:  TextureGrouper
+    splitter:  SlotSplitter
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
     tests:     ConditionMerger
@@ -165,6 +166,8 @@ internal struct Optimizer
     lifted:    LoadLifter
     columns:   ColumnPacker
     totals:    TotalPacker
+    signs:     SignFlipper
+    lanes:     LanePacker
     twins:     TwinPacker
     work:      WorkSinker
     indices:   IndexSimplifier
@@ -186,6 +189,7 @@ internal struct Optimizer
     ranges:    RangeSplitter
     threader:  JumpThreader
     divisions: DivisionMerger
+    multiples: MultipleTester
     reducer:   StrengthReducer
     strides:   StrideReducer
 
@@ -351,9 +355,21 @@ internal impl Optimizer
                 .graph.forgetValues()
             }
 
+            if .multiples.run(function)
+            {
+                .graph.forgetValues()
+            }
+
             if .chains.run(function)
             {
                 .graph.forgetValues()
+            }
+
+            if .lanes.run(function)
+            {
+                .graph.forgetValues()
+                .numberValues(module, function)
+                discard .cfg.run(function)
             }
 
             if .twins.run(function)
@@ -387,6 +403,9 @@ internal impl Optimizer
                     .numberValues(module, function)
                     discard .cfg.run(function)
                 }
+
+                // What is left of two sides can be short enough for a selection.
+                discard .convertBranches(function, isLate: true)
             }
         }
 
@@ -458,6 +477,7 @@ internal impl Optimizer
         discard .inliner.runAll(module, index, ref plan.links, ref .reads)
         discard .cfg.run(function)
         .slots.isForDevice = true
+        discard .splitter.run(function, ref module.device)
         discard .slots.run(function)
         discard .forwardSlots(module, function)
         .numberVectors(module, function)
@@ -481,9 +501,11 @@ internal impl Optimizer
         if .convertBranches(function)
         {
             .numberVectors(module, function)
+            discard .cfg.run(function)
         }
 
-        .rotator.isForDevice = true
+        .rotator.isForDevice  = true
+        .unroller.isForDevice = true
         if .rotateLoops(function)
         {
             .numberVectors(module, function)
@@ -493,7 +515,7 @@ internal impl Optimizer
         .unrollLoops(module, function)
         .graph.build(function)
         .graph.findLoops()
-        if .mover.run(function, ref .graph)
+        if .mover.run(function, plan.places.toSlice(), ref .graph)
         {
             .numberVectors(module, function)
             discard .cfg.run(function)
@@ -629,6 +651,14 @@ internal impl Optimizer
         for MaxRounds
         {
             .graph.build(function)
+            if not .ifs.isForDevice and .signs.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+                discard .cfg.run(function)
+                .graph.build(function)
+                changed = true
+            }
+
             if not .ifs.run(function, ref .graph, isLate)
             {
                 break
@@ -677,7 +707,7 @@ internal impl Optimizer
             .graph.findLoops()
         }
 
-        if not .rotator.run(function, ref .graph)
+        if not .rotator.run(function, .plan!.places.toSlice(), ref .graph)
         {
             return isClosed
         }
@@ -806,7 +836,7 @@ internal impl Optimizer
             .graph.forgetValues()
         }
 
-        if .mover.run(function, ref .graph) or isSplit
+        if .mover.run(function, .plan!.places.toSlice(), ref .graph) or isSplit
         {
             // Computations that met before the same loop can now be the same.
             .numberValues(module, function)
@@ -818,7 +848,7 @@ internal impl Optimizer
         .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()
-        if .places.run(function, .plan!.places.toSlice(), ref .graph)
+        if .places.run(function, .plan.places.toSlice(), ref .graph)
         {
             .graph.forgetValues()
             discard .cfg.run(function)
@@ -922,7 +952,7 @@ internal impl Optimizer
             .graph.forgetValues()
         }
 
-        discard .mover.run(function, ref .graph)
+        discard .mover.run(function, .plan!.places.toSlice(), ref .graph)
         .numberValues(module, function)
         discard .cfg.run(function)
     }

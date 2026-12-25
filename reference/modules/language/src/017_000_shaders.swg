@@ -131,6 +131,27 @@ func countPositive(push: CountPush)
 }
 
 /**
+# Exact Floats
+
+The driver of a device can merge a product with a sum, and rounds once where the program
+rounds twice. Two shaders that must find the same number, such as two passes over the same
+geometry, use '#[Swag.StrictFloat]' on a function or on a block. In a shader, a block only
+covers its own operations.
+*/
+
+#[Swag.StrictFloat]
+func distanceTo(plane: #simd [4] f32, point: #simd [3] f32)->f32
+    => plane.x * point.x + plane.y * point.y + plane.z * point.z + plane.w
+
+/**
+A strict function gives the same number on the processor too.
+*/
+#test
+{
+    Swag.require(distanceTo([0, 1, 0, -2], [5, 3, 1]) == 1)
+}
+
+/**
 # What A Shader Cannot Do
 
 A device has no heap, no stack that grows, and no address of a function. The compiler

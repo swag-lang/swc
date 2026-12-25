@@ -153,6 +153,7 @@ impl MemoryChecker
         ways.nearLinks.clear()
         ways.changes = 0
         ways.isMore  = false
+        .forgetWays()
         .graph.trim()
 
         // Most functions have no such region.

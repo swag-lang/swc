@@ -1,7 +1,7 @@
 # Code generation benchmark
 
 Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen small kernels and
-nine programs, and the compile times with the same compilers. Every one is the same
+seventeen programs, and the compile times with the same compilers. Every one is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
 Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
 result is visible.
@@ -41,6 +41,14 @@ application would, and mixes calls, branches, tables and structs:
 | `paths` | Finds the shortest paths over a grid of a million cells, with a binary heap |
 | `words` | Cuts 8 MB of text into words, and sorts them without regard to case |
 | `blur` | Blurs an RGBA picture of 1920 by 1080, and mixes it with the original |
+| `fft` | Finds the frequencies of a million complex numbers, and goes back to the numbers |
+| `lu` | Solves a thousand equations by elimination, with the largest pivot of each column |
+| `edit` | Counts the changes between two texts of 14,000 letters: each number needs the one before |
+| `queens` | Counts the ways to place 14 queens: a recursion on masks of bits |
+| `treap` | Adds, finds and erases 200,000 keys in a balanced tree, with recursive functions |
+| `life` | Plays 200 turns of the game of life on a grid of bytes: a sum of eight neighbours |
+| `bigint` | Computes the factorial of 20,000 and its decimal digits: carries, and divisions by a constant |
+| `huffman` | Finds the codes of the letters of 8 MB of text, writes them bit by bit, and reads them back |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
 [the performance page](../../reference/modules/web/src/performance.md) reports:

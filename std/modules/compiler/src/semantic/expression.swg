@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Reports an expression that nests more than [[DepthLimit]] allows.
 func rejectDepth(body: *Body, node: NodeId)->Operand
@@ -734,6 +734,11 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
         body.locate(node)
         if symbol.value.count != 0
         {
+            if body.program.machine.isDevice
+            {
+                return deviceVariable(body, symbol, node)
+            }
+
             let place = threadLocalPlace(body, symbol.value, node)
             if body.builder.isStrict
             {
@@ -1234,7 +1239,7 @@ func pointedBy(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let record = body.typeOf(value.type)
     let flags  = record.flags & .Const ? OperandFlags.Zero : OperandFlags.Mutable
-    if value.kind == .Data
+    if value.kind == .Data and not isShaderRecord(body.program, value.bits)
     {
         var known = body.loadData(record.element, value.bits)
         known.path = value.path
@@ -4330,7 +4335,7 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
         return namedConstant(body, node, "CompilerCommand", program.hasTests ? "Test" : "Build")
 
     case .CompilerArch:
-        return namedConstant(body, node, "TargetArch", "X86_64")
+        return namedConstant(body, node, "TargetArch", program.machine.name)
 
     case .CompilerSwcVersion:
         return Operand.constant(Native.IntegerLiteral, CompilerVersion)

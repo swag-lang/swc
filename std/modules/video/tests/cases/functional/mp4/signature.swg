@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Audio
 
 // Both a fast-start movie and a complete movie after small media data fit the prefix.
 #test

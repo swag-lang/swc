@@ -1,4 +1,4 @@
-using Swag, Core
+using Swag, Core, Core.Errors
 
 // A smooth picture with a band of noise gives the parts of a scan unequal lengths. The width and
 // the height leave a partial MCU at both edges.

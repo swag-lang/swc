@@ -1,3 +1,5 @@
+using Core, Gui
+
 // Accepts the commands declared under this action's prefix.
 #[Swag.Mixin]
 func acceptOwnCmdIds()

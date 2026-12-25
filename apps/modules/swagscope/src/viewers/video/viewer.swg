@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Film
 
-using Core, Pixel, Gui, Video, Audio
+using Core, Pixel, Gui, Video, Audio, Core.Errors
 
 // Three deliberate playback gestures dismiss the introductory hints across sessions.
 var g_PlaybackHintUses: u32

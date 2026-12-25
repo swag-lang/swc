@@ -159,6 +159,11 @@ impl SourceProgram
             keepWholeTests(ref .lowered)
         }
 
+        if not .writer.errorCount and not .lowered.errorCount
+        {
+            .writeShaders()
+        }
+
         if last == .Sema and
            options.exportDirectory.length and
            not .writer.errorCount and
@@ -772,6 +777,40 @@ impl SourceProgram
         }
 
         return false
+    }
+
+    // Writes the module of each shader and what it costs, as far as the options ask for them.
+    private mtd writeShaders()
+    {
+        let options   = .options
+        let directory = absolutePath(options.directory, options.shaderDirectory)
+        for ref shader in .lowered.shaders
+        {
+            if options.shaderDirectory.length
+            {
+                let path  = Path.combine(directory, Format.toString("%.spv", shader.name).toString())
+                let bytes = Swag.makeSlice(cast(*const u8, shader.words.storage()), shader.words.count * 4)
+                if not writeProgram(path, bytes, false)
+                {
+                    .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write the shader '%': the system refuses it", displayPath(options.directory, path)))
+                    return
+                }
+
+                .written.add(path)
+            }
+
+            if options.showsShaders
+            {
+                let cost = shader.statistics
+                .writer.write(Format.toString("shader ok: %, %, %, %, %, %\n",
+                                              shader.name,
+                                              countText(cost.instructions, "instruction"),
+                                              countText(cost.wordAccesses, "word view"),
+                                              countText(cost.splitVectors, "split vector"),
+                                              countText(cost.earlyExits, "early exit"),
+                                              countText(cost.exitFlags, "exit flag")))
+            }
+        }
     }
 
     // Writes the interface of the module, with a setup that makes a module of it.

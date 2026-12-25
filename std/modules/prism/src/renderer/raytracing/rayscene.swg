@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // A node of a bounding volume hierarchy as the shaders read it: 32 bytes.
 struct BvhNode

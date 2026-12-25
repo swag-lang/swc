@@ -1,3 +1,5 @@
+using Core
+
 impl ViewerWindow
 {
     // Starts the application smoke review. Each registered viewer owns one immutable fixture;

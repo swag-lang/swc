@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 struct RejectAllocationAllocator {}
 
 struct RecordingAllocationAllocator

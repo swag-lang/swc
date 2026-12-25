@@ -1,5 +1,7 @@
 #global namespace Frames
 
+using Core, Pixel
+
 // Appends the frames of a recording to a frame file.
 //
 // The writer keeps one copy of the last frame, to find what the next one changed. Its index is

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // The clauses of the signatures: what a function says after `where` about its views, its locks and its effects.
 //
@@ -136,7 +136,9 @@ const ProvenChecks = SafetyChecks.All & ~(SafetyChecks.ValueBorrow | .Lifecycle)
 // Returns whether the checker proves the tests of a function, so that only trusted code can leave one out.
 func provesTests(program: *const Program, info: *const FunctionInfo)->bool
 {
-    return program.units[info.unit].isCalm and (info.never & .Panics or hasFoundClauses(program, info))
+    return program.units[info.unit].isCalm and
+           not program.machine.isDevice and
+           (info.never & .Panics or hasFoundClauses(program, info))
 }
 
 // Tells whether a function has a condition after `where`, and not only clauses.
@@ -403,7 +405,8 @@ func addNeverLocks(program: *Program, index: u32)
 {
     let info = program.function(index)
     if info.isLambda or
-       info.kind != .Normal and info.kind != .Prototype or
+       info.kind != .Normal and
+       info.kind != .Prototype or
        info.never & (Effects.Locks | .Waits) != .Zero
     {
         return

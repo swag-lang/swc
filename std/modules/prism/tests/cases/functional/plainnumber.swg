@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Checks the fast readers against `StrConv` on `text`, read at several offsets of a longer text and
 // at the very end of one. `isPlain` is whether they must accept it.

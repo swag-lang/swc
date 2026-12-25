@@ -1,7 +1,7 @@
 #global internal
 #global namespace CpuTexel
 
-using Core
+using Core, Core.Math
 
 // The texels of the CPU device: their conversion to and from floats, and the filter that builds
 // mip levels. Every operation is IEEE 754 binary32 arithmetic in a fixed order, so the bytes are

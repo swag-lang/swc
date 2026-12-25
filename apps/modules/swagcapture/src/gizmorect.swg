@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // The edges of the box a resize handle moves.
 #[Swag.EnumFlags]
 enum GizmoEdges

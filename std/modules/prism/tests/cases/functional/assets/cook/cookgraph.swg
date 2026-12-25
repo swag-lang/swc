@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 // Kinds of the assets of the test hierarchy: a scene declares its materials; a material is a file
 // listing its textures, which it discovers as it cooks; a texture is a file.

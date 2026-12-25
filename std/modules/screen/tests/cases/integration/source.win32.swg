@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
-using Core, Pixel
+using Core, Pixel, Win32
 
 // Showing the window after opening a source gives the duplication a desktop present to acquire.
 func captureFrameWindow(identifier: string, x, y: s32)->Env.Window

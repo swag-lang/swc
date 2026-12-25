@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui, Pixel
 
 // Image actions that do not open dialogs mutate the backing image in memory and
 // remain undoable through the normal action path.

@@ -7,7 +7,7 @@
 // @MODIFIED: Ported to Swag for indexed triangle lists, with the vertex split of corners whose tangents differ.
 // @NOTICE: /THIRDPARTY.md#mikktspace
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 public impl Primitive
 {

@@ -1,0 +1,57 @@
+#global private
+
+using Core
+
+private const Source =
+    """
+        struct Push { count, target: u32 }
+        #[Swag.Shader(.Compute), Swag.Workgroup(8, z: 2)]
+        func fillAll(push: Push)
+        {
+            let index = Swag.Gpu.globalInvocationId().x
+            Swag.Gpu.buffer!{u32}(0, 2, push.target)[index] = index * push.count
+        }
+
+        const Codes = [Swag.shaderOf(fillAll)]
+        #main
+        {
+            let code = Swag.shaderOf(fillAll)
+            Swag.require(code == Codes[0] and code.words.count > 20 and code.words[0] == 0x7230203)
+            Swag.print(code.name, " ", code.workgroup[0], " ", code.workgroup[1], " ", code.workgroup[2], " ", code.constantSize, "\\n")
+        }
+    """
+
+// The program holds the code of the shaders that it names, with each engine and each work of the optimizer.
+#test
+{
+    var work: DriverWorkspace
+    work.add("s.swg", Source)
+    for options in ["-e jit -O 0", "-e jit -O 2", "-e interpreter -O 0", "-e interpreter -O 2"]
+    {
+        let actual = work.run(Format.toString("run -f s.swg %", options))
+        Swag.require(Utf8.contains(actual, "fillAll 8 1 2 8\n") and Utf8.contains(actual, "exit 0"), actual.toString())
+    }
+}
+
+// A command writes each module in a directory, and what it costs.
+#test
+{
+    var work: DriverWorkspace
+    work.add("s.swg", Source)
+    let actual = work.run("sema -f s.swg --shaders-dir out/shaders --shader-stats")
+    Swag.require(Utf8.contains(actual, "fillAll, 45 instructions, 0 word views, 0 split vectors, 0 early exits, 0 exit flags\n"), actual.toString())
+    Swag.require(work.has("out/shaders/S.fillAll.spv"))
+}
+
+// What a device refuses is reported where the source asks for it.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "func climb(depth: u32)->u32 => depth == 0 ? 1_u32 : climb(depth - 1) * depth + climb(depth / 2)\n")
+    work.add("b.swg", "struct Push { depth, target: u32 }\n#[Swag.Shader(.Compute)]\nfunc f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }\n")
+    work.require("sema -d .", "b.swg:3:73-74: error[sema_err_shader_refused]: a shader cannot have a call to a function that is not known when it is compiled, or that calls itself\n    func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }\nsema error: 2 files, 91 tokens\ncommand error: sema ., 1 error\nexit 5\n")
+
+    work.add("c.swg", "func other() {}\n#main { discard Swag.shaderOf(other) }\n")
+    let actual = work.run("sema -f c.swg")
+    Swag.require(Utf8.contains(actual, "c.swg:2:31-36: error[sema_err_shader_not_named]: 'Swag.shaderOf' needs the name of a function that has the attribute 'Swag.Shader'\n"), actual.toString())
+}

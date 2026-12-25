@@ -1,3 +1,5 @@
+using Core
+
 // Views that are read after their storage was moved, released or given to another value.
 
 // Expects each error of `body` to be `ids`, in the order of the source, on a line that ends with `//!`.

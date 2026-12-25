@@ -1,6 +1,8 @@
 #global public
 #global namespace Errors
 
+using Swag
+
 // Reports input that does not follow the expected format.
 struct InvalidFormatError
 {

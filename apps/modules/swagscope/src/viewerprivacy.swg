@@ -1,4 +1,4 @@
-using Core, Gui
+using Core, Gui, Pixel
 
 // Retains provenance in memory even when the mount disappears or an archive is extracted.
 struct ViewerPrivacySource

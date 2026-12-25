@@ -1,7 +1,7 @@
 #global public
 #global namespace Viewer
 
-using Gui
+using Gui, Core
 
 // Side of a reading cell on the line of readings at the foot of a document, and the glyph in it.
 //

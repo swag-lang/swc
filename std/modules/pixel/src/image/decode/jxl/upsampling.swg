@@ -5,7 +5,7 @@
 #global private
 #global #[Swag.Safety(.NaN, false)]
 
-using Core.Math.Simd
+using Core.Math.Simd, Core.Math
 using Swag, Core
 
 // Each kernel stores the upper triangle of a symmetric table.

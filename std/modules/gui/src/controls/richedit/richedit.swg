@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Configures editing, selection display, wrapping, and keyboard behavior.
 #[Swag.EnumFlags]

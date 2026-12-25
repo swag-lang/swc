@@ -1,7 +1,7 @@
 #global if WINDOWS
 #global namespace Env
 
-using Win32
+using Win32, Core.Math
 
 // Native line-ending sequence.
 public const LineEnding = "\r\n"

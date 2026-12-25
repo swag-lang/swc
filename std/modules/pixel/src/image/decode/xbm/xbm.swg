@@ -6,7 +6,7 @@
 #global namespace Xbm
 #global private
 
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 internal struct Decoder {}
 

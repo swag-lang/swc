@@ -14,6 +14,8 @@ using Core
 // which the analyses rely on.
 struct CfgSimplifier
 {
+    isForDevice: bool     // Two jumps to one test stay: a device wants each choice whole
+
     private
     {
         predecessorCount: Array!{u32}
@@ -87,7 +89,7 @@ private impl CfgSimplifier
             let target = .destinationOf(function, last.a)
             changed = changed or target != last.a
             last.a  = target
-            if .isLoneTerminator(function, target)
+            if not .isForDevice and .isLoneTerminator(function, target)
             {
                 let copy = deref function.terminatorOf(target)
                 if copy.op != .Jump

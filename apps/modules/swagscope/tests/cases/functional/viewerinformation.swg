@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Pixel, Audio
+using Core, Gui, Pixel, Audio, Swagscope.Viewers
 
 // Waits for the requested viewer and its optional artwork without depending on scheduler order.
 internal func completeInformation(host: *Testing.HeadlessHost, window: *ViewerWindow)

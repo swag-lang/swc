@@ -1,3 +1,5 @@
+using Core
+
 // Ranges of bytes and atomic operations of the language.
 
 // Moves ranges of every size, with every overlap, to compare with a copy made apart.

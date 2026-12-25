@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Prism.Vulkan
 
 // Identifiers that backend implementations may name: graphics APIs and their platform glue.
 const GraphicsApiNames: [6] string = ["Ogl", "Vulkan", "D3D12", "Wgl", "Glx", "Egl"]

@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-using Core
+using Core, Gui
 
 private const ProbeArgument = "--scope-test-qoi-kernel"
 private const ProbePassed   = 37

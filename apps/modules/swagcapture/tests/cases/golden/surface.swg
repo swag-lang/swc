@@ -1,6 +1,6 @@
 #global private
 
-using Core.Serialization
+using Core.Serialization, Gui, Pixel
 using Swag, Core
 
 // A saved-file confirmation follows the visible canvas as the inspector folds away.

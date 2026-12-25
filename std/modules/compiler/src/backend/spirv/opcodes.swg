@@ -1,0 +1,231 @@
+#global internal
+
+using Core
+
+// Opcodes of the instructions that the backend writes, from the SPIR-V specification.
+enum SpvOp: u16
+{
+    Undef                  = 1
+    Name                   = 5
+    MemberName             = 6
+    ExtInstImport          = 11
+    ExtInst                = 12
+    MemoryModel            = 14
+    EntryPoint             = 15
+    ExecutionMode          = 16
+    Capability             = 17
+    TypeVoid               = 19
+    TypeBool               = 20
+    TypeInt                = 21
+    TypeFloat              = 22
+    TypeVector             = 23
+    TypeImage              = 25
+    TypeSampler            = 26
+    TypeSampledImage       = 27
+    TypeArray              = 28
+    TypeRuntimeArray       = 29
+    TypeStruct             = 30
+    TypePointer            = 32
+    TypeFunction           = 33
+    ConstantTrue           = 41
+    ConstantFalse          = 42
+    Constant               = 43
+    ConstantComposite      = 44
+    ConstantNull           = 46
+    Function               = 54
+    FunctionEnd            = 56
+    Variable               = 59
+    Load                   = 61
+    Store                  = 62
+    AccessChain            = 65
+    ArrayLength            = 68
+    Decorate               = 71
+    MemberDecorate         = 72
+    VectorExtractDynamic   = 77
+    VectorShuffle          = 79
+    CompositeConstruct     = 80
+    CompositeExtract       = 81
+    CompositeInsert        = 82
+    SampledImage           = 86
+    ImageSampleExplicitLod = 88
+    ImageFetch             = 95
+    ImageGather            = 96
+    ImageRead              = 98
+    ImageWrite             = 99
+    ImageQuerySizeLod      = 103
+    ConvertFToU            = 109
+    ConvertFToS            = 110
+    ConvertSToF            = 111
+    ConvertUToF            = 112
+    UConvert               = 113
+    SConvert               = 114
+    FConvert               = 115
+    Bitcast                = 124
+    SNegate                = 126
+    FNegate                = 127
+    IAdd                   = 128
+    FAdd                   = 129
+    ISub                   = 130
+    FSub                   = 131
+    IMul                   = 132
+    FMul                   = 133
+    UDiv                   = 134
+    SDiv                   = 135
+    FDiv                   = 136
+    UMod                   = 137
+    SRem                   = 138
+    VectorTimesScalar      = 142
+    Dot                    = 148
+    Any                    = 154
+    All                    = 155
+    LogicalEqual           = 164
+    LogicalNotEqual        = 165
+    LogicalOr              = 166
+    LogicalAnd             = 167
+    LogicalNot             = 168
+    Select                 = 169
+    IEqual                 = 170
+    INotEqual              = 171
+    ULessThan              = 176
+    SLessThan              = 177
+    ULessThanEqual         = 178
+    SLessThanEqual         = 179
+    FOrdEqual              = 180
+    FUnordNotEqual         = 183
+    FOrdLessThan           = 184
+    FOrdLessThanEqual      = 188
+    ShiftRightLogical      = 194
+    ShiftRightArithmetic   = 195
+    ShiftLeftLogical       = 196
+    BitwiseOr              = 197
+    BitwiseXor             = 198
+    BitwiseAnd             = 199
+    Not                    = 200
+    BitCount               = 205
+    ControlBarrier         = 224
+    MemoryBarrier          = 225
+    AtomicExchange         = 229
+    AtomicCompareExchange  = 230
+    AtomicIAdd             = 234
+    AtomicSMin             = 236
+    AtomicUMin             = 237
+    AtomicSMax             = 238
+    AtomicUMax             = 239
+    AtomicAnd              = 240
+    AtomicOr               = 241
+    AtomicXor              = 242
+    Phi                    = 245
+    LoopMerge              = 246
+    SelectionMerge         = 247
+    Label                  = 248
+    Branch                 = 249
+    BranchConditional      = 250
+    Switch                 = 251
+    Return                 = 253
+    Unreachable            = 255
+}
+
+// Instructions of the set `GLSL.std.450`.
+enum SpvExt: u32
+{
+    None
+    Trunc     = 3
+    FAbs      = 4
+    SAbs      = 5
+    FSign     = 6
+    Floor     = 8
+    Ceil      = 9
+    Sin       = 13
+    Cos       = 14
+    Tan       = 15
+    Asin      = 16
+    Acos      = 17
+    Atan      = 18
+    Sinh      = 19
+    Cosh      = 20
+    Tanh      = 21
+    Atan2     = 25
+    Pow       = 26
+    Exp       = 27
+    Log       = 28
+    Exp2      = 29
+    Log2      = 30
+    Sqrt      = 31
+    FMin      = 37
+    UMin      = 38
+    SMin      = 39
+    FMax      = 40
+    UMax      = 41
+    SMax      = 42
+    Fma       = 50
+    Length    = 66
+    Cross     = 68
+    Normalize = 69
+    FindILsb  = 73
+    FindUMsb  = 75
+}
+
+// Memories that a pointer leads to.
+enum SpvStorage: u32
+{
+    UniformConstant = 0
+    Input           = 1
+    Workgroup       = 4
+    Private         = 6
+    Function        = 7
+    PushConstant    = 9
+    StorageBuffer   = 12
+}
+
+// Capabilities that a module declares.
+enum SpvCapability: u32
+{
+    Shader                               = 1
+    Int64                                = 11
+    StorageImageExtendedFormats          = 49
+    ImageQuery                           = 50
+    ShaderNonUniform                     = 5301
+    RuntimeDescriptorArray               = 5302
+    SampledImageArrayNonUniformIndexing  = 5307
+    StorageBufferArrayNonUniformIndexing = 5308
+    StorageImageArrayNonUniformIndexing  = 5309
+}
+
+// Decorations of an id or of a member.
+enum SpvDecoration: u32
+{
+    Block         = 2
+    ArrayStride   = 6
+    BuiltIn       = 11
+    NonWritable   = 24
+    NonReadable   = 25
+    Binding       = 33
+    DescriptorSet = 34
+    Offset        = 35
+    NoContraction = 42
+    NonUniform    = 5300
+}
+
+// Variables that the device fills.
+enum SpvBuiltIn: u32
+{
+    NumWorkgroups        = 24
+    WorkgroupId          = 26
+    LocalInvocationId    = 27
+    GlobalInvocationId   = 28
+    LocalInvocationIndex = 29
+}
+
+const SpvMagic          = 0x0723_0203_u32
+const SpvVersion        = 0x0001_0600_u32
+const SpvLocalSize      = 17_u32     // Execution mode
+const SpvGLCompute      = 5_u32      // Execution model
+const SpvDeviceScope    = 1_u32
+const SpvWorkgroupScope = 2_u32
+const SpvLodOperand     = 2_u32     // Says that the mip level follows
+
+// Memory semantics of a barrier: what it does, and the memories that it orders.
+const SpvAcquireRelease  = 0x008_u32
+const SpvBufferMemory    = 0x040_u32
+const SpvWorkgroupMemory = 0x100_u32
+const SpvImageMemory     = 0x800_u32

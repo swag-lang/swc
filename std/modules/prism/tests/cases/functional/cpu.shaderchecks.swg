@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // The shaders of the renderer, run with their checks: `submit` fails with a
 // [[Prism.ShaderFaultError]] when one of them does something undefined. Small images are enough, as

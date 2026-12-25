@@ -1,3 +1,5 @@
+using Core
+
 impl MainWindow
 {
     mtd queueAutomaticMount(path: string)

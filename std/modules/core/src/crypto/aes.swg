@@ -2,7 +2,7 @@
 #global namespace Crypto
 #global #[Swag.Safety(.Overflow, false)]
 
-using Math.Simd
+using Core.Math, Math.Simd
 
 // AES block size in bytes.
 public const AesBlockSize = 16

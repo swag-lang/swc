@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // A wide product whose accumulator is reloaded from the stack right before the addition: the pair
 // was contracted into the scalar fused form, which gave the first lane alone its value. Every
 // operand is a small integer, so the fused and the separate roundings agree exactly.

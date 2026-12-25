@@ -1,6 +1,6 @@
 #global private
 
-using Core.Math.Simd
+using Core.Math.Simd, Core.Math
 using Swag, Core
 
 // Fills an image large enough to compress its rows on several workers.

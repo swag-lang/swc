@@ -6,7 +6,7 @@
 #global namespace H264
 #global internal
 
-using Core
+using Core, Core.Math
 
 // Inverse transforms of section 8.5. Every routine adds its result to the prediction already
 // sitting in the destination plane, clamping to the byte range.

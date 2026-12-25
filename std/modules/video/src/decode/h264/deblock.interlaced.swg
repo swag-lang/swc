@@ -6,7 +6,7 @@
 #global namespace H264
 #global internal
 
-using Core
+using Core, Core.Math
 
 // Section 8.7 for the pictures of an interlaced stream. The edges between two macroblocks of one
 // kind go through the filters of progressive frames, on the rows of the field when the

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Returns the directory of the test fixtures.
 func fixtureDirectory()->String => unwrap Path.directoryName(testFixturePath("nodes.gltf"))

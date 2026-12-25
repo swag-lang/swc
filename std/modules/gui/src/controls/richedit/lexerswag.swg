@@ -117,7 +117,7 @@ impl RichEditLexerSwag
 
         .addWords(.Keyword, [
             "using", "with", "cast", "assume", "try", "catch", "expect", "unwrap", "fail", "discard",
-            "late", "tls", "global", "ref", "deref", "maybe", "export", "generated", "location", "link", "version"])
+            "late", "tls", "groupshared", "global", "ref", "deref", "maybe", "export", "generated", "location", "link", "version"])
 
         .addWords(.Declaration, [
             "enum", "struct", "union", "impl", "interface", "func", "mtd", "namespace", "alias", "attr",
@@ -159,7 +159,7 @@ impl RichEditLexerSwag
             "Swag.print", "Swag.compilerError", "Swag.compilerWarning", "Swag.breakpoint", "Swag.assert",
             "Swag.require", "Swag.prove", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
             "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
-            "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.args", "Swag.jit",
+            "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.shaderOf", "Swag.args", "Swag.jit",
             "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules",
             "Swag.vecDotAddPairs", "Swag.vecCross", "Swag.vecDot", "Swag.vecLength", "Swag.vecNormalized"])
 

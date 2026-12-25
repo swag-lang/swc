@@ -1,5 +1,7 @@
 #global private
 
+using Core
+
 struct ResizeLayoutWnd
 {
     using wnd: Wnd

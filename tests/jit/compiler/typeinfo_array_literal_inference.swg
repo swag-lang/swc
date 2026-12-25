@@ -1,3 +1,5 @@
+using Swag
+
 #test
 {
     let items = [#typeof([1, 2.5]), #typeof([4, 5])]

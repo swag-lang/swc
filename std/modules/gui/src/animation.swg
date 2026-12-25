@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Reports how a finite animation ended.
 enum AnimationResult

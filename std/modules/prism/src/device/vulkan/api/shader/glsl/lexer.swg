@@ -1,7 +1,7 @@
 #global internal
 #global namespace Vulkan.Shader.Glsl
 
-using Core
+using Core, Core.Math
 
 // Turns characters into tokens. It knows neither directives nor macros.
 //

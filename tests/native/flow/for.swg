@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 #[Swag.Strict]
 alias ForStrictS32 = s32
 

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Intercepts an event before a window processes it, and returns `true` to consume it.
 alias HookEvent = func||(*Wnd, IEvent)->bool

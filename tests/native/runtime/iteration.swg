@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // Integer interval views keep their half-open and closed boundaries in both directions.
 #test
 {

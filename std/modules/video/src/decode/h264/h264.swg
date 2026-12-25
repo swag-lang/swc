@@ -8,7 +8,7 @@
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 // Macroblock classes stored per decoded macroblock for neighbor prediction and deblocking.
 const MbClassIntra4x4   = 0_u8

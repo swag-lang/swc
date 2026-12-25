@@ -209,7 +209,7 @@ struct Emitter
         saved:      u32     // Callee-saved registers to restore
         saveBase:   s32     // Offset of the saved vector registers
         spillBase:  s32
-        homeBase:   s32     // Offset of the vectors that a loop reads there
+        homeBase:   s32          // Offset of the vectors that a loop reads there
         incoming:   s32          // Offset of the first stack argument of the function
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
@@ -2111,7 +2111,9 @@ private impl Emitter
         }
 
         // The carry says nothing of a term that the sum counts several times.
-        return less == sum.dst and more != sum.dst and (more == sum.a or more == sum.b and sum.form != .Scaled)
+        return less == sum.dst and
+               more != sum.dst and
+               (more == sum.a or more == sum.b and sum.form != .Scaled)
     }
 
     // Returns whether what follows the sum at `at` wants its carry.
@@ -2421,6 +2423,11 @@ private impl Emitter
         case .Packed:
             .emitPackedValue(inst)
 
+        case .Each, .Extract, .Insert, .Spread, .Shuffle, .Compute, .Device, .ResourceAddress:
+
+            // They are for a device.
+            unreachable
+
         case .LoadThread:
             let target = .intTarget(inst.dst)
             .asm.loadThread(target, .registerOf(inst.a, R11))
@@ -2672,7 +2679,10 @@ private impl Emitter
                 return
             }
 
-            if what == .Add and left != NoReg and inst.form != .Checked and not .wantsCarry(inst, .current)
+            if what == .Add and
+               left != NoReg and
+               inst.form != .Checked and
+               not .wantsCarry(inst, .current)
             {
                 .isSum = false
                 let target = .intTarget(inst.dst)
@@ -3342,7 +3352,11 @@ private impl Emitter
         if inst.flags & .ImmB
         {
             let imm = cast(s32, cast #bit(s64, inst.imm))
-            if inst.form == .None and inst.op == (swap ? .LtU : .LeU) and imm >= 0 and imm != 0x7F and imm != LastImmediates[size]
+            if inst.form == .None and
+               inst.op == (swap ? .LtU : .LeU) and
+               imm >= 0 and
+               imm != 0x7F and
+               imm != LastImmediates[size]
             {
                 // `x <= 9` is `x < 10`, which only reads the carry: a select or a truth value then costs one step less.
                 .asm.compareImm(size, left, imm + 1)

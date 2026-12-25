@@ -1,5 +1,7 @@
-#global if WINDOWS
+#global if Core.WINDOWS
 #global private
+
+using Gui
 
 // The first-mount choice fits at the window's minimum size in French.
 #[Swag.TestTag("golden")]

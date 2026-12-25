@@ -1,4 +1,4 @@
-using Core, Core.Errors, Pixel, Video
+using Core, Core.Errors, Pixel, Video, Screen
 
 // Copies nearest-neighbour BGRA pixels between bottom-up, tightly packed images.
 internal func reduceBgraNearest(source: *const Image, destination: *Image, sourceColumns: [*] const u32)

@@ -1,6 +1,8 @@
 #global export
 #global namespace Slice
 
+using Swag
+
 // The comparison a sort applies: the caller's function, or the natural order of the values.
 private enum SortOrder
 {

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 const NarrowVersion = 7400_u32
 const WideVersion   = 7500_u32

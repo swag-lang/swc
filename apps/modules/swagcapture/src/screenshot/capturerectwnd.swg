@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Gui
 
 // The area overlay: the chosen zone at full brightness with a 1 px Voltage edge, its
 // size in a mono chip, and, while a zone is dragged, a pixel loupe with a Voltage crosshair.

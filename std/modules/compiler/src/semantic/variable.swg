@@ -33,7 +33,7 @@ func lowerVariables(body: *Body, node: NodeId)
         declareErrors(body, isOne ? cast([..] const u32, one) : tree.listOf(node, 0))
         return
     }
-    else if storage & NodeModifier.StoreTls != 0
+    else if storage & (NodeModifier.StoreTls | NodeModifier.StoreGroup) != 0
     {
         rejectThreadLocal(body, node)
     }

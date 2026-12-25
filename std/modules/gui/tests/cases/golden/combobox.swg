@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // Selection alignment moves only the text inside the field, leaving the arrow in place.
 #[Swag.TestTag("golden")]

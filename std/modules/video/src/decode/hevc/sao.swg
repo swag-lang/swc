@@ -6,7 +6,7 @@
 #global namespace Hevc
 #global internal
 
-using Core
+using Core, Core.Math
 
 // Offsets are looked up in a byte table with this bias, which makes every entry positive: the
 // largest magnitude the syntax can state is 31 shifted by two at twelve bits. Deeper samples take

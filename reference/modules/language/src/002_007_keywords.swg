@@ -8,7 +8,7 @@ page is an index; the surrounding chapters explain each active construct.
 # Declarations and Organization
 
 ```swag
-alias  attr  const  enum  func  global  impl  interface  internal  late
+alias  attr  const  enum  func  global  groupshared  impl  interface  internal  late
 let  mtd  namespace  private  public  readonly  struct  tls  union  using  var  with
 ```
 
@@ -117,7 +117,7 @@ Swag.assert  Swag.breakpoint  Swag.check  Swag.compilerError  Swag.compilerWarni
 .count  .buffer  Swag.drop  Swag.getContext  Swag.init
 Swag.kindOf  Swag.makeAny  Swag.makeInterface  Swag.makeSlice  Swag.makeString  Swag.panic
 Swag.postCopy  Swag.postMove  Swag.print  Swag.prove  Swag.require  Swag.safetyPanic  Swag.setContext
-Swag.stringCmp  Swag.tableOf  Swag.typeCmp
+Swag.shaderOf  Swag.stringCmp  Swag.tableOf  Swag.typeCmp
 ```
 
 Math and bit intrinsics:

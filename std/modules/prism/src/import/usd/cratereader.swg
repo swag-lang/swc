@@ -1,6 +1,6 @@
 #global namespace Usd
 
-using Core
+using Core, Swag
 
 private const CancellationSpecs = 4096_u64
 

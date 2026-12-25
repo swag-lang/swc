@@ -1,6 +1,6 @@
 #global private
 
-using Audio, Core, Gui
+using Audio, Core, Gui, Swagscope.Viewers
 
 // Replace each occupied pane in the file dialog, including a video, then fill a distant hole.
 #[Swag.TestTag("integration.application.journey")]

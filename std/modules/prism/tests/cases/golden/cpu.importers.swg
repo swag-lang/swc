@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Importers: each fixture format, rendered on the CPU device through the one renderer, is a golden
 // image. The images prove the decoders end to end: geometry, node transforms and materials.

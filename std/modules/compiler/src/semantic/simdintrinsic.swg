@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Core.Math
 
 // Returns whether an intrinsic only works on vectors.
 func isVectorIntrinsic(kind: IntrinsicKind)->bool => kind >= .VecAesDecryptLastRound and kind <= .VecWidenLo
@@ -135,6 +135,11 @@ func lowerVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         return rejectArgument(body, value, node)
     }
 
+    if body.program.machine.hasLanes
+    {
+        return lowerDeviceVector(body, kind, node, list, value)
+    }
+
     if kind == .VecCross or kind == .VecDot or kind == .VecLength or kind == .VecNormalized
     {
         return lowerGeometry(body, kind, node, list, value)
@@ -155,7 +160,7 @@ func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 {
     let shape   = shapeOf(body, values[0].type)
     let isTurn  = kind == .Rol or kind == .Ror
-    let isWhole = hasVectorForm(kind) and not shape.isSmall
+    let isWhole = hasVectorForm(kind) and not shape.isSmall and not body.program.machine.hasLanes
     for i in 1 until values.count
     {
         // A number stands for a vector filled with it.
@@ -188,6 +193,11 @@ func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     if not isLikely
     {
         return rejectArgument(body, values[0], node)
+    }
+
+    if body.program.machine.hasLanes
+    {
+        return lowerDeviceNumbers(body, kind, shape, node, values)
     }
 
     if not isWhole

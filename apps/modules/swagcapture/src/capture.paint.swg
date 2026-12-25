@@ -1,3 +1,5 @@
+using Core, Pixel
+
 impl Capture
 {
     // Finds the retained rendering of `f`, or null when it has none yet.

@@ -6,7 +6,7 @@
 #global namespace Avif
 #global internal
 
-using Swag, Core, Core.Errors, Pixel
+using Swag, Core, Core.Errors, Pixel, Audio
 
 private const DecoderFormat = ImageFormat{"AVIF - AV1 Image File Format", ".avif;.avifs"}
 private const StillBrand    = Heif.boxType("avif")

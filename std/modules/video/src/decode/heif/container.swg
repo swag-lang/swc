@@ -5,7 +5,7 @@
 #global namespace Heif
 #global internal
 
-using Swag, Core, Core.Errors
+using Swag, Core, Core.Errors, Audio
 
 #[Swag.ConstExpr]
 func boxType(name: string)->u32 => Mp4.fourCc(cast(u32, name[0]), cast(u32, name[1]), cast(u32, name[2]), cast(u32, name[3]))

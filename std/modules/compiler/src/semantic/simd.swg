@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Core.Math
 
 // Holds what the operations on a `#simd` type need to know about it.
 //
@@ -615,6 +615,11 @@ func applyVector(body: *Body, operator: TokenKind, left, right: Operand, node, l
     }
 
     body.locate(node)
+    if body.program.machine.hasLanes
+    {
+        return applyDeviceLanes(body, operator, shape, a, b, node)
+    }
+
     if isDivision and not shape.isFloat
     {
         return divideVector(body, operator == .SymSlash, shape, a, b, node, rightNode)
@@ -659,6 +664,11 @@ private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, c
     }
 
     body.locate(node)
+    if body.program.machine.hasLanes
+    {
+        return shiftDeviceLanes(body, isLeft, shape, value, amount, node)
+    }
+
     if shape.isSmall
     {
         return shiftLanes(body, isLeft, shape, value, amount)
@@ -751,6 +761,11 @@ func applyUnaryVector(body: *Body, operator: TokenKind, value: Operand, node: No
         return value
     }
 
+    if body.program.machine.hasLanes and (operator == .SymTilde ? not shape.isFloat : operator == .SymMinus and (shape.isFloat or shape.isSigned))
+    {
+        return applyUnaryDeviceLanes(body, operator, shape, value, node)
+    }
+
     if operator == .SymTilde
     {
         return shape.isFloat
@@ -808,6 +823,11 @@ func compareVectors(body: *Body, operator: TokenKind, left, right: Operand, node
     let isUnsigned = not shape.isSigned and not shape.isFloat
     var code       = codeOf(body, shape)
     body.locate(node)
+    if body.program.machine.hasLanes
+    {
+        return compareDeviceLanes(body, operator, shape, first, second, node)
+    }
+
     if shape.isSmall
     {
         return compareLanes(body, operator, shape, first, second, node, leftNode, rightNode)

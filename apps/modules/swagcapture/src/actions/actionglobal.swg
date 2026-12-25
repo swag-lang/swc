@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core
 
 // The application commands that switch between the library and the editor, open the hub,
 // minimize, and exit.

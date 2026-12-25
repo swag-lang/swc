@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Pixel, Gui, Video, Audio
+using Core, Pixel, Gui, Video, Audio, Swagscope.Viewers
 
 func albumAudio(file: string)->bool => Path.hasExtension(file, ".mp3") or Path.hasExtension(file, ".flac")
 

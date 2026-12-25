@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 struct CountedLoop
 {
     count: u64

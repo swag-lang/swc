@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core.Errors
 
 func createSandboxTestDirectoryLink(link, target: string)->bool
 {

@@ -1,3 +1,5 @@
+using Gui
+
 // The scrolling frame around the editor surface.
 struct EditWnd
 {

@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 // Thousands of requests with random priorities, dependencies, shared keys and cancellations, on
 // the runtime pool: each one kept is delivered once with its data, each one released early never

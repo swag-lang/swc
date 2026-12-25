@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui.Testing, Viewers
+using Core, Gui.Testing, Gui, Viewers
 
 // Makes a three-chapter EPUB for package rendition and viewport metadata tests.
 func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: string)->String

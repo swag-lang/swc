@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Pixel, Audio
+using Core, Gui, Pixel, Audio, Swagscope.Viewers
 
 // Accepting the correction dialogs preserves their existing IDs and retires old previews.
 #test

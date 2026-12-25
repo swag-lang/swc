@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Keep 4K figures sharp while bounding each cached RGBA bitmap to 32 MiB.
 private const HtmlSvgRasterLimit  = 4096.0

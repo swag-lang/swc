@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Holds what one module does when the program ends: its global variables run their `opDrop` after its own `#drop`.
 struct ModuleEnd

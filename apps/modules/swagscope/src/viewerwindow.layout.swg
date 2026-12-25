@@ -1,3 +1,5 @@
+using Core, Gui
+
 impl ViewerWindow
 {
     // Opens the shared appearance sheet and persists the reader's theme and language choices.

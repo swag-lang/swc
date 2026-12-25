@@ -1,4 +1,4 @@
-using Threading, Time
+using Core, Gui, Pixel, Threading, Time
 
 // Air between two quiet menus of the title row.
 const LibButtonGap = 12.0

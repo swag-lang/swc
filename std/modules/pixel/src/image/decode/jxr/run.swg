@@ -1,7 +1,7 @@
 //! Run/level variable-length coding shared by lowpass and highpass bands.
 #global namespace Jxr
 
-using Swag, Core, Core.Errors
+using Swag, Core, Core.Errors, Core.Serialization
 
 private const FirstCodes: [5] [12] VlcCode = [
     [{bits: 1, size: 5}, {bits: 1, size: 6}, {bits: 0, size: 7}, {bits: 1, size: 7}, {bits: 4, size: 5}, {bits: 2, size: 3}, {bits: 5, size: 5}, {bits: 1, size: 1}, {bits: 6, size: 5}, {bits: 1, size: 4}, {bits: 7, size: 5}, {bits: 3, size: 3}],

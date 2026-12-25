@@ -1,4 +1,4 @@
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 #static if #command == Swag.CompilerCommand.Test
 {

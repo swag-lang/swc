@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Core.Directory
 
 // Counts the events of the timers that a window receives.
 struct TimerProbe

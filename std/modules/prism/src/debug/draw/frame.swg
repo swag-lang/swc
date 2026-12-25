@@ -1,7 +1,7 @@
 #global public
 #global namespace DebugDraw
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // How debug geometry is tested against the depth of the scene.
 enum DepthMode: u8

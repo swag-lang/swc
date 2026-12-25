@@ -6,7 +6,7 @@
 #global namespace WavPack
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 private const MaxTerms = 16_u32
 private const MaxLag   = 8_s32

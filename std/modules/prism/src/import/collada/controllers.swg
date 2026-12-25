@@ -1,6 +1,6 @@
 #global namespace Collada
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 // Controllers that follow each other from a placed mesh to its geometry.
 private const MaxControllers = 8_u32

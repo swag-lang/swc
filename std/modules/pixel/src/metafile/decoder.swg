@@ -5,7 +5,7 @@
 //
 #global namespace Metafile
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.StrConv
 
 internal struct Decoder {}
 

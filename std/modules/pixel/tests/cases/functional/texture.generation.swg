@@ -1,5 +1,7 @@
 #global private
 
+using Core
+
 // Moving a renderer to its next device generation retires its own textures only.
 #test
 {

@@ -1,3 +1,5 @@
+using Core
+
 internal impl Properties
 {
     func setDescEditBox(item: *PropertiesItem)

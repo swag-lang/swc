@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Core.Errors
 
 // The VUI stores standard aspect ratios as an id and other ratios as two 16-bit values.
 #test

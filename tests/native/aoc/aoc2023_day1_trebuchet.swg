@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // Advent of Code 2023 Day 1: extract calibration values from lines that
 // contain digits (part 1) or digits and spelled-out words (part 2), then
 // cross-check a clean scanner with a mixin/macro/interface-heavy variant.

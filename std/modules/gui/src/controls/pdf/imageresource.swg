@@ -1,7 +1,7 @@
 #global internal
 #global namespace Pdf
 
-using Core, Pixel
+using Core, Pixel, Core.Directory, Gui.Properties
 
 enum EncodedImageFilter
 {

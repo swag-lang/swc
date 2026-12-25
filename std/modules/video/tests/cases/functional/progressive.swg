@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio
 
 // Long enough for the reader to open the beginning alone.
 const LongFileBytes = 36 * 1024 * 1024_u64

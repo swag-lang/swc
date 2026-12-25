@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core
+using Core, Swagscope.Viewers.Binary
 
 private const DebianHeaderSize  = 60_u64
 private const DebianMemberLimit = 64_u64

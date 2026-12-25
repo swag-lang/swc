@@ -145,6 +145,7 @@ enum TokenKind: u8
     KwdConst           // `const`
     KwdLate            // `late`
     KwdTls             // `tls`
+    KwdGroupShared     // `groupshared`
     KwdGlobal          // `global`
 
     // Native types.
@@ -397,6 +398,7 @@ private func buildTokenSpellings()->KindTable!{TokenKind, maybe string, TokenKin
     table.set(.KwdConst, "const")
     table.set(.KwdLate, "late")
     table.set(.KwdTls, "tls")
+    table.set(.KwdGroupShared, "groupshared")
     table.set(.KwdGlobal, "global")
     table.set(.TypeAny, "any")
     table.set(.TypeVoid, "void")

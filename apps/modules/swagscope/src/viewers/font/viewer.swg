@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Typeface
 
-using Core, Pixel, Gui, TrueType
+using Core, Pixel, Gui, TrueType, Core.Errors
 
 // Offers the glyph surface for a TrueType or OpenType font, whatever it is called.
 //

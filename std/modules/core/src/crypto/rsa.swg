@@ -2,6 +2,8 @@
 #global namespace Crypto
 #global #[Swag.Safety(.Overflow, false)]
 
+using Core.Math
+
 // Minimum RSA modulus size accepted by this API, in bytes (2048 bits).
 public const RsaMinModulusSize = 256
 

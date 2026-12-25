@@ -6,7 +6,7 @@
 #global namespace H264
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 // The macroblock layer, sections 7.3.5 and 8.4: one entropy-independent parsed form, the
 // motion derivations that fill it, and the slice decoding loop.

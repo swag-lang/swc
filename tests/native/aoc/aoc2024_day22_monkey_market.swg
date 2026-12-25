@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // Advent of Code 2024 Day 22: pseudorandom secret number evolution.
 // Part 1: sum of 2000th secret numbers.
 // Part 2: find the 4-change price sequence that maximises bananas.

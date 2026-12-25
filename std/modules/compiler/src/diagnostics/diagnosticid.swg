@@ -29,6 +29,8 @@ enum DiagnosticId: u16
     LexErrInvalidChar
     LexErrReservedIdentifier
     ParserErrTerminalBang
+    ParserErrLineStartOperator
+    ParserErrIndentedMember
     ParserErrClauseNeedsWord
     ParserErrUnexpectedToken
     ParserErrReturnValueBeforeClosing
@@ -135,6 +137,7 @@ enum DiagnosticId: u16
     SemaErrCastUnrelatedStructs
     SemaErrStructCastFieldCount
     SemaErrStructCastDuplicateField
+    SemaErrBareNameMisplaced
     SemaErrStructCastFieldAccess
     SemaErrStructCastMissingFieldNoDefault
     SemaErrArrayCastTooManyValues
@@ -634,6 +637,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrReservedIdentifier,                    "lex_err_reserved_identifier",                       .Error,   "identifier '{tok}' is reserved; [help] rename it without the '__' prefix, which belongs to compiler and runtime internals"},
     {.ParserErrClauseNeedsWord,                    "parser_err_clause_needs_word",                      .Error,   "clause needs the word '{value}' here"},
     {.ParserErrTerminalBang,                       "parser_err_terminal_bang",                          .Error,   "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
+    {.ParserErrLineStartOperator,                  "parser_err_line_start_operator",                    .Error,   "'{tok}' at the start of a line is a binary operator that continues the line above; [help] put a blank after it if that is meant"},
+    {.ParserErrIndentedMember,                     "parser_err_indented_member",                        .Error,   "'.{value}' starts a new statement on a member of the receiver, but its indentation continues the line above; [help] end the line above with '.', or align this line with it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong {because}"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
@@ -765,6 +770,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; source provides {count} fields, destination needs {value}"},
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "{what} for '{requested-type}' provides {count} fields, but the destination needs {value}"},
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "cannot cast from '{type}' to '{requested-type}'; source provides {count} fields, destination needs {value}"},
+    {.SemaErrBareNameMisplaced,                    "sema_err_bare_name_misplaced",                      .Error,   "bare name '{value}' fills field '{value}' by its name, but it stands at the place of field '{sym}'; [help] write '{value}: {value}', or put it at the place of its field"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "argument {index} for call to '{sym}' initializes field '{value}' more than once in struct '{requested-type}'; [help] remove the duplicate initializer"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "struct literal initializes field '{value}' more than once in struct '{requested-type}'; [help] remove the duplicate initializer"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "field '{value}' is specified more than once; [help] remove the duplicate initializer"},

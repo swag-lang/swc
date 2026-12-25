@@ -563,7 +563,16 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         var index       = isNamed or isLoneName ? fieldNamed(program, layout, body.nameOf(child)) : layout.fieldCount
         if isShorthand and index < layout.fieldCount and not isTuple
         {
-            // A lone name that is also a field gives this field, and still counts as a position.
+            // A lone name that is also a field gives this field, and still counts as a position. It must then stand
+            // there: elsewhere, a reader takes it for a value placed in order. After a named value, nothing is placed.
+            if not hasName and index != next and not isGiven[index]
+            {
+                let name  = program.names.get(body.nameOf(child))
+                let place = program.names.get(program.types.fields[layout.firstField + Math.min(next, layout.fieldCount - 1_u64)].name)
+                body.report(.SemaErrBareNameMisplaced, child, {"value", name}, {"sym", place})
+                writer.isFailed = true
+            }
+
             next += 1
         }
         else if isNamed and not isShorthand

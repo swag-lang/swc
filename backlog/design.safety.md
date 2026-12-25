@@ -371,26 +371,60 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   ranges, or give a whole object to each task.
 - Evidence: 27 sources of `pixel` give their rows to the turns of a loop with `Swag.partsOf` or `Swag.tilesOf`. With every source strict, `pixel`
   went from 150 such refusals in 71 sources to 91 in 50. The pictures have the same checksums on 434 filters, decoders and planar
-  conversions. The instructions of 125 filters were counted before and after: the worst are `crop` and `flip`, with 1.0% to 1.7% more, which
-  is about 4,000 instructions for each call to make the splitter. A turn that writes bytes copies first in local
-  variables what the closure captured: a write of a byte could change it, so that it is read again for each pixel.
+  conversions. The instructions of 125 filters were counted before and after: the worst are `crop` and `flip`, whose turns copy one row. `Parts`
+  costs them 22 instructions for each call, and 2 for each row, which test the index: 0.7% of a copy of rows of 2,800 bytes.
+  Nothing is left to win in the splitter. A turn that writes bytes copies first in local variables what the closure captured: a write
+  of a byte could change it, so that it is read again for each pixel.
 - Evidence: `fix --clauses` proposes clauses for 68 functions of `pixel`. The 24 `never writes` are in the sources. The clauses `ends` and `keeps`
   are not: those of the glyphs name private fields of the font reader, such as `any Face.glyph.bitmap.pitch`, which is a number, in public
   signatures. The proposal has to name the storage and not its first field (design.safety.004).
-- Question: `Image.visitPixels` is public and gives `image` to its block, which can read any pixel while other turns write theirs. This is 20
-  of the 91, and `applyKernel` really reads the neighbours, in another picture. Proposal: a second macro that gives the size and the
-  format only, for the filters that need nothing else, and `visitPixels` for a picture that nothing writes.
-- Question: most of the others split `n` rows in `lanes` ranges, `n * lane / lanes`, whose sizes differ by one, and start a task for each.
-  `Swag.partsOf` only makes parts of one size. Proposal: `Swag.lanesOf(values, unit, lanes)`, which gives such ranges of whole rows of
-  `unit` elements, taken in a `parallel for` or one by one by the tasks of a group.
+- Evidence: `Image.transformPixels` gives a turn its own pixel, with the size and the format of the picture. The filters use it.
+  `visitPixels` stays for a picture that nothing writes. The smart fill of `swagcapture` keeps it, since it writes masks beside.
+- Evidence: `Swag.lanesOf(values, unit, lanes)` gives ranges of whole rows, whose sizes differ by one row, for a `parallel for` or for the
+  tasks of a group, one by one with `take`. The checker proves two lanes apart and refuses each way to have one twice
+  (`threads.lanes.swg`). Some turns can skip the task of the lane that they took.
+- Evidence: three ways to reach the same storage twice were accepted, and are refused: the part that a call shows
+  (`threads.shown_part.swg`), a view read from a table at an unknown index (`threads.table_of_views.swg`), and what a value takes from
+  below a `const` (`threads.const_holder.swg`).
+- Evidence: with every source strict, the loops refused for what two turns write went from 91 to 44 in `pixel`, from 24 to 12 in
+  `video` and from 8 to 1 in `core`. The next lines give the reason of each one that is left.
+- Limit: the threads checker follows what is moved without the order. A storage that a function moves to another object after the loop
+  counts as this object during the loop: `outputs` in `jp2writer.swg`, `rows` in `hdrcolor.swg`, `parts` in `encode/exr/channels.swg`.
+- Limit: `never writes` is for the whole function. A function that writes its output cannot say that it only reads a `const` object that
+  has pointers inside: the planes and the segments of `jpg`.
+- Limit: 14 loops of `rendercpu.swg` give the renderer to all the bands, and each band keeps its rows with numbers. The renderer has to be
+  cut in what a band reads and a target for each band, which is a change of the whole file.
+- Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the
+  chunks of `exr` (3), and the restart rows of `jpg/parallel.swg`.
+- Limit: these tasks write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row: `fits/tiles`, `tiff`,
+  `dnglinear`, `dnglosslessblocks`, `sonysensor`, `panasonicc8` and `jxr/low` (2).
+- Limit: these tasks take their work from an atomic counter, or wait for the row above: `jpg/scans`, `lossless.rows` of `webp`,
+  `jp2writer`, the tiles of `av1` and `vp9`, the loop filters of `h264`, `hevc` and `vp9`, and the lanes of pictures of `hevc/stream`.
+- Limit: these write several storages or both ends of one: `jxl/filter`, `nikonhe`, `webp/lossless` and `textureblocks` (decode).
+- Limit: these tasks share one object and keep to their rows with numbers: the filters of `av1` (3) and the two passes of the lossy encoder
+  of `h264`, whose slices also read each other's rows, the bands of `svg/scanfill` (2), and the tiles of `svg/parse` (2).
+- Limit: the slices of the exact encoder of `h264` have their scratch in the encoder that they all read.
+- Limit: `HdrPlanar.convertToPlanes` has public raw pointers without lengths.
+- Limit: in `core`, the lanes of `argon2` read the blocks of the others, which the algorithm keeps apart in time.
+- Limit: the slices of paths of `svg` (2) hold pointers, and what they show is not owned by the slice, so that two turns could have one path.
+- Question: `Globalization.currentCulture` gives an address that any thread can write through. Two forms are safe.
+  (1) One culture for each thread: the variable becomes `#[Swag.Tls]`, and the signature stays. A caller that changes it and formats in the same
+  thread sees no difference, and this is what each test does. A program that sets its culture once in `main` finds `en-US` again in its tasks:
+  the same number has two spellings in one program, without an error. To avoid it, a new thread and a task have to copy the
+  culture of who starts them.
+  (2) One value for the process, replaced whole: `currentCulture()` gives a `*const CultureInfo` that never changes, and
+  `setCurrentCulture(culture)` puts another one in its place. Each caller that writes through the address no longer compiles, and
+  copies the culture, changes the copy and sets it. In this repository these are tests only. Two threads cannot have two cultures: a
+  caller that needs another one gives a `NumberFormatInfo`, which the functions of floating numbers accept and those of integers do not
+  yet. The former values have to stay as long as someone reads them.
+  Either way, `parse`, `atod`, `decimal`, `dtoa` and `convert` read the fields of the global directly and have to go through the new form.
+  Proposal: (2). It is refused by the compiler where it changes something, while (1) changes results in silence, and a read stays a load.
 - Evidence: the checkers leave the program as they found it. They resolved the signatures of all the methods of all the implementations,
   which added 2,160 functions to `clock.swgs`. `knownInterfaceMethod` only reads what is known, with the same errors on `core`, the
   compiler, `gui` and `swagvault`, every source strict. An assert in `checkStrict` holds it for the functions, the instances, the
   structs, the code and the data.
 - Next: `resolveEnds` (`strict/values/end.swg`) and `endOf` still resolve the end of types that nothing ends, which adds at most 20 types
   to `gui` and 2 to `clock.swgs`. Once they only read what is known, the assert also takes the types and their fields.
-- Limit: `Globalization.currentCulture` gives a pointer that any thread can write through, and fills it at the first call without a lock.
-  It is public behaviour, so step 3 decides: a culture of the thread, or one that is replaced whole.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
 - Next: `wait`, `waitFor`, `join` and `run` of `Core.TaskGraph` get `where waits` in step 3. The compiler that `swc-base.json` starts from
   refuses this clause alone, and `core` has to be read by it. Their bodies tell it to a strict caller meanwhile.

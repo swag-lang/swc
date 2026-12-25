@@ -16,6 +16,7 @@ struct SpirvWriter
         words:       SpirvWords
         memory:      SpirvMemory
         images:      SpirvImages
+        rays:        SpirvRays
         stage:       SpirvStage
         graph:       FlowGraph
         definitions: Definitions
@@ -78,6 +79,7 @@ impl SpirvWriter
         .stage.start(module, shader, ref .words)
         .memory.start(module, shader, function, ref .stage, ref .words)
         .images.start(module, ref .words)
+        .rays.start(ref .words)
         .graph.forgetValues()
         .graph.build(function)
         .structure.build(function, ref .graph)
@@ -648,7 +650,7 @@ private impl SpirvWriter
                 }
 
                 .write(inst)
-                if traitsOf(inst.op) & .Effect
+                if traitsOf(inst.op) & .Effect and not onlyFollowsRay(inst)
                 {
                     .memory.forgetReads()
                 }
@@ -1355,6 +1357,17 @@ private impl SpirvWriter
             return
         }
 
+        if followsRay(call)
+        {
+            id = .writeRay(inst, call)
+            if inst.dst != NoValue
+            {
+                .define(inst, id != 0 ? id : .undefined(.memory.typeOfIr(inst.type)))
+            }
+
+            return
+        }
+
         switch call
         {
         case .Discard:
@@ -1399,6 +1412,42 @@ private impl SpirvWriter
         {
             .define(inst, id)
         }
+    }
+
+    // Writes a function that follows a ray, and returns its id when it gives something.
+    mtd writeRay(inst: *const IrInst, call: IrDeviceCall)->u32
+    {
+        let ray = .memory.rayOf(.sumOf(.argumentOf(inst, 0)))
+        if ray == 0
+        {
+            return 0
+        }
+
+        if call == .RayStart
+        {
+            var given: Array!{u32}
+            for i in 1 until inst.imm
+            {
+                given.add(.wholeOf(.argumentOf(inst, i)))
+            }
+
+            .rays.begin(ray, given.toSlice())
+            return 0
+        }
+
+        if call < .HitKind
+        {
+            return .rays.move(call, ray, call == .RayAcceptBox ? .wholeOf(.argumentOf(inst, 1)) : 0_u32)
+        }
+
+        let hit = .needs.definitionOf(.argumentOf(inst, 1))
+        if not hit or hit.op != .Const
+        {
+            .memory.refuse("a hit that is not a constant")
+            return 0
+        }
+
+        return .rays.read(call, ray, cast(u32, hit.imm), ref .memory)
     }
 
     mtd writeMemoryBarrier(inst: *const IrInst)

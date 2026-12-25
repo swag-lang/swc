@@ -713,8 +713,19 @@ private impl ValueNumbering
 
         case .Device:
 
-            // Other invocations can change the memory there too.
-            .visitCall(inst)
+            // Other invocations can change the memory there too, unless it only follows a ray.
+            if onlyFollowsRay(inst)
+            {
+                .emit(deref inst)
+                if inst.dst != NoValue
+                {
+                    .defineUnknown(inst.dst)
+                }
+            }
+            else
+            {
+                .visitCall(inst)
+            }
 
         case .Return:
 
@@ -845,6 +856,7 @@ private impl ValueNumbering
         return inst.op >= .Store and
                inst.op <= .CallIndirect and
                traitsOf(inst.op) & .Effect and
+               not onlyFollowsRay(inst) and
                not (isKnown and .own.hasAny and .own.of(inst.a) != NoValue)
     }
 

@@ -75,7 +75,23 @@ private const DeviceNames = [
     {"atomicMax", .AtomicMaxS, isSigned: true},
     {"atomicMax", .AtomicMaxU},
     {"atomicExchange", .AtomicExchange},
-    {"atomicCompareExchange", .AtomicCompare}]
+    {"atomicCompareExchange", .AtomicCompare},
+    {"startRay", .RayStart},
+    {"nextCandidate", .RayNext},
+    {"acceptCandidate", .RayAccept},
+    {"acceptBox", .RayAcceptBox},
+    {"stopRay", .RayStop},
+    {"hitKind", .HitKind},
+    {"hitDistance", .HitDistance},
+    {"hitCustomIndex", .HitCustomIndex},
+    {"hitInstance", .HitInstance},
+    {"hitTableOffset", .HitTableOffset},
+    {"hitGeometry", .HitGeometry},
+    {"hitPrimitive", .HitPrimitive},
+    {"hitWeights", .HitWeights},
+    {"isHitFrontFacing", .HitIsFrontFacing},
+    {"hitObjectOrigin", .HitObjectOrigin},
+    {"hitObjectDirection", .HitObjectDirection}]
 
 // Names a function of `Swag.Gpu` that gives what a table of descriptors holds.
 private struct TableName
@@ -126,11 +142,25 @@ private func refuse(body: *Body, node: NodeId, what: string)->Operand
 // ------------------------------------------------------------------------------------------------
 // Layouts
 
+// Tells whether a type is `Swag.Gpu.RayQuery`.
+func isRay(program: *Program, type: TypeId)->bool
+{
+    if not program.machine.isDevice or program.types.storageKind(type) != .Struct
+    {
+        return false
+    }
+
+    let shape = program.types.structOf(type)
+    return shape.symbol != 0 and
+           program.symbols[shape.symbol].unit == program.library.deviceUnit and
+           program.names.get(shape.name) == "RayQuery"
+}
+
 // Describes how the values of a type are in the memory of a device, or returns `NoValue` for one that cannot be there.
 func layoutOf(program: *Program, type: TypeId)->u32
 {
     let layout = localLayoutOf(program, type)
-    return layout != NoValue and not program.module.device.layouts[layout].hasAddress ? layout : NoValue
+    return layout != NoValue and not program.module.device.layouts[layout].isLocal ? layout : NoValue
 }
 
 // Does the same for a variable of a function, which can also hold addresses: they are followed when it is compiled.
@@ -168,7 +198,12 @@ func localLayoutOf(program: *Program, type: TypeId)->u32
             return NoValue
         }
 
-        layout.hasAddress = device.layouts[layout.element].hasAddress
+        layout.isLocal = device.layouts[layout.element].isLocal
+    }
+    else if isRay(program, type)
+    {
+        layout.kind    = .Ray
+        layout.isLocal = true
     }
     else if kind == .Struct or kind == .Record
     {
@@ -185,7 +220,7 @@ func localLayoutOf(program: *Program, type: TypeId)->u32
                 return NoValue
             }
 
-            layout.hasAddress = layout.hasAddress or device.layouts[part].hasAddress
+            layout.isLocal = layout.isLocal or device.layouts[part].isLocal
 
             members.add(IrLayoutMember{String.from(field.name != 0 ? program.names.get(field.name) : ""), cast(u32, field.offset), part})
         }
@@ -196,10 +231,10 @@ func localLayoutOf(program: *Program, type: TypeId)->u32
     }
     else if TypeTable.isAddress(kind)
     {
-        layout.kind       = .Scalar
-        layout.type       = .I64
-        layout.count      = 1
-        layout.hasAddress = true
+        layout.kind    = .Scalar
+        layout.type    = .I64
+        layout.count   = 1
+        layout.isLocal = true
     }
     else if TypeTable.isNumeric(kind) or kind == .Bool or kind == .Rune
     {

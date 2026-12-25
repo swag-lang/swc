@@ -86,8 +86,24 @@ enum IrDeviceCall: u8
     AtomicMaxU
     AtomicExchange
     AtomicCompare     // Writes its last argument where the number is the second one
-    Discard           // Ends the invocation of a fragment, which writes nothing. A [[Compiler.IrOp.Trap]] follows it.
-    Demote            // Makes the fragment write nothing, and goes on
+    RayStart          // Prepares a ray in the variable behind the first argument. The next ones only touch this variable.
+    RayNext           // Goes to the next candidate, and tells whether there is one
+    RayAccept         // Accepts a triangle
+    RayAcceptBox      // Accepts what is in a box, at a distance
+    RayStop           // Ends the ray
+    HitKind           // What the hit is that the second argument tells, a constant, in the order of `Swag.Gpu.RayHitKind`
+    HitDistance       // What is known of it
+    HitCustomIndex
+    HitInstance
+    HitTableOffset
+    HitGeometry
+    HitPrimitive
+    HitWeights
+    HitIsFrontFacing
+    HitObjectOrigin
+    HitObjectDirection
+    Discard     // Ends the invocation of a fragment, which writes nothing. A [[Compiler.IrOp.Trap]] follows it.
+    Demote      // Makes the fragment write nothing, and goes on
 }
 
 // First function that other invocations can see.
@@ -102,6 +118,9 @@ func readsTexture(call: IrDeviceCall)->bool => call >= .Sample and call <= .Samp
 // Tells whether a function gives texels, and not what is known of the texture.
 func readsTexels(call: IrDeviceCall)->bool => call >= .Sample and call < .Extent
 
+// Tells whether a function follows a ray. It only reads and writes the variable that holds the ray.
+func followsRay(call: IrDeviceCall)->bool => call >= .RayStart and call <= .HitObjectDirection
+
 // Tells whether a function computes with the values of the neighbor invocations. All of them must come to it: it cannot go
 // under a condition that was not there.
 func isShared(call: IrDeviceCall)->bool => call >= .DerivativeX and call <= .Sample
@@ -113,20 +132,21 @@ enum IrLayoutKind: u8
     Vector        // `count` numbers of type `type`, one after the other
     Array         // `count` values of layout `element`, every `stride` bytes; zero when only the program knows how many
     Structure     // `count` members from `first` on in [[Compiler.IrDeviceTypes.members]]
+    Ray           // The state of a ray, which only the device knows
 }
 
 // Describes a type of a device in memory.
 struct IrLayout
 {
-    public kind:       IrLayoutKind     // Family
-    public type:       IrType           // Type of a number
-    public size:       u32              // Bytes that it takes
-    public stride:     u32              // Bytes between two elements
-    public element:    u32              // Layout of an element
-    public count:      u32              // Number of lanes, of elements or of members
-    public first:      u32              // First member
-    public name:       String           // Name in the source, or nothing
-    public hasAddress: bool             // An address is somewhere in it, which only a variable of a function can hold
+    public kind:    IrLayoutKind     // Family
+    public type:    IrType           // Type of a number
+    public size:    u32              // Bytes that it takes
+    public stride:  u32              // Bytes between two elements
+    public element: u32              // Layout of an element
+    public count:   u32              // Number of lanes, of elements or of members
+    public first:   u32              // First member
+    public name:    String           // Name in the source, or nothing
+    public isLocal: bool             // Only a variable of a function can hold it, since an address or a ray is somewhere in it
 }
 
 // Describes a member of a structure in memory.

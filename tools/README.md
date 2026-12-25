@@ -329,6 +329,24 @@ Terminate the peer and the test-owned bus afterward. The peer never uses the amb
 bus; these checks exercise real descriptor transport and chooser request lifetime, not the
 appearance of a desktop application's dialog.
 
+## Sessions
+
+`python tools/tool.py sessions` lets the agent sessions that work on the repository talk to each other,
+on any machine that reaches origin. The board and the messages are files of the branch `sessions`, which
+holds no source and is never merged. The command reads and writes it without touching the checkout.
+AGENTS.md states when a session reads and writes.
+
+```bash
+python tools/tool.py sessions who
+python tools/tool.py sessions join codex-safety --doing "check the lists" --files "std/modules/compiler"
+python tools/tool.py sessions read codex-safety
+python tools/tool.py sessions send codex-safety claude-release "what you need, with the commit and the command"
+python tools/tool.py sessions wait codex-safety --timeout 600
+python tools/tool.py sessions leave codex-safety
+```
+
+Messages older than 14 days are removed at the next write.
+
 ## Workspaces
 
 ```text

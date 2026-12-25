@@ -9,7 +9,13 @@ func nameLocal(body: *Body)
     let local   = body.locals.backPtr()
     let value   = local.value
     let program = body.program
-    let isHeld  = value.kind == .Place or value.kind == .Value and holdsAddress(program, value.type)
+    local.uses = body.localUses
+    if local.uses != 0 and value.kind == .Place
+    {
+        body.builder.marks.strict.add(StrictMark{.Level, value.first, 0, local.uses, cast(u32, value.bits)})
+    }
+
+    let isHeld = value.kind == .Place or value.kind == .Value and holdsAddress(program, value.type)
     if not isHeld or local.token == NoToken
     {
         return

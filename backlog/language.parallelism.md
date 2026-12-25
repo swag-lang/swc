@@ -210,7 +210,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 - Evidence: `Swag.channel!{T}(places)` has one end that sends and one that receives, which move. It is
   bounded, drains after a close, and its waits occupy their threads. `send` on a closed channel
-  releases the value.
+  releases the value. In strict sources `Swag.Level` on what holds an end orders the channels.
 - Evidence: nothing defines cancellation, a limit of time and selection. Swag Scope’s video queue coordinates producer and consumer with `Swag.Mutex` and
   `Swag.Condition`. [Tokio’s bounded channel](https://docs.rs/tokio/latest/tokio/sync/mpsc/index.html)
   documents backpressure, endpoint ownership and draining after closure.

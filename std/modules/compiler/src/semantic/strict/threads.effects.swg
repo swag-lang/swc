@@ -649,7 +649,8 @@ impl ThreadEffects
         // A group gives nothing to an executor.
         let item   = ref .items[function]
         let group  = places.placeOf(places.argumentOf(inst, 0))
-        let isTask = nameOfReceiver(program, program.owners[inst.a]) == "Task"
+        let holder = nameOfReceiver(program, program.owners[inst.a])
+        let isTask = holder == "Task" or holder == "Work"
         if item.isOpen or group.root != .Slot
         {
             let floor = not isTask ? NoLevel : group.root != .Slot ? AnyLevel : item.submitted
@@ -803,6 +804,12 @@ impl ThreadEffects
                 let holder = owner == 0 ? module : moduleOf(program, program.symbols[owner].unit)
                 return .levels.levelOf(program, field.uses, holder)
             }
+        }
+
+        // A variable of the function that its tasks share.
+        for ref mark in marks.strict where mark.kind == .Level and places.placeOf(mark.first).at(mark.position).isSame(place)
+        {
+            return .levels.levelOf(program, mark.what, module)
         }
 
         return .levels.bottomOf(module)
@@ -1607,6 +1614,9 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Task",      "waitUnlessCancelled", .Join},
     {"Task",      "take",                .Join},
     {"Task",      "opDrop",              .Join},
+    {"Work",      "submit",              .Start},
+    {"Work",      "wait",                .Join},
+    {"Work",      "opDrop",              .Join},
     {"Executor",  "close",               .Close},
     {"Executor",  "opDrop",              .Close},
     {"",          "__parallelRange",     .Start},

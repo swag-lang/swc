@@ -379,10 +379,10 @@ func closeScope(body: *Body, mark: ScopeMark)
     body.defers.resize(mark.defers)
     body.dropLocals(mark.locals)
     body.subjects.resize(mark.subjects)
-    body.scopeStart     = mark.scopeStart
-    body.parent         = mark.parent
-    body.before         = mark.before
-    body.builder.room   = mark.room
+    body.scopeStart   = mark.scopeStart
+    body.parent       = mark.parent
+    body.before       = mark.before
+    body.builder.room = mark.room
     body.builder.closeScopes(mark.extent, mark.first)
 }
 
@@ -409,12 +409,17 @@ private func lowerAttributed(body: *Body, node: NodeId)
     let checks   = body.checks
     let warnings = body.warnings
     let isStrict = body.isStrictFloat
-    let isLocal  = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
-    let target   = isLocal ? AttributeTarget.Local : .Block
-    let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings}, body.parent)
+    let isLocal  = tree.kindOf(what) == .SingleVarDecl or
+                   tree.kindOf(what) == .MultiVarDecl or
+                   tree.kindOf(what) == .VarDeclDestructuring
+    let target = isLocal ? AttributeTarget.Local : .Block
+    let read   = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings}, body.parent)
     body.checks   = read.checks
     body.warnings = read.warnings
-    if body.builder.isStrict and not (read.flags & .Trusted) and body.function < body.program.functions.count and provesTests(body.program, ref body.program.functions[body.function])
+    if body.builder.isStrict and
+       not (read.flags & .Trusted) and
+       body.function < body.program.functions.count and
+       provesTests(body.program, ref body.program.functions[body.function])
     {
         // Without its test, a mistake would only be silent.
         body.checks |= checks & ProvenChecks
@@ -428,7 +433,10 @@ private func lowerAttributed(body: *Body, node: NodeId)
     }
 
     let first = body.builder.target.code.count
+    let uses  = body.localUses
+    body.localUses = isLocal and body.builder.isStrict ? read.uses : 0
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
+    body.localUses = uses
     if body.builder.isStrict and read.flags & .Trusted
     {
         body.builder.marks.strict.add(StrictMark{.Trusted, cast(u32, first), cast(u32, body.builder.target.code.count), 0, 0})

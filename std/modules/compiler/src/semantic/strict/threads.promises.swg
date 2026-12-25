@@ -8,14 +8,57 @@ using Core
 // The end of a channel that sends owes a value, and the one that receives owes a free place. Both follow the rules of a promise, and
 // each one can also wait for the other: a channel has at least one place, so that it is not full and empty at once.
 //
+// A channel has the level that `Swag.Level` gives to what holds its ends. The levels cannot be the ones of the locks alone, since a stage that
+// receives from one channel and sends to the next waits for both. Consider a circle of tasks that wait for each other, each one for a
+// channel. One that waits to send leads to who receives there, and one that waits to receive leads to who sends. Then:
+//
+// - who sends to one channel only waits to receive from a lower one, so that the levels go down;
+// - who receives from one channel only waits to send to a higher one, so that the levels go up;
+// - who sends to one channel can wait to send to another one, which goes from the first case to the second one;
+// - who receives from one channel never waits to receive from another one, so that nothing comes back to the first case.
+//
+// No circle does so. The two ends of a channel have to agree on its level, or a function would not know what another one does.
+//
 // Who has the end of a promise that gives owes a value: another task waits for it. So the function waits for nothing while it has
 // one, and one only goes where a task still owes it: to a variable, to a result, to a parameter, or to the task that captured it.
+
+// Names the ends that owe something to another task.
+private enum EndKind: u8
+{
+    Promise
+    Sender
+    Receiver
+}
+
+// Tells what an end is.
+private struct EndState
+{
+    kind:  EndKind
+    level: u32     // Level of its channel, or `NoLevel`
+    maker: u32     // The call that made the channel plus one, while nothing told its level yet, or zero
+}
+
+// Holds an end in a value of a type.
+private struct EndPlace
+{
+    using state: EndState
+    offset:      u64
+    uses:        u32     // Attributes of the innermost thing that holds it: a field, a parameter or a variable
+}
 
 // Holds the end of a promise that gives, or an end of a channel, that the function has.
 private struct OwedValue
 {
-    place: ThreadPlace
-    name:  NameId     // Name in the source of what has it, or zero
+    using state: EndState
+    place:       ThreadPlace
+    name:        NameId     // Name in the source of what has it, or zero
+}
+
+// Holds a variable where a promise ends or is given.
+private struct KnownEnd
+{
+    using state: EndState
+    place:       ThreadPlace
 }
 
 private struct OwedState
@@ -33,13 +76,13 @@ struct PromiseChecker
         function: maybe *const StrictFunction
         findings: maybe *Array!{StrictFinding}
         places:   ThreadPlaces
-        owed:     Array!{OwedValue}       // Those of the current instruction
-        kept:     Array!{OwedValue}       // Those at the start of the blocks that something jumps to
-        states:   Array!{OwedState}       // Where they are in `kept`, by block
-        order:    Array!{u32}             // Blocks in the order of their code
-        ends:     Array!{ThreadPlace}     // Places of the variables where a promise ends or is given
-        names:    Array!{NameId}          // For each instruction, what is still owed there, or `None`
-        offsets:  Array!{u64}
+        owed:     Array!{OwedValue}     // Those of the current instruction
+        kept:     Array!{OwedValue}     // Those at the start of the blocks that something jumps to
+        states:   Array!{OwedState}     // Where they are in `kept`, by block
+        order:    Array!{u32}           // Blocks in the order of their code
+        ends:     Array!{KnownEnd}      // Places of the variables where a promise ends or is given
+        names:    Array!{NameId}        // For each instruction, what is still owed there, or `None`
+        offsets:  Array!{EndPlace}
         at:       u32
         field:    u64         // Next one of the marks
         apart:    IrValue     // Last test of whether two variables are the same one: they never are
@@ -111,25 +154,126 @@ private impl PromiseChecker
                program.names.get(program.symbols[info.symbol].name) == name
     }
 
-    // Adds to `owed` the ends that a value of a type has.
-    mtd add(type: TypeId, place: ThreadPlace, name: NameId)
+    // Adds to `owed` the ends that a value of a type has, in something with some attributes.
+    mtd add(type: TypeId, place: ThreadPlace, name: NameId, uses: u32)
     {
-        .offsets.clear()
-        findGivers(.function!.program, type, 0, ref .offsets)
-        for offset in .offsets
+        .findEnds(type, uses)
+        for ref item in .offsets
         {
-            .addOne(place.at(offset), name)
+            .addOne(place.at(item.offset), name, ref item.state)
         }
     }
 
-    mtd addOne(place: ThreadPlace, name: NameId)
+    // Finds in `offsets` the ends that a value of a type has, with the levels that its fields tell.
+    mtd findEnds(type: TypeId, uses: u32)
+    {
+        let function = unwrap .function
+        .offsets.clear()
+        findGivers(function.program, type, 0, ref .offsets, uses: uses)
+        for ref item in .offsets
+        {
+            item.level = function.effects.levels.statedIn(function.program, item.uses)
+        }
+    }
+
+    mtd addOne(place: ThreadPlace, name: NameId, state: *const EndState)
     {
         for ref item in .owed where item.place.isSame(place)
         {
             return
         }
 
-        .owed.add({place, name})
+        .owed.add({state: deref state, place: place, name: name})
+        .requireVariable(cast(u32, .owed.count) - 1)
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Levels
+
+    // Checks that an end that goes somewhere has the level that is told there, which a new channel takes. Returns whether it has.
+    mtd requireLevel(index, level: u32)->bool
+    {
+        let item = .owed[index]
+        if item.kind == .Promise
+        {
+            return true
+        }
+
+        if item.maker != 0
+        {
+            for ref other in .owed where other.maker == item.maker
+            {
+                other.level = level
+                other.maker = 0
+            }
+
+            return true
+        }
+
+        if item.level == level
+        {
+            return true
+        }
+
+        let function = unwrap .function
+        let levels   = ref function.effects.levels
+        .report(.StrictErrLockOrder, {"name", .textOf(item.name)}, {"value", nameOfLevel(function.program, levels, item.level)}, {"sym", nameOfLevel(function.program, levels, level)})
+        .owed[index].level = level
+        return false
+    }
+
+    // Checks an end that goes to a variable whose declaration has a level.
+    mtd requireVariable(index: u32)
+    {
+        let function = unwrap .function
+        let place    = .owed[index].place
+        for ref mark in function.marks.strict where mark.kind == .Level and place.root == .Slot
+        {
+            let start = .places.placeOf(mark.first).at(mark.position)
+            let level = function.effects.levels.statedIn(function.program, mark.what)
+            if level != NoLevel and start.isSame(place)
+            {
+                discard .requireLevel(index, level)
+                return
+            }
+        }
+    }
+
+    // Checks that what some bytes have goes to a value of a type whose fields have the same levels.
+    mtd requireLevels(type: TypeId, uses: u32, place: ThreadPlace)
+    {
+        .findEnds(type, uses)
+        for ref item in .offsets
+        {
+            for i in cast(u32, .owed.count) where .owed[i].place.isSame(place.at(item.offset))
+            {
+                discard .requireLevel(i, item.level)
+            }
+        }
+    }
+
+    // Checks that a closure that goes to a task has each end with the level of the variable that it captured.
+    mtd requireCaptures(closure: ThreadPlace)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let body     = function.effects.closureAt(program, ref .places, closure)
+        if body == NoValue
+        {
+            for i in cast(u32, .owed.count) where .owed[i].place.root == closure.root and .owed[i].place.index == closure.index
+            {
+                discard .requireLevel(i, NoLevel)
+            }
+
+            return
+        }
+
+        let info = ref program.functions[body]
+        for i in info.firstCapture until info.firstCapture + info.captureCount where not program.closureCaptures[i].isAddress
+        {
+            let capture = ref program.closureCaptures[i]
+            .requireLevels(capture.type, capture.uses, closure.at(#sizeof(u64) + capture.offset))
+        }
     }
 
     // Returns the type of the object that an address of a type shows, or the type itself.
@@ -155,11 +299,10 @@ private impl PromiseChecker
             let first = .places.placeOf(function.code.arguments[inst.b])
             if first.root == .Slot and info.receiver != Native.Invalid
             {
-                .offsets.clear()
-                findGivers(program, info.receiver, 0, ref .offsets)
-                for offset in .offsets
+                .findEnds(info.receiver, 0)
+                for ref item in .offsets
                 {
-                    .ends.add(first.at(offset))
+                    .ends.add({item.state, first.at(item.offset)})
                 }
             }
         }
@@ -175,13 +318,13 @@ private impl PromiseChecker
         for i in info.paramCount where program.params[info.firstParam + i].isMove
         {
             let param = ref program.params[info.firstParam + i]
-            .add(.targetOf(param.type), {.Value, argumentOf(program, info, i), 0}, param.name)
+            .add(.targetOf(param.type), {.Value, argumentOf(program, info, i), 0}, param.name, param.uses)
         }
 
         for i in info.firstCapture until info.firstCapture + info.captureCount where info.isClosure and not program.closureCaptures[i].isAddress
         {
             let capture = ref program.closureCaptures[i]
-            .add(capture.type, {.Value, function.code.paramCount - 1, capture.offset}, capture.name)
+            .add(capture.type, {.Value, function.code.paramCount - 1, capture.offset}, capture.name, capture.uses)
         }
     }
 
@@ -264,12 +407,51 @@ private impl PromiseChecker
             used = .places.placeOf(function.code.arguments[inst.b])
         }
 
-        for ref item in .owed where not item.place.isSame(used)
+        // Two paths can leave two different ends in the variable.
+        var isFound = false
+        for ref waited in .owed where waited.place.isSame(used)
+        {
+            isFound = true
+            for ref item in .owed where not item.place.isSame(used) and .canBeWaited(waited, item)
+            {
+                return item.name
+            }
+        }
+
+        for ref item in .owed where not isFound
         {
             return item.name
         }
 
         return None
+    }
+
+    // Returns whether another task can wait for an end while the function waits for the other end of `waited`: see the top of the file.
+    mtd const canBeWaited(waited, item: *const OwedValue)->bool
+    {
+        if item.kind == .Promise or waited.kind == .Promise
+        {
+            return true
+        }
+
+        if waited.kind == .Sender and item.kind == .Sender
+        {
+            return false
+        }
+
+        let levels = ref .function!.effects.levels
+        if waited.kind == item.kind or waited.level == NoLevel or item.level == NoLevel
+        {
+            return true
+        }
+
+        return waited.kind == .Sender ? not levels.isAbove(waited.level, item.level) : not levels.isAbove(item.level, waited.level)
+    }
+
+    // Returns whether two paths have the same end at a place.
+    mtd const isAlike(first, second: *const OwedValue)->bool
+    {
+        return first.kind == second.kind and first.level == second.level and first.maker == second.maker
     }
 
     // Notes what is owed where a block starts. A loop cannot come back with more than it started with.
@@ -283,7 +465,7 @@ private impl PromiseChecker
                 var isKnown = false
                 for i in state.first until state.first + state.count
                 {
-                    isKnown = isKnown or .kept[i].place.isSame(item.place)
+                    isKnown = isKnown or .kept[i].place.isSame(item.place) and .isAlike(.kept.opIndexPtr(i), item)
                 }
 
                 if not isKnown
@@ -308,9 +490,10 @@ private impl PromiseChecker
             var isKnown = false
             for i in first until cast(u32, .kept.count)
             {
-                isKnown = isKnown or .kept[i].place.isSame(item.place)
+                isKnown = isKnown or .kept[i].place.isSame(item.place) and .isAlike(.kept.opIndexPtr(i), item)
             }
 
+            // The same variable can have two ends. The one that it has is then not known, and both count.
             if not isKnown
             {
                 .kept.add(item)
@@ -388,6 +571,7 @@ private impl PromiseChecker
         if isInMemory
         {
             .requireTold(function.info.returnType, {.Value, 0, 0})
+            .requireLevels(function.info.returnType, 0, {.Value, 0, 0})
         }
 
         for ref item in .owed where item.place.root == .Value and not (isInMemory and item.place.index == 0)
@@ -519,6 +703,7 @@ private impl PromiseChecker
             {
                 if call == .Start
                 {
+                    .requireCaptures(.places.placeOf(value))
                     .clear(.places.placeOf(value), Swag.U64.Max)
                 }
                 else if not function.effects.runsDuringCall(callee, i)
@@ -549,14 +734,19 @@ private impl PromiseChecker
             if param.isMove
             {
                 .requireTold(target, .places.placeOf(value))
+                .requireLevels(target, param.uses, .places.placeOf(value))
                 .clear(.places.placeOf(value), size)
             }
         }
 
         if returnsInMemory(program, info.returnType)
         {
-            .offsets.clear()
-            findGivers(program, info.returnType, 0, ref .offsets)
+            .findEnds(info.returnType, 0)
+            for ref item in .offsets where isMaker(program, info)
+            {
+                item.maker = .at + 1
+            }
+
             .put(first, 0)
         }
 
@@ -643,12 +833,17 @@ private impl PromiseChecker
     {
         let program = .function!.program
         let size    = program.types.sizeOf(type)
-        .offsets.clear()
-        findGivers(program, type, 0, ref .offsets)
+        .findEnds(type, 0)
         for ref item in .owed where item.place.root == place.root and item.place.index == place.index
         {
             let offset = item.place.offset - #wrap place.offset
-            if offset < size and not Slice.contains(.offsets.toSlice(), offset)
+            var isTold = false
+            for ref known in .offsets
+            {
+                isTold = isTold or known.offset == offset
+            }
+
+            if offset < size and not isTold
             {
                 .report(.StrictErrNotSendable, {"param", .textOf(item.name)})
                 return
@@ -676,7 +871,7 @@ private impl PromiseChecker
 
             if item.place.offset - #wrap source.offset < size
             {
-                .offsets.add(item.place.offset - #wrap source.offset)
+                .offsets.add({state: item.state, offset: item.place.offset - #wrap source.offset})
                 name = item.name
             }
         }
@@ -707,12 +902,14 @@ private impl PromiseChecker
         let function = unwrap .function
         let program  = function.program
         var type     = Native.Invalid
+        var uses     = 0_u32
         if source.root == .Value and source.index < function.code.paramCount
         {
             let param = paramAt(program, function.info, source.index)
             if param != NoValue and not program.params[function.info.firstParam + param].isMove
             {
                 type = .targetOf(program.params[function.info.firstParam + param].type)
+                uses = program.params[function.info.firstParam + param].uses
             }
         }
         else if source.root == .Capture
@@ -720,6 +917,7 @@ private impl PromiseChecker
             for i in function.info.firstCapture until function.info.firstCapture + function.info.captureCount where program.closureCaptures[i].offset == source.index
             {
                 type = .targetOf(program.closureCaptures[i].type)
+                uses = program.closureCaptures[i].uses
             }
         }
 
@@ -728,22 +926,25 @@ private impl PromiseChecker
             return
         }
 
-        var found: Array!{u64}
-        findGivers(program, type, 0, ref found)
-        for offset in found where offset - #wrap source.offset < size
+        .findEnds(type, uses)
+        for i in reversed(.offsets.count)
         {
-            .offsets.add(offset - #wrap source.offset)
+            .offsets[i].offset -= #wrap source.offset
+            if .offsets[i].offset >= size
+            {
+                .offsets.removeAtOrdered(i)
+            }
         }
     }
 
     // Finds the ends that a variable has after a write whose source tells nothing.
     mtd readKnownEnds(target: ThreadPlace, size: u64)
     {
-        for ref place in .ends where place.root == target.root and
-                                     place.index == target.index and
-                                     place.offset - #wrap target.offset < size
+        for ref item in .ends where item.place.root == target.root and
+                                    item.place.index == target.index and
+                                    item.place.offset - #wrap target.offset < size
         {
-            .offsets.add(place.offset - #wrap target.offset)
+            .offsets.add({state: item.state, offset: item.place.offset - #wrap target.offset})
         }
     }
 
@@ -758,9 +959,9 @@ private impl PromiseChecker
         {
             .offsets.clear()
             .readKnownEnds(place, size)
-            for offset in .offsets
+            for ref item in .offsets
             {
-                .addOne(place.at(offset), nameAt(function.marks, inst.a, 0))
+                .addOne(place.at(item.offset), nameAt(function.marks, inst.a, 0), ref item.state)
             }
         }
     }
@@ -784,9 +985,9 @@ private impl PromiseChecker
             return
         }
 
-        for offset in .offsets
+        for ref item in .offsets
         {
-            .addOne(place.at(offset), nameAt(function.marks, address, name))
+            .addOne(place.at(item.offset), nameAt(function.marks, address, name), ref item.state)
         }
     }
 
@@ -860,16 +1061,31 @@ private func isChannelEnd(program: *const Program, type: TypeId)->bool
     return name == "Sender" or name == "Receiver"
 }
 
+// Returns whether a function is `Swag.channel`, which makes both ends.
+private func isMaker(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return info.symbol != 0 and
+           info.receiver == Native.Invalid and
+           moduleOf(program, info.unit) == RuntimeModule and
+           program.names.get(program.symbols[info.symbol].name) == "channel"
+}
+
+// Returns the name of a level for a message.
+private func nameOfLevel(program: *const Program, levels: *const ThreadLevels, level: u32)->String
+{
+    return level == NoLevel ? "no level" : levels.nameOf(program, level)
+}
+
 // Returns whether a value of a type has an end that owes something to another task.
 func hasGiver(program: *const Program, type: TypeId)->bool
 {
-    var offsets: Array!{u64}
+    var offsets: Array!{EndPlace}
     findGivers(program, type, 0, ref offsets)
     return not offsets.isEmpty()
 }
 
 // Adds to `result` the places in a value of a type that are an end that owes something to another task.
-private func findGivers(program: *const Program, type: TypeId, offset: u64, result: *Array!{u64}, depth = 0_u32)
+private func findGivers(program: *const Program, type: TypeId, offset: u64, result: *Array!{EndPlace}, depth = 0_u32, uses = 0_u32)
     where ends result
 {
     const MaxDepth    = 8
@@ -884,16 +1100,17 @@ private func findGivers(program: *const Program, type: TypeId, offset: u64, resu
     switch types.kindOf(plain)
     {
     case .Struct, .Record:
-        if isGiver(program, plain)
+        let name = nameInRuntime(program, plain)
+        if name == "Promise" or name == "Sender" or name == "Receiver"
         {
-            result.add(offset)
+            result.add({state: {kind: name == "Promise" ? .Promise : name == "Sender" ? .Sender : .Receiver}, offset: offset, uses: uses})
             return
         }
 
         let layout = types.structOf(plain)
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
-            findGivers(program, types.fields[i].type, offset + types.fields[i].offset, result, depth + 1)
+            findGivers(program, types.fields[i].type, offset + types.fields[i].offset, result, depth + 1, types.fields[i].uses)
         }
 
     case .Array:
@@ -903,7 +1120,7 @@ private func findGivers(program: *const Program, type: TypeId, offset: u64, resu
         {
             for i in Math.min(types.sizeOf(plain) / size, MaxElements)
             {
-                findGivers(program, element, offset + i * size, result, depth + 1)
+                findGivers(program, element, offset + i * size, result, depth + 1, uses)
             }
         }
 

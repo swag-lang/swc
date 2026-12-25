@@ -962,7 +962,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.114 — Use Core CRC-32 for type and PDB checksums
 
 - Tags: #refactor #dedup #compiler
-- Next: replace the bit loops of `semantic/typeinfo.swg` and `backend/native/pdb.swg` with
+- Next: replace the bit loops of `semantic/types/info.swg` and `backend/native/pdb.swg` with
   `Hash.Crc32`.
 - Done when: emitted values are unchanged, pinned by a test.
 - Evidence: both compute bit by bit what Core computes by slices.

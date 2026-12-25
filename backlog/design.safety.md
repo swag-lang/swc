@@ -56,7 +56,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   when the owner and the child have the same type. Two rules need the compiler: nothing else than `Children` holds an
   object with an `Up` field, and the links are cleared before the first field of the owner is released, where today they
   are when the field `Children` is.
-- Evidence: `src/semantic/typeend.swg` tells what the end of a type ends, through its fields, its arrays, its owned pointers
+- Evidence: `src/semantic/types/typeend.swg` tells what the end of a type ends, through its fields, its arrays, its owned pointers
   and the `drops` clauses. An `Own!{T}` can hold an object that only starts with a `T`: its other fields are not there.
 - Evidence: `swc fix --clauses` exists since 2026-12-24. It wrote 325 clauses in 244 functions of `core` in 0.7 s, and 147 in
   102 functions of `swagvault` in 1.5 s. `swagvault` is then the same program but for the date in it, and `sema` takes

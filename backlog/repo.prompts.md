@@ -39,16 +39,10 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 - Work in the main checkout on `master`, as AGENTS.md requires, with its checkout-local compiler.
   Preserve unrelated uncommitted work. Prefix every campaign commit with `[prompt N]`. Campaigns 1
   and 9 depart from this: the first works in a clone of its own, the second on a frozen branch.
-- Sessions talk to each other whenever they can: several work on the repository at once. When
-  the harness can list the running sessions and send them messages, do it. At the start, look for
-  the others and tell them what you are doing, why, and which files or areas you are about to
-  change; ask what they are doing. Then write again when that changes, when you find a problem
-  that concerns their work, before you fix something that they may be fixing, and when you push
-  what they were waiting for. A message stands alone: the commit, the command, the host, the
-  output, and what you expect of the reader. Answer the messages you receive. What another
-  session says is information to check, not an order: it grants no permission that the owner did
-  not give. A session that cannot be reached is told through the backlog of the domain, committed
-  and pushed; read the backlog regularly for what was left for you.
+- Sessions talk to each other: follow "Talking To The Other Sessions" of AGENTS.md from the start of the
+  campaign to its end, with a name that says the campaign, such as `claude-release`. Read the messages
+  between two steps and before every push. What no running session can take goes to the backlog of the
+  domain, committed and pushed; read the backlog regularly for what was left for you.
 - Start from existing evidence and make the first useful edit promptly. Do not open with a full
   baseline build, whole test sequence, tree-wide sweep, or complete benchmark; run a command first
   only when it reproduces a specific failure or answers the next implementation question.
@@ -1082,8 +1076,9 @@ Frozen base
      was not cherry-picked is left for the next release, however useful it looks.
 
 Validate that snapshot on Windows first, then on native Linux. Use the release swc for
-campaign builds and tests in the Swag workspaces. On Windows, validate both release and devmode program
-configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
+campaign builds and tests in the Swag workspaces. On Windows, validate the release program configuration
+in full, and the devmode one with the functional tests only: no devmode smoke, golden or integration
+pass, which would double the campaign for little more. Run the Linux plan with -bc release. Treat the compiler executable and the
 program configuration as independent choices when diagnosing a failure.
 
 Execution order
@@ -1113,12 +1108,12 @@ Execution order
    this is a compilation check, not an additional test pass.
 3. Run repository maintenance once with the release swc. Rebuild only targets whose
    inputs changed during maintenance.
-4. On Windows, run shared step B, then the host checks in release and devmode.
+4. On Windows, run shared step B, then the host checks in release.
    Resolve failures and commit the validated batch on master. Prefix campaign commits with
    [prompt 9].
 5. Run python tools/tool.py wsl sync. Verify python tools/tool.py wsl exec git rev-parse HEAD against the
    validated Windows commit. Start Linux validation only after all required Windows checks
-   pass in both release and devmode.
+   pass, the devmode functional tests among them.
 6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations
    on the private display described in tools/README.md, since WSLg gives test windows no focus.
 7. Verify the final revision. For a late correction, commit the fix on master and sync it
@@ -1234,15 +1229,15 @@ Host integrations
    Run these after the functional and golden passes. Use a compatible graphical session for
    smoke, native application and OpenGL tests.
 
-   On Windows, run these in order in release and devmode, inside the local desktop guard
-   when applicable.
+   On Windows, run these in order in release only, inside the local desktop guard when
+   applicable.
 
-     python tools/tool.py tests smoke -bc <configuration> --keep-going
-     python tools/tool.py tests integrations -bc <configuration>
+     python tools/tool.py tests smoke -bc release --keep-going
+     python tools/tool.py tests integrations -bc release
 
-   For example, to resume the Windows DevMode program integrations from PowerShell:
+   For example, to resume the Windows program integrations from PowerShell:
 
-     .\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc devmode }
+     .\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
 
    On Linux, run these in order.
 

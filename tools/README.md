@@ -329,6 +329,24 @@ Terminate the peer and the test-owned bus afterward. The peer never uses the amb
 bus; these checks exercise real descriptor transport and chooser request lifetime, not the
 appearance of a desktop application's dialog.
 
+## Sessions
+
+`python tools/tool.py sessions` lets the agent sessions that work on the repository talk to each other,
+on any machine that reaches origin. The board and the messages are files of the branch `sessions`, which
+holds no source and is never merged. The command reads and writes it without touching the checkout.
+AGENTS.md states when a session reads and writes.
+
+```bash
+python tools/tool.py sessions who
+python tools/tool.py sessions join codex-safety --doing "check the lists" --files "std/modules/compiler"
+python tools/tool.py sessions read codex-safety
+python tools/tool.py sessions send codex-safety claude-release "what you need, with the commit and the command"
+python tools/tool.py sessions wait codex-safety --timeout 600
+python tools/tool.py sessions leave codex-safety
+```
+
+Messages older than 14 days are removed at the next write.
+
 ## Workspaces
 
 ```text
@@ -352,6 +370,8 @@ Use `-bc release` or `-bc devmode` to select a program configuration. `--debug`,
 `--test-file`, `--test-tag`, `--run-arg`, `--frames`, and other compiler options are forwarded.
 `python tools/tool.py scripts smoke` recognizes a script's imports and setup, then runs its native executable
 with the smoke frame budget, isolation arguments, and executable timeout.
+`python tools/compiler/script-start.py <compiler> examples/scripts` runs them as `swc script.swgs` does instead, where a
+program can start before all of its functions are compiled. It needs a display: use `xvfb-run -a` on Linux without one.
 
 `python3 tools/design/refresh-charter-images.py` refreshes the Swag Scope pictures of the Silence charter in
 `docs/design/silence/imgs/` from the golden renders of `golden/charter.swg` (generated
@@ -518,7 +538,7 @@ python tools/tool.py tests integrations -bc release
 | --- | --- |
 | `functional` (default) | Compiler suites and workspace tests, including `stress` cases. Goldens and opt-in integrations have dedicated passes. |
 | `goldens` | Every `golden` case, with exact CPU references in Release. |
-| `smoke` | Bounded startup of the examples and applications, plus the example scripts on Windows. |
+| `smoke` | Bounded startup of the examples and applications, of the example scripts run as `swc script.swgs`, and of their executables on Windows. |
 | `integrations` | OpenGL, Vulkan (on Windows with the Vulkan SDK), native host tests, application journeys and desktop input. |
 
 On Linux, use `python3 tools/tool.py tests` with the same pass and options. `--keep-going` continues

@@ -1036,18 +1036,20 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: from `6568192d87`, which made sources of `core` and `pixel` strict, to the release fix of 2026-12-25, every
   example script with a window stopped at once when run as `swc script.swgs`, with "value is null" from several threads
   or `0xC0000005`. `swc run -f`, `swc smoke -f` and the built executable worked, so no pass saw it. One strict source
-  was enough. `driver/earlystart.swg` now starts no strict program early, so every script that imports `core` waits for
+  was enough. `driver/earlystart.swg` then started no strict program early, so every script that imports `core` waited for
   all of its functions.
 - Evidence: the cause is found, and corrected in `Lowering.split`. The strict checkers read the clauses of methods that
   nothing calls (`ThreadEffects.read`, through `interfaceMethod`). The types that these name got functions without
   code, which the first part of the program kept and the optimizer could not read.
-- Evidence: with the early start on, there is another defect, which strict safety does not cause. With the cache of a script that ended at
-  once, as `clock.swgs` without a display, the first run of `blob.swgs` or `2048.swgs` stopped with a memory access violation
-  2 times out of 6 on Linux, `checkStrict` left out or not.
-- Next: find the second defect, whose first place is `Array.add`: the data that the second part changes while the first one runs
-  (`EarlyStart.extend`) is the first suspect. Then remove the test of `isStrict` in `EarlyStart.lower`, and add a pass
-  that runs a windowed script as a script.
-- Done when: a strict program starts early again, the example scripts run that way, and a test covers both.
+- Evidence: two more defects of the early start, which strict safety does not cause. The code that stands for a function that
+  is not there yet reads nothing, so the optimizer removed what its callers wrote for it, such as the empty
+  path of `blob.swgs`. And the first part kept the checks of `ValueBorrow` that a whole program loses, one of which
+  refused an element copied onto itself after a few seconds of `blob.swgs`.
+- Outcome: the three are corrected (`IrFunction.isReplaced`, `settleBorrows` in `Lowering.split`), each with a test in
+  `driver.earlystart.swg`, and a strict program starts early again. `tools/compiler/script-start.py` runs the 21
+  example scripts as scripts, in the `smoke` pass of `tool.py tests`.
+- Next: run this pass on Windows.
+- Done when: it passes there too.
 - Related: std.compiler.098
 
 ### std.compiler.123 — Stop a script with a window on Ctrl+C on Linux

@@ -60,7 +60,8 @@ For routine validation in the Swag workspaces, use `swc` with `-bc release`, thr
 `python tools/tool.py coverage --configuration release` (`functional` by default), narrowed with
 `--workspace` and `--module` as needed. See [Prompt 9](backlog/repo.prompts.md#9-official-release-release)
 for the release campaign, which uses the Release compiler and validates the
-Windows `release` and `devmode` program configurations before testing Linux in Release.
+Windows `release` program configuration in full, and `devmode` with the functional tests only, before testing
+Linux in Release.
 After every Swag Capture change, finish by building its Release application in the main checkout:
 `python tools/tool.py apps build swagcapture -bc release`.
 Use the devmode `swc`, which `dm` selects, for a focused reproducer when a compiler defect is suspected.

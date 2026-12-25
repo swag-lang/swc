@@ -465,7 +465,7 @@ impl Lexer
 
         case .Int16Literal:
             try .requireLiteral(.ExplicitTypes | .ExplicitTypesInt16, "16-bit integer")
-            return {kind: literal.kind, value: cast(u32, (literal.bits & 0xFFFF ^ 0x8000) - #wrap 0x8000 & 0xFFFFFFFF)}
+            return {kind: literal.kind, value: cast(u32, ((literal.bits & 0xFFFF ^ 0x8000) - #wrap 0x8000) & 0xFFFFFFFF)}
 
         case .UInt16Literal:
             try .requireLiteral(.ExplicitTypes | .ExplicitTypesInt16, "16-bit integer")

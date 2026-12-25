@@ -3,7 +3,7 @@
 using Core
 
 // Gives every way through the few bits that the conditions read.
-private func inputsOf(i: u64)->[4] u64 => [i & 3, i >> 2 & 3, (i * 5 + 1) >> 1 & 3, i * 7 >> 2 & 3]
+private func inputsOf(i: u64)->[4] u64 => [i & 3, i >> 2 & 3, (i * 5 + 1) >> 1 & 3, (i * 7) >> 2 & 3]
 
 // Checks that a function of [[buildPaths]] gives the same results once optimized, whatever the path.
 private func checkPaths(seed: u64, level: OptimizationLevel)->bool

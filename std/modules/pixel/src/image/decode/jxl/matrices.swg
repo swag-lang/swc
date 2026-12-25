@@ -436,7 +436,7 @@ impl BlockMatrices
             {
                 // Each doubling of the frequency has one weight for its two edges and one for its corner.
                 let x     = cast(u32, i) & 7
-                let y     = cast(u32, i) / 8 & 7
+                let y     = (cast(u32, i) / 8) & 7
                 let level = 32 - Math.leadingZeros(x | y)
                 let inner = level and (x >> (level - 1)) != 0 and (y >> (level - 1)) != 0
                 deref weight = level ? rule.factors[cast(u32, i) / 64][2 * (level - 1) + cast(u32, inner)] : 1
@@ -447,7 +447,7 @@ impl BlockMatrices
             for ref weight, i in weights
             {
                 let index = cast(u32, i)
-                deref weight = source[index / 64 * 16 + (index / 16 & 3) * 4 + (index / 2 & 3)]
+                deref weight = source[index / 64 * 16 + ((index / 16) & 3) * 4 + ((index / 2) & 3)]
             }
 
             for channel in 3_u32
@@ -462,7 +462,7 @@ impl BlockMatrices
             for ref weight, i in weights
             {
                 let index = cast(u32, i)
-                deref weight = source[index / 64 * 32 + (index / 16 & 3) * 8 + (index & 7)]
+                deref weight = source[index / 64 * 32 + ((index / 16) & 3) * 8 + (index & 7)]
             }
 
             for channel in 3_u32

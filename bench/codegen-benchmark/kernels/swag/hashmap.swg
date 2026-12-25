@@ -17,7 +17,7 @@ func next()->u64
     return g_State
 }
 
-func home(key: u64)->s64 => cast(s64, key * 0x9E3779B97F4A7C15 >> 44)
+func home(key: u64)->s64 => cast(s64, (key * 0x9E3779B97F4A7C15) >> 44)
 
 // Returns the place of `key`, or a free one. Zero is not a key.
 func find(key: u64)->s64

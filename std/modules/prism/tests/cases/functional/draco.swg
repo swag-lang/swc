@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Prism.Vulkan
 
 // The uncompressed repository-generated primitive used to check Draco's decoded attributes.
 struct DracoReference

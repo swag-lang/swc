@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // Pixel selection fill and clear mutate only through undoable image replacement.
 #test

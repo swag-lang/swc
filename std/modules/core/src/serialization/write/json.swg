@@ -2,7 +2,7 @@
 #global namespace Write
 #global public
 
-using Swag, Core.Errors
+using Swag, Core.Errors, Core.Math
 
 // Options for customizing JSON formatting.
 struct JsonOptions

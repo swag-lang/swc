@@ -1,6 +1,6 @@
 #global namespace Collada
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 // An element index that names no element.
 const NoElement = Swag.U32.Max

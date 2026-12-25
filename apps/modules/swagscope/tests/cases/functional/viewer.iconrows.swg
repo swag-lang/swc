@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui
+using Core, Gui, Swagscope.Viewers
 
 // Every row of icons a viewer hosts keeps the one gap of the chart: two neighboring cells are
 // `action_Gap` apart on the line of readings and in a floating bar, and the cells of the line are

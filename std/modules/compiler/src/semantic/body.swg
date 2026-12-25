@@ -751,6 +751,12 @@ impl Body
         let record  = .typeOf(type)
         let address = .builder.addSlot(record.size, Math.max(cast(u32, record.align), 1))
         .builder.markType(address, type)
+        if .program.machine.isDevice
+        {
+            // A device has no bytes there, only values of these types.
+            .builder.target.slots.backPtr().layout = layoutOf(.program, type)
+        }
+
         return Operand.place(type, address, flags: .Temporary)
     }
 
@@ -811,7 +817,11 @@ impl Body
 
             let source = .placeOf(value)
             let size   = .sizeOf(target.type)
-            if isVector(.program, target.type) and size < 16
+            if .program.machine.hasLanes
+            {
+                copyFields(me, target, value.kind == .Data ? value : source)
+            }
+            else if isVector(.program, target.type) and size < 16
             {
                 storeSmallVector(me, target, value)
             }

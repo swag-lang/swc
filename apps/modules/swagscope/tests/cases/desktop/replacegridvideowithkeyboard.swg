@@ -1,6 +1,6 @@
 #global private
 
-using Audio, Gui
+using Audio, Gui, Swagscope.Viewers
 
 // Click the occupied left pane and use the native Ctrl+O shortcut to replace it with a video.
 #[Swag.TestTag("integration.desktop.input")]

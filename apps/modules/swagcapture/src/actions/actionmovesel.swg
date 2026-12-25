@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core
 
 // The commands that nudge the selected forms by one or ten pixels of the capture.
 struct ActionMoveSel {}

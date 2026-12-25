@@ -1,6 +1,6 @@
 #global public
 
-using Core, Serialization
+using Core, Swag, Serialization
 
 // Callback invoked with the application that is processing a frame.
 alias FrameCallback = func||(*Application)

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // A skinned model draws through pipelines whose key has the deformed bit, in every pass that
 // draws it. The joint influences sit in their own vertex buffer and each draw names its range

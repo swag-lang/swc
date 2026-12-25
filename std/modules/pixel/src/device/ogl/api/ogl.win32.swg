@@ -2,6 +2,8 @@
 #global if #os == Swag.TargetOs.Windows
 #global namespace Ogl
 
+using Win32, Win32.Gdi32
+
 #foreignlib("opengl32")
 using Swag, Core, Win32, Win32.Gdi32
 

@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Swag
 
 // Holds what some bytes of memory can be, at one place of a function.
 //

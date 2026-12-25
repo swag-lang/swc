@@ -1,3 +1,5 @@
+using Core
+
 // The analyses of the finished code tell the same things from one thread and from several.
 
 // Returns a program with enough code for several threads, and with mistakes in some of its functions.

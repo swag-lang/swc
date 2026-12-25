@@ -1,6 +1,6 @@
 #global namespace Pdf
 
-using Core, Core.Math, Pixel
+using Core, Core.Math, Pixel, Swag
 
 private func shadingNumbers(parser: *PdfParser, node: u32, values: [..] f64)->bool
 {

@@ -5,7 +5,7 @@
 #global namespace Png
 #global private
 
-using Core.Math.Simd
+using Core.Math.Simd, Core, Core.Math
 using Swag, Core
 
 // Selects how the encoder uses a palette.

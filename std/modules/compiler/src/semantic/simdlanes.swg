@@ -200,6 +200,7 @@ func joinVector(body: *Body, node: NodeId, children: [..] const u32, type: TypeI
     let program = body.program
     let shape   = shapeOf(body, type)
     var lanes: Array!{Operand}
+    var parts: Array!{Operand}
     var isWrong = false
     body.destination = {}
     for child in children
@@ -214,10 +215,12 @@ func joinVector(body: *Body, node: NodeId, children: [..] const u32, type: TypeI
                 lanes.add(lane)
             }
 
+            parts.add(program.machine.hasLanes ? heldVector(body, value) : value)
             continue
         }
 
         lanes.add(body.detach(convert(body, value, shape.lane, child, {isGiven: true})))
+        parts.add(lanes.back())
         isWrong = isWrong or lanes.back().isError()
     }
 
@@ -234,7 +237,15 @@ func joinVector(body: *Body, node: NodeId, children: [..] const u32, type: TypeI
     }
 
     body.locate(node)
-    return joinLanes(body, type, ref lanes)
+    var isKnown = true
+    for part in parts
+    {
+        isKnown = isKnown and (part.kind == .Constant or part.kind == .Data)
+    }
+
+    return program.machine.hasLanes and not isKnown and not rejectShape(body, shape, node)
+           ? joinDeviceVector(body, type, parts.toSlice())
+           : joinLanes(body, type, ref lanes)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -356,14 +367,29 @@ func namedLanes(body: *Body, value: Operand, name: NameId, node: NodeId)->Operan
         return Operand.place(type, value.first, value.bits + names.lanes[0] * size, flags)
     }
 
-    let lanes = lanesOf(body, value)
-    var chosen: Array!{Operand}
-    for i in names.count
+    var result: Operand
+    if program.machine.hasLanes and value.kind != .Data and laneTypeOf(shape) != .Void
     {
-        chosen.add(lanes[names.lanes[i]])
+        var picked = 0_u32
+        for i in names.count
+        {
+            picked |= cast(u32, names.lanes[i]) << (4 * cast(u32, i))
+        }
+
+        result = pickDeviceLanes(body, type, value, picked)
+    }
+    else
+    {
+        let lanes = lanesOf(body, value)
+        var chosen: Array!{Operand}
+        for i in names.count
+        {
+            chosen.add(lanes[names.lanes[i]])
+        }
+
+        result = joinLanes(body, type, ref chosen)
     }
 
-    var result = joinLanes(body, type, ref chosen)
     if result.kind == .Place
     {
         result.flags  = flags & .Mutable ? flags | .Temporary : flags

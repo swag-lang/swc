@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 #[Swag.NoInline]
 func adjacent(a, b: u64)->u64 => a < b ? 4 : 3
 #[Swag.NoInline]

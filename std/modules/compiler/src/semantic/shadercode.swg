@@ -1,0 +1,210 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Asks for the code of a function that a device starts, for the program to hold it.
+struct ShaderUse
+{
+    function: u32     // The function
+    place:    u64 = NoData     // Place of its `Swag.ShaderCode` in the module data, or nothing when only its mistakes matter
+}
+
+// Place of a shader without a record.
+private const NoData = Swag.U64.Max
+
+// Mirrors `Swag.ShaderCode`.
+private struct CodeRecord
+{
+    name:         string
+    words:        [..] const u32
+    stage:        u32
+    workgroup:    [3] u32
+    constantSize: u32
+}
+
+// Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
+func lowerShaderOf(body: *Body, argument: NodeId)->Operand
+{
+    let program = body.program
+    let value   = evaluate(body, argument)
+    if value.isError()
+    {
+        return value
+    }
+
+    if value.kind == .Functions
+    {
+        let choices = functionsNamed(body, value.first)
+        for index in program.shaders where choices.count == 1 and program.symbols[choices[0]].index == index
+        {
+            return codeOf(program, index)
+        }
+    }
+
+    return body.reject(.SemaErrShaderNotNamed, argument)
+}
+
+// Returns whether some data is the record of a shader, whose content is not known yet.
+func isShaderRecord(program: *const Program, place: u64)->bool
+{
+    for use in program.shaderUses where use.place == place
+    {
+        return true
+    }
+
+    return false
+}
+
+// Returns the address of the record of a shader.
+private func codeOf(program: *Program, function: u32)->Operand
+{
+    let type   = runtimeType(program, "ShaderCode")
+    let result = program.types.pointerTo(type, .Const)
+    for use in program.shaderUses where use.function == function and use.place != NoData
+    {
+        return Operand.data(result, use.place)
+    }
+
+    completeType(program, type)
+
+    // Nothing reads it before it is filled, so that its value is not taken for the one of a constant.
+    let place = program.addData(program.types.sizeOf(type), 8, isVariable: true)
+    program.shaderUses.add(ShaderUse{function, place})
+    return Operand.data(result, place)
+}
+
+// Compiles the shaders that the program names, and those of its own module, which it may only write.
+//
+// They are lowered as another program from the same sources, since the target changes what these mean. Nothing is done
+// for a program that already has an error, or that has no shader.
+func compileShaders(program: *Program, sources: [..] const LoweringSource, options: LoweringOptions)
+{
+    if program.machine.isDevice or
+       program.errors != 0 or
+       options.facts != null or
+       options.proposal != null
+    {
+        return
+    }
+
+    let uses = pendingShaders(program)
+    var places: Array!{ShaderPlace}
+    for use in uses
+    {
+        let info = ref program.functions[use.function]
+        for unit, source in program.placed where unit == info.unit
+        {
+            places.add(ShaderPlace{cast(u32, source), info.node})
+        }
+    }
+
+    if places.count != uses.count or places.isEmpty()
+    {
+        return
+    }
+
+    var lowered = lowerSources(sources, {
+        arch: .SpirV,
+        shaders: places.toSlice(),
+        modules: options.modules,
+        config: options.config,
+        configuration: options.configuration,
+        tags: options.tags,
+        cpu: options.cpu,
+        system: options.system,
+        workers: options.workers,
+        canStop: options.canStop,
+        contractsFloats: options.contractsFloats,
+        hasTests: false,
+        skipsValues: true})
+    if lowered.errorCount != 0
+    {
+        return
+    }
+
+    optimizeModule(ref lowered.module, .Full, options.workers)
+    var codes: Array!{SpirvShader}
+    codes.resize(uses.count)
+    Driver.forEachIndex(uses.count, options.workers, func|ref lowered, ref codes|(i: u64)
+    {
+        codes[i] = compileShader(ref lowered.module, cast(u32, i))
+    })
+
+    for ref code, i in codes
+    {
+        let use = uses[i]
+        if code.failure.count != 0
+        {
+            reportShader(program, code)
+        }
+        else if use.place != NoData
+        {
+            writeCode(program, use.place, code, lowered.module.device.shaders[i])
+        }
+
+        program.shaderCode.add(#move code)
+    }
+}
+
+// Returns the shaders to compile: those that the program names since the last time, and those of its own module.
+private func pendingShaders(program: *Program)->Array!{ShaderUse}
+{
+    var result: #returntype
+    result.add(program.shaderUses.toSlice()[program.shaderCount until program.shaderUses.count])
+    for index in program.shaders where not program.units[program.function(index).unit].isLazy
+    {
+        var isKnown = false
+        for use in program.shaderUses where use.function == index
+        {
+            isKnown = true
+        }
+
+        if not isKnown
+        {
+            // Another part of the program can still name it.
+            let use = ShaderUse{index}
+            program.shaderUses.add(use)
+            result.add(use)
+        }
+    }
+
+    program.shaderCount = program.shaderUses.count
+    return result
+}
+
+// Reports what a device cannot do where the source asks for it.
+private func reportShader(program: *Program, code: *const SpirvShader)
+{
+    var place = 0_u32
+    for unit in program.placed where program.units[unit].base <= code.position
+    {
+        place = unit
+    }
+
+    let unit  = ref program.units[place]
+    let start = code.position - unit.base
+    program.reportAt(place, .SemaErrShaderRefused, start, 1, {"what", code.failure})
+}
+
+// Fills the record of a shader in the module data.
+private func writeCode(program: *Program, place: u64, code: *const SpirvShader, shader: IrShader)
+{
+    let words = program.addData(code.words.count * 4, 4)
+    for word, i in code.words
+    {
+        program.writeData(words + i * 4, 4, word)
+    }
+
+    program.relocate(place + #offsetof(CodeRecord.name), program.addText(code.name))
+    program.writeData(place + #offsetof(CodeRecord.name) + 8, 8, code.name.count)
+    program.relocate(place + #offsetof(CodeRecord.words), words)
+    program.writeData(place + #offsetof(CodeRecord.words) + 8, 8, code.words.count)
+    program.writeData(place + #offsetof(CodeRecord.stage), 4, cast(u32, shader.stage))
+    for count, i in shader.workgroup
+    {
+        program.writeData(place + #offsetof(CodeRecord.workgroup) + i * 4, 4, count)
+    }
+
+    program.writeData(place + #offsetof(CodeRecord.constantSize), 4, code.constantSize)
+}

@@ -1,6 +1,6 @@
 #global internal
 
-using Swag
+using Swag, Core
 
 // A source that holds the reads it is given until the test completes them, for deterministic
 // tests of the loader: latency is the number of `advance` calls a read waits, and a resource can

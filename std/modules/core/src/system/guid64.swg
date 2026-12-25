@@ -1,6 +1,6 @@
 #global public
 
-using Core.Errors
+using Core.Errors, Swag
 
 // Each thread draws identifiers from its own generator and counter, so creation never takes a lock.
 

@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-using Core
+using Core, Screen
 
 impl Recorder
 {

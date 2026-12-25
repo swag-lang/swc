@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Holds what an expression tells about the case of a tagged union.
 struct CaseTest

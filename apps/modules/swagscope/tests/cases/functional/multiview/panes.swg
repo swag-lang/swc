@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Audio
+using Core, Gui, Audio, Swagscope.Viewers
 
 func followedPane(scene: *const ViewerScene, document: *ViewerWindow)->maybe *ViewerWindow
 {

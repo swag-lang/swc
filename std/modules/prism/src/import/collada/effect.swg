@@ -1,6 +1,6 @@
 #global namespace Collada
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 // What a color of an effect holds: a color, or a texture that replaces it.
 struct EffectColor

@@ -1,3 +1,5 @@
+using Core
+
 impl Capture
 {
     // Allocates a new (not yet pushed) Undo command. To group several commands into one

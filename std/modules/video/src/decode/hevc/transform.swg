@@ -6,7 +6,7 @@
 #global namespace Hevc
 #global internal
 
-using Core
+using Core, Core.Math
 
 // Clause 8.6.3: the six scaling steps one quantization period cycles through.
 const LevelScale: [6] u16 = [40, 45, 51, 57, 64, 72]

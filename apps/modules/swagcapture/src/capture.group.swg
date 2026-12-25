@@ -1,3 +1,5 @@
+using Core
+
 impl Capture
 {
     // Outermost group id a form belongs to (0 = ungrouped). Selecting/hit-testing a

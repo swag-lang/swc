@@ -5,7 +5,7 @@
 //
 #global public
 
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 private enum SoundFileLoader
 {

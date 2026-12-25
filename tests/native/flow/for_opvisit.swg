@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 alias FieldAlias = FieldVisits
 
 struct FieldVisits

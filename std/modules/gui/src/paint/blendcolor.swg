@@ -1,6 +1,6 @@
 #global public
 
-using Pixel
+using Pixel, Core
 
 // Animates a painted color toward its latest target on the application animation clock.
 struct BlendColor

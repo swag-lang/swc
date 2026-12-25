@@ -1,5 +1,7 @@
 #global #[Swag.StrictSafety]
 
+using Core, Gui
+
 impl MainWindow
 {
     // Puts the spinner in the place of the notice's dot while an operation runs, and takes it back

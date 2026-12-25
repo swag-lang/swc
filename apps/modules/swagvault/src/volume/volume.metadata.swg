@@ -1,3 +1,5 @@
+using Core
+
 impl Volume
 {
     // Reads and authenticates the header slot `slot`. An unusable slot comes back with `valid` false.

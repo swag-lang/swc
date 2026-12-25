@@ -1,6 +1,6 @@
 #global namespace Collada
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 // The values of a `source` element, as its accessor reads them.
 struct Source

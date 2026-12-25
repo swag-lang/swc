@@ -1,7 +1,7 @@
 #global public
 #global namespace Threading
 
-using Core.Errors, Math, Time
+using Core.Errors, Swag, Math, Time
 
 // Opaque platform handle of a thread.
 alias ThreadHandle = maybe *const void

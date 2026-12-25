@@ -1,7 +1,7 @@
 #global public
 #global namespace Viewer
 
-using Core, Gui
+using Core, Gui, Pixel
 
 internal func isByteRangeInBounds(count, offset, length: u64)->bool => offset <= count and length <= count - offset
 

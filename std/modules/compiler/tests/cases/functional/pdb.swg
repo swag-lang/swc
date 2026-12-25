@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Swag
 
 // Returns the lines of the function that starts at `start` in the code, each one after its distance to the start.
 func linesOf(module: [..] const u8, start: u32)->String

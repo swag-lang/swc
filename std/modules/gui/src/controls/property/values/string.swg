@@ -1,3 +1,5 @@
+using Core, Pixel
+
 // Font families listed by the FontName editor: the installed ones, enumerated once per process,
 // unless [[Gui.Properties.setFontNames]] supplied the list.
 internal var g_PropSysFonts: Array!{String}

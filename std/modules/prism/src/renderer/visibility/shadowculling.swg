@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Core.Math.Geometry
 
 // Pipelines for a primitive admitted to the seeded shadow cut for this frame.
 struct ShadowSeedPipelines

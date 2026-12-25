@@ -1,5 +1,7 @@
 #global public
 
+using Core
+
 // Names every operation the language spells `Swag.name(...)` and the compiler implements itself.
 //
 // The members follow the byte order of their spelling, which is what the lookup by name relies on.
@@ -74,6 +76,7 @@ enum IntrinsicKind: u8
     RtFlags                      // `Swag.runtimeFlags`
     SafetyPanic                  // `Swag.safetyPanic`
     SetContext                   // `Swag.setContext`
+    ShaderOf                     // `Swag.shaderOf`
     Sin                          // `Swag.sin`
     Sinh                         // `Swag.sinh`
     Sqrt                         // `Swag.sqrt`
@@ -227,6 +230,7 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.RtFlags,                  "runtimeFlags",             0, 0},
     {.SafetyPanic,              "safetyPanic",              2, 2},
     {.SetContext,               "setContext",               1, 1},
+    {.ShaderOf,                 "shaderOf",                 1, 1},
     {.Sin,                      "sin",                      1, 1},
     {.Sinh,                     "sinh",                     1, 1},
     {.Sqrt,                     "sqrt",                     1, 1},

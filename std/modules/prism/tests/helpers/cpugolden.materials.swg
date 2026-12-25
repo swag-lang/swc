@@ -1,6 +1,6 @@
 #global internal
 
-using Core.Math
+using Core.Math, Core, Prism.Vulkan
 
 // A change of the fixture's materials that switches a feature off, so that a test can prove the
 // golden depends on that feature.

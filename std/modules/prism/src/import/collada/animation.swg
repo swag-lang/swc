@@ -1,6 +1,6 @@
 #global namespace Collada
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 // Numbers in all the curves of a document.
 private const MaxCurveValues = 64_u64 * 1024 * 1024

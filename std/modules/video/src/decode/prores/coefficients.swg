@@ -6,7 +6,7 @@
 #global namespace ProRes
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 // Reads bits most significant first. Every bit past the end reads as zero.
 struct BitReader

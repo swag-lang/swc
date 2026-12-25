@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui, Pixel
 
 // QuickStyle icon previews must never mutate the live model shown by the Properties pane.
 #test

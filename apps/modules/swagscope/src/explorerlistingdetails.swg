@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Audio
 
 // Reads tile details after the directory entries are available to browse.
 struct ExplorerListingDetails

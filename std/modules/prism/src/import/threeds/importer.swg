@@ -1,7 +1,7 @@
 #global public
 #global namespace ThreeDs
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 /*
 Imports 3D Studio scenes, the built-in [[Prism.ISceneImporter]] for `.3ds` files.

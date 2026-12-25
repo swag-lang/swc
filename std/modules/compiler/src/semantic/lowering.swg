@@ -20,8 +20,10 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:          SafetyOptions                             // Mistakes the code detects
+    public safety:          SafetyOptions                             // Mistakes the code detects. A device detects none
     public otherSafety:     SafetyOptions                             // The same for the code of the imported modules
+    public arch:            CodeArch                  = .X86_64       // Machine of the code. A device only has the functions that it starts, and what they need
+    public shaders:         [..] const ShaderPlace    = []            // Functions that the device starts, or nothing for all those that `Swag.Shader` marks
     public system:          Swag.TargetOs             = #os           // Value of `#os`
     public hasTests:        bool                      = true          // Check the `#test` functions; they are left out without it
     public needsStart:      bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
@@ -153,6 +155,8 @@ struct LoweredProgram
     // Functions whose code is not whole because of an error, which nothing can call.
     public broken: Array!{u32}
 
+    public shaders: Array!{SpirvShader}     // Code of the functions that a device starts
+
     public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
 
     // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
@@ -173,6 +177,13 @@ struct LoweredProgram
     public withheldNames, withheldOthers: u32
 
     internal lentCount: u32     // First functions of the module, whose code is in the memory of a file
+}
+
+// Names a function of the sources by its declaration.
+struct ShaderPlace
+{
+    public source: u32        // Index in the sources
+    public node:   NodeId     // Its declaration there
 }
 
 // A value given to the program by its name, for `#hastag` and `#gettag`.
@@ -229,7 +240,7 @@ private const LimitsText = """
     {
     var __isInterpreted: u64
     enum TargetOs { Windows, Linux }
-    enum TargetArch { X86_64 }
+    enum TargetArch { X86_64, SpirV }
     enum CompilerCommand { Test, Format, Build }
     #[Swag.EnumFlags]
     enum SafetyWhat: u16
@@ -604,8 +615,18 @@ internal impl Lowering
         program.otherChecks = Semantic.checksOf(options.otherSafety)
         program.context     = options.context
         program.system      = options.system
+        program.machine     = targetFor(options.arch)
+        program.module.arch = options.arch
         program.workers     = options.workers
-        program.hasTests    = options.hasTests
+        if program.machine.isDevice
+        {
+            // A device cannot tell a mistake: a test would only give the driver a path that is never taken.
+            const NoTests = SafetyOptions{overflow: false, bounds: false, math: false, nullness: false, asserts: false, cases: false}
+            program.checks      = Semantic.checksOf(NoTests)
+            program.otherChecks = program.checks
+        }
+
+        program.hasTests = options.hasTests
         program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
         program.isFile          = options.isFile
@@ -689,14 +710,14 @@ internal impl Lowering
 
         // Nothing holds the address of a source between both parts, and nothing moves them after this.
         program.units.reserve(program.units.count + sources.count - first + Semantic.LibrarySources)
-        .sources        = sources
-        .options        = options
-        program.context = options.context
-        program.config  = cast(u64, options.config)
-        program.facts   = options.facts
-        program.proposal = options.proposal
+        .sources              = sources
+        .options              = options
+        program.context       = options.context
+        program.config        = cast(u64, options.config)
+        program.facts         = options.facts
+        program.proposal      = options.proposal
         program.checksClauses = options.checksClauses
-        program.workers = options.workers
+        program.workers       = options.workers
         for i in first
         {
             program.units[i + 1].messages = sources[i].messages
@@ -719,14 +740,20 @@ internal impl Lowering
         }
 
         Semantic.lowerProgram(program, start)
+        if program.machine.isDevice
+        {
+            Semantic.lowerShaders(program, options.shaders)
+        }
+
         Semantic.lowerEnds(program, .isSplit())
+        Semantic.compileShaders(program, sources, options)
     }
 
     private mtd addSource(source: *const LoweringSource, base: *u32)
     {
         let options   = ref .options
         let hasModule = source.module < options.modules.count
-        let isLazy    = hasModule and options.modules[source.module].isImported
+        let isLazy    = hasModule and options.modules[source.module].isImported or .program.machine.isDevice
         .program.placed.add(cast(u32, .program.units.count))
         .program.units.add({source.file, source.syntax, deref base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages, isLoaded: source.isLoaded})
         deref base += cast(u32, source.file.count()) + 1
@@ -740,6 +767,7 @@ internal impl Lowering
         {
             Semantic.lowerLater(ref .program)
             Semantic.lowerEnds(ref .program)
+            Semantic.compileShaders(ref .program, .sources, .options)
         }
 
         Semantic.settleBorrows(ref .program)
@@ -762,7 +790,13 @@ internal impl Lowering
         result.linked      = #move .program.linked
         result.printed     = #move .program.printed
         result.printedRuns = #move .program.printedRuns
+        result.shaders     = #move .program.shaderCode
         result.module      = #move .program.module
+        if .program.machine.isDevice
+        {
+            Semantic.keepShaders(ref result.module)
+        }
+
         return result
     }
 
@@ -773,7 +807,7 @@ internal impl Lowering
         let program = ref .program
         Semantic.settleBorrows(program)
         var result = .conclude(.isSplit())
-        let count   = program.module.functions.count
+        let count  = program.module.functions.count
         split.slots.resize(count)
         split.isAbsent.resize(count)
         split.keys.resize(count)
@@ -792,15 +826,15 @@ internal impl Lowering
         // The strict checkers ask for the end of types that the program does not end, whose code comes with the second part.
         var unwritten: Array!{u32}
         for ref info in program.functions where info.bodyState == .Waiting and
-                                                 info.target < count and
-                                                 info.kind != .Host and
-                                                 info.kind != .Foreign and
-                                                 program.module.functions[info.target].blocks.isEmpty()
+                                                info.target < count and
+                                                info.kind != .Host and
+                                                info.kind != .Foreign and
+                                                program.module.functions[info.target].blocks.isEmpty()
         {
             unwritten.add(info.target)
             if .isSplit() and split.slots[info.target] == 0
             {
-                split.count                += 1
+                split.count += 1
                 split.slots[info.target]    = split.count
                 split.isAbsent[info.target] = true
             }
@@ -830,9 +864,9 @@ internal impl Lowering
             Semantic.settleEnds(program, ref result, false)
         }
 
-        split.slotData    = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
-        split.calls       = program.addData(count, 1, isVariable: true)
-        result.module     = program.module
+        split.slotData = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
+        split.calls    = program.addData(count, 1, isVariable: true)
+        result.module  = program.module
         for target in unwritten
         {
             let function = ref result.module.functions[target]
@@ -911,7 +945,7 @@ internal impl Lowering
             }
         }
 
-        if program.library.contextUnit != 0
+        if program.library.contextUnit != 0 and not program.machine.isDevice
         {
             result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(program, Semantic.startName(program))})
             if program.hasTests and not program.isFile
@@ -951,7 +985,7 @@ internal impl Lowering
                 started += 1
                 result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target, module: program.units[first.unit].module})
 
-            case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
+            case .Normal, .Host, .Foreign, .Device, .PreMain, .Drop, .Equal, .Preset, .View,
                  .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry, .Group:
                 break
             }
@@ -984,7 +1018,7 @@ internal impl Lowering
             }
         }
 
-        if program.library.contextUnit != 0
+        if program.library.contextUnit != 0 and not program.machine.isDevice
         {
             result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(program, Semantic.stopName(program))})
         }

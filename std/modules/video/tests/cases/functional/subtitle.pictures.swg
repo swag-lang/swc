@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Errors, Pixel
+using Core, Core.Errors, Pixel, Swag
 
 // One cue as an independent decoder shows it: the checksum covers the whole canvas, from the top
 // row, in red, green, blue, and alpha bytes.

@@ -1,6 +1,6 @@
 #global namespace ThreeDs
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 const NoIndex = Swag.U32.Max
 

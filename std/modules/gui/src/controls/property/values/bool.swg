@@ -1,3 +1,5 @@
+using Core
+
 internal impl Properties
 {
     mtd refreshBool(item: *PropertiesItem)

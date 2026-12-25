@@ -53,6 +53,7 @@ enum FunctionKind: u8
     Normal        // Called by name
     Host          // Provided by the program that embeds the engine
     Foreign       // Held by a shared library
+    Device        // Computed by a device: a function of `Swag.Gpu` without a body
     Test          // `#test`
     Main          // `#main`
     Run           // `#run`

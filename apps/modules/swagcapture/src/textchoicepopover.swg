@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // The two typography choices of the editor share one popup: a list of fonts with a search field,
 // or a short list of sizes. Both lists use the toolkit's selection, scrolling and focus behavior.
 const TextChoicePadding      = 8.0

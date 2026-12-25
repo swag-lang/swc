@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Renders a sequence of `count` frames of `scene` while the camera orbits four degrees a frame for
 // the first five frames and then holds still, and records the golden `<name>-<frame>` of each

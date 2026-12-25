@@ -1,3 +1,5 @@
+using Core
+
 // Views that outlive what they show, and programs near them that are right.
 
 // Expects `body`, the content of a source, to be refused by the message `id` at the only line that ends with `//!`.

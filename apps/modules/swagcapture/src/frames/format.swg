@@ -1,5 +1,7 @@
 #global namespace Frames
 
+using Core, Pixel
+
 // A frame file holds the pictures of a timed capture. It is written beside the capture while the
 // recording runs and only appended to, so a save of the capture never rewrites it and a recording
 // cut short still holds every frame written before the cut.

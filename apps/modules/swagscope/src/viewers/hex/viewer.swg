@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Hex
 
-using Core, Pixel, Gui
+using Core, Pixel, Gui, Core.Errors
 
 // Describes the raw byte viewer to the host.
 //

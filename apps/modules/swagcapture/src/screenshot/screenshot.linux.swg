@@ -1,5 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 
+using Screen
+
 // X11 root captures include application windows. The controls are kept outside the crop.
 func excludeCaptureChrome(_: *Surface) {}
 

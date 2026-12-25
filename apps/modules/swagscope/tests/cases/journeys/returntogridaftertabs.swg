@@ -1,6 +1,6 @@
 #global private
 
-using Audio, Core, Gui
+using Audio, Core, Gui, Swagscope.Viewers
 
 // Close a solo video tab while it is opening, then close another once it has shown a frame.
 #[Swag.TestTag("integration.application.journey")]

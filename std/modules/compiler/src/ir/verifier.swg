@@ -366,6 +366,77 @@ private impl IrVerifier
                (not readsTarget(op) ? last == inst.a or .fails("operand imm is not a") : .require("imm", last, type))
     }
 
+    mtd requireLanes(type: IrType)->bool => hasLanes(type) or .fails("works on vectors, not on %", nameOf(type))
+
+    // Checks an operation on each lane, whose operands have as many of them as its result.
+    mtd requireEach(inst: *const IrInst)->bool
+    {
+        if inst.detail >= #typeof(IrOp).values.count
+        {
+            return .fails("operation % does not exist", inst.detail)
+        }
+
+        let op     = eachOpOf(inst.detail)
+        let traits = traitsOf(op)
+        let count  = laneCount(inst.type)
+        let last   = cast(u32, inst.imm)
+        if traits & (.Effect | .ReadsList | .LoadsMemory) or not (traits & .ReadsA)
+        {
+            return .fails("operation % does not work on lanes", nameOf(op))
+        }
+
+        if not (traits & .Compares) and
+           op < .ExtendS and
+           op != .Select and
+           not (.require("a", inst.a, inst.type))
+        {
+            return false
+        }
+
+        return .requireLanes(inst.type) and
+               .require("dst", inst.dst, inst.type) and
+               (laneCount(.typeOf(inst.a)) == count or .fails("operand a does not have % lanes", count)) and
+               (traits & .ReadsB ? .require("b", inst.b, .typeOf(inst.a)) : inst.b == inst.a or .fails("operand b is not a")) and
+               (traits & .ReadsImm ? laneCount(.typeOf(last)) == count or .fails("operand imm does not have % lanes", count) : last == inst.a or .fails("operand imm is not a"))
+    }
+
+    mtd requireShuffle(inst: *const IrInst)->bool
+    {
+        let first  = .typeOf(inst.a)
+        let second = .typeOf(inst.b)
+        for i in laneCount(inst.type) where shuffledLane(inst.detail, i) >= laneCount(first) + laneCount(second)
+        {
+            return .fails("lane % does not exist", shuffledLane(inst.detail, i))
+        }
+
+        return .requireLanes(inst.type) and
+               .requireLanes(first) and
+               .requireLanes(second) and
+               .require("dst", inst.dst, inst.type) and
+               ((laneOf(first) == laneOf(inst.type) and laneOf(second) == laneOf(inst.type)) or .fails("the lanes do not have type %", nameOf(laneOf(inst.type))))
+    }
+
+    mtd checkDeviceCall(inst: *const IrInst)->bool
+    {
+        let total = .function.arguments.count
+        if inst.b > total or inst.imm > total - inst.b
+        {
+            return .fails("arguments % to % are out of the % arguments of the function", inst.b, inst.b + #wrap inst.imm, total)
+        }
+
+        if inst.detail >= #typeof(IrDeviceCall).values.count
+        {
+            return .fails("function % of the device does not exist", inst.detail)
+        }
+
+        for i in inst.imm where .function.arguments[inst.b + i] >= .function.values.count
+        {
+            return .fails("argument % is value %, there are % values", i, .function.arguments[inst.b + i], .function.values.count)
+        }
+
+        return inst.dst == NoValue or .require("dst", inst.dst, inst.type)
+    }
+
     mtd requireInteger(type: IrType)->bool => isInteger(type) or .fails("works on integers, not on %", nameOf(type))
     mtd requireFloat(type: IrType)->bool   => isFloat(type) or .fails("works on floats, not on %", nameOf(type))
 
@@ -471,6 +542,38 @@ private impl IrVerifier
 
         case .Packed:
             return .requirePacked(inst)
+
+        case .Each:
+            return .requireEach(inst)
+
+        case .Extract:
+            let source = .typeOf(inst.a)
+            return (hasLanes(source) and inst.detail < laneCount(source) or .fails("% has no lane %", nameOf(source), inst.detail)) and
+                   (type == laneOf(source) or .fails("gives %, not %", nameOf(laneOf(source)), nameOf(type))) and
+                   .require("dst", inst.dst, type)
+
+        case .Insert:
+            return (inst.detail < laneCount(type) or .fails("% has no lane %", nameOf(type), inst.detail)) and
+                   .requireLanes(type) and
+                   .require("dst", inst.dst, type) and
+                   .require("a", inst.a, type) and
+                   .require("b", inst.b, laneOf(type))
+
+        case .Spread:
+            return .requireLanes(type) and
+                   .require("dst", inst.dst, type) and
+                   .require("a", inst.a, laneOf(type))
+
+        case .Shuffle:
+            return .requireShuffle(inst)
+
+        case .Compute, .Device:
+            return .checkDeviceCall(inst)
+
+        case .ResourceAddress:
+            return (inst.detail < .module.device.resources.count or .fails("table % does not exist", inst.detail)) and
+                   .require("dst", inst.dst, .I64) and
+                   .require("a", inst.a, .I32)
 
         case .MemEqual:
             return .require("dst", inst.dst, .I8) and

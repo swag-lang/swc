@@ -1,7 +1,7 @@
 #global public
 #global namespace Subtitle
 
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 // Text subtitle syntax decoded into timed cues.
 enum Format

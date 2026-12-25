@@ -639,6 +639,43 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Function | AttributeUsage.Scope)]
     attr Trusted(reason: string)
 
+    // Names what starts a function that [[Swag.Shader]] marks.
+    enum ShaderStage
+    {
+        Compute     // Runs once for each invocation of a dispatch.
+    }
+
+    // Marks a function that a device starts. The compiler makes a SPIR-V module of it.
+    //
+    // Its parameter, if it has one, is the structure of its push constants. It can use the functions of [[Swag.Gpu]], and
+    // any function of the program whose code has a meaning there: no allocation, no error, no recursion. A processor
+    // cannot call it.
+    // ```swag
+    // #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    // func double(push: DoublePush)
+    // {
+    //     let index  = Swag.Gpu.globalInvocationId().x
+    //     let values = Swag.Gpu.buffer!{f32}(0, 0, push.values)
+    //     values[index] *= 2
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.Function)]
+    attr Shader(stage: ShaderStage)
+
+    // Holds the code of a function that [[Swag.Shader]] marks, for the program to give to a device.
+    struct ShaderCode
+    {
+        name:         string             // Name of the function, and of the entry point of the module.
+        words:        [..] const u32     // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
+        stage:        ShaderStage        // What starts it.
+        workgroup:    [3] u32            // Number of invocations of a workgroup in each direction.
+        constantSize: u32                // Size of the push constants, in bytes, or zero.
+    }
+
+    // Tells how many invocations of a compute [[Swag.Shader]] run together in each direction.
+    #[AttrUsage(AttributeUsage.Function)]
+    attr Workgroup(x: u32, y: u32 = 1, z: u32 = 1)
+
     // Sets the alignment of a struct or a struct field, in bytes.
     #[AttrUsage(AttributeUsage.Struct | AttributeUsage.StructVariable)]
     attr Align(value: u8)

@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Core.Directory, Gui.Properties
 
 // Displays a titled message, an optional technical detail and extension, and caller-defined actions.
 //

@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core, Pixel
 
 // The commands that take a screenshot: the capture modes, the per-monitor captures, and where
 // the result goes.

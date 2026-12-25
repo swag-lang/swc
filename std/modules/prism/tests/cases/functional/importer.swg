@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Returns a scene of `count` nodes that each place one triangle.
 func triangles(count: u32)->Scene

@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // Width of the step number on the mini-bar.
 const StepperWidth = 88.0
 

@@ -1,4 +1,4 @@
-using Core, Video
+using Core, Video, Core.Errors
 
 private func subtitleFixturePath()->String => videoFixturePath("subtitle-sample.srt")
 

@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Gui
+using Core, Gui, Pixel
 
 // The link of a pane: the glyph that starts its bottom line, and what clicking it does. It is the
 // one place of the window where a link is seen, cut and restored.

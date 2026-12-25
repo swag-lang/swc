@@ -1,6 +1,6 @@
 #global namespace Usd
 
-using Core
+using Core, Swag
 
 // Steps that the value clips of a stage can take: each clip of each prim, and each sample.
 private const MaxClipWork = 1_u64 << 28

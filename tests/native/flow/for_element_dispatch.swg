@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // 'for' dispatches on the type of the iterated expression:
 // integer or range -> index loop, anything else -> element iteration.
 

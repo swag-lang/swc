@@ -1,7 +1,7 @@
 #global namespace DebugDraw
 #global public
 
-using Core.Math
+using Core.Math, Core
 
 // Shapes available to in-view debug draws.
 enum HudIcon: u8

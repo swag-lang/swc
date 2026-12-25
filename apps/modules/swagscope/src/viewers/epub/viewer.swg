@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Epub
 
-using Core, Gui, Audio, Video
+using Core, Gui, Audio, Video, Pixel
 
 // Offers the book's declared chapter order before the generic archive structure.
 func viewerPlugin()->Viewer.Plugin
@@ -1707,7 +1707,7 @@ private impl Panel
         }
 
         let metrics  = result.themeMetrics()
-        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics) + Viewer.themeActionButtonSize(metrics) + metrics.action_Gap)
+        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics) + themeActionButtonSize(metrics) + metrics.action_Gap)
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth)
         with result.readAloudButton = Viewer.createActionButton(commands, .Play, .Toggle)
         {

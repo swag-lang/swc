@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Holds the storage that an instruction ends or replaces, on one path at least.
 private struct ChangedPlace

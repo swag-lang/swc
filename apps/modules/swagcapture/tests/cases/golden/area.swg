@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui
 
 // The area overlay of the charter: the desktop dimmed but the chosen zone, a 1 px Voltage edge,
 // what is kept and the size in a mono chip, and the pixel loupe by the

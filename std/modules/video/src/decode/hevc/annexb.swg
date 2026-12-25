@@ -9,7 +9,7 @@
 #global namespace Hevc
 #global internal
 
-using Core, Core.Errors, Pixel
+using Core, Core.Errors, Pixel, Swag
 
 // Sixteen short-term and thirty-two long-term references, with their longest Exp-Golomb values
 // and emulation prevention bytes, fit this prefix.

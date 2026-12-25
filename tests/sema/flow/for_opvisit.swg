@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 alias VisitAlias = SemaFieldVisits
 
 struct SemaFieldVisits

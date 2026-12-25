@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Swag
 
 // Removes the functions and the data that the program cannot reach from `kept`, and puts the others in an order that only
 // depends on what they do.

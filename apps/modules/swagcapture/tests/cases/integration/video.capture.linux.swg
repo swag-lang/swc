@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-using Core, Pixel, Video, Audio
+using Core, Pixel, Video, Audio, Screen
 
 // A late producer submits one held frame for a medium gap and catches up promptly.
 #[Swag.TestTag("integration.capture.pacer")]

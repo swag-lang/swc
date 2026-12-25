@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // The callout bound encloses both the body box and the freely-placed tail tip.
 #test

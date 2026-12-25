@@ -1,7 +1,7 @@
 #global private
 #global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
 
-using Core
+using Core, Core.Math
 
 const Values: [28] f64 = [
     0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, 2.5, -2.5, 3.0, 0.1, 100.25, -100.75, 127.0, 255.0, 65535.0,

@@ -4,7 +4,7 @@
 #global namespace Jxl
 #global private
 
-using Core.Math.Simd
+using Core.Math.Simd, Core.Math
 using Swag, Core
 
 const MaximumTransformSide = 256_u32

@@ -18,6 +18,7 @@ private struct TreeWriter
     plan:    Array!{u32}     // What the tree of each lane does
     step:    u64
     lane:    u32
+    shared:  [4] u32 = NoValue     // Results of this lane that several trees read
     isOdd:   bool     // This lane does one thing differently
 }
 
@@ -40,6 +41,11 @@ impl TreeWriter
     mtd leaf()->u32
     {
         let place = .choose(6)
+        if .shared[0] != NoValue and .choose(4) != 0
+        {
+            return .shared[place % 4]
+        }
+
         switch .choose(6)
         {
         case 0:  return .numbers[place]
@@ -96,6 +102,14 @@ impl TreeWriter
 
         case .Select:
             let other = .leaf()
+            if .choose(3) != 0
+            {
+                // The smaller number or the greater one.
+                let isLess = .choose(2) == 0
+                let op     = .choose(5) == 0 ? IrOp.LeF : .LtF
+                return .b.op(.Select, .F32, a, other, .b.op(op, .F32, isLess ? a : other, isLess ? other : a))
+            }
+
             return .b.op(.Select, .F32, a, other, .condition())
 
         case .BitCast:
@@ -196,13 +210,105 @@ private func buildLanes(seed: u64)->IrModule
     return module
 }
 
+// Writes one or two results for each of two lanes, which can read the same values and be variables.
+private func buildPairs(seed: u64)->IrModule
+{
+    var module: IrModule
+    var w = TreeWriter{b: IrWriter.start(ref module, "pairs", .I64, [.I64, .I64, .I64, .I64]), dice: IrDice{seed + 70_000}}
+    let b = ref w.b
+    w.memory = b.op(.SlotAddress, .I64, b.slot(64, 16))
+    w.bytes  = b.op(.SlotAddress, .I64, b.slot(8))
+    for i in 12_u32
+    {
+        let mixed = b.op(.ShrU, .I64, b.op(.Mul, .I64, i % 4, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)), b.integer(.I64, i * 4))
+        let small = b.op(.And, .I32, b.op(.Truncate, .I32, mixed), b.integer(.I32, 31))
+        b.store(.F32, w.memory, b.op(.IntToFloatS, .F32, b.op(.Sub, .I32, small, b.integer(.I32, 13))), i * 4)
+    }
+
+    b.store(.I64, w.bytes, b.op(.Mul, .I64, 1, b.integer(.I64, 0x1E37_79B9_7F4A_7C15)))
+    for i in 6
+    {
+        w.numbers[i] = b.op(.Load, .F32, w.memory, imm: i * 4 + 16)
+        w.bits[i]    = b.op(.Load, .I8, w.bytes, imm: i)
+    }
+
+    let total = b.value(.F32)
+    b.copy(total, b.float32(1))
+    let isBoth     = w.dice.chance(70)
+    let isVariable = w.dice.chance(50)
+    let trouble    = w.dice.below(5)
+    let depth      = 2 + w.dice.below(4)
+    var results: [2] u32
+    for i in 2
+    {
+        w.step = 0
+        w.lane = cast(u32, i)
+        var parts: [4] u32
+        w.shared[0] = NoValue
+        for k in 4
+        {
+            parts[k] = w.tree(1)
+        }
+
+        w.shared = parts
+
+        let near = w.tree(depth)
+        let far  = isBoth ? w.tree(depth) : near
+        let kept = b.op(.Select, .F32, near, isBoth ? far : total, b.op(.LeF, .F32, near, far))
+        results[i] = isVariable ? b.value(.F32) : kept
+        if isVariable
+        {
+            b.copy(results[i], kept)
+        }
+
+        switch trouble
+        {
+        case 0:  b.store(.F32, w.memory, w.dice.chance(50) ? kept : total, w.dice.below(8) * 4)
+        case 1:  b.copy(results[i], b.op(.AddF, .F32, results[i], total))
+        case 2:  b.copy(total, b.op(.MulF, .F32, total, b.float32(0.5)))
+        case 3:  w.numbers[w.dice.below(6)] = w.dice.chance(50) ? near : far
+        default: break
+        }
+    }
+
+    // An exchange, as when the nearest box is first.
+    let yes  = b.addBlock()
+    let done = b.addBlock()
+    b.branch(b.op(.LtF, .F32, results[1], results[0]), yes, done)
+    b.begin(yes)
+    if isVariable
+    {
+        let old = b.value(.F32)
+        b.copy(old, results[0])
+        b.copy(results[0], results[1])
+        b.copy(results[1], old)
+    }
+
+    b.copy(total, b.op(.AddF, .F32, total, b.float32(2)))
+    b.jump(done)
+    b.begin(done)
+    for value in results
+    {
+        b.copy(total, b.op(.AddF, .F32, b.op(.MulF, .F32, total, b.float32(0.5)), value))
+    }
+
+    var hash = b.op(.ExtendU, .I64, b.op(.BitCast, .I32, b.op(.AddF, .F32, total, b.float32(0))))
+    for i in 6_u64
+    {
+        hash = b.op(.Add, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), b.op(.Load, .I64, w.memory, imm: i * 8))
+    }
+
+    b.ret(hash)
+    return module
+}
+
 #test
 {
     let seeds = seedCount(1500)
-    var packed: u64
-    for seed in seeds
+    var packed: [2] u64
+    for seed in seeds * 2
     {
-        let source = buildLanes(seed)
+        let source = seed % 2 ? buildPairs(seed / 2) : buildLanes(seed / 2)
         let place  = Format.toString("seed %", seed)
         let check  = verifyModule(ref source)
         Swag.require(check.isValid(), check.message.toString())
@@ -210,7 +316,7 @@ private func buildLanes(seed: u64)->IrModule
         var packer: LanePacker
         if packer.run(ref module.functions[0])
         {
-            packed += 1
+            packed[seed % 2] += 1
             let other = verifyModule(ref module)
             Swag.require(other.isValid(), Format.toString("% %", seed, other.message).toString())
             Swag.require(checkModule(ref module, ref source), place.toString())
@@ -220,7 +326,7 @@ private func buildLanes(seed: u64)->IrModule
         Swag.require(checkModule(ref module, ref source), place.toString())
     }
 
-    Swag.require(packed > seeds / 20, Format.toString("%", packed).toString())
+    Swag.require(packed[0] > seeds / 20 and packed[1] > seeds / 20, Format.toString("% %", packed[0], packed[1]).toString())
 }
 
 // Writes `if bits & 1 << place { x = one } else { x = other }`, in the ways a source can.

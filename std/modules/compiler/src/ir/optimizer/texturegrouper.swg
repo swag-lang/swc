@@ -85,7 +85,7 @@ private impl TextureGrouper
         }
 
         let call = deref cast(*const IrDeviceCall, ref inst.detail)
-        return readsTexture(call) and call != .Extent
+        return readsTexels(call)
     }
 
     // Groups the reads from `first` until `last`, where nothing has an effect.

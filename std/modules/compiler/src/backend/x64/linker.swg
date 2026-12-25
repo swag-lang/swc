@@ -78,6 +78,6 @@ private func targetOf(emitter: *const Emitter, layout: Layout, fixup: *const Fix
     case .Context:  return layout.data
     case .Data:     return layout.data + cast(u32, #sizeof(Context))
     case .Host:     return layout.pool + (FirstHost + fixup.target) * 8
-    case .None, .Site, .CodeSize, .FixedData: return 0
+    case .None, .Site, .CodeSize, .FixedData, .FixedCode: return 0
     }
 }

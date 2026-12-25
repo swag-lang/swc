@@ -24,6 +24,13 @@ const Start = """
     func even(n: s32)->bool => n == 0 ? true : odd(n - 1)
     func odd(n: s32)->bool => n == 0 ? false : even(n - 1)
     func apply(call: func(s32)->s32, n: s32)->s32 => call(n) + call(n + 1)
+    var g_Text = "a text of the program"
+    #[Swag.NoInline]
+    func find(text: string)->s32
+    {
+    for name, i in Names { if name == text { return cast(s32, i); } }
+    return -1
+    }
     func area(it: *const Setting)->s32 => it.width * it.height
     func left(n: s32) { g_Left += n; g_Right -= n; }
 
@@ -36,7 +43,7 @@ const End = """
     var p = Point{3, 4}
     var setting: Setting
     left(2)
-    Swag.print(area(ref setting), " ", setting.ratio, " ", setting.name, "\\n")
+    Swag.print(area(ref setting), " ", setting.ratio, " ", setting.name, " ", find(g_Text), " ", find(setting.name), "\\n")
     Swag.print(large(ref p, 5), " ", fibonacci(10), " ", fibonacci(p.x), " ", even(p.y), " ")
     Swag.print(apply(func(n) => n * 3, 2), " ", Names[p.x - 1], " ", g_Left, " ", g_Right, "\\n")
     }
@@ -84,6 +91,9 @@ func replaced(text, from, by: string)->String
     let changes: [..] const {from, by: string} = [
         {"const Names", "\n\nconst Names"},             // The place of every function
         {"\"two\"", "\"twenty\""},                      // The place of the data
+        {"\"three\"", "\"seven\""},                     // A text that only an address in the data leads to
+        {"\"one\", \"two\"", "\"two\", \"one\""},       // The same texts at other places
+        {"\"three\"", "\"first\""},                     // One text for two addresses
         {"5, 8, 13", "5, 9, 13"},                       // Data that the optimizer reads
         {"height: s32 = 480", "height: s32 = 481"},     // A default value, which no code names
         {"\"first\"", "\"other\""},

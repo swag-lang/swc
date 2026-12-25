@@ -62,6 +62,26 @@ impl ShaderReport
 
         return result
     }
+
+    // Returns the number of words of each instruction `op` in the first shader.
+    mtd const lengthsOf(op: SpvOp)->Array!{u32}
+    {
+        var result: Array!{u32}
+        var at    = 5_u64
+        let words = ref .shaders[0].words
+        while at < words.count
+        {
+            let length = words[at] >> 16
+            if words[at] & 0xFFFF == cast(u32, op)
+            {
+                result.add(length)
+            }
+
+            at += length
+        }
+
+        return result
+    }
 }
 
 // Compiles the shaders of a text, which must be right, and gives each module to `spirv-val` where it is installed.

@@ -16,6 +16,9 @@ using Core
 // operands as long as they agree. The numbers that differ are put together, which has a price: only a tree that saves
 // more than that is changed.
 //
+// Two results that agree take the low half of a vector, and the high half repeats them. Two others can come with them,
+// when they read the same values: the near side of two boxes and their far side.
+//
 // What reads the results before the last one is ready waits for the vector. Nothing that touches memory moves over a
 // store. Every number gets the same operations, in the same order.
 struct LanePacker
@@ -23,6 +26,7 @@ struct LanePacker
     private
     {
         first:   u32     // The block
+        width:   u32     // Results to compute at once: two or four
         count:   u32
         reads:   Array!{u32}      // Number of reads of each value
         writes:  Array!{u32}      // Number of instructions that write it
@@ -33,7 +37,8 @@ struct LanePacker
         taken:   Array!{u32}      // Reads of each value that the vectors make useless
         touched: Array!{u32}      // Values that have some
         nodes:   Array!{LaneNode}
-        tried:   Array!{u64}     // Shapes that did not make a vector
+        tried:   Array!{u64}         // Shapes that did not make a vector
+        pairs:   Array!{[2] u32}     // Results that two lanes do not pay for alone
         code:    Array!{IrInst}
         packed:  Array!{IrInst}
     }
@@ -81,9 +86,11 @@ impl LanePacker
                 isCounted = true
             }
 
-            if .packBlock(function, number)
+            // Four results first: two of them would keep the others out.
+            for width in [Lanes, Lanes / 2]
             {
-                isChanged = true
+                .width    = width
+                isChanged = .packBlock(function, number) or isChanged
             }
         }
 
@@ -300,6 +307,12 @@ private impl LanePacker
                     shape ^= shape >> 29
                 }
 
+                if inst.op == .Select and .isExtremum(function, inst)
+                {
+                    // The smaller number and the greater one read the same values.
+                    shape += .instOf(function, cast(u32, inst.imm)).a == inst.a ? 1 : 2
+                }
+
                 .shapes[k] = shape
             }
         }
@@ -307,6 +320,7 @@ private impl LanePacker
 
     mtd findPack(function: *IrFunction, number: u32)->bool
     {
+        .pairs.clear()
         var k = .count
         while k > 0
         {
@@ -315,14 +329,13 @@ private impl LanePacker
             let shape = .shapes[k]
             if inst.type != .F32 or
                not isLaneWork(inst) or
-               inst.op == .Select or
                .writes[inst.dst] != 1 or
                .tried.contains(shape)
             {
                 continue
             }
 
-            // The three before that end the same way.
+            // The ones before that end the same way.
             var roots: [Lanes] u32
             roots[Lanes - 1] = k
             var left = Lanes - 1
@@ -339,12 +352,14 @@ private impl LanePacker
                 }
             }
 
-            if left
+            if .width == Lanes and not left and inst.op != .Select and .tryPack(function, number, roots)
             {
-                continue
+                return true
             }
 
-            if .tryPack(function, number, roots)
+            if .width == Lanes / 2 and
+               left <= Lanes / 2 and
+               .packPairs(function, number, [roots[2], roots[3]])
             {
                 return true
             }
@@ -355,24 +370,57 @@ private impl LanePacker
         return false
     }
 
-    mtd tryPack(function: *IrFunction, number: u32, roots: [Lanes] u32)->bool
+    // Computes two results at once, alone or with two others that read the same values.
+    mtd packPairs(function: *IrFunction, number: u32, pair: [2] u32)->bool
     {
-        var lanes: [Lanes] u32
-        for i in Lanes
+        const MaxPairs = 6
+
+        if .tryPack(function, number, [pair[0], pair[1], pair[0], pair[1]])
         {
-            lanes[i] = function.code[.first + roots[i]].dst
+            return true
         }
 
+        for other in .pairs where other[0] != pair[1] and other[1] != pair[0] and other[1] - pair[0] < MaxReach
+        {
+            if .tryPack(function, number, [pair[0], pair[1], other[0], other[1]])
+            {
+                return true
+            }
+        }
+
+        if .pairs.count < MaxPairs and function.code[.first + pair[0]].op != .MulF
+        {
+            .pairs.add(pair)
+        }
+
+        return false
+    }
+
+    mtd tryPack(function: *IrFunction, number: u32, roots: [Lanes] u32)->bool
+    {
+        var results: [2] u32
+        var isFound = true
         .nodes.clear()
-        let root    = .pack(function, lanes, 0)
-        var isFound = root != NoValue and
-                      .nodes[root].kind == .Work and
-                      .measure(function, roots) >= MinGain and
-                      .findLate(function, roots) and
-                      .areReady(function, roots[Lanes - 1])
+        for i in Lanes / .width
+        {
+            var lanes: [Lanes] u32
+            for k in Lanes
+            {
+                lanes[k] = function.code[.first + roots[i * .width + k % .width]].dst
+            }
+
+            results[i] = .pack(function, lanes, 0)
+            isFound    = isFound and results[i] != NoValue and .nodes[results[i]].kind == .Work
+        }
+
+        let last = Math.max(roots[1], roots[Lanes - 1])
+        isFound = isFound and
+                  .measure(function, roots) >= MinGain and
+                  .findLate(function, roots, last) and
+                  .areReady(function, last)
         if isFound
         {
-            .rebuild(function, number, roots, root)
+            .rebuild(function, number, last, results[until Lanes / .width])
         }
 
         for value in .touched
@@ -661,10 +709,11 @@ private impl LanePacker
     mtd measure(function: *IrFunction, roots: [Lanes] u32)->s32
     {
         reset(ref .isGone, .count, false)
-        var gain = 1 - cast(s32, Lanes)
-        for root in roots
+        var gain = 0_s32
+        for root, i in roots where not .isGone[root]
         {
-            gain += .remove(function, root)
+            // The first result of each vector is there already.
+            gain += .remove(function, root) - (i % .width ? 1 : 0)
         }
 
         // What reads a node comes after it.
@@ -721,10 +770,11 @@ private impl LanePacker
 
         switch inst.op
         {
-        case .DivF, .SqrtF:      return 3
-        case .Select, .Xor:      return 2
-        case .BitCast, .ExtendU: return 0
-        default: return 1
+        case .DivF, .SqrtF: return 3
+        case .Select:       return .isExtremum(function, inst) ? 1 : 2
+        case .Xor:          return 2
+        case .BitCast, .ExtendU, .LtF: return 0
+        default:            return 1
         }
     }
 
@@ -738,13 +788,19 @@ private impl LanePacker
         case .Shared:
             return .constantOf(function, node.lanes[0]) != null ? 0 : 1
 
-        case .Row, .Mask:
+        case .Row:
             return 1
+
+        case .Mask:
+            return .instOf(function, node.lanes[0]).op == .LtF ? 0 : 1
 
         case .Apart:
             if .isTwice(node.lanes)
             {
-                return 2
+                // The first number can come from memory in every lane.
+                return .width < Lanes and
+                       .isLoaded(function, node.lanes[0]) and
+                       .isLoaded(function, node.lanes[1]) ? 1 : 2
             }
 
             let isWhole = function.values[node.lanes[0]] != .F32
@@ -758,8 +814,41 @@ private impl LanePacker
 
         default:
             let op = .instOf(function, node.lanes[0]).op
-            return op == .DivF or op == .SqrtF ? 3 : op == .Select ? 2 : 1
+            return op == .DivF or op == .SqrtF ? 3 : op == .Select and .extremumOf(function, node) == null ? 2 : 1
         }
+    }
+
+    // Tells whether only the vectors would read what this load gives.
+    mtd isLoaded(function: *IrFunction, value: u32)->bool
+    {
+        return .homes[value] != NoValue and .instOf(function, value).op == .Load and .reads[value] == 1
+    }
+
+    // Tells whether `inst` keeps the smaller or the greater of the two numbers that its condition compares.
+    mtd isExtremum(function: *IrFunction, inst: *const IrInst)->bool
+    {
+        let test = .homes[cast(u32, inst.imm)] != NoValue ? .instOf(function, cast(u32, inst.imm)) : null
+        return inst.op == .Select and
+               test != null and
+               test.op == .LtF and
+               test.type == .F32 and
+               ((test.a == inst.a and test.b == inst.b) or (test.a == inst.b and test.b == inst.a))
+    }
+
+    // Returns the condition of a choice that keeps the smaller or the greater numbers, or null.
+    mtd extremumOf(function: *IrFunction, node: *const LaneNode)->maybe *const LaneNode
+    {
+        if node.operands[2] == NoValue
+        {
+            return null
+        }
+
+        let mask = ref .nodes[node.operands[2]]
+        let isIt = mask.kind == .Mask and
+                   .instOf(function, mask.lanes[0]).op == .LtF and
+                   ((mask.operands[0] == node.operands[0] and mask.operands[1] == node.operands[1]) or
+                    (mask.operands[0] == node.operands[1] and mask.operands[1] == node.operands[0]))
+        return isIt ? mask : null
     }
 
     // Tells whether the second half of the lanes is the first one.
@@ -769,12 +858,11 @@ private impl LanePacker
 // The order.
 private impl LanePacker
 {
-    // Finds what must wait for the vector, which takes the place of the last root. Tells whether it can.
-    mtd findLate(function: *IrFunction, roots: [Lanes] u32)->bool
+    // Finds what must wait for the vectors, which take the place of the last root. Tells whether it can.
+    mtd findLate(function: *IrFunction, roots: [Lanes] u32, last: u32)->bool
     {
         reset(ref .isLate, .count, false)
-        let last = roots[Lanes - 1]
-        for k in roots[0] until last where not .isGone[k]
+        for k in Math.min(roots[0], roots[2]) until last where not .isGone[k]
         {
             let inst   = ref function.code[.first + k]
             var isLate = false
@@ -793,7 +881,7 @@ private impl LanePacker
             let traits = traitsOf(inst.op)
             if traits & (.Effect | .Divides | .LoadsMemory) or
                not writesValue(inst) or
-               .writes[inst.dst] != 1
+               (.writes[inst.dst] != 1 and .isUsed(function, inst.dst, k, last))
             {
                 return false
             }
@@ -825,7 +913,28 @@ private impl LanePacker
         return false
     }
 
-    // Tells whether an instruction between `from` and `until` changes `value`.
+    // Tells whether an instruction between `from` and `last` reads `value` or changes it.
+    mtd isUsed(function: *IrFunction, value, from, last: u32)->bool
+    {
+        for k in from + 1 until last
+        {
+            let inst   = ref function.code[.first + k]
+            var isRead = inst.dst == value
+            visitReads(function, inst)
+            {
+                isRead = isRead or deref operand == value
+            }
+
+            if isRead
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether an instruction between `from` and `last` changes `value`.
     mtd isWritten(function: *IrFunction, value, from, last: u32)->bool
     {
         if .writes[value] == 1
@@ -886,21 +995,23 @@ private impl LanePacker
 // The new code.
 private impl LanePacker
 {
-    mtd rebuild(function: *IrFunction, number: u32, roots: [Lanes] u32, root: u32)
+    mtd rebuild(function: *IrFunction, number, last: u32, results: [..] const u32)
     {
         .packed.clear()
-        let last     = roots[Lanes - 1]
         let position = function.code[.first + last].position
         for k in .count
         {
             if k == last
             {
                 .writeNodes(function, position)
-                for i in Lanes
+                for root in results
                 {
-                    let vector = .nodes[root].result
-                    let detail = packedDetail(.Extract, .F32, false, cast(u8, i))
-                    .packed.add(IrInst{op: .Packed, type: .F32, dst: .nodes[root].lanes[i], a: vector, b: vector, imm: vector, detail: detail, position: position})
+                    for i in .width
+                    {
+                        let vector = .nodes[root].result
+                        let detail = packedDetail(.Extract, .F32, false, cast(u8, i))
+                        .packed.add(IrInst{op: .Packed, type: .F32, dst: .nodes[root].lanes[i], a: vector, b: vector, imm: vector, detail: detail, position: position})
+                    }
                 }
 
                 for i in last where .isLate[i]
@@ -1010,6 +1121,13 @@ private impl LanePacker
 
         case .Select:
             let mask = ref .nodes[node.operands[2]]
+            if .extremumOf(function, node)
+            {
+                // `a < b ? a : b`, or `b < a ? a : b`: both give the second operand to numbers that have no order.
+                next.detail = packedDetail(mask.operands[0] == node.operands[0] ? .MinS : .MaxS, .F32, false)
+                break
+            }
+
             next.a      = mask.isInverted ? b : a
             next.b      = mask.isInverted ? a : b
             next.imm    = mask.result
@@ -1099,8 +1217,8 @@ private impl LanePacker
             result = .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: lane, imm: result, detail: detail, position: position})
         }
 
-        // The low half again.
-        return isTwice ? .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: result, imm: result, detail: packedDetail(.UnpackLow, .I64, false), position: position}) : result
+        // The low half again, for what reads it.
+        return isTwice and .width == Lanes ? .emit(function, IrInst{op: .Packed, type: .V128, dst: NoValue, a: result, b: result, imm: result, detail: packedDetail(.UnpackLow, .I64, false), position: position}) : result
     }
 
     // Adds an instruction that computes a new value.

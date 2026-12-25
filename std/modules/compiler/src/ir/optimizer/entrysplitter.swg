@@ -8,6 +8,9 @@ using Core
 // many registers first, even to return at once. The rest becomes another function, that the first one ends by calling: the
 // machine code jumps there, and the short way needs no frame.
 //
+// The first turn of a loop can be the short way, as in a function whose last call to itself became a jump: the rest keeps the
+// loop, and the start of its body is there twice.
+//
 // It adds functions at the end of the module. Call it after the optimizer, and not when a debugger shows the variables. A program for
 // Windows passes fewer values in registers.
 //
@@ -75,23 +78,27 @@ private const MaxEntryInsts  = 40_u32
 
 private struct EntrySplitter
 {
-    skipper:   EntrySkipper
-    isWindows: bool
-    arrivals:  Array!{u32}      // Jumps to each block
-    seen:      Array!{u32}      // The ones that come from the short way
-    places:    Array!{u32}      // New index of each block, or `NoValue`
-    inRest:    Array!{bool}     // Blocks of the rest
-    pending:   Array!{u32}
-    writes:    Array!{u32}     // Definitions of each value
-    origins:   Array!{u32}     // Instruction of the short way that writes each value, or `NoValue`
-    isPassed:  Array!{bool}
-    passed:    Array!{u32}     // Values that the rest receives
-    repeated:  Array!{u32}     // Instructions of the short way that the rest does again
-    entry:     Array!{u32}     // Blocks of the short way
-    exits:     [MaxExits] u32
-    exitCount: u32
-    code:      Array!{IrInst}
-    blocks:    Array!{IrBlock}
+    skipper:    EntrySkipper
+    isWindows:  bool
+    arrivals:   Array!{u32}      // Jumps to each block
+    turns:      Array!{u32}      // The ones that come from a later block
+    seen:       Array!{u32}      // The ones that come from the short way
+    places:     Array!{u32}      // New index of each block, or `NoValue`
+    inRest:     Array!{bool}     // Blocks of the rest
+    pending:    Array!{u32}
+    writes:     Array!{u32}     // Definitions of each value
+    origins:    Array!{u32}     // Instruction of the short way that writes each value, or `NoValue`
+    isPassed:   Array!{bool}
+    isSeen:     Array!{bool}
+    passed:     Array!{u32}     // Values that the rest receives
+    repeated:   Array!{u32}     // Instructions of the short way that the rest does again
+    entry:      Array!{u32}     // Blocks of the short way
+    exits:      [MaxExits] u32
+    exitCount:  u32
+    isRepeated: bool     // Blocks of the short way are in the rest too
+    single:     u32      // Blocks of the longest short way that leads to one place, or zero
+    code:       Array!{IrInst}
+    blocks:     Array!{IrBlock}
 }
 
 private impl EntrySplitter
@@ -112,10 +119,14 @@ private impl EntrySplitter
         }
 
         .countArrivals(function)
-        if .arrivals[0] or
-           not .findEntry(function) or
-           not .findRest(function) or
-           not .findPassed(function)
+        if .arrivals[0]
+        {
+            return false
+        }
+
+        // With several places to go to, the rest can need too much: stop at the last test that leads to only one.
+        if not .findCut(function, MaxEntryBlocks) and
+           (.single == 0 or not .findCut(function, .single))
         {
             return false
         }
@@ -130,6 +141,8 @@ private impl EntrySplitter
         .buildEntry(function)
         return true
     }
+
+    mtd findCut(function: *IrFunction, limit: u32)->bool => .findEntry(function, limit) and .findRest(function) and .findPassed(function)
 
     // Tells whether a block does nothing that needs a frame.
     mtd const isLight(function: *const IrFunction, index: u32)->bool
@@ -169,38 +182,49 @@ private impl EntrySplitter
     mtd countArrivals(function: *IrFunction)
     {
         reset(ref .arrivals, function.blocks.count, 0)
+        reset(ref .turns, function.blocks.count, 0)
         for i in cast(u32, function.blocks.count)
         {
             let next = successorsOf(function.terminatorOf(i))
             for k in next.count
             {
-                .arrivals[k ? next.second : next.first] += 1
+                let target = k ? next.second : next.first
+                .arrivals[target] += 1
+                .turns[target]    += target <= i ? 1 : 0
             }
         }
     }
 
-    // Finds the blocks of the short way: only it leads to them, and one of its ends returns.
-    mtd findEntry(function: *IrFunction)->bool
+    // Finds the blocks of the short way: only it leads to them, or the end of a loop that stays in the rest, and one of its ends
+    // returns. There are at most `limit` ones.
+    mtd findEntry(function: *IrFunction, limit: u32)->bool
     {
+        .single = 0
         reset(ref .seen, function.blocks.count, 0)
         .entry.clear()
         var kept  = 0_u64
         var insts = 0_u32
         for i in cast(u32, function.blocks.count)
         {
-            if i and (not .seen[i] or .seen[i] != .arrivals[i] or not .isLight(function, i))
+            if i and (not .seen[i] or .seen[i] != .arrivals[i] - .turns[i] or not .isLight(function, i))
             {
                 continue
             }
 
             insts += function.blocks[i].count
-            if .entry.count == MaxEntryBlocks or insts > MaxEntryInsts
+            if .entry.count == limit or insts > MaxEntryInsts
             {
                 break
             }
 
-            .entry.add(i)
             let next = successorsOf(function.terminatorOf(i))
+            if (next.count > 0 and next.first <= i) or (next.count > 1 and next.second <= i)
+            {
+                // It ends a turn.
+                break
+            }
+
+            .entry.add(i)
             for k in next.count
             {
                 .seen[k ? next.second : next.first] += 1
@@ -208,7 +232,8 @@ private impl EntrySplitter
 
             if .findExits(function)
             {
-                kept = .entry.count
+                kept    = .entry.count
+                .single = .exitCount == 1 ? cast(u32, kept) : .single
             }
         }
 
@@ -330,6 +355,12 @@ private impl EntrySplitter
             {
                 .origins[function.code[i].dst] = i
             }
+        }
+
+        .isRepeated = false
+        for block in .entry
+        {
+            .isRepeated = .isRepeated or .inRest[block]
         }
 
         .passed.clear()
@@ -463,6 +494,11 @@ private impl EntrySplitter
         }
 
         .isPassed[value] = true
+        if .isRepeated and not .isLive(function, value)
+        {
+            return
+        }
+
         if origin != NoValue and .writes[value] == 1 and value >= function.paramCount
         {
             switch function.code[origin].op
@@ -476,29 +512,79 @@ private impl EntrySplitter
             }
         }
 
-        if value >= function.paramCount and .startsConstant(function, value, origin)
+        if value >= function.paramCount and .startsSimply(function, value, 0)
         {
-            if function.code[origin].op == .Copy
-            {
-                .pass(function, function.code[origin].a)
-            }
-
-            .repeated.add(origin)
+            .repeat(function, value)
             return
         }
 
         .passed.add(value)
     }
 
-    // Tells whether the short way only writes the variable `value` at `origin`, with a constant.
-    mtd startsConstant(function: *IrFunction, value, origin: u32)->bool
+    // Tells whether the rest can read what `value` has at its start, when blocks of the short way are there too.
+    mtd isLive(function: *IrFunction, value: u32)->bool
     {
-        let inst = ref function.code[origin]
+        reset(ref .isSeen, function.blocks.count, false)
+        .pending.clear()
+        for i in .exitCount
+        {
+            .pending.add(.exits[i])
+        }
+
+        while not .pending.isEmpty()
+        {
+            let block = .pending.popBack()
+            if .isSeen[block]
+            {
+                continue
+            }
+
+            .isSeen[block] = true
+            let info      = function.blocks[block]
+            var isWritten = false
+            for i in info.first until info.first + info.count where not isWritten
+            {
+                let inst   = ref function.code[i]
+                var isRead = false
+                visitReads(function, inst)
+                {
+                    isRead = isRead or deref operand == value
+                }
+
+                if isRead
+                {
+                    return true
+                }
+
+                isWritten = writesValue(inst) and inst.dst == value
+            }
+
+            if not isWritten
+            {
+                let next = successorsOf(function.terminatorOf(block))
+                for k in next.count
+                {
+                    .pending.add(k ? next.second : next.first)
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether the short way only writes `value` once, with a constant, a parameter or the copy of such a value.
+    mtd startsSimply(function: *IrFunction, value, depth: u32)->bool
+    {
+        const MaxCopies = 3_u32
+
+        if .origins[value] == NoValue or depth > MaxCopies
+        {
+            return false
+        }
+
+        let inst = ref function.code[.origins[value]]
         if inst.op != .Const and
-           (inst.op != .Copy or
-            .origins[inst.a] == NoValue or
-            .writes[inst.a] != 1 or
-            function.code[.origins[inst.a]].op != .Const)
+           (inst.op != .Copy or not .isFixed(function, inst.a) and not .startsSimply(function, inst.a, depth + 1))
         {
             return false
         }
@@ -514,6 +600,41 @@ private impl EntrySplitter
         }
 
         return count == 1
+    }
+
+    // Tells whether `value` is a parameter that the short way does not change.
+    mtd const isFixed(function: *const IrFunction, value: u32)->bool => value < function.paramCount and .origins[value] == NoValue
+
+    // Makes the rest write again what the short way gave to `value`, after what it reads.
+    mtd repeat(function: *IrFunction, value: u32)
+    {
+        let origin = .origins[value]
+        for other in .repeated where other == origin
+        {
+            return
+        }
+
+        let inst = ref function.code[origin]
+        if inst.op == .Copy and not .isFixed(function, inst.a)
+        {
+            .repeat(function, inst.a)
+        }
+        else if inst.op == .Copy
+        {
+            var isThere = false
+            for other in .passed where other == inst.a
+            {
+                isThere = true
+            }
+
+            .isPassed[inst.a] = true
+            if not isThere
+            {
+                .passed.add(inst.a)
+            }
+        }
+
+        .repeated.add(origin)
     }
 
     mtd buildRest(function, rest: *IrFunction)

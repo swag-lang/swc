@@ -60,6 +60,12 @@ application would, and mixes calls, branches, tables and structs:
 | `lexer` | Cuts 24 MB of source code into tokens: classes of letters, keywords, a table of names |
 | `knapsack` | Fills a bag with the best of 1,500 items: a table updated from its end |
 | `bvh` | Builds a tree of boxes over 20,000 balls, and follows 250,000 rays in it |
+| `radix` | Sorts 4 million pairs of u32 by the bytes of their key, in four passes |
+| `floyd` | Finds the shortest ways between all pairs of 900 places: a minimum of sums of s32 |
+| `stencil` | Moves a wave over a grid of a million f32: a sum of four neighbours |
+| `adpcm` | Codes 12 million samples of sound on four bits, and reads them back: each one needs the one before |
+| `aes` | Encrypts 6 million blocks with AES-128, by lookups in four tables |
+| `expr` | Computes a tree of 398 operations for 360,000 points, with a recursive `switch` |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
 [the performance page](../../reference/modules/web/src/performance.md) reports:

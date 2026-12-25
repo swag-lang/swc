@@ -243,7 +243,7 @@ private impl FlowStructure
             .join(ref list, {node, node})
 
         case .Return:
-            .join(ref list, .listOf({kind: .Return}))
+            .join(ref list, .listOf({kind: .Return, block: block}))
 
         default:
             .join(ref list, .listOf({kind: .Stop}))

@@ -97,7 +97,7 @@ struct Writer
 
 impl Writer
 {
-    internal var encoders: Array!{EncoderDesc}
+    internal var encoders: SharedList!{EncoderDesc}
 
     // Registers an encoder type unless it is already present.
     //
@@ -120,12 +120,7 @@ impl Writer
             return
         }
 
-        for encoder in encoders where encoder.type == type
-        {
-            return
-        }
-
-        encoders.add(EncoderDesc{itf.format(), type})
+        encoders.addOnce({itf.format(), type}, func|type|(encoder) => encoder.type == type)
     }
 
     // Returns the format written by each registered encoder, in registration order.
@@ -135,7 +130,7 @@ impl Writer
     func encodableFormats()->Array!{StreamFormat}
     {
         var result: #returntype
-        result.reserve(BuiltinEncoders.count + encoders.count)
+        result.reserve(BuiltinEncoders.count + encoders.count())
         for codec in BuiltinEncoders
         {
             result.add(codec.format)
@@ -160,7 +155,7 @@ impl Writer
             return codec
         }
 
-        for ref encoder in encoders where encoder.format.matches(fileName)
+        for encoder in encoders where encoder.format.matches(fileName)
         {
             return encoder
         }

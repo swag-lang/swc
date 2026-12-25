@@ -216,15 +216,17 @@ enum RawKind: u8
     Const       // `#unconst`
     Slice       // A slice or a text made from an address and a count
     Foreign     // The call of a foreign function
+    Memory      // A copy, a clear or a comparison of bytes that no type or no count proves
+    Bare        // The call of a function of a source that is not strict, with an address without a type
 }
 
 // Tells where a strict source has such an operation.
 struct RawMark
 {
-    at:     u32         // Index of the instruction that follows
-    unit:   u32         // Source
-    start:  u32         // Byte offset
-    length: u32         // Byte length
+    at:     u32     // Index of the instruction that follows
+    unit:   u32     // Source
+    start:  u32     // Byte offset
+    length: u32     // Byte length
     kind:   RawKind
     value:  IrValue     // Address that leads to the element, or `NoValue`
 }

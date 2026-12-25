@@ -599,6 +599,16 @@ namespace Swag
     #[AttrUsage(AttributeUsage.File)]
     attr StrictSafety()
 
+    // Gives the clause `never locks` to each function of the file that has no clause `locks`, `waits` or `never` about them.
+    //
+    // It is checked as the clause is: in a file with [[Swag.StrictSafety]], a function that takes a lock says so. A closure has
+    // no clause: what it takes counts for the function that calls it.
+    // ```swag
+    // #global #[Swag.StrictSafety, Swag.NeverLocks]
+    // ```
+    #[AttrUsage(AttributeUsage.File)]
+    attr NeverLocks()
+
     // Marks a function or a block whose safety somebody read instead of the compiler.
     //
     // `reason` says why it is right, for the next reader, and cannot be empty. `swc audit` lists these

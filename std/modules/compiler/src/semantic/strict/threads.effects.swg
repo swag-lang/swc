@@ -28,6 +28,7 @@ enum ThreadCall: u8
     Test            // Looks for a mistake while the program runs, in some configurations only
     Request         // Asks an allocator for memory
     Release         // Ends what a closure owns
+    Once            // Takes the lock of a `Swag.Once`, and runs the closure that it receives under it
 }
 
 // Tells what a call does with the locks and the other tasks.
@@ -849,7 +850,7 @@ impl ThreadEffects
         for i in reversed(marks.fields.count)
         {
             let field = ref marks.fields[i]
-            if isLock(program, field.type) and (field.address == lock and field.offset == 0 or places.placeOf(field.address).at(field.offset).isSame(place))
+            if (isLock(program, field.type) or isOnce(program, field.type)) and (field.address == lock and field.offset == 0 or places.placeOf(field.address).at(field.offset).isSame(place))
             {
                 let owner  = program.types.kindOf(field.owner) == .Struct ? program.types.structOf(field.owner).symbol : 0_u32
                 let holder = owner == 0 ? module : moduleOf(program, program.symbols[owner].unit)
@@ -1399,7 +1400,12 @@ private impl ThreadEffects
                 item.waits = item.waits or effect.waits or .items[callee].call == .WaitUntil
                 item.floor = .levels.lowest(item.floor, effect.floor)
 
-            case .None:
+            case .Once, .None:
+                if .items[callee].call == .Once and not .isOwnLock(program, step.function, code, inst)
+                {
+                    item.level = .levels.lowest(item.level, .levelTaken(program, step.function, code, inst))
+                }
+
                 if .items[callee].state == .Unknown and not .isSaid(program, callee)
                 {
                     // Its effect comes first, then this call again.
@@ -1610,6 +1616,18 @@ func isLock(program: *const Program, type: TypeId)->bool
     return (name == "Mutex" or name == "RWLock") and program.names.get(program.symbols[symbol.parent].name) == "Swag"
 }
 
+// Returns whether a type is a `Swag.Once`, which starts with its lock.
+private func isOnce(program: *const Program, type: TypeId)->bool
+{
+    if program.types.kindOf(type) != .Struct
+    {
+        return false
+    }
+
+    let symbol = ref program.symbols[program.types.structOf(type).symbol]
+    return program.names.get(symbol.name) == "Once" and moduleOf(program, symbol.unit) == RuntimeModule
+}
+
 // Returns whether a parameter receives a closure, which can own what it captured.
 func isClosureParam(program: *const Program, type: TypeId)->bool
     where never writes
@@ -1711,6 +1729,7 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"",          "keepError",           .Request},
     {"",          "dropError",           .Request},
     {"MovedFunc", "opDrop",              .Release},
+    {"Once",      "get",                 .Once},
     {"",          "__openBorrow",        .Test},
     {"",          "__guardWrite",        .Test},
     {"",          "__guardRange",        .Test},

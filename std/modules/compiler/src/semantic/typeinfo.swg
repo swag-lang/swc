@@ -1570,6 +1570,11 @@ func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Op
         return body.reject(.SemaErrInvalidMkanyPtr, node, {"type", program.typeName(value.type)}, {"requested-type", program.typeName(wanted)})
     }
 
+    if wanted == Native.Invalid or given != program.types.plainOf(wanted)
+    {
+        markRaw(body, .Type, node)
+    }
+
     let result = program.types.withFlags(Native.Any, record.flags & (TypeFlags.Const | .Maybe))
     return value.kind == .Data and info.kind == .Data
            ? Operand.data(result, value.bits, info.bits)

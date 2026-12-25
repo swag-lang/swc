@@ -247,6 +247,25 @@ func readClauses(body: *Body, index: u32)
     program.clauses.add(clauses.toSlice())
 }
 
+// Gives `never locks` to a function without a clause about the locks, as `Swag.NeverLocks` of its source says.
+func addNeverLocks(program: *Program, index: u32)
+{
+    let info = program.function(index)
+    if info.isLambda or
+       info.kind != .Normal and info.kind != .Prototype or
+       info.never & (Effects.Locks | .Waits) != .Zero
+    {
+        return
+    }
+
+    for ref clause in program.clauses[info.firstClause until info.firstClause + info.clauseCount] where clause.kind == .Locks or clause.kind == .Waits
+    {
+        return
+    }
+
+    info.never |= .Locks
+}
+
 private func kindOfWord(word: string)->ClauseKind
 {
     switch word

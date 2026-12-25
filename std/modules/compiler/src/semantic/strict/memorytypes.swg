@@ -86,10 +86,13 @@ impl StructFacts
 
             // The address in a lock is what the system keeps of it.
             let isLock = (Utf8.startsWith(name, "Mutex") or name == "RWLock" or name == "Condition") and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
+
+            // Strict code makes nothing of an address without a type. A field of other code still tells what it is given.
+            let isStrict = layout.symbol != 0 and program.units[program.symbols[layout.symbol].unit].isStrict
             for k in layout.firstField until layout.firstField + layout.fieldCount
             {
                 .isHandled[k] = isTable
-                .uses[k]      = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
+                .uses[k]      = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], isStrict, allocator)
                 .hasAnyUp     = .hasAnyUp or .uses[k] == .Up
                 .hasLists     = .hasLists or .uses[k] == .Owned and TypeTable.isAggregate(types.kindOf(types.plainOf(types.fields[k].type)))
             }
@@ -182,7 +185,7 @@ func staysAlways(types: *const TypeTable, type, allocator: TypeId)->bool
     }
 }
 
-private func useOf(program: *Program, field: *const Field, isInOwner: bool, allocator: TypeId)->AddressUse
+private func useOf(program: *Program, field: *const Field, isInOwner, isStrict: bool, allocator: TypeId)->AddressUse
 {
     let types = ref program.types
     let type  = types.plainOf(field.type)
@@ -200,17 +203,20 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
         }
     }
 
-    if staysAlways(types, type, allocator)
+    if staysAlways(types, type, allocator) or isStrict and isBareAddress(types, type)
     {
         return .None
     }
 
     switch kind
     {
-    case .Pointer, .BlockPointer:   return isInOwner ? .Owned : .View
+    case .Pointer, .BlockPointer: return isInOwner ? .Owned : .View
+
     case .Slice, .CString, .String,
-         .Any, .Interface:          return .View
-    default:                        return .None
+         .Any, .Interface:
+        return .View
+
+    default: return .None
     }
 }
 

@@ -750,6 +750,10 @@ private impl ThreadChecker
             .meet(at, {level: body == NoValue ? AnyLevel : effects.of(program, body).level}, "waitUntil")
             return
 
+        case .Once:
+            .makeOnce(at, inst, callee)
+            return
+
         case .Release:
             let ended = effects.releaseOf(program, ref .places, first)
             .meet(at, ended == NoValue ? ThreadEffect{level: AnyLevel, runs: true} : effects.of(program, ended), nameOfCallee(program, callee).toString())
@@ -806,6 +810,21 @@ private impl ThreadChecker
 
             .meet(at, effect, "this value")
         }
+    }
+
+    // Takes the lock of a `Swag.Once`, runs its closure, and gives the lock back.
+    mtd makeOnce(at: u32, inst: *const IrInst, callee: u32)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
+        let info     = ref program.functions[callee]
+        let lock     = .places.argumentOf(inst, argumentOf(program, info, 0))
+        let place    = .places.placeOf(.places.argumentOf(inst, argumentOf(program, info, 1)))
+        let body     = effects.closureAt(program, ref .places, place)
+        .take(at, lock, false)
+        .meet(at, body == NoValue ? ThreadEffect{level: AnyLevel, runs: true} : effects.of(program, body), "this value")
+        .giveBack(.places.placeOf(lock))
     }
 
     // Returns whether the function holds a lock that its callers do not know.

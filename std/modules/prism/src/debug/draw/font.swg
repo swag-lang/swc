@@ -54,26 +54,23 @@ private const FontBytes   = #include("fonts/robotomono-ascii.ttf")
 private const BoldBytes   = #include("fonts/robotomono-bold-ascii.ttf")
 private const ItalicBytes = #include("fonts/robotomono-italic-ascii.ttf")
 
-private var g_FontMutex: Swag.Mutex
-private var g_FontBuilt: bool
-private var g_Font:      FontAtlas
+private var g_Font: Swag.Once!{FontAtlas}
 
 // Returns the debug font, built on first use from any thread.
 //
 // A font that does not build is returned not ready, and text draws nothing.
 func debugFont()->*const FontAtlas
 {
-    Sync.scopedLock(ref g_FontMutex)
-    if not g_FontBuilt
+    return g_Font.get(func()->FontAtlas
     {
-        g_FontBuilt = true
-        catch buildFont(ref g_Font)
+        var result: FontAtlas
+        catch buildFont(ref result)
         {
-            g_Font.ready = false
+            result.ready = false
         }
-    }
 
-    return ref g_Font
+        return result
+    })
 }
 
 // Returns the glyph of a character in the font, the missing glyph for any other.

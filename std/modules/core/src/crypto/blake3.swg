@@ -157,14 +157,12 @@ private func blake3HashPartialBlock(data: [..] const u8, destination: [*] u32)
     Crypto.secureClear(block)
 }
 
-#[Swag.Trusted("The caller gives 'Count' words of 4 bytes")]
 private func blake3ReadWords!{Count: u64}(block: [*] const u8)->[Count] u32
 {
-    let source = cast([*] const u32, block)
     var words: #returntype
     for index in Count
     {
-        words[index] = Math.littleEndianToNative(source[index])
+        words[index] = Math.readLittleEndian!{u32}(block + index * #sizeof(u32))
     }
 
     return words
@@ -639,7 +637,7 @@ private func blake3WideSplat(value: u32)->Blake3WideVector
 }
 
 // Transpose each 128-bit half in two unpack stages, then exchange pairs of halves.
-#[Swag.Trusted("The caller gives 8 rows, 'Stride' vectors apart")]
+#[Swag.Trusted("Each caller gives room for 8 vectors, 'Stride' apart: 8 leaves, 8 words of a message, or 8 blocks of the output")]
 #[Swag.Mixin]
 private func blake3TransposeWide!{Stride: u64 = 1}(row0, row1, row2, row3, row4, row5, row6, row7: Blake3WideVector, destination: [*] Blake3WideVector)
 {
@@ -688,7 +686,7 @@ private struct Blake3WideScratch
     leaves:  [Blake3SubtreeChunks] Blake3Cv
 }
 
-#[Swag.Trusted("The caller gives 8 whole chunks, and each index stays in one of them")]
+#[Swag.Trusted("Each caller gives the input of 'Blake3SubtreeChunks' whole chunks, which is 8. The offset of a block and its half stays in its chunk")]
 #[Swag.NoInline]
 private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(input: [*] const u8, counter: u64, key: *const Blake3Cv, flags: u32, scratch: *Blake3WideScratch)
 {
@@ -825,7 +823,7 @@ private func blake3HashBatches(input: [*] const u8, output: [*] Blake3Cv, batche
     }
 }
 
-#[Swag.Trusted("The caller gives 'subtrees' whole subtrees of input, and as many outputs")]
+#[Swag.Trusted("'pushParallelBatches' gives 'subtrees' whole subtrees of input, and storage for as many outputs. Each turn writes its own one")]
 private func blake3HashSubtrees(input: [*] const u8, output: [*] Blake3Cv, subtrees, firstChunk: u64, key: Blake3Cv, flags: u32)
 {
     parallel for |input, output, firstChunk, key, flags| subtree in subtrees

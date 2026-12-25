@@ -266,3 +266,33 @@ func movesInItsPart(pixels: [..] u8, step: u64)
         }
     }
 }
+
+func givesAPartOfEachEnd(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows| index in rows.count()
+    {
+        fills(rows[index], 1)
+        fills(rows.fromEnd(index), 1)     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+func givesTheLastPart(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows| 4
+    {
+        fills(rows.fromEnd(0), 1)     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+// Right.
+func givesItsPartFromTheEnd(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows| index in rows.count()
+    {
+        fills(rows.fromEnd(index), 1)
+        rows.fromEnd(index)[0] = 2
+    }
+}

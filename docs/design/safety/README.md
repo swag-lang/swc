@@ -317,7 +317,8 @@ A partition writes only what no other one can reach:
   in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
 - the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
   checked once. No loop goes over the parts themselves: the form with an index says the same. `Swag.tilesOf(pixels, stride, 64, 64)` gives
-  tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function;
+  tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function.
+  `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.

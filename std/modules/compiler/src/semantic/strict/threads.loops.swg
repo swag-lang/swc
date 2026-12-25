@@ -252,7 +252,7 @@ private impl TurnChecker
            isMethodOf(program, info, "Partition")
         {
             // A copy of a splitter gives no part that can be compared.
-            let isPart = isIndexOf(program, info, "Parts") or isIndexOf(program, info, "Tiles")
+            let isPart = isPartOf(program, info)
             if isPart and .holderOf(.origins.places.argumentOf(inst, 1)) == NoValue
             {
                 .addHeld(at, .origins.places.argumentOf(inst, 1), true)
@@ -829,7 +829,7 @@ private impl TurnChecker
             return depth > MaxPartDepth ? .guess(tile) : .partOf(tile, .origins.places.placeOf(tile), depth + 1)
         }
 
-        let isPart = isIndexOf(program, info, "Parts") or isIndexOf(program, info, "Tiles")
+        let isPart = isPartOf(program, info)
         let holder = isPart ? .holderOf(.origins.places.argumentOf(inst, 1)) : NoValue
         if holder == NoValue
         {
@@ -839,7 +839,10 @@ private impl TurnChecker
         // Each part is one element of the splitter, which owns what is there.
         var number: TurnNumber
         let isKnown = .isNumber(.origins.places.argumentOf(inst, 2), from, ref number)
-        return {number: number, capture: holder, isStorage: true, isKnown: isKnown, isElement: true, isInside: true}
+
+        // An index from the end is not compared with one from the start.
+        let field = isIndexOf(program, info, "Parts") or isIndexOf(program, info, "Tiles") ? 0_u64 : 1
+        return {number: number, capture: holder, field: field, isStorage: true, isKnown: isKnown, isElement: true, isInside: true}
     }
 
     // Returns the only call that writes a variable of the turn whose first word is at `place`, or `NoValue`.
@@ -1107,6 +1110,14 @@ private func readsArgument(program: *const Program, inst: *const IrInst, index: 
 private func isIndexOf(program: *const Program, info: *const FunctionInfo, type: string)->bool
 {
     return isMethodOf(program, info, type) and program.names.get(program.symbols[info.symbol].name) == "opIndex"
+}
+
+// Returns whether a function gives the part of an index, counted from the start or from the end.
+private func isPartOf(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return isIndexOf(program, info, "Parts") or
+           isIndexOf(program, info, "Tiles") or
+           (isMethodOf(program, info, "Parts") and program.names.get(program.symbols[info.symbol].name) == "fromEnd")
 }
 
 // Returns whether a function is a method of a type of the runtime.

@@ -102,3 +102,20 @@
     let isBelow = Swag.catchPanic(func() { var values: [4] u32; let tiles = Swag.tilesOf(values, 2, 1, 1); discard tiles[0][1]; })
     Swag.require(isBelow.raised)
 }
+
+// The parts counted from the end, the last one being shorter.
+#test
+{
+    var values: [7] u32
+    let parts = Swag.partsOf(values, 3)
+    Swag.require(parts.fromEnd(0).count == 1 and parts.fromEnd(2).count == 3)
+    parallel for |parts| index in parts.count()
+    {
+        for ref value in parts.fromEnd(index)
+        {
+            deref value = cast(u32, index)
+        }
+    }
+
+    Swag.require(values == [2_u32, 2, 2, 1, 1, 1, 0])
+}

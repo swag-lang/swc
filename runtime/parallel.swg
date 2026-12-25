@@ -356,6 +356,20 @@ impl Parts
         let first = index * .size
         return Swag.makeSlice(.values.buffer + first, Swag.min(.size, .values.count - first))
     }
+
+    // Returns the part `index` counted from the last one, which has the index 0. Panics when there is none.
+    //
+    // A turn can write it as the part of its index, for rows that are stored in the other order. A loop that uses `parts[index]` and
+    // `parts.fromEnd(index)` is refused in a source with [[Swag.StrictSafety]]: two turns can have the same part.
+    mtd const fromEnd(index: u64)->[..] T
+    {
+        if index >= .total
+        {
+            Swag.panic("there is no part with this index", #curlocation)
+        }
+
+        return me[.total - 1 - index]
+    }
 }
 
 // Returns the parts of `size` elements of `values`, in their order. A `size` of zero panics.

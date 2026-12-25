@@ -44,7 +44,7 @@ using Swag
 
     scope
     {
-        let march  = String.from("Meurzh")
+        var march  = String.from("Meurzh")
         var breton = Globalization.CultureInfo.fromName("fr-FR")
         breton.dateTimeFormat.monthNames[2] = march.toString()
         Globalization.setCurrentCulture(breton)

@@ -352,6 +352,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd finishStruct() fail
+        where ends any Array!{UnknownField}.buffer
     {
         if .records.isEmpty() or not .records.back().streaming
         {
@@ -406,7 +407,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd startRead(input: [..] const u8) fail
         where .input keeps input
-        where .stream.readBuffer keeps input
+        where .stream keeps input
         where ends me
     {
         .input        = input
@@ -464,10 +465,10 @@ impl TagBin
     #[Swag.NoDoc]
     mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*]u8)->bool fail
         where .cachedPlanType keeps type
+        where .records keeps data
         where ends .fieldRanges
         where ends .records
         where ends data
-        where ends .cachedPlan
     {
         let plan = try .planFor(type)
         var record: TagBinRecordFrame
@@ -547,6 +548,7 @@ impl TagBin
     mtd beginElement(value: Swag.TypeValue)->bool fail
         where ends .selectedFields
         where ends .fieldRanges
+        where ends any Array!{UnknownField}.buffer
     {
         let idValue = Reflection.attributeValue(value, Serialization.TagBinFieldId, "value")
         if idValue == null
@@ -561,6 +563,7 @@ impl TagBin
     mtd beginElementId(id: u32)->bool fail
         where ends .selectedFields
         where ends .fieldRanges
+        where ends any Array!{UnknownField}.buffer
     {
         if not id
         {
@@ -735,6 +738,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd readBorrowedString(destination: [*]u8, nullable: bool = false) fail
+        where ends any Array!{UnknownField}
     {
         if .records.isEmpty() or .selectedFields.isEmpty()
         {

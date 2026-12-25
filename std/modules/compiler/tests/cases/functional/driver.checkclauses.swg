@@ -16,6 +16,15 @@ const Lines = """#global public
                      public shown: maybe *Node
                  }
 
+                 struct Writer { output: maybe *Bag }
+
+                 impl Writer
+                 {
+                     mtd finish() { (unwrap .output).items.clear() }
+                     mtd start(output: *Bag)
+                         where .output keeps output { .output = output }
+                 }
+
                  interface Shape
                  {
                      mtd reset()
@@ -47,6 +56,7 @@ const Missing = [
     "'M.Bag.drop' does not say 'ends .hidden', which its body does",
     "'M.Bag.keep' does not say '.shown keeps node', which its body does",
     "'M.Bag.pick' does not say 'result from other', which its body does",
+    "'M.Writer.finish' does not say 'ends .output', which its body does",
     "'M.Shape.reset' does not say 'ends me', which 'M.Bag.Shape.reset' does"]
 
 // What a caller of another module can see has to be in the signature: neither what the body hides, nor what an internal function

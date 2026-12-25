@@ -77,10 +77,16 @@ impl Node
     // Writes this node into a metadata image or a journal record. Both use the
     // same encoding, so a replayed node and a checkpointed one cannot disagree.
     mtd const serialize(writer: *ByteStream)
+        where ends writer.writeBuffer.buffer
     {
         writer.writeLittleEndian(.id)
         writer.writeLittleEndian(.parentId)
-        writer.writeSizedString(.name)
+
+        #[Swag.Trusted("'writeSizedString' accepts a text of the list that it writes in")]
+        {
+            writer.writeSizedString(.name)
+        }
+
         writer.writeLittleEndian(.attributes)
         writer.writeLittleEndian(.size)
         writer.writeLittleEndian(.creationTime)
@@ -88,7 +94,11 @@ impl Node
         writer.writeLittleEndian(.lastWriteTime)
         writer.writeLittleEndian(.changeTime)
         writer.writeLittleEndian(cast(u32, .security.count))
-        writer.writeBytes(.security.toSlice())
+
+        #[Swag.Trusted("'writeBytes' accepts bytes of the list that it writes in")]
+        {
+            writer.writeBytes(.security.toSlice())
+        }
 
         writer.writeLittleEndian(.blocks.count)
         for mapping in .blocks
@@ -126,7 +136,10 @@ impl Node
         }
 
         result.security.resize(securitySize)
-        try reader.readBytes(result.security.storage(), securitySize)
+        if securitySize
+        {
+            try reader.readBytes(ref result.security[0], securitySize)
+        }
 
         let runCount = try reader.readLittleEndian!{u64}()
         if runCount > blockCount

@@ -21,7 +21,7 @@ private func splitPath(path: string)->Array!{string}
 
         if i > start
         {
-            let name: string = cast(string, Swag.makeSlice(bytes.buffer + start, i - start))
+            let name: string = cast(string, bytes[start until i])
             result.add(name)
         }
 

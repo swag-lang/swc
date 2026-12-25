@@ -73,7 +73,7 @@ func attributeValue(attribute: maybe *const Swag.Attribute, value: maybe string)
 // Returns every instance of `attribute` attached to a reflected field or value.
 #[ConstExpr]
 func attributes(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
-    where result from nothing
+    where result from value
 {
     if not value
     {

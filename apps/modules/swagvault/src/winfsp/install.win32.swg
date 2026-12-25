@@ -1,5 +1,4 @@
 #global if WINDOWS
-#global #[Swag.StrictSafety]
 
 using Core, Win32
 

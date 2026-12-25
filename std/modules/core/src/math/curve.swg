@@ -802,7 +802,7 @@ private func fillCurvePresets()
     Memory.useProcessAllocator()
     for preset in CurvePreset
     {
-        g_CurvePresets[preset] = Curve.create(preset)
+        g_CurvePresets[preset] = #nodrop Curve.create(preset)
     }
 
     // Another thread that sees it reads complete curves.

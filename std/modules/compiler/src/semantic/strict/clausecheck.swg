@@ -28,6 +28,7 @@ struct ClauseCheck
         shown: HashTable!{u64, bool}     // Fields and global variables that the result of a public function shows, by their place in the sources
         ended: HashTable!{u64, bool}     // Global variables that a public function ends
         items: Array!{UnsaidEffect}
+        namesAll: bool     // The fields that a caller cannot reach have a name too
     }
 }
 
@@ -182,7 +183,11 @@ private impl ClauseCheck
                     .shown[key] = true
                 }
 
-                if not isShown and not field.isPublic and key and not .shown.contains(key)
+                if not .namesAll and
+                   not isShown and
+                   not field.isPublic and
+                   key and
+                   not .shown.contains(key)
                 {
                     return false
                 }
@@ -228,7 +233,7 @@ private impl ClauseCheck
             return
         }
 
-        for ref fact in signature.found where fact.kind != .Result or not .isResultSaid(function, fact)
+        for ref fact in signature.found where not .isHandedOver(info, fact) and (fact.kind != .Result or not .isResultSaid(function, fact))
         {
             var text: String
             if .write(info, fact, ref text)
@@ -258,7 +263,8 @@ private impl ClauseCheck
 
         for ref fact in signature.found where fact.kind == .Ends or fact.kind == .Keeps
         {
-            .addMethod(function, method, fact)
+            let known = .knownOf(info, fact)
+            .addMethod(function, method, ref known)
         }
     }
 
@@ -294,6 +300,18 @@ private impl ClauseCheck
         }
     }
 
+    // Returns whether what a value keeps does not matter, because the function received this value for itself.
+    mtd const isHandedOver(info: *const FunctionInfo, fact: *const StrictFact)->bool
+    {
+        if fact.kind != .Keeps or fact.place.root != .Param or fact.place.index >= info.paramCount
+        {
+            return false
+        }
+
+        let param = ref .program.params[info.firstParam + fact.place.index]
+        return param.isMove or param.isForward
+    }
+
     mtd const keepsSame(clause: *const Clause, index: u32)->bool
     {
         for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
@@ -308,10 +326,24 @@ private impl ClauseCheck
     }
 
     // Returns whether a signature says that its result shows a place, or has nothing to say of it.
-    mtd const isResultSaid(function: u32, fact: *const StrictFact)->bool
+    mtd isResultSaid(function: u32, fact: *const StrictFact)->bool
     {
         let place = ref fact.place
         if place.root == .Global and (fact.isView or not .ended.contains(symbolKey(.program, place.index)))
+        {
+            return true
+        }
+
+        // The types of the program last as long as it.
+        let info = ref .program.functions[function]
+        if place.root == .Param and staysAlways(ref .program.types, .program.params[info.firstParam + place.index].type, .signatures.structs.allocator)
+        {
+            return true
+        }
+
+        // What a value that was handed over shows comes back with it.
+        let param = ref .program.params[info.firstParam + place.index]
+        if place.root == .Param and (param.isMove or param.isForward)
         {
             return true
         }
@@ -346,10 +378,14 @@ private impl ClauseCheck
         switch fact.kind
         {
         case .Keeps:
+
+            // Who releases the source has to know it, whatever the field.
+            .namesAll = true
             discard .writePlace(info, ref fact.place, text, true)
             text.append(" keeps ")
             discard .writePlace(info, ref fact.source, text, false)
-            return true
+            .namesAll = false
+            return .isShownOutside(info, ref fact.source)
 
         case .Result:
             text.append("result from ")
@@ -361,9 +397,71 @@ private impl ClauseCheck
 
         default:
             text.append("ends ")
+            if .shownBy(info, ref fact.place) != Native.Invalid
+            {
+                return .writeShown(info, fact, text)
+            }
         }
 
         return .writePlace(info, ref fact.place, text, fact.kind == .Ends)
+    }
+
+    // Returns whether another module can have what a function keeps. What a field that it cannot reach shows, without owning it, is
+    // not there to be released, and a handle without a type is no storage.
+    mtd isShownOutside(info: *const FunctionInfo, place: *const StrictPlace)->bool
+    {
+        if place.root != .Param or place.index >= info.paramCount or place.count == 0
+        {
+            return true
+        }
+
+        let type = .program.params[info.firstParam + place.index].type
+        let word = .types.wordAt(.rootOf(type), place.steps[0].first)
+        return .walk(type, place.steps[0], null, true, false) or word.use == .Owned and word.target != Native.Void and word.target != Native.Invalid
+    }
+
+    // Writes the field that shows what ends, or any object of its type without such a field, and returns whether a caller can reach it.
+    mtd writeShown(info: *const FunctionInfo, fact: *const StrictFact, text: *String)->bool
+        where ends text
+    {
+        var place = fact.place
+        var path, name: String
+        place.count = 1
+        .namesAll   = true
+        discard .walk(.program.params[info.firstParam + place.index].type, place.steps[0], ref path, true, false)
+        discard .writePlace(info, ref place, ref name, true)
+        .namesAll = false
+        let known  = .knownOf(info, fact)
+        var held: String
+        let isSeen = .writePlace(info, ref known.place, ref held, true)
+        text.append(path.isEmpty() ? held.toString() : name.toString())
+        return isSeen
+    }
+
+    // Returns what a clause can say of a fact: what a value only shows is no part of it, and ends as any object of its type.
+    mtd knownOf(info: *const FunctionInfo, fact: *const StrictFact)->StrictFact
+    {
+        var result: #returntype = deref fact
+        let shown = fact.kind == .Ends ? .shownBy(info, ref fact.place) : 0_u32
+        if shown != Native.Invalid
+        {
+            result.place = {root: .Class, type: shown, count: 1}
+            result.place.steps[0] = fact.place.steps[1]
+        }
+
+        return result
+    }
+
+    // Returns the type of the object that the first part of a place shows, when the place goes on there.
+    mtd shownBy(info: *const FunctionInfo, place: *const StrictPlace)->TypeId
+    {
+        if place.root != .Param or place.index >= info.paramCount or place.count < 2 or place.isDeep
+        {
+            return Native.Invalid
+        }
+
+        let word = .types.wordAt(.rootOf(.program.params[info.firstParam + place.index].type), place.steps[0].first)
+        return word.use == .Owned or word.use == .None ? Native.Invalid : .program.types.plainOf(word.target)
     }
 
     // Writes a place, and returns whether a caller can reach it.

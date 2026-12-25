@@ -20,6 +20,7 @@ func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel)->u64
 
 // Encodes `buffer` as `count` consecutive fragments of one Deflate stream, appended to `parts`.
 func encodeDeflateFragments(parts: *[MaxDeflateFragments] Array!{u8}, buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy, count: u64) fail
+    where ends parts
 {
     let allocator = unwrap Swag.getContext().allocator
     let chunk     = (buffer.count - 1) / count + 1

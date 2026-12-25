@@ -49,6 +49,7 @@ struct MemoryEvent
     closureAt:   u64               // Where in this region
     capture:     u64 = AnyOffset   // The capture that it ends a part of, as an offset in what the closure captured
     captureSize: u64
+    isCase:      bool              // An assignment gives a union another case
     isUnknown:   bool              // The code that runs is not known, only what it captured
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns

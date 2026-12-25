@@ -587,6 +587,21 @@ impl MemoryChecker
         return false
     }
 
+    // Returns whether `drops` names the type of a union that gets another case, or a type around it.
+    private mtd isCaseSaid(event: *const MemoryEvent)->bool
+    {
+        for ref clause in .signatures!.of(.index).clauses where clause.kind == .Drops
+        {
+            let type = .program!.types.plainOf(.program.clausePlaces[clause.firstPlace].type)
+            if type == event.place.type or .types.holds(type, event.place.type)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Returns whether a region can be an object of a type that a call releases, or a part of one.
     private mtd canBeIn(region: u32, goal: TypeId, depth: u32)->bool
     {
@@ -866,6 +881,12 @@ impl MemoryChecker
                 }
 
                 if event.effect != NoValue and (.isHanded(root) or .isDropSaid(ref event)) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
+                {
+                    continue
+                }
+
+                // A value of a generic type can be a union: `drops` says that this value ends.
+                if event.isCase and .isInferred() and .isCaseSaid(ref event)
                 {
                     continue
                 }
@@ -1782,6 +1803,12 @@ impl MemoryChecker
     // Adds something that a function without clause does, once.
     private mtd addFound(fact: StrictFact)
     {
+        // Something of no known type, behind what a call through an address received: it would end all that the program has.
+        if fact.kind == .Ends and fact.place.isDeep and .program!.checksClauses
+        {
+            return
+        }
+
         for ref known in .facts where known.kind == fact.kind and
                                       known.isView == fact.isView and
                                       samePlace(ref known.place, ref fact.place) and
@@ -1803,15 +1830,16 @@ impl MemoryChecker
             if root.hops == 0 and
                root.flags & .Param and
                root.size != WholeSize and
-               root.first != AnyOffset and
-               root.from != AnyOffset
+               root.first != AnyOffset
             {
+                // An element that is not known can be any part of the object.
+                let isKnown = root.from != AnyOffset
                 result.root     = .Param
                 result.index    = root.index
                 result.count    = 2
                 result.steps[0] = {root.first, root.size}
-                result.steps[1] = {root.from, root.length}
-                result.type     = root.length != WholeSize ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
+                result.steps[1] = {isKnown ? root.from : 0_u64, isKnown ? root.length : WholeSize}
+                result.type     = isKnown and root.length != WholeSize ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
                 return result
             }
 

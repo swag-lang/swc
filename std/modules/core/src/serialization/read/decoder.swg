@@ -92,6 +92,7 @@ interface IDecoder
     // Opens the field `val` and returns whether the input contains it.
     mtd beginField(val: Swag.TypeValue)->bool fail
         where ends me
+        where ends any Array!{UnknownField}.buffer
 
     // Closes a field that [[Core.Serialization.IDecoder.beginField]] opened.
     mtd endField(val: Swag.TypeValue) fail
@@ -109,6 +110,7 @@ interface IDecoder
     mtd read(data: *void, dataType: typeinfo) fail
         where ends me
         where ends data
+        where ends any Array!{UnknownField}
 
     // Reads `count` bytes into a new block and returns it, or null when `count` is zero.
     //
@@ -264,6 +266,7 @@ impl Decoder
     mtd readTypeValue(typedVal: TypeValue, data: maybe [*] void) fail
         where ends data
         where ends me
+        where ends any Array!{UnknownField}
     {
         if not typedVal.pointedType
         {
@@ -420,6 +423,7 @@ impl Decoder
     mtd readTypedContent(data: [*] void, dataType: maybe typeinfo) fail
         where ends data
         where ends me
+        where ends any Array!{UnknownField}
     {
         if not dataType
         {
@@ -806,6 +810,8 @@ impl Decoder
     mtd readAll!{TR}(input: [..] const u8)->*TR fail
         where .serializer keeps input
         where ends me
+        where ends any Array!{UnknownField}
+        where drops TR
     {
         Swag.assert(Reflection.isStruct(TR))
 
@@ -870,6 +876,7 @@ impl IDecoder for Decoder
 
     mtd impl beginField(val: Swag.TypeValue)->bool fail
         where ends .serializer
+        where ends any Array!{UnknownField}.buffer
     {
         if not (try .serializer.beginElement(val))
         {
@@ -908,6 +915,7 @@ impl IDecoder for Decoder
     mtd impl read(data: *void, dataType: typeinfo) fail
         where ends data
         where ends me
+        where ends any Array!{UnknownField}
     {
         try .readTypedContent(data, dataType)
     }

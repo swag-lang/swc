@@ -254,7 +254,7 @@ func enterSandbox(root: string) fail
         fail BadParameterError{"a sandbox needs a root directory"}
     }
 
-    let normalized = absolutePath(root)
+    var normalized = absolutePath(root)
 
     if g_Sandboxed
     {
@@ -269,7 +269,7 @@ func enterSandbox(root: string) fail
     // A sandbox root normally sits two or more levels below the temporary directory.
     try Directory.create(normalized, recurse: true)
 
-    g_SandboxRoot = normalized
+    g_SandboxRoot = #nodrop #move normalized
     g_Sandboxed   = true
 }
 
@@ -290,7 +290,7 @@ func grantCorpus(root: string) fail
         fail BadParameterError{"a corpus needs a root directory"}
     }
 
-    let normalized = absolutePath(root)
+    var normalized = absolutePath(root)
 
     if not g_CorpusRoot.isEmpty()
     {
@@ -309,7 +309,7 @@ func grantCorpus(root: string) fail
         fail FileNotFoundError{"the corpus root does not exist", fileName: Errors.mkString(normalized.toString())}
     }
 
-    g_CorpusRoot = normalized
+    g_CorpusRoot = #nodrop #move normalized
 }
 
 // Reports whether the process is isolated from real machine state.

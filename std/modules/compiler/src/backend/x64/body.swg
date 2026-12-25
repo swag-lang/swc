@@ -271,6 +271,7 @@ struct Body
         rootPairer: RootPairer
         overflows:  OverflowFlags
         latches:    LatchCopier
+        products:   ProductScaler
         stepper:    IndexStepper
         widths:     ValueWidths
         order:      Array!{u32}     // IR block at each position of the layout
@@ -353,6 +354,7 @@ impl Body
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
+        .products.run(me)
         .shareFlags()
         .repeatCompares()
         .findDirty()

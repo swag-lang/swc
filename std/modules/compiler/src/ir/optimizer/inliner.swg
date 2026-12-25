@@ -533,7 +533,7 @@ private impl Inliner
                 }
 
                 let size = callee.code.count
-                if size > AlwaysInlined and
+                if not isShort(callee, depth > 0) and
                    size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index]) and
                    sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index])
                 {
@@ -603,7 +603,7 @@ private impl Inliner
                         deref left -= rest
                     }
                 }
-                else if chosen and size > AlwaysInlined
+                else if chosen and not isShort(callee, depth > 0)
                 {
                     // The copy of the only call adds no code to the program.
                     let isMoved = callee.isLocal and callers == 1
@@ -847,6 +847,39 @@ private impl Inliner
     }
 }
 
+// Tells whether `callee` is always copied in place of a call, since the call costs as much.
+//
+// In a loop, only what the processor has to do counts: neither the constants, nor the addresses, nor the return.
+private func isShort(callee: *const IrFunction, isInLoop: bool)->bool
+{
+    if callee.code.count <= AlwaysInlined
+    {
+        return true
+    }
+
+    if not isInLoop or callee.code.count > AlwaysInlined * 3 or callee.blocks.count > 1
+    {
+        return false
+    }
+
+    var count = 0_u32
+    for ref inst in callee.code
+    {
+        let isFree = inst.op == .Nop or
+                     inst.op == .Const or
+                     inst.op == .GlobalAddress or
+                     inst.op == .SlotAddress or
+                     inst.op == .Return
+        count += isFree ? 0 : 1
+        if isCall(inst.op)
+        {
+            return false
+        }
+    }
+
+    return count <= AlwaysInlined
+}
+
 private func shareOf(depth: s32)->u32
 {
     return depth < 0 ? 0 : depth > MaxDepth ? MaxDepth : cast(u32, depth)
@@ -906,8 +939,9 @@ func outlineOfSize(callee: *const IrFunction, isCalledOnce, isCalledTwice: bool)
     let isLarge = callee.isInlined or callee.isLocal and isCalledOnce
     let limit   = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MaxLoopSize)
     let size    = Math.min(callee.code.count, limit + 1)
-    return (size << 5) |
+    return (size << 6) |
            (isCalledTwice and callee.isLocal ? 4_u64 : 0) |
+           (isShort(callee, true) ? 32_u64 : 0) |
            (isCalledTwice and callee.isLocal and writesVariable(callee) ? 8_u64 : 0) |
            (makesCalls(callee) ? 1_u64 : 0) |
            (sizeOfSlots(callee) > MaxCalleeSlots ? 2_u64 : 0) |

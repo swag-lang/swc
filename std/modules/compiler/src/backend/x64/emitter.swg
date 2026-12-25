@@ -3288,6 +3288,8 @@ private impl Emitter
     // Writes comparison `inst` and returns the flags that tell its result.
     mtd emitCompare(inst: *const Inst)->FlagTest
     {
+        const LastImmediates: [4] s32 = [0x7F, 0x7FFF, 0x7FFF_FFFF, 0x7FFF_FFFF]
+
         if traits(inst.op) & .Float
         {
             return .emitCompareFloat(inst)
@@ -3320,6 +3322,13 @@ private impl Emitter
         if inst.flags & .ImmB
         {
             let imm = cast(s32, cast #bit(s64, inst.imm))
+            if inst.form == .None and inst.op == (swap ? .LtU : .LeU) and imm >= 0 and imm != 0x7F and imm != LastImmediates[size]
+            {
+                // `x <= 9` is `x < 10`, which only reads the carry: a select or a truth value then costs one step less.
+                .asm.compareImm(size, left, imm + 1)
+                return FlagTest{swap ? .AboveEqual : .Below, .Ignored}
+            }
+
             if inst.form == .Mask
             {
                 .asm.testImm(size, .registerOf(inst.a, R10), imm)

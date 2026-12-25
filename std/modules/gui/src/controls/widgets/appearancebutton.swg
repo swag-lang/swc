@@ -247,14 +247,18 @@ impl AppearanceButton
         }
     }
 
-    // Opens the theme, language and application information beside this button.
+    // Opens the theme, language and application information beside `anchor`.
     //
-    // Changes apply as soon as they are chosen, so the open sheet redraws in the new theme or language.
-    private mtd showAppearanceOptions()
+    // Changes apply as soon as they are chosen, so the open sheet redraws in the new theme or
+    // language. A host that keeps this button hidden, and offers the choices from a menu of its
+    // own, opens them beside that menu's button.
+    mtd showOptions(anchor: *IconButton)
     {
-        let sheet = OptionSheet.View.create(me, func|button = me|(page) { button.describeAppearance(page) }, owner: me)
-        sheet.doModal(me, autoDestroy: true)
+        let sheet = OptionSheet.View.create(anchor, func|button = me|(page) { button.describeAppearance(page) }, owner: me)
+        sheet.doModal(anchor, autoDestroy: true)
     }
+
+    private mtd showAppearanceOptions() => .showOptions(me)
 
     internal mtd describeAppearance(page: *OptionSheet.Page)
     {

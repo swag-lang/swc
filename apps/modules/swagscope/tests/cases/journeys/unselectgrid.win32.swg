@@ -44,5 +44,5 @@ const HTCAPTION = 2
     Swag.require(workspace.focusOnGrid and workspace.hasFocus())
     Swag.require(workspace.activeDocument().sendComputeCommandStateEvent(ViewerCommands.Close).disabled)
     workspace.selectView(0)
-    Swag.require(not workspace.focusOnGrid and workspace.activeDocument().informationCaptionButton.isEnabled())
+    Swag.require(not workspace.focusOnGrid and not workspace.activeDocument().sendComputeCommandStateEvent(ViewerCommands.Information).disabled)
 }

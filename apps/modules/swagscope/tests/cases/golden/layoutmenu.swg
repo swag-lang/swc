@@ -23,7 +23,7 @@ using Core, Gui, Pixel
         }
 
         host.finishAnimations()
-        Swag.require(sheet.page.rows.count == 11)
+        Swag.require(sheet.page.rows.count == 12)
         let divider = SceneCommands.LayoutValues.count
         Swag.require(sheet.page.rows[divider].kind == .Heading and
                      sheet.page.rows[divider].label == appStrings().scene_ExplorerSetups)

@@ -318,12 +318,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: `Swag.Barrier.arrive` is refused (`threads.barrier.swg`), since nothing counts the tasks that still have to arrive. The design has a
   barrier with parts that move and that arrive when they are dropped. No module uses a barrier.
 - Evidence: the pilot made each source that uses tasks or locks strict alone, and counted the errors of `threads*.swg` only, on 2026-12-25.
-  `core` had 206 and has about 95. `pixel` has 365 in 61 sources, `video` 158, and `swagcapture` 89. No error of the shared parts and
-  of the globals was wrong about what the code can do: the counts below are code to write in the forms of the design.
+  `core` had 206 and has about 95. `pixel` has 365 in 61 sources, `video` 158, and `swagcapture` 89. They are sorted by the kind of the
+  error, and the code was read for a part of them only. What was read is nearly always right code, to write in the forms of the design.
 - Evidence: of the 612 errors of the three modules, 222 are clauses to write (`waits`, `lends`), and 126 are turns that reach their part
   by the arithmetic of raw pointers, which `Swag.partsOf` replaces. 82 are locks by hand, nearly all with their `unlock` in a `defer`.
-  71 are calls under a lock to functions that do not say what they lock. 31 leave to a task what another argument shows, and 33
-  use what is lent. 40 are globals: 20 of them are the functions of one C library, written once under a lock.
+  71 are calls under a lock to functions that do not say what they lock. 31 leave to a task what another argument shows, and 37
+  use what is lent or give what others can reach: some of these were a gap about the result, corrected since. 35 are globals: 20 of them
+  are the functions of one C library, written once under a lock. 6 are waits without a limit, and 2 are views that leave.
 - Evidence: the pilot found real defects, corrected with their tests where a test can show them. The tables that the process shares (plans of
   the serialization, presets of the curves, reflection, typefaces, installed fonts) took the allocator of their first caller, and
   dangled when it ended. The plan of `TagBin` ran the `opDrop` of the program under its lock, which never came back when

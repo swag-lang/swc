@@ -1077,6 +1077,7 @@ impl MemoryChecker
             {
                 let given = sources.count == 1 ? sources[0].base : NoValue
                 .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: given, type: word.target, behind: .One, maker: object.type})
+                .innerStores.add(MemoryStore{at: at, target: {region: region, first: shifted(first, word.offset)}, source: shown, first: 0, size: WholeSize, callee: callee})
                 .joinWord(.graph.wordAt(region, shifted(first, word.offset), ref .types), region, shown, 0)
             }
         }

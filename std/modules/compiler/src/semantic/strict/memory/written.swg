@@ -75,8 +75,9 @@ impl MemoryChecker
         written.words.clear()
         written.wordOf.clear()
         written.queue.clear()
-        for ref store in .stores where .isWrittenFurther(store)
+        for i in .stores.count + .innerStores.count where .isWrittenFurther(.storeOf(i))
         {
+            let store = .storeOf(i)
             .graph.steps += 1
             let source = .graph.find(store.source)
             let key    = mixed(source, store.first)
@@ -93,8 +94,9 @@ impl MemoryChecker
         }
 
         written.sets.start(written.sources.count)
-        for ref store in .stores where .isWrittenFurther(store)
+        for i in .stores.count + .innerStores.count where .isWrittenFurther(.storeOf(i))
         {
+            let store = .storeOf(i)
             let isFree = store.target.first == AnyOffset
             let place  = .writtenAt(.graph.find(store.target.region), isFree ? .Free : .At, isFree ? 0_u64 : store.target.first)
             let item   = written.places[place]
@@ -126,6 +128,13 @@ impl MemoryChecker
         {
             .joinWritten(written.words[i])
         }
+    }
+
+    // Returns a store in a place, or, after them all, one in an object that a place shows.
+    private mtd const storeOf(index: u64)->*const MemoryStore
+        where result from .stores or .innerStores
+    {
+        return index < .stores.count ? ref .stores[index] : ref .innerStores[index - .stores.count]
     }
 
     private mtd isWrittenFurther(store: *const MemoryStore)->bool

@@ -18,6 +18,7 @@ struct ValueNumbering
     {
         function:    maybe *IrFunction
         module:      maybe *const IrModule
+        addresses:   maybe *const ConstantAddresses     // Those that its constants hold
         signatures:  maybe *const Signatures
         definitions: maybe *const Definitions
         variables:   [..] const bool = []     // Tells which values are written more than once, as [[Compiler.Definitions]]
@@ -138,10 +139,11 @@ private const RecentStoreCount = 16
 impl ValueNumbering
 {
     // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures, callees: CalleeUses = {})
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures, callees: CalleeUses = {}, addresses: maybe *const ConstantAddresses = null)
     {
         .callees     = callees
         .module      = module
+        .addresses   = addresses
         .signatures  = signatures
         .function    = function
         .variables   = definitions.isVariable.toSlice()
@@ -1338,7 +1340,24 @@ private impl ValueNumbering
         .simplifyAddress(inst)
         let address = .splitAddress(inst.a, inst.imm)
         let base    = ref .facts[address.base]
-        let isFixed = base.op == .GlobalAddress and base.a == 1
+        var isFixed = base.op == .GlobalAddress and base.a == 1
+        if base.op == .GlobalAddress and base.a == 2 and .addresses
+        {
+            // Such a constant holds addresses, which are only known with the place of everything.
+            let links = .addresses.within(address.offset, sizeOf(inst.type))
+            isFixed = links.count == 0
+            if links.count == 1 and
+               inst.type == .I64 and
+               links[0].offset == address.offset and
+               not links[0].isFunction and
+               links[0].parts == 0xFF
+            {
+                var name = IrInst{op: .GlobalAddress, type: .I64, dst: inst.dst, a: NoValue, b: NoValue, imm: links[0].target, detail: links[0].leadsToFix ? 1 : 0, position: inst.position}
+                .visitComputation(ref name)
+                return
+            }
+        }
+
         if isFixed and not isVector(inst.type) and .hasData(address.offset, sizeOf(inst.type))
         {
             var bits = 0_u64

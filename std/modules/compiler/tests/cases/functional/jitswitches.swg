@@ -219,3 +219,60 @@ private func countTables(module: *const IrModule)->u64
         }
     }
 }
+
+// One of the values can lead back to the first test, which then reads another integer.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Function = func(*const u64)->u64
+
+    const Skipped   = 6_u64
+    const CaseCount = 5_u64
+    for isOptimized in [false, true]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "skip", .I64, [.I64])
+        let loop  = b.addBlock()
+        let place = b.value(.I64)
+        b.copy(place, 0)
+        b.jump(loop)
+        b.begin(loop)
+        let number = b.op(.Load, .I64, place)
+        b.copy(place, b.op(.Add, .I64, place, b.integer(.I64, 8)))
+        for i in CaseCount + 1
+        {
+            let isLast = i == CaseCount
+            let own    = isLast ? loop : b.addBlock()
+            let other  = b.addBlock()
+            b.branch(b.op(.Eq, .I64, number, b.integer(.I64, cast(s64, isLast ? Skipped : i))), own, other)
+            if not isLast
+            {
+                b.begin(own)
+                b.ret(b.op(.Mul, .I64, place, b.integer(.I64, cast(s64, i * 7 + 3))))
+            }
+
+            b.begin(other)
+        }
+
+        b.ret(place)
+        Swag.require(verifyModule(ref module).isValid())
+        if isOptimized
+        {
+            optimizeModule(ref module)
+        }
+
+        Swag.require(countTables(ref module) == 1)
+        let program  = expect JitProgram.compile(ref module)
+        let function = cast(Function, program.address(0))
+        for last in 12_u64 where last != Skipped
+        {
+            for skips in 4_u64
+            {
+                var numbers: [4] u64 = [Skipped, Skipped, Skipped, Skipped]
+                numbers[skips] = last
+                let end = cast(u64, ref numbers[skips]) + 8
+                Swag.require(function(ref numbers[0]) == (last < CaseCount ? end * #wrap (last * 7 + 3) : end))
+            }
+        }
+    }
+}

@@ -605,7 +605,7 @@ private impl Switcher
     {
         let head  = .chain[0]
         var block = head
-        while .chainOf[block] == head
+        for
         {
             let test = .conditionOf(block, number, isOutside)
             if not test.isKnown
@@ -615,9 +615,13 @@ private impl Switcher
 
             let last = .lastOf(block)
             block = test.bits & 1 ? last.a : last.b
-        }
 
-        return block
+            // The first block can read another integer each time: a loop that goes back there leaves the tests.
+            if block == head or .chainOf[block] != head
+            {
+                return block
+            }
+        }
     }
 
     // Writes the code again without the blocks that were replaced.

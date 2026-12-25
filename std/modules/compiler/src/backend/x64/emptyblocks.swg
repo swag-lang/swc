@@ -6,7 +6,8 @@ using Core
 // Leaves out the blocks that only jump to another one.
 //
 // Many blocks only hold copies between values that have the same place once the registers are known. A branch then
-// goes straight to where such a block leads, and falls into what follows it.
+// goes straight to where such a block leads, and falls into what follows it. That can be another function: the one whose
+// result this function gives, when its arguments are ready.
 impl Emitter
 {
     // Gives their last target to the branches of the function that was prepared.
@@ -71,6 +72,47 @@ impl Emitter
         }
     }
 
+    // Finds the blocks that only jump to another function, once the frame is known.
+    mtd findEndings()
+        where ends .endings
+    {
+        .endings.clear()
+        if .saved != 0 or
+           .moved or
+           not .allocator.regions.isEmpty() or
+           not .allocator.leavings.isEmpty() or
+           not .allocator.transfers.isEmpty() or
+           not .allocator.moves.isEmpty()
+        {
+            return
+        }
+
+        for i in 1 until .body.blocks.count
+        {
+            let target = .endingAt(cast(u32, i))
+            if target == NoValue
+            {
+                continue
+            }
+
+            if .endings.isEmpty()
+            {
+                reset(ref .endings, .body.blocks.count, NoValue)
+            }
+
+            .endings[i] = target
+        }
+
+        // A table holds places of this function.
+        for block in .body.tableEntries where not .endings.isEmpty()
+        {
+            .endings[block] = NoValue
+        }
+    }
+
+    // Returns the function that a jump to `block` can go to instead, or [[Compiler.NoValue]].
+    mtd const endingOf(block: u32)->u32 => .endings.isEmpty() ? NoValue : .endings[block]
+
     // Returns how many blocks of the function that was prepared are left out.
     mtd const skippedCount()->u32
     {
@@ -107,7 +149,7 @@ impl Emitter
     // Tells whether the code goes on without block `index`: it only leads to another one, or to the epilogue.
     mtd const isLeftOut(index: u32)->bool
     {
-        return .epilogue != NoLabel and .labels[index] == .epilogue or not .isSkipped.isEmpty() and .isSkipped[index]
+        return .epilogue != NoLabel and .labels[index] == .epilogue or not .isSkipped.isEmpty() and .isSkipped[index] or .endingOf(index) != NoValue
     }
 
     // Makes what goes to the blocks that only return, and that are not written yet, go to the epilogue just written.
@@ -149,6 +191,42 @@ impl Emitter
         }
 
         return .writesNothing(ref block)
+    }
+
+    // Returns the function that block `index` jumps to when it does nothing else.
+    private mtd const endingAt(index: u32)->u32
+    {
+        let block = .body.blocks[index]
+        let last  = ref .body.insts[block.end - 1]
+        if last.op != .Return or
+           last.form != .Last or
+           .body.hasWide and
+           .body.wideBlocks[index]
+        {
+            return NoValue
+        }
+
+        var at = block.end - 2
+        while .body.insts[at].op == .Nop
+        {
+            at -= 1
+        }
+
+        let call = ref .body.insts[at]
+        var cursor: ArgumentCursor
+        for i in cast(u32, call.imm)
+        {
+            let value = .body.arguments[call.b + i]
+            let reg   = cursor.next(ref .abi, .typeOf(value))
+            if .body.values[value].remat or .allocator.places[value] != reg
+            {
+                return NoValue
+            }
+        }
+
+        // What comes before the call writes nothing either.
+        let before = Block{first: block.first, end: at + 1}
+        return .writesNothing(ref before) ? call.a : NoValue
     }
 
     private mtd const wayOf(block: u32)->u32
@@ -209,6 +287,12 @@ impl Emitter
         for i in block.first until block.end - 1
         {
             let inst = ref .body.insts[i]
+            if inst.dst != NoValue and .body.values[inst.dst].remat
+            {
+                // It is written where it is read.
+                continue
+            }
+
             if inst.op == .Nop ? inst.flags & .Vector != .Zero
                : inst.op != .Copy or
                  .body.values[inst.a].remat or

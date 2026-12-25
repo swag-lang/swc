@@ -108,6 +108,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
+- Hole: when two fields of an object lead to the same type, a view that goes through a field of the result of a call is no longer tied
+  to the local that it shows (`tests/strict/open/memory.two_ways.swg`). With the real `Array`, the program reads storage that was
+  released in `release`, `devmode` and `release-safe`. With one such field, the error comes. A parameter is judged by its type, and is not
+  concerned.
 - Hole: a value that moved is refused only when its type owns one object. A struct with an address, moved in one branch and read
   after it, is accepted (`memory.moved_address.swg`), and `ValueAnalyzer` says nothing since it cannot prove it. With
   `Safety(.Lifecycle)`, the program then stops with an access violation in `release`, `devmode` and `release-safe`. Rule: a value

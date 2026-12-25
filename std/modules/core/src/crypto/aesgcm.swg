@@ -772,7 +772,7 @@ private func aesGcmGhashTile(powers: *const ([4] u64), source: [*] const u8)->[2
 }
 
 #[Swag.NoInline]
-private func aesGcmCryptAndHashTiles(aes: *Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, hashKey: [16] u8, state: *[16] u8)
+private func aesGcmCryptAndHashTiles(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, hashKey: [16] u8, state: *[16] u8)
 {
     const MaxTiles   = 64
     const TileBlocks = AesGcmTileBytes / AesBlockSize
@@ -785,13 +785,18 @@ private func aesGcmCryptAndHashTiles(aes: *Aes, prefix: U64x2, source: [..] cons
     while firstTile < tileCount
     {
         let batchTiles = Math.min(tileCount - firstTile, MaxTiles)
-        parallel for |ref aes, ref prefix, ref source, ref destination, firstTile, ref partials, ref powers| index in batchTiles
+        let begin      = firstTile * AesGcmTileBytes
+        let tiles      = Swag.partsOf(destination[begin until begin + batchTiles * AesGcmTileBytes], AesGcmTileBytes)
+        let slots      = Swag.partsOf(partials, 2)
+        parallel for |ref aes, ref prefix, ref source, const tiles, firstTile, const slots, ref powers| index in tiles.count()
         {
-            let start = (firstTile + index) * AesGcmTileBytes
-            aesXorCounterBlocksHardware!{32}(aes, prefix, source, destination, start / AesBlockSize, TileBlocks)
-            var partial = aesGcmGhashTile(ref powers, destination.buffer + start)
-            partials[index * 2]     = partial[0]
-            partials[index * 2 + 1] = partial[1]
+            let output = tiles[index]
+            let start  = (firstTile + index) * AesGcmTileBytes
+            aesXorCounterBlocksHardware!{32}(aes, prefix, source[start until start + AesGcmTileBytes], output, 0, TileBlocks, base: start / AesBlockSize)
+            var partial = aesGcmGhashTile(ref powers, output.buffer)
+            let slot    = slots[index]
+            slot[0] = partial[0]
+            slot[1] = partial[1]
             Swag.atomicStore(ref partial[0], 0)
             Swag.atomicStore(ref partial[1], 0)
         }

@@ -120,9 +120,9 @@ public impl Image
         }
 
         var context = blendFactor
-        .visitPixels(ref context)
+        .transformPixels(ref context)
         {
-            let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
+            let blueFirst = layout.pixelFormat == .BGR8 or layout.pixelFormat == .BGRA8
             let blend     = deref cast(*const f32, unwrap userData)
             let weight0   = blueFirst ? 19_s32 : 54_s32
             let weight2   = blueFirst ? 54_s32 : 19_s32

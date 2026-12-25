@@ -43,11 +43,13 @@ private struct PartJob
 
 private impl PartJob
 {
-    mtd compress(first, end: u64)
+    // Compresses the blocks from `first` on, one for each element of `blocks`.
+    mtd const compress(blocks: [..] CompressedBlock, first: u64)
     {
         var scratch: CompressScratch
-        for block in first until end
+        for ref target, index in blocks
         {
+            let block    = first + index
             let firstRow = block * .blockRows
             let rows     = Math.min(.blockRows, .height - firstRow)
             scratch.block.grow(rows * .rowBytes)
@@ -64,8 +66,8 @@ private impl PartJob
             catch
             {
                 let packed = try compressBlock(ref scratch, .planes.toSlice(), rows, .source.options, ref .dwa)
-                .blocks[block].bytes.add(packed)
-            } into .blocks[block].error
+                target.bytes.add(packed)
+            } into target.error
         }
     }
 }
@@ -253,18 +255,23 @@ public func encodeChannels(parts: [..] const PartSource)->ConcatBuffer fail
         const ParallelBytes = 128_u64 * 1024
         let count   = (job.height + job.blockRows - 1) / job.blockRows
         let batches = Math.min(count, cast(u64, Swag.workerCount()) * 4)
-        job.blocks.resize(count)
+        var blocks: Array!{CompressedBlock}
+        blocks.resize(count)
         if batches > 4 and job.height * job.rowBytes >= ParallelBytes
         {
-            parallel for |job, batches| batch in batches
+            let part: *const PartJob = job
+            let lanes = Swag.lanesOf(blocks.toSlice(), 1, batches)
+            parallel for |part, lanes| lane in lanes.count()
             {
-                job.compress(job.blocks.count * batch / batches, job.blocks.count * (batch + 1) / batches)
+                part.compress(lanes[lane], lanes.firstRow(lane))
             }
         }
         else
         {
-            job.compress(0, count)
+            job.compress(blocks.toSlice(), 0)
         }
+
+        job.blocks = #move blocks
 
         for ref block in job.blocks
         {

@@ -8,7 +8,7 @@ using Core
 // A turn writes the element of its own index, and everything that the body reaches in this storage has the same form: the index
 // times a constant step, plus something below this step. The rule compares the forms, and proves nothing else.
 //
-// Two types of the runtime give more: a part of `Swag.Parts` is a storage of its own, and an index that a `Swag.Partition` gives stands
+// Some types of the runtime give more: a part of `Swag.Parts`, `Swag.Tiles` or `Swag.Lanes` is a storage of its own, and an index that a `Swag.Partition` gives stands
 // for the index of the turn, since no other turn has it.
 
 // Holds a number of the body as `index * step + rest`, where `rest` goes from `first` to `last`.
@@ -249,6 +249,7 @@ private impl TurnChecker
            isMethodOf(program, info, "Parts") or
            isMethodOf(program, info, "Tiles") or
            isMethodOf(program, info, "Tile") or
+           (isMethodOf(program, info, "Lanes") and not isTakeOf(program, info)) or
            isMethodOf(program, info, "Partition")
         {
             // A copy of a splitter gives no part that can be compared.
@@ -841,7 +842,9 @@ private impl TurnChecker
         let isKnown = .isNumber(.origins.places.argumentOf(inst, 2), from, ref number)
 
         // An index from the end is not compared with one from the start.
-        let field = isIndexOf(program, info, "Parts") or isIndexOf(program, info, "Tiles") ? 0_u64 : 1
+        let field = isIndexOf(program, info, "Parts") or
+                    isIndexOf(program, info, "Tiles") or
+                    isIndexOf(program, info, "Lanes") ? 0_u64 : 1
         return {number: number, capture: holder, field: field, isStorage: true, isKnown: isKnown, isElement: true, isInside: true}
     }
 
@@ -1036,7 +1039,7 @@ private impl TurnChecker
     }
 }
 
-private func isInSlot(place, slot: ThreadPlace)->bool => place.root == slot.root and place.index == slot.index
+func isInSlot(place, slot: ThreadPlace)->bool => place.root == slot.root and place.index == slot.index
 
 private func isSmall(number: *const TurnNumber)->bool
 {
@@ -1089,7 +1092,7 @@ func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
 }
 
 // Returns whether a call receives something as an argument that it only reads.
-private func readsArgument(program: *const Program, inst: *const IrInst, index: u32)->bool
+func readsArgument(program: *const Program, inst: *const IrInst, index: u32)->bool
 {
     let info = ref program.functions[program.owners[inst.a]]
     for i in info.paramCount where argumentOf(program, info, i) == index
@@ -1117,11 +1120,12 @@ private func isPartOf(program: *const Program, info: *const FunctionInfo)->bool
 {
     return isIndexOf(program, info, "Parts") or
            isIndexOf(program, info, "Tiles") or
+           isIndexOf(program, info, "Lanes") or
            (isMethodOf(program, info, "Parts") and program.names.get(program.symbols[info.symbol].name) == "fromEnd")
 }
 
 // Returns whether a function is a method of a type of the runtime.
-private func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string)->bool
+func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string)->bool
 {
     if info.symbol == 0 or
        program.types.kindOf(info.receiver) != .Struct or

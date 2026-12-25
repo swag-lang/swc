@@ -146,8 +146,8 @@ impl Image
                 let into    = dst.pixelFormat
                 let isLight = encodesLight
                 var source  = src.pixels.storage() + row * cast(u64, src.rowStride)
-                var target  = rows[row].buffer
-                for src.width
+                let start   = rows[row].buffer
+                for column in cast(u64, src.width)
                 {
                     var value = readLogicalPixelValue(source, from, src.alphaMode)
                     if isLight
@@ -155,9 +155,8 @@ impl Image
                         value = encodeLight(value, into)
                     }
 
-                    writeLogicalPixelValue(target, into, dst.alphaMode, value)
+                    writeLogicalPixelValue(start + column * dst.bytesPerPixel, into, dst.alphaMode, value)
                     source += src.bytesPerPixel
-                    target += dst.bytesPerPixel
                 }
             }
 

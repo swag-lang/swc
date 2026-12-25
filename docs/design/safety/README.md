@@ -438,10 +438,16 @@ A partition writes only what no other one can reach:
 - the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
   checked once. No loop goes over the parts themselves: the form with an index says the same. `Swag.tilesOf(pixels, stride, 64, 64)` gives
   tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function.
-  `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order;
+  `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order.
+  `Swag.lanesOf(pixels, width, count)` gives `count` ranges of whole rows, for work that is cut by the number of workers;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.
+
+The tasks of a group take the lanes of `Swag.lanesOf` one by one: `lanes.take()` never gives the same lane twice, so two tasks whose lanes
+come from two calls, or from the same call that runs again before each start, are apart. The checker sees it when the splitter is
+a local that is made once, outside a loop, and that only its own methods change. A copy of the splitter, a second splitter of the
+same values, `lanes[index]` or the values themselves can reach what a task has, and are refused until the `join`.
 
 The storages that a loop writes are apart from each other and from what it reads. An element that is a pointer leads
 to storage that others can reach, so only what the element owns belongs to the partition. A loop inside another one

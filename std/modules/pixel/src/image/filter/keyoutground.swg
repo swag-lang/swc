@@ -80,7 +80,7 @@ public impl Image
         front[2] = bgra ? foreground.r : foreground.b
 
         var params = {axis: axis, front: front}
-        .visitPixels(ref params)
+        .transformPixels(ref params)
         {
             let p = cast(*#decltype(params), unwrap userData)
             let t = ((cast(f32, pix[0]) - p.axis[0]) * p.axis[3] +

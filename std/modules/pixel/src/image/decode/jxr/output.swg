@@ -284,37 +284,56 @@ private struct PackWork
     stream, alpha:         *const StreamHeader
     planes:                *const ([4]Array!{s64})
     alphaSamples:          [..] const s64
-    output:                [*]u8
     alphaBias:             s64
     alphaScaled, bottomUp: bool
 }
 
 // Splits the rows of a large picture between workers. Every row has its own place in the output.
-private func packRows(work: *const PackWork, step: func(*const PackWork, u64, u64))
+private func packRows(work: *const PackWork, output: [..]u8, step: func(*const PackWork, [..]u8, u64, u64))
 {
     let height = cast(u64, work.stream.height)
-    let lanes  = height * work.stream.width >= 262144 ? Math.min(cast(u64, Swag.workerCount()) + 1, 16_u64) : 1_u64
-    var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
+    let count  = height * work.stream.width >= 262144 ? Math.min(cast(u64, Swag.workerCount()) + 1, 16_u64) : 1_u64
+    if count == 1 or height < 2
     {
-        let start = height * lane / lanes
-        let end   = height * (lane + 1) / lanes
-        jobs.spawn(func|work, step, start, end|()
-        {
-            step(work, start, end)
-        })
+        step(work, output, 0, height)
+        return
     }
 
-    step(work, 0, height / lanes)
+    var parts = Swag.lanesOf(output, output.count / height, count)
+    let mine  = parts.take()
+    var jobs: Swag.TaskGroup
+    for lane in 1 until parts.count()
+    {
+        let part  = parts.take()
+        let first = parts.firstRow(lane)
+        let last  = parts.firstRow(lane + 1)
+        jobs.spawn(func|work, part, step, first, last|() { packLane(work, part, step, first, last); })
+    }
+
+    packLane(work, mine, step, 0, parts.firstRow(1))
 }
 
-private func packGrayRgbRows!{IsWord: bool, Scaled: bool, HasAlpha: bool}(work: *const PackWork, firstRow, lastRow: u64)
+// Writes the rows from `first` until `last` of the output, whose first row is the last one of the picture when it goes from the bottom to
+// the top.
+private func packLane(work: *const PackWork, output: [..]u8, step: func(*const PackWork, [..]u8, u64, u64), first, last: u64)
+{
+    let height = cast(u64, work.stream.height)
+    if work.bottomUp
+    {
+        step(work, output, height - last, height - first)
+    }
+    else
+    {
+        step(work, output, first, last)
+    }
+}
+
+private func packGrayRgbRows!{IsWord: bool, Scaled: bool, HasAlpha: bool}(work: *const PackWork, output: [..]u8, firstRow, lastRow: u64)
 {
     let stream       = work.stream
     let alpha        = work.alpha
     let lumaSamples  = (deref work.planes)[0].toSlice()
     let alphaSamples = work.alphaSamples
-    let output       = work.output
     let alphaBias    = work.alphaBias
     let alphaScaled  = work.alphaScaled
     let bottomUp     = work.bottomUp
@@ -334,10 +353,10 @@ private func packGrayRgbRows!{IsWord: bool, Scaled: bool, HasAlpha: bool}(work: 
         let at   = (stream.top + y) * stride + stream.left
         let luma = lumaSamples.buffer + at
         let a    = HasAlpha ? alphaSamples.buffer + (alpha.top + y) * alphaStride + alpha.left : luma
-        let row  = (bottomUp ? height - 1 - y : y) * packedStride
+        let row  = (bottomUp ? lastRow - 1 - y : y - firstRow) * packedStride
         #static if IsWord
         {
-            let target = cast([*]u16, output) + row
+            let target = cast([*]u16, output.buffer) + row
             for x in width
             {
                 let gray = sampleWord(luma[x], stream.primary.sampleShift, Scaled)
@@ -353,7 +372,7 @@ private func packGrayRgbRows!{IsWord: bool, Scaled: bool, HasAlpha: bool}(work: 
         }
         else
         {
-            let target = output + row
+            let target = output.buffer + row
             for x in width
             {
                 let gray = sampleByte(luma[x], Scaled)
@@ -370,25 +389,24 @@ private func packGrayRgbRows!{IsWord: bool, Scaled: bool, HasAlpha: bool}(work: 
     }
 }
 
-private func packGrayRgb!{IsWord: bool, Scaled: bool}(work: *const PackWork)
+private func packGrayRgb!{IsWord: bool, Scaled: bool}(work: *const PackWork, output: [..]u8)
 {
     if work.alphaSamples.count
     {
-        packRows(work, func(input, firstRow, lastRow) => packGrayRgbRows!{IsWord, Scaled, true}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packGrayRgbRows!{IsWord, Scaled, true}(input, rows, firstRow, lastRow))
     }
     else
     {
-        packRows(work, func(input, firstRow, lastRow) => packGrayRgbRows!{IsWord, Scaled, false}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packGrayRgbRows!{IsWord, Scaled, false}(input, rows, firstRow, lastRow))
     }
 }
 
-private func packByteRows!{Channels: u32, Scaled: bool}(work: *const PackWork, firstRow, lastRow: u64)
+private func packByteRows!{Channels: u32, Scaled: bool}(work: *const PackWork, output: [..]u8, firstRow, lastRow: u64)
 {
     let stream       = work.stream
     let alpha        = work.alpha
     let planes       = work.planes
     let alphaSamples = work.alphaSamples
-    let output       = work.output
     let alphaBias    = work.alphaBias
     let alphaScaled  = work.alphaScaled
     let bottomUp     = work.bottomUp
@@ -406,7 +424,7 @@ private func packByteRows!{Channels: u32, Scaled: bool}(work: *const PackWork, f
     {
         let at     = (stream.top + y) * stride + stream.left
         let luma   = (deref planes)[0].storage() + at
-        let target = output + (bottomUp ? height - 1 - y : y) * packedStride
+        let target = output.buffer + (bottomUp ? lastRow - 1 - y : y - firstRow) * packedStride
         #static if Channels == 1
         {
             for x in width
@@ -455,29 +473,28 @@ private func packByteRows!{Channels: u32, Scaled: bool}(work: *const PackWork, f
     }
 }
 
-private func packBytes!{Scaled: bool}(work: *const PackWork)
+private func packBytes!{Scaled: bool}(work: *const PackWork, output: [..]u8)
 {
     if work.stream.outputModel == 0
     {
-        packRows(work, func(input, firstRow, lastRow) => packByteRows!{1, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packByteRows!{1, Scaled}(input, rows, firstRow, lastRow))
     }
     else if work.alphaSamples.count
     {
-        packRows(work, func(input, firstRow, lastRow) => packByteRows!{4, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packByteRows!{4, Scaled}(input, rows, firstRow, lastRow))
     }
     else
     {
-        packRows(work, func(input, firstRow, lastRow) => packByteRows!{3, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packByteRows!{3, Scaled}(input, rows, firstRow, lastRow))
     }
 }
 
-private func packWordRows!{Channels: u32, Scaled: bool}(work: *const PackWork, firstRow, lastRow: u64)
+private func packWordRows!{Channels: u32, Scaled: bool}(work: *const PackWork, output: [..]u8, firstRow, lastRow: u64)
 {
     let stream       = work.stream
     let alpha        = work.alpha
     let planes       = work.planes
     let alphaSamples = work.alphaSamples
-    let output       = work.output
     let alphaScaled  = work.alphaScaled
     let bottomUp     = work.bottomUp
     let stride       = cast(u64, stream.columns) * 16
@@ -489,7 +506,7 @@ private func packWordRows!{Channels: u32, Scaled: bool}(work: *const PackWork, f
     {
         let at     = (stream.top + y) * stride + stream.left
         let luma   = (deref planes)[0].storage() + at
-        let target = cast([*]u16, output) + (bottomUp ? height - 1 - y : y) * packedStride
+        let target = cast([*]u16, output.buffer) + (bottomUp ? lastRow - 1 - y : y - firstRow) * packedStride
         #static if Channels == 1
         {
             for x in width
@@ -526,19 +543,19 @@ private func packWordRows!{Channels: u32, Scaled: bool}(work: *const PackWork, f
     }
 }
 
-private func packWords!{Scaled: bool}(work: *const PackWork)
+private func packWords!{Scaled: bool}(work: *const PackWork, output: [..]u8)
 {
     if work.stream.outputModel == 0
     {
-        packRows(work, func(input, firstRow, lastRow) => packWordRows!{1, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packWordRows!{1, Scaled}(input, rows, firstRow, lastRow))
     }
     else if work.alphaSamples.count
     {
-        packRows(work, func(input, firstRow, lastRow) => packWordRows!{4, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packWordRows!{4, Scaled}(input, rows, firstRow, lastRow))
     }
     else
     {
-        packRows(work, func(input, firstRow, lastRow) => packWordRows!{3, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packWordRows!{3, Scaled}(input, rows, firstRow, lastRow))
     }
 }
 
@@ -552,13 +569,12 @@ private func writeRgbByte!{Scaled: bool}(dst: [*]u8, luma, first, second: s64)
     dst[2] = sampleByte(red + second, Scaled)
 }
 
-private func packSubsampledByteRows!{Channels: u32, Scaled: bool}(work: *const PackWork, firstRow, lastRow: u64)
+private func packSubsampledByteRows!{Channels: u32, Scaled: bool}(work: *const PackWork, output: [..]u8, firstRow, lastRow: u64)
 {
     let stream       = work.stream
     let alpha        = work.alpha
     let planes       = work.planes
     let alphaSamples = work.alphaSamples
-    let output       = work.output
     let alphaBias    = work.alphaBias
     let alphaScaled  = work.alphaScaled
     let bottomUp     = work.bottomUp
@@ -577,7 +593,7 @@ private func packSubsampledByteRows!{Channels: u32, Scaled: bool}(work: *const P
         let sourceY  = stream.top + y
         let row      = (deref planes)[0].storage() + sourceY * stride + stream.left
         let alphaRow = alphaBase + y * alphaStride
-        let target   = output + (bottomUp ? height - 1 - y : y) * packedStride
+        let target   = output.buffer + (bottomUp ? lastRow - 1 - y : y - firstRow) * packedStride
         let chromaY  = vertical ? sourceY / 2 : sourceY
         let nextY    = Math.min(chromaY + (vertical ? sourceY & 1 : 0), chromaHeight - 1)
         let at       = chromaY * chromaStride + chromaColumn
@@ -628,15 +644,15 @@ private func packSubsampledByteRows!{Channels: u32, Scaled: bool}(work: *const P
     }
 }
 
-private func packSubsampledBytes!{Scaled: bool}(work: *const PackWork)
+private func packSubsampledBytes!{Scaled: bool}(work: *const PackWork, output: [..]u8)
 {
     if work.alphaSamples.count
     {
-        packRows(work, func(input, firstRow, lastRow) => packSubsampledByteRows!{4, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packSubsampledByteRows!{4, Scaled}(input, rows, firstRow, lastRow))
     }
     else
     {
-        packRows(work, func(input, firstRow, lastRow) => packSubsampledByteRows!{3, Scaled}(input, firstRow, lastRow))
+        packRows(work, output, func(input, rows, firstRow, lastRow) => packSubsampledByteRows!{3, Scaled}(input, rows, firstRow, lastRow))
     }
 }
 
@@ -774,18 +790,18 @@ internal func renderBytes(container: *const Container, stream: *const StreamHead
     let alphaSamples  = frame.alpha.toSlice()
     let alphaScaled   = alphaPlane.scaled
     let alphaBias     = stream.alphaPlane and alphaScaled and container.depth != .Word ? 1_s64 : 0_s64
-    let work          = PackWork{stream, alphaGeometry, planes, alphaSamples, output.buffer, alphaBias, alphaScaled, bottomUp}
+    let work          = PackWork{stream, alphaGeometry, planes, alphaSamples, alphaBias, alphaScaled, bottomUp}
     if container.channels == 3 and stream.primary.model == .Gray and container.orientation == 0
     {
         if container.depth == .Byte
         {
             if stream.primary.scaled
             {
-                packGrayRgb!{false, true}(ref work)
+                packGrayRgb!{false, true}(ref work, output)
             }
             else
             {
-                packGrayRgb!{false, false}(ref work)
+                packGrayRgb!{false, false}(ref work, output)
             }
 
             return
@@ -795,11 +811,11 @@ internal func renderBytes(container: *const Container, stream: *const StreamHead
         {
             if stream.primary.scaled
             {
-                packGrayRgb!{true, true}(ref work)
+                packGrayRgb!{true, true}(ref work, output)
             }
             else
             {
-                packGrayRgb!{true, false}(ref work)
+                packGrayRgb!{true, false}(ref work, output)
             }
 
             return
@@ -812,11 +828,11 @@ internal func renderBytes(container: *const Container, stream: *const StreamHead
     {
         if stream.primary.scaled
         {
-            packBytes!{true}(ref work)
+            packBytes!{true}(ref work, output)
         }
         else
         {
-            packBytes!{false}(ref work)
+            packBytes!{false}(ref work, output)
         }
 
         return
@@ -831,11 +847,11 @@ internal func renderBytes(container: *const Container, stream: *const StreamHead
     {
         if stream.primary.scaled
         {
-            packSubsampledBytes!{true}(ref work)
+            packSubsampledBytes!{true}(ref work, output)
         }
         else
         {
-            packSubsampledBytes!{false}(ref work)
+            packSubsampledBytes!{false}(ref work, output)
         }
 
         return
@@ -849,11 +865,11 @@ internal func renderBytes(container: *const Container, stream: *const StreamHead
     {
         if stream.primary.scaled
         {
-            packWords!{true}(ref work)
+            packWords!{true}(ref work, output)
         }
         else
         {
-            packWords!{false}(ref work)
+            packWords!{false}(ref work, output)
         }
 
         return

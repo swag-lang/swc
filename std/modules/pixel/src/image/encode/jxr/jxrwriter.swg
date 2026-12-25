@@ -1252,7 +1252,6 @@ private struct TileWriteWork
 {
     image:          *const Image
     layout:         TileLayout
-    packets:        [..]ConcatBuffer
     opacity:        bool
     quantizer:      WriteQuantizer
     overlap:        u8
@@ -1263,23 +1262,23 @@ private struct TileWriteWork
     interleaved:    bool
 }
 
-private func writeTileLane!{Channel, Model: ColorModel}(work: *const TileWriteWork, lane, lanes: u32)
+// Writes the tiles whose packets are in `packets`, from the tile `first`.
+private func writeTileLane!{Channel, Model: ColorModel}(work: *const TileWriteWork, packets: [..]ConcatBuffer, first: u32)
 {
     let tiles = work.layout
-    let count = tiles.across * tiles.down
-    var index = lane
-    while index < count
+    for at in cast(u32, packets.count) / work.packetsPerTile
     {
+        let index  = first + at
         let x      = index % tiles.across
         let y      = index / tiles.across
         let left   = tileCut(x, tiles.across, tiles.columns, tiles.commonSpan)
         let top    = tileCut(y, tiles.down, tiles.rows, tiles.commonSpan)
         let right  = tileCut(x + 1, tiles.across, tiles.columns, tiles.commonSpan)
         let bottom = tileCut(y + 1, tiles.down, tiles.rows, tiles.commonSpan)
-        let packet = index * work.packetsPerTile
+        let packet = at * work.packetsPerTile
         if work.packetsPerTile == 1
         {
-            var bits = BitOutput{ref work.packets[packet]}
+            var bits = BitOutput{ref packets[packet]}
             writeTileMarker(ref bits, index, work.frequency ? 1_u32 : 0_u32, work.trim)
             let outputs = TileOutputs{ref bits, ref bits, ref bits, ref bits}
             writeTile!{Channel, Model}(outputs, work.image, left, top, right - left, bottom - top, work.opacity, ref work.quantizer, work.overlap, work.trim, work.subbands, work.interleaved)
@@ -1287,10 +1286,10 @@ private func writeTileLane!{Channel, Model: ColorModel}(work: *const TileWriteWo
         }
         else
         {
-            var dc   = BitOutput{ref work.packets[packet + 0]}
-            var low  = BitOutput{ref work.packets[packet + 1]}
-            var high = BitOutput{ref work.packets[packet + Math.min(2_u32, work.packetsPerTile - 1)]}
-            var flex = BitOutput{ref work.packets[packet + work.packetsPerTile - 1]}
+            var dc   = BitOutput{ref packets[packet + 0]}
+            var low  = BitOutput{ref packets[packet + 1]}
+            var high = BitOutput{ref packets[packet + Math.min(2_u32, work.packetsPerTile - 1)]}
+            var flex = BitOutput{ref packets[packet + work.packetsPerTile - 1]}
             writeTileMarker(ref dc, index, 1)
             writeTileMarker(ref low, index, 2)
             if work.packetsPerTile >= 3
@@ -1317,36 +1316,37 @@ private func writeTileLane!{Channel, Model: ColorModel}(work: *const TileWriteWo
                 flex.finish()
             }
         }
-
-        index += lanes
     }
 }
 
-private func writeTilePackets!{Channel, Model: ColorModel}(work: *const TileWriteWork)
+private func writeTilePackets!{Channel, Model: ColorModel}(work: *const TileWriteWork, packets: [..]ConcatBuffer)
 {
     let allocator = Swag.getContext().allocator
     let defaultAllocator: typeinfo = Swag.Allocator
     let lanes     = Math.min(Math.min(Swag.workerCount() + 1, 4_u32), work.layout.across * work.layout.down)
     if lanes < 2 or not allocator or Swag.kindOf(allocator) != defaultAllocator
     {
-        writeTileLane!{Channel, Model}(work, 0, 1)
+        writeTileLane!{Channel, Model}(work, packets, 0)
         return
     }
 
+    var parts = Swag.lanesOf(packets, work.packetsPerTile, lanes)
+    let mine  = parts.take()
     var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
+    for lane in 1 until parts.count()
     {
-        let index = cast(u32, lane)
-        jobs.spawn(func|work, index, lanes, allocator|()
+        let part  = parts.take()
+        let first = cast(u32, parts.firstRow(lane))
+        jobs.spawn(func|work, part, first, allocator|()
         {
             Memory.withAllocator(allocator)
             {
-                writeTileLane!{Channel, Model}(work, index, lanes)
+                writeTileLane!{Channel, Model}(work, part, first)
             }
         })
     }
 
-    writeTileLane!{Channel, Model}(work, 0, lanes)
+    writeTileLane!{Channel, Model}(work, mine, 0)
 }
 
 private func writeImageStream!{Channel, Model: ColorModel}(output: *ConcatBuffer, image: *const Image, tiles: TileLayout, depth: ComponentDepth, opacity: bool, options: EncodeOptions)
@@ -1370,8 +1370,8 @@ private func writeImageStream!{Channel, Model: ColorModel}(output: *ConcatBuffer
     let bands = options.frequency ? 4 - cast(u32, options.subbands) : 1_u32
     var packets: Array!{ConcatBuffer}
     packets.resize(count * bands)
-    let work = TileWriteWork{image, tiles, packets.toSlice(), opacity, quantization, options.overlap, bands, options.trimFlexbits, options.subbands, options.frequency, options.interleavedAlpha}
-    writeTilePackets!{Channel, Model}(ref work)
+    let work = TileWriteWork{image, tiles, opacity, quantization, options.overlap, bands, options.trimFlexbits, options.subbands, options.frequency, options.interleavedAlpha}
+    writeTilePackets!{Channel, Model}(ref work, packets.toSlice())
 
     var positions: Array!{u32}
     positions.resize(packets.count)

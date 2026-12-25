@@ -69,6 +69,17 @@ struct Image
     workingBuffer: maybe *Image
 }
 
+// Size and format of an image, without its pixels. See [[Pixel.Image.transformPixels]].
+struct ImageLayout
+{
+    width:         s32             // Image width, in pixels.
+    height:        s32             // Image height, in pixels.
+    rowStride:     s32             // Byte stride of one tightly packed row.
+    pixelFormat:   PixelFormat     // Encoding of each pixel.
+    alphaMode:     AlphaMode       // Relationship between stored RGB and alpha samples.
+    bytesPerPixel: u8              // Number of bytes per pixel.
+}
+
 // One logical pixel in the representation used between storage formats.
 // Integer formats map their full range to zero through one; floating-point formats retain
 // finite values outside that range so HDR conversions do not clip until an integer target asks.
@@ -613,6 +624,9 @@ impl Image
     // - `index`, the ordinal of the pixel in the buffer;
     // - `x` and `y`, its column and buffer row, where row zero is the bottom of the picture;
     // - `userData`, the `pixelUserData` passed to the macro.
+    //
+    // The invocations run in parallel. One that writes `pix` can read no other pixel of the image: use
+    // [[Pixel.Image.transformPixels]], which does not give them.
     // Panics if the image storage is invalid or `stride` is not positive.
     #[Swag.Macro]
     mtd visitPixels(pixelUserData: maybe *void = null, stride: s32 = 1, stmt: #code(var pix, image, index: u64, x: s32, y: s32, userData))
@@ -669,6 +683,72 @@ impl Image
         }
     }
 
+    // Changes each pixel in parallel, from its own value and its place.
+    //
+    // Each injected invocation receives:
+    //
+    // - `pix`, the address of the pixel, which it can read and write;
+    // - `layout`, the size and the format of the image, as an [[Pixel.ImageLayout]];
+    // - `index`, the ordinal of the pixel in the buffer;
+    // - `x` and `y`, its column and buffer row, where row zero is the bottom of the picture;
+    // - `userData`, the `pixelUserData` passed to the macro, which the invocations only read.
+    //
+    // The other pixels are out of reach, since other invocations write them at the same time. A source with [[Swag.StrictSafety]] can
+    // use it. Panics if the image storage is invalid.
+    //
+    // ```swag
+    // image.transformPixels()
+    // {
+    //     pix[0] = cast(u8, 255 - pix[0])
+    // }
+    // ```
+    #[Swag.Macro]
+    mtd transformPixels(pixelUserData: maybe *void = null, stmt: #code(var pix, layout, index: u64, x: s32, y: s32, userData))
+    {
+        let shape  = .layout()
+        let row    = Math.max(cast(u64, shape.width) * shape.bytesPerPixel, 1)
+        let rows   = Swag.partsOf(.pixels.toSlice(), row)
+        let opaque = pixelUserData
+        parallel for |const shape, rows, opaque| line in rows.count()
+        {
+            let bytes = rows[line]
+            let width = cast(u64, shape.width)
+            let size  = cast(u64, shape.bytesPerPixel)
+            for column in width
+            {
+                let pixPtr = bytes.buffer + column * size
+                #inject(stmt,
+                        pix = pixPtr,
+                        layout = ref shape,
+                        index = line * width + column,
+                        x = cast(s32, column),
+                        y = cast(s32, line),
+                        userData = opaque)
+            }
+        }
+    }
+
+    // Returns the size and the format of the image. Panics if its storage does not match them.
+    mtd const layout()->ImageLayout
+    {
+        let rowBytes = cast(u64, Math.max(.width, 0)) * .bytesPerPixel
+        if not .pixels.buffer or not rowBytes or .height <= 0 or not .pixelFormat.isPacked()
+        {
+            Swag.panic("an image without pixels has no layout", #curlocation)
+        }
+
+        if rowBytes > Swag.S32.Max or
+           .rowStride != cast(s32, rowBytes) or
+           .byteCount != rowBytes * cast(u64, .height) or
+           .pixels.count != .byteCount or
+           .bytesPerPixel != .pixelFormat.bitsPerPixel() / 8
+        {
+            Swag.panic("image pixel storage does not match its geometry", #curlocation)
+        }
+
+        return {.width, .height, .rowStride, .pixelFormat, .alphaMode, .bytesPerPixel}
+    }
+
     // Returns the size and the format of the image, without its pixels: what the turns of a loop read while they write the rows.
     internal mtd const geometry()->Image
     {
@@ -701,11 +781,12 @@ impl Image
             return
         }
 
-        let first = cast([..] const u8, pixels[until stride])
-        let rows  = Swag.partsOf(pixels[stride until], stride)
-        parallel for |first, rows| row in rows.count()
+        var first: Array!{u8}
+        first.add(pixels[until stride])
+        let rows = Swag.partsOf(pixels[stride until], stride)
+        parallel for |const first, rows| row in rows.count()
         {
-            Memory.copy(rows[row].buffer, first.buffer, first.count)
+            Memory.copy(rows[row].buffer, first.storage(), first.count)
         }
     }
 
@@ -732,13 +813,13 @@ impl Image
         parallel for |const shape, rows, opaque| row in rows.count()
         {
             let image: *const Image = ref shape
-            var pixel = rows[row].buffer
+            let start = rows[row].buffer
             for column in image.width
             {
+                let pixel   = start + cast(u64, column) * image.bytesPerPixel
                 var logical = readLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode)
                 #inject(stmt, value = ref logical, image = image, x = column, y = cast(s32, row), userData = opaque)
                 writeLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode, logical)
-                pixel += image.bytesPerPixel
             }
         }
     }

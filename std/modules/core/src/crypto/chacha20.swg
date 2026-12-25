@@ -787,21 +787,19 @@ private func chacha20XorWide(key, nonce, source: [..] const u8, destination: [..
     let packedRotate    = Swag.hasCpuFeature(.PackedRotate)
     let wideBatches     = source.count / WideBatchSize
     let batchesPerChunk = source.count >= LargeInputThreshold ? LargeInputBatchCount : WideBatchesPerChunk
-    let chunks          = (wideBatches + batchesPerChunk - 1) / batchesPerChunk
     if wideBatches and (source.count <= MaxSerialBytes or Swag.workerCount() <= 1)
     {
         chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer, destination.buffer, counterStart, wideBatches, packedRotate)
     }
     else if wideBatches
     {
-        parallel for |ref key, ref nonce, ref source, ref destination, counterStart, wideBatches, packedRotate,
-            batchesPerChunk| chunk in chunks
+        let chunks = Swag.partsOf(destination[until wideBatches * WideBatchSize], batchesPerChunk * WideBatchSize)
+        parallel for |ref key, ref nonce, ref source, const chunks, counterStart, packedRotate, batchesPerChunk| chunk in chunks.count()
         {
+            let output  = chunks[chunk]
             let first   = chunk * batchesPerChunk
-            let count   = Math.min(wideBatches - first, batchesPerChunk)
-            let start   = first * WideBatchSize
             let counter = counterStart + cast(u32, (first * 8))
-            chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer + start, destination.buffer + start, counter, count, packedRotate)
+            chacha20XorWideBatches(key.buffer, nonce.buffer, source.buffer + first * WideBatchSize, output.buffer, counter, output.count / WideBatchSize, packedRotate)
         }
     }
 
@@ -893,7 +891,6 @@ func chacha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, initia
     const BatchesPerChunk = 16
     const BatchSize       = 4 * ChaCha20BlockSize
     let batches = source.count / BatchSize
-    let chunks  = (batches + BatchesPerChunk - 1) / BatchesPerChunk
 
     // A chunk reuses its initial state and scratch for several complete batches.
     // Chunks own disjoint ranges, so exact in-place XOR remains valid.
@@ -903,13 +900,13 @@ func chacha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, initia
     }
     else if batches
     {
-        parallel for |ref key, ref nonce, ref source, ref destination, initialCounter, batches| chunk in chunks
+        let chunks = Swag.partsOf(destination[until batches * BatchSize], BatchesPerChunk * BatchSize)
+        parallel for |ref key, ref nonce, ref source, const chunks, initialCounter| chunk in chunks.count()
         {
+            let output  = chunks[chunk]
             let first   = chunk * BatchesPerChunk
-            let count   = Math.min(batches - first, BatchesPerChunk)
-            let start   = first * BatchSize
             let counter = initialCounter + cast(u32, (first * 4))
-            chacha20XorBatches!{false}(key, nonce, counter, source.buffer + start, destination.buffer + start, count)
+            chacha20XorBatches!{false}(key, nonce, counter, source.buffer + first * BatchSize, output.buffer, output.count / BatchSize)
         }
     }
 

@@ -88,6 +88,8 @@ impl Layer
     mtd begin(painter: *Painter, info: LayerBeginInfo)
         where .painter keeps painter
         where .renderer keeps painter
+        where .contentTarget keeps painter
+        where .paintTarget keeps painter
         where ends any Painter
         where ends painter
     {

@@ -49,6 +49,10 @@ impl StringPainter
 
     // Parses `what` and records it in `painter` inside `rect`.
     mtd draw(painter: *Painter, rect: Math.Rectangle, what: string)
+        where ends .str.spans
+        where ends .str.text
+        where ends painter
+        where ends .str.chunks
     {
         .str.set(what)
         painter.drawRichString(rect, ref .str, .fmt)

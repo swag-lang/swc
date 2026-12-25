@@ -503,6 +503,7 @@ impl Painter
     // The glyph sequence and cluster mapping are preserved; advances and kerning come from
     // `font`. `font` must use the typeface the run was shaped with.
     func shapeRunForFont(run: *const ShapedRun, font: *Font)->ShapedRun
+        where result from font
     {
         Swag.assert(font != null, "invalid font")
         Swag.assert(run.font.cache.typeFace == font.cache.typeFace, "cannot reuse glyph indexes with another typeface")
@@ -1153,6 +1154,8 @@ impl Painter
 
     // Draws a single-line string centered on `(x, y)`.
     mtd drawStringCenter(x, y: f32, text: string, font: *Font, color: Color, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         let ms = measureString(text, font)
         var yr = y - (ms.height * 0.5 * zoom)
@@ -1167,6 +1170,8 @@ impl Painter
     // text from its top-left corner. `underlineOpacity` attenuates the decoration independently,
     // clamped to 0–1.
     mtd drawString(left, top: f32, text: string, font: *Font, color: Color, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if text.count == 0 or .isInvisible(color)
         {
@@ -1178,6 +1183,8 @@ impl Painter
     }
 
     mtd drawString(left, top: f32, text: string, font: *Font, brush: Brush, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if text.count == 0 or .isInvisible(brush)
         {
@@ -1202,6 +1209,8 @@ impl Painter
     //
     // Effects are ignored when the resolved draw font is not MSDF.
     mtd drawString(left, top: f32, text: string, font: *Font, color: Color, effect: TextEffect, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if text.count == 0
         {
@@ -1214,6 +1223,8 @@ impl Painter
 
     // Draws a single-line string with a brush and MSDF text effects.
     mtd drawString(left, top: f32, text: string, font: *Font, brush: Brush, effect: TextEffect, under = UnderlineStyle.None, zoom = 1.0, underlineOpacity = 1.0_f32)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if text.count == 0
         {
@@ -1702,6 +1713,7 @@ impl Painter
         where ends .gradientStops
         where ends .updatedFontCaches
         where ends .vertexBuffer
+        where ends text.chunks
     {
         text.compute()
         if text.chunks.isEmpty()

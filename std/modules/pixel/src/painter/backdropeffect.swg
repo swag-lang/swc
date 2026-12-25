@@ -59,6 +59,7 @@ impl BackdropEffect
     // // Draw the foreground after the material so it stays sharp.
     // ```
     mtd const draw(painter: *Painter, rect: Math.Rectangle)
+        where ends painter
     {
         Swag.assert(Math.isFinite(.opacity) and Math.isFinite(.radius) and Math.isFinite(.saturation))
         Swag.assert(Math.isFinite(rect.x) and

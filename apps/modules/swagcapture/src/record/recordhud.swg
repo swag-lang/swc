@@ -305,7 +305,8 @@ impl RecordHud
 
     // Returns the font of the time: a measure, in the fixed-width family.
     func timeFont(wnd: *Wnd)->*Font
-        where ends any FontCache => wnd.theme().createDefaultFontFs(wnd.themeMetrics().defaultFontSize - 1)
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches => wnd.theme().createDefaultFontFs(wnd.themeMetrics().defaultFontSize - 1)
 
     // Returns the logical width of a pill whose recording has `limit` microseconds at most, zero
     // for none: room for the longest time it can show, so the pill never changes size.
@@ -351,7 +352,8 @@ impl RecordHud
 
     // Fits the screen choice to every connected monitor and the all-screens wording.
     func screenChoiceWidth(main: *MainWnd)->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let metrics = main.themeMetrics()
         let font    = main.theme().createDefaultFont(metrics.defaultFontSize)

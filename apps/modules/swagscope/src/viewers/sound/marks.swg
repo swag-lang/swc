@@ -640,7 +640,8 @@ impl WaveformView
     // Draws the markers across the bars, and their labels under them as far as the next one.
     mtd paintMarks(painter: *Painter, bars: Math.Rectangle, loopsHeight, labelsHeight: f32)
         where ends .labels
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         .labels.clear()

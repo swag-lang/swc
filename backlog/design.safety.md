@@ -147,6 +147,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `where ends me`, which ends every view of the callers. `where ends any Node.blocks` is accepted and says what is true: propose it.
 - Question, from `Volume` of `swagvault`: a method that commits needs 5 to 8 clauses, one for each private list of what changed. Proposal:
   keep the clauses, and let one name stand for a group of fields later, when more modules show the need.
+- For the Memory agent, from `swagvault`: `theme.createFont(face, 1)` ends `any FontCache.fonts`, and the checker then says that `theme`
+  itself, or the window, shows storage that ended. `spread` takes each region without a type for a part of what ends, since a type that is
+  not known has everything inside. A window always leads to such regions: `Wnd.userData` is a `*void`, its signals keep closures whose
+  captures are not known, and `IWnd` hides the type of the object. So any clause `ends any T.f` ends every window.
+  Question: what do these three show? Proposal: a `*void` shows nothing in a strict source, since only a trusted block can make a typed
+  address from it. A closure or an interface that is kept in an object can show an object, and never an element that a collection can move:
+  the place that keeps it refuses this. Then `ends any T.f` leaves them, and `ends any T` still counts them. Tried on `gui` with every
+  source strict, both rules leave 1,970 errors `strict_err_ended_view` of 2,379, and the corpus passes.
+- Question, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a `measure`. So
+  each function that measures a control says `ends any Theme`. Proposal: `Application` releases it between two events, as the windows.
 - For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused
   (`tests/strict/open/memory.kept_flag.swg`). `Volume.create`, `Volume.open` and `Volume.createHidden` are written so. The address in a
   `Swag.RWLock` and in a `Swag.Condition` shows nothing now, as the one in a `Swag.Mutex`.

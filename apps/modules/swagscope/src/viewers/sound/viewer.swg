@@ -1270,7 +1270,8 @@ impl Panel
     // The wave keeps to the foot of the page and the name never runs into it: a short window
     // gives up the air above the cover first.
     mtd pageLayout()->{cover: Math.Rectangle, titleTop: f32, titleSize: u32, showCredits: bool, wave: Math.Rectangle}
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         var room = .clientRect()
         room.height = Math.max(0, room.height - .transportInset)

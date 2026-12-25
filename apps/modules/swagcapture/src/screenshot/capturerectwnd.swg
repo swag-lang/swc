@@ -360,7 +360,8 @@ impl CaptureRectWnd
     // of the captured image — in a mono chip standing on the top edge of the zone, or inside it
     // when the screen has no room above.
     mtd paintSizeChip(painter: *Painter, grabRect, dstGrab: Math.Rectangle)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         if grabRect.width <= 0 or grabRect.height <= 0
@@ -401,7 +402,8 @@ impl CaptureRectWnd
     // Draws the pixels around the pointer enlarged in a round loupe beside it, on their grid, the
     // pixel under the pointer marked by a Voltage crosshair, and its position under the loupe.
     mtd paintLoupe(painter: *Painter)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let metrics = .themeMetrics()

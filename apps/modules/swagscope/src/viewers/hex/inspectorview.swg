@@ -62,7 +62,8 @@ impl InspectorView
 
     // Returns the height the card needs for what it shows now.
     mtd contentHeight()->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let headline = .theme().createDefaultFont(HeadlineSize)
         let caption  = .theme().createDefaultFontFs(CaptionSize)

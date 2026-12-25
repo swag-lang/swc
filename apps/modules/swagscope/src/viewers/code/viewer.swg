@@ -621,7 +621,8 @@ impl Panel
 
     // Sets the source in the fixed face at the zoom in force, on its lines, in its numbered column.
     mtd applyMeasure()
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let scale = cast(f32, .zoomPercent) / 100
         let base  = .themeMetrics().defaultFixedFontSize

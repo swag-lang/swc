@@ -30,8 +30,11 @@ struct VaultResident
 impl VaultResident
 {
     mtd start()
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends any Theme.res.icons.lists
     {
         .running = true
         .icon    = expect Png.decode(AppIcon)
@@ -52,8 +55,8 @@ impl VaultResident
     mtd isHidden()->bool => .running and .window.surface!.isHidden
 
     mtd activate()
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
     {
         .activationRequested = true
         if .running
@@ -63,8 +66,8 @@ impl VaultResident
     }
 
     mtd showWindow()
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
     {
         .notice?.close()
         let surface = unwrap .window.surface
@@ -134,8 +137,11 @@ impl VaultResident
     }
 
     mtd remind()
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends any Theme.res.icons.lists
     {
         if not .settings.showReminder
         {
@@ -146,8 +152,11 @@ impl VaultResident
     }
 
     mtd notify(message: string, reminder = false)
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends any Theme.res.icons.lists
     {
         if not .running
         {
@@ -234,7 +243,6 @@ impl VaultResident
 
     // Never exit while a mount, an operation or an unreviewed synchronization failure remains.
     mtd unmountAll(quit: bool)
-        where ends any Application
         where ends any Surface
         where ends any Timer
     {
@@ -357,8 +365,8 @@ impl VaultResident
     }
 
     mtd stop()
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
     {
         .running = false
         .menu?.close()

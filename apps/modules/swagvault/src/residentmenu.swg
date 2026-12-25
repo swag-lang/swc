@@ -16,8 +16,12 @@ impl ResidentMenu
 {
     #[Swag.Discardable]
     func open(window: *MainWindow)->maybe *ResidentMenu
-        where ends any Application
         where ends any Timer
+        where ends any Application.timers
+        where ends any Application.timersToDelete
+        where ends any SurfaceWnd.base.wnd.children
+        where ends any Application.timersToAdd
+        where ends any Wnd.children
     {
         window.resident.notice?.close()
         window.resident.menu?.close()
@@ -91,8 +95,8 @@ impl ResidentMenu
     }
 
     mtd close()
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
     {
         .stopTimer(ref .watch)
         if .window.resident.menu == me

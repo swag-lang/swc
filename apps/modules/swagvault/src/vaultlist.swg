@@ -67,20 +67,20 @@ impl NoticeLine
 
     // Returns the natural width before wrapping.
     mtd measureWidth()->f32
-        where ends any Application
         where ends any Theme
+        where ends any ThemeStyleRef
     {
         return TextLeft + Math.max(.heading.measure({}).preferred.x, .detail.measure({}).preferred.x)
     }
 
     mtd headingHeight(textWidth: f32)->f32
-        where ends any Application
         where ends any Theme
+        where ends any ThemeStyleRef
         => Math.max(Height, Math.ceil(.heading.measure({textWidth, 0}).preferred.y))
 
     mtd measureHeight(width: f32)->f32
-        where ends any Application
         where ends any Theme
+        where ends any ThemeStyleRef
     {
         let textWidth = Math.max(1, width - TextLeft)
         let detailH   = .detail.isLocallyVisible() ? Math.ceil(.detail.measure({textWidth, 0}).preferred.y) : 0
@@ -603,7 +603,8 @@ impl VaultList
 
     // Draws the hint below the hairline on the home page.
     mtd paintHomeFoot(painter: *Painter)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let colors = .themeColors()
@@ -620,7 +621,8 @@ impl VaultList
     // Draws the section label of a group in `rect`, and its count after it in faint mono. An empty
     // `rect` is a group with no vault, which says nothing.
     mtd paintGroupHead(painter: *Painter, rect: Math.Rectangle, label: string, count: u64)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         if rect.width <= 0

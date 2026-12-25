@@ -77,7 +77,8 @@ impl WorksheetChart
 
     // Paints the legend as one column at the left edge, centered on the height, and returns its width.
     mtd const paintLeftLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         var width = 0_f32
@@ -102,12 +103,14 @@ impl WorksheetChart
     }
 
     mtd const paintBottomLegend(painter: *Painter, bounds: Math.Rectangle, font: *Font)->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter => .paintLegendStrip(painter, bounds, font, false, 0)
 
     // Paints the legend as centered rows, either from `topY` or ending at the bottom of `bounds`, and returns their height.
     mtd const paintLegendStrip(painter: *Painter, bounds: Math.Rectangle, font: *Font, atTop: bool, topY: f32)->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let z         = .zoom

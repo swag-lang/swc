@@ -1031,7 +1031,8 @@ impl IconButton
     #[Swag.Discardable]
     func createQuiet(parent: *Wnd, id: maybe WndId = null, menu = true, heading = false)->*IconButton
         where result from nothing
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends parent.children
     {
         Swag.assert(parent != null)

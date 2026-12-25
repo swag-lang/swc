@@ -512,3 +512,15 @@ Operating-system integrations, including native accessibility and input methods,
   `sendComputeCommandStateEvent`. Then keep the identifier apart, and find the item again after
   each event.
 - Done when: this test passes in both configurations, and the new items also get their state.
+
+### std.gui.081 — Drop the notification of a task whose window is gone
+
+- Tags: #bug #crash #concurrency
+- Evidence: the closure of `Wnd.taskNotifier` keeps the window, and posts a `TaskEvent` to it when the task ends.
+  `Application.unregisterWnd` clears the target of the events that already wait, and not of those that come later. A window
+  with a `Swag.Task` field that still runs is destroyed: its release waits for the task, which posts its event during this
+  wait, and the next frame sends it to released memory.
+- Next: write the test. A window submits a task that sleeps for 100 ms with `taskNotifier`, then `destroy` and
+  `runFrame`: `postedEvents` holds an event for the address of the old window, and the next frame stops with `value is null`.
+  Then let the application hold what a notification leads to, and clear it with the window.
+- Done when: this test passes in both configurations, and no closure of a task holds the address of a window.

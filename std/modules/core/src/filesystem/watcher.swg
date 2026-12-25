@@ -165,6 +165,7 @@ impl Watcher
     // Overflow and permanently cancels the stream: recreate the watcher before rescanning.
     // Native read/subscription failures also cancel the Linux stream and propagate the error.
     mtd next(waitMilliseconds = Swag.U32.Max)->WatchBatch fail
+        where ends .native
     {
         Swag.assert(.isOpen())
         return try .nextNative(waitMilliseconds)

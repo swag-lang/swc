@@ -158,6 +158,7 @@ impl MappedFile
 
     // Releases this value's open file handle; repeated calls do nothing.
     mtd close()
+        where ends .stream
     {
         .stream.close()
         if not .temporary.isEmpty()
@@ -294,6 +295,8 @@ impl MappedRegion
 {
     // Releases this region's view and native handles; repeated calls do nothing.
     mtd close()
+        where ends .memoryBytes
+        where ends .privateBytes
     {
         .closeNative()
         .view         = null

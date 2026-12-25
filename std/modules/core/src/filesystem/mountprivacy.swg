@@ -145,6 +145,7 @@ impl MountPrivacy
     //
     // Retains the final state after unmount, preventing late saves from losing provenance.
     mtd refresh()->bool
+        where ends .reader
     {
         if .root.isEmpty()
         {
@@ -173,6 +174,7 @@ impl MountPrivacyPublisher
     //
     // The publication starts private until its initial state has been committed atomically.
     mtd open(root: string, privateMode = true) fail
+        where ends .channel
     {
         Swag.assert(.data == null)
         let resolved = mountPrivacyPathNative(root)

@@ -30,6 +30,7 @@ impl TextReader
 {
     // Refills the buffer from the stream and skips a byte-order mark on the first refill.
     mtd readBuffer() fail
+        where ends .buffer
     {
         .byteSeek = 0
         .buffer.clear()
@@ -75,6 +76,8 @@ public impl TextReader
     //
     // The reader must be closed. A leading UTF-8 byte-order mark is skipped.
     mtd open(fullName: string) fail
+        where ends .buffer
+        where ends .stream
     {
         Swag.assert(not .stream.isOpen())
         var stream = try openRead(fullName)
@@ -91,6 +94,7 @@ public impl TextReader
 
     // Closes the reader and its stream.
     mtd close()
+        where ends .stream
     {
         .stream.close()
     }
@@ -102,6 +106,8 @@ public impl TextReader
     // [[Core.Errors.InvalidFormatError]].
     #[Swag.Safety(.BoundCheck | .Overflow, false)]
     mtd readLine(result: *String)->bool fail
+        where ends .buffer
+        where ends result
     {
         result.clear()
         const HighBytes = 0x8080_8080_8080_8080_u64
@@ -212,6 +218,7 @@ public impl TextReader
     //
     // Invalid UTF-8 fails with [[Core.Errors.InvalidFormatError]].
     mtd readToEnd()->String fail
+        where ends .buffer
     {
         if .checkPreamble
         {

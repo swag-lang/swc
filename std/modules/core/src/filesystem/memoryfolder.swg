@@ -46,6 +46,7 @@ impl MemoryFolder
 
     // Releases all entries and the root name. Repeated calls are harmless.
     mtd close()
+        where ends .files
     {
         .files = {}
         .root.clear()

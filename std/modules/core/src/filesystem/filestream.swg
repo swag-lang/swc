@@ -48,6 +48,7 @@ impl FileStream
     // sets is fixed for the life of the stream.
     internal mtd open(name: string, handle: FileHandle, canRead, canWrite, canSeek: bool)
         where .handle keeps handle
+        where ends .name
     {
         .name     = name
         .handle   = handle
@@ -153,6 +154,7 @@ impl FileStream
 
     // Closes the stream; repeated calls do nothing.
     mtd close()
+        where ends .memoryBytes
     {
         let owned = .takeHandle()
         if owned
@@ -163,6 +165,7 @@ impl FileStream
 
     // Completes a write operation, surfacing a native close failure after releasing the handle.
     internal mtd closeChecked() fail
+        where ends .memoryBytes
     {
         let owned = .takeHandle()
         if owned

@@ -262,6 +262,7 @@ internal impl Watcher
     }
 
     mtd nextNative(waitMilliseconds: u32)->WatchBatch fail
+        where ends .native
     {
         let state = watcherNative(.native)
         if state.cancelled.load()

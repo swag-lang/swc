@@ -91,6 +91,7 @@ internal impl MountPrivacyPublisher
 }
 
 internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bool
+    where ends result.reader
 {
     let name     = Utf16.toZeroTerminated(Format.toString("Local\\%", channel))
     let handle   = catch OpenFileMappingW(FILE_MAP_READ, FALSE, name.buffer) { return false }

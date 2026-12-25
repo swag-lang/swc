@@ -368,7 +368,8 @@ func adoptUse(program: *Program, index: u32)->bool
 
     for i in program.usings.count
     {
-        if program.usings[i].place == scoped.first and program.usings[i].from == runtimeScope(program)
+        let item = program.usings[i]
+        if item.unit == use.unit and item.place == scoped.first and item.from == runtimeScope(program)
         {
             program.attributeUses[index].known = name
             if known.effect != .None and text != "EnumFlags"

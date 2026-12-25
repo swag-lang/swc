@@ -392,15 +392,6 @@ func findRuntimeFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
     return found != known and found != 0 and program.symbols[found].kind == .Function ? found : 0_u32
 }
 
-// Finds a name among those lent to a scope.
-//
-// What the source itself asks for comes before what the others share with it.
-func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Found
-{
-    let own = findLentBy(program, unit, place, name, true)
-    return own.symbol != 0 or own.owner != Native.Invalid ? own : findLentBy(program, unit, place, name, false)
-}
-
 // Returns whether a source gives a name to a scope for itself alone.
 private func lendsAlone(program: *Program, unit: u32, place: SymbolId, name: NameId)->bool
 {
@@ -439,7 +430,10 @@ private func lacksAsked(program: *Program, unit: u32, symbol: SymbolId)->bool
 
 private func isAttributeName(program: *const Program, symbol: SymbolId)->bool => program.symbols[symbol].kind == .Attribute
 
-private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: NameId, isOwn: bool)->Found
+// Finds a name among those that a source lends to a scope.
+//
+// A `using` only serves the source that writes it.
+func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Found
 {
     var result = Found{name: name}
     if not program.symbols[place].hasUsing
@@ -447,14 +441,14 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
         return result
     }
 
-    // The other sources of the module lend to the same scope.
+    // Looking a member up can lend more, which waits for the next search.
     let count = program.usings.count
-    var next  = isOwn ? program.units[unit].usings : firstSharedOf(program, place)
+    var next  = program.units[unit].usings
     while next != 0 and next <= count
     {
         let item = program.usings[next - 1]
-        next = isOwn ? item.next : item.nextShared
-        if item.place != place or item.unit == unit and not isOwn or not isLentTo(program, item, unit)
+        next = item.next
+        if item.place != place
         {
             continue
         }
@@ -716,19 +710,6 @@ private func namesVariable(program: *Program, item: WaitingUsing, name: NameId)-
     return false
 }
 
-// Returns whether the code of a source can use the names that a scope lends.
-//
-// A module shares those of its namespaces, as it shares what they declare.
-func isLentTo(program: *const Program, item: Using, unit: u32)->bool
-{
-    return item.unit == unit or
-           not item.isPrivate and
-           program.units[item.unit].module == program.units[unit].module
-}
-
-// Returns the first of the usings that a module shares in a scope plus one, or zero.
-private func firstSharedOf(program: *const Program, place: SymbolId)->u32 => place < program.firstShared.count ? program.firstShared[place] : 0_u32
-
 private func addUsing(program: *Program, item: Using)
 {
     var next = program.units[item.unit].usings
@@ -751,32 +732,4 @@ private func addUsing(program: *Program, item: Using)
     program.symbols[item.place].hasUsing = true
     program.usings.add(added)
     program.units[item.unit].usings = index + 1
-    if item.isPrivate
-    {
-        return
-    }
-
-    next = firstSharedOf(program, item.place)
-    while next != 0
-    {
-        let other = program.usings[next - 1]
-        next = other.nextShared
-        if other.from == item.from and isLentTo(program, other, item.unit)
-        {
-            return
-        }
-    }
-
-    program.firstShared.growResize(item.place + 1)
-    program.lastShared.growResize(item.place + 1)
-    if program.firstShared[item.place] == 0
-    {
-        program.firstShared[item.place] = index + 1
-    }
-    else
-    {
-        program.usings[program.lastShared[item.place]].nextShared = index + 1
-    }
-
-    program.lastShared[item.place] = index
 }

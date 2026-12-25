@@ -4,7 +4,7 @@ using Sema.FilePrivate
 
 const FilePrivateLabel = "file"
 
-// The file's own declaration wins over a private homonym that a 'using' elsewhere brings in.
+// The file's own declaration wins over a private homonym that its 'using' brings in.
 #test
 {
     Swag.require(FilePrivateLabel == "file")

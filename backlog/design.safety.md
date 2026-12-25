@@ -373,6 +373,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a `const` view shared by tasks let its functions write behind it, in what the value owns or shows. `threads.ways.swg`
   refuses it (`threads.const_ways.swg`). With every source strict, `core` has 13 more refusals of this kind, `pixel` 35 and `video` 2. Those
   read are a `const` receiver that writes through `storage()` or through its own pointer: `Thread` and `TagBin` are for step 3.
+- Evidence: `Swag.tilesOf` gives each turn a tile or a column (`threads.tiles.swg`). The strips of the compressed Fujifilm sensors need it:
+  they are columns of the picture. A turn can give its part or its tile to a function, which was refused, and a part of a copy of the
+  splitter is refused, which was accepted.
+- Limit: the values that a closure captures take 64 bytes in all, and a splitter takes 32 or 40 of them.
 - Limit: `Globalization.currentCulture` gives a pointer that any thread can write through, and fills it at the first call without a lock.
   It is public behaviour, so step 3 decides: a culture of the thread, or one that is replaced whole.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.

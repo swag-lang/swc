@@ -370,6 +370,118 @@ func partsOf!{T}(values: [..] T, size: u64)->Parts!{T}
     return {total: count, values: values, size: size}
 }
 
+// Splits the rows of a slice into tiles of the same size, so that each turn of a `parallel for` has one of its own. See [[Swag.tilesOf]].
+//
+// The tiles are numbered from the left to the right, then row of tiles after row of tiles. In a source with [[Swag.StrictSafety]], a
+// turn can write `tiles[index]`, and nothing else of the slice.
+//
+// ```swag
+// var pixels: [32] u32
+// let columns = Swag.tilesOf(pixels, 8, 2, 4)
+// parallel for |columns| index in columns.count()
+// {
+//     let column = columns[index]
+//     for y in column.count()
+//     {
+//         column[y][0] = cast(u32, index)
+//     }
+// }
+// ```
+struct Tiles!{T}
+{
+    private
+    {
+        values: [..] T
+        stride: u64     // Elements of a row
+        width:  u32     // Elements of a row of a tile
+        height: u32     // Rows of a tile
+        across: u32     // Tiles beside each other
+        down:   u32     // Rows of tiles
+    }
+}
+
+// Holds the rows of one tile of [[Swag.Tiles]].
+struct Tile!{T}
+{
+    private
+    {
+        values: [..] T     // From its first element to its last one, with what other tiles have between its rows
+        stride: u64
+        rows:   u64
+        size:   u64
+    }
+}
+
+impl Tiles
+{
+    // Returns the number of tiles.
+    mtd const count()->u64 => cast(u64, .across) * .down
+
+    // Returns the number of tiles, for `#countof` and a loop.
+    mtd const opCount()->u64 => .count()
+
+    // Returns the tile `index`, which panics when there is none.
+    mtd const opIndex(index: u64)->Tile!{T}
+    {
+        if index >= .count()
+        {
+            Swag.panic("there is no tile with this index", #curlocation)
+        }
+
+        let left   = index % .across * .width
+        let top    = index / .across * .height
+        let size   = Swag.min(cast(u64, .width), .stride - left)
+        let rows   = Swag.min(cast(u64, .height), .values.count / .stride - top)
+        let first  = top * .stride + left
+        let length = (rows - 1) * .stride + size
+        return {values: Swag.makeSlice(.values.buffer + first, length), stride: .stride, rows: rows, size: size}
+    }
+}
+
+impl Tile
+{
+    // Returns the number of rows.
+    mtd const count()->u64 => .rows
+
+    // Returns the number of rows, for `#countof` and a loop.
+    mtd const opCount()->u64 => .rows
+
+    // Returns the number of elements of each row.
+    mtd const width()->u64 => .size
+
+    // Returns the row `index` of the tile, which panics when there is none.
+    mtd const opIndex(index: u64)->[..] T
+    {
+        if index >= .rows
+        {
+            Swag.panic("there is no row with this index in the tile", #curlocation)
+        }
+
+        return Swag.makeSlice(.values.buffer + index * .stride, .size)
+    }
+}
+
+// Returns the tiles of `width` elements by `height` rows of `values`, whose rows have `stride` elements.
+//
+// The last tile of a row and the last row of tiles take what is left. A size of zero, or a last row that is not complete, panics.
+func tilesOf!{T}(values: [..] T, stride: u64, width, height: u32)->Tiles!{T}
+{
+    if stride == 0 or width == 0 or height == 0
+    {
+        Swag.panic("a tile needs at least one element", #curlocation)
+    }
+
+    let rows   = values.count / stride
+    let across = (stride + width - 1) / width
+    let down   = (rows + height - 1) / height
+    if rows * stride != values.count or across > Swag.U32.Max or down > Swag.U32.Max
+    {
+        Swag.panic("the rows of tiles need to be complete", #curlocation)
+    }
+
+    return {values: values, stride: stride, width: width, height: height, across: cast(u32, across), down: cast(u32, down)}
+}
+
 // Gives to each turn of a `parallel for` an index of its own, from a table that decides the order.
 //
 // [[Swag.Partition.from]] copies the table and checks that no index comes twice, so that two turns never reach the same element. In a

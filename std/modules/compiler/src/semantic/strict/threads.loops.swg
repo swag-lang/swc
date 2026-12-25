@@ -247,8 +247,17 @@ private impl TurnChecker
            function.effects.callOf(callee) == .Test or
            isElementOf(program, info) or
            isMethodOf(program, info, "Parts") or
+           isMethodOf(program, info, "Tiles") or
+           isMethodOf(program, info, "Tile") or
            isMethodOf(program, info, "Partition")
         {
+            // A copy of a splitter gives no part that can be compared.
+            let isPart = isIndexOf(program, info, "Parts") or isIndexOf(program, info, "Tiles")
+            if isPart and .holderOf(.origins.places.argumentOf(inst, 1)) == NoValue
+            {
+                .addHeld(at, .origins.places.argumentOf(inst, 1), true)
+            }
+
             return
         }
 
@@ -339,8 +348,25 @@ private impl TurnChecker
         {
             let holder = .holders[next]
             next += 1
-            for ref inst in function.code.code where inst.op == .Store or inst.op == .MemCopy
+            for ref inst in function.code.code where inst.op == .Store or inst.op == .MemCopy or inst.op == .Call
             {
+                if inst.op == .Call
+                {
+                    // A tile that a splitter gave shows a part.
+                    let info   = ref program.functions[program.owners[inst.a]]
+                    let isTile = isIndexOf(program, info, "Tiles")
+                    let given  = isTile ? .origins.places.placeOf(.origins.places.argumentOf(inst, 0)) : ThreadPlace{}
+                    if isTile and given.root == .Slot and given.index == holder
+                    {
+                        // Without the part that it is, it can be any one.
+                        let holder = .holderOf(.origins.places.argumentOf(inst, 1))
+                        let form   = .partOf(.origins.places.argumentOf(inst, 0), given, 0)
+                        .addForm(at, form.isStorage or holder == NoValue ? form : TurnForm{capture: holder, isStorage: true}, isWrite)
+                    }
+
+                    continue
+                }
+
                 let target = .origins.places.placeOf(inst.a)
                 if target.root != .Slot or target.index != holder
                 {
@@ -392,6 +418,16 @@ private impl TurnChecker
         }
     }
 
+    // Adds an access to all that a form leads to.
+    mtd addForm(at: u32, form: TurnForm, isWrite: bool)
+    {
+        let function = unwrap .function
+        if form.isStorage and not isSharedCapture(function, form.capture)
+        {
+            .accesses.add({form: form, at: at, end: form.last + 1, position: positionShown(function, at, function.code.code[at].position), isWrite: isWrite})
+        }
+    }
+
     mtd add(at: u32, address: IrValue, offset, size: u64, isWrite: bool, position = NoValue)
     {
         let function = unwrap .function
@@ -401,8 +437,9 @@ private impl TurnChecker
             return
         }
 
+        // What belongs to an element is all of the turn, whatever its size.
         let isLarge = size > cast(u64, Swag.S32.Max) or offset > cast(u64, Swag.S32.Max)
-        form.isKnown = form.isKnown and not isLarge
+        form.isKnown = form.isKnown and (not isLarge or form.isInside)
         form.first   += isLarge or form.isInside ? 0 : cast(s64, offset)
         form.last    += isLarge or form.isInside ? 0 : cast(s64, offset)
         .accesses.add({
@@ -768,6 +805,7 @@ private impl TurnChecker
     // Finds what an address that a variable of the turn holds leads to: a part of a splitter, or anything.
     mtd partOf(address: IrValue, place: ThreadPlace, depth: u32)->TurnForm
     {
+        const MaxPartDepth = 8
         let function = unwrap .function
         let program  = function.program
         let from     = .givenAt(place, depth)
@@ -776,9 +814,17 @@ private impl TurnChecker
             return .guess(address)
         }
 
-        let inst   = function.code.code.opIndexPtr(from)
-        let info   = ref program.functions[program.owners[inst.a]]
-        let holder = isIndexOf(program, info, "Parts") ? .holderOf(.origins.places.argumentOf(inst, 1)) : NoValue
+        let inst = function.code.code.opIndexPtr(from)
+        let info = ref program.functions[program.owners[inst.a]]
+        if isIndexOf(program, info, "Tile")
+        {
+            // A row of a tile belongs to the same turn.
+            let tile = .origins.places.argumentOf(inst, 1)
+            return depth > MaxPartDepth ? .guess(tile) : .partOf(tile, .origins.places.placeOf(tile), depth + 1)
+        }
+
+        let isPart = isIndexOf(program, info, "Parts") or isIndexOf(program, info, "Tiles")
+        let holder = isPart ? .holderOf(.origins.places.argumentOf(inst, 1)) : NoValue
         if holder == NoValue
         {
             return .guess(address)
@@ -795,16 +841,22 @@ private impl TurnChecker
     {
         const MaxDepth = 8
         let function = unwrap .function
+        let program  = function.program
         var result   = NoValue
         for ref inst, i in function.code.code
         {
             switch inst.op
             {
+            case .Call where function.effects.callOf(program.owners[inst.a]) == .Test:
+                continue
+
             case .Call:
                 for k in cast(u32, inst.imm)
                 {
                     let given = .origins.places.placeOf(function.code.arguments[inst.b + k])
-                    if given.root != place.root or given.index != place.index
+                    if given.root != place.root or
+                       given.index != place.index or
+                       readsArgument(program, inst, k)
                     {
                         continue
                     }
@@ -959,6 +1011,24 @@ func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
     let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
     let name   = program.names.get(holder.name)
     return program.names.get(program.symbols[spaceOf(program, holder)].name) == "Core" and (name == "Array" or name == "StaticArray")
+}
+
+// Returns whether a call receives something as an argument that it only reads.
+private func readsArgument(program: *const Program, inst: *const IrInst, index: u32)->bool
+{
+    let info = ref program.functions[program.owners[inst.a]]
+    for i in info.paramCount where argumentOf(program, info, i) == index
+    {
+        let record = program.types.get(program.types.plainOf(program.params[info.firstParam + i].type))
+        switch record.kind
+        {
+        case .Struct, .Record: return true
+        case .Pointer:         return record.flags & .Const != .Zero
+        default:               return false
+        }
+    }
+
+    return false
 }
 
 // Returns whether a function is `opIndex` of a type of the runtime that gives each index a part of its own.

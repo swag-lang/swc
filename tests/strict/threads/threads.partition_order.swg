@@ -153,3 +153,64 @@ func blocksThroughATable(order: [..] const u64)
         }
     }
 }
+
+func givesAPartOfACopy(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows| 4
+    {
+        let all = rows
+        let row = all[0]     // swc-expected-error {{strict_err_shared_write}}
+        row[0] = 1
+    }
+}
+
+func fills(row: [..] u32, value: u32)
+{
+    for ref pixel in row
+    {
+        deref pixel = value
+    }
+}
+
+func givesTheSamePart(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows| 4
+    {
+        fills(rows[0], 1)     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+func givesTheNextPart(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows| index in rows.count() - 1
+    {
+        fills(rows[index], 1)
+        fills(rows[index + 1], 1)     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+func givesTheStorage(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows, pixels| index in rows.count()
+    {
+        fills(rows[index], 1)     // swc-expected-error {{strict_err_shared_write}}
+        fills(pixels, 1)          // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+// Right.
+func givesItsPart(pixels: [..] u32, width: u64)
+{
+    let rows = Swag.partsOf(pixels, width)
+    parallel for |rows| index in rows.count()
+    {
+        let row = rows[index]
+        fills(row, 1)
+        fills(rows[index], 2)
+        row[0] = 3
+    }
+}

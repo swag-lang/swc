@@ -414,6 +414,9 @@ private impl TaskChecker
         }
     }
 
+    // Returns whether what a task received is a constant of the program, which nothing can write.
+    mtd const isConstant(loan: *const Loan)->bool => loan.root == .Global and .function!.effects.globalAt(loan.offset) == null
+
     // Checks that a task can have something, whatever the code does after. One that it cannot is reported once, and not followed.
     mtd requireLoan(loan: *Loan)
     {
@@ -433,7 +436,9 @@ private impl TaskChecker
 
             // What is not a variable is a constant. A turn that writes behind what a `Once` made is refused where it writes.
             let known = function.effects.globalAt(loan.offset)
-            if known != null and not loan.isShared and (not loan.isMade or loan.isWrite and not loan.isJoined)
+            if known != null and
+               not loan.isShared and
+               (not loan.isMade or loan.isWrite and not loan.isJoined)
             {
                 loan.isRefused = true
                 .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
@@ -808,7 +813,9 @@ private impl TaskChecker
         {
             for ref other, j in .loans where not (loan.isShared and other.isShared) and (loan.isWrite or other.isWrite) and .live[j]
             {
-                if meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max)
+                if not .isConstant(other) and
+                   not .isConstant(loan) and
+                   meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max)
                 {
                     .reportOnce(.StrictErrSharedWrite, at, loan)
                     break
@@ -825,6 +832,7 @@ private impl TaskChecker
             for ref other in .loans where loan.isJoined and loan.isWrite and other.at == at and other.item != loan.item
             {
                 if not (loan.isShared and other.isShared) and
+                   not .isConstant(other) and
                    meets(other, loan, 0, loan.size) and
                    .isLast
                 {

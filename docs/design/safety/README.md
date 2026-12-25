@@ -276,6 +276,10 @@ A view of local storage cannot be moved, a counter that is not atomic cannot be 
 belongs to a thread is bound to it. A type that hides a raw pointer states it in a trusted block. `const` is deep for
 this question: reading through a `const` view reaches no storage that a writer has.
 
+So a function cannot write through a `const` view what the value owns (`Swag.Owns`), unless it is atomic or guarded. What the value only
+shows with a pointer that is not `const` can be written, and the signature of the function does not tell it. A call that receives
+such a value counts as a write when tasks or turns share it. A callee that only reads says `never writes`.
+
 ```swag
 var total: Swag.AtomicValue!{u64}
 var names: Array!{String} = load()

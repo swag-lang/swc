@@ -284,7 +284,7 @@ private impl TurnChecker
                 size *= program.types.sizeOf(program.types.get(type).element)
             }
 
-            .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type))
+            .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type) or writesBehind(program, function.signatures, info, type))
             .addShown(at, places.argumentOf(inst, first), true)
             .addHeld(at, places.argumentOf(inst, first), writesBelow(program, type, TypeTable.isAddress(kind) ? 1 : 0))
         }
@@ -989,7 +989,7 @@ private func canWriteCapture(program: *const Program, capture: *const ClosureCap
 }
 
 // Returns the value that a closure captured at a place, or null.
-private func captureIn(program: *const Program, info: *const FunctionInfo, offset: u64)->maybe *const ClosureCapture
+func captureIn(program: *const Program, info: *const FunctionInfo, offset: u64)->maybe *const ClosureCapture
 {
     for i in info.captureCount
     {
@@ -1015,7 +1015,7 @@ private func isLentView(function: *const StrictFunction, offset: u64)->bool
            (kind == .Slice or TypeTable.isAddress(kind))
 }
 
-private func nameOfCapture(function: *const StrictFunction, offset: u64)->string
+func nameOfCapture(function: *const StrictFunction, offset: u64)->string
 {
     let capture = captureAt(function, offset)
     return capture == null ? "" : function.program.names.get(capture.name)

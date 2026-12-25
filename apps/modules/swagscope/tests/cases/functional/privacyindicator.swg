@@ -2,6 +2,12 @@
 
 using Core, Gui
 
+private func locked(window: *ViewerWindow)->bool
+{
+    let mark = window.privacy.lockMark()
+    return mark and mark.isLocallyVisible()
+}
+
 // The live privacy mark follows folders, documents, public destinations and policy changes.
 #test
 {
@@ -20,16 +26,16 @@ using Core, Gui
     defer host.shutdown()
     host.surface.updateFlags(.StandardWindow | .NoShadow)
     let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let caption = unwrap window.privacy.caption
-    Swag.require(not caption.isLocallyVisible())
+    Swag.require(not locked(window))
     window.openExplorer(privateFolder)
     completeExplorer(ref host, unwrap window.explorer)
-    Swag.require(caption.isLocallyVisible())
-    Swag.require(caption.icon == host.theme.icon(.Lock, host.theme.metrics.wnd_CaptionButtonGlyph))
+    Swag.require(locked(window))
+    let caption = unwrap window.privacy.lockMark()
+    Swag.require(caption.icon == host.theme.icon(.Lock, themeRowIconSize(host.theme.metrics)))
     Swag.require(caption.iconColor == host.theme.colors.critical)
     let image       = host.renderSurface(unwrap window.surface)
     let rect        = caption.surfaceRect()
-    let glyphHeight = host.theme.metrics.wnd_CaptionButtonGlyph
+    let glyphHeight = themeRowIconSize(host.theme.metrics)
     var shackle, body: u32
     for x in cast(s32, rect.x) until cast(s32, rect.right())
     {
@@ -49,20 +55,20 @@ using Core, Gui
     Swag.require(body > shackle, "the Vault shackle must stay above its body")
     window.queueFile(file)
     completeQueuedViewerFile(ref host, window)
-    Swag.require(caption.isLocallyVisible())
+    Swag.require(locked(window))
 
     publisher.setPrivateMode(false)
     host.fireTimer(window.privacyTimer)
-    Swag.require(not caption.isLocallyVisible())
+    Swag.require(not locked(window))
     publisher.setPrivateMode(true)
     host.fireTimer(window.privacyTimer)
-    Swag.require(caption.isLocallyVisible() and window.currentView != null)
+    Swag.require(locked(window) and window.currentView != null)
     window.openExplorer(publicFolder)
     completeExplorer(ref host, window.explorer)
-    Swag.require(not caption.isLocallyVisible())
+    Swag.require(not locked(window))
 }
 
-// The caption has one privacy indicator, even when several private documents are open.
+// Every pane reading a private file carries its own mark, and no other one does.
 #test
 {
     let root = Testing.tempFilePath("scope-private-grid-", "")
@@ -80,15 +86,9 @@ using Core, Gui
     defer host.shutdown()
     workspace.openScene([firstFile, secondFile, scopeTestFixturePath("srt/sample.srt")], .Grid2)
     openViews(ref host, workspace)
-    let second  = unwrap workspace.scene()!.views[1].document
-    let caption = unwrap workspace.primary.privacy.caption
-    Swag.require(caption.isLocallyVisible() and second.privacy.caption == null)
-
-    workspace.selectView(1)
-    Swag.require(caption.isLocallyVisible())
+    let scene = unwrap workspace.scene()
+    Swag.require(locked(unwrap scene.views[0].document) and locked(unwrap scene.views[1].document))
+    Swag.require(not locked(unwrap scene.views[2].document))
     workspace.selectView(2)
-    second.privacy.refreshIndicator()
-    Swag.require(not caption.isLocallyVisible())
-    workspace.selectView(0)
-    Swag.require(caption.isLocallyVisible())
+    Swag.require(locked(unwrap scene.views[0].document) and locked(unwrap scene.views[1].document))
 }

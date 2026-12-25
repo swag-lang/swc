@@ -228,6 +228,9 @@ struct Explorer
         grid:           *ExplorerGrid
     }
 
+    lockMark:              maybe *IconButton    // Says the folder is read in private.
+    storeMark:             maybe *IconButton    // Says the folder is a File Store.
+    readButton:            maybe *IconButton    // Goes back to reading the document listed here.
     detailNameWidth:       f32
     density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
     columnsRoom:           f32     // The width of the page the Details columns were fitted to.

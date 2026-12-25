@@ -416,7 +416,8 @@ using Core, Gui, Pixel, Audio
     }
 
     Swag.require(not short.playing and long.playing and document.pendingFile.isEmpty())
-    host.clickWnd(workspace.mediaPlayPause)
+    host.activateOptionRowWhenShown(document.sendComputeCommandStateEvent(MediaCommands.Pause).name.toString())
+    host.clickWnd(workspace.mediaTransport)
     Swag.require(not long.playing)
     Swag.require(document.sendComputeCommandStateEvent(MediaCommands.Pause).disabled)
     Swag.require(not document.sendComputeCommandStateEvent(MediaCommands.Stop).disabled)
@@ -448,7 +449,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(scene.layout == .Single and workspace.activeDocument() == document)
     Swag.require(not film.bottomVeil.compact and not film.sceneManaged and film.sceneViewport == {})
     Swag.require(document.readingLine.isLocallyVisible() and document.viewerBar.isVisible())
-    Swag.require(not workspace.mediaLinks.isLocallyVisible())
+    Swag.require(not workspace.isMediaScene())
     Swag.require(workspace.tabs.isLocallyVisible() and workspace.tabs.showsClose(0))
 }
 
@@ -459,16 +460,13 @@ using Core, Gui, Pixel, Audio
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
     let primary = workspace.primary
-    let outline = primary.outlineCaptionButton
     let info    = primary.windowMenuCaptionButton
     let viewer  = primary.commandsCaptionButton
     workspace.openDocument(scopeTestFixturePath("md/sample.md"))
     openViews(ref host, workspace)
-    Swag.require(outline.isLocallyVisible())
 
     workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"))
     openViews(ref host, workspace)
-    Swag.require(not outline.isLocallyVisible())
     let infoBounds   = info.surfaceRect()
     let viewerBounds = viewer.surfaceRect()
     let before       = workspace.tabs.surfaceRect().right()
@@ -486,15 +484,13 @@ using Core, Gui, Pixel, Audio
     Pixel.Testing.assertImagesNear(ref expected, ref actual, "scene.caption.during.switch")
     Swag.require(info.isLocallyVisible() and info.surfaceRect() == infoBounds)
     Swag.require(viewer.isLocallyVisible() and viewer.surfaceRect() == viewerBounds)
-    Swag.require(not outline.isLocallyVisible())
     openViews(ref host, workspace)
-    Swag.require(outline.isLocallyVisible())
     Swag.require(info.surfaceRect() == infoBounds and viewer.surfaceRect() == viewerBounds)
 
     workspace.selectScene(1)
-    Swag.require(outline.isLocallyVisible() and info.isLocallyVisible() and viewer.isLocallyVisible())
+    Swag.require(info.isLocallyVisible() and viewer.isLocallyVisible())
     openViews(ref host, workspace)
-    Swag.require(not outline.isLocallyVisible() and info.isLocallyVisible() and viewer.isLocallyVisible())
+    Swag.require(info.isLocallyVisible() and viewer.isLocallyVisible())
 }
 
 // The viewer registry also governs group playback for formats without a media glyph.
@@ -513,7 +509,7 @@ using Core, Gui, Pixel, Audio
     let film     = unwrap ScenePlayer.from(document).film
     Swag.require(film.hasFrame and film.playing and not film.autoPlayPending)
     workspace.setScenePlaying(false)
-    Swag.require(workspace.mediaPlayPause.isLocallyVisible() and not workspace.mediaLinks.isLocallyVisible())
+    Swag.require(workspace.canPlayScene() and not workspace.isMediaScene())
     let edit = EditBox.create(document, "Find", {16, 16, 120, 28})
     edit.setFocus()
     let muted = film.muted
@@ -548,7 +544,7 @@ using Core, Gui, Pixel, Audio
     Swag.require(film.imageView.surfaceRect() == bounds)
     workspace.closeView(1)
     Swag.require(workspace.activeDocument() == document and document.currentView == film)
-    Swag.require(not workspace.mediaPlayPause.isLocallyVisible() and film.frameIndex == 0 and not film.playing)
+    Swag.require(not workspace.canPlayScene() and film.frameIndex == 0 and not film.playing)
 }
 
 // Group commands work in a mixed grid and leave the per-view modes editable.
@@ -570,7 +566,7 @@ using Core, Gui, Pixel, Audio
     let sound     = unwrap ScenePlayer.from(audio).sound
     Swag.require(picture.imageView.movie.isAnimated() and
                  workspace.mediaTransport.isVisible() and
-                 workspace.mediaPlayPause.isVisible())
+                 workspace.canPlayScene())
 
     Swag.require(animation.runCommand(MediaCommands.PlayModes[3]))
     Swag.require(workspace.scenePlayModeIs(.Shuffle))
@@ -759,11 +755,11 @@ using Core, Gui, Pixel, Audio
     let document = workspace.activeDocument()
     Swag.require(workspace.hasViewLinks() and workspace.canLinkFraming() and not workspace.canLinkScroll())
     Swag.require(workspace.hasSceneTransport() and not workspace.canPlayScene())
-    Swag.require(not workspace.mediaTimer and not workspace.mediaPlayPause.isVisible())
+    Swag.require(not workspace.mediaTimer)
     Swag.require(document.runCommand(MediaCommands.PlayModes[2]))
-    Swag.require(workspace.canPlayScene() and workspace.mediaTimer and workspace.mediaPlayPause.isVisible())
+    Swag.require(workspace.canPlayScene() and workspace.mediaTimer)
     Swag.require(document.runCommand(MediaCommands.PlayModes[0]))
-    Swag.require(not workspace.mediaPlayPause.isVisible() and not workspace.mediaTimer)
+    Swag.require(not workspace.canPlayScene() and not workspace.mediaTimer)
 }
 
 // The title follows the actual viewer and keeps its meaning when the scene is suspended.

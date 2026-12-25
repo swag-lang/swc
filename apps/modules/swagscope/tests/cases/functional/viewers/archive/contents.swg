@@ -462,7 +462,7 @@ func offersContents(menu: *MenuCtrl)->bool
     window.queueFile(path)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Binary.Panel and window.holdsContents())
-    Swag.require(window.paneBar.more.isLocallyVisible() and not window.contentsCaptionButton.isLocallyVisible())
+    Swag.require(window.paneBar.more.isLocallyVisible())
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ExploreContents).name == appStrings().cmd_ExploreContents)
 
     window.sendCommandEvent(ViewerCommands.ExploreContents)
@@ -470,7 +470,8 @@ func offersContents(menu: *MenuCtrl)->bool
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     Swag.require(window.isExploring() and explorer.listing.showsContents() and explorer.entries.count == 2)
-    Swag.require(window.contentsCaptionButton.isLocallyVisible() and window.contentsCaptionButton.button.isChecked)
+    let read = unwrap explorer.readButton
+    Swag.require(read.isLocallyVisible() and read.isChecked)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ExploreContents).name == appStrings().cmd_ReadDocument)
 
     // The icon opens in the image viewer, then the document comes back from its contents.

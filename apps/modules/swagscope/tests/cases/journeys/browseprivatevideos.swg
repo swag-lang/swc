@@ -48,18 +48,19 @@ using Core, Gui, Pixel, Video
 
         return false
     })
-    let caption = unwrap window.privacy.caption
+    let caption = unwrap window.privacy.lockMark()
     Swag.require(caption.isLocallyVisible())
     window.queueFile(document)
     journey.waitForFile(document)
-    Swag.require(caption.isLocallyVisible())
+    let reading = unwrap window.privacy.lockMark()
+    Swag.require(reading.isLocallyVisible())
     publisher.setPrivateMode(false)
-    journey.waitFor("privacy disabled", func|caption|()->bool => not caption.isLocallyVisible())
+    journey.waitFor("privacy disabled", func|reading|()->bool => not reading.isLocallyVisible())
     publisher.setPrivateMode(true)
-    journey.waitFor("privacy restored", func|caption|()->bool => caption.isLocallyVisible())
+    journey.waitFor("privacy restored", func|reading|()->bool => reading.isLocallyVisible())
     window.openExplorer(publicFolder)
-    journey.waitFor("public folder", func|window, caption|()->bool => window.isExploring() and
+    journey.waitFor("public folder", func|window|()->bool => window.isExploring() and
                                                                       not window.explorer!.load.started and
                                                                       window.explorer!.entries.isEmpty() and
-                                                                      not caption.isLocallyVisible())
+                                                                      not window.privacy.lockMark()!.isLocallyVisible())
 }

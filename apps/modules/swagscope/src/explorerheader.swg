@@ -690,6 +690,9 @@ impl Explorer
         }
 
         .linkButton = createPaneLinkButton(.foot, .window)
+        .lockMark   = createPaneMark(.foot, "scope.explorer.private")
+        .storeMark  = createPaneMark(.foot, "scope.explorer.filestore")
+        .readButton = createPaneToolButton(.foot, .window, ViewerCommands.ExploreContents, "scope.explorer.read")
 
         with .skippedLink = IconButton.createQuiet(.foot, menu: true)
         {
@@ -817,8 +820,29 @@ impl Explorer
             left = x + ControlSize + ControlGap
         }
 
+        let top = Math.round((FootHeight - ControlSize) * 0.5)
+        for mark in [.lockMark, .storeMark] where mark and mark.isLocallyVisible()
+        {
+            mark.setPosition({left, top, ControlSize, ControlSize})
+            left += ControlSize + ControlGap
+        }
+
         var right = Math.max(.clientRect().width - .foot.padding.z, left)
-        let top   = Math.round((FootHeight - ControlSize) * 0.5)
+        if .readButton
+        {
+            let inContents = .window.exploredDocument().count != 0
+            .readButton.show(inContents and not .window.fullScreen)
+            .readButton.setIcon(.theme().icon(.ExploreFolder, themeRowIconSize(.themeMetrics())))
+            .readButton.setToolTip(appStrings().cmd_ReadDocument, Input.formatKeyShortcut(.Alt, .Down))
+            .readButton.setChecked(true)
+            if inContents
+            {
+                right -= ControlSize
+                .readButton.setPosition({Math.max(right, left), top, ControlSize, ControlSize})
+                right -= HeaderGap
+            }
+        }
+
         if .footSpace.isLocallyVisible()
         {
             let width = Math.ceil(.footSpace.itf.measureContent({}).x)

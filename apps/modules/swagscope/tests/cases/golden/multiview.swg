@@ -203,7 +203,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
         sheet.close()
     }
 
-    sheet.doModal(ref workspace.mediaLinks.button, autoDestroy: true)
+    sheet.doModal(ref workspace.mediaTransport.button, autoDestroy: true)
     host.app.sigFrame.clear()
     Swag.require(captured)
     assertScopeImageGolden(ref image, "scene.grid.encre")

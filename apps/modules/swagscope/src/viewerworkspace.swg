@@ -426,9 +426,7 @@ struct ViewerWorkspace
     dropZones:           maybe *PaneDropZones
     columnDividers:      [3] maybe *SceneDivider
     rowDividers:         [3] maybe *SceneDivider
-    late mediaLinks:     *CaptionButton
     late mediaTransport: *CaptionButton
-    late mediaPlayPause: *CaptionButton
 
     scenes:              ArrayPtr!{ViewerScene}
     active:              u64
@@ -2028,7 +2026,6 @@ impl IWnd for ViewerWorkspace
         if evt.timer == .mediaTimer
         {
             .synchronizeMedia()
-            .updateMediaTransport()
             if .comparisonVisible()
             {
                 .comparison!.invalidate()

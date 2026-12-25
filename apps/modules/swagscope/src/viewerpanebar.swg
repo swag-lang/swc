@@ -162,6 +162,7 @@ struct PaneBar
     late address:  *PathBar
     late choices:  *IconButton     // The chip naming the viewer that reads the file.
     late more:     *IconButton     // The other actions of the pane.
+    late back:    *IconButton     // Goes back to the listing this file was opened from.
     late close:    *IconButton
     shown:         String     // The path the breadcrumb names.
 }
@@ -186,6 +187,9 @@ impl PaneBar
                 return button
             }
         }
+
+        bar.back = glyph(bar, .ChevronLeft, "scope.pane.back")
+        bar.back.sigPressed += func|bar|(_) { discard bar.window.runCommand(ViewerCommands.ReturnToExplorer) }
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
@@ -294,6 +298,9 @@ impl PaneBar
         .choices.show(chip)
         .more.show(acting)
         .close.show(acting)
+        .back.toolTip = appStrings().cmd_ReturnToExplorer
+        .back.show(window.canReturnToExplorer())
+        .back.enable(window.acceptsViewCommands())
         .choices.enable(not (workspace?.focusOnGrid orelse false))
         if chip
         {
@@ -367,6 +374,12 @@ impl PaneBar
         var x     = inset
         .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
         x += .form.width() + Explorer.HeaderGap
+        if .back.isLocallyVisible()
+        {
+            .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
+            x += Explorer.ControlSize + Explorer.ControlGap
+        }
+
         var right = area.width - inset
         for button in [.close, .more, .choices] where button.isLocallyVisible()
         {
@@ -482,9 +495,14 @@ impl ViewerWindow
         }
 
         menu.addItem(ViewerCommands.Find)
-        if not exploring and not card and .holdsContents()
+        if not card and (not exploring and .holdsContents() or .exploredDocument().count != 0)
         {
             menu.addItem(ViewerCommands.ExploreContents)
+        }
+
+        if not exploring and .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
+        {
+            menu.addItem(ViewerCommands.Outline)
         }
 
         if .workspace?.canAddPane() orelse false

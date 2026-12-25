@@ -1279,12 +1279,6 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     Swag.require(commands.position.x < window.clientRect().width / 2)
     Swag.require(commands.position.right() <= host.surfaceWnd.captionRoomRect().x)
 
-    // Every other leading action follows it: Outline comes after Commands.
-    window.outlineCaptionButton.show()
-    host.surfaceWnd.sendResizeEvent()
-    Swag.require(commands.position.right() <= window.outlineCaptionButton.position.x)
-    window.outlineCaptionButton.hide()
-
     // The glyph opens the command menu, not the lens; Esc closes it.
     var opened: bool
     host.app.sigFrame += func|host = ref host, window, opened = ref opened|(_)

@@ -151,12 +151,14 @@ private func readDescriptor(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->{d
 //
 // The result owns its pixels and metadata. The decoded pixels are limited to 4 GiB.
 public func read(reader: *Scc.Reader, id: Guid128)->Image fail
+    where ends any Array!{UnknownField}
 {
     return try read(reader, id, MaxImageBytes)
 }
 
 // Reads an SCC image with a caller-provided limit of `maxBytes` for its decoded pixels.
 public func read(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->Image fail
+    where ends any Array!{UnknownField}
 {
     var result = try readDescriptor(reader, id, maxBytes)
     result.image.allocPixels()
@@ -176,6 +178,7 @@ public func read(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->Image fail
 // A failure can leave some of the image's chunks staged in `writer`.
 public func copyStored(writer: *Scc.Writer, reader: *Scc.Reader, id: Guid128) fail
     where ends writer
+    where ends any Array!{UnknownField}
 {
     let image = try readDescriptor(reader, id, MaxImageBytes)
     for block in image.descriptor.blocks

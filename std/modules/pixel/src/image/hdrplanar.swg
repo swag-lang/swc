@@ -83,6 +83,7 @@ public impl HdrPlanarView
     // outside the sRGB gamut have negative components. Nothing is clipped nor tone-mapped. The opacity is
     // left out. Fails with [[Core.Errors.InvalidFormatError]] when the primaries do not span a color space.
     mtd const convertToLinear(target: *Image) fail
+        where ends target
     {
         Swag.assert(.isValidLayout(), "HDR planar view has an invalid layout")
         let color = try HdrColor.create(.transfer, .primaries)
@@ -466,6 +467,7 @@ public impl HdrDisplay
         where ends .tables.curve
         where ends .tables.gain
         where ends .tables.slope
+        where ends target
     {
         Swag.assert(view.isValidLayout(), "HDR planar view has an invalid layout")
         try .tables.prepare(view.transfer, view.primaries)

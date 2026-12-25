@@ -87,6 +87,7 @@ public impl AnimationWriter
     // color, alpha and sample depth. Premultiplied alpha is converted to straight alpha. The ICC
     // profile or gamma of the first image applies to the whole animation.
     mtd addFrame(image: Image, durationMs: u32) fail
+        where ends any Array!{u8}
     {
         if .isEnded
         {

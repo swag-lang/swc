@@ -1032,6 +1032,8 @@ impl MathExpression
     // Repeated calls are allowed; the latest font, style, and options replace the
     // cached box metrics.
     mtd measure(font: *Font, options: MathLayoutOptions = {})->MathMetrics
+        where .root keeps font
+        where ends any Face.glyph
     {
         Swag.assert(font != null, "math layout needs a font")
         mathLayoutNode(.root, font, options.style, .Default, options)
@@ -1047,11 +1049,15 @@ impl Painter
     // measures without drawing.
     #[Swag.Discardable]
     mtd drawMath(left, top: f32, expression: *MathExpression, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics
+        where me keeps expression.root
+        where me keeps font
+        where expression.root keeps font
         where ends .commandBuffer
         where ends .gradientStops
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any Face.glyph
     {
         let metrics = expression.measure(font, options)
         if color.a != 0
@@ -1065,11 +1071,15 @@ impl Painter
     // Draws a parsed expression centered on `(centerX, centerY)` and returns its metrics.
     #[Swag.Discardable]
     mtd drawMathCenter(centerX, centerY: f32, expression: *MathExpression, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics
+        where me keeps expression.root
+        where me keeps font
+        where expression.root keeps font
         where ends .commandBuffer
         where ends .gradientStops
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any Face.glyph
     {
         let metrics = expression.measure(font, options)
         if color.a != 0
@@ -1086,11 +1096,13 @@ impl Painter
     // every frame. Parse failures are reported through `fail`.
     #[Swag.Discardable]
     mtd drawMathLatex(left, top: f32, source: string, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics fail
+        where me keeps font
         where ends .commandBuffer
         where ends .gradientStops
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any Face.glyph
     {
         var expression = try MathExpression.parse(source)
         return .drawMath(left, top, ref expression, font, color, options)

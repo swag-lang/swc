@@ -7,6 +7,7 @@ impl IRenderer for RenderCpu
     mtd const impl needsNativeWindow()->bool => false
 
     mtd impl createContext(renderHandle: maybe *const void, width, height: s32, _: maybe *RenderContext = null)->RenderContext fail
+        where result from renderHandle
     {
         Swag.assert(renderHandle == null, "CPU renderer contexts do not use a platform drawable")
         Swag.assert(width > 0 and height > 0, "renderer context dimensions must be positive")
@@ -55,12 +56,14 @@ impl IRenderer for RenderCpu
     }
 
     mtd impl draw(painter: *Painter) fail
+        where ends me
     {
         try .drawImpl(painter)
         painter.markSubmitted()
     }
 
     mtd impl bindRenderTarget(target: *RenderTarget, _: maybe *Math.Rectangle = null)
+        where me keeps target
     {
         .bindRenderTargetImpl(target)
     }
@@ -150,6 +153,7 @@ impl IRenderer for RenderCpu
     mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget => .acquireRenderTargetImpl(width, height)
 
     mtd impl releaseRenderTarget(target: maybe *RenderTarget)
+        where ends target
     {
         .releaseRenderTargetImpl(target)
     }
@@ -164,6 +168,7 @@ impl RenderCpu
     // updates to it. Premultiplied and linear inputs use an owned conversion, as with
     // [[Pixel.IRenderer.addImage]].
     mtd addBorrowedImage(image: *const Image)->Texture
+        where me keeps image
         where ends .textures
     {
         if image.alphaMode == .Premultiplied or image.colorEncoding == .Linear

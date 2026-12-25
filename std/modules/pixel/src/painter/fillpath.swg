@@ -242,7 +242,10 @@ private func closeFillInterval(path: *LinePath, edges: [..] FillEdge, index: u64
 // cannot follow an edge or loses one. A slab contains no contour endpoints, so intersections stay in
 // left-to-right order and successive pairs enclose its filled intervals.
 internal func tessellateFillSlabs(path: *LinePath, paths: [..] const (*LinePath), contours: [..] const u64, outward: f32)
-    where ends path
+    where ends path.triangles
+    where ends path.triangleOffsets
+    where ends path.triangleInsetVertices
+    where ends any LinePath.offsetDirs
 {
     var edges:   Array!{FillEdge}
     var heights: Array!{f32}
@@ -548,6 +551,7 @@ public impl Painter
     mtd fillPath(pathList: *LinePathList, color: Color)
         where ends .commandBuffer
         where ends .vertexBuffer
+        where ends any LinePath.polygon.points
     {
         if pathList.paths.isEmpty()
         {
@@ -564,7 +568,7 @@ public impl Painter
     mtd fillPath(path: *LinePath, brush: Brush)
         where ends .commandBuffer
         where ends .vertexBuffer
-        where ends path
+        where ends path.polygon.points
     {
         path.flatten(.curState.paintQuality, .curFlattenScale)
         if Math.isZeroEpsilon(path.polygon.perimeter)
@@ -654,16 +658,24 @@ public impl Painter
             }
             else
             {
-                var res = path.polygon.cleanedPaths()
-                .fillPath(ref res, brush)
+                .fillCleaned(ref path.polygon, brush)
             }
         }
+    }
+
+    #[Swag.Trusted("The only paths that it flattens are those of its own list")]
+    private mtd fillCleaned(polygon: *Polygon, brush: Brush)
+        where ends .commandBuffer
+        where ends .vertexBuffer
+    {
+        var paths = polygon.cleanedPaths()
+        .fillPath(ref paths, brush)
     }
 
     mtd fillPath(path: *LinePath, color: Color)
         where ends .commandBuffer
         where ends .vertexBuffer
-        where ends path
+        where ends path.polygon.points
     {
         let brush = Brush.createSolid(color)
         .fillPath(path, brush)
@@ -673,6 +685,7 @@ public impl Painter
     mtd fillPath(pathList: *LinePathList, brush: Brush)
         where ends .commandBuffer
         where ends .vertexBuffer
+        where ends any LinePath.polygon.points
     {
         // Flatten all paths
         pathList.flatten(.curState.paintQuality, .curFlattenScale)
@@ -705,6 +718,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any LinePath.polygon.points
     {
         if brush.type == .SolidColor and .recordScanFill(pathList, brush.color, rule)
         {
@@ -726,6 +740,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any LinePath.polygon.points
     {
         .fillPath(pathList, Brush.createSolid(color), rule)
     }
@@ -768,6 +783,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any LinePath.polygon.points
     {
         if not paths.count or
            not .useScanlineFills or
@@ -876,7 +892,7 @@ public impl Painter
     //
     // A non-convex contour is first cleaned into simple contours, each filled on its own.
     mtd fillPolygon(path: *LinePath, color: Color)
-        where ends path
+        where ends path.polygon.points
         where ends .commandBuffer
         where ends .vertexBuffer
     {
@@ -890,7 +906,7 @@ public impl Painter
     }
 
     mtd fillPolygon(path: *LinePath, brush: Brush)
-        where ends path
+        where ends path.polygon.points
         where ends .commandBuffer
         where ends .vertexBuffer
     {
@@ -982,6 +998,7 @@ public impl FillPreparer
     // Asking for less leaves the frame to flatten the geometry again; asking for more only costs
     // the extra segments.
     mtd prepare(pathList: *LinePathList, scale: f32, rule: PathFillRule, quality = PaintQuality.Normal)
+        where ends any LinePath.polygon.points
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
         .prepareRegions(pathList.normalizedFill(rule == .EvenOdd ? Clipper.PolyFillType.EvenOdd : Clipper.PolyFillType.NonZero, byDirection: false), true)
@@ -989,6 +1006,7 @@ public impl FillPreparer
 
     // Prepares what the winding-direction [[Pixel.Painter.fillPath]] would build for `pathList`.
     mtd prepare(pathList: *LinePathList, scale: f32, quality = PaintQuality.Normal)
+        where ends any LinePath.polygon.points
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
         .prepareRegions(pathList.normalizedFill(.NonZero, byDirection: true), false)
@@ -999,6 +1017,7 @@ public impl FillPreparer
     // A stroked path is turned into geometry by the frame that draws it, so there is no
     // tessellation to build for one; flattening it here still keeps the frame from doing it.
     mtd flatten(pathList: *LinePathList, scale: f32, quality = PaintQuality.Normal)
+        where ends any LinePath.polygon.points
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
     }

@@ -336,7 +336,7 @@ private impl ThreadChecker
     // Returns whether what a call does can be a mistake, in a function that has no lock.
     mtd const isMore(effect: ThreadEffect)->bool
     {
-        return effect.waits or .isStated and not .function!.effects.levels.isWithin(effect.level, .stated.level)
+        return effect.waits or .isStated and effect.runs and not .stated.runs or .isStated and not .function!.effects.levels.isWithin(effect.level, .stated.level)
     }
 
     // Reads what the function says of itself.
@@ -355,6 +355,7 @@ private impl ThreadChecker
             let asked = effects.of(program, method)
             .stated.level = isSaid and not effects.levels.isWithin(.stated.level, asked.level) ? asked.level : isSaid ? .stated.level : asked.level
             .stated.waits = asked.waits
+            .stated.runs  = asked.runs
             .stated.floor = asked.floor
             .isStated     = true
             let executor = effects.statedExecutor(program, function.info)
@@ -697,7 +698,9 @@ private impl ThreadChecker
             return
 
         case .Start, .Join:
-            .meet(at, effects.ofTasks(program, function.index, ref .places, inst), nameOfCallee(program, callee).toString())
+            var effect = effects.ofTasks(program, function.index, ref .places, inst)
+            effect.runs = true
+            .meet(at, effect, nameOfCallee(program, callee).toString())
             return
 
         case .Help:
@@ -725,7 +728,7 @@ private impl ThreadChecker
             return
 
         case .Close:
-            .meet(at, {waits: true, floor: effects.levelOfExecutor(program, function.index, .places.placeOf(first))}, nameOfCallee(program, callee).toString())
+            .meet(at, {waits: true, floor: effects.levelOfExecutor(program, function.index, .places.placeOf(first)), runs: true}, nameOfCallee(program, callee).toString())
             return
 
         case .WaitLimited:
@@ -745,7 +748,7 @@ private impl ThreadChecker
 
         case .Release:
             let ended = effects.releaseOf(program, ref .places, first)
-            .meet(at, ended == NoValue ? ThreadEffect{level: AnyLevel} : effects.of(program, ended), nameOfCallee(program, callee).toString())
+            .meet(at, ended == NoValue ? ThreadEffect{level: AnyLevel, runs: true} : effects.of(program, ended), nameOfCallee(program, callee).toString())
             return
 
         case .Test:
@@ -777,7 +780,7 @@ private impl ThreadChecker
             }
 
             let body   = effects.closureAt(program, ref .places, place)
-            let effect = body == NoValue ? ThreadEffect{level: AnyLevel} : effects.of(program, body)
+            let effect = body == NoValue ? ThreadEffect{level: AnyLevel, runs: true} : effects.of(program, body)
             let use    = body == NoValue ? null : effects.closureUseOf(body)
             if use != null and use.at == at
             {
@@ -810,7 +813,15 @@ private impl ThreadChecker
         var name     = 0_u32
         if (effect.waits or effect.level == AnyLevel) and .promises.isOwedAt(at, ref name)
         {
-            .report(.StrictErrLockOrder, function.code.code[at].position, {"param", name == 0 ? String.from("promise") : String.from(function.program.names.get(name))})
+            let text = String.from(name == 0 ? "promise" : function.program.names.get(name))
+            if .promises.isBetweenSources(at)
+            {
+                .report(.StrictErrLockOrder, function.code.code[at].position, {"param", text}, {"tok", String.from("receive")})
+            }
+            else
+            {
+                .report(.StrictErrLockOrder, function.code.code[at].position, {"param", text})
+            }
         }
     }
 
@@ -880,7 +891,14 @@ private impl ThreadChecker
             return
         }
 
-        if not levels.isWithin(effect.level, .stated.level)
+        if levels.isWithin(effect.level, .stated.level)
+        {
+            if effect.runs and not .stated.runs
+            {
+                .report(.StrictErrMissingClause, position, {"type", String.from("tls")})
+            }
+        }
+        else
         {
             let isFree  = .stated.level == NoLevel or .stated.level == levels.bottomOf(RuntimeModule)
             let isNever = isFree and function.info.never & (Effects.Locks | .Waits) != .Zero

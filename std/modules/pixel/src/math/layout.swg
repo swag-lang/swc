@@ -1033,7 +1033,6 @@ impl MathExpression
     // cached box metrics.
     mtd measure(font: *Font, options: MathLayoutOptions = {})->MathMetrics
         where .root keeps font
-        where ends any Face.glyph
     {
         Swag.assert(font != null, "math layout needs a font")
         mathLayoutNode(.root, font, options.style, .Default, options)
@@ -1057,7 +1056,6 @@ impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends any Face.glyph
     {
         let metrics = expression.measure(font, options)
         if color.a != 0
@@ -1079,7 +1077,6 @@ impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends any Face.glyph
     {
         let metrics = expression.measure(font, options)
         if color.a != 0
@@ -1102,7 +1099,6 @@ impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends any Face.glyph
     {
         var expression = try MathExpression.parse(source)
         return .drawMath(left, top, ref expression, font, color, options)

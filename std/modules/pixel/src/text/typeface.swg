@@ -17,7 +17,7 @@ public struct TypeFace
         late allocationAllocator: IAllocator     // Allocator that owns this cached value.
         late face:    *Face          // Owned TrueType face retaining its font bytes.
         faceLoaded:   bool           // Whether `face` can be destroyed during cleanup.
-        glyphMutex:   Swag.Mutex     // Protects the shared size, outline and borrowed glyph bitmap.
+        glyphMutex:   Swag.Mutex     // Protects the shared size, outline and glyph bitmap.
         forceBoldDiv: u32 = 11       // Em-size divisor used for synthetic bold strength.
         forceItalic:  bool           // Whether every rasterized glyph is synthetically slanted.
         forceBold:    bool           // Whether every rasterized glyph is synthetically emboldened.
@@ -305,29 +305,47 @@ public impl TypeFace
     // Rasterizes one rune as a grayscale bitmap at `size` pixels.
     //
     // Small sizes are slightly emboldened to offset antialiasing thinning, and outlines are
-    // grid-fitted vertically. The bitmap belongs to the typeface and is overwritten by the next
-    // rasterization.
-    mtd renderGlyph(c: rune, size: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
-        where ends any Face.glyph =>
-            try .renderGlyphByIndex(.face.glyphIndex(c), size, forceBold, forceItalic)
+    // grid-fitted vertically. The caller owns the image, which has the size of the ink and one
+    // byte of coverage for each pixel. A strike that the font embeds in color is `.RGBA8`
+    // instead. The image of a glyph without ink, such as a space, is empty.
+    mtd renderGlyph(c: rune, size: u32, forceBold = false, forceItalic = false)->Image fail =>
+        try .renderGlyphByIndex(.face.glyphIndex(c), size, forceBold, forceItalic)
 
     // Rasterizes one glyph index as a grayscale bitmap at `size` pixels, like [[Pixel.TypeFace.renderGlyph]].
     //
     // `penOffsetX` moves the outline right by a fraction of a pixel before rasterization, so a
     // glyph drawn from a fractional pen position keeps its exact ink while its bitmap stays
-    // aligned to whole pixels. The bitmap's left edge accounts for the offset.
-    #[Swag.Propagate]
-    mtd renderGlyphByIndex(glyphIndex: u32, size: u32, forceBold = false, forceItalic = false, penOffsetX = 0.0_f32)->*const Bitmap fail
-        where ends any Face.glyph
+    // aligned to whole pixels.
+    mtd renderGlyphByIndex(glyphIndex: u32, size: u32, forceBold = false, forceItalic = false, penOffsetX = 0.0_f32)->Image fail
     {
         Sync.scopedLock(ref .glyphMutex)
-        return .renderGlyphByIndexLocked(glyphIndex, size, forceBold, forceItalic, penOffsetX)
+        return copyBitmap(try .renderGlyphByIndexLocked(glyphIndex, size, forceBold, forceItalic, penOffsetX))
+    }
+
+    // Copies a rasterized glyph, while the caller holds glyphMutex.
+    private func copyBitmap(bitmap: *const Bitmap)->Image
+    {
+        if not bitmap.width or not bitmap.rows
+        {
+            return {}
+        }
+
+        var result = Image.create(cast(s32, bitmap.width), cast(s32, bitmap.rows), bitmap.pixelMode == .Gray ? .Gray8 : .RGBA8)
+        var source = cast([*] const u8, unwrap bitmap.buffer)
+        for y in result.height
+        {
+            let target = result.pixels.storage() + (result.height - 1 - y) * result.rowStride
+            Memory.copy(target, source, cast(u64, result.rowStride))
+            source += bitmap.pitch
+        }
+
+        return result
     }
 
     // The caller holds glyphMutex until it has copied the bitmap and glyph metrics.
+    #[Swag.Trusted("Only the glyph of the face ends, and nothing shows it outside the lock")]
     #[Swag.Propagate]
     internal mtd renderGlyphByIndexLocked(glyphIndex: u32, size: u32, forceBold, forceItalic: bool, penOffsetX: f32)->*const Bitmap fail
-        where ends any Face.glyph
     {
         .face.setPixelSize(0, size)
         .face.loadGlyph(glyphIndex)
@@ -341,25 +359,23 @@ public impl TypeFace
 
     // Renders one rune as a multi-channel signed distance field at `size` pixels.
     //
-    // `spread` is the distance range in pixels. The bitmap belongs to the typeface and is
-    // overwritten by the next rasterization.
-    mtd renderGlyphMsdf(c: rune, size, spread: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
-        where ends any Face.glyph =>
-            try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
+    // `spread` is the distance range in pixels. The caller owns the image: its `.RGBA8` pixels hold
+    // three distances and the distance to the true outline, and no colors. The image of a glyph
+    // without ink is empty.
+    mtd renderGlyphMsdf(c: rune, size, spread: u32, forceBold = false, forceItalic = false)->Image fail =>
+        try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
 
     // Renders one glyph index as a multi-channel signed distance field, like [[Pixel.TypeFace.renderGlyphMsdf]].
-    #[Swag.Propagate]
-    mtd renderGlyphMsdfByIndex(glyphIndex: u32, size, spread: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
-        where ends any Face.glyph
+    mtd renderGlyphMsdfByIndex(glyphIndex: u32, size, spread: u32, forceBold = false, forceItalic = false)->Image fail
     {
         Sync.scopedLock(ref .glyphMutex)
-        return .renderGlyphMsdfByIndexLocked(glyphIndex, size, spread, forceBold, forceItalic)
+        return copyBitmap(try .renderGlyphMsdfByIndexLocked(glyphIndex, size, spread, forceBold, forceItalic))
     }
 
     // The caller holds glyphMutex until it has copied the bitmap and glyph metrics.
+    #[Swag.Trusted("Only the glyph of the face ends, and nothing shows it outside the lock")]
     #[Swag.Propagate]
     internal mtd renderGlyphMsdfByIndexLocked(glyphIndex: u32, size, spread: u32, forceBold, forceItalic: bool)->*const Bitmap fail
-        where ends any Face.glyph
     {
         .face.setPixelSize(0, size)
         .face.loadGlyph(glyphIndex)
@@ -371,8 +387,8 @@ public impl TypeFace
     // Loads what [[Pixel.TypeFace.renderGlyphMsdfByIndexLocked]] renders and measures its field.
     //
     // The caller holds glyphMutex until it has read the glyph metrics.
+    #[Swag.Trusted("Only the glyph of the face ends, and nothing shows it outside the lock")]
     internal mtd measureGlyphMsdfByIndexLocked(glyphIndex: u32, size, spread: u32, forceBold, forceItalic: bool)->{left, top: s32, width, rows: u32} fail
-        where ends any Face.glyph
     {
         try .face.setPixelSize(0, size)
         try .face.loadGlyph(glyphIndex)
@@ -385,13 +401,11 @@ public impl TypeFace
     // Coordinates are in pixels with the baseline at zero and `y` growing downward. `embolden`
     // widens the outline and the advance by that many pixels.
     mtd buildRuneOutline(c: rune, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
-        where ends any Face.glyph
         where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
-        try .face.loadChar(c)
-        try .transform(size, embolden)
+        try .loadRuneLocked(c, size, embolden)
         return .copyGlyphOutline(embolden)
     }
 
@@ -400,14 +414,28 @@ public impl TypeFace
     // Coordinates are in pixels with the baseline at zero and `y` growing downward.
     // Emboldening widens the outline and advance by the given number of pixels.
     mtd buildGlyphOutline(glyphIndex: u32, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
-        where ends any Face.glyph
         where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
+        try .loadGlyphLocked(glyphIndex, size, embolden)
+        return .copyGlyphOutline(embolden)
+    }
+
+    // Loads the outline of one rune. The caller holds glyphMutex until it has copied it.
+    #[Swag.Trusted("Only the glyph of the face ends, and nothing shows it outside the lock")]
+    private mtd loadRuneLocked(c: rune, size, embolden: u32) fail
+    {
+        try .face.loadChar(c)
+        try .transform(size, embolden)
+    }
+
+    // Loads the outline of one glyph. The caller holds glyphMutex until it has copied it.
+    #[Swag.Trusted("Only the glyph of the face ends, and nothing shows it outside the lock")]
+    private mtd loadGlyphLocked(glyphIndex, size, embolden: u32) fail
+    {
         try .face.loadGlyph(glyphIndex)
         try .transform(size, embolden)
-        return .copyGlyphOutline(embolden)
     }
 
     private mtd copyGlyphOutline(embolden: u32)->{outline: LinePathList, advance: f32}
@@ -429,7 +457,6 @@ public impl TypeFace
     // Runes are laid out on one baseline by their advances, without kerning. The contours of each
     // rune form one group, so path-list boolean operations keep the glyphs apart.
     mtd buildStringOutline(text: string, size: u32, embolden: u32 = 0)->LinePathList fail
-        where ends any Face.glyph
         where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
@@ -442,8 +469,7 @@ public impl TypeFace
 
         Utf8.visitRunes(text)
         {
-            try .face.loadChar(c)
-            try .transform(size, embolden)
+            try .loadRuneLocked(c, size, embolden)
 
             .face.glyph.outline.translate(x, 0)
 

@@ -23,9 +23,10 @@ struct TracedTwins
 enum TwinLayers
 {
     None
-    Films     // Two unlit ones, which a glass shows in order, with a rough glass and lamps.
-    Deep      // A third one too, whose coverage is a sample.
-    Lit       // Others, whose coverage is a sample.
+    Films      // Two unlit ones, which a glass shows in order, with a rough glass and lamps.
+    Deep       // A third one too, whose coverage is a sample.
+    Lit        // Others, whose coverage is a sample.
+    Stacks     // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
 }
 
 impl TracedTwins
@@ -41,6 +42,8 @@ impl TracedTwins
     private const Emissive    = 7_u32
     private const Film        = 8_u32
     private const RoughGlass  = 9_u32
+    private const Curtain     = 10_u32
+    private const Metal       = 11_u32
 
     // Opens a device for [[create]], with ray queries or not.
     func open(rayQuery: bool)->*CpuDevice
@@ -218,6 +221,11 @@ impl TracedTwins
         result.materials.add(Material{baseColor: {0.9, 0.3, 0.6, 0.4}, metallic: 0, alphaMode: .Blend, unlit: true, doubleSided: true})
         glass.roughness = 0.2
         result.materials.add(glass)
+        var curtain = Material{baseColor: {0.8, 0.8, 0.7, 1}, metallic: 0, doubleSided: true, diffuseTransmission: {factor: 0.6, color: {0.9, 0.7, 0.5}}}
+        curtain.setTexture(.DiffuseTransmissionColor, {texture: 0})
+        result.materials.add(curtain)
+
+        result.materials.add(Material{baseColor: {0.9, 0.8, 0.6, 0.7}, metallic: 1, roughness: 0.4, alphaMode: .Blend, doubleSided: true})
 
         // The floor and the balls of the screen.
         placeQuad(ref result, Plain, {-6, 0, 6}, {12, 0, 0}, {0, 0, -12})
@@ -236,6 +244,15 @@ impl TracedTwins
             placeQuad(ref result, Blended, {-1.4, 2.2, 1}, {2.4, 0, 0.3}, {0, 0.2, -1.2})
         }
 
+        if layers == .Stacks
+        {
+            placeQuad(ref result, Blended, {-3, 0.15, 3}, {3.5, 0, 0}, {0, 0.1, -3})
+            placeQuad(ref result, Blended, {-2, 0.4, 3.5}, {3.5, 0, 0}, {0, 0.1, -3})
+            placeQuad(ref result, Blended, {-1.5, 0.6, 3.2}, {1, 0, 0}, {0, 0.1, -1})
+            placeQuad(ref result, Metal, {0.6, 0.2, 4.2}, {2.6, 0, 0}, {0, 0.1, -2.6})
+            placeQuad(ref result, Emissive, {1, 0.7, 2.4}, {1.6, 0, 0}, {0, 0.7, 0.1})
+        }
+
         if layers == .Films or layers == .Deep
         {
             for i in layers == .Deep ? 3 : 2
@@ -252,6 +269,8 @@ impl TracedTwins
         placeQuad(ref result, Shadowless, {-0.6, 1.8, 0.9}, {1.1, 0, 0}, {0, 0, -1})
         placeQuad(ref result, FrontShadow, {-3, 1.5, 1}, {1, 0, 0}, {0, 0, -1})
         placeQuad(ref result, FrontShadow, {-3, 1.5, 0}, {0, 0, -1}, {1, 0, 0})
+        placeQuad(ref result, Curtain, {-1.2, 0.6, 1.4}, {1.8, 0, 0.2}, {0, 1.1, 0.1})
+        placeQuad(ref result, Curtain, {1.5, 1.2, -1.2}, {0, 0, 1.5}, {0.1, 1, 0})
         placeQuad(ref result, Emissive, {1.8, 1.8, -1}, {0, 0, 1.2}, {0.7, 0.3, 0})
         var shell = primitiveOf(Shell)
         addSphere(ref shell, 0.35, 8)

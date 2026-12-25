@@ -94,7 +94,7 @@ private const SceneHeight = ScreenScene.Height
         }
 
         // Several groups can write the same cell of the cache, in any order.
-        twins.skipped = 6
+        twins.skipped = 1 << 5
         let glsl = TracedReflections.traceSource(kind & 1 != 0)
         let push = Shading.ReflectionTracePush{scene: traced.trace, probeVolume: hasProbes ? 1 : 0, cache: hasCache ? 0 : 0xFFFFFFFF}
         twins.compare!{Shading.ReflectionTracePush}(TracedReflections.traceShaders(glsl, kind & 1 != 0), push, func(push: *Shading.ReflectionTracePush, tables: [..] const u32)
@@ -154,7 +154,7 @@ private const SceneHeight = ScreenScene.Height
         twins.device    = device
         twins.tolerance = 2e-3
         twins.strays    = 24
-        twins.skipped   = 5     // The motions, whose names are not numbers.
+        twins.skipped   = 1 << 4     // The motions, whose names are not numbers.
         twins.isMean    = isDeep
         twins.add(views)
         twins.add(constants)

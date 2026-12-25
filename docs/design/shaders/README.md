@@ -778,6 +778,11 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `lightclusters`, offsets | 6261 for 6261 | 391 for 391 | Yes |
 | `lightclusters`, list | 7982 for 8117 | 499 for 507 | Yes |
 | `alphaclear` | 378 for 378 | 27 for 27 | Yes |
+| `worldgather` | 9614 for 10327 | 9614 for 10327 | Yes |
+| `gatherplace` | 15078 for 17123 | 3358 for 3484 | Yes, with 87 reads for 108 |
+| `visibilityclassify`, clear | 429 for 429 | 27 for 27 | Yes |
+| `visibilityclassify`, pixels | 2608 for 2668 | 163 for 167 | Yes, with 23 reads for 27 |
+| `visibilityclassify`, list | 17000 for 17000 | 1062 for 1062 | Yes |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |

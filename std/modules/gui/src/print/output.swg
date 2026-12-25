@@ -25,10 +25,8 @@ func writePdf(layout: *const Layout, options: JobOptions, fileName: string) fail
 
 func savePdf(layout: *const Layout, options: JobOptions, target: string) fail
 {
-    let folder    = Path.directoryName(target) orelse "."
-    let temporary = Path.combine(folder, Format.toString(".swag-print-%.tmp", Guid128.random()))
-    defer discard catch File.delete(temporary)
-    try writePdf(layout, options, temporary)
+    var staged = File.stage(target)
+    try writePdf(layout, options, staged.path.toString())
     try checkCancelled()
-    try File.move(target, temporary)
+    try staged.commit()
 }

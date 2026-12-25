@@ -180,15 +180,8 @@ func copyVideoRanges(sourceFileName, targetFileName: string, ranges: [..] const 
     var source = try FragmentedPacketCursor.open(sourceFileName)
     let plan   = try planProgressiveVideoRanges(sourceFileName, ranges)
 
-    let temporary     = Format.toString("%.swag-cut-%.tmp", targetFileName, Guid128.random())
-    var ownsTemporary = true
-    defer
-    {
-        if ownsTemporary
-        {
-            discard catch File.delete(temporary)
-        }
-    }
+    var staged    = File.stage(targetFileName)
+    let temporary = staged.path.toString()
 
     scope
     {
@@ -224,8 +217,7 @@ func copyVideoRanges(sourceFileName, targetFileName: string, ranges: [..] const 
     }
 
     source.close()
-    try File.move(targetFileName, temporary)
-    ownsTemporary = false
+    try staged.commit()
 }
 
 private func planProgressiveVideoRanges(fileName: string, ranges: [..] const VideoPacketRange)->ProgressiveCopyPlan fail
@@ -366,15 +358,8 @@ func copyRanges(sourceFileName, targetFileName: string, ranges: [..] const Video
         configs.add({track.sampleRate, track.channelCount, track.decoderConfig})
     }
 
-    let temporary     = Format.toString("%.swag-cut-%.tmp", targetFileName, Guid128.random())
-    var ownsTemporary = true
-    defer
-    {
-        if ownsTemporary
-        {
-            discard catch File.delete(temporary)
-        }
-    }
+    var staged    = File.stage(targetFileName)
+    let temporary = staged.path.toString()
 
     scope
     {
@@ -443,8 +428,7 @@ func copyRanges(sourceFileName, targetFileName: string, ranges: [..] const Video
     }
 
     source.close()
-    try File.move(targetFileName, temporary)
-    ownsTemporary = false
+    try staged.commit()
 }
 
 private func createCopyWriter(path: string, source: *FragmentedPacketCursor, audioTracks: [..] const FragmentedAudioConfig, options: FragmentedOptions)->FragmentedWriter fail

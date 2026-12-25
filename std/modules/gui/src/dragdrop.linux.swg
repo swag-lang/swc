@@ -123,82 +123,14 @@ namespace LinuxDrag
         return .None
     }
 
-    func hexadecimal(byte: u8)->s32
-    {
-        if byte >= '0' and byte <= '9'
-        {
-            return byte - '0'
-        }
-
-        if byte >= 'a' and byte <= 'f'
-        {
-            return byte - 'a' + 10
-        }
-
-        if byte >= 'A' and byte <= 'F'
-        {
-            return byte - 'A' + 10
-        }
-
-        return -1
-    }
-
     func decodeFiles(data: *DragData, bytes: [..] const u8)
         where ends data.files
     {
         for line in Tokenize.split(cast(string, bytes), '\n'_u8)
         {
             let uri = Latin1.trim(line)
-            var offset: u64
-            if Utf8.startsWith(uri, "file://localhost/")
-            {
-                offset = 16
-            }
-            else if Utf8.startsWith(uri, "file:///")
-            {
-                offset = 7
-            }
-            else
-            {
-                continue
-            }
-
             var path: String
-            var valid = true
-            while offset < uri.count
-            {
-                var byte = uri[offset]
-                if byte == '%'
-                {
-                    if offset + 2 >= uri.count
-                    {
-                        valid = false
-                        break
-                    }
-
-                    let high = hexadecimal(uri[offset + 1])
-                    let low  = hexadecimal(uri[offset + 2])
-                    if high < 0 or low < 0
-                    {
-                        valid = false
-                        break
-                    }
-
-                    byte   = cast(u8, high * 16 + low)
-                    offset += 2
-                }
-
-                if byte == 0
-                {
-                    valid = false
-                    break
-                }
-
-                path.append(byte)
-                offset += 1
-            }
-
-            if valid and not path.isEmpty() and Utf8.isValid(path.toString())
+            if Path.fromFileUri(ref path, uri)
             {
                 data.addFile(#move path)
             }
@@ -208,7 +140,6 @@ namespace LinuxDrag
     func encodeFiles(data: *DragData)->String
     {
         var result: #returntype
-        const Digits = "0123456789ABCDEF"
         for path in data.files
         {
             if not Path.isRooted(path.toString())
@@ -216,27 +147,7 @@ namespace LinuxDrag
                 continue
             }
 
-            result += "file://"
-            for byte in path.toString()
-            {
-                if (byte >= 'a' and byte <= 'z') or
-                   (byte >= 'A' and byte <= 'Z') or
-                   (byte >= '0' and byte <= '9') or
-                   byte == '/' or
-                   byte == '-' or
-                   byte == '_' or
-                   byte == '.' or
-                   byte == '~'
-                {
-                    result.append(byte)
-                }
-                else
-                {
-                    result += '%'
-                    result.append(Digits[byte >> 4])
-                    result.append(Digits[byte & 15])
-                }
-            }
+            result += Path.toFileUri(path.toString()).toString()
 
             result += "\r\n"
         }

@@ -210,11 +210,7 @@ private func renderPageAtDpi(reader: *Pdf.Reader, index: u64, dpi: u32)->Image f
 
 internal func writePdfExport!{T}(target: string, bytes: *const T) fail
 {
-    let folder    = Path.directoryName(target) orelse "."
-    let temporary = Path.combine(folder, Format.toString(".swag-pdf-%.tmp", Guid128.random()))
-    defer discard catch File.delete(temporary)
-    try File.writeAllBytes(temporary, deref bytes)
-    try File.move(target, temporary)
+    try File.writeAllBytesAtomic(target, deref bytes)
 }
 
 private func writePageImage(image: *const Image, target: string, refuseExisting = false) fail

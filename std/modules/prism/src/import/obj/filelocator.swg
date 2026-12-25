@@ -129,46 +129,10 @@ impl FileLocator
 // is absolute or leaves the base directory.
 private func relativePath(directory, name: string)->String
 {
-    if not isLocalFile(name, allowParent: true)
-    {
-        return {}
-    }
-
-    let joined = Path.combine(directory, name)
-    let path   = joined.toString()
-    var parts: Array!{string}
-    var start  = 0_u64
-    for end in path.count + 1 where end == path.count or path[end] == '/' or path[end] == '\\'
-    {
-        let part = path[start until end]
-        start = end + 1
-        switch part
-        {
-        case "", ".":
-            break
-
-        case "..":
-            if parts.isEmpty()
-            {
-                return {}
-            }
-
-            parts.removeBack()
-
-        default:
-            parts.add(part)
-        }
-    }
-
     var result: String
-    for part in parts
+    if name.count
     {
-        if not result.isEmpty()
-        {
-            result += '/'
-        }
-
-        result += part
+        discard Path.resolveContained(ref result, name, directory)
     }
 
     return result

@@ -346,20 +346,20 @@ impl Writer
     // reader never sees it partly written.
     mtd save(path: string) fail
     {
-        let bytes     = .finish()
-        let temporary = Format.toString("%.%{X016}.tmp", path, Guid64.random().value)
+        let bytes = .finish()
         if let directory = Path.directoryName(path) where directory.count
         {
             try Directory.create(directory, true)
         }
 
-        defer #fail catch File.delete(temporary)
-        if try File.writeAllBytes(temporary, bytes.toSlice()) != bytes.count
+        var staged = File.stage(path)
+        if try File.writeAllBytes(staged.path.toString(), bytes.toSlice()) != bytes.count
         {
             fail Errors.InvalidFormatError{"the pack was not written whole"}
         }
 
-        try File.move(path, temporary)
+        // A pack is cooked again when it is lost or damaged: its index is hashed.
+        try staged.commit(durable: false)
     }
 }
 

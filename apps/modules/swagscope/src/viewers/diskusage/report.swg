@@ -56,12 +56,11 @@ func saveReport(report: *Report, path: string) fail
         return
     }
 
-    let temporary = Format.toString("%.swag-%.tmp", path, Guid128.random())
-    defer discard catch File.delete(temporary)
-    discard try File.writeAllBytes(temporary, #move output)
+    var staged = File.stage(path)
+    discard try File.writeAllBytes(staged.path.toString(), #move output)
     if not Swag.isCancelled()
     {
-        try File.move(path, temporary, replace: true)
+        try staged.commit()
     }
 }
 

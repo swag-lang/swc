@@ -131,7 +131,10 @@ impl HtmlPreparation
                 document         = ref .document
             }
 
-            let files = HtmlStyleSource{files: ref .styles.styleFiles, directory: .images.basePath.toString(), root: .images.resourceRoot.toString()}
+            let files = HtmlStyleSource{files: ref .styles.styleFiles,
+                                        directory: .images.basePath.toString(),
+                                        root: .images.resourceRoot.toString(),
+                                        remote: .images.remote}
             .styles.collect(document, .documentStyle, .readerMode, files)
             .settleSize()
             .resolver.cancellable = true
@@ -296,6 +299,7 @@ impl HtmlView
         work.layout.deviceScale    = .surface ? .surface.dpiScale : 1.0
         work.images.basePath       = .images.basePath
         work.images.resourceRoot   = .images.resourceRoot
+        work.images.remote         = .images.remote
         work.images.fitPackagedSvg = .images.fitPackagedSvg
         work.images.asynchronous   = .images.asynchronous
         if kind == .Place or kind == .Style
@@ -446,6 +450,7 @@ impl HtmlView
         }
 
         .publishPending(completed)
+        .scheduleResources()
         .invalidate()
     }
 

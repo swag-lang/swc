@@ -4558,7 +4558,7 @@ private impl Vectorizer
 
             // Merging the partial results takes two registers.
             op.last = NoValue
-            for c in Math.max(op.registers(copies), op.shape == .Accumulator ? 2 : 0)
+            for c in Math.max(op.registers(copies), op.shape == .Accumulator ? 2_u32 : 0)
             {
                 if not .take(op, c, ref free, ref used)
                 {

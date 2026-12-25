@@ -29,7 +29,7 @@ func summarize(sequence: *const Sequence, header: [..] const u8)->PictureSummary
     var storage: [KindBytes + PayloadPadding] u8
     let count = Math.min(header.count, KindBytes)
     Memory.copy(storage.buffer, header.buffer, count)
-    var bits = BitReader.create(storage.buffer, 0, count)
+    var bits = Mpeg2.BitReader.create(storage.buffer, 0, count)
     var picture: PictureHeader
     if sequence.profile == .Advanced
     {

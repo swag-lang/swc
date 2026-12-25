@@ -7,7 +7,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 #test
 {
     // 2x2x2 volume holding x + 2y + 4z.
-    var volume = expect Texture.create({dimension: .Texture3D, width: 2, height: 2, depth: 2, format: .R32Float})
+    var volume = expect Image.Texture.create({dimension: .Texture3D, width: 2, height: 2, depth: 2, format: .R32Float})
     for z in 2_s32
     {
         for y in 2_s32
@@ -20,7 +20,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
         }
     }
 
-    var sampler: Sampler       = {mipFilter: .None}
+    var sampler: Image.Sampler = {mipFilter: .None}
     let center:  SampleRequest = {coord: {0.5, 0.5, 0.5}, lodMode: .Explicit}
     Swag.require(Sampling.sample(ref volume, ref sampler, center).x == 3.5)
 
@@ -44,16 +44,16 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 
 #test
 {
-    var array = expect Texture.create({dimension: .Array2D, width: 2, height: 2, layers: 3, format: .Rgba32Float})
+    var array = expect Image.Texture.create({dimension: .Array2D, width: 2, height: 2, layers: 3, format: .Rgba32Float})
     for layer in 3
     {
         let value = cast(f32, 10 * (layer + 1))
         array.clear(0, layer, {value, value, value, 1})
     }
 
-    let sampler: Sampler = {mipFilter: .None}
+    let sampler: Image.Sampler = {mipFilter: .None}
 
-    func layerValue(array: *const Texture, sampler: *const Sampler, layer: f32)->f32
+    func layerValue(array: *const Image.Texture, sampler: *const Image.Sampler, layer: f32)->f32
     {
         let request: SampleRequest = {coord: {0.5, 0.5, 0}, layer: layer, lodMode: .Explicit}
         return Sampling.sample(array, sampler, request).x
@@ -78,9 +78,9 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     depth.storeFloat(0, 1, 0, 0, 0, 0, {0.4, 0, 0, 0})
     depth.storeFloat(1, 1, 0, 0, 0, 0, {0.6, 0, 0, 0})
 
-    var shadow: Sampler = {compare: true, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge}
+    var shadow: Image.Sampler = {compare: true, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge}
 
-    func lookup(depth: *const Texture, shadow: *const Sampler, u, v, reference: f32)->f32
+    func lookup(depth: *const Image.Texture, shadow: *const Image.Sampler, u, v, reference: f32)->f32
     {
         let request: SampleRequest = {coord: {u, v, 0}, lodMode: .Explicit, reference: reference}
         return Sampling.sample(depth, shadow, request).x
@@ -111,7 +111,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     var texture = makeRamp(4, 4, 1)
 
     // The four texels around (0.5, 0.5) from the bottom-left, going clockwise (row below first).
-    let sampler: Sampler       = {}
+    let sampler: Image.Sampler = {}
     let request: SampleRequest = {coord: {0.5, 0.5, 0}}
     let texels = Sampling.gather(ref texture, ref sampler, request)
     Swag.require(texels.x == 21 and texels.y == 22 and texels.z == 12 and texels.w == 11)

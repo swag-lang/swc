@@ -11,6 +11,7 @@ private struct CurlLibrary
     late versionInfo:   Curl.curl_version_info_fn
     late easyInit:      Curl.curl_easy_init_fn
     late easyCleanup:   Curl.curl_easy_cleanup_fn
+    late easyReset:     Curl.curl_easy_reset_fn
     late setOption:     Curl.curl_easy_setopt_fn
     late getInfo:       Curl.curl_easy_getinfo_fn
     late perform:       Curl.curl_easy_perform_fn
@@ -72,6 +73,7 @@ private func ensureCurl()->*CurlLibrary fail
     state.versionInfo   = try symbol!{Curl.curl_version_info_fn}(ref state.library, "curl_version_info")
     state.easyInit      = try symbol!{Curl.curl_easy_init_fn}(ref state.library, "curl_easy_init")
     state.easyCleanup   = try symbol!{Curl.curl_easy_cleanup_fn}(ref state.library, "curl_easy_cleanup")
+    state.easyReset     = try symbol!{Curl.curl_easy_reset_fn}(ref state.library, "curl_easy_reset")
     state.setOption     = try symbol!{Curl.curl_easy_setopt_fn}(ref state.library, "curl_easy_setopt")
     state.getInfo       = try symbol!{Curl.curl_easy_getinfo_fn}(ref state.library, "curl_easy_getinfo")
     state.perform       = try symbol!{Curl.curl_easy_perform_fn}(ref state.library, "curl_easy_perform")
@@ -111,6 +113,71 @@ private func ensureCurl()->*CurlLibrary fail
     }
 }
 
+// The idle transfer handles that are kept for reuse, each with the connections it opened.
+private const MaxIdleHandles = 8_u64
+
+// The native state that the requests of one [[Net.Http.Client]] share.
+internal struct NativeSession
+{
+    mutex: Swag.Mutex
+    idle:  Array!{*void}
+}
+
+impl NativeSession
+{
+    mtd opDrop()
+    {
+        for handle in .idle
+        {
+            g_Curl.easyCleanup(handle)
+        }
+
+        .idle.clear()
+    }
+
+    // Takes an idle handle, or makes one.
+    mtd acquire(api: *CurlLibrary)->*void fail
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if not .idle.isEmpty()
+        {
+            let handle = .idle.back()
+            .idle.removeBack()
+            return handle
+        }
+
+        return try createHandle(api)
+    }
+
+    // Keeps a handle for a later request, without its options but with its connections.
+    mtd release(api: *CurlLibrary, handle: *void)
+    {
+        api.easyReset(handle)
+        .mutex.lock()
+        defer .mutex.unlock()
+        if .idle.count < MaxIdleHandles
+        {
+            .idle.add(handle)
+        }
+        else
+        {
+            api.easyCleanup(handle)
+        }
+    }
+}
+
+private func createHandle(api: *CurlLibrary)->*void fail
+{
+    let handle = api.easyInit()
+    if not handle
+    {
+        fail NetworkError{code: Curl.CURLE_OUT_OF_MEMORY}
+    }
+
+    return handle
+}
+
 private enum TransferFailure
 {
     None
@@ -118,6 +185,7 @@ private enum TransferFailure
     MalformedHeader     // A response header line is invalid.
     Cancelled           // The body handler asked to stop.
     BodyRead            // The body reader broke its declared length.
+    Aborted             // The caller cancelled the request.
 }
 
 // The state of one transfer, which libcurl hands back to each callback.
@@ -129,6 +197,10 @@ private struct Transfer
     bodyBytes:            u64
     requestBodyRemaining: u64
     failure:              TransferFailure
+    api:                  *CurlLibrary
+    request:              *void
+    method:               Method
+    followsBySelf:        bool     // The caller follows redirects, and has no use for their bodies.
 }
 
 #[Swag.CallingConvention(.C)]
@@ -165,6 +237,19 @@ private func receiveBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
         return 0
     }
 
+    if transfer.followsBySelf
+    {
+        var status: s64
+        if transfer.api.getInfo(transfer.request, Curl.CURLINFO_RESPONSE_CODE, ref status) == Curl.CURLE_OK and
+           isFollowedRedirect(cast(u32, status),
+                              ref transfer.response,
+                              transfer.method,
+                              options.bodyReader != null)
+        {
+            return length
+        }
+    }
+
     transfer.bodyBytes += length
     if not options.bodyHandler
     {
@@ -197,6 +282,20 @@ private func receiveHeader(bytes: [*]u8, size, count: u64, user: maybe *void)->u
         transfer.failure = .Overflow
         return 0
     }
+}
+
+// libcurl calls this regularly during a transfer; a nonzero result stops it.
+#[Swag.CallingConvention(.C)]
+private func checkCancellation(user: maybe *void, _, _, _, _: s64)->s32
+{
+    let transfer = cast(*Transfer, unwrap user)
+    if not transfer.options.cancellation!.isCancelled()
+    {
+        return 0
+    }
+
+    transfer.failure = .Aborted
+    return 1
 }
 
 // Builds the absolute URL of a request.
@@ -276,7 +375,14 @@ private func setConnectionOptions(api: *CurlLibrary, request: *void, secure: boo
     }
 }
 
-internal func requestNative(host: string, port: u16, path: string, secure: bool, options: RequestOptions, post: bool)->Response fail
+internal func requestNative(session: maybe *NativeSession,
+                            host: string,
+                            port: u16,
+                            path: string,
+                            secure: bool,
+                            method: Method,
+                            options: RequestOptions,
+                            followsBySelf: bool)->Response fail
 {
     let api = try ensureCurl()
     var url = try buildUrl(api, host, port, path, secure)
@@ -297,17 +403,27 @@ internal func requestNative(host: string, port: u16, path: string, secure: bool,
         headers = appended
     }
 
-    let request = api.easyInit()
-    if not request
+    let request = session ? try session.acquire(api) : try createHandle(api)
+    defer
     {
-        fail NetworkError{code: Curl.CURLE_OUT_OF_MEMORY}
+        if session
+        {
+            session.release(api, request)
+        }
+        else
+        {
+            api.easyCleanup(request)
+        }
     }
-
-    defer api.easyCleanup(unwrap request)
 
     // libcurl copies the strings, but keeps the header list and the transfer until it is done.
     var agent    = String.from(options.userAgent)
-    var transfer = Transfer{options: ref options, requestBodyRemaining: options.requestBodyLength}
+    var transfer = Transfer{options: ref options,
+                            requestBodyRemaining: options.requestBodyLength,
+                            api: api,
+                            request: request,
+                            method: method,
+                            followsBySelf: followsBySelf}
     try setConnectionOptions(api, request, secure, options)
     try api.set(request, Curl.CURLOPT_URL, url.storage())
     try api.set(request, Curl.CURLOPT_USERAGENT, agent.storage())
@@ -316,15 +432,35 @@ internal func requestNative(host: string, port: u16, path: string, secure: bool,
     try api.set(request, Curl.CURLOPT_WRITEFUNCTION, ref receiveBody)
     try api.set(request, Curl.CURLOPT_HEADERDATA, ref transfer)
     try api.set(request, Curl.CURLOPT_HEADERFUNCTION, ref receiveHeader)
-    if post
+    if method == .Head
+    {
+        try api.set(request, Curl.CURLOPT_NOBODY, 1_s64)
+    }
+
+    if method == .Post or method == .Put or method == .Patch or options.bodyReader
     {
         try api.set(request, Curl.CURLOPT_POST, 1_s64)
         try api.set(request, Curl.CURLOPT_POSTFIELDSIZE_LARGE, cast(s64, options.requestBodyLength))
         if options.bodyReader
         {
+            // A streamed body cannot be replayed if a reused connection turns out to be closed.
+            try api.set(request, Curl.CURLOPT_FRESH_CONNECT, 1_s64)
             try api.set(request, Curl.CURLOPT_READDATA, ref transfer)
             try api.set(request, Curl.CURLOPT_READFUNCTION, ref sendBody)
         }
+    }
+
+    var verb = String.from(methodName(method))
+    if method != .Get and method != .Head and method != .Post
+    {
+        try api.set(request, Curl.CURLOPT_CUSTOMREQUEST, verb.storage())
+    }
+
+    if options.cancellation
+    {
+        try api.set(request, Curl.CURLOPT_NOPROGRESS, 0_s64)
+        try api.set(request, Curl.CURLOPT_XFERINFODATA, ref transfer)
+        try api.set(request, Curl.CURLOPT_XFERINFOFUNCTION, ref checkCancellation)
     }
 
     // A callback that stops the transfer gives a more precise cause than libcurl's code.
@@ -336,6 +472,7 @@ internal func requestNative(host: string, port: u16, path: string, secure: bool,
     case .MalformedHeader: fail NetworkError{"malformed HTTP response header", code: 0}
     case .Cancelled:       fail NetworkError{"HTTP response body handler stopped the transfer", code: Curl.CURLE_ABORTED_BY_CALLBACK}
     case .BodyRead:        fail NetworkError{"HTTP request body reader did not provide its declared length", code: Curl.CURLE_READ_ERROR}
+    case .Aborted:         fail CancelledError{}
     }
 
     var status: s64

@@ -79,6 +79,7 @@ internal impl MountPrivacyPublisher
     }
 
     mtd closeNative()
+        where never locks
     {
         let name = privacySharedName(.channel)
         discard Linux.shm_unlink(name.storage())

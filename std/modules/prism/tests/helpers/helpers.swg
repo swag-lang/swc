@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 // Tolerance of the floating-point comparisons of the tests.
-const Tolerance = 0.0001
+const Tolerance = 0.0001_f32
 
 // Returns the module's test root for test cases stored under cases/<type>.
 func testSourceRoot(loc: Swag.SourceCodeLocation = #callerlocation)->String
@@ -85,7 +85,7 @@ func requireNear(actual, expected: f32)
 }
 
 // Requires every element of `actual` to equal that of `expected` within `tolerance`.
-func requireMatrix(actual, expected: Matrix4x4, tolerance: f32 = cast(f32, Tolerance))
+func requireMatrix(actual, expected: Matrix4x4, tolerance: f32 = Tolerance)
 {
     for row in 4
     {
@@ -129,7 +129,7 @@ func texelAt(image: Pixel.Image, x, row: s32)->Vector4
 
 // Requires texel `x` of row `row` of `image` to equal `expected` within [[Tolerance]], relative
 // to the magnitude of each channel above one.
-func requireTexel(image: Pixel.Image, x, row: s32, expected: Vector4, tolerance: f32 = cast(f32, Tolerance))
+func requireTexel(image: Pixel.Image, x, row: s32, expected: Vector4, tolerance: f32 = Tolerance)
 {
     let actual = texelAt(image, x, row)
     let values: [4] f32 = [actual.x - expected.x, actual.y - expected.y, actual.z - expected.z, actual.w - expected.w]

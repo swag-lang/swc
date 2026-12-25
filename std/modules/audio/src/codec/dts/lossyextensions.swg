@@ -521,7 +521,7 @@ impl Codec
             var gains:      [MaxCodedChannels, RateSubbands] f64
             for channel in base until channels
             {
-                for band in first until Math.max(first, (deref ends)[channel])
+                for band in first until Math.max(first, cast(s32, (deref ends)[channel]))
                 {
                     predictors[channel, band] = reader.read(1)
                 }
@@ -529,7 +529,7 @@ impl Codec
 
             for channel in base until channels
             {
-                for band in first until Math.max(first, (deref ends)[channel]) where predictors[channel, band]
+                for band in first until Math.max(first, cast(s32, (deref ends)[channel])) where predictors[channel, band]
                 {
                     predictors[channel, band] = reader.read(12) + 1
                 }
@@ -543,7 +543,7 @@ impl Codec
                 let book     = isFine ? ManyLevels : FewLevels
                 let limit    = isFine ? 15_s32 : 7
                 var value: s32
-                for band in first until Math.max(first, (deref ends)[channel])
+                for band in first until Math.max(first, cast(s32, (deref ends)[channel]))
                 {
                     if selector < 7
                     {
@@ -566,7 +566,7 @@ impl Codec
             for channel in base until channels
             {
                 var index: s32
-                for band in first until Math.max(first, (deref ends)[channel])
+                for band in first until Math.max(first, cast(s32, (deref ends)[channel]))
                 {
                     scales[channel, band] = try reader.readScale(scaleSelector[channel], ref index)
                 }
@@ -597,7 +597,7 @@ impl Codec
 
             for channel in base until channels
             {
-                for band in first until Math.max(first, (deref ends)[channel])
+                for band in first until Math.max(first, cast(s32, (deref ends)[channel]))
                 {
                     var output = bands + stride * channel + band * blocks + position
                     if not allocation[channel, band]
@@ -623,7 +623,7 @@ impl Codec
             {
                 for channel in base until channels
                 {
-                    for band in first until Math.max(first, (deref ends)[channel]) where allocation[channel, band] > 1
+                    for band in first until Math.max(first, cast(s32, (deref ends)[channel])) where allocation[channel, band] > 1
                     {
                         let bits   = allocation[channel, band] - 1
                         let audio  = try reader.readBand(bits, bits <= 10 ? selectors[channel, bits - 1] : 0)
@@ -642,7 +642,7 @@ impl Codec
 
             for channel in base until channels
             {
-                for band in first until Math.max(first, (deref ends)[channel]) where predictors[channel, band]
+                for band in first until Math.max(first, cast(s32, (deref ends)[channel])) where predictors[channel, band]
                 {
                     let row = bands + stride * channel + band * blocks
                     var recent: [4] f64

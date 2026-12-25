@@ -358,7 +358,7 @@ private impl Voice
         for frame in BlockFrames
         {
             let position = cast(f32, frame + 1) * step
-            var sample   = tone[frame] * .patch.gain * Math.lerp(oldLevel, newLevel, position)
+            var sample   = tone[frame] * .patch.gain * Math.lerp(oldLevel, newLevel, cast(f32, position))
             if .patch.noise > 0
             {
                 // A 32-bit xorshift gives every platform the same noise.
@@ -367,11 +367,11 @@ private impl Voice
                 .noiseState ^= .noiseState << 5
                 let white = cast(f32, .noiseState >> 8) / 8_388_608 - 1
                 .noiseFilter += (white - .noiseFilter) * noiseGate
-                sample       += (white - .noiseFilter) * .patch.noise * Math.lerp(oldNoise, newNoise, position)
+                sample       += (white - .noiseFilter) * .patch.noise * Math.lerp(oldNoise, newNoise, cast(f32, position))
             }
 
-            .lastLeft          = sample * Math.lerp(.left, left, position)
-            .lastRight         = sample * Math.lerp(.right, right, position)
+            .lastLeft          = sample * Math.lerp(.left, left, cast(f32, position))
+            .lastRight         = sample * Math.lerp(.right, right, cast(f32, position))
             mix[frame * 2]     += .lastLeft
             mix[frame * 2 + 1] += .lastRight
         }

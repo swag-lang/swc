@@ -38,12 +38,14 @@ whole layout.
 
 ### std.net.006 — Align HTTP cancellation and whole-transfer deadlines
 
-- Evidence: the Linux and Windows HTTP clients still differ in active cancellation and
-  end-to-end deadline semantics.
-- Next: establish one deadline across the whole transfer and define cancellation during request
-  upload and response streaming.
+- Evidence: `Http.Cancellation` interrupts a transfer on Linux, but Windows reads it between
+  native calls only, so a blocked WinHTTP call ends at its phase timeout. `timeoutMs` bounds the
+  whole transfer on Linux and each phase on Windows, and each redirect followed by
+  `Http.Client` starts a new one.
+- Next: close the WinHTTP request handle from the cancelling thread, and establish one deadline
+  across the whole transfer and its redirects.
 - Done when: local-server fixtures demonstrate equivalent cancellation and deadline behavior on
-  both backends and keep the existing redirect, streaming, and header bounds covered.
+  both backends, including during a request upload and a silent response.
 - Related: std.net.005
 
 ### std.net.008 — Support secure WebSocket transport
@@ -53,17 +55,16 @@ whole layout.
   control frames, limits, and close handshakes over TLS.
 - Related: std.net.005, std.net.006
 
-### std.net.013 — Expose a reusable HTTP client and request model
+### std.net.013 — Verify and bound the HTTP client session
 
-- Evidence: `Http.get` and `Http.post` create individual native transfers. Callers cannot own a
-  shared connection pool or express HEAD, PUT, PATCH and DELETE through the same bounded API.
-  POST currently requires an exact body length. [Go HTTP transport](https://github.com/golang/go/blob/master/src/net/http/transport.go)
-- Next: define request methods, body length/replay policy and an owned client session with
-  explicit per-origin pooling, response protocol, proxy and shutdown behavior. Keep the current
-  one-shot operations as conveniences.
-- Done when: local peers exercise method semantics, streamed request and response bodies,
-  connection reuse, idle eviction and pool shutdown on both hosts without leaking credentials
-  across origins or changing the existing payload bounds.
+- Evidence: `Http.Client` is built and type-checked for Windows, but its cases ran on Linux only.
+  It keeps up to eight idle libcurl handles without an idle lifetime, gives no per-origin
+  connection limit, speaks HTTP/1.1 only, and has no explicit proxy or shutdown contract.
+  [Go HTTP transport](https://github.com/golang/go/blob/master/src/net/http/transport.go)
+- Next: run the module tests on Windows, then decide which pool limits and protocol a page with
+  many resources needs, from measurements.
+- Done when: local peers exercise method semantics and connection reuse on both hosts, and idle
+  eviction and pool shutdown have a documented contract.
 - Related: std.net.006
 
 ### std.net.014 — Select and connect to a dual-stack host under one deadline
@@ -89,24 +90,30 @@ whole layout.
   rule after the handler reads only part of the body.
 - Related: std.net.004, std.net.006
 
-### std.net.016 — Parse and resolve URI references without losing their encoding
+### std.net.017 — Know public suffixes and keep cookies across runs
 
-- Evidence: `Url.parseHttp` returns host, port and a request target, and the module provides
-  single-component percent encoding and decoding. Callers lack a structured query, raw/decoded
-  component access and relative-reference resolution. [Go URL API](https://github.com/golang/go/blob/master/src/net/url/url.go)
-- Next: define an owning URI/reference type that can preserve exact encoded bytes and resolve a
-  relative reference against a base. Keep HTTP request-target validation explicit in its caller.
-- Done when: tests cover empty versus absent components, repeated query keys, encoded slash,
-  IPv6 authorities, dot segments and the RFC 3986 resolution examples, with stable round trips.
+- Evidence: without its `isPublicSuffix` callback, `Http.CookieJar` refuses single-label domains
+  only, so a site under `co.uk` can set a cookie for all of them. The jar lives in memory, and
+  applies neither `SameSite` nor `HttpOnly`.
+  [Go cookie jar](https://github.com/golang/go/blob/master/src/net/http/cookiejar/jar.go)
+- Next: ship a public-suffix table, then define the persisted form of a jar.
+- Done when: a two-label registry is refused by default, and a saved jar loads with its expired
+  and session cookies left out.
 - Related: std.net.013
 
-### std.net.017 — Scope optional HTTP cookie state to a client session
+### std.net.018 — Convert internationalized host names
 
-- Evidence: HTTP response headers retain repeated `Set-Cookie` fields, but the public transfer
-  options have no portable cookie store or explicit persistence and redirect policy.
-  [Go cookie jar](https://github.com/golang/go/blob/master/src/net/http/cookiejar/jar.go)
-- Next: add an opt-in session cookie store with injected time and public-suffix policy. Define
-  selection rules for host, path, expiry and secure transport and how they apply through redirects.
-- Done when: local peers demonstrate setting and expiring cookies, rejecting invalid domains,
-  and withholding secure or out-of-scope cookies, with matching behavior on both host backends.
+- Evidence: `Url.escape` encodes non-ASCII text, and `Url.parseHttp` then rejects the host, so an
+  address such as `http://münchen.de/` cannot be requested.
+- Next: apply the UTS 46 mapping and Punycode to the host before a request.
+- Done when: the published UTS 46 vectors pass and a mixed-script label keeps its ASCII form in
+  the parsed target.
+
+### std.net.019 — Cache HTTP responses
+
+- Evidence: `Http.Client` fetches a resource again at every request and reads neither
+  `Cache-Control`, `ETag` nor `Last-Modified`.
+- Next: add an opt-in bounded memory cache to the client, with conditional requests.
+- Done when: local peers show fresh hits, revalidation with 304, `no-store`, `Vary` and eviction
+  under the size limit.
 - Related: std.net.013

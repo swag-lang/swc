@@ -91,7 +91,7 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
 {
     mtd impl shade(quad: *SoftGpu.FragmentQuad, result: *SoftGpu.FragmentResult)
     {
-        let count = Math.min(.count, SoftGpu.Raster.MaxVaryings)
+        let count = Math.min(.count, cast(u32, SoftGpu.Raster.MaxVaryings))
         for lane in 4
         {
             let from = ref quad.lanes[lane]

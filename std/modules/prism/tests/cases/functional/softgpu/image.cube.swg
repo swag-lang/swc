@@ -3,9 +3,9 @@
 using Swag, Core, SoftGpu.Image
 
 // A 4x4 cube whose face `f` holds `f + 1` everywhere.
-private func makeCube()->Texture
+private func makeCube()->Image.Texture
 {
-    var texture = expect Texture.create({dimension: .Cube, width: 4, height: 4, format: .Rgba32Float})
+    var texture = expect Image.Texture.create({dimension: .Cube, width: 4, height: 4, format: .Rgba32Float})
     for face in 6
     {
         let value = cast(f32, face + 1)
@@ -15,7 +15,7 @@ private func makeCube()->Texture
     return texture
 }
 
-private func look(texture: *const Texture, sampler: *const Sampler, x, y, z: f32)->f32
+private func look(texture: *const Image.Texture, sampler: *const Image.Sampler, x, y, z: f32)->f32
 {
     let request: SampleRequest = {coord: {x, y, z}, lodMode: .Explicit}
     return Sampling.sample(texture, sampler, request).x
@@ -24,7 +24,7 @@ private func look(texture: *const Texture, sampler: *const Sampler, x, y, z: f32
 #test
 {
     var cube = makeCube()
-    let sampler: Sampler = {}
+    let sampler: Image.Sampler = {}
     Swag.require(look(ref cube, ref sampler, 1, 0.2, -0.3) == 1)
     Swag.require(look(ref cube, ref sampler, -2, 0.2, 0.3) == 2)
     Swag.require(look(ref cube, ref sampler, 0.1, 5, 0.3) == 3)
@@ -33,7 +33,7 @@ private func look(texture: *const Texture, sampler: *const Sampler, x, y, z: f32
     Swag.require(look(ref cube, ref sampler, 0.2, 0.3, -0.9) == 6)
 
     // Ties go to X, then Y, then Z.
-    let nearest: Sampler = {magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}
+    let nearest: Image.Sampler = {magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}
     Swag.require(look(ref cube, ref nearest, 1, 1, 1) == 1)
     Swag.require(look(ref cube, ref nearest, 0.5, 1, 1) == 3)
     Swag.require(look(ref cube, ref nearest, -1, -1, 1) == 2)
@@ -44,11 +44,11 @@ private func look(texture: *const Texture, sampler: *const Sampler, x, y, z: f32
 // of each face follow the Vulkan table.
 #test
 {
-    var cube = expect Texture.create({dimension: .Cube, width: 2, height: 2, format: .Rgba32Float})
+    var cube = expect Image.Texture.create({dimension: .Cube, width: 2, height: 2, format: .Rgba32Float})
 
     // Mark texel (1, 0) of the +X face, its top right corner as seen from outside.
     cube.storeFloat(1, 0, 0, 0, 0, 0, {9, 9, 9, 1})
-    let nearest: Sampler = {magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}
+    let nearest: Image.Sampler = {magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}
 
     // +X: s grows toward -Z, t grows toward -Y; texel (1, 0) is at -Z and +Y.
     Swag.require(look(ref cube, ref nearest, 1, 0.5, -0.5) == 9)
@@ -59,7 +59,7 @@ private func look(texture: *const Texture, sampler: *const Sampler, x, y, z: f32
 #test
 {
     var cube = makeCube()
-    let sampler: Sampler = {mipFilter: .None}
+    let sampler: Image.Sampler = {mipFilter: .None}
 
     // Looking at the middle of a face leaves it untouched; at the seam with +Z the filter blends it
     // with the neighbour in equal parts: s = 0 puts the center of the footprint on the edge.

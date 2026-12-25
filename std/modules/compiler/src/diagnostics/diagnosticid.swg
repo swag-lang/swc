@@ -178,6 +178,9 @@ enum DiagnosticId: u16
     SemaErrInvalidEnumFlagsType
     SemaErrAlreadyDefined
     SemaErrGhosting
+    SemaErrAmbiguousLentMember
+    SemaErrAmbiguousLentName
+    SemaErrAmbiguousOuterCall
     SemaErrAmbiguousSymbol
     SemaErrEmptyEnum
     SemaErrFailedNameof
@@ -263,6 +266,8 @@ enum DiagnosticId: u16
     SemaErrFallthroughInLastCase
     SemaErrReturnValueInVoid
     SemaErrReturnValueInRunBlock
+    SemaErrDefinedByCondition
+    SemaErrRunSharedVariable
     SemaErrReturnMissingValue
     SemaErrReturnValueMustBeUsed
     SemaErrUnusedVariable
@@ -324,6 +329,8 @@ enum DiagnosticId: u16
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
     SemaNoteOtherDefinition
+    SemaNoteDeclaredByCondition
+    SemaNoteOtherRun
     SemaNotePreviousCaseValue
     SemaNotePreviousDefaultCase
     SemaNoteSwitchMissContinues
@@ -443,6 +450,8 @@ enum DiagnosticId: u16
     SemaErrReductionInvalid
     SemaErrReductionRead
     SemaErrAssignToCapture
+    SemaErrCaptureReceiver
+    SemaErrCaptureByRef
     SemaErrUnusedCapture
     SemaErrInstanceFieldNeedsReceiver
     SemaErrLambdaParameterCount
@@ -450,6 +459,7 @@ enum DiagnosticId: u16
     SemaNotePreviousCapture
     SemaNoteCaptureSourceDeclaredHere
     SemaNoteCaptureDeclaredHere
+    SemaNoteCaptureReadOnly
     SemaNoteExpansionInvokedHere
     SemaErrAttributePropagateMacroMixinConflict
     SemaErrForeignCannotHaveBody
@@ -817,6 +827,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrInvalidEnumFlagsType,                 "sema_err_invalid_enum_flags_type",                  .Error,   "type '{type}' cannot be used as a flags enum underlying type; [help] use an unsigned integer type"},
     {.SemaErrAlreadyDefined,                       "sema_err_already_defined",                          .Error,   "'{tok}' is already defined in this scope"},
     {.SemaErrGhosting,                             "sema_err_ghosting",                                 .Error,   "'{tok}' shadows a previous definition"},
+    {.SemaErrAmbiguousLentMember,                  "sema_err_ambiguous_lent_member",                    .Error,   "ambiguous member '{sym}': 'using' fields '{value}' and '{arg}' both lend it; [help] write the field that lends it, as in '.{value}.{sym}'"},
+    {.SemaErrAmbiguousLentName,                    "sema_err_ambiguous_lent_name",                      .Error,   "ambiguous name '{sym}': a 'using' lends '{value}', and '{arg}' is declared around this code; [help] write the full name of the one you mean"},
+    {.SemaErrAmbiguousOuterCall,                   "sema_err_ambiguous_outer_call",                     .Error,   "ambiguous call of '{sym}': this block declares '{sym}', and the arguments choose a function around it; [help] rename one of the two, or write the full name of the outer one"},
     {.SemaErrAmbiguousSymbol,                      "sema_err_ambiguous_symbol",                         .Error,   "ambiguous {what} '{sym}'"},
     {.SemaErrEmptyEnum,                            "sema_err_empty_enum",                               .Error,   "enum needs at least one value; [help] add an enum value, or remove the declaration"},
     {.SemaErrFailedNameof,                         "sema_err_failed_nameof",                            .Error,   "'#nameof' cannot extract a name from this expression; [help] pass a named symbol or a type expression"},
@@ -923,6 +936,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrReturnValueInVoid,                    "sema_err_return_value_in_void",                     .Error,   "cannot return a value from void function '{sym}'; [help] remove the value, or give the function a return type"},
     {.SemaErrReturnValueInVoid,                    "sema_err_return_value_in_void",                     .Error,   "cannot return a value from a void function; [help] remove the value, or give the function a return type"},
     {.SemaErrReturnValueInRunBlock,                "sema_err_return_value_in_run_block",                .Error,   "a '#run' block cannot return a value; [help] remove the value, or compute it with a '#run' expression instead"},
+    {.SemaErrDefinedByCondition,                   "sema_err_defined_by_condition",                     .Error,   "'#defined' cannot ask about '{tok}' here, because a condition of this module declares it; [help] test what that condition tests, or declare '{tok}' without a condition"},
+    {.SemaErrRunSharedVariable,                    "sema_err_run_shared_variable",                      .Error,   "'#run' cannot change '{tok}', which a '#run' of another file uses, because files have no order; [help] move both '#run' to one file, or give the variable one writer"},
     {.SemaErrReturnMissingValue,                   "sema_err_return_missing_value",                     .Error,   "return statement is missing a value for function returning '{requested-type}'; [help] return a value of type '{requested-type}', or change the function return type to 'void'"},
     {.SemaErrReturnValueMustBeUsed,                "sema_err_return_value_must_be_used",                .Error,   "unused return value from call to '{sym}'; [help] use the result, or write 'discard' at this call if ignoring it is intentional"},
     {.SemaErrReturnValueMustBeUsed,                "sema_err_return_value_must_be_used",                .Error,   "unused return value; [help] use the result, or write 'discard' at this call if ignoring it is intentional"},
@@ -993,6 +1008,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},
     {.SemaNoteCastExplicit,                        "sema_note_cast_explicit",                           .Note,    "consider an explicit cast if this conversion is intentional"},
     {.SemaNoteOtherDefinition,                     "sema_note_other_definition",                        .Note,    "previous definition of '{tok}' is here"},
+    {.SemaNoteDeclaredByCondition,                 "sema_note_declared_by_condition",                   .Note,    "'{tok}' is declared under a condition here"},
+    {.SemaNoteOtherRun,                            "sema_note_other_run",                               .Note,    "this '#run' uses '{tok}'"},
     {.SemaNotePreviousCaseValue,                   "sema_note_previous_case_value",                     .Note,    "previous case value is here"},
     {.SemaNotePreviousDefaultCase,                 "sema_note_previous_default_case",                   .Note,    "previous default case is here"},
     {.SemaNoteSwitchMissContinues,                 "sema_note_switch_miss_continues",                   .Note,    "this switch does not guarantee a matching case, so control can reach the end of the function"},
@@ -1130,7 +1147,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{sym}' of type '{type}' cannot be reduced, since its result could change with the order of the parts; [help] reduce an integer, or keep one part for each index and join them after the loop"},
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "only a 'parallel for' has parts to reduce; [help] capture the variable by reference with 'ref'"},
     {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} {tok}= value' in the loop, since '{sym}' only has the part of some indices; [help] read '{sym}' after the loop"},
-    {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it as 'var {sym}' to give the closure a writable copy, or as 'ref {sym}' to write the outer variable"},
+    {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it with 'func|var {sym}|' to give the closure a writable copy, or with 'func|ref {sym}|' to write the outer variable"},
+    {.SemaErrCaptureReceiver,                      "sema_err_capture_receiver",                         .Error,   "'{receiver-fn}' changes its receiver, which the read-only capture '{sym}' holds; [help] capture it with 'func|var {sym}|' to give the closure a writable copy"},
+    {.SemaErrCaptureByRef,                         "sema_err_capture_by_ref",                           .Error,   "cannot capture the read-only capture '{sym}' by reference; [help] remove 'ref', or capture it in the closure around with 'func|var {sym}|'"},
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to a read-only capture; [help] capture it with 'var' to give the closure a writable copy, or with 'ref' to write the outer variable"},
     {.SemaErrUnusedCapture,                        "sema_err_unused_capture",                           .Error,   "unused closure capture '{sym}'; [help] remove it from the capture list"},
     {.SemaErrInstanceFieldNeedsReceiver,           "sema_err_instance_field_needs_receiver",            .Error,   "instance field '{sym}' of '{type}' needs a receiver, but this {what} has none; [help] capture the receiver with 'func|me|' and read 'me.{sym}'"},
@@ -1140,6 +1159,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNotePreviousCapture,                     "sema_note_previous_capture",                        .Note,    "previous capture of '{tok}' is here"},
     {.SemaNoteCaptureSourceDeclaredHere,           "sema_note_capture_source_declared_here",            .Note,    "outer-scope variable '{sym}' is declared here"},
     {.SemaNoteCaptureDeclaredHere,                 "sema_note_capture_declared_here",                   .Note,    "capture '{sym}' is declared here"},
+    {.SemaNoteCaptureReadOnly,                     "sema_note_capture_read_only",                       .Note,    "capture '{sym}' is read-only; [help] capture it with 'func|var {sym}|' to write it"},
     {.SemaNoteExpansionInvokedHere,                "sema_note_expansion_invoked_here",                  .Note,    "{what} '{sym}' was expanded from this call"},
     {.SemaErrAttributePropagateMacroMixinConflict, "sema_err_attribute_propagate_macro_mixin_conflict", .Error,   "'Swag.Propagate' conflicts with 'Swag.Macro' and 'Swag.Mixin'; [help] remove 'Swag.Propagate': a macro or mixin body follows the error handling of the code it expands into"},
     {.SemaErrForeignCannotHaveBody,                "sema_err_foreign_cannot_have_body",                 .Error,   "a function marked with '#[Swag.Foreign]' cannot have a body"},

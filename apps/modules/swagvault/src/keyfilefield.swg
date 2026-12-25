@@ -48,7 +48,7 @@ impl IWnd for KeyFileField
     mtd impl measureContent(_: Math.Point)->Math.Point
     {
         let metrics    = .themeMetrics()
-        let rows       = cast(f32, Math.max(1, Math.min(cast(u32, .paths.count), VisibleRows)))
+        let rows       = cast(f32, Math.max(1, Math.min(cast(u32, .paths.count), cast(u32, VisibleRows))))
         let listHeight = rows * .files.lineHeight() + metrics.list_Padding * 2
         let height     = listHeight + metrics.dialog_BtnPadding + .actions.measure({}).preferred.y
         return Math.Point{0, height}
@@ -63,7 +63,7 @@ impl IWnd for KeyFileField
 
         let room     = .clientRect()
         let metrics  = .themeMetrics()
-        let rows     = cast(f32, Math.max(1, Math.min(cast(u32, .paths.count), VisibleRows)))
+        let rows     = cast(f32, Math.max(1, Math.min(cast(u32, .paths.count), cast(u32, VisibleRows))))
         let gap      = metrics.dialog_BtnPadding
         let actionsH = .actions.measure({}).preferred.y
         let listH    = Math.min(.files.lineHeight() * rows + metrics.list_Padding * 2, Math.max(0, room.height - gap - actionsH))

@@ -616,3 +616,24 @@ namespace Memory
         }
     }
 }
+
+// Gives a number to an object.
+interface IDigest
+{
+    mtd const digest()->u32
+}
+
+func digestOf(object: IDigest)->u32 => object.digest()
+
+// Puts the smallest element first.
+func sortFirst!{T}(list: *Array!{T})
+    where ends list
+{
+    for i in 1 until list.count
+    {
+        if list.toSlice()[i] < list.toSlice()[0]
+        {
+            swap(ref list.toSlice()[i], ref list.toSlice()[0])
+        }
+    }
+}

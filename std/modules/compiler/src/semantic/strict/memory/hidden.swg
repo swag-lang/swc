@@ -19,11 +19,11 @@ struct SilentEnd
     hider: SelfPlace
 }
 
-// Holds a part of an object that a function has a view of, and the types whose objects hide it: another function ends it from one of them.
-struct HeldPlace
+// Refers to a declaration whose code another module can write.
+private struct NamedCode
 {
-    place:  MemoryPlace
-    owners: Array!{TypeId}
+    unit: u32
+    node: NodeId
 }
 
 // Holds what the functions of the module tell of the fields that hide storage.
@@ -86,48 +86,81 @@ impl HiddenViews
             }
         }
 
-        for ref symbol, i in program.symbols where symbol.node != 0 and
-                                                   symbol.kind == .Function and
-                                                   not program.units[symbol.unit].isLazy and
-                                                   program.units[symbol.unit].isStrict and
-                                                   isExpanded(program, cast(u32, i)) and
-                                                   isPublicSymbol(program, cast(u32, i))
+        // Those of an `impl Interface for Struct` too, whatever their names are.
+        var blocks: MarkTable
+        for ref item in program.interfaces.items where item.symbol != 0
         {
-            .addNames(program, symbol)
+            blocks.set(item.symbol, 1)
         }
 
-        for ref symbol, i in program.symbols where symbol.node != 0 and
-                                                   symbol.kind == .Generic and
-                                                   not program.units[symbol.unit].isLazy and
-                                                   program.units[symbol.unit].isStrict and
-                                                   isPublicSymbol(program, cast(u32, i))
+        for ref symbol in program.symbols where symbol.node != 0 and symbol.kind == .Function and blocks.contains(symbol.parent)
         {
-            .addNames(program, symbol)
+            .hooks.findOrAdd(program.types.plainOf(program.functions[symbol.index].receiver)).value.add(symbol.index)
         }
+
+        .readNames(program)
     }
 
-    // Adds the names that the code of a declaration has.
-    private mtd addNames(program: *Program, symbol: *const Symbol)
+    // Finds the names that the code written by another module can have: the one of the public generics, macros and mixins, and of what this code
+    // calls and that nothing else tells, as the other generics or a private function.
+    private mtd readNames(program: *const Program)
     {
-        let tree = program.treeOf(symbol.unit)
-        var nodes, children: Array!{NodeId}
-        nodes.add(symbol.node)
-        while not nodes.isEmpty()
+        var known: HashTable!{NameId, Array!{NamedCode}}
+        var ways:  Array!{NamedCode}
+        for ref symbol, i in program.symbols where symbol.node != 0 and not program.units[symbol.unit].isLazy and program.units[symbol.unit].isStrict
         {
-            let node = nodes.popBack()
-            if tree.kindOf(node) == .Identifier
+            let isCode = symbol.kind == .Generic or symbol.kind == .Function and isExpanded(program, cast(u32, i))
+            if not isCode and not (symbol.kind == .Function and symbol.isPrivate)
             {
-                // A name that the program does not know is the one of no field.
-                let name = program.names.find(program.tokenText(symbol.unit, tree.node(node).token))
-                if name != 0
-                {
-                    .named[name] = true
-                }
+                continue
             }
 
-            children.clear()
-            tree.children(node, ref children)
-            nodes.add(children.toSlice())
+            let isMet = isCode and isPublicSymbol(program, cast(u32, i))
+            let list  = isMet ? ref ways : ref known.findOrAdd(symbol.name).value
+            list.add(NamedCode{symbol.unit, symbol.node})
+            if symbol.kind == .Generic
+            {
+                for ref block in program.generics[symbol.index].impls
+                {
+                    list.add(NamedCode{block.unit, block.node})
+                }
+            }
+        }
+
+        var met:             MarkTable
+        var nodes, children: Array!{NodeId}
+        while not ways.isEmpty()
+        {
+            let code = ways.popBack()
+            if not met.add(cast(u64, code.unit) << 32 | code.node, 1)
+            {
+                continue
+            }
+
+            let tree = program.treeOf(code.unit)
+            nodes.add(code.node)
+            while not nodes.isEmpty()
+            {
+                let node = nodes.popBack()
+                if tree.kindOf(node) == .Identifier
+                {
+                    // A name that the program does not know is the one of no field.
+                    let name = program.names.find(program.tokenText(code.unit, tree.node(node).token))
+                    if name != 0
+                    {
+                        .named[name] = true
+                        let found = known.tryFind(name)
+                        if found != null
+                        {
+                            ways.add(found.value.toSlice())
+                        }
+                    }
+                }
+
+                children.clear()
+                tree.children(node, ref children)
+                nodes.add(children.toSlice())
+            }
         }
     }
 
@@ -222,22 +255,19 @@ impl HiddenViews
 private func isPlain(unit: *const SourceUnit)->bool => unit.isOfModule() and not unit.isHost and not unit.isStrict
 
 // Tells whether a call to a collection or to an algorithm can run a function of a type by itself.
-private func isHook(name: string)->bool
-{
-    switch name
-    {
-    case "opDrop", "opPostCopy", "opPostMove", "opCmp", "opEquals", "opCast", "opSet", "opVisit", "opIndex", "opHash", "hash": return true
-    default: return false
-    }
-}
+private func isHook(name: string)->bool => name.count > 2 and Utf8.startsWith(name, "op") and Latin1.isUpper(name[2])
 
+// Tells whether another module can write the code of a function: a macro, a mixin or a generic.
 private func isExpanded(program: *const Program, id: SymbolId)->bool
 {
     const Expanded = AttributeFlags.Macro | .Mixin
-    return program.functions[program.symbols[id].index].attributes.flags & Expanded != .Zero
+    let symbol = ref program.symbols[id]
+    return program.functions[symbol.index].attributes.flags & Expanded != .Zero or
+           program.treeOf(symbol.unit).kindOf(symbol.node) == .FunctionDecl and
+           program.treeOf(symbol.unit).child(symbol.node, Slot.FunctionDecl.GenericParams) != 0
 }
 
-private const NoType = Swag.U32.Max     // For a view of one place that is known
+internal const NoType = Swag.U32.Max     // For a view of one place that is known
 
 // Refers to a part of a region that a search still has to follow.
 struct HiddenWay
@@ -247,16 +277,8 @@ struct HiddenWay
     size:   u64
 }
 
-// Has the fields that can hide an object, among the ones of [[MemoryChecker.hidersKept]].
-struct ClimbedHiders
-{
-    first:   u64
-    count:   u64
-    isKnown: bool     // The objects around it are all known
-}
-
 // Adds a field to a list, once.
-private func addPlace(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTable, place: *const SelfPlace)
+func addHidden(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTable, place: *const SelfPlace)
     where ends list
 {
     let key = keyOf(types, place)
@@ -265,23 +287,6 @@ private func addPlace(types: *const TypeTable, list: *Array!{SelfPlace}, known: 
         known.set(key, 1)
         list.add(deref place)
     }
-}
-
-// Adds a part of an object to a list, once, with the types of those that hide it.
-private func addHeldPart(held: *Array!{HeldPlace}, part: *const MemoryPlace, owners: #move Array!{TypeId})
-    where ends held
-{
-    for ref other in held where other.place.region == part.region and other.place.first == part.first and other.place.size == part.size
-    {
-        for owner in owners where not other.owners.contains(owner)
-        {
-            other.owners.add(owner)
-        }
-
-        return
-    }
-
-    held.add(HeldPlace{deref part, #move owners})
 }
 
 impl MemoryChecker
@@ -314,7 +319,7 @@ impl MemoryChecker
 
             if .signatures!.hidden.canHide(.program, step.type, index) and not .signatures.hidden.isShown(types, ref place)
             {
-                addPlace(types, ref .hiddenRelied, ref .hiddenKnown, ref place)
+                addHidden(types, ref .hiddenRelied, ref .hiddenKnown, ref place)
                 return place
             }
 
@@ -599,279 +604,8 @@ impl MemoryChecker
         return isKnown
     }
 
-    // Does what [[climbHiders]] does, and keeps the answer for the views that the function has in the same object.
-    private mtd climbOnce(holder: u32)->bool
-    {
-        let known = .hidersAt.find(holder)
-        if known != Swag.U64.Max
-        {
-            let climbed = .hidersOfKept[known]
-            .hiders.add(.hidersKept.toSlice()[climbed.first until climbed.first + climbed.count])
-            return climbed.isKnown
-        }
-
-        let result = .climbHiders(holder)
-        .hidersAt.set(holder, .hidersOfKept.count)
-        .hidersOfKept.add(ClimbedHiders{.hidersKept.count, .hiders.count, result})
-        .hidersKept.add(.hiders.toSlice())
-        return result
-    }
-
-    // Adds the parts of an object that a region is inside, or belongs to, and that a function ends silently.
-    private mtd addHeld(region: u32, link: *const RegionLink, held: *Array!{HeldPlace})
-        where ends held
-    {
-        let holder = .graph.find(link.region)
-        let types  = ref .program!.types
-        let type   = .graph.regions[holder].type
-        let place  = MemoryPlace{region: holder, first: link.first, size: link.size, type: .typeAt(type, link.first, link.size)}
-        let item   = ref .graph.regions[region]
-        var step   = SelfPlace{types.plainOf(type), link.first == AnyOffset ? 0_u64 : link.first}
-        .hiders.clear()
-        .isFar = not .climbOnce(holder)
-        if type == Native.Invalid
-        {
-            // Nothing tells which field the view is in, but only what it shows.
-            var owners: Array!{TypeId}
-            .isFar = .isFar or .graph.regions[holder].isVaried
-            if .isEndedSilently(ref step, item.type, ref owners)
-            {
-                held.add(HeldPlace{place, #move owners})
-            }
-
-            return
-        }
-
-        if not .startStruct(ref step)
-        {
-            return
-        }
-
-        let isPart = types.plainOf(type) == step.type and link.first != AnyOffset
-        discard .addHeldFields(ref place, step.type, isPart ? 0_u64 : Swag.U64.Max, step.offset, link.first == AnyOffset ? WholeSize : link.size,
-                               item.isLoose ? item.type : NoType, held)
-    }
-
-    // Adds the fields of a struct that a function ends silently, or the ones inside them. `goal` is the type of a view that can show anything
-    // in the part of the object, or `NoType`.
-    private mtd addHeldFields(place: *const MemoryPlace, type: TypeId, base, first, size: u64, goal: TypeId, held: *Array!{HeldPlace})->bool
-        where ends held
-    {
-        let types  = ref .program!.types
-        let layout = types.structOf(type)
-        var result: bool
-        for i in layout.firstField until layout.firstField + layout.fieldCount
-        {
-            let field = ref types.fields[i]
-            let width = types.sizeOf(field.type)
-            .graph.steps += 1
-            if not meets(field.offset, width, first, size)
-            {
-                continue
-            }
-
-            let count = .hiders.count
-            let here  = SelfPlace{type, field.offset}
-            .addHider(type, i)
-            var inner   = SelfPlace{types.plainOf(field.type), first > field.offset ? first - field.offset : 0_u64}
-            let isArray = types.kindOf(inner.type) == .Array
-            var owners:  Array!{TypeId}
-            var isAdded = .startStruct(ref inner) and
-                          .addHeldFields(place, inner.type, isArray or base == Swag.U64.Max ? Swag.U64.Max : base + field.offset, inner.offset, size, goal, held)
-            if not isAdded and .isEndedSilently(ref here, goal, ref owners)
-            {
-                var part = deref place
-                if base != Swag.U64.Max
-                {
-                    part.first = base + field.offset
-                    part.size  = width
-                    part.type  = field.type
-                }
-
-                addHeldPart(held, ref part, #move owners)
-                isAdded = true
-            }
-
-            result = result or isAdded
-            .hiders.resize(count)
-        }
-
-        return result
-    }
-
-    // Adds the fields with a union inside that a function ends silently. `base` is where the struct is in the region, or the greatest number.
-    private mtd addHeldUnions(region: u32, type: TypeId, base: u64, held: *Array!{HeldPlace})
-        where ends held
-    {
-        let types  = ref .program!.types
-        let layout = types.structOf(type)
-        for i in layout.firstField until layout.firstField + layout.fieldCount
-        {
-            let field = ref types.fields[i]
-            .graph.steps += 1
-            if not .types.hasUnion(field.type)
-            {
-                continue
-            }
-
-            let count = .hiders.count
-            let here  = SelfPlace{type, field.offset}
-            .addHider(type, i)
-            var owners: Array!{TypeId}
-            if .isEndedSilently(ref here, NoType, ref owners)
-            {
-                let part = MemoryPlace{region: region, first: base == Swag.U64.Max ? AnyOffset : base + field.offset, size: types.sizeOf(field.type), type: field.type}
-                addHeldPart(held, ref part, #move owners)
-            }
-            else
-            {
-                var inner    = SelfPlace{types.plainOf(field.type), 0}
-                let isInList = base == Swag.U64.Max or types.kindOf(inner.type) == .Array
-                if .startStruct(ref inner)
-                {
-                    .addHeldUnions(region, inner.type, isInList ? Swag.U64.Max : base + field.offset, held)
-                }
-            }
-
-            .hiders.resize(count)
-        }
-    }
-
-    // Returns whether a function ends silently what a field owns, or what a view that shows anything in it can show. The function relies on
-    // what is not known yet.
-    private mtd isEndedSilently(place: *const SelfPlace, goal: TypeId, owners: *Array!{TypeId})->bool
-        where ends owners
-    {
-        let types  = ref .program!.types
-        let hidden = ref .signatures!.hidden
-        if .isFar
-        {
-            // Which fields are around it is not known: each one that hides such a place counts.
-            .isHeldFar = true
-            for ref hider in hidden.hidersOf(types, place) where goal == NoType and not owners.contains(hider.type)
-            {
-                owners.add(hider.type)
-            }
-
-            for ref other in hidden.allEnds() where goal != NoType and not owners.contains(other.hider.type)
-            {
-                let index = fieldAt(types, ref other.place)
-                if index == NoValue or .hasInside(types.fields[index].type, goal)
-                {
-                    owners.add(other.hider.type)
-                }
-            }
-
-            return not owners.isEmpty()
-        }
-
-        for ref hider in .hiders
-        {
-            addPlace(types, ref .hiddenHeld, ref .heldKnown, hider)
-            var isEnded = goal == NoType and hidden.endsPlace(types, place, hider)
-            for ref other in hidden.placesOf(types, hider) where goal != NoType and not isEnded
-            {
-                let index = fieldAt(types, other)
-                isEnded = isEnded or index == NoValue or .hasInside(types.fields[index].type, goal)
-            }
-
-            if isEnded and not owners.contains(hider.type)
-            {
-                owners.add(hider.type)
-            }
-        }
-
-        return not owners.isEmpty()
-    }
-
-    // Returns whether what a field owns has a value of type `goal`.
-    private mtd hasInside(type, goal: TypeId)->bool
-    {
-        let types  = ref .program!.types
-        let item   = types.plainOf(type)
-        let record = types.get(item)
-        let isView = record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice
-        return .types.holds(isView ? record.element : item, goal)
-    }
-
     // ------------------------------------------------------------------------------------------------
     // The calls that can come back to the module
-
-    // Finds these calls, and ends at each one the views of hidden storage that the function has.
-    private mtd readModuleCalls()
-    {
-        .hasSilentEnd = false
-        .hidersAt.clear()
-        .hidersOfKept.clear()
-        .hidersKept.clear()
-        .shownFrom.start(.graph.regions.count)
-        .moduleCalls.clear()
-        for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
-        {
-            if .runsModule(cast(u32, i), inst)
-            {
-                .moduleCalls.add(cast(u32, i))
-            }
-        }
-
-        if .moduleCalls.isEmpty() or .program!.checksClauses
-        {
-            return
-        }
-
-        var held: Array!{HeldPlace}
-        for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isEmpty
-        {
-            var at = .graph.regions[i].firstLink
-            while at != NoValue
-            {
-                let link = .graph.links[at]
-                at = link.next
-                .graph.steps += 1
-                if link.kind == .Inside and not .isToldWhole(ref link)
-                {
-                    .addHeld(cast(u32, i), ref link, ref held)
-                }
-            }
-        }
-
-        // The value of a union is in the object itself: no link tells that an address leads there.
-        for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].type != Native.Invalid and .types.hasUnion(.graph.regions[i].type)
-        {
-            var step = SelfPlace{.program!.types.plainOf(.graph.regions[i].type), 0}
-            let base = .program.types.kindOf(step.type) == .Array ? Swag.U64.Max : 0_u64
-            if .startStruct(ref step)
-            {
-                .hiders.clear()
-                .isFar = not .climbOnce(cast(u32, i))
-                .addHeldUnions(cast(u32, i), step.type, base, ref held)
-            }
-        }
-
-        for at in .moduleCalls where not held.isEmpty() and not .isTrusted[at]
-        {
-            .ownersFound.clear()
-            for ref item in held where .canFindAny(at, item)
-            {
-                .events.add(MemoryEvent{at: at, kind: .Ends, place: item.place, callee: .callees[at], isHidden: true})
-            }
-        }
-    }
-
-    // Returns whether a function of the module made a view from a whole object. It is no view of what a field hides there: this function
-    // would show it, and then a clause is owed. Where the object is itself, its own links tell.
-    private mtd isToldWhole(link: *const RegionLink)->bool
-    {
-        if link.told == 0
-        {
-            return false
-        }
-
-        let types = ref .program!.types
-        let place = .tolds[link.told - 1]
-        let type  = .graph.regions[.graph.find(place.region)].type
-        return place.first == 0 and type != Native.Invalid and place.type != Native.Invalid and types.plainOf(place.type) == types.plainOf(type)
-    }
 
     // Returns whether what a call receives, or a variable of the program, leads to one of the objects that hide a place.
     private mtd canFindAny(at: u32, held: *const HeldPlace)->bool
@@ -1417,7 +1151,7 @@ impl MemoryChecker
         let place = SelfPlace{type, .program!.types.fields[index].offset}
         if .signatures!.hidden.canHide(.program, type, index)
         {
-            addPlace(ref .program.types, ref .hiddenShown, ref .shownKnown, ref place)
+            addHidden(ref .program.types, ref .hiddenShown, ref .shownKnown, ref place)
         }
     }
 }

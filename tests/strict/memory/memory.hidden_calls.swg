@@ -113,3 +113,57 @@ impl Given
         }
     }
 }
+
+// Another module can run a method by an operator or by an interface, whatever its name is.
+struct Ranked
+{
+    #[Swag.View]
+    calls: *Hidden
+    rank:  u64
+}
+
+impl Ranked
+{
+    mtd const opCompare(other: Ranked)->s32
+    {
+        .calls.add("d")
+        return .rank <=> other.rank
+    }
+}
+
+struct Digested
+{
+    #[Swag.View]
+    calls: *Hidden
+}
+
+impl IDigest for Digested
+{
+    mtd const impl digest()->u32
+    {
+        .calls.add("e")
+        return 1
+    }
+}
+
+impl Hidden
+{
+    // Wrong: the comparison of the elements adds to the list.
+    mtd holdsAcrossASort(ranks: *Array!{Ranked})
+        where ends ranks
+        where .items.count != 0
+    {
+        let timer = ref .items[0]
+        sortFirst(ranks)
+        discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
+    }
+
+    // Wrong: so does the method of the interface.
+    mtd holdsAcrossADigest(digested: *Digested)
+        where .items.count != 0
+    {
+        let timer = ref .items[0]
+        discard digestOf(digested)
+        discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
+    }
+}

@@ -230,9 +230,9 @@ struct MemoryChecker
     hiders:       Array!{SelfPlace}     // Fields that hide what the event under judgment ends
     hiddenWays:   Array!{HiddenWay}     // Parts that a search of the hidden fields still has to follow
     hiddenVisits: RegionVisits          // Links or regions that this search met
-    hidersAt:     MarkTable             // By object: its place in the next list
-    hidersOfKept: Array!{ClimbedHiders} // Objects whose hiders are known
-    hidersKept:   Array!{SelfPlace}     // Their hiders
+    near:         NearHiders            // Those around each region
+    heldAt:       MarkTable             // By part of an object: its place among the held ones
+    partsNoted:   MarkTable             // By type and part: its fields were noted
     tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
     toldAt:       MarkTable             // Their numbers
     isTelling:    bool                  // The call that is read is to such a function

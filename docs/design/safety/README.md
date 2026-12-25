@@ -355,6 +355,12 @@ The proof needs that a task that has started owes each thing that is waited for:
   a struct that carries it too. It cannot be in a global, under a lock, in an executor or in a message, where nobody
   would owe it. A type tells it: a closure that captured a promise goes to a task, or stays in the function that made it.
 - A function gives the promise that a parameter handed over, or moves it, before it returns: its caller counts on that.
+- `never writes` keeps what is known of memory across a call. A call that starts a task, runs a loop in parallel, joins or waits can let
+  another one run, on this thread for the `tls` storage, or under the lock that `waitUntil` gives back. So none of these can be made under
+  `never writes`, and what was known of the `tls` and of the guarded storage is forgotten. A view of what the lock guards ends there too.
+- What an error owns ends wherever a caller drops this error, under any lock. So the end of a value given to `fail` takes no lock and waits
+  for nothing: this is judged at the `fail`, for a type that is known there. An error of a `catch` can fail again.
+- A task ends what its closure owns, and a `join` waits for this too.
 - An executor that runs one task after another has a level, and its running task owes it. Work that is submitted waits
   behind this task with all that it captured. So `submit` needs that the level of the executor is above what the work
   owes.
@@ -392,7 +398,7 @@ The proof needs that a task that has started owes each thing that is waited for:
 | Lock taken twice by the same task | The same level is not above itself |
 | `join` | The children wait only for levels above all that the parent owes at the `join`. The parent runs the children that nobody started |
 | Callback under a lock | The type of the callback says what it locks. Without a clause, it is refused there |
-| Channel | The general rule. An end that is dropped closes, so that no wait is forgotten |
+| Channel | `Swag.channel!{T}(places)` makes the end that sends and the one that receives. Each one moves, and one task has it. It has no level: whoever has an end waits only for the other end of this channel. An end that is dropped closes, so that no wait is forgotten |
 | Promise | `Swag.promise!{T}()` makes the end that gives and the one that waits. It has no level: whoever still has the end that gives waits for no promise, no task and no executor, and can take any lock. An end that is dropped closes |
 | Barrier | Arriving and waiting are one operation. A task has one part, and a part that is dropped has arrived for all that follows |
 | Condition | `lock.waitUntil(condition)` gives back its lock and takes it again, so this lock is the highest one held. The condition only reads what the lock guards, and is read again every few milliseconds. Nobody owes the change, so it needs a time limit. A promise or a channel, whose end is owed, replaces it elsewhere |
@@ -626,6 +632,7 @@ are not known.
 | Counting references everywhere, or a garbage collector | Costs at run time, and does nothing against races and deadlocks |
 | Only messages between tasks, without shared storage | Copies images and geometry that several tasks can read in place |
 | Finding deadlocks at run time | Finds the ones that happen, on the machine where they happen |
+| A closure or an interface that an object keeps shows an object, and never an element of a collection, so that `ends any T.f` leaves it | It accepts storage that ended, in two ways. The field can own the objects that it releases. And the place that keeps the closure cannot refuse an element: it does not know what its caller gave, and the caller does not see the closure. The case is `memory.kept_unknown.swg` |
 
 ## Decisions
 

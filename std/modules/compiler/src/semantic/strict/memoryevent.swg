@@ -442,7 +442,8 @@ impl MemoryChecker
         .stamp += 1
         .queue.clear()
         let place = event.place
-        event.firstPart = cast(u32, .foundParts.count)
+        .firstFound     = cast(u32, .foundParts.count)
+        event.firstPart = .firstFound
         defer event.partCount = cast(u32, .foundParts.count) - event.firstPart
         if event.kind == .Class
         {
@@ -638,7 +639,17 @@ impl MemoryChecker
         if part == step.region and .graph.regions[part].isLoose
         {
             // It stands for what a call found inside it too.
-            .foundParts.add({part, type})
+            // Many ways lead to the same part, one after the other.
+            var isKnown: bool
+            for known in rangeOf(ref .foundParts, .firstFound, cast(u32, .foundParts.count) - .firstFound)
+            {
+                isKnown = isKnown or known.region == part and known.type == type
+            }
+
+            if not isKnown
+            {
+                .foundParts.add({part, type})
+            }
         }
 
         if part != region and .graph.regions[part].isLoose

@@ -374,7 +374,7 @@ private struct PromiseState!{T}
 private impl PromiseState
 {
     // Returns the place of the value, which follows the state.
-    mtd valuePlace()->*T => cast(*T, cast([*] u8, me) + promiseOffset(#sizeof(PromiseState!{T}), #alignof(T)))
+    mtd valuePlace()->*T => cast(*T, cast([*] u8, me) + sharedOffset(#sizeof(PromiseState!{T}), #alignof(T)))
 }
 
 // Owes one value to the [[Swag.Promised]] end that [[Swag.promise]] makes with it.
@@ -409,7 +409,7 @@ struct Promised!{T}
 func promise!{T}()->(Promise!{T}, Promised!{T})
 {
     var request: AllocatorRequest
-    request.size      = promiseOffset(#sizeof(PromiseState!{T}), #alignof(T)) + #sizeof(T)
+    request.size      = sharedOffset(#sizeof(PromiseState!{T}), #alignof(T)) + #sizeof(T)
     request.alignment = #alignof(T) > #alignof(PromiseState!{T}) ? #alignof(T) : #alignof(PromiseState!{T})
     let allocator = Swag.getContext().defaultAllocator orelse __runtimeAllocator()
     allocator.alloc(ref request)
@@ -536,9 +536,232 @@ private func releasePromise!{T}(state: *PromiseState!{T})
     let allocator = state.allocator
     var request: AllocatorRequest
     request.address = state
-    request.size    = promiseOffset(#sizeof(PromiseState!{T}), #alignof(T)) + #sizeof(T)
+    request.size    = sharedOffset(#sizeof(PromiseState!{T}), #alignof(T)) + #sizeof(T)
     allocator?.free(ref request)
 }
 
 // Returns the first place after `size` bytes where a value can be.
-private func promiseOffset(size, alignment: u64)->u64 => (size + alignment - 1) & ~(alignment - 1)
+private func sharedOffset(size, alignment: u64)->u64 => (size + alignment - 1) & ~(alignment - 1)
+
+// Holds what the two ends of a channel share. The values follow it.
+private struct ChannelState!{T}
+{
+    allocator:  maybe IAllocator     // Has this storage, whatever task releases it
+    mutex:      Mutex
+    changed:    Condition             // One end at most waits for it
+    ends:       AtomicValue!{u32}     // Ends that still refer to it
+    places:     u64
+    first:      u64      // Place of the oldest value
+    count:      u64      // Values that wait
+    isSent:     bool     // The end that sends is gone
+    isReceived: bool     // The end that receives is gone
+}
+
+private impl ChannelState
+{
+    // Returns the place of a value, counted from the oldest one.
+    mtd placeOf(index: u64)->*T
+    {
+        let first = cast([*] u8, me) + sharedOffset(#sizeof(ChannelState!{T}), #alignof(T))
+        return cast(*T, first + ((.first + index) % .places) * #sizeof(T))
+    }
+}
+
+// Sends values to the [[Swag.Receiver]] that [[Swag.channel]] makes with it.
+//
+// Its end closes the channel, so that nobody waits for a value that never comes. In a source with [[Swag.StrictSafety]], a function
+// that has an end of a channel waits for nothing else than the other end of this channel, and one lives only where a task owes it: in a
+// variable, a parameter, a capture or a field of one of these.
+#[Swag.NoCopy]
+struct Sender!{T}
+{
+    #[Swag.Owns]
+    internal state: maybe *void     // `ChannelState!{T}`
+}
+
+// Receives the values of a [[Swag.Sender]], in their order.
+#[Swag.NoCopy]
+struct Receiver!{T}
+{
+    #[Swag.Owns]
+    internal state: maybe *void     // `ChannelState!{T}`
+}
+
+// Makes a channel of `places` values: the end that sends, and the one that receives. Panics without a place.
+//
+// Each end is one value that moves, so that one task has it. A send waits while every place has a value.
+//
+// ```swag
+// let (sender, receiver) = Swag.channel!{u32}(4)
+// expect sender.send(42)
+// Swag.assert((expect receiver.receive()) == 42)
+// ```
+func channel!{T}(places: u64)->(Sender!{T}, Receiver!{T})
+{
+    let offset = sharedOffset(#sizeof(ChannelState!{T}), #alignof(T))
+    if places == 0
+    {
+        Swag.panic("a channel needs at least one place", #curlocation)
+    }
+
+    if #sizeof(T) != 0 and places > (Swag.U64.Max - offset) / #sizeof(T)
+    {
+        Swag.panic("a channel has too many places", #curlocation)
+    }
+
+    var request: AllocatorRequest
+    request.size      = offset + places * #sizeof(T)
+    request.alignment = #alignof(T) > #alignof(ChannelState!{T}) ? #alignof(T) : #alignof(ChannelState!{T})
+    let allocator = Swag.getContext().defaultAllocator orelse __runtimeAllocator()
+    allocator.alloc(ref request)
+    if not request.address
+    {
+        Swag.panic("cannot allocate a channel", #curlocation)
+    }
+
+    let state = cast(*ChannelState!{T}, request.address)
+    Swag.init(state)
+    state.allocator = allocator
+    state.places    = places
+    state.ends.store(2)
+    return (Sender!{T}{state: state}, Receiver!{T}{state: state})
+}
+
+impl Sender
+{
+    // Sends a value, after a wait for a place when there is none.
+    //
+    // Raises [[Swag.ChannelClosed]] when the other end is gone, and releases the value. This wait occupies its thread, so do not
+    // call it in a task of the shared pool.
+    mtd send(value: #fwd T) fail
+    {
+        var owned: T = #fwd value
+        let state    = cast(*ChannelState!{T}, unwrap .state)
+        state.mutex.lock()
+        while state.count == state.places and not state.isReceived
+        {
+            state.changed.wait(ref state.mutex)
+        }
+
+        if state.isReceived
+        {
+            state.mutex.unlock()
+            fail ChannelClosed{}
+        }
+
+        deref state.placeOf(state.count) = #relocate owned
+        state.count += 1
+        state.mutex.unlock()
+        state.changed.wakeAll()
+    }
+
+    // Returns whether [[Swag.Sender.send]] would return at once.
+    mtd const isReady()->bool
+    {
+        let state = cast(*ChannelState!{T}, unwrap .state)
+        state.mutex.lock()
+        defer state.mutex.unlock()
+        return state.count != state.places or state.isReceived
+    }
+
+    // Closes the channel. The other end still receives what was sent.
+    mtd opDrop()
+        where drops T
+        where never writes
+    {
+        if let shared = .state
+        {
+            let state = cast(*ChannelState!{T}, shared)
+            state.mutex.lock()
+            state.isSent = true
+            state.mutex.unlock()
+            state.changed.wakeAll()
+            releaseChannel(state)
+        }
+
+        .state = null
+    }
+}
+
+impl Receiver
+{
+    // Waits for a value, and takes it.
+    //
+    // Raises [[Swag.ChannelClosed]] when the other end is gone and everything that it sent was taken. This wait occupies its thread,
+    // so do not call it in a task of the shared pool.
+    mtd receive()->T fail
+    {
+        let state = cast(*ChannelState!{T}, unwrap .state)
+        state.mutex.lock()
+        while state.count == 0 and not state.isSent
+        {
+            state.changed.wait(ref state.mutex)
+        }
+
+        if state.count == 0
+        {
+            state.mutex.unlock()
+            fail ChannelClosed{}
+        }
+
+        var value: T = #relocate deref state.placeOf(0)
+        state.first = (state.first + 1) % state.places
+        state.count -= 1
+        state.mutex.unlock()
+        state.changed.wakeAll()
+        return value
+    }
+
+    // Returns whether [[Swag.Receiver.receive]] would return at once.
+    mtd const isReady()->bool
+    {
+        let state = cast(*ChannelState!{T}, unwrap .state)
+        state.mutex.lock()
+        defer state.mutex.unlock()
+        return state.count != 0 or state.isSent
+    }
+
+    // Closes the channel. The next send fails, and what nobody took is released.
+    mtd opDrop()
+        where drops T
+        where never writes
+    {
+        if let shared = .state
+        {
+            let state = cast(*ChannelState!{T}, shared)
+            state.mutex.lock()
+            state.isReceived = true
+            state.mutex.unlock()
+            state.changed.wakeAll()
+            releaseChannel(state)
+        }
+
+        .state = null
+    }
+}
+
+// Raised by [[Swag.Sender.send]] and [[Swag.Receiver.receive]] when the other end is gone.
+struct ChannelClosed
+{
+    using base: BaseError = {"the other end of the channel is gone"}
+}
+
+// Leaves the state of a channel, which its last end releases.
+private func releaseChannel!{T}(state: *ChannelState!{T})
+{
+    if state.ends.sub(1) != 1
+    {
+        return
+    }
+
+    for i in state.count
+    {
+        Swag.drop(state.placeOf(i))
+    }
+
+    let allocator = state.allocator
+    var request: AllocatorRequest
+    request.address = state
+    request.size    = sharedOffset(#sizeof(ChannelState!{T}), #alignof(T)) + state.places * #sizeof(T)
+    allocator?.free(ref request)
+}

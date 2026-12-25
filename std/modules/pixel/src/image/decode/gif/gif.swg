@@ -61,7 +61,8 @@ public struct Decoder
 
 impl Decoder
 {
-    mtd safeStream()->[*] const u8 => cast([*] const u8, unwrap .stream)
+    mtd safeStream()->[*] const u8
+        where never writes => cast([*] const u8, unwrap .stream)
 }
 
 public impl Decoder

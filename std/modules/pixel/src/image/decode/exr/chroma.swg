@@ -195,12 +195,12 @@ impl ChromaPlanes
         return result
     }
 
-    private mtd const writeRow(image: *Image, y: u64, above, current, below: [*] const f32)
+    private mtd const writeRow(output: [..] u8, format: PixelFormat, above, current, below: [*] const f32)
     {
         let width  = .widths[0]
-        let step   = cast(u64, image.pixelFormat.channels())
-        let half   = image.pixelFormat.bitDepth() == 16
-        let output = image.pixels.storage() + (.heights[0] - 1 - y) * cast(u64, image.rowStride)
+        let step   = cast(u64, format.channels())
+        let half   = format.bitDepth() == 16
+        let target = output.buffer
         for x in width
         {
             let left           = (x ? x - 1 : 0) * 3
@@ -222,11 +222,11 @@ impl ChromaPlanes
             {
                 if half
                 {
-                    cast([*] u16, output)[x * step + index] = floatToHalf(pixel[index])
+                    cast([*] u16, target)[x * step + index] = floatToHalf(pixel[index])
                 }
                 else
                 {
-                    cast([*] f32, output)[x * step + index] = pixel[index]
+                    cast([*] f32, target)[x * step + index] = pixel[index]
                 }
             }
         }
@@ -242,31 +242,40 @@ impl ChromaPlanes
         if .heights[1] != height
         {
             wide.resize(.heights[1] * 2 * width)
-            let target = wide.storage()
-            parallel for |planes, target, width| row in .heights[1]
+            let targets = Swag.partsOf(wide.toSlice(), 2 * Math.max(width, 1))
+            parallel for |planes, targets, width| row in targets.count()
             {
+                let target = targets[row].buffer
                 for index in 2_u64
                 {
-                    planes.widenRow(index + 1, row, target + (row * 2 + index) * width)
+                    planes.widenRow(index + 1, row, target + index * width)
                 }
             }
         }
 
         const BandRows = 32_u64
-        let samples: [..] const f32 = wide.toSlice()
-        parallel for |planes, samples, image, width, height| band in (height + BandRows - 1) / BandRows
+        let widened: *const Array!{f32} = ref wide
+        let format = image.pixelFormat
+        let stride = cast(u64, image.rowStride)
+        let bands  = image.storedBands(BandRows)
+        parallel for |planes, widened, bands, format, stride| band in bands.count()
         {
+            // An image stores its rows from the bottom, so the first part has the last rows.
+            let pixels  = bands[band]
+            let samples = widened.toSlice()
+            let width   = planes.widths[0]
+            let end     = planes.heights[0] - band * BandRows
+            let first   = end - pixels.count / stride
             var chroma: Array!{f32}
             var rows:   [3] Array!{f32}
             chroma.resize(width * 2)
-            let first = band * BandRows
             for index in 3_u64
             {
                 rows[index].resize(width * 3)
                 planes.colorRow(cast(s64, first + index) - 1, samples, ref chroma, ref rows[index])
             }
 
-            for y in first until Math.min(first + BandRows, height)
+            for y in first until end
             {
                 let offset = y - first
                 if offset
@@ -274,7 +283,7 @@ impl ChromaPlanes
                     planes.colorRow(cast(s64, y) + 1, samples, ref chroma, ref rows[(offset + 2) % 3])
                 }
 
-                planes.writeRow(image, y, rows[offset % 3].storage(), rows[(offset + 1) % 3].storage(), rows[(offset + 2) % 3].storage())
+                planes.writeRow(pixels[(end - 1 - y) * stride until (end - y) * stride], format, rows[offset % 3].storage(), rows[(offset + 1) % 3].storage(), rows[(offset + 2) % 3].storage())
             }
         }
     }

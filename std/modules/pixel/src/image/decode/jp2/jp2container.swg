@@ -23,7 +23,8 @@ internal struct Cursor
 
 internal impl Cursor
 {
-    mtd const remaining()->u64 => .bytes.count - .offset
+    mtd const remaining()->u64
+        where never writes => .bytes.count - .offset
 
     mtd take(count: u64)->[..] const u8 fail
     {

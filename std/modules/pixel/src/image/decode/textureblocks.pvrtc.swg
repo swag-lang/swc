@@ -203,12 +203,13 @@ private impl PvrtcTexture
         }
     }
 
-    mtd const writeRows(image: *Image, first, end: u64)
+    mtd const writeRows(output: [..] u8, first, height, width: u64)
     {
-        for y in first until end
+        let stride = width * 4
+        for index in output.count / stride
         {
-            let line = .topDown ? cast(u64, image.height) - 1 - y : y
-            .writeRow(cast([*] u32, image.pixels.storage() + line * cast(u64, image.rowStride)), y, cast(u64, image.width))
+            let line = first + index
+            .writeRow(cast([*] u32, output.buffer + index * stride), .topDown ? height - 1 - line : line, width)
         }
     }
 
@@ -305,12 +306,13 @@ func decodePvrtc(image: *Image, source: [..] const u8, format: Format, sourceTop
     const RowsPerBatch      = 16_u64
     if width * height < MinParallelPixels or Swag.workerCount() <= 1
     {
-        shared.writeRows(image, 0, height)
+        shared.writeRows(image.pixels.toSlice(), 0, height, width)
         return
     }
 
-    parallel for |image, shared, height| batch in (height + RowsPerBatch - 1) / RowsPerBatch
+    let parts = image.storedBands(RowsPerBatch)
+    parallel for |shared, parts, height, width| batch in parts.count()
     {
-        shared.writeRows(image, batch * RowsPerBatch, Math.min((batch + 1) * RowsPerBatch, height))
+        shared.writeRows(parts[batch], batch * RowsPerBatch, height, width)
     }
 }

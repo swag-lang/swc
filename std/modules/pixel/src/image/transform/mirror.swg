@@ -5,15 +5,14 @@ impl Image
     private mtd const mirrorRows!{PackedBytes: u8}(destination: *Image)
     {
         let source        = .pixels.storage()
-        let target        = destination.pixels.storage()
+        let target        = destination.storedRows()
         let sourceStride  = cast(u64, .rowStride)
-        let targetStride  = cast(u64, destination.rowStride)
         let width         = cast(u64, .width)
         let bytesPerPixel = cast(u64, .bytesPerPixel)
-        parallel for |source, target, sourceStride, targetStride, width, bytesPerPixel| row in cast(u64, .height)
+        parallel for |source, target, sourceStride, width, bytesPerPixel| row in target.count()
         {
             let sourceRow = source + row * sourceStride
-            let targetRow = target + row * targetStride
+            let targetRow = target[row].buffer
             #static switch PackedBytes
             {
             case 3:

@@ -119,13 +119,12 @@ impl Image
 
         result = Image.create(.width, .height, .RGBA8)
         result.setColorEncoding(.colorEncoding == .Linear ? .Srgb : .colorEncoding)
-        var context = {source: me, target: ref result, inspection: inspection}
-        parallel for |ref context| rowIndex in cast(u64, .height)
+        let source: *const Image = me
+        let rows = result.storedRows()
+        parallel for |source, rows, const inspection| rowIndex in rows.count()
         {
-            let source = context.source
-            let target = context.target
             var input  = source.pixels.storage() + rowIndex * cast(u64, source.rowStride)
-            var output = target.pixels.storage() + rowIndex * cast(u64, target.rowStride)
+            var output = rows[rowIndex].buffer
             for source.width
             {
                 var value = readLogicalPixelValue(input, source.pixelFormat, source.alphaMode)
@@ -135,7 +134,7 @@ impl Image
                     value = {definedSample(value.r), definedSample(value.g), definedSample(value.b), definedSample(value.a)}
                 }
 
-                let color = context.inspection.render(value, source.colorEncoding == .Linear)
+                let color = inspection.render(value, source.colorEncoding == .Linear)
                 output[0] = color.r
                 output[1] = color.g
                 output[2] = color.b

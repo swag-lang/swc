@@ -64,6 +64,7 @@ impl PixelFormat
     // by [[Pixel.YuvPlanarView]], never by an image.
     #[ConstExpr]
     func isPacked(me)->bool
+        where never writes
     {
         switch #complete me
         {
@@ -95,6 +96,7 @@ impl PixelFormat
     // bits is what 4:2:0 costs per pixel over a whole picture.
     #[ConstExpr]
     func bitsPerPixel(me)->u8
+        where never writes
     {
         switch #complete me
         {
@@ -125,6 +127,7 @@ impl PixelFormat
     // Returns the number of stored color channels.
     #[ConstExpr]
     func channels(me)->u8
+        where never writes
     {
         switch #complete me
         {
@@ -153,6 +156,7 @@ impl PixelFormat
     // Returns the bit depth of each channel.
     #[ConstExpr]
     func bitDepth(me)->u8
+        where never writes
     {
         switch #complete me
         {
@@ -181,6 +185,7 @@ impl PixelFormat
     // Reports whether the format stores an alpha channel.
     #[ConstExpr]
     func hasAlpha(me)->bool
+        where never writes
     {
         switch #complete me
         {
@@ -208,7 +213,8 @@ impl PixelFormat
 
     // Reports whether channels use an IEEE floating-point representation.
     #[ConstExpr]
-    func isFloat(me)->bool => me == .GrayF16 or
+    func isFloat(me)->bool
+        where never writes => me == .GrayF16 or
                               me == .GrayAlphaF16 or
                               me == .GrayF32 or
                               me == .GrayAlphaF32 or

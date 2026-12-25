@@ -497,14 +497,16 @@ private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const 
     {
         let remaining = height - firstRows
         let batchRows = (remaining + workers - 1) / workers
-        let batches   = (remaining + batchRows - 1) / batchRows
-        parallel for |pixels, rowBytes, firstRows, height, batchRows| batch in batches
+        let first     = cast([..] const u8, image.pixels.toSlice()[until firstRows * rowBytes])
+        let batches   = Swag.partsOf(image.pixels.toSlice()[first.count until], batchRows * rowBytes)
+        parallel for |batches, first, rowBytes, batchRows| batch in batches.count()
         {
-            let start = firstRows + batch * batchRows
-            let end   = Math.min(start + batchRows, height)
-            for y in start until end
+            let rows = batches[batch]
+            for index in rows.count / rowBytes
             {
-                Memory.copy(pixels + y * rowBytes, pixels + (y & 3) * rowBytes, rowBytes)
+                // Four rows come before the first batch.
+                let y = batch * batchRows + index
+                Memory.copy(rows.buffer + index * rowBytes, first.buffer + (y & 3) * rowBytes, rowBytes)
             }
         }
     }

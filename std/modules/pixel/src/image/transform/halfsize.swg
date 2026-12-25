@@ -99,16 +99,14 @@ impl Image
 
         if .pixelFormat == .RGBAF32 and dstImage.pixelFormat == .RGBAF32
         {
-            var context = {src: me, dst: dstImage}
-            parallel for |ref context| parIndex in cast(u64, dstImage.height)
+            let src: *const Image = me
+            let dst  = dstImage.geometry()
+            let rows = dstImage.storedRows()
+            parallel for |src, const dst, rows| row in rows.count()
             {
-                let row        = cast(u32, parIndex)
-                let src        = cast(*const Image, context.src)
-                let dst        = cast(*Image, context.dst)
-                let y0         = cast(s32, row) * 2
-                let sourceRow0 = src.pixels.storage() + cast(u64, y0) * cast(u64, src.rowStride)
+                let sourceRow0 = src.pixels.storage() + row * 2 * cast(u64, src.rowStride)
                 let sourceRow1 = sourceRow0 + src.rowStride
-                let targetRow  = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
+                let targetRow  = rows[row].buffer
                 for x in dst.width
                 {
                     let x0     = cast(u64, x) * 2 * src.bytesPerPixel
@@ -133,16 +131,14 @@ impl Image
                      .pixelFormat == .RGBA8
         if not legacy
         {
-            var context = {src: me, dst: dstImage}
-            parallel for |ref context| parIndex in cast(u64, dstImage.height)
+            let src: *const Image = me
+            let dst  = dstImage.geometry()
+            let rows = dstImage.storedRows()
+            parallel for |src, const dst, rows| row in rows.count()
             {
-                let row        = cast(u32, parIndex)
-                let src        = cast(*const Image, context.src)
-                let dst        = cast(*Image, context.dst)
-                let y0         = cast(s32, row) * 2
-                let sourceRow0 = src.pixels.storage() + cast(u64, y0) * cast(u64, src.rowStride)
+                let sourceRow0 = src.pixels.storage() + row * 2 * cast(u64, src.rowStride)
                 let sourceRow1 = sourceRow0 + src.rowStride
-                let targetRow  = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
+                let targetRow  = rows[row].buffer
                 for x in dst.width
                 {
                     let x0      = cast(u64, x) * 2 * src.bytesPerPixel
@@ -162,22 +158,22 @@ impl Image
             return
         }
 
-        var context = {src: me, dst: dstImage}
-        parallel for |ref context| parIndex in cast(u64, dstImage.height)
+        let src: *const Image = me
+        let width = cast(u64, dstImage.width)
+        let rows  = dstImage.storedRows()
+        parallel for |src, width, rows| row in rows.count()
         {
-            let src    = cast(*const Image, context.src)
-            let dst    = cast(*Image, context.dst)
             let bytes  = cast(u64, src.bytesPerPixel)
-            let row0   = src.pixels.storage() + 2 * parIndex * cast(u64, src.rowStride)
+            let row0   = src.pixels.storage() + 2 * row * cast(u64, src.rowStride)
             let row1   = row0 + src.rowStride
-            let target = dst.pixels.storage() + parIndex * cast(u64, dst.rowStride)
+            let target = rows[row].buffer
             if bytes == 4
             {
-                halfByteRow4(row0, row1, target, cast(u64, dst.width))
+                halfByteRow4(row0, row1, target, width)
             }
             else
             {
-                halfByteRow3(row0, row1, target, cast(u64, dst.width))
+                halfByteRow3(row0, row1, target, width)
             }
         }
     }

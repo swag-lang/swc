@@ -395,6 +395,7 @@ impl Encoder
 
     #[Swag.Inline]
     func rgbWord(source: [*] const u8)->u32
+        where never writes
     {
         return cast(u32, cast([*] const u16, source)[0]) | (cast(u32, source[2]) << 16)
     }

@@ -11,16 +11,15 @@ impl Image
 
         let sourceStride = cast(u64, .rowStride)
         let rowBytes     = cast(u64, destination.rowStride)
-        let rows         = cast(u64, destination.height)
-        let target       = destination.pixels.storage()
+        let target       = destination.storedRows()
 
         // The crop coordinates start at the top, while stored rows start at the bottom.
         let bottom = cast(u64, .height - y - destination.height)
         let left   = cast(u64, x) * .bytesPerPixel
         let source = .pixels.storage() + bottom * sourceStride + left
-        parallel for |source, target, sourceStride, rowBytes| row in rows
+        parallel for |source, target, sourceStride, rowBytes| row in target.count()
         {
-            Memory.copy(target + row * rowBytes, source + row * sourceStride, rowBytes)
+            Memory.copy(target[row].buffer, source + row * sourceStride, rowBytes)
         }
     }
 

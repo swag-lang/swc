@@ -1,7 +1,7 @@
 # Code generation benchmark
 
 Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen small kernels and
-twenty-two programs, and the compile times with the same compilers. Every one is the same
+twenty-eight programs, and the compile times with the same compilers. Every one is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
 Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
 result is visible.
@@ -54,6 +54,12 @@ application would, and mixes calls, branches, tables and structs:
 | `raster` | Draws triangles in a depth buffer, with a test of three edges for each pixel |
 | `kmeans` | Sorts 200,000 points of eight f64 in sixteen groups, by distance |
 | `regex` | Searches 4 MB of text for six patterns, with a recursive matcher that goes back |
+| `noise` | Computes a height map of a million cells from six octaves of gradient noise |
+| `utf8` | Reads 10 MB of text as letters, writes them as UTF-16, and goes back to UTF-8 |
+| `dct` | Codes a picture by blocks of 8 by 8, as JPEG does: transform, division by a step, and back |
+| `lexer` | Cuts 24 MB of source code into tokens: classes of letters, keywords, a table of names |
+| `knapsack` | Fills a bag with the best of 1,500 items: a table updated from its end |
+| `bvh` | Builds a tree of boxes over 20,000 balls, and follows 250,000 rays in it |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
 [the performance page](../../reference/modules/web/src/performance.md) reports:

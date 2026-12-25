@@ -597,9 +597,10 @@ struct VariantsEntry
 
 struct RectangleEntry
 {
-    light:  u32 = Missing
-    width:  f32
-    height: f32
+    light:           u32 = Missing
+    width:           f32
+    height:          f32
+    visibleFraction: f32 = 1
 }
 
 struct HeightFogEntry

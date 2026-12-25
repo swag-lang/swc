@@ -549,13 +549,11 @@ private impl DngRaster
         return {r, (g1 + g2) * 0.5, b}
     }
 
-    mtd const renderTiledRows!{Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool}(destination: *Image, start, end, rasterStep: u32)
+    mtd const renderTiledRows!{Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool}(output: [..] u8, start, end, columns, rasterStep: u32)
     {
         let layout    = .layout
-        let pixelBase = destination.pixels.storage()
-        let rows      = cast(u32, destination.height)
-        let columns   = cast(u32, destination.width)
-        let rowStride = cast(u64, destination.rowStride)
+        let pixelBase = output.buffer
+        let rowStride = output.count / cast(u64, Math.max(end - start, 1))
         for row in start until end
         {
             let offsetY = row * rasterStep
@@ -563,7 +561,7 @@ private impl DngRaster
             let y       = layout.cropY + 2 * sourceY
             let top     = .tileRow(y)
             let bottom  = .tileRow(y + 1)
-            var pixel   = pixelBase + cast(u64, rows - row - 1) * rowStride
+            var pixel   = pixelBase + cast(u64, end - row - 1) * rowStride
             var col: u32
             while col < columns
             {
@@ -789,14 +787,14 @@ private impl DngRaster
         return Math.saturate((cast(f32, sample) - black) * inverseRange)
     }
 
-    mtd const renderRows!{Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool}(destination: *Image, start, end: u32, rasterStep: u32 = 1)
+    mtd const renderRows!{Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool}(output: [..] u8, start, end, columns: u32, rasterStep: u32 = 1)
     {
         let layout = .layout
         #static if Storage != .Reconstructed and Storage != .RafWord14
         {
             if layout.blocks.tileRowBytes
             {
-                .renderTiledRows!{Storage, Linearize, Reduced, Profiled}(destination, start, end, rasterStep)
+                .renderTiledRows!{Storage, Linearize, Reduced, Profiled}(output, start, end, columns, rasterStep)
                 return
             }
         }
@@ -816,7 +814,7 @@ private impl DngRaster
             let greenPhase2 = layout.channels[2]
         }
 
-        let rowStride  = cast(u64, destination.rowStride)
+        let rowStride  = output.count / cast(u64, Math.max(end - start, 1))
         var pitch      = cast(u64, layout.rawWidth)
         var sampleStep = 1_u32
         #static if Storage == .Packed or Storage == .RafWord14
@@ -830,9 +828,7 @@ private impl DngRaster
             pitch      *= 2
         }
 
-        let pixelBase = destination.pixels.storage()
-        let rows      = cast(u32, destination.height)
-        let columns   = cast(u32, destination.width)
+        let pixelBase = output.buffer
         let advance   = cast(u64, 2 * sampleStep) * (Reduced ? rasterStep : 1)
 
         let redBlack    = layout.black[redPhase]
@@ -865,7 +861,7 @@ private impl DngRaster
                 sourceRow += Math.min(rasterStep, layout.height - sourceRow) / 2
             }
 
-            var pixel     = pixelBase + cast(u64, rows - row - 1) * rowStride
+            var pixel     = pixelBase + cast(u64, end - row - 1) * rowStride
             let y         = cast(u64, sourceRow) * 2 + layout.cropY
             let x         = cast(u64, layout.cropX) * sampleStep
             let top       = .rowPosition!{Storage}(y, pitch) + x
@@ -1022,12 +1018,14 @@ private impl DngRaster
     {
         // Each task uses the same sampling coordinates and owns whole destination rows.
         let source = me
-        let bands  = (height + bandRows - 1) / bandRows
-        parallel for |source, destination, height, rasterStep, bandRows| band in bands
+        let width  = cast(u32, destination.width)
+        let bands  = destination.storedBands(bandRows)
+        parallel for |source, bands, width, height, rasterStep, bandRows| band in bands.count()
         {
-            let start = cast(u32, band) * bandRows
-            source.renderRows!{DngSampleLayout.WordLittleEndian, false, true, false}(destination, start,
-                                                                                     Math.min(height, start + bandRows), rasterStep)
+            // An image stores its rows from the bottom, so the first part has the last rows.
+            let end = height - cast(u32, band) * bandRows
+            source.renderRows!{DngSampleLayout.WordLittleEndian, false, true, false}(bands[band], end - Math.min(end, bandRows), end, width,
+                                                                                     rasterStep)
         }
     }
 
@@ -1035,6 +1033,7 @@ private impl DngRaster
     {
         const BandRows = 32_u32
         let height = cast(u32, destination.height)
+        let width  = cast(u32, destination.width)
         if rasterStep > 1
         {
             #static if Storage == .WordLittleEndian and not Linearize and not Profiled
@@ -1048,7 +1047,7 @@ private impl DngRaster
                 }
             }
 
-            .renderRows!{Storage, Linearize, true, Profiled}(destination, 0, height, rasterStep)
+            .renderRows!{Storage, Linearize, true, Profiled}(destination.pixels.toSlice(), 0, height, width, rasterStep)
             return
         }
 
@@ -1057,16 +1056,17 @@ private impl DngRaster
         {
             // Each worker reads complete Bayer blocks and owns whole destination rows.
             let source = me
-            let bands  = (height + BandRows - 1) / BandRows
-            parallel for |source, destination, height| band in bands
+            let bands  = destination.storedBands(BandRows)
+            parallel for |source, bands, width, height| band in bands.count()
             {
-                let start = cast(u32, band) * BandRows
-                source.renderRows!{Storage, Linearize, false, Profiled}(destination, start, Math.min(height, start + BandRows))
+                // An image stores its rows from the bottom, so the first part has the last rows.
+                let end = height - cast(u32, band) * BandRows
+                source.renderRows!{Storage, Linearize, false, Profiled}(bands[band], end - Math.min(end, BandRows), end, width)
             }
         }
         else
         {
-            .renderRows!{Storage, Linearize, false, Profiled}(destination, 0, height)
+            .renderRows!{Storage, Linearize, false, Profiled}(destination.pixels.toSlice(), 0, height, width)
         }
     }
 

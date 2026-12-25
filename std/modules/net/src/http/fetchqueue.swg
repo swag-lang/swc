@@ -92,6 +92,10 @@ impl FetchQueue
 
     // Starts the workers. Fails for an open queue, bad options, or a thread the system refuses.
     mtd open(client: *Client, options: FetchOptions = {}) fail
+        where .client keeps client
+        where .options keeps options.userAgent
+        where ends .workers
+        where ends any Threading.Thread
     {
         if .client or options.concurrency == 0 or options.concurrency > 16 or options.maxRedirects > 10
         {
@@ -133,6 +137,9 @@ impl FetchQueue
     // Cancels everything and waits for the workers to end. A request in progress notices it as
     // [[Net.Http.Cancellation]] says. Closing a closed queue does nothing.
     mtd close()
+        where ends .workers
+        where drops Threading.Thread
+        where ends any Threading.Thread
     {
         .cancelAll()
         .mutex.lock()
@@ -175,6 +182,9 @@ impl FetchQueue
     // Takes the oldest result, waiting up to `milliseconds` for one, and returns whether there was
     // one. It does not wait when nothing is pending.
     mtd take(result: *FetchResult, milliseconds: u32 = 0)->bool
+        where ends result.url
+        where ends result.received
+        where ends result.error
     {
         var watch: Time.Stopwatch
         watch.start()

@@ -22,7 +22,7 @@ func serveScript(thread: *const Threading.Thread)
 {
     let fixture = cast(*ScriptedServer, unwrap thread.userParam)
     var stream: TcpStream
-    var open = false
+    var open    = false
     for ref reply in fixture.replies
     {
         var request: String
@@ -30,8 +30,8 @@ func serveScript(thread: *const Threading.Thread)
         {
             if not open
             {
-                stream              = expect fixture.listener.accept()
-                open                = true
+                stream = expect fixture.listener.accept()
+                open   = true
                 fixture.connections += 1
             }
 
@@ -70,15 +70,15 @@ func serveScript(thread: *const Threading.Thread)
 func readRequest(stream: *TcpStream)->String
 {
     var request: String
-    var buffer: [1024] u8
+    var buffer:  [1024] u8
     for
     {
         let end = Utf8.indexOf(request.toString(), "\r\n\r\n")
         if end != Swag.U64.Max
         {
-            var length  = 0_u64
-            let marker  = "Content-Length: "
-            let at      = Utf8.indexOf(request.toString(), marker, 0, .Latin1NoCase)
+            var length = 0_u64
+            let marker = "Content-Length: "
+            let at     = Utf8.indexOf(request.toString(), marker, 0, .Latin1NoCase)
             if at != Swag.U64.Max
             {
                 let rest = request[at + marker.count to]
@@ -108,8 +108,8 @@ func hasText(text: String, part: string)->bool => Utf8.indexOf(text.toString(), 
 {
     let replies: [?] ScriptedReply = [
         {"HTTP/1.1 302 Found\r\nLocation: next page\r\nSet-Cookie: a=1\r\nContent-Length: 4\r\n\r\ngone", false},
-        {"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone", false},
-        {"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nagain", false}]
+        {"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndone",                                              false},
+        {"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nagain",                                             false}]
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     var fixture  = ScriptedServer{listener: ref listener, replies: replies}
     var thread: Threading.Thread
@@ -120,13 +120,14 @@ func hasText(text: String, part: string)->bool => Utf8.indexOf(text.toString(), 
     let url      = Format.toString("http://127.0.0.1:%/dir/start#part", endpoint.port)
     scope
     {
-        var jar:    Http.CookieJar
+        var jar:  Http.CookieJar
         var client = Http.Client{cookies: ref jar}
-        var body:   HttpBodyFixture
+        var body: HttpBodyFixture
         body.proceed = true
-        let first = expect client.request(url, options: {maxRedirects: 2,
-                                                         bodyHandler:  ref receiveHttpBody,
-                                                         bodyContext:  ref body})
+        let first = expect client.request(url,
+                                          options: {maxRedirects: 2,
+                                                    bodyHandler: ref receiveHttpBody,
+                                                    bodyContext: ref body})
         Swag.require(first.response.status == 200 and first.redirects == 1)
         Swag.require(body.body == "done")
         Swag.require(first.url == Format.toString("http://127.0.0.1:%/dir/next%%20page#part", endpoint.port))
@@ -152,10 +153,10 @@ func hasText(text: String, part: string)->bool => Utf8.indexOf(text.toString(), 
     var forward = Format.toString("HTTP/1.1 303 See Other\r\nLocation: http://127.0.0.1:%/there\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", away.port)
 
     let here: [?] ScriptedReply = [
-        {"HTTP/1.1 204 No Content\r\n\r\n", false},
-        {"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n", true},
+        {"HTTP/1.1 204 No Content\r\n\r\n",                                                      false},
+        {"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\n",                                         true},
         {"HTTP/1.1 307 Temporary Redirect\r\nLocation: /kept\r\nContent-Length: 5\r\n\r\nmoved", true},
-        {forward.toString(), true}]
+        {forward.toString(),                                                                     true}]
     let there: [?] ScriptedReply = [{"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok", true}]
 
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
@@ -256,8 +257,8 @@ func cancelDuringRequest(thread: *const Threading.Thread)
 #test
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
-    var done = Sync.Event.create()
-    var fixture = CancelFixture{listener: ref listener, done: ref done}
+    var done     = Sync.Event.create()
+    var fixture  = CancelFixture{listener: ref listener, done: ref done}
     var thread: Threading.Thread
     expect thread.init(ref cancelDuringRequest, ref fixture)
     expect thread.start()
@@ -280,7 +281,7 @@ func cancelDuringRequest(thread: *const Threading.Thread)
     let replies: [?] ScriptedReply = [{"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nxyz", true}]
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     var fixture  = ScriptedServer{listener: ref listener, replies: replies}
-    var thread: Threading.Thread
+    var thread:  Threading.Thread
     expect thread.init(ref serveScript, ref fixture)
     expect thread.start()
 
@@ -291,4 +292,29 @@ func cancelDuringRequest(thread: *const Threading.Thread)
     Swag.require(hasText(fixture.requests[0], "Accept-Encoding: gzip, deflate, br, zstd"))
     requireError(try Http.get("127.0.0.1", endpoint.port, "/", false, {decompress: true, bodyHandler: ref receiveHttpBody}),
                  Errors.BadParameterError)
+}
+
+// The GitHub source asks its API for the latest release, and reports a refusal by its status.
+#test
+{
+    const Body = #raw """{"tag_name":"v2.0","assets":[]}"""
+    var found = Format.toString("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n%", Body.count, Body)
+    let replies: [?] ScriptedReply = [
+        {found.toString(),                                                           true},
+        {"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", true}]
+    var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
+    var fixture  = ScriptedServer{listener: ref listener, replies: replies}
+    var thread: Threading.Thread
+    expect thread.init(ref serveScript, ref fixture)
+    expect thread.start()
+
+    let endpoint = expect listener.localEndpoint()
+    let api      = Format.toString("http://127.0.0.1:%", endpoint.port)
+    let source   = GitHubReleases{owner: "someone", repository: "tool", tagPrefix: "v", apiUrl: api.toString()}
+    let release  = expect latestGitHubRelease(source)
+    Swag.require(release.version == "2.0" and release.assets.isEmpty())
+    requireError(try latestGitHubRelease(source), NetworkError)
+
+    thread.wait()
+    Swag.require(hasText(fixture.requests[0], "GET /repos/someone/tool/releases/latest HTTP/1.1"))
 }

@@ -361,3 +361,26 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   leaves the trace. The server is slow: a download of the three folders takes hours.
 - Done when: every stream matches its pictures, or its difference is explained here.
 - Related: std.video.058
+
+### std.video.077 — Decode subtitle entities once and correctly
+
+- Next: replace the chained replacements of `subtitle/track.swg`, first fixing the path that decodes
+  `&amp;` before `&lt;` and `&gt;`.
+- Done when: `&amp;lt;` stays `&lt;` and numeric references decode, with a test.
+- Evidence: that text currently becomes `<`.
+- Related: std.core.084
+
+### std.video.078 — Share the MP4 writers and AAC configuration readers
+
+- Next: use one box writer, the MP4 one that checks the 4 GB limit, and read `esds` and
+  AudioSpecificConfig through Audio.
+- Done when: HEIF output cannot truncate a box size, and Video keeps no private AAC rate table.
+- Evidence: `encode/heif/jpeg.swg` casts the box size to `u32`; `decode/mp4` and
+  `encode/mp4/fragmented.swg` parse the AAC configuration again.
+- Related: std.core.090
+
+### std.video.079 — One start code scanner
+
+- Next: use the SIMD scanner of the MPEG-4 decoder for MPEG-2 and Annex B.
+- Done when: one scanner remains.
+- Evidence: three exist with identical intent.

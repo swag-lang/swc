@@ -273,3 +273,10 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
   is far under the noise of AAC at any bit rate it has, so the encoder comes last.
 - Done when: a recording of a 24-bit device reaches a FLAC file with its low bits.
 - Related: std.audio.018, std.audio.017
+
+### std.audio.040 — Choose one float to PCM16 convention
+
+- Next: check which codecs must mirror a reference decoder, then share one SIMD converter for the
+  others.
+- Done when: every difference of scale or rounding is justified by a test.
+- Evidence: 32768 truncated, 32768 rounded, 32767 truncated and 32767 rounded all occur.

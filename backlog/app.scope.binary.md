@@ -329,3 +329,10 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
   universal slices select their own signature bytes, and invalid ranges
   produce a bounded diagnostic. Signature decoding and verification remain separate.
 - Related: app.scope.binary.003, app.scope.binary.006, app.scope.binary.013
+
+### app.scope.binary.025 — Build the ZIP report from Core records
+
+- Next: use `Compress.Zip` directory records and add the raw offsets the report needs.
+- Done when: a ZIP64 archive shows its real sizes and counts, and an invalid DOS date is rejected.
+- Evidence: `format.zip.swg` parses the directory again and reads only the ZIP64 offset.
+- Related: std.core.087

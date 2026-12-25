@@ -189,6 +189,24 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
     }
 }
 
+// Returns whether a field says if it owns, shows or points back.
+func hasMark(program: *const Program, field: *const Field)->bool
+{
+    var item = field.uses
+    while item != 0
+    {
+        let use = ref program.attributeUses[item - 1]
+        if use.known != 0 and Slice.contains(["Owns", "View", "Up"], program.names.get(use.known))
+        {
+            return true
+        }
+
+        item = use.previous
+    }
+
+    return false
+}
+
 // Returns whether a value of a type starts with one of another type, or is one.
 func startsWith(types: *const TypeTable, type, base: TypeId)->bool
 {
@@ -305,6 +323,9 @@ impl MemoryTypes
         .program = program
         .facts   = facts
     }
+
+    // Returns what the mark of a field, or its type, says.
+    mtd const useOf(field: u32)->AddressUse => .facts!.useOf(field)
 
     // Returns whether a value of `type` has one of type `item` inside, by itself or through what it owns.
     //

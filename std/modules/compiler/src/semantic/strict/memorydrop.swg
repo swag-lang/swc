@@ -67,55 +67,47 @@ impl MemoryChecker
         return receiver != Native.Invalid ? .program!.types.plainOf(receiver) : type
     }
 
-    // Returns whether the address at an offset of a type is in a value that runs code of the source at its end.
-    private mtd readsAtEnd(type: TypeId, offset: u64)->bool
+    // Returns whether a value that runs code of the source at its end has a view at an offset of a type.
+    //
+    // A plain pointer without a mark does not say whether it owns what it shows, as the ones of the sources that are not strict: it is not
+    // taken for a view.
+    private mtd const readsAtEnd(type: TypeId, offset: u64, isInOwner = false)->bool
     {
-        let types = ref .program!.types
-        var item  = types.plainOf(type)
-        var rest  = offset
-        while item != Native.Invalid
+        let types  = ref .program!.types
+        let item   = types.plainOf(type)
+        let record = types.get(item)
+        if record.kind == .Array
         {
-            let record = types.get(item)
-            if record.kind == .Array
+            let width = types.sizeOf(record.element)
+            return .readsAtEnd(record.element, offset == AnyOffset or width == 0 ? AnyOffset : offset % width, isInOwner)
+        }
+
+        if record.kind != .Struct and record.kind != .Record
+        {
+            return false
+        }
+
+        let isOwner = isInOwner or .signatures!.endsItself(types.structIndex(item))
+        let layout  = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            // The fields of a union are at the same place.
+            let field = ref types.fields[i]
+            if offset != AnyOffset and (offset < field.offset or offset - field.offset >= types.sizeOf(field.type))
             {
-                let width = types.sizeOf(record.element)
-                rest = rest == AnyOffset or width == 0 ? AnyOffset : rest % width
-                item = types.plainOf(record.element)
                 continue
             }
 
-            if record.kind != .Struct and record.kind != .Record
-            {
-                return false
-            }
-
-            if .signatures!.endsItself(types.structIndex(item))
+            let kind = types.kindOf(types.plainOf(field.type))
+            if isOwner and .types.useOf(i) == .View and (kind != .Pointer and kind != .BlockPointer or hasMark(.program, field))
             {
                 return true
             }
 
-            let layout = types.structOf(item)
-            var next   = Native.Invalid
-            for i in layout.firstField until layout.firstField + layout.fieldCount where rest == AnyOffset or
-                                                                                          types.fields[i].offset <= rest and
-                                                                                          rest < types.fields[i].offset + types.sizeOf(types.fields[i].type)
+            if .readsAtEnd(field.type, offset == AnyOffset ? AnyOffset : offset - field.offset, isOwner)
             {
-                if rest == AnyOffset
-                {
-                    if .readsAtEnd(types.fields[i].type, AnyOffset)
-                    {
-                        return true
-                    }
-
-                    continue
-                }
-
-                next = types.plainOf(types.fields[i].type)
-                rest -= types.fields[i].offset
-                break
+                return true
             }
-
-            item = next
         }
 
         return false

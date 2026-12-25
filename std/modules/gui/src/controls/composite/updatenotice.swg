@@ -171,17 +171,23 @@ impl UpdateNotice
     mtd present()
     {
         let texts = Gui.strings()
+
+        // The program signs its own news; without a mark of its own, the information badge does.
+        let metrics = .themeMetrics()
+        let size    = 2 * metrics.toast_DotSize + metrics.toast_DetailGap
+        let mark    = .app().appIconAt(size, .themeColors().surface)
         switch .state
         {
-        case .UpToDate:  .toast.show(texts.update_UpToDate)
-        case .Available: .toast.show(Format.toString(texts.update_Available, .version), tone: .None, action: texts.update_Install)
+        case .UpToDate:  .toast.show(texts.update_UpToDate, icon: mark)
+        case .Available: .toast.show(Format.toString(texts.update_Available, .version), tone: .Info, action: texts.update_Install, icon: mark)
 
         case .Preparing: .toast.show(texts.update_Preparing,
                                      Format.toString("% %%", .progress.percent()),
-                                     .None,
-                                     .steps.cancel ? texts.dlg_Cancel : "")
+                                     .Info,
+                                     .steps.cancel ? texts.dlg_Cancel : "",
+                                     mark)
 
-        case .Ready:  .toast.show(texts.update_Ready, action: texts.update_Restart)
+        case .Ready:  .toast.show(texts.update_Ready, action: texts.update_Restart, icon: mark)
         case .Failed: .toast.show(texts.update_Failed, .error.toString(), .Failure, .steps.openPage ? texts.update_OpenPage : "")
         default:      break
         }

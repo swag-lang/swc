@@ -17,10 +17,15 @@ impl GatherScene
     const Width  = TilesX * 4
     const Height = TilesY * 13
 
-    func create()->GatherScene
+    func create(seed = 0_u32)->GatherScene
     {
         var result = GatherScene{scene: ScreenScene.create()}
         var random: Random.Generator
+        if seed != 0
+        {
+            random.seedU32(seed)
+        }
+
         result.atlas.resize(cast(u64, Width) * Height)
         for tile in TilesX * TilesY
         {

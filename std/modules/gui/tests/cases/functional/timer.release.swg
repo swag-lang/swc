@@ -160,8 +160,7 @@ func makeDue(app: *Application)
             app.removeTimer(outer)
             probe.timer = other.addTimer(10_ms)
             makeDue(app)
-            app.sendTimerEvents()
-            app.deletePointers()
+            app.runModalFrame()
             app.inModalLoop -= 1
             Swag.require(outer.isPendingRemoval and outer.target == wnd)
         }

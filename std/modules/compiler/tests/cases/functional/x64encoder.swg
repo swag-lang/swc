@@ -619,6 +619,14 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "4E 8B 0C AD F8 FF FF FF")     // mov r9,[r13*4-8]
     asm.rm(0, 0x8B, 0, Rdx, Mem{fix: .Data, index: R12, scale: 0})
     require(ref asm, "42 8B 14 25 00 00 00 00")     // mov edx,[r12*1]
+    asm.rm(0, 0x8B, 0, Rdx, Mem{fix: .Data, base: Rcx, disp: 64})
+    require(ref asm, "8B 91 40 00 00 00")     // mov edx,[rcx+64]
+    asm.rm(0, 0x8B, 0x48, R9, Mem{fix: .Data, base: R12, disp: 64})
+    require(ref asm, "4D 8B 8C 24 40 00 00 00")     // mov r9,[r12+64]
+    asm.rm(0, 0x8B, 0, Rdx, Mem{fix: .Data, base: R13})
+    require(ref asm, "41 8B 95 00 00 00 00")     // mov edx,[r13+0]
+    asm.lea(true, Rdx, Mem{fix: .Data, base: Rbp, disp: 64})
+    require(ref asm, "48 8D 95 40 00 00 00")     // lea rdx,[rbp+64]
     asm.loadZero(2, R10, Mem{fix: .FixedCode, index: R10, scale: 2})
     require(ref asm, "46 8B 14 95 00 00 00 00")     // mov r10d,[r10*4]
 }

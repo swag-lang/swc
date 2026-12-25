@@ -77,7 +77,7 @@ func formOf(op: IrVector, type: IrType, selector: u8)->PackedForm
     case .Abs:              return form(0x1C + size, .Op0F38)
     case .TruncToInt:       return form(0x5B, .Op0F, .PF3)
     case .SignMask:         return size == 0 ? form(0xD7) : form(0x50, .Op0F, size == 3 ? .P66 : .None)
-    case .Select:           return form(0x4C, .Op0F3A)
+    case .Select:           return form(isFloat ? type == .F64 ? 0x4B : 0x4A : 0x4C, .Op0F3A)
     case .MulAdd:           return form(selector == NegatedProduct ? 0xAC : selector == NegatedAddend ? 0xAA : 0xA8, .Op0F38, .P66, type == .F64)
     case .MulCarryless:     return form(0x44, .Op0F3A)
     case .AesEncrypt:       return form(0xDC, .Op0F38)

@@ -2212,6 +2212,15 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             }
         }
 
+        // What a function of a source that is not strict makes of an address without a type is not known.
+        if body.builder.isStrict and
+           info.kind != .Foreign and
+           isBareAddress(ref program.types, value.type) and
+           not program.units[info.unit].isStrict
+        {
+            markRaw(body, .Bare, argument.node != 0 ? argument.node : site.node)
+        }
+
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, index)

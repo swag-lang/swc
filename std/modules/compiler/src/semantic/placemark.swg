@@ -142,9 +142,13 @@ func markRawCast(body: *Body, source, target: TypeId, isUnconst: bool, node: Nod
     if from.kind != .Function and
        (types.plainOf(goal) == Native.Void or
         types.plainOf(goal) == types.plainOf(item) or
-        types.kindOf(item) == .Array and types.plainOf(goal) == types.plainOf(types.leafOf(item)) or
+        types.kindOf(item) == .Array and
+        types.plainOf(goal) == types.plainOf(types.leafOf(item)) or
         pointsAlike(body.program, item, goal) or
-        into.flags & .Const and types.sizeOf(goal) == 1 and TypeTable.isInteger(types.kindOf(goal)) and isNumber(body.program, item))
+        into.flags & .Const and
+        types.sizeOf(goal) == 1 and
+        TypeTable.isInteger(types.kindOf(goal)) and
+        isNumber(body.program, item))
     {
         return
     }
@@ -161,6 +165,13 @@ func isNumber(program: *const Program, type: TypeId)->bool
 {
     let kind = program.types.storageKind(type)
     return kind >= .Bool and kind <= .FloatLiteral
+}
+
+// Returns whether a type is an address without a type, of which only trusted code makes something again.
+func isBareAddress(types: *const TypeTable, type: TypeId)->bool
+{
+    let record = types.get(types.plainOf(type))
+    return (record.kind == .Pointer or record.kind == .BlockPointer) and types.plainOf(record.element) == Native.Void
 }
 
 // Tells that a call wrote its result in `place`: a structure ends with the statement that built it, and an

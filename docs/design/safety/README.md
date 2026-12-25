@@ -536,6 +536,12 @@ number or from another type, make a slice from a pointer and a count, call a for
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 
+A field of type `*void` in a strict source shows nothing, and needs no mark: it can stay after the end of what is there. In exchange,
+each way to make something of it again is one of these operations: a cast to another type, a slice, `Swag.makeAny`,
+`Swag.makeInterface`, a copy, a clear or a comparison of bytes that are not numbers, the call of a foreign function, and the call of
+a function of a source that is not strict. The trusted code answers for what is there. A variable of this type still tells the end
+of what it was given.
+
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
   the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
@@ -705,6 +711,8 @@ On the same day, by the lead of the work, from the questions of the agents:
 - **`Swag.BoundTo("g_Ui")`** binds storage to an executor, as `Swag.GuardedBy` binds it to a lock. The body of a task runs on the
   executor that its `submit` names, when the closure is written there. A private function runs where what it uses is bound.
 - **A lock without a level** is taken alone, or under a lock of a module that imports this one.
+- **A `*void` shows nothing.** A field of this type is kept without a mark, and what makes something of it again is for trusted code
+  only.
 
 ### To take
 

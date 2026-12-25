@@ -33,7 +33,7 @@ impl RangeGrid
     mtd const step(positions: [..] const Vector3)->f32
     {
         var steps: Array!{f32}
-        let stride = .points.count * 2 / MaxStepsMeasured | 1     // Odd, to measure rows and columns.
+        let stride = (.points.count * 2 / MaxStepsMeasured) | 1     // Odd, to measure rows and columns.
         for sample in .points.count * 2 / stride
         {
             let index    = sample * stride / 2

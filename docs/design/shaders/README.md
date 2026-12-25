@@ -807,6 +807,11 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `finalgather`, refresh, ray queries | 1193101 for 1819109 | 298275 for 454777 | Yes, with 739 reads for 757 |
 | `probeverify`, software | 54286 for 56081 | 13571 for 18694 | Yes |
 | `probeverify`, ray queries | 51426 for 47586 | 12856 for 15862 | 8 % over in latency, on a diagnostic view, with 191 reads for 198 |
+| `restir`, draws, software | 176626 for 192161 | 44157 for 48040 | Yes |
+| `restir`, draws, ray queries | 142284 for 147917 | 35571 for 36979 | Yes |
+| `restir`, shading, software | 57434 for 80430 | 14358 for 20107 | Yes |
+| `restir`, shading, ray queries | 48448 for 60155 | 12112 for 15039 | Yes |
+| `restir`, filter | 5580 for 6708 | 786 for 1104 | Yes, with 17 reads for 23. A pipeline of its own takes it from 192 registers to 48, in both languages |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |

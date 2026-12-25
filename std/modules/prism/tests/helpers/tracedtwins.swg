@@ -27,6 +27,7 @@ enum TwinLayers
     Deep       // A third one too, whose coverage is a sample.
     Lit        // Others, whose coverage is a sample.
     Stacks     // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
+    Panels     // None, under large panels that emit light.
 }
 
 impl TracedTwins
@@ -251,6 +252,12 @@ impl TracedTwins
             placeQuad(ref result, Blended, {-1.5, 0.6, 3.2}, {1, 0, 0}, {0, 0.1, -1})
             placeQuad(ref result, Metal, {0.6, 0.2, 4.2}, {2.6, 0, 0}, {0, 0.1, -2.6})
             placeQuad(ref result, Emissive, {1, 0.7, 2.4}, {1.6, 0, 0}, {0, 0.7, 0.1})
+        }
+
+        if layers == .Panels
+        {
+            placeQuad(ref result, Emissive, {-3, 3, -1.5}, {2.5, 0, 0}, {0, 0, 2.5})
+            placeQuad(ref result, Emissive, {0.5, 2.6, 1.5}, {2, 0, 0}, {0, 0.6, 2})
         }
 
         if layers == .Films or layers == .Deep

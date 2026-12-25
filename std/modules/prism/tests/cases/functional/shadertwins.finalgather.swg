@@ -161,7 +161,8 @@ private func requireNear(left, right: f64, share: f64, what: string, frame: u32)
             var claims: [2] f64
             for language in 2
             {
-                let words = cast([*] const u32, (language == 0 ? twins.glsl[3] : twins.swag[3]).toSlice().buffer)
+                let runs  = language == 0 ? ref twins.glsl : ref twins.swag
+                let words = cast([*] const u32, runs[3].toSlice().buffer)
                 claims[language] = words[Shading.GatherCells * 4 + (flags >> 1)]
             }
 

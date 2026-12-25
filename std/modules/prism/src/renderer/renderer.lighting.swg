@@ -605,9 +605,12 @@ internal impl Renderer
         {
             if let device = .deferredPipelines
             {
-                let source = EmissiveLighting.source()
-                .emissiveLighting.pipeline = device.adoptCompute({shaders: {glslCompute: source, name: "restir.comp"},
-                                                                  pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))})
+                for ref pipeline, pass in .emissiveLighting.pipelines where not pipeline.isValid()
+                {
+                    let source = EmissiveLighting.source(cast(u32, pass))
+                    deref pipeline = device.adoptCompute(EmissiveLighting.pipelineDesc(device, cast(u32, pass), source))
+                }
+
                 if not .emissiveLighting.isCreated()
                 {
                     .emissiveLighting.restart()
@@ -670,7 +673,11 @@ private impl Renderer
             // cut on the GPU when the frame cuts there, through the paged pipeline that decodes
             // their packed pages.
             let mirrored = material.frontFaceShadow and world.mirrored[item.instance]
-            let paged = not moving and not filters and not material.frontFaceShadow and not deformed and .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
+            let paged    = not moving and
+                           not filters and
+                           not material.frontFaceShadow and
+                           not deformed and
+                           .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
             if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache, optional: true)
             {
                 if .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, paged)

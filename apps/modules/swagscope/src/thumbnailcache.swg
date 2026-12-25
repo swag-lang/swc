@@ -301,10 +301,9 @@ impl ThumbnailCache
             return
         }
 
-        let temporary = Path.combine(directory(), Format.toString("%.tmp", Guid64.random()))
-        defer catch File.delete(temporary)
-        discard try File.writeAllText(temporary, name)
-        try File.move(reference, temporary)
+        var staged = File.stage(reference.toString())
+        discard try File.writeAllText(staged.path.toString(), name)
+        try staged.commit(durable: false)
     }
 
     // Reads only the local cache. The normal preview still verifies source metadata when it can.
@@ -385,23 +384,10 @@ impl ThumbnailCache
         let instance   = policy.instance
         let activation = policy.activation
         try Directory.create(unwrap Path.directoryName(path), recurse: true)
-        let temporary     = Path.combine(unwrap Path.directoryName(path), Format.toString("%.png", Guid64.random()))
-        let encoded       = try Png.encodeToBytes(deref image, pngOptions)
-        var ownsTemporary = false
-        defer
-        {
-            if ownsTemporary
-            {
-                discard catch File.delete(temporary)
-            }
-        }
-
-        var stream = try File.open(temporary, .CreateNew, .Write, .Delete)
-        ownsTemporary = true
-        try stream.writeAll(encoded.toSlice())
-        stream.close()
-        try File.move(path, temporary)
-        ownsTemporary = false
+        let encoded = try Png.encodeToBytes(deref image, pngOptions)
+        var staged  = File.stage(path.toString())
+        discard try File.writeAllBytes(staged.path.toString(), encoded.toSlice())
+        try staged.commit(durable: false)
         discard policy.refresh()
         if policy.privateMode or policy.instance != instance or policy.activation != activation
         {

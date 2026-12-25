@@ -78,13 +78,11 @@ impl Panel
             }
 
             // Leave the previous file intact until the replacement is complete.
-            let folder    = Path.directoryName(path) orelse "."
-            let temporary = Path.combine(folder, Format.toString(".swag-frame-%.tmp", Guid128.random()))
-            defer discard catch File.delete(temporary)
-            try File.writeAllBytes(temporary, encoded)
+            var staged = File.stage(path)
+            try File.writeAllBytes(staged.path.toString(), encoded)
             if not Swag.isCancelled()
             {
-                try File.move(path, temporary)
+                try staged.commit()
             }
 
             return {}

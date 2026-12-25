@@ -75,12 +75,6 @@ internal func setSessionStartupNative(id, displayName: string, enabled: bool, ar
     try Directory.create(directory, recurse: true)
 
     // Publish a complete entry in one rename, so a failed write cannot replace the old policy.
-    let temporary = Path.combine(directory, Format.toString("%.%.tmp", id, Guid64.random()))
-    defer discard catch File.delete(temporary)
-    var stream = try File.open(temporary, .CreateNew, .Write, .Zero)
-    try stream.writeAll(Format.toString(Template, name, command))
-    try stream.flush()
-    stream.close()
-    try File.move(path, temporary)
+    try File.writeAllTextAtomic(path, Format.toString(Template, name, command))
     return true
 }

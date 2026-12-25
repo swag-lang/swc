@@ -137,17 +137,9 @@ private func writeLanguageOverride(fileName: string, language: SourceLanguage, s
     }
 
     catch Directory.create(languageOverrideDirectory(), recurse: true) { return; }
-    let temp = Format.toString("%.%.tmp", path, Guid128.random())
-    discard catch File.writeAllText(temp,
-                                    Format.toString("%\n%\n%\n", LanguageOverrideHeader, identity, languageOverrideName(language, swag)))
-    {
-        return
-    }
-
-    catch File.move(path, temp)
-    {
-        discard catch File.delete(temp)
-    }
+    // The choice is a convenience: a failure to keep it is not reported.
+    catch File.writeAllTextAtomic(path.toString(),
+                                  Format.toString("%\n%\n%\n", LanguageOverrideHeader, identity, languageOverrideName(language, swag)))
 }
 
 // What the search for the partner of a delimiter found.

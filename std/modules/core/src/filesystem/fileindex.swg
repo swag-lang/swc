@@ -1217,8 +1217,8 @@ impl Index
         }
 
         try checkSnapshotWork(checkpoint)
-        let temporary = Format.toString("%.%.tmp", fileName, Guid128.random())
-        defer { discard catch File.delete(temporary) }
+        var staged    = File.stage(fileName)
+        let temporary = staged.path.toString()
         scope
         {
             var stream = try File.openWrite(temporary)
@@ -1315,7 +1315,7 @@ impl Index
         }
 
         try checkSnapshotWork(checkpoint)
-        try File.move(fileName, temporary, replace: true)
+        try staged.commit()
     }
 
     private mtd const snapshotFlags()->SnapshotFlags

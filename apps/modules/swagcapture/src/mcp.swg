@@ -134,8 +134,8 @@ private func captureMcp(arguments: string)->String fail
     var platform = beginCapturePlatformScope()
     defer platform.close()
     let area      = try captureMcpArea(command)
-    let temporary = Path.combine(Path.directoryName(path), Format.toString(".swag-capture-%.%", Guid128.random(), extension[1 to]))
-    defer #fail discard catch File.delete(temporary)
+    var staged    = File.stage(path.toString(), keepExtension: true)
+    let temporary = staged.path.toString()
     var result = CaptureResult{path: path, width: cast(u32, area.width), height: cast(u32, area.height)}
     if extension == ".png"
     {
@@ -159,7 +159,7 @@ private func captureMcp(arguments: string)->String fail
     }
 
     let response = try Mcp.encode(result)
-    try File.move(path, temporary, replace: false)
+    try staged.commit(replace: false)
     return response
 }
 

@@ -17,3 +17,18 @@ func makeExecutable(fullName: string) fail
     let mode = status.st_mode & 0xFFF
     try Errors.callLinux(fullName, Linux.chmod(name.storage(), mode | ((mode & 0x124) >> 2)))
 }
+
+// Gives `staged` the permissions of `target` when that file exists.
+internal func keepPermissions(target, staged: string) fail
+{
+    var status: Linux.stat
+    let previous = String.from(target)
+    if Linux.fstatat(Linux.AT_FDCWD, previous.storage(), ref status, 0) != 0
+    {
+        return
+    }
+
+    try Env.guardWrite(staged)
+    let name = String.from(staged)
+    try Errors.callLinux(staged, Linux.chmod(name.storage(), status.st_mode & 0xFFF))
+}

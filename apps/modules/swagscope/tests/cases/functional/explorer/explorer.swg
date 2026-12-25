@@ -311,7 +311,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     defer discard catch Directory.delete(folder, recurse: true)
     let saved    = Path.combine(folder, "a.txt")
     let neighbor = Path.combine(folder, "b.txt")
-    let staging  = Path.combine(folder, ".swag-export-test.tmp")
+    let staging  = Path.combine(folder, ".swag-stage-test.tmp")
     expect File.writeAllText(saved, "old")
     expect File.writeAllText(neighbor, "neighbor")
 

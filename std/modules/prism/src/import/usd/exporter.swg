@@ -160,17 +160,7 @@ private func encodeFiles(scene: Scene,
 // the others.
 private func writeFiles(files: [..] const PackageFile, directory: string) fail
 {
-    let unique = Guid128.random()
-    var temporaries: Array!{String}
-    defer
-    {
-        // Those renamed are gone already.
-        for temporary in temporaries
-        {
-            discard catch File.delete(deref temporary)
-        }
-    }
-
+    var staged: Array!{File.StagedFile}
     for ref file in files
     {
         let target = Path.combine(directory, file.path)
@@ -180,13 +170,13 @@ private func writeFiles(files: [..] const PackageFile, directory: string) fail
             try Directory.create(parent)
         }
 
-        temporaries.add(Format.toString("%.%.tmp", target, unique))
-        discard try File.writeAllBytes(temporaries.back(), file.bytes.toSlice())
+        staged.add(File.stage(target.toString()))
+        discard try File.writeAllBytes(staged.backPtr().path.toString(), file.bytes.toSlice())
     }
 
     for index in files.count
     {
         let last = files.count - 1 - index
-        try File.move(Path.combine(directory, files[last].path), temporaries[last])
+        try staged[last].commit()
     }
 }

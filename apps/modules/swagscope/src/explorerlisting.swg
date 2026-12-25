@@ -3,11 +3,8 @@
 using Core, Pixel, Gui, Audio, Video
 
 // Swag writes these temporary peers before atomically publishing a finished file.
-func explorerTemporaryPeer(path: string)->bool
-{
-    let name = Path.fileName(path) orelse ""
-    return (Utf8.startsWith(name, ".swag-export-") or Utf8.startsWith(name, ".swag-trim-")) and Path.hasExtension(name, ".tmp") or Utf8.startsWith(name, ".swag-clipboard-")
-}
+func explorerTemporaryPeer(path: string)->bool =>
+    File.isStagedPath(path) or Utf8.startsWith(Path.fileName(path) orelse "", ".swag-clipboard-")
 
 // What the name of a file says of it. The listing asks this of every row at each key of its filter,
 // so the name is read once.

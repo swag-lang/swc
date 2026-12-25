@@ -103,7 +103,7 @@ struct CaptureMediaExportJob
     task:         Swag.Task
     late capture: *Capture
     target:       String
-    temporary:    String
+    staged:       File.StagedFile     // Target of the export, published once complete.
     quality:      VideoQuality
     outcome:      CaptureExportOutcome
     frames:       CaptureFrameExchange
@@ -480,7 +480,7 @@ impl MainWnd
         let job = Memory.new!{CaptureMediaExportJob}()
         job.capture     = capture.exportCopy()
         job.target      = target
-        job.temporary   = captureExportTemporaryPath(target)
+        job.staged      = File.stage(target.toString())
         job.quality     = .captureOptions.recordVideoQuality
         job.outcome     = outcome
         .mediaExportJob = job
@@ -519,7 +519,7 @@ impl MainWnd
         job.executor.start("Capture Export")
         job.task.submit(func|job|()
         {
-            catch job.capture.exportMediaOnWorker(job.temporary, job.quality, ref job.progress, ref job.frames) into job.error
+            catch job.capture.exportMediaOnWorker(job.staged.path.toString(), job.quality, ref job.progress, ref job.frames) into job.error
         },
                         .taskNotifier(ref job.task),
                         executor: ref job.executor)
@@ -544,7 +544,6 @@ impl MainWnd
 
     private mtd releaseMediaExport(job: *CaptureMediaExportJob)
     {
-        discard catch File.delete(job.temporary)
         job.executor.close()
         job.capture.releaseTextures(.app())
         Memory.delete(job.capture)
@@ -613,7 +612,7 @@ impl MainWnd
             document.closeMedia()
         }
 
-        catch File.move(job.target, job.temporary)
+        catch job.staged.commit()
         {
             document?.openMedia()
             .reportFailure(appStrings().msg_FailedSaveFile, job.target)
@@ -665,7 +664,7 @@ impl MainWnd
 
         if not failed
         {
-            catch File.move(job.target, job.temporary)
+            catch job.staged.commit()
             {
                 failed = true
             }

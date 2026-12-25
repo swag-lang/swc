@@ -62,16 +62,15 @@ internal func saveCaptureImageFile(img: *Image, source: String, target: String, 
     }
 
     // The previous destination remains complete if encoding or writing fails.
-    let temporary = captureExportTemporaryPath(target)
-    defer discard catch File.delete(temporary)
+    var staged  = File.stage(target)
     var encoded = try CaptureImages.encode(img, target, optImg)
-    try File.writeAllBytes(temporary, encoded)
+    try File.writeAllBytes(staged.path.toString(), encoded)
     if not origin.isAvailable()
     {
         fail InvalidFormatError{"the private source is no longer available"}
     }
 
-    try File.move(target, temporary)
+    try staged.commit()
 }
 
 struct RecentFileOptions

@@ -27,21 +27,14 @@ struct TemporalUpscaleConstants
     response:          f32
 }
 
-// Push constants of `shaders/sharpen.frag`.
-struct SharpenConstants
-{
-    settings:   Vector4         // Strength in X.
-    sceneColor: ColorSource     // Table entries of the scene color it sharpens.
-}
-
 // Draws the sharpened scene color, texel for texel, into the output color.
 struct SharpenPass
 {
-    pipeline:  PipelineHandle
-    source:    GraphResource     // Upscaled or anti-aliased scene color: a texture, or a target.
-    target:    GraphResource     // Output color it draws into.
-    sampler:   u32     // Sampler table entry the source is read with.
-    constants: SharpenConstants
+    pipeline: PipelineHandle
+    source:   GraphResource     // Upscaled or anti-aliased scene color: a texture, or a target.
+    target:   GraphResource     // Output color it draws into.
+    sampler:  u32               // Sampler table entry the source is read with.
+    strength: f32               // From 0 for none to 1.
 }
 
 impl IRenderPass for SharpenPass
@@ -50,9 +43,8 @@ impl IRenderPass for SharpenPass
     {
         commands.beginPass(graph.target(.target), {})
         commands.setPipeline(.pipeline)
-        var constants = .constants
-        constants.sceneColor = ColorSource.of(graph, .source, .sampler)
-        commands.setPushConstants(constants)
+        let source = ColorSource.of(graph, .source, .sampler)
+        commands.setPushConstants(Shading.SharpenPush{settings: [.strength, 0, 0, 0], source: source.texture, sampler: source.sampler})
         commands.draw(3)
         commands.endPass()
     }
@@ -97,6 +89,7 @@ impl Upscaler
 
     private const UpscaleSource = #run shaderText(#include("shaders/upscale.comp"))
     private const SharpenSource = #run shaderText(#include("shaders/sharpen.frag"))
+    private const SharpenSwag   = #run swagShader("sharpenScene", "sharpen.swg", #include("shaders/sharpen.swg"))
     private const SpatialDefine = "#define SPATIAL\n"
 
     // Reports whether a device with `features` runs the upscalers.
@@ -106,13 +99,13 @@ impl Upscaler
     func outputDesc(width, height: u32)->TargetDesc => {width: width, height: height, samples: 1, format: OutputFormat, sampled: true}
 
     // Returns the description of the sharpening pass.
-    private func sharpenDesc(fullScreenVertex: string)->PipelineDesc
+    func sharpenDesc(fullScreenVertex: string)->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, SharpenSource, name: "sharpen.frag"},
+        return {shaders: {fullScreenVertex, SharpenSource, swagVertex: CoverScreenSwag, swagFragment: SharpenSwag, name: "sharpen.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: OutputFormat, samples: 1},
-                pushConstantBytes: cast(u32, #sizeof(SharpenConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.SharpenPush))}
     }
 
     // Starts building the pipelines of both upscalers and of the sharpening pass on the shared
@@ -258,8 +251,7 @@ impl Upscaler
         where ends graph
     {
         let target = graph.createTarget("output color", outputDesc(width, height), descriptors: true)
-        .sharpen = SharpenPass{pipeline: .sharpenPipeline, source: source, target: target, sampler: sampler,
-                               constants: {settings: {Math.clamp(sharpness, 0, 1), 0, 0, 0}}}
+        .sharpen = SharpenPass{pipeline: .sharpenPipeline, source: source, target: target, sampler: sampler, strength: Math.clamp(sharpness, 0, 1)}
         let pass = graph.addPass("sharpen")
         graph.read(pass, source)
         graph.write(pass, target)

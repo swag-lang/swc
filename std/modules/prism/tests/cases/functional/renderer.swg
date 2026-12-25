@@ -670,11 +670,11 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
 
     var read   = false
     let output = passes.back()
-    for command in output.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(OutputConstants)
+    for command in output.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(Shading.TonemapPush)
     {
-        var constants: OutputConstants
-        Memory.copy(ref constants, (unwrap output.uniforms.buffer) + command.dataOffset, #sizeof(OutputConstants))
-        let entry = device.tables[cast(u32, DescriptorKind.Texture)][constants.sceneColor.texture]
+        var constants: Shading.TonemapPush
+        Memory.copy(ref constants, (unwrap output.uniforms.buffer) + command.dataOffset, #sizeof(Shading.TonemapPush))
+        let entry = device.tables[cast(u32, DescriptorKind.Texture)][constants.source]
         read = entry.target and entry.id == forward.id
     }
 

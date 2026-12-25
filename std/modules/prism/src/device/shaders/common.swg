@@ -89,3 +89,6 @@ const ImageTable = 3_u32
 
 // Returns the image of a descriptor.
 func imageAt!{Format: Swag.Gpu.ImageFormat}(descriptor: u32)->*Swag.Gpu.Image2D => Swag.Gpu.image2D(TableSet, ImageTable, descriptor, Format)
+
+// Returns a color with its alpha.
+func withAlpha(color: F32x3, alpha: f32)->F32x4 => [color.x, color.y, color.z, alpha]

@@ -113,16 +113,16 @@ internal impl Renderer
     // Returns the description of the output pass, which tone maps the scene color.
     func toneMapDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, ToneMapShader, name: "tonemap.frag"},
+        return {shaders: {FullScreenShader, ToneMapShader, swagVertex: CoverScreenSwag, swagFragment: ToneMapSwag, name: "tonemap.frag"},
                 cullMode: .None,
                 depthTest: false,
-                pushConstantBytes: cast(u32, #sizeof(OutputConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.TonemapPush))}
     }
 
     // Returns the description of the tone-mapped resolve of the multisampled scene color.
     func resolveDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, ResolveShader, name: "sceneresolve.frag"},
+        return {shaders: {FullScreenShader, ResolveShader, swagVertex: CoverScreenSwag, swagFragment: ResolveSwag, name: "sceneresolve.frag"},
                 cullMode: .None,
                 depthTest: false,
                 depthWrite: false,
@@ -133,10 +133,10 @@ internal impl Renderer
     // Returns the description of the pass that copies the opaque scene for transmission.
     func copyDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, CopyShader, name: "copy.frag"},
+        return {shaders: {FullScreenShader, CopyShader, swagVertex: CoverScreenSwag, swagFragment: CopySwag, name: "copy.frag"},
                 cullMode: .None,
                 depthTest: false,
-                pushConstantBytes: cast(u32, #sizeof(CopyConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.CopyPush))}
     }
 
     // Returns the description of the environment drawn behind the scene, of fragment stage
@@ -153,8 +153,8 @@ internal impl Renderer
     // Returns the description of the pass that composes views into a destination.
     func compositionDesc()->PipelineDesc
     {
-        return {shaders: {ComposeVertex, ComposeShader, name: "compose.frag"},
-                cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(CompositionConstants))}
+        return {shaders: {ComposeVertex, ComposeShader, swagVertex: PlaceViewSwag, swagFragment: ComposeViewSwag, name: "compose.frag"},
+                cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(Shading.ComposePush))}
     }
 
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
@@ -544,23 +544,15 @@ impl Renderer
         return result
     }
 
-    // Returns the stage that empties the exact alpha layers, from its GLSL text.
-    func alphaClearShaders(glsl: string)->ShaderSources
-    {
-        const Clear = #run swagShader("clearAlphaLayers", "alphaclear.swg", #include("shaders/alphaclear.swg"))
-        return {glslCompute: glsl, swagCompute: Clear, name: "alphaclear.comp"}
-    }
-}
+    private const SwagAlphaLayers = #run swagFile("alphalayers.swg", #include("shaders/alphalayers.swg"))
 
-private impl Renderer
-{
     // Returns the description of the resolve of the exact alpha layers.
     func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {vertex, fragment, name: "alpharesolve.frag"},
+        return {shaders: {vertex, fragment, swagVertex: CoverAlphaSwag, swagFragment: ResolveAlphaSwag, name: "alpharesolve.frag"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                 attachments: {color: .Rgba16Float, samples: 1},
-                pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.AlphaResolvePush))}
     }
 
     // Returns the stages of the exact alpha layers: the compute stage that clears them, then the
@@ -570,13 +562,27 @@ private impl Renderer
         var header = String.from(AlphaShaderHeader)
         header += AlphaLayerSource
         var resolveVertex = String.from("#version 450\n")
-        resolveVertex += AlphaResolveConstants.ShaderLayout
+        resolveVertex += AlphaResolvePass.ShaderLayout
         resolveVertex += #run shaderText(#include("shaders/alpharesolve.vert"))
         var resolveFragment = #move header
-        resolveFragment += AlphaResolveConstants.ShaderLayout
+        resolveFragment += AlphaResolvePass.ShaderLayout
         resolveFragment += #run shaderText(#include("shaders/alpharesolve.frag"))
         return {alphaClearSource(), #move resolveVertex, #move resolveFragment}
     }
+
+    // Returns the stage that empties the exact alpha layers, from its GLSL text.
+    func alphaClearShaders(glsl: string)->ShaderSources
+    {
+        const Clear = #run kept(swagStage("clearAlphaLayers", [SwagCommon, SwagAlphaLayers, swagFile("alphaclear.swg", #include("shaders/alphaclear.swg"))]))
+        return {glslCompute: glsl, swagCompute: Clear, name: "alphaclear.comp"}
+    }
+}
+
+private impl Renderer
+{
+    const SwagAlphaResolve = #run swagFile("alpharesolve.swg", #include("shaders/alpharesolve.swg"))
+    const CoverAlphaSwag   = #run kept(swagStage("coverAlphaRegion", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
+    const ResolveAlphaSwag = #run kept(swagStage("resolveAlphaLayers", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
 
     const VertexShader = #run shaderText(#include("shaders/forward.vert"))
 
@@ -593,10 +599,13 @@ private impl Renderer
     const BackgroundShader = #run shaderText(#include("shaders/background.frag"))
 
     const CopyShader = #run shaderText(#include("shaders/copy.frag"))
+    const CopySwag   = #run swagShader("copyScene", "copy.swg", #include("shaders/copy.swg"))
 
     const ToneMapShader = #run shaderText(#include("shaders/tonemap.frag"))
+    const ToneMapSwag   = #run swagShader("presentScene", "tonemap.swg", #include("shaders/tonemap.swg"))
 
     const ResolveShader = #run shaderText(#include("shaders/sceneresolve.frag"))
+    const ResolveSwag   = #run swagShader("resolveScene", "sceneresolve.swg", #include("shaders/sceneresolve.swg"))
 
     const ProbesSource = #run shaderText(#include("../lighting/shaders/probes.glsl"))
 
@@ -609,6 +618,10 @@ private impl Renderer
     const ComposeVertex = #run shaderText(#include("shaders/compose.vert"))
 
     const ComposeShader = #run shaderText(#include("shaders/compose.frag"))
+
+    const SwagCompose     = #run swagFile("compose.swg", #include("shaders/compose.swg"))
+    const PlaceViewSwag   = #run kept(swagStage("placeView", [SwagCommon, SwagFullScreen, SwagCompose]))
+    const ComposeViewSwag = #run kept(swagStage("composeView", [SwagCommon, SwagFullScreen, SwagCompose]))
 
     const VisibilitySource = #run shaderText(#include("shaders/visibility.glsl"))
 

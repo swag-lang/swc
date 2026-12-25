@@ -1,0 +1,308 @@
+#global internal
+#global namespace Shading
+
+// The push constants of the output pass.
+struct TonemapPush
+{
+    background:                         F32x4     // Display color shown where nothing was drawn.
+    toneMapper:                         s32       // [[Prism.ToneMapper]] value.
+    bloomLevels:                        s32       // Levels of the bloom chain the upsampled level zero adds up.
+    localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
+    bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of its upsampled level zero, exposure state and local map; zero for none.
+    post:                               F32x4     // Bloom intensity, width and height of level zero, saturation minus one.
+    contrast:                           u32       // Two half floats for scene contrast, zero for standard local exposure.
+    sourceWidth, sourceHeight, spacing: f32       // Metered image, and texels between two cells of its map.
+    source, sampler:                    u32       // Table entries of the resolved scene color.
+    shadowRange:                        f32
+    grade:                              [8] u32     // Three gain and power pairs per range, then film controls, as pairs of half floats.
+    dither:                             f32         // Quantization step of the display the dither spans, zero for none.
+}
+
+private func saturate(x: F32x3)->F32x3 => clamp(x, splat3(0), splat3(1))
+
+private func power(x: F32x3, y: f32)->F32x3 => Swag.pow(x, splat3(y))
+
+// Khronos PBR Neutral, from the reference implementation of the Khronos 3D Commerce group.
+private func toneMapPbrNeutral(linear: F32x3)->F32x3
+{
+    const StartCompression = 0.8_f32 - 0.04
+    const Desaturation     = 0.15_f32
+    const Shoulder         = 1.0_f32 - StartCompression
+    let x      = Swag.min(linear.x, Swag.min(linear.y, linear.z))
+    let offset = x < 0.08 ? x - 6.25 * x * x : 0.04
+    var color  = linear - offset
+    let peak   = Swag.max(color.x, Swag.max(color.y, color.z))
+    if peak < StartCompression
+    {
+        return color
+    }
+
+    let newPeak = 1 - Shoulder * Shoulder / (peak + Shoulder - StartCompression)
+    color *= newPeak / peak
+    return mix(color, splat3(newPeak), 1 - 1 / (Desaturation * (peak - newPeak) + 1))
+}
+
+// ACES filmic curve fitted by Stephen Hill, as in the glTF Sample Viewer.
+private func toneMapAces(linear: F32x3)->F32x3
+{
+    // sRGB to XYZ to D65-to-D60 to AP1 to RRT saturation, and back.
+    const Input:  [3] F32x3 = [[0.59719, 0.07600, 0.02840], [0.35458, 0.90834, 0.13383], [0.04823, 0.01566, 0.83777]]
+    const Output: [3] F32x3 = [[1.60475, -0.10208, -0.00327], [-0.53108, 1.10813, -0.07276], [-0.07367, -0.00605, 1.07602]]
+    let color = Input[0] * linear.x + Input[1] * linear.y + Input[2] * linear.z
+    let a     = color * (color + 0.0245786) - 0.000090537
+    let b     = color * (color * 0.983729 + 0.4329510) + 0.238081
+    let c     = a / b
+    return saturate(Output[0] * c.x + Output[1] * c.y + Output[2] * c.z)
+}
+
+// AgX of Troy Sobotka with its default look, in the minimal form of Benjamin Wrensch: an inset into a wider gamut, a log2 encoding from
+// -12.47 to +4.03 stops around middle gray, a sixth degree fit of the AgX sigmoid, then the outset and the 2.2 display decoding, so the
+// result is linear display light like the other curves. Bright saturated colors desaturate toward white as film does, instead of
+// skewing in hue.
+private func toneMapAgx(linear: F32x3, isPunchy: bool)->F32x3
+{
+    const Inset: [3] F32x3 = [
+        [0.842479062253094, 0.0423282422610123, 0.0423756549057051],
+        [0.0784335999999992, 0.878468636469772, 0.0784336],
+        [0.0792237451477643, 0.0791661274605434, 0.879142973793104]]
+    const Outset: [3] F32x3 = [
+        [1.19687900512017, -0.0528968517574562, -0.0529716355144438],
+        [-0.0980208811401368, 1.15190312990417, -0.0980434501171241],
+        [-0.0990297440797205, -0.0989611768448433, 1.15107367264116]]
+    const MinEv = -12.47393_f32
+    const MaxEv = 4.026069_f32
+    let color = Inset[0] * linear.x + Inset[1] * linear.y + Inset[2] * linear.z
+    let stops = clamp(Swag.log2(Swag.max(color, splat3(1e-10))), splat3(MinEv), splat3(MaxEv))
+    let x     = (stops - MinEv) / (MaxEv - MinEv)
+    let x2    = x * x
+    let x4    = x2 * x2
+    var curve = x4 * x2 * 15.5 - x4 * x * 40.14 + x4 * 31.96 - x2 * x * 6.868 + x2 * 0.4298 + x * 0.1191 - 0.00232
+
+    // The Punchy look of Blender's AgX: an ASC CDL power of 1.35 and saturation of 1.4 on the encoded curve, around its Rec. 709
+    // luminance.
+    if isPunchy
+    {
+        let luma = Swag.vecDot(curve, Luminance)
+        curve = power(Swag.max(curve, splat3(0)), 1.35)
+        curve = (curve - luma) * 1.4 + luma
+    }
+
+    return power(Swag.max(Outset[0] * curve.x + Outset[1] * curve.y + Outset[2] * curve.z, splat3(0)), 2.2)
+}
+
+// Bilinear sample of the upsampled bloom level zero, at the center of the fragment.
+private func bloomAt(push: *const TonemapPush, fragment, outputSize: F32x2)->F32x3
+{
+    let size  = cast(S32x2, push.post.yz)
+    let place = fragment * cast(F32x2, size) / outputSize - 0.5
+    let base  = cast(S32x2, Swag.floor(place))
+    let part  = place - cast(F32x2, base)
+    let chain = bufferAt!{F32x4}(push.bloom)
+    var texels: [4] F32x3
+    for i in 4_s32
+    {
+        let texel = clamp(base + cast(S32x2, [i & 1, i >> 1]), cast(S32x2, [0, 0]), size - 1)
+        texels[i] = chain[push.bloomTexel + cast(u32, texel.y * size.x + texel.x)].xyz
+    }
+
+    return mix(mix(texels[0], texels[1], part.x), mix(texels[2], texels[3], part.x), part.y)
+}
+
+// Encodes linear values with the sRGB transfer function of IEC 61966-2-1.
+private func encodeSrgb(linear: F32x3)->F32x3
+{
+    let low  = linear * 12.92
+    let high = power(linear, 1.0 / 2.4) * 1.055 - 0.055
+    return Swag.vecSelect(linear >= splat3(0.0031308), high, low)
+}
+
+// Decodes values encoded with the sRGB transfer function.
+private func decodeSrgb(encoded: F32x3)->F32x3
+{
+    let low  = encoded / 12.92
+    let high = power((encoded + 0.055) / 1.055, 2.4)
+    return Swag.vecSelect(encoded >= splat3(0.04045), high, low)
+}
+
+private func localCell(push: *const TonemapPush, at: S32x2)->F32x4
+{
+    let size = push.localGrid
+    let cell = clamp(at, cast(S32x2, [0, 0]), size - 1)
+    return bufferAt!{F32x4}(push.local)[cast(u32, cell.y * size.x + cell.x)]
+}
+
+// Reconstructs local adaptation at this pixel without blending across a strong luminance edge.
+private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x2, pixelLog: f32)->f32
+{
+    // A partial last cell samples the last texel instead of its nominal center.
+    let metered:    F32x2 = [push.sourceWidth, push.sourceHeight]
+    let source = fragment * metered / outputSize
+    let first  = splat2(Swag.floor(push.spacing * 0.5) + 0.5)
+    let base   = cast(S32x2, Swag.floor((source - first) / push.spacing))
+    let lower  = first + cast(F32x2, base) * push.spacing
+    let upper  = Swag.min(lower + push.spacing, metered - 0.5)
+    let f      = clamp((source - lower) / Swag.max(upper - lower, splat2(1)), splat2(0), splat2(1))
+    var sum, total: f32
+    for i in 4_s32
+    {
+        let corner: S32x2 = [i & 1, i >> 1]
+        let cell          = localCell(push, base + corner)
+        let spatial       = (corner.x != 0 ? f.x : 1 - f.x) * (corner.y != 0 ? f.y : 1 - f.y)
+        let weight        = spatial * Swag.exp2(-Swag.abs(cell.x - pixelLog) * 2)
+        sum   += cell.y * weight
+        total += weight
+    }
+
+    return total > 1e-30 ? sum / total : bufferAt!{F32x4}(push.exposure)[0].z
+}
+
+// Joins two tangent curves in log exposure space at a linear segment. Anchors the toe at 18 percent gray and reserves 4 percent white
+// headroom.
+private func filmResponse(rgb: F32x3, slope, toe, shoulder: f32)->F32x3
+{
+    let low    = clamp(1 - toe, 0.18_f32, 1.0_f32)
+    let high   = clamp(shoulder, 0.18_f32, 1.0_f32)
+    let width  = 1.04 - high
+    let gray   = 0.18 / low - 1
+    let pivot  = low * 0.5 * Swag.log((1 + gray) / (1 - gray))
+    let x      = Swag.log2(Swag.max(rgb, splat3(1e-20)) / 0.18) * (slope * 0.30102999566) + (low + pivot)
+    let dark   = (Swag.tanh(Swag.min(x / low - 1, splat3(0))) + 1) * low + Swag.max(x - low, splat3(0))
+    let bright = Swag.tanh(Swag.max((x - high) / width, splat3(0))) * width + high + Swag.min(x - high, splat3(0))
+    if high >= low
+    {
+        return Swag.vecSelect(x >= splat3(low), bright, dark)
+    }
+
+    return dark + (bright - dark) * smoothstep(high, low, x)
+}
+
+private func toneMap(push: *const TonemapPush, linear: F32x3)->F32x3
+{
+    var color = linear
+    if push.exposure != 0
+    {
+        let r = Swag.Gpu.unpackHalf2x16(push.grade[0])
+        let g = Swag.Gpu.unpackHalf2x16(push.grade[1])
+        let b = Swag.Gpu.unpackHalf2x16(push.grade[2])
+        let powers: F32x3 = [r.y, g.y, b.y]
+        if Swag.vecAny(powers != splat3(1))
+        {
+            color = Swag.pow(color, powers)
+        }
+
+        color *= cast(F32x3, [r.x, g.x, b.x])
+        if push.shadowRange > 0
+        {
+            let dr      = Swag.Gpu.unpackHalf2x16(push.grade[3])
+            let dg      = Swag.Gpu.unpackHalf2x16(push.grade[4])
+            let db      = Swag.Gpu.unpackHalf2x16(push.grade[5])
+            let shadows = Swag.pow(linear, cast(F32x3, [dr.y, dg.y, db.y])) * cast(F32x3, [dr.x, dg.x, db.x])
+            color = mix(shadows, color, smoothstep(0, push.shadowRange, Swag.vecDot(linear, Luminance)))
+        }
+
+        if push.post.w != 0
+        {
+            color = Swag.max(splat3(0), color + (color - Swag.vecDot(color, Luminance)) * push.post.w)
+        }
+
+        let film = Swag.Gpu.unpackHalf2x16(push.grade[6])
+        if push.toneMapper == 0 and film.x > 0
+        {
+            return filmResponse(color, film.x, film.y, Swag.Gpu.unpackHalf2x16(push.grade[7]).x)
+        }
+    }
+
+    if push.toneMapper == 1
+    {
+        return toneMapAces(color)
+    }
+
+    if push.toneMapper == 2
+    {
+        return color
+    }
+
+    if push.toneMapper >= 3
+    {
+        return toneMapAgx(color, push.toneMapper == 4)
+    }
+
+    return toneMapPbrNeutral(color)
+}
+
+// A triangular noise from -1 to 1, fixed on the screen. A display of 8 or 10 bits rounds a smooth gradient, a sky or a wall in soft
+// light, into bands of one step, and the edge of a band crawls as its value drifts by a fraction of a step from frame to frame. Adding
+// a step of this noise before the rounding spreads it into a fine grain the eye averages; a pattern fixed on the screen does not
+// flicker.
+private func displayDither(p: U32x2)->f32
+{
+    var h = (p.x * #wrap 1597334677) ^ (p.y * #wrap 3812015801)
+    h = h * #wrap 747796405 + #wrap 2891336453
+    h = ((h >> ((h >> 28) + 4)) ^ h) * #wrap 277803737
+    h ^= h >> 22
+    return (cast(f32, h & 0xFFFF) + cast(f32, h >> 16)) / 65535 - 1
+}
+
+// Turns the resolved scene color into what the display shows: exposure, bloom, grading, tone curve, sRGB encoding and dither.
+#[Swag.Shader(.Fragment)]
+func presentScene(given: TonemapPush)->F32x4
+{
+    let push       = ref given
+    let place      = Swag.Gpu.fragmentPosition().xy
+    let outputSize = cast(F32x2, Swag.Gpu.extent(textureAt(push.source)))
+    let scene      = fetchTexel(push.source, cast(S32x2, place))
+    let covered    = clamp(scene.w, 0.0_f32, 1.0_f32)
+    let scale      = push.exposure != 0 ? bufferAt!{F32x4}(push.exposure)[0].y : 1.0_f32
+    var glow: F32x3
+    var behind     = push.background.xyz
+    if push.bloom != 0
+    {
+        glow = bloomAt(push, place, outputSize) / cast(f32, push.bloomLevels) * push.post.x
+        if covered < 1
+        {
+            behind = encodeSrgb(saturate(decodeSrgb(behind) + toneMap(push, glow * scale)))
+        }
+    }
+
+    // Bloom still lights the background of pixels with no scene coverage.
+    if covered == 0
+    {
+        return withAlpha(behind, push.background.w)
+    }
+
+    // The global meter remains the reference for local corrections; the map only changes the scene's exposure around it, before the
+    // tone curve.
+    var color      = Swag.max(scene.xyz / Swag.max(scene.w, 1e-6), splat3(0))
+    var localScale = 1.0_f32
+    if push.local != 0
+    {
+        let pixelLog = Swag.log2(Swag.max(Swag.vecDot(color, Luminance), 1e-6))
+        let localLog = localLuminance(push, place, outputSize, pixelLog)
+        let amounts  = Swag.Gpu.unpackHalf2x16(push.contrast)
+        let detail   = Swag.Gpu.unpackHalf2x16(push.grade[7]).y
+        if detail > 0
+        {
+            // The camera may have reached its EV limit. Center the local correction on exposed middle gray even when the histogram
+            // has not.
+            let base  = localLog + Swag.log2(Swag.max(scale, 1e-20) / 0.18)
+            let slope = base < 0 ? amounts.x : amounts.y
+            localScale = Swag.exp2(base * (slope - 1) + (pixelLog - localLog) * (detail - 1))
+        }
+        else
+        {
+            let globalLog = bufferAt!{F32x4}(push.exposure)[0].z
+            localScale = Swag.exp2(clamp(globalLog - localLog, -2.0_f32, 2.0_f32) * amounts.x)
+        }
+    }
+
+    // Bloom replaces a share of the frame by the average of its blurred levels.
+    if push.bloom != 0
+    {
+        color = color * (1 - push.post.x) + glow
+    }
+
+    // Edges blend with the background in display space, as the background is a display color.
+    let display = encodeSrgb(saturate(toneMap(push, color * scale * localScale)))
+    let shown   = mix(behind, display, covered) + displayDither(cast(U32x2, place)) * push.dither
+    return withAlpha(saturate(shown), mix(push.background.w, 1.0_f32, covered))
+}

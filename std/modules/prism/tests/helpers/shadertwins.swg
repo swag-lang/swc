@@ -28,6 +28,14 @@ struct ShaderLink
     buffer, word, table: u32     // `table` counts as [[ShaderTwins.compare]] gives the descriptors
 }
 
+// What a run of a pipeline reads and writes, and the descriptors that [[ShaderTwins.compare]] gives.
+struct ShaderWork
+{
+    buffers: Array!{BufferHandle}
+    images:  Array!{TextureHandle}
+    tables:  Array!{u32}
+}
+
 impl ShaderTwins
 {
     // Descriptor of the sampler, for the buffers that name it.
@@ -75,6 +83,57 @@ impl ShaderTwins
         .contents.add(#move zeros)
     }
 
+    // Creates the buffers, the textures and the images of a run on `gpu`.
+    mtd const createWork(gpu: IDevice)->ShaderWork
+    {
+        var result: #returntype
+        for ref bytes in .contents
+        {
+            let buffer = expect gpu.createBuffer(BufferDesc{size: bytes.count, usage: .Storage, memory: .Upload}, bytes.toSlice())
+            result.buffers.add(buffer)
+            result.tables.add((expect gpu.createBufferDescriptor(buffer, 0, 0)).index)
+        }
+
+        for desc, i in .textures
+        {
+            if desc.levels <= 1
+            {
+                result.tables.add((expect gpu.createTextureDescriptor(expect gpu.createTexture(desc, .pixels[i].toSlice()))).index)
+                continue
+            }
+
+            let texture = expect gpu.createTexture(desc, [])
+            var first   = 0_u64
+            for level in desc.levels
+            {
+                let size = desc.format.bytesPerTexel() * cast(u64, Swag.max(desc.width >> level, 1)) * Swag.max(desc.height >> level, 1)
+                expect gpu.writeTexture({texture: texture, level: level}, .pixels[i].toSlice()[first until first + size])
+                first += size
+            }
+
+            result.tables.add((expect gpu.createTextureDescriptor(texture)).index)
+        }
+
+        for desc, i in .images
+        {
+            let image = expect gpu.createTexture(desc, .starts[i].toSlice())
+            result.images.add(image)
+            result.tables.add((expect gpu.createStorageTextureDescriptor(image, 0)).index)
+        }
+
+        let sampler = expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
+        result.tables.add((expect gpu.createSamplerDescriptor(sampler)).index)
+        Swag.require(result.tables.back() == SamplerIndex)
+
+        for link in .links
+        {
+            let mapped = expect gpu.mapBuffer(result.buffers[link.buffer])
+            cast([*] u32, mapped.buffer)[link.word] = result.tables[link.table]
+        }
+
+        return result
+    }
+
     // Dispatches a pipeline in both languages, and compares every byte of every buffer.
     mtd compare!{T}(shaders: ShaderSources, push: T, place: func||(*T, [..] const u32), groups: [3] u32 = [1, 1, 1])
     {
@@ -86,61 +145,15 @@ impl ShaderTwins
             let isSwag       = isSwagStage(shaders.text(.Compute, language))
             Swag.require(isSwag == (language == .Swag), "the shader is not in the two languages")
 
-            var buffers: Array!{BufferHandle}
-            var tables:  Array!{u32}
-            for ref bytes in .contents
-            {
-                let buffer = expect gpu.createBuffer(BufferDesc{size: bytes.count, usage: .Storage, memory: .Upload}, bytes.toSlice())
-                buffers.add(buffer)
-                tables.add((expect gpu.createBufferDescriptor(buffer, 0, 0)).index)
-            }
-
-            for desc, i in .textures
-            {
-                if desc.levels <= 1
-                {
-                    tables.add((expect gpu.createTextureDescriptor(expect gpu.createTexture(desc, .pixels[i].toSlice()))).index)
-                    continue
-                }
-
-                let texture = expect gpu.createTexture(desc, [])
-                var first   = 0_u64
-                for level in desc.levels
-                {
-                    let size = desc.format.bytesPerTexel() * cast(u64, Swag.max(desc.width >> level, 1)) * Swag.max(desc.height >> level, 1)
-                    expect gpu.writeTexture({texture: texture, level: level}, .pixels[i].toSlice()[first until first + size])
-                    first += size
-                }
-
-                tables.add((expect gpu.createTextureDescriptor(texture)).index)
-            }
-
-            var written: Array!{TextureHandle}
-            for desc, i in .images
-            {
-                let image = expect gpu.createTexture(desc, .starts[i].toSlice())
-                written.add(image)
-                tables.add((expect gpu.createStorageTextureDescriptor(image, 0)).index)
-            }
-
-            let sampler = expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
-            tables.add((expect gpu.createSamplerDescriptor(sampler)).index)
-            Swag.require(tables[tables.count - 1] == SamplerIndex)
-
-            for link in .links
-            {
-                let mapped = expect gpu.mapBuffer(buffers[link.buffer])
-                cast([*] u32, mapped.buffer)[link.word] = tables[link.table]
-            }
-
+            let work      = .createWork(gpu)
             var constants = push
-            place(ref constants, tables.toSlice())
+            place(ref constants, work.tables.toSlice())
             var list: CommandList
             list.setPipeline(expect gpu.createComputePipeline({shaders: shaders, pushConstantBytes: cast(u32, #sizeof(T))}))
             list.setPushConstants(constants)
             list.dispatch(groups[0], groups[1], groups[2])
             discard expect submitList(gpu, ref list)
-            for buffer, i in buffers
+            for buffer, i in work.buffers
             {
                 let mapped = expect gpu.mapBuffer(buffer)
                 var bytes: Array!{u8}
@@ -154,28 +167,20 @@ impl ShaderTwins
                 .keep(#move bytes, isSwag)
             }
 
-            for image, i in written
+            for image, i in work.images
             {
                 var bytes: Array!{u8}
                 expect gpu.readTextureBytes({texture: image}, ref bytes)
-                let format = .images[i].format
-                if format == .Rgba16Float or format == .Rg16Float or format == .R16Float
-                {
-                    // The comparison is made on floats.
-                    let halves = cast([*] const u16, bytes.toSlice().buffer)
-                    var floats: Array!{f32}
-                    for half in Swag.makeSlice(halves, bytes.count / 2)
-                    {
-                        floats.add(halfToFloat(half))
-                    }
-
-                    bytes = copyOf(floats.toSlice())
-                }
-
-                .keep(#move bytes, isSwag)
+                .keepTexels(#move bytes, .images[i].format, isSwag)
             }
         }
 
+        .compareRuns()
+    }
+
+    // Compares what the two runs kept.
+    mtd compareRuns()
+    {
         for i in .glsl.count
         {
             .compareBuffer(i)
@@ -189,7 +194,25 @@ impl ShaderTwins
         .compare!{T}({glslCompute: text, swagCompute: ScreenSpaceLighting.swagOf(name, defines), name: name}, push, place, groups)
     }
 
-    private mtd keep(bytes: #move Array!{u8}, isSwag: bool)
+    // Keeps texels, of which the comparison is made on floats of 32 bits.
+    mtd keepTexels(bytes: #move Array!{u8}, format: TextureFormat, isSwag: bool)
+    {
+        if format != .Rgba16Float and format != .Rg16Float and format != .R16Float
+        {
+            .keep(#move bytes, isSwag)
+            return
+        }
+
+        var floats: Array!{f32}
+        for half in Swag.makeSlice(cast([*] const u16, bytes.toSlice().buffer), bytes.count / 2)
+        {
+            floats.add(halfToFloat(half))
+        }
+
+        .keep(copyOf(floats.toSlice()), isSwag)
+    }
+
+    mtd keep(bytes: #move Array!{u8}, isSwag: bool)
     {
         if isSwag
         {

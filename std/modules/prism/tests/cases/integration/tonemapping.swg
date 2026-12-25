@@ -124,7 +124,7 @@ impl IRenderPass for FillPass
         var output = ToneMapPass{pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown, sampler: renderer.clampEntry.index}
 
         // Use exact display codes so the check does not depend on how the GPU rounds 127.5.
-        output.constants.background = {64.0 / 255.0, 128.0 / 255.0, 191.0 / 255.0, 1}
+        output.background = {64.0 / 255.0, 128.0 / 255.0, 191.0 / 255.0, 1}
         output.constants.toneMapper = cast(s32, mapper)
         graph.write(graph.addPass("fill"), scene)
         let mapped = graph.addPass("output")
@@ -229,7 +229,7 @@ impl IRenderPass for FillPass
             let shown  = graph.importTarget("display", display)
             var fill   = FillPass{scene, {coverage, coverage, coverage, coverage}}
             var output = ToneMapPass{pipeline: renderer.toneMapPipeline, sceneColor: scene, display: shown, sampler: renderer.clampEntry.index}
-            output.constants.background = background
+            output.background = background
             output.constants.toneMapper = cast(s32, ToneMapper.Clamp)
             graph.write(graph.addPass("fill"), scene)
             let mapped = graph.addPass("output")
@@ -237,9 +237,9 @@ impl IRenderPass for FillPass
             graph.write(mapped, shown)
             if amount > 0
             {
-                output.constants.resources[0] = glowEntry.index
-                output.constants.bloomLevels  = 1
-                output.constants.post         = {amount, 1, 1, 0}
+                output.constants.bloom       = glowEntry.index
+                output.constants.bloomLevels = 1
+                output.constants.post        = [amount, 1, 1, 0]
                 graph.read(mapped, graph.importBuffer("constant glow", buffer))
             }
 

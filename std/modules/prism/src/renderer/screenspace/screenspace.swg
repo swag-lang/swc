@@ -347,8 +347,8 @@ impl ScreenSpaceLighting
     const ResolveSource                = #run shaderText(#include("shaders/resolve.comp"))
     private const ProbeGlueSource      = #run shaderText(#include("shaders/screenprobes.glsl"))
     private const ProbesSource         = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
-    private const DebugSource          = #run shaderText(#include("shaders/debugview.frag"))
-    private const DepthCopySource      = #run shaderText(#include("shaders/depthcopy.frag"))
+    const DebugSource                  = #run shaderText(#include("shaders/debugview.frag"))
+    const DepthCopySource              = #run shaderText(#include("shaders/depthcopy.frag"))
 
     // GLSL of the passes that also have a text in Swag.
     const TaaSource    = #run shaderText(#include("shaders/taa.comp"))
@@ -391,6 +391,8 @@ impl ScreenSpaceLighting
         return result
     }
 
+    private const DepthCopySwag  = #run swagShader("copyDepth", "depthcopy.swg", #include("shaders/depthcopy.swg"))
+    private const DebugViewSwag  = #run screenShader("showScreenSignal", "debugview.swg", #include("shaders/debugview.swg"))
     private const CutSwag        = #run screenShader("detectCut", "cut.swg", #include("shaders/cut.swg"))
     private const OpaqueCopySwag = #run screenShader("copyOpaque", "opaquecopy.swg", #include("shaders/opaquecopy.swg"))
     private const TaaSwag        = #run screenShader("antiAlias", "taa.swg", #include("shaders/taa.swg"))
@@ -577,14 +579,23 @@ impl ScreenSpaceLighting
     }
 
     // Returns the description of the pass that copies the depth of a single-sampled frame.
-    private func depthCopyDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    func depthCopyDesc(fullScreenVertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, fragment, name: "depthcopy.frag"},
+        return {shaders: {fullScreenVertex, fragment, swagVertex: CoverScreenSwag, swagFragment: DepthCopySwag, name: "depthcopy.frag"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,
                 attachments: {color: .Rgba16Float, samples: 1},
-                pushConstantBytes: 4}
+                pushConstantBytes: cast(u32, #sizeof(Shading.DepthCopyPush))}
+    }
+
+    // Returns the description of the pass that shows a result in place of the frame.
+    func debugDesc(fullScreenVertex, fragment: string)->PipelineDesc
+    {
+        return {shaders: {fullScreenVertex, fragment, swagVertex: CoverScreenSwag, swagFragment: DebugViewSwag, name: "debugview.frag"},
+                cullMode: .None,
+                depthTest: false,
+                pushConstantBytes: cast(u32, #sizeof(Shading.DebugViewPush))}
     }
 
     // Prepares the common pipelines. Diagnostic and scene tracing variants compile on demand.
@@ -888,11 +899,7 @@ impl ScreenSpaceLighting
 
         if (settings.debugView != .None or diagnostics) and not .debugPipeline.id
         {
-            let debugText = source(DebugSource)
-            .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText, name: "debugview.frag"},
-                                                        cullMode: .None,
-                                                        depthTest: false,
-                                                        pushConstantBytes: cast(u32, #sizeof(ScreenDebugConstants))})
+            .debugPipeline = try device.createPipeline(debugDesc(fullScreenVertex, source(DebugSource)))
         }
 
         if frame.samples <= 1
@@ -1585,11 +1592,11 @@ impl ScreenSpaceLighting
         }
 
         .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color}
-        .debugPass.constants = ScreenDebugConstants{mode: .diagnostics.isValid() ? 8 : cast(u32, settings.debugView) - 1,
-                                                    nearest: .nearest.index,
-                                                    exposure: exposure,
-                                                    size: [cast(f32, width), cast(f32, height)],
-                                                    range: settings.motionRange}
+        .debugPass.constants = Shading.DebugViewPush{mode: .diagnostics.isValid() ? 8 : cast(u32, settings.debugView) - 1,
+                                                     nearest: .nearest.index,
+                                                     exposure: exposure,
+                                                     size: [cast(f32, width), cast(f32, height)],
+                                                     range: settings.motionRange}
         let pass = graph.addPass("screen-space debug view")
         graph.read(pass, source)
         graph.read(pass, display)

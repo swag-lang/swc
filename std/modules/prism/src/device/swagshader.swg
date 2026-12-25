@@ -23,6 +23,11 @@ const SwagFileMark  = "//@file "
 // The file that every shader written in Swag starts with.
 const SwagCommon = #run swagFile("common.swg", #include("shaders/common.swg"))
 
+// The vertex stages of the passes that cover the screen, and the file that declares what they give.
+const SwagFullScreen    = #run swagFile("fullscreen.swg", #include("shaders/fullscreen.swg"))
+const CoverScreenSwag   = #run kept(swagStage("coverScreen", [SwagCommon, SwagFullScreen]))
+const CoverFarPlaneSwag = #run kept(swagStage("coverFarPlane", [SwagCommon, SwagFullScreen]))
+
 // Returns a source of shaders written in Swag as the executable embeds it, without its comments.
 //
 // Call it through `#run`, as [[shaderText]].

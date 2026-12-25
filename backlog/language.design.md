@@ -634,21 +634,19 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the initial values that use `|`, then decide between the two forms.
 - Done when: the parser never looks past the token that follows a capture list or a `#code`.
 
-### language.design.080 — Let a line break mean the same thing before every operator
+### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
-- Evidence: a line that starts with a binary operator continues the previous one: `let x = 1`, then
-  `- 2`, gives -1. A line that starts with `.` does not, because `.name` is also a member of the
-  receiver. In a method, `let r = .f()` followed by a line `.f()` is then a second call on the
-  receiver, not a chain. Only an unused result reports it, so a method without result, or
-  `#[Swag.Discardable]`, gives no message. A chain on several lines needs its dot at the end of the line.
+- Evidence: a line that starts with `.name` is a member of the receiver, not of the line above. In a
+  method, `let r = .f()` followed by a line `.f()` at the same indentation is a second call on the
+  receiver. Only an unused result reports it, so a method without result, or
+  `#[Swag.Discardable]`, gives no message. An indented line is reported.
+- Evidence: the Swag workspaces write about 40000 lines that start with `.name` after a statement, so
+  the indentation is what tells them from a chain today.
 - Decisions: whether a statement may start with `.name`, or needs `me.name`; or else whether the
-  compiler reports a line that starts with `.` below an expression that has such a member.
-- Evidence: under `var i = 0`, a line `++i` is read `0 + +i` and reports that `i` is unknown.
-- Next: count the statements that start with `.name` below a line that does not end its block. Then
-  try the diagnostic alone, as it changes no valid source.
-- Done when: the misread chain is either valid or reported in every case, and the chapter on statements
-  states which tokens continue a line.
+  compiler also reports a `.name` below an expression whose value has that member.
+- Next: report such lines from semantic analysis alone, and count them in the workspaces.
+- Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
 ### language.design.081 — Accept a blank before the colon of a named argument

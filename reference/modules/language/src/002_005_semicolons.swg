@@ -38,6 +38,31 @@ interface Counter
 }
 
 /**
+# Lines That Continue
+
+An expression goes on over the next line when the line above ends with what needs more, such as
+an operator, a comma, an opening delimiter or the '.' of a chain. It also goes on when the next
+line starts with a binary operator. That operator takes a blank after it: a line that starts with
+'-x', '+x' or '&x' reads as a prefix, and is reported.
+
+A '(' or a '[' that starts a line never continues the line above. Neither does a '.': '.name' there
+is a member of the receiver, and starts a statement. Indented under the statement above, it would
+read as a chain, so it is reported.
+*/
+
+#test
+{
+    let width = 10
+    let total = width
+        - 2
+    Swag.require(total == 8)
+
+    let sum = width +
+        total
+    Swag.require(sum == 18)
+}
+
+/**
 # Semicolons
 
 A trailing semicolon is accepted but redundant. Its useful role is to separate multiple

@@ -120,6 +120,7 @@ private struct SyntaxParser
     list:        OpenList
 
     lastStatement:   NodeId                // Previous statement of the list being read
+    lastStatementAt: TokenId               // Its first token
     lastError:       TokenId = NoToken     // A token reports one error, however many rules reject it
     silenced:        bool                  // The last error was not reported, so its notes are not either
     parenTypeInner:  TokenId = NoToken     // First token of the parenthesized type being read
@@ -1125,6 +1126,11 @@ private impl SyntaxParser
                 break
             }
 
+            if .startsLine()
+            {
+                .checkLineStartOperator()
+            }
+
             let token     = .consume()
             let modifiers = .parseModifiers()
             let links     = .startChain()
@@ -1140,6 +1146,17 @@ private impl SyntaxParser
         }
 
         return left
+    }
+
+    // `-x` or `&x` at the start of a line reads as a prefix, but it goes on with the line above.
+    mtd checkLineStartOperator()
+    {
+        let kind = .kind
+        if (kind == .SymPlus or kind == .SymMinus or kind == .SymAmpersand) and
+           (.items[.index + 1].flags & (.BlankBefore | .EolBefore)) == .Zero
+        {
+            .error(.ParserErrLineStartOperator, .index)
+        }
     }
 
     mtd parsePrefix()->NodeId
@@ -4094,6 +4111,12 @@ private impl SyntaxParser
     // given to the call before it, which the analysis checks.
     mtd parseStatement()->NodeId
     {
+        let start = .index
+        if .kind == .SymDot
+        {
+            .checkIndentedMember()
+        }
+
         var node: NodeId
         if .kind == .SymLeftCurly and not .atDestructuring()
         {
@@ -4114,8 +4137,18 @@ private impl SyntaxParser
             node = .parseSimpleStatement()
         }
 
-        .lastStatement = node
+        .lastStatement   = node
+        .lastStatementAt = start
         return node
+    }
+
+    // A `.name` indented under the statement above reads as a chain, but it starts a statement of its own.
+    mtd checkIndentedMember()
+    {
+        if .lastStatement != 0 and .startsLine() and .columnOf(.index) > .columnOf(.lastStatementAt)
+        {
+            .error(.ParserErrIndentedMember, .index, {value: .textOf(.index + 1)})
+        }
     }
 
     mtd const isCallStatement(statement: NodeId)->bool

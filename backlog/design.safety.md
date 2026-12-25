@@ -91,6 +91,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
 - Holes found by the attack, each with its case in `tests/strict/open`. An `opDrop` that reads its parent
   (`memory.drop_parent.swg`).
+- Hole: a closure that captured an interface, by value, by address or in a structure, and ends the object through it. The end is not seen
+  by the caller, also when the closure is given to a call (`memory.closure_interface.swg`). A captured pointer is judged well.
+  `strictwatch.swg` with 60 seeds and every form finds it, once in 543 wrong functions.
+- Refusal of a right program: `return text.count`, where the owner of the text is a variable of the function. The count is a number and
+  not a view (`memory.returned_count.swg`). `text.count + 1`, or the count in a variable first, is accepted.
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
   what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).

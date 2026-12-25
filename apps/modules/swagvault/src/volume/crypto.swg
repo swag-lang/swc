@@ -75,9 +75,9 @@ namespace Crypto
     #[Swag.Inline]
     func low32(value: u64)->u32 => cast(u32, (value & 0xFFFF_FFFF))
 
-    // Writes `value` as four little-endian bytes.
+    // Writes `value` as the first four bytes of `data`, little-endian.
     #[Swag.Inline]
-    func store32(data: [*] u8, value: u32)
+    func store32(data: [..] u8, value: u32)
     {
         data[0] = cast(u8, (value & 0xFF))
         data[1] = cast(u8, ((value >> 8) & 0xFF))
@@ -85,9 +85,9 @@ namespace Crypto
         data[3] = cast(u8, ((value >> 24) & 0xFF))
     }
 
-    // Reads four little-endian bytes.
+    // Reads the first four bytes of `data`, little-endian.
     #[Swag.Inline]
-    func load32(data: [*] const u8)->u32
+    func load32(data: [..] const u8)->u32
     {
         return cast(u32, data[0]) | (cast(u32, data[1]) << 8) |
                (cast(u32, data[2]) << 16) | (cast(u32, data[3]) << 24)
@@ -98,9 +98,9 @@ namespace Crypto
     func associatedData(kind: u32, recordId: u64)->[12] u8
     {
         var result: #returntype
-        store32(ref result[0], kind)
-        store32(ref result[4], low32(recordId))
-        store32(ref result[8], low32(recordId >> 32))
+        store32(result[0 until 4], kind)
+        store32(result[4 until 8], low32(recordId))
+        store32(result[8 until 12], low32(recordId >> 32))
         return result
     }
 
@@ -109,10 +109,10 @@ namespace Crypto
     func recordLocator(key: [..] const u8, kind: u32, recordId: u64)->[RecordLocatorSize] u8 fail
     {
         var context: [16] u8
-        store32(ref context[0], kind)
-        store32(ref context[4], low32(recordId))
-        store32(ref context[8], low32(recordId >> 32))
-        store32(ref context[12], 0x6163_6F6C)     // "loca", used only inside the keyed hash.
+        store32(context[0 until 4], kind)
+        store32(context[4 until 8], low32(recordId))
+        store32(context[8 until 12], low32(recordId >> 32))
+        store32(context[12 until 16], 0x6163_6F6C)     // "loca", used only inside the keyed hash.
 
         var result: #returntype
         try Core.Hash.Blake2b.computeKeyed(key, context, result)

@@ -126,7 +126,10 @@ impl Node
         }
 
         result.security.resize(securitySize)
-        try reader.readBytes(result.security.storage(), securitySize)
+        if securitySize
+        {
+            try reader.readBytes(ref result.security[0], securitySize)
+        }
 
         let runCount = try reader.readLittleEndian!{u64}()
         if runCount > blockCount

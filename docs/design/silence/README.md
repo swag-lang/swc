@@ -227,12 +227,14 @@ duplicating screenshots.
   settings as they are chosen and keep the current page open for further changes. An outside
   press dismisses the sheet. The same appearance choices are available from the lens and the
   command menu.
-- Scope places the Outline action in the leading caption group after Commands. Its panel opens
-  in a left lane; viewer analysis panels remain in the right lane. Beside the window controls its
-  strip holds two buttons only: the layouts, which also add a pane, then the window menu
+- Scope's Outline and Contents actions stand on the bottom line of the pane they act on, framed
+  while open. The outline opens in a left lane; viewer analysis panels remain in the right lane.
+  The title strip holds no action of a document: beside the window controls it holds two buttons
+  only: the layouts, which also add a pane, then the window menu
   (**Recent Files**, **Full Screen**, **Appearance**). View As and Information belong to the pane
   they act on; their commands, lens entries and shortcuts stay. An active mode uses an Arc fill
   and outline, including an open outline and a viewer choice that differs from the default.
+  Privacy and File Store marks stand on the bottom line of each pane they apply to.
 - Scope's active scene tab uses the selected button's tinted ground and faint outline.
   Tab labels stay in Soft ink and file icons keep their file-kind hue across states. The cell
   with keyboard focus keeps its quiet label and uses only an outline.
@@ -784,7 +786,7 @@ the screen to its work.
   first in a narrow cell. The controls stop at the ends of the reader's sequence and follow the
   reading line's visibility. A pane that follows another starts this line with its link glyph.
   `Ctrl Space` opens the lens for file, view and reading actions.
-  `I` opens file and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
+  `I` opens file and reading details. A quiet outline glyph on the reading line, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
 - Panes: every Scope pane, Explorer or viewer, carries one top bar, 40 high: the **Tree · Folder ·
@@ -795,8 +797,9 @@ the screen to its work.
   pane carries a 2 px Arc line on its top edge. A tab with one pane draws no line. One quiet glyph starts the bottom line of a pane that follows another, or
   could, and cuts or restores that link; the edge two panes share carries no mark. A
   drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
-  the viewer's own actions. A narrow
-  pane folds the selector into one button and drops readings before it cuts the name. Over a film,
+  the viewer's own actions. A pane narrower
+  than 440 folds the selector into one button, at rest too, and drops readings before it cuts the
+  name. Over a film,
   and in full screen, the bar floats and comes and goes with the viewer's commands. The
   [pane design](../multiview/panes.md) holds the rest.
 - Explorer: every cell carries its own header line and its own foot line; the window strip
@@ -805,8 +808,8 @@ the screen to its work.
   the cell's Back, Forward and Parent Folder buttons as one group (a very narrow cell drops
   Forward, then Back); the breadcrumb on the same line, without a folder icon, which keeps the
   last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
-  as a search glyph and the **View** button with its fixed sliders glyph at the end of the line.
-  Counts and sizes belong to the foot. The folder name appears only in the breadcrumb, as its last
+  as a search glyph. Counts and sizes start the foot line, and its right end holds the sort and
+  the **View** button with its fixed sliders glyph. The folder name appears only in the breadcrumb, as its last
   and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
   its details belonging to the sheet.
   - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/`
@@ -819,11 +822,11 @@ the screen to its work.
     the first name they start, and open nothing.
   - **Chips.** Each filter in force, the name looked for, each file fact of the query, the
     search below and a file kind, stands as a small chip
-    on the Arc selection ground between the breadcrumb and the View button. Pressing a chip or
+    on the Arc selection ground between the breadcrumb and the search glyph. Pressing a chip or
     its cross lifts that filter. A narrow cell squeezes the chips, then drops them, before it
     squeezes the path further.
   - **Sort.** In views without column headers, the sort button names the current criterion and
-    shows its direction with a chevron. If both cannot fit, they move together into the View sheet.
+    shows its direction with a chevron. A cell too narrow for it offers the choice in the View sheet.
     In Details the column headers carry the sort. An order by date, type or size cuts the listing
     into groups, folders first: today, yesterday, the last seven days, then months; one group per
     extension; bands of sizes. A section label opens each group in every view and stays at the top
@@ -943,7 +946,7 @@ The Scope pictures of this section and of the home and archive below are generat
 renders them from `golden/charter.swg` in `apps/modules/swagscope/tests/cases/golden/`
 (generated gradient pictures and tiny generated files, 1280 x 800, one palette per scenario), and
 `tools/design/refresh-charter-images.py` copies the golden images here. They show the folder as the window draws it
-(path as a breadcrumb, View button, one foot line), not a mock-up.
+(path as a breadcrumb, one foot line ending in the View button), not a mock-up.
 
 ![A chain of three cells in Papier](imgs/scope.chain.paper.png)
 
@@ -1003,9 +1006,9 @@ renders them from `golden/charter.swg` in `apps/modules/swagscope/tests/cases/go
 ![Archive](imgs/scope.archive.png) ![Archive on Papier](imgs/scope.archive.paper.png)
 
 - Archive: the explorer's page grammar inside the archive — the cell header with the path in
-  the archive as a breadcrumb, the search glyph and the View button, where "Extract All…" stands
+  the archive as a breadcrumb and the search glyph, where "Extract All…" stands
   beside it until the cell is narrow and then moves into the View sheet, and a foot line of counts
-  and sizes (compressed, extracted, method); rows with a glyph, the name, a thin Arc bar for the
+  and sizes (compressed, extracted, method) that the View button ends; rows with a glyph, the name, a thin Arc bar for the
   compression ratio, mono size and date. The chosen entry is described on a floating card: a
   preview, the name, its identity line, sizes before and after, ratio, date, checksum, and
   "Open" (primary) and "Extract…". Backspace climbs a folder.

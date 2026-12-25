@@ -161,6 +161,7 @@ internal struct Optimizer
     early:     EarlyLoader
     edges:     EdgeSplitter
     flattener: BranchFlattener
+    lifted:    LoadLifter
     columns:   ColumnPacker
     totals:    TotalPacker
     twins:     TwinPacker
@@ -332,6 +333,7 @@ internal impl Optimizer
             .splitEdges(module, function)
             .moveInvariants(module, function)
             .flattenLoops(module, function)
+            .liftLoads(module, function)
             if .divisions.run(function)
             {
                 .graph.forgetValues()
@@ -663,6 +665,20 @@ internal impl Optimizer
         {
             .graph.forgetValues()
             discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+    }
+
+    // Two loads can take the place of a branch that goes either way.
+    mtd liftLoads(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        .graph.findLoops()
+        if .lifted.run(function, .plan!.places.toSlice(), ref .graph)
+        {
+            .graph.forgetValues()
+            discard .convertBranches(function, isLate: true)
             .numberValues(module, function)
             discard .cfg.run(function)
         }

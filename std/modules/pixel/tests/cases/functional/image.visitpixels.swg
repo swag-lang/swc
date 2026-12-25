@@ -58,3 +58,40 @@ using Swag, Core
     })
     Swag.require(rejectedTruncated.raised)
 }
+
+// Each pixel of 'transformPixels' comes with its place and the layout of the image.
+#test
+{
+    var image = Image.create(3, 2, .RGB8)
+    var shift = 10_u8
+    image.transformPixels(ref shift)
+    {
+        Swag.require(index == cast(u64, y * layout.width + x))
+        Swag.require(layout.height == 2 and layout.bytesPerPixel == 3 and layout.pixelFormat == .RGB8)
+        pix[0] = cast(u8, x) + deref cast(*const u8, unwrap userData)
+        pix[2] = cast(u8, y)
+    }
+
+    let layout = image.layout()
+    Swag.require(layout.width == 3 and layout.rowStride == 9)
+    Swag.require(image.pixels[0] == 10 and image.pixels[3] == 11 and image.pixels[15] == 12)
+    Swag.require(image.pixels[2] == 0 and image.pixels[17] == 1)
+}
+
+#test
+{
+    var empty: Image
+    let isEmpty = Swag.catchPanic(func|ref empty|()
+    {
+        empty.transformPixels()
+        {
+            pix[0] = 0
+        }
+    })
+    Swag.require(isEmpty.raised)
+
+    var truncated = Image.create(2, 1, .RGBA8)
+    truncated.pixels.resize(4)
+    let isTruncated = Swag.catchPanic(func|ref truncated|() { discard truncated.layout(); })
+    Swag.require(isTruncated.raised)
+}

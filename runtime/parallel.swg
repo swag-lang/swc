@@ -384,6 +384,102 @@ func partsOf!{T}(values: [..] T, size: u64)->Parts!{T}
     return {total: count, values: values, size: size}
 }
 
+// Splits a slice into lanes: ranges of whole rows whose numbers of rows differ by one at most. See [[Swag.lanesOf]].
+//
+// A turn of a `parallel for` has the lane of its index. The tasks of a group take theirs one by one: [[Swag.Lanes.take]] never gives the
+// same lane twice. In a source with [[Swag.StrictSafety]], a turn or a task can write its lane, and nothing else of the slice.
+//
+// ```swag
+// var pixels: [40] u32
+// var lanes = Swag.lanesOf(pixels, 8, 2)
+// var group: Swag.TaskGroup
+// for lanes.count()
+// {
+//     let lane = lanes.take()
+//     group.spawn(func|lane|() { lane[0] = 1; })
+// }
+//
+// try group.join()
+// ```
+struct Lanes!{T}
+{
+    private
+    {
+        values: [..] T
+        unit:   u64     // Elements of a row
+        total:  u32     // Number of lanes
+        taken:  u32     // Lanes that `take` gave
+    }
+}
+
+impl Lanes
+{
+    // Returns the number of lanes.
+    mtd const count()->u64 => .total
+
+    // Returns the number of lanes, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
+    // Returns the number of the first row of the lane `index`. The number of lanes gives the number of rows.
+    mtd const firstRow(index: u64)->u64
+    {
+        if index > .total
+        {
+            Swag.panic("there is no lane with this index", #curlocation)
+        }
+
+        // The first lanes have the rows that are left.
+        let rows = .rows()
+        return .total == 0 ? 0 : index * (rows / .total) + Swag.min(index, rows % .total)
+    }
+
+    // Returns the lane `index`, which panics when there is none.
+    mtd const opIndex(index: u64)->[..] T
+    {
+        if index >= .total
+        {
+            Swag.panic("there is no lane with this index", #curlocation)
+        }
+
+        let first = .firstRow(index) * .unit
+        return Swag.makeSlice(.values.buffer + first, Swag.min(.firstRow(index + 1) * .unit, .values.count) - first)
+    }
+
+    // Returns the next lane, from the first one, for a task that has it alone. Panics when every lane was taken.
+    mtd take()->[..] T
+    {
+        let index = .taken
+        if index >= .total
+        {
+            Swag.panic("every lane was taken", #curlocation)
+        }
+
+        .taken += 1
+        return me[index]
+    }
+
+    private mtd const rows()->u64 => .values.count / .unit + (.values.count % .unit == 0 ? 0_u64 : 1_u64)
+}
+
+// Returns at most `lanes` lanes of `values`, whose rows have `unit` elements. There are never more lanes than rows.
+//
+// The last row is shorter when `unit` does not divide the number of elements. A `unit` or a number of `lanes` of zero panics.
+func lanesOf!{T}(values: [..] T, unit, lanes: u64)->Lanes!{T}
+{
+    if unit == 0
+    {
+        Swag.panic("a row needs at least one element", #curlocation)
+    }
+
+    if lanes == 0
+    {
+        Swag.panic("a slice needs at least one lane", #curlocation)
+    }
+
+    let rows = values.count / unit + (values.count % unit == 0 ? 0_u64 : 1_u64)
+    return {values: values, unit: unit, total: cast(u32, Swag.min(Swag.min(lanes, rows), cast(u64, Swag.U32.Max)))}
+}
+
 // Splits the rows of a slice into tiles of the same size, so that each turn of a `parallel for` has one of its own. See [[Swag.tilesOf]].
 //
 // The tiles are numbered from the left to the right, then row of tiles after row of tiles. In a source with [[Swag.StrictSafety]], a

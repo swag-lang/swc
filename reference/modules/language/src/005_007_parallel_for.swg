@@ -271,7 +271,8 @@ Write 'with | |' to join with '|' in the last capture.
 
 'Swag.partsOf' splits a slice into parts of the same size, one for each index.
 'Swag.tilesOf' does the same with tiles or columns of rows, whose rows are
-'tile[y]'. 'Swag.Partition' copies a table of indices and panics when one of them comes
+'tile[y]'. 'Swag.lanesOf' cuts whole rows in a given number of lanes, which the
+tasks of a group can also take one by one. 'Swag.Partition' copies a table of indices and panics when one of them comes
 twice, so that each index of the loop has an element of its own in any order.
 In a file with 'Swag.StrictSafety', the compiler accepts both, where it refuses
 an index that it cannot tell from the one of another partition.
@@ -303,6 +304,20 @@ an index that it cannot tell from the one of another partition.
 
     Swag.require(pixels[0] == 10 and pixels[2] == 11 and pixels[10] == 11)
 
+    // Two lanes of rows of 4 elements: one has 2 rows, the other one 1 row.
+    var lanes = Swag.lanesOf(pixels, 4, 2)
+    scope
+    {
+        var group: Swag.TaskGroup
+        for lanes.count()
+        {
+            let lane = lanes.take()
+            group.spawn(func|lane|() { lane[0] = cast(u32, lane.count); })
+        }
+    }
+
+    Swag.require(pixels[0] == 8 and pixels[8] == 4)
+
     var places: [3] u32
     let order = Swag.Partition.from([2, 0, 1])
     parallel for |ref places, const order| index in order.count()
@@ -325,7 +340,8 @@ wait, and nothing changes it after, so that each thread reads it without a lock.
     var sum:     u64
     parallel for |ref squares, reduce sum with +| index in 16_u64
     {
-        let table = squares.get(func()->[16] u64 {
+        let table = squares.get(func()->[16] u64
+        {
             var result: [16] u64
             for i in result.count
             {

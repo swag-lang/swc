@@ -114,8 +114,8 @@ private func chacha20SealTiled(key, nonce, plaintext, associatedData: [..] const
     var mac = try Poly1305.create(stream[until Poly1305KeySize])
     updatePadded(ref mac, associatedData)
 
-    let inputs = ChaCha20SealTiles{key.buffer, nonce.buffer, plaintext.buffer, ciphertext.buffer}
-    mac.absorbSealedTiles(ref inputs, tileCount)
+    let inputs = ChaCha20SealTiles{key.buffer, nonce.buffer, plaintext.buffer}
+    mac.absorbSealedTiles(ref inputs, ciphertext, tileCount)
 
     let fullBytes = tileCount * Poly1305TileSize
     if fullBytes < plaintext.count

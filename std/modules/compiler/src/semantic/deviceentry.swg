@@ -19,13 +19,15 @@ func lowerShaders(program: *Program, places: [..] const ShaderPlace)
 
     for ref place in places
     {
-        for index in marked where program.function(index).unit == program.placed[place.source] and program.function(index).node == place.node
+        for index in marked where isNamed(program, index, place)
         {
-            let made = place.arguments.isEmpty() ? index : specializeWith(program, index, place.arguments.toSlice())
+            let made = makeShader(program, index, place.arguments.toSlice())
             if made != NoValue
             {
                 program.shaders.add(made)
             }
+
+            break
         }
     }
 
@@ -40,6 +42,13 @@ func lowerShaders(program: *Program, places: [..] const ShaderPlace)
     }
 
     lowerNeeded(program)
+    var started: Array!{u32}
+    for index in program.shaders where program.function(index).target != NoValue
+    {
+        started.add(program.function(index).target)
+    }
+
+    refuseReached(program, started.toSlice())
     for index, i in program.shaders where program.function(index).target != NoValue and program.errors == 0
     {
         let target   = program.function(index).target
@@ -54,6 +63,32 @@ func lowerShaders(program: *Program, places: [..] const ShaderPlace)
     {
         program.module.device.resources.add(IrResource{table.kind, table.set, table.binding, table.element == Native.Invalid ? NoValue : layoutOf(program, table.element), table.format, table.shape, table.isInteger})
     }
+}
+
+// Returns whether `place` is the function `index`.
+private func isNamed(program: *Program, index: u32, place: *const ShaderPlace)->bool
+{
+    let info = ref program.functions[index]
+    if place.name.length
+    {
+        return program.names.get(program.symbols[info.symbol].name) == place.name.toString()
+    }
+
+    return info.unit == program.placed[place.source] and info.node == place.node
+}
+
+// Returns the function that some arguments make of a shader, or nothing when they are not those that it needs.
+private func makeShader(program: *Program, index: u32, arguments: [..] const u64)->u32
+{
+    let info  = deref program.function(index)
+    let count = info.generic == 0 ? 0_u32 : program.generics[info.generic - 1].paramCount
+    if arguments.count != count
+    {
+        program.report(info.unit, .SemaErrShaderRefused, info.node, {"what", "another number of generic arguments than its parameters"})
+        return NoValue
+    }
+
+    return count == 0 ? index : specializeWith(program, index, arguments)
 }
 
 // Tells the shaders that one generic function makes from each other: `trace!{true}`.

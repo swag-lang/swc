@@ -75,13 +75,11 @@ private func nv12BgraChroma(top, bottom: [*] const u8, uv: [*] u8)
 }
 
 // One pair of luma rows and its chroma row can be converted independently.
-private func convertBgraNv12Band(source: [*] const u8, target: [*] u8, width, height, rowStride, lumaSize, blockY: u64)
+private func convertBgraNv12Band(source: [*] const u8, topY, uvRow: [*] u8, width, height, rowStride, blockY: u64)
 {
     let topRow    = source + (height - 1 - blockY * 2) * rowStride
     let bottomRow = topRow - rowStride
-    let topY      = target + blockY * 2 * width
     let bottomY   = topY + width
-    let uvRow     = target + lumaSize + blockY * width
     for group in width / 4
     {
         let top          = topRow + group * 16
@@ -107,11 +105,13 @@ private func convertBgraNv12Band(source: [*] const u8, target: [*] u8, width, he
 }
 
 // The screen readback path supplies BGRA8. Keep its channel positions constant in the hot loop.
-private func convertBgraToNv12(source: [*] const u8, target: [*] u8, width, height, rowStride, lumaSize: u64)
+private func convertBgraToNv12(source: [*] const u8, luma, chroma: [..] u8, width, height, rowStride: u64)
 {
-    parallel for |source, target, width, height, rowStride, lumaSize| blockY in height / 2
+    let lumaRows   = Swag.partsOf(luma, width * 2)
+    let chromaRows = Swag.partsOf(chroma, width)
+    parallel for |source, const lumaRows, const chromaRows, width, height, rowStride| blockY in lumaRows.count()
     {
-        convertBgraNv12Band(source, target, width, height, rowStride, lumaSize, blockY)
+        convertBgraNv12Band(source, lumaRows[blockY].buffer, chromaRows[blockY].buffer, width, height, rowStride, blockY)
     }
 }
 
@@ -196,7 +196,7 @@ impl Nv12Frame
         let rowStride = cast(u64, image.rowStride)
         if format == .BGRA8
         {
-            convertBgraToNv12(source, target, width, height, rowStride, lumaSize)
+            convertBgraToNv12(source, .bytes.toSlice()[until lumaSize], .bytes.toSlice()[lumaSize until], width, height, rowStride)
             return
         }
 

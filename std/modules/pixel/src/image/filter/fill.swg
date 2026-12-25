@@ -12,12 +12,17 @@ public impl Image
 
         if .pixelFormat.isGrayscale() or .pixelFormat.bitDepth() != 8 or .alphaMode == .Premultiplied
         {
-            var logical = .sampleValue(color)
-            .transformLogicalPixels(ref logical)
+            // Every pixel has the same bytes: one is encoded, then copied.
+            let layout = .layout()
+            let size   = cast(u64, layout.bytesPerPixel)
+            let first  = .pixels.storage()
+            writeLogicalPixelValue(first, layout.pixelFormat, layout.alphaMode, .sampleValue(color))
+            for column in 1 until cast(u64, layout.width)
             {
-                deref value = deref cast(*const PixelValue, unwrap userData)
+                Memory.copy(first + column * size, first, size)
             }
 
+            .repeatFirstRow()
             return
         }
 

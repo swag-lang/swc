@@ -90,10 +90,10 @@ public impl Image
             }
 
             var context = {mode: selectedChannels, valueMode: value, color: color / 255.0}
-            .visitPixels(ref context)
+            .transformPixels(ref context)
             {
                 let params  = deref cast(*const #decltype(context), unwrap userData)
-                var logical = readLogicalPixelValue(pix, image.pixelFormat, image.alphaMode)
+                var logical = readLogicalPixelValue(pix, layout.pixelFormat, layout.alphaMode)
                 var channelValue: f32
                 switch #complete params.valueMode
                 {
@@ -124,7 +124,7 @@ public impl Image
                     logical.a = channelValue
                 }
 
-                writeLogicalPixelValue(pix, image.pixelFormat, image.alphaMode, logical)
+                writeLogicalPixelValue(pix, layout.pixelFormat, layout.alphaMode, logical)
             }
 
             return

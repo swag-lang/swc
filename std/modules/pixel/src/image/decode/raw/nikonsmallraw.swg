@@ -103,11 +103,12 @@ private func writeNikonSmallRawPixel(target: [*] u8, luminance, chromaBlue, chro
     target[2] = NikonSmallRawRamp[nikonSmallRawIndex(blue)]
 }
 
-private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, encoded: [*] const u8, first, last: u32) fail
+// Fills whole rows of an image, stored from the bottom one. The first of them is the row `last - 1` from the top.
+private func renderNikonSmallRawRows(output: [..] u8, cols, width, height, step: u32, encoded: [*] const u8, last: u32) fail
 {
-    let rows = cast(u32, result.height)
-    let cols = cast(u32, result.width)
-    for row in first until last
+    let stride = cast(u64, cols) * 3
+    let count  = cast(u32, output.count / stride)
+    for row in last - count until last
     {
         if Swag.isCancelled()
         {
@@ -117,7 +118,7 @@ private func renderNikonSmallRawRows(result: *Image, width, height, step: u32, e
         let offsetY = row * step
         let sourceY = offsetY + Math.min(step, height - offsetY) / 2
         let source  = encoded + cast(u64, sourceY) * width * 3
-        var target  = result.pixels.storage() + cast(u64, rows - row - 1) * cast(u64, result.rowStride)
+        var target  = output.buffer + cast(u64, last - row - 1) * stride
         if step == 1
         {
             let pairs = cols / 2
@@ -158,25 +159,28 @@ private func renderNikonSmallRaw(result: *Image, width, height, step: u32, encod
 {
     result.allocPixels()
     let rows  = cast(u32, result.height)
+    let cols  = cast(u32, result.width)
     let lanes = Math.min(Swag.workerCount(), 4_u32)
-    if lanes <= 1 or cast(u64, result.width) * rows < 1_000_000
+    if lanes <= 1 or cast(u64, cols) * rows < 1_000_000
     {
-        try renderNikonSmallRawRows(result, width, height, step, encoded, 0, rows)
+        try renderNikonSmallRawRows(result.pixels.toSlice(), cols, width, height, step, encoded, rows)
         return
     }
 
+    var parts = Swag.lanesOf(result.pixels.toSlice(), cast(u64, result.rowStride), lanes)
+    let mine  = parts.take()
     var group: Swag.TaskGroup
-    for lane in 1 until lanes
+    for lane in 1 until parts.count()
     {
-        let first = rows * lane / lanes
-        let last  = rows * (lane + 1) / lanes
-        group.spawn(func|result, width, height, step, encoded, first, last|() fail
+        let part = parts.take()
+        let last = rows - cast(u32, parts.firstRow(lane))
+        group.spawn(func|part, cols, width, height, step, encoded, last|() fail
         {
-            try renderNikonSmallRawRows(result, width, height, step, encoded, first, last)
+            try renderNikonSmallRawRows(part, cols, width, height, step, encoded, last)
         })
     }
 
-    try renderNikonSmallRawRows(result, width, height, step, encoded, 0, rows / lanes)
+    try renderNikonSmallRawRows(mine, cols, width, height, step, encoded, rows)
     try group.join()
 }
 

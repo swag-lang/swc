@@ -5,8 +5,8 @@ using Core, Core.Math
 // Writes the blocks of an RGBA8 image into `output`, the first row of blocks at the top of
 // the image: [[Pixel.Image]] rows are stored bottom first, so block row zero reads the last rows.
 // Texels past the right or bottom edge repeat the last column or row. Runs of `RunBlocks` blocks
-// are encoded in parallel.
-func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE: bool = false}(image: *const Image, output: [..] u8, error: maybe *Bc1Error = null)
+// are encoded in parallel. With `BLUE`, `blue` receives the BC4 blocks of the third channel.
+func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE: bool = false}(image: *const Image, output: [..] u8, error: maybe *Bc1Error = null, blue: [..] u8 = [])
 {
     const RunBlocks  = 64_u64
     const BlockBytes = (FORMAT == .BC1 or FORMAT == .BC4) ? 8_u64 : 16_u64
@@ -18,19 +18,33 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
     let pixels  = image.pixels.storage()
     let count   = columns * rows
     let runs    = (count + RunBlocks - 1) / RunBlocks
-    let blocks  = output.buffer
+    let blocks  = Swag.partsOf(output[until count * BlockBytes], RunBlocks * BlockBytes)
+    let blues   = Swag.partsOf(blue, RunBlocks * 8)
     var errors: Array!{Bc1Error}
     #static if MEASURE
     {
         errors.resize(runs)
     }
 
-    let runErrors = errors.storage()
-    parallel for |pixels, blocks, width, height, columns, stride, count, runErrors| run in runs
+    let runErrors = errors.toSlice()
+    let grid      = {pixels: cast([*] const u8, pixels), width: width, height: height, columns: columns, stride: stride}
+    parallel for |const grid, const blocks, const blues, runErrors| run in blocks.count()
     {
+        let pixels   = grid.pixels
+        let width    = grid.width
+        let height   = grid.height
+        let columns  = grid.columns
+        let stride   = grid.stride
+        let bytes    = blocks[run]
+        let firstRun = run * RunBlocks
+        #static if BLUE
+        {
+            let tints = blues[run]
+        }
+
         var texels, previous: [16] u32
         var measured:         Bc1Error
-        for block in run * RunBlocks until Math.min(run * RunBlocks + RunBlocks, count)
+        for block in firstRun until firstRun + bytes.count / BlockBytes
         {
             let row    = block / columns
             let column = block % columns
@@ -50,7 +64,7 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
                 }
             }
 
-            let target = blocks + block * BlockBytes
+            let target = bytes.buffer + (block - firstRun) * BlockBytes
             #static if FORMAT == .BC1
             {
                 #static if MEASURE
@@ -72,14 +86,14 @@ func encodeBlocks!{FORMAT: CompressedTextureFormat, BLUE: bool = false, MEASURE:
                 encodeBc4Block!{8}(texels, target + 8)
                 #static if BLUE
                 {
-                    encodeBc4Block!{16}(texels, blocks + count * 16 + block * 8)
+                    encodeBc4Block!{16}(texels, tints.buffer + (block - firstRun) * 8)
                 }
             }
             else
             {
                 // Repeated rows and tiles can share the previous BC7 fit. Never
                 // read across runs, since another worker owns the preceding block.
-                if block > run * RunBlocks and
+                if block > firstRun and
                    texels[0] == previous[0] and
                    Memory.compare(ref texels, ref previous, #sizeof(texels)) == 0
                 {

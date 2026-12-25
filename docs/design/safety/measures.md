@@ -182,6 +182,8 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | No clause for storage that no signature shows, on the same ones | 1,624 | 10,167 | 8,071 | 79,418 |
 | `559c2545a2`, on its own sources | 1,650 | 14,521 | 8,930 | 88,150 |
 | `x keeps y` names `y` and what it owns, and not what its views show, on the same ones | 1,645 | 23,044 | 7,904 | 53,704 |
+| Each thread has its own checkers, on the same ones | 1,648 | 23,295 | 7,995 | 54,078 |
+| The same, on the sources of this push | | 12,012 | | |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
@@ -197,7 +199,16 @@ one cause: `checkStrict`, `checkUnits` and `checkAgain` give the state of all th
 that a clause names is now apart from the ones that its views show, so that this state has more regions. The checker also counts each word that it reads in a
 search, which it left out before. `strictwatch` with 25 seeds: 4,275 right programs refused and 8,483 accepted, and no wrong one accepted.
 
-**The limit is not met**: the checkers are at 3.1 times the limit in `core`, 12.8 times in the compiler, 3 times in `swagvault` and 13.2 times in `gui`.
+The other 10,900 judgments take more for two reasons. 924 functions are judged one time more, for 1.9 of the 2.4 M steps: a clause names less, so
+that fewer places are shown by a signature, more of them end in silence, and a function that holds a view of one is judged again. The rest comes
+from the regions that are now apart, and from the words that are counted.
+
+**Each thread has its own checkers** takes the compiler from 23,295 to 12,012, and only by its sources: on the same sources, the checkers take 0.2%
+to 1.1% more. `checkStrict` no longer gives the state of the checkers to its closures, so it takes 10.3 M steps in place of 33.4. A closure with a
+large state costs as much as before in the code of others: `design.safety.004` keeps this. The errors are the same, with one thread and with
+four, and so is the time: 5.2 s for `sema` of the compiler.
+
+**The limit is not met**: the checkers are at 3.1 times the limit in `core`, 6.7 times in the compiler of this push, 3 times in `swagvault` and 13.3 times in `gui`.
 
 **The rule on hidden storage made the checkers slower**: 13% in `core`, 28% in the compiler, 27% in `swagvault` and 7% in `gui`. It closes a
 hole, and the owner's rule of 10% is not kept in the first three: `design.safety.004` says what is left to do. In the compiler it adds 2,253 M:
@@ -208,8 +219,8 @@ hole, and the owner's rule of 10% is not kept in the first three: `design.safety
 On the whole `sema` this is 3,702 to 3,806 M in `core`, 9,916 to 11,108 in the compiler, 12,079 to 12,872 in `swagvault` and 50,720 to 53,308 in
 `gui`: 3%, 12%, 7% and 5%.
 
-Every line but the last six gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The first of these
-six closes three holes, and its other changes keep the errors:
+Every line but the last eight gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The first of these
+eight closes three holes, and its other changes keep the errors:
 
 - What is stored through the result of a call is in the variable that this result is a part of (`memory.found_variable.swg`), and what one
   name of an object received is read by a call that has another name (`memory.stored_in_owned.swg`).
@@ -224,6 +235,9 @@ The others only close holes. The two after it, against the compiler just before 
 - The next one says exactly where a private function stores, in a place or in the objects that the place shows. Its callers tie less, which
   is what the compiler gains: the state of the checkers has some 2,000 addresses, and each call of a private function read them all.
 
+**Each body with its judge**, the function values of constants, first values, default arguments and macros, costs nothing: 1,624 to 1,619 in `core`,
+10,167 to 10,127 in the compiler and 8,071 to 8,064 in `swagvault`, on the sources of `23245199e`.
+
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
 
 | Date | Change | `core` | `compiler` | `gui` | `swagvault` |
@@ -236,9 +250,11 @@ The others only close holes. The two after it, against the compiler just before 
 | Date | Change | `core` | `compiler` | `swagvault` | `gui` |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Threads: writes behind a `const` view, tiles, pointers that move in a part, and no signature read for nothing | 3,495, 3,511 | 10,187, 10,244 | 13,020, 12,998 | 40,534, 40,561 |
+| 2026-12-25 | Threads: lanes, the part that a call shows, views in a table, and what is below a `const` | 3,659, 3,661 | 9,887, 9,893 | 11,952, 11,953 | 50,304, 50,309 |
 
-This is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
-`clock.swgs`, and leave 2,160 functions out of its program.
+The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
+`clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
+4,166 of the right programs for 8,530 accepted.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:

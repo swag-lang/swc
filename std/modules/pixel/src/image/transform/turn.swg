@@ -255,7 +255,7 @@ impl Image
         }
 
         var f = {img: me, angle: angle}
-        dstImage.visitPixels(ref f)
+        dstImage.transformPixels(ref f)
         {
             let data     = cast(*#decltype(f), unwrap userData)
             let srcImage = cast(*const Image, data.img)

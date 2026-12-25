@@ -316,14 +316,15 @@ impl CompressedTextureSource
         let blueBytes = try compressedBlockByteCount(.BC4, image.width, image.height)
         var result: #returntype
         result.resize(blueBytes * 3)
+        let planes = result.toSlice()
         if image.pixelFormat == .RGBA8
         {
-            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref image, result.toSlice())
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref image, planes[until blueBytes * 2], blue: planes[blueBytes * 2 until])
         }
         else
         {
             let converted = image.convertedSamplesTo(.RGBA8)
-            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref converted, result.toSlice())
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref converted, planes[until blueBytes * 2], blue: planes[blueBytes * 2 until])
         }
 
         return result

@@ -101,7 +101,7 @@ impl MainWnd
         }
 
         var params = {capture: capture, boundRects: boundRects.buffer, forms: ref forms, argb: argb}
-        undo.newImg.visitPixels(ref params)
+        undo.newImg.transformPixels(ref params)
         {
             var p = cast(*#decltype(params), unwrap userData)
             let boundRects = unwrap p.boundRects

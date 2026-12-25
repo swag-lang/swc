@@ -615,9 +615,9 @@ func applyVector(body: *Body, operator: TokenKind, left, right: Operand, node, l
     }
 
     body.locate(node)
-    if body.program.machine.hasLanes
+    if usesLanes(body, shape, node)
     {
-        return applyDeviceLanes(body, operator, shape, a, b, node)
+        return applyDeviceLanes(body, operator, shape, a, b)
     }
 
     if isDivision and not shape.isFloat
@@ -664,9 +664,9 @@ private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, c
     }
 
     body.locate(node)
-    if body.program.machine.hasLanes
+    if usesLanes(body, shape, node)
     {
-        return shiftDeviceLanes(body, isLeft, shape, value, amount, node)
+        return shiftDeviceLanes(body, isLeft, shape, value, amount)
     }
 
     if shape.isSmall
@@ -761,9 +761,10 @@ func applyUnaryVector(body: *Body, operator: TokenKind, value: Operand, node: No
         return value
     }
 
-    if body.program.machine.hasLanes and (operator == .SymTilde ? not shape.isFloat : operator == .SymMinus and (shape.isFloat or shape.isSigned))
+    if (operator == .SymTilde ? not shape.isFloat : operator == .SymMinus and (shape.isFloat or shape.isSigned)) and
+       usesLanes(body, shape, node)
     {
-        return applyUnaryDeviceLanes(body, operator, shape, value, node)
+        return applyUnaryDeviceLanes(body, operator, shape, value)
     }
 
     if operator == .SymTilde
@@ -823,9 +824,9 @@ func compareVectors(body: *Body, operator: TokenKind, left, right: Operand, node
     let isUnsigned = not shape.isSigned and not shape.isFloat
     var code       = codeOf(body, shape)
     body.locate(node)
-    if body.program.machine.hasLanes
+    if usesLanes(body, shape, node)
     {
-        return compareDeviceLanes(body, operator, shape, first, second, node)
+        return compareDeviceLanes(body, operator, shape, first, second)
     }
 
     if shape.isSmall

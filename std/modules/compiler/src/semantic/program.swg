@@ -21,6 +21,7 @@ struct SourceUnit
     neverLocks: bool                      // Has `Swag.NeverLocks`
     isBelow:    bool                      // Stands for a module that the others import, unless it is strict
     isLoaded:   bool                      // The setup of the module loads it, so it can import too
+    isSkipped:  bool                      // A condition at its start is false: it declares nothing
 }
 
 impl SourceUnit
@@ -40,6 +41,16 @@ struct ErrorPlace
     start:  u32     // Byte offset
     length: u32     // Byte length
     id:     DiagnosticId     // Which error it is
+}
+
+// Something that a function of a device does and that it does not have.
+//
+// A function that only runs when the program is compiled can do it.
+struct DeviceRefusal
+{
+    unit: u32
+    node: NodeId
+    type: TypeId     // The vector that it has no type for
 }
 
 // Fills one placeholder of a message.
@@ -70,11 +81,11 @@ struct LoadedLibrary
 // Lends the names of a scope to another one, for the code of one source.
 struct Using
 {
-    place:      SymbolId     // Scope that receives the names
-    unit:       u32          // Source that has the declaration
-    from:       SymbolId     // Namespace, struct or enum that has them
-    isPrivate:  bool         // Written `private`: a name it lends is not taken from another source of the module
-    next:       u32          // Next one of the same source plus one, or zero
+    place:     SymbolId     // Scope that receives the names
+    unit:      u32          // Source that has the declaration
+    from:      SymbolId     // Namespace, struct or enum that has them
+    isPrivate: bool         // Written `private`: a name it lends is not taken from another source of the module
+    next:      u32          // Next one of the same source plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -146,6 +157,7 @@ struct Program
     canStop:         bool                                // Nobody wants the result once the task that makes it is cancelled
     guardsTests:     bool                                // The program only runs its tests when its arguments ask for them
     testGuard:       u32 = NoValue                       // Function that tells it
+    isShaderText:    bool                                // The sources are the text of shaders alone
     hasTests:        bool                                // `#test` functions are checked and written
     testFiles:       Array!{String}                      // Texts of which the path of the tests to keep holds one, or nothing for all
     testTags:        Array!{String}                      // Tags of the tests to keep, or of those to leave out after `!`
@@ -235,6 +247,7 @@ struct Program
     unions:          HashTable!{u64, u32}                // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}               // Sources that implement each type
     sharedPlaces:    HashTable!{u64, u64}                // Place of the variables that functions declare `global`, by function and name
+    refusals:        Array!{DeviceRefusal}               // What the functions of a device do that it cannot, which only matters when it runs them
     unchecked:       Array!{UncheckedForm}               // Inline functions written again without checks that their callers do not make
     lowered:         u64                                 // Functions already looked at by [[Compiler.Semantic.lowerNeeded]]
     loweredNeeded:   u64                                 // The same in `needed`
@@ -254,6 +267,7 @@ struct Program
     firstMixins:     HashTable!{NameId, u32}             // Place of the first one of each name
     captures:        Array!{Capture}                     // Names around the functions declared in others
     lambdas:         Array!{Lambda}                      // Functions made from the function values
+    dataFunctions:   Array!{DataFunction}                // Functions that the constants of the strict sources name
     closureCaptures: Array!{ClosureCapture}              // Values that the closures capture
     closureData:     HashTable!{u32, u32}                // Closure made from each function without captures, plus one
     noClosure:       u64                                 // Data of a null closure plus one, or zero
@@ -1372,6 +1386,15 @@ struct RunPlace
     function:  u32
     parent:    SymbolId
     expansion: u32
+}
+
+// Tells which function a constant names, such as the first value of a variable or of a field. No code takes its address.
+struct DataFunction
+{
+    unit:     u32
+    position: u32     // As in [[Compiler.IrInst.position]]
+    target:   u32
+    isMade:   bool    // Only an instance or an expansion has it
 }
 
 // Holds the value of a `#run` that changed variables of the program.

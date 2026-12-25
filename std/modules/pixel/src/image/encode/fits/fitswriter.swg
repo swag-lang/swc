@@ -616,13 +616,31 @@ func appendTile(buffer: *ConcatBuffer, entry: [*] u8, heapStart: u64, packet: [.
     buffer.addBytes(packet)
 }
 
-func encodeFitsLane!{Writer, Raster}(output: [*] Array!{u8}, raster: *const Raster, start, count, lane, lanes: u64) fail
+// Encodes the tiles from `start` on, one for each element of `output`.
+func encodeFitsLane!{Writer, Raster}(output: [..] Array!{u8}, raster: *const Raster, start: u64) fail
 {
     var writer: Writer
-    for var index = lane; index < count; index += lanes
+    for index in output.count
     {
         output[index] = try writer.encode(raster, start + index)
     }
+}
+
+// Shares the tiles from `start` on between `workers` lanes.
+func encodeFitsBatch!{Writer, Raster}(packets: [..] Array!{u8}, raster: *const Raster, start, workers: u64) fail
+{
+    var lanes = Swag.lanesOf(packets, 1, workers)
+    let mine  = lanes.take()
+    var tasks: Swag.TaskGroup
+    for lane in 1 until lanes.count()
+    {
+        let part  = lanes.take()
+        let first = start + lanes.firstRow(lane)
+        tasks.spawn(func|part, raster, first|() fail { try encodeFitsLane!{Writer, Raster}(part, raster, first) })
+    }
+
+    try encodeFitsLane!{Writer, Raster}(mine, raster, start)
+    try tasks.join()
 }
 
 func tryWriteParallelFits!{Writer, Raster}(buffer: *ConcatBuffer, entries: [*] u8, heapStart: u64, raster: *const Raster, tiles, descriptorBytes: u64, wide: bool)->bool fail
@@ -661,27 +679,15 @@ func tryWriteParallelFits!{Writer, Raster}(buffer: *ConcatBuffer, entries: [*] u
     }
 
     var packets: [MaxBatchTiles] Array!{u8}
-    let output = cast([*] Array!{u8}, packets)
     for var start = 0_u64; start < tiles; start += batch
     {
         let count = Math.min(batch, tiles - start)
-        let lanes = Math.min(count, cast(u64, workers))
-        var tasks: Swag.TaskGroup
-        for lane in 1 until lanes
-        {
-            tasks.spawn(func|output, raster, start, count, lane, lanes|() fail
-            {
-                try encodeFitsLane!{Writer, Raster}(output, raster, start, count, lane, lanes)
-            })
-        }
-
-        try encodeFitsLane!{Writer, Raster}(output, raster, start, count, 0, lanes)
-        try tasks.join()
+        try encodeFitsBatch!{Writer, Raster}(packets[until count], raster, start, workers)
 
         for index in count
         {
-            try appendTile(buffer, entries + (start + index) * descriptorBytes, heapStart, output[index].toSlice(), wide)
-            output[index].free()
+            try appendTile(buffer, entries + (start + index) * descriptorBytes, heapStart, packets[index].toSlice(), wide)
+            packets[index].free()
         }
     }
 

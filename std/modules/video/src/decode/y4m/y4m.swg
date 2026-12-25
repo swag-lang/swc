@@ -297,7 +297,7 @@ private func storeRgb4(target: [*] u8, r, g, b: Math.Simd.S32x4)
     cast([*] u32, target)[2] = cast #bit(Math.Simd.U32x4, packed)[2]
 }
 
-private func decodeRows!{Shift: u32, Mono: bool, Full: bool}(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
+private func decodeRows!{Shift: u32, Mono: bool, Full: bool}(output: [..] u8, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     let width       = cast(u64, header.info.width)
     let height      = cast(u64, header.info.height)
@@ -305,12 +305,11 @@ private func decodeRows!{Shift: u32, Mono: bool, Full: bool}(target: *Image, pay
     let chromaSize  = chromaWidth * height
     let groups      = width / 4
     let packed      = unwrap payload.buffer
-    let output      = target.pixels.storage()
-    let stride      = cast(u64, target.rowStride)
+    let stride      = output.count / (endRow - firstRow)
     for row in firstRow until endRow
     {
         let luma        = packed + row * width
-        let destination = output + (height - row - 1) * stride
+        let destination = output.buffer + (endRow - row - 1) * stride
         var cb          = packed
         var cr          = packed
         #static if not Mono
@@ -460,23 +459,23 @@ private func decodeSubsampledRow!{Full: bool, Pair: bool}(target: [*] u8, luma, 
     }
 }
 
-private func decodeSubsampled!{Full: bool, Vertical: bool}(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
+private func decodeSubsampled!{Full: bool, Vertical: bool}(output: [..] u8, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     const RowCount = Vertical ? 2_u64 : 1_u64
     let width       = cast(u64, header.info.width)
     let height      = cast(u64, header.info.height)
-    let stride      = cast(u64, target.rowStride)
+    let stride      = output.count / (endRow - firstRow)
     let chromaWidth = (width + 1) / 2
     let chromaSize  = chromaWidth * ((height + RowCount - 1) / RowCount)
     let y           = unwrap payload.buffer
     let cb          = y + width * height
     let cr          = cb + chromaSize
-    let output      = target.pixels.storage() + (height - 1) * stride
+    let top         = output.buffer + (endRow - firstRow - 1) * stride
     for pair in firstRow / RowCount until endRow / RowCount
     {
         let row    = pair * RowCount
         let chroma = pair * chromaWidth
-        decodeSubsampledRow!{Full, Vertical}(output - row * stride, y + row * width, cb + chroma, cr + chroma, width, stride)
+        decodeSubsampledRow!{Full, Vertical}(top - (row - firstRow) * stride, y + row * width, cb + chroma, cr + chroma, width, stride)
     }
 
     #static if Vertical
@@ -484,20 +483,20 @@ private func decodeSubsampled!{Full: bool, Vertical: bool}(target: *Image, paylo
         if endRow == height and height % 2
         {
             let chroma = (height / 2) * chromaWidth
-            decodeSubsampledRow!{Full, false}(target.pixels.storage(), y + (height - 1) * width, cb + chroma, cr + chroma, width, stride)
+            decodeSubsampledRow!{Full, false}(output.buffer, y + (height - 1) * width, cb + chroma, cr + chroma, width, stride)
         }
     }
 }
 
-private func decodeRowsForRange!{Full: bool}(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
+private func decodeRowsForRange!{Full: bool}(output: [..] u8, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     switch #complete header.chromaMode
     {
-    case .Yuv411: decodeRows!{2, false, Full}(target, payload, header, firstRow, endRow)
-    case .Yuv420: decodeSubsampled!{Full, true}(target, payload, header, firstRow, endRow)
-    case .Yuv422: decodeSubsampled!{Full, false}(target, payload, header, firstRow, endRow)
-    case .Yuv444: decodeRows!{0, false, Full}(target, payload, header, firstRow, endRow)
-    case .Mono:   decodeRows!{0, true, Full}(target, payload, header, firstRow, endRow)
+    case .Yuv411: decodeRows!{2, false, Full}(output, payload, header, firstRow, endRow)
+    case .Yuv420: decodeSubsampled!{Full, true}(output, payload, header, firstRow, endRow)
+    case .Yuv422: decodeSubsampled!{Full, false}(output, payload, header, firstRow, endRow)
+    case .Yuv444: decodeRows!{0, false, Full}(output, payload, header, firstRow, endRow)
+    case .Mono:   decodeRows!{0, true, Full}(output, payload, header, firstRow, endRow)
     }
 }
 
@@ -512,35 +511,45 @@ private func decodePayload(target: *Image, payload: [..] const u8, header: *cons
         deref target = Image.create(width, height, .RGB8)
     }
 
+    let pixels  = target.pixels.toSlice()[until target.byteCount]
+    let stride  = cast(u64, target.rowStride)
     let rows    = cast(u64, height)
     let pairs   = (rows + 1) / 2
     let workers = cast(u64, width) * rows >= 1920_u64 * 1080 ? Swag.workerCount() : 1_u32
     let bands   = Math.min(cast(u64, workers), (pairs + 47) / 48)
     if bands <= 1
     {
-        decodeRowBand(target, payload, header, 0, rows)
+        decodeRowBand(pixels, payload, header, 0, rows)
         return
     }
 
-    // Round every internal boundary to an even luma row so that a worker
-    // owns both output rows that share a 4:2:0 chroma sample.
-    parallel for |target, payload, header, rows, pairs, bands| index in bands
+    // Each lane has whole pairs of rows, so that a worker owns both output rows that share a 4:2:0 chroma sample.
+    // Rows are stored from the bottom, where an odd height leaves one row alone.
+    let single = rows % 2
+    if single
     {
-        let first = index * pairs / bands * 2
-        let end   = Math.min(rows, (index + 1) * pairs / bands * 2)
-        decodeRowBand(target, payload, header, first, end)
+        decodeRowBand(pixels[until stride], payload, header, rows - 1, rows)
+    }
+
+    let lanes = Swag.lanesOf(pixels[single * stride until], stride * 2, bands)
+    parallel for |const lanes, ref payload, header, rows, single| index in lanes.count()
+    {
+        let end   = rows - single - lanes.firstRow(index) * 2
+        let first = rows - single - lanes.firstRow(index + 1) * 2
+        decodeRowBand(lanes[index], payload, header, first, end)
     }
 }
 
-private func decodeRowBand(target: *Image, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
+// Decodes the rows from `firstRow` until `endRow` to `output`, which holds them from the last one to the first one.
+private func decodeRowBand(output: [..] u8, payload: [..] const u8, header: *const Header, firstRow, endRow: u64)
 {
     if header.colorRange == .Full
     {
-        decodeRowsForRange!{true}(target, payload, header, firstRow, endRow)
+        decodeRowsForRange!{true}(output, payload, header, firstRow, endRow)
     }
     else
     {
-        decodeRowsForRange!{false}(target, payload, header, firstRow, endRow)
+        decodeRowsForRange!{false}(output, payload, header, firstRow, endRow)
     }
 }
 

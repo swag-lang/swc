@@ -67,9 +67,9 @@ impl Frame
 
         // Planes of RGB hold green, blue and red.
         let green = .isRgb ? 1_u64 : 0_u64
-        .writePlane(green, target.luma.storage(), target.strideLuma, .height)
-        .writePlane(green + 1, target.chromaB.storage(), target.strideChroma, (.height + .shiftY) >> .shiftY)
-        .writePlane(.isRgb ? 0 : 2, target.chromaR.storage(), target.strideChroma, (.height + .shiftY) >> .shiftY)
+        .writePlane(green, target.luma.toSlice(), target.strideLuma, .height)
+        .writePlane(green + 1, target.chromaB.toSlice(), target.strideChroma, (.height + .shiftY) >> .shiftY)
+        .writePlane(.isRgb ? 0 : 2, target.chromaR.toSlice(), target.strideChroma, (.height + .shiftY) >> .shiftY)
     }
 
     // Copies the visible picture with every bit of its samples.
@@ -103,22 +103,24 @@ impl Frame
                 matrix: matrix}
     }
 
-    private mtd const writePlane(index: u64, target: [*] u8, width: u64, height: u32)
+    private mtd const writePlane(index: u64, target: [..] u8, width: u64, height: u32)
     {
         let source = .planes[index].storage()
         let stride = .strides[index]
         let shift  = .depth - 8
-        parallel for |source, target, stride, width, shift| row in cast(u64, height)
+        let rows   = Swag.partsOf(target[until width * height], width)
+        parallel for |source, rows, stride, width, shift| row in rows.count()
         {
+            let output = rows[row]
             if shift
             {
-                ProRes.reduceRow(target + row * width, source + row * stride, width, shift)
+                ProRes.reduceRow(output.buffer, source + row * stride, width, shift)
             }
             else
             {
                 for column in width
                 {
-                    target[row * width + column] = cast(u8, source[row * stride + column])
+                    output[column] = cast(u8, source[row * stride + column])
                 }
             }
         }

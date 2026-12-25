@@ -59,6 +59,51 @@ using Core, Core.Errors
     assertHdrPlanarConversion(renderer)
 }
 
+// Tasks that each have the bytes of one row give the picture that `storeRow` gives.
+#test
+{
+    const Width  = 19
+    const Height = 7
+    let color = expect HdrColor.create(.Pq, expect ColorPrimaries.fromCicp(9))
+    for format in [PixelFormat.RGBF16, .GrayF16]
+    {
+        var expected = Image.create(Width, Height, format)
+        var written  = Image.create(Width, Height, format)
+        let rows     = Swag.partsOf(written.pixels.toSlice()[until written.byteCount], cast(u64, written.rowStride))
+        let layout   = written.layout()
+        Swag.require(rows.count() == Height)
+
+        func samples(y, plane: u64)->[Width] f32
+        {
+            var result: [Width] f32
+            for ref value, x in result
+            {
+                deref value = cast(f32, (x * 7 + y * 13 + plane * 5) % 32) / 31
+            }
+
+            return result
+        }
+
+        for y in Height
+        {
+            let red   = samples(y, 0)
+            let green = samples(y, 1)
+            let blue  = samples(y, 2)
+            color.storeRow(ref expected, cast(s32, y), red.buffer, green.buffer, blue.buffer)
+        }
+
+        parallel for |rows, const layout, const color| y in rows.count()
+        {
+            let red   = samples(y, 0)
+            let green = samples(y, 1)
+            let blue  = samples(y, 2)
+            color.writeRow(rows.fromEnd(y), ref layout, red.buffer, green.buffer, blue.buffer)
+        }
+
+        Swag.require(Memory.compare(written.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+    }
+}
+
 // Layouts whose samples would lie outside their rows are refused, and primaries on one line have no colors.
 #test
 {

@@ -38,16 +38,64 @@ func emitDevice(body: *Body, call: IrDeviceCall, type: IrType, arguments: [..] c
 // Returns the type of a vector as a value, or `Void` when a device has none.
 func laneTypeOf(shape: VectorShape)->IrType => vectorTypeOf(shape.machine, cast(u32, shape.count))
 
-// Reports a vector that a device has no type for. Returns false when it has one.
-func rejectShape(body: *Body, shape: VectorShape, node: NodeId)->bool
+// Returns whether the operations on a vector take it as a value, as a device does.
+//
+// A device has no type for some vectors. They then stay in memory, as on a processor: only what runs at compile time can
+// do it, and [[refuseReached]] reports the others.
+func usesLanes(body: *Body, shape: VectorShape, node: NodeId)->bool
 {
-    if laneTypeOf(shape) != .Void
+    if not body.program.machine.hasLanes
     {
         return false
     }
 
-    discard body.reject(.SemaErrNotSupported, node, {"what", Format.toString("'%' in a shader, whose vectors have 2 to 4 lanes of 32 bits", body.program.typeName(shape.type))})
-    return true
+    if laneTypeOf(shape) != .Void
+    {
+        return true
+    }
+
+    if body.builder.target.refused == 0
+    {
+        body.program.refusals.add({body.unit, node, shape.type})
+        body.builder.target.refused = cast(u32, body.program.refusals.count)
+    }
+
+    return false
+}
+
+// Reports what a device does not have in the functions that it runs: `functions`, and those that they call.
+func refuseReached(program: *Program, functions: [..] const u32)
+{
+    if program.refusals.isEmpty()
+    {
+        return
+    }
+
+    var isKnown: BitArray
+    isKnown.resize(program.module.functions.count)
+    var pending: Array!{u32}
+    pending.add(functions)
+    while not pending.isEmpty()
+    {
+        let index = pending.popBack()
+        if isKnown[index]
+        {
+            continue
+        }
+
+        isKnown.set(index, true)
+        let function = ref program.module.functions[index]
+        if function.refused != 0
+        {
+            let refusal = program.refusals[function.refused - 1]
+            program.report(refusal.unit, .SemaErrNotSupported, refusal.node, {"what", Format.toString("'%' in a shader, whose vectors have 2 to 4 lanes of 32 bits", program.typeName(refusal.type))})
+        }
+
+        for ref inst in function.code where inst.op == .Call
+        {
+            pending.add(inst.a)
+        }
+    }
 }
 
 // Reads a vector as one value.
@@ -196,13 +244,8 @@ private func hasSharedPlaces(body: *Body, type: TypeId)->bool
 // Operators
 
 // Applies an arithmetic or bitwise operator to each lane. The operands have the type of the vector or of its lanes.
-func applyDeviceLanes(body: *Body, operator: TokenKind, shape: VectorShape, left, right: Operand, node: NodeId)->Operand
+func applyDeviceLanes(body: *Body, operator: TokenKind, shape: VectorShape, left, right: Operand)->Operand
 {
-    if rejectShape(body, shape, node)
-    {
-        return Operand.error()
-    }
-
     let isFloat = shape.isFloat
     var op: IrOp
     switch operator
@@ -223,25 +266,15 @@ func applyDeviceLanes(body: *Body, operator: TokenKind, shape: VectorShape, left
 }
 
 // Applies `-` or `~` to each lane.
-func applyUnaryDeviceLanes(body: *Body, operator: TokenKind, shape: VectorShape, value: Operand, node: NodeId)->Operand
+func applyUnaryDeviceLanes(body: *Body, operator: TokenKind, shape: VectorShape, value: Operand)->Operand
 {
-    if rejectShape(body, shape, node)
-    {
-        return Operand.error()
-    }
-
     let op: IrOp = operator == .SymTilde ? .Not : shape.isFloat ? .NegF : .Neg
     return keepLanes(body, shape.type, emitEach(body, op, laneTypeOf(shape), laneValue(body, value)))
 }
 
 // Shifts each lane by the same number of bits. One that is too large leaves only the sign.
-func shiftDeviceLanes(body: *Body, isLeft: bool, shape: VectorShape, value, count: Operand, node: NodeId)->Operand
+func shiftDeviceLanes(body: *Body, isLeft: bool, shape: VectorShape, value, count: Operand)->Operand
 {
-    if rejectShape(body, shape, node)
-    {
-        return Operand.error()
-    }
-
     let builder  = ref body.builder
     let type     = laneTypeOf(shape)
     let op: IrOp = isLeft ? .Shl : shape.isSigned ? .ShrS : .ShrU
@@ -271,13 +304,8 @@ func shiftDeviceLanes(body: *Body, isLeft: bool, shape: VectorShape, value, coun
 }
 
 // Compares each lane. Those of the result have all their bits where it holds.
-func compareDeviceLanes(body: *Body, operator: TokenKind, shape: VectorShape, left, right: Operand, node: NodeId)->Operand
+func compareDeviceLanes(body: *Body, operator: TokenKind, shape: VectorShape, left, right: Operand)->Operand
 {
-    if rejectShape(body, shape, node)
-    {
-        return Operand.error()
-    }
-
     let isFloat  = shape.isFloat
     let isTurned = operator == .SymGreater or operator == .SymGreaterEqual
     var op: IrOp
@@ -471,13 +499,8 @@ func deviceNumber(body: *Body, kind: IntrinsicKind, type: IrType, isSigned: bool
 }
 
 // Calls a function on numbers with vectors, or with numbers that stand for all the lanes.
-func lowerDeviceNumbers(body: *Body, kind: IntrinsicKind, shape: VectorShape, node: NodeId, values: *const Array!{Operand})->Operand
+func lowerDeviceNumbers(body: *Body, kind: IntrinsicKind, shape: VectorShape, values: *const Array!{Operand})->Operand
 {
-    if rejectShape(body, shape, node)
-    {
-        return Operand.error()
-    }
-
     var arguments: Array!{IrValue}
     for value, i in values
     {
@@ -497,10 +520,6 @@ func lowerDeviceVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     let shape   = shapeOf(body, given.type)
     let type    = laneTypeOf(shape)
     let isMask  = not shape.isFloat and not shape.isSigned
-    if rejectShape(body, shape, node)
-    {
-        return Operand.error()
-    }
 
     // The next arguments can change what the first one names.
     let isLast = list.count == 1 or not actsBetween(body, list[0], list[list.count - 1])

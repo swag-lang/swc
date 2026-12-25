@@ -49,7 +49,7 @@ private func buildByteTraits()->[#typeof(ByteOp).values.count] ByteTraits
         case .LtF32, .LeF32, .AddF64, .SubF64, .MulF64, .DivF64:             traits = Binary
         case .EqF64, .NeF64, .LtF64, .LeF64:                                 traits = Binary
         case .AddAdd, .AddLtU, .OrLtU:                                       traits = Binary | ByteTraits.ReadsExtra
-        case .DivS, .RemS, .DivU, .RemU:                                     traits = ByteTraits.Writes | ByteTraits.ReadsA | ByteTraits.ReadsB
+        case .DivS, .RemS, .DivU, .RemU, .Device:                            traits = ByteTraits.Writes | ByteTraits.ReadsA | ByteTraits.ReadsB
         case .MulAddF32, .MulAddF64, .Select:                                traits = Binary | ByteTraits.ReadsNext
         case .Load8, .Load16, .Load32, .Load64:                              traits = ByteTraits.Writes | ByteTraits.ReadsA
         case .LoadAt8, .LoadAt16, .LoadAt32, .LoadAt64:                      traits = ByteTraits.Writes | ByteTraits.ReadsA | ByteTraits.ReadsB

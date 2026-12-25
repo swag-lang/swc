@@ -216,9 +216,11 @@ The others only close holes. The two after it, against the compiler just before 
 | Date | Change | `core` | `compiler` | `swagvault` | `gui` |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Threads: writes behind a `const` view, tiles, pointers that move in a part, and no signature read for nothing | 3,495, 3,511 | 10,187, 10,244 | 13,020, 12,998 | 40,534, 40,561 |
+| 2026-12-25 | Threads: lanes, the part that a call shows, views in a table, and what is below a `const` | 3,659, 3,661 | 9,887, 9,893 | 11,952, 11,953 | 50,304, 50,309 |
 
-This is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
-`clock.swgs`, and leave 2,160 functions out of its program.
+The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
+`clock.swgs`, and leave 2,160 functions out of its program. With the second, `strictwatch` with 25 seeds accepts no fault, and refuses
+4,166 of the right programs for 8,530 accepted.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:

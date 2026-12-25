@@ -232,6 +232,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
 - Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
   `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
+- Hole: what a closure does counts for nothing when the function that made it calls it, or gives it to a call, inside a turn of a loop: it can
+  write a captured variable in each turn. A task that such a closure starts is not seen either, so the variable can be written before the
+  `join` (`tests/strict/open/threads.closure_turn.swg`). The same code without the closure is refused.
+- Hole: `count` is a public field of `Swag.Parts` and of `Swag.Partition`, so `parts.count = 100` is accepted. `parts[99]` is then outside the
+  storage without `Swag.Safety`, and a partition reads and releases its table with a wrong size. Proposal: a private field that a method
+  `count` returns, as for the other fields.
 - A reduction takes no floating-point number, since the order of the parts would change a sum. A minimum and a maximum wait for a need
   (language.parallelism.013).
 - Limit: two slices in fields of one variable that a loop captures count as the same storage, so that a turn cannot read one and write

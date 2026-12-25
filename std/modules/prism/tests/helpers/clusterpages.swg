@@ -97,3 +97,120 @@ func splitClusterPages(head: StreamedGeometry, view: GeometryView, grid: Cluster
 
     return result
 }
+
+// Push constants of the page decode below.
+struct PageDecodeConstants
+{
+    pages:  u32     // Storage entry of the chunk of the pool.
+    output: u32     // Storage entry of the decoded words.
+    page:   u32     // Word of the page in its chunk.
+    count:  u32     // Invocations: the larger of the vertices and the corners of the page.
+}
+
+// Words of one decoded vertex: position, normal, texture coordinates, tangent, then the six
+// floats of the second stream of `clusterPageShape`.
+const PageVertexWords = 18_u32
+
+// Words of one decoded corner: its index, then the position its corner address decodes to.
+const PageCornerWords = 4_u32
+
+// Decodes every vertex and every corner of one page of the pool through `shaders/clusterpage.glsl`.
+private const PageDecodeBody = """
+
+    layout(local_size_x = 64) in;
+    PRISM_PUSH_CONSTANTS { uint pages; uint target; uint page; uint count; } pc;
+    PRISM_BUFFER(DecodedWords) { uint words[]; } PRISM_BUFFER_INSTANCE(decodedWords);
+
+    void store(inout uint at, float value)
+    {
+    prismBuffer(decodedWords, pc.target).words[at] = floatBitsToUint(value);
+    at += 1u;
+    }
+
+    void main()
+    {
+    uint item     = gl_GlobalInvocationID.x;
+    uint vertices = clusterPageWord(pc.pages, pc.page, ClusterPageCounts) & 0xFFFFu;
+    uint corners  = clusterPageTriangles(pc.pages, pc.page) * 3u;
+    if (item < vertices)
+    {
+    ClusterPageVertex vertex = clusterPageVertex(pc.pages, pc.page, item);
+    uint at = item * 18u;
+    store(at, vertex.position.x); store(at, vertex.position.y); store(at, vertex.position.z);
+    store(at, vertex.normal.x);   store(at, vertex.normal.y);   store(at, vertex.normal.z);
+    store(at, vertex.texCoord.x); store(at, vertex.texCoord.y);
+    store(at, vertex.tangent.x);  store(at, vertex.tangent.y);  store(at, vertex.tangent.z); store(at, vertex.tangent.w);
+    vec2 second = clusterPageExtra2(pc.pages, pc.page, item, 0u);
+    vec4 color  = clusterPageExtra4(pc.pages, pc.page, item, 2u);
+    store(at, second.x); store(at, second.y);
+    store(at, color.x);  store(at, color.y); store(at, color.z); store(at, color.w);
+    }
+
+    if (item < corners)
+    {
+    uint at = vertices * 18u + item * 4u;
+    prismBuffer(decodedWords, pc.target).words[at] = clusterPageIndex(pc.pages, pc.page, item);
+    vec3 position = clusterPageCornerPosition(pc.pages, pc.page << ClusterPageCornerBits, item);
+    at += 1u;
+    store(at, position.x); store(at, position.y); store(at, position.z);
+    }
+    }
+
+    """
+
+// The same in Swag, through `shaders/clusterpage.swg`.
+private const PageDecodeSwag = """
+    #global internal
+    #global namespace Shading
+
+    struct PageDecode { pages, output, page, count: u32 }
+
+    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    func decodePage(push: PageDecode)
+    {
+        let item     = Swag.Gpu.globalInvocationId().x
+        let output   = writableAt!{f32}(push.output)
+        let page     = ClusterPageView{push.pages, push.page}
+        let counts   = page.head().counts
+        let vertices = counts & 0xFFFF
+        if item < vertices
+        {
+            let vertex = page.vertex(item)
+            let second = page.extra2(item, 0)
+            let color  = page.extra4(item, 2)
+            let values: [18] f32 = [vertex.position.x, vertex.position.y, vertex.position.z, vertex.normal.x, vertex.normal.y, vertex.normal.z,
+                                    vertex.texCoord.x, vertex.texCoord.y, vertex.tangent.x, vertex.tangent.y, vertex.tangent.z, vertex.tangent.w,
+                                    second.x, second.y, color.x, color.y, color.z, color.w]
+            for i in 18_u32
+            {
+                output[item * 18 + i] = values[i]
+            }
+        }
+
+        if item < (counts >> 16) * 3
+        {
+            let at    = vertices * 18 + item * 4
+            let place = cornerPosition(push.pages, push.page << ClusterPageCornerBits, item)
+            writableAt!{u32}(push.output)[at] = page.vertexOf(item)
+            output[at + 1] = place.x
+            output[at + 2] = place.y
+            output[at + 3] = place.z
+        }
+    }
+
+    """
+
+// Returns the GLSL of the decode, and the decode in both languages.
+func pageDecodeSource()->String
+{
+    var result = String.from("#version 450\n")
+    result += ClusterPagePool.Source
+    result += PageDecodeBody
+    return result
+}
+
+func pageDecodeShaders(glsl: string)->ShaderSources
+{
+    const Swag = #run kept(swagStage("decodePage", [SwagCommon, ClusterPagePool.SwagFile, swagFile("test.swg", cast([..] const u8, PageDecodeSwag))]))
+    return {glslCompute: glsl, swagCompute: Swag, name: "test.clusterpages"}
+}

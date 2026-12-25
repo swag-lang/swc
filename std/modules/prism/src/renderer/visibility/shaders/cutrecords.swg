@@ -142,10 +142,6 @@ struct CutWork
     end:          u32
 }
 
-// Returns the record that starts at a word of a buffer.
-func recordAt!{T}(words: [*] const u32, at: u32)->*const T => cast(*const T, cast(*const void, ref words[at]))
-func recordTo!{T}(words: [*] u32, at: u32)->*T => cast(*T, cast(*void, ref words[at]))
-
 // Returns the four floats that start at a word of a buffer.
 func vectorAt(words: [*] const u32, at: u32)->F32x4
 {

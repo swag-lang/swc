@@ -84,20 +84,15 @@ vec3 downsample(ivec2 texel)
     return sum;
 }
 
-// Fold the three bilinear taps of one tent axis into the weights of the three
-// distinct source texels they cover. The step is at most half a source texel,
-// including for odd output sizes. The center weight preserves a constant image.
+// Integrate a linear tent across two fine pixels. Adjacent footprints overlap
+// by one pixel, so every source interval contributes twice even on odd levels.
+// The resulting quadratic weights join continuously as the footprint moves
+// across a texel center, without changing the nine taps or the DC gain.
 vec3 tentWeights(float delta, float stepSize)
 {
     vec2 d = vec2(-delta, delta);
-    vec2 sides = (max(d - stepSize, 0.0) + 2.0 * max(d, 0.0) + max(d + stepSize, 0.0)) * 0.25;
-    if (stepSize < 0.5)
-    {
-        // Integrate the linear reconstruction over each fine pixel.
-        // On an odd level the sample phases alone are not balanced.
-        vec2 end = clamp(d + 0.5 * stepSize, 0.0, stepSize);
-        sides = max(d - 0.5 * stepSize, 0.0) + end * end * (0.5 / stepSize);
-    }
+    vec2 width = clamp(d + stepSize, 0.0, 2.0 * stepSize);
+    vec2 sides = max(d - stepSize, 0.0) + width * width * (0.25 / stepSize);
     return vec3(sides.x, 1.0 - sides.x - sides.y, sides.y);
 }
 

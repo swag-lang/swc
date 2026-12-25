@@ -64,6 +64,7 @@ const TYPE_LONG8     = 16
 const TYPE_IFD8      = 18
 
 func rd16(p: [*] const u8, le: bool)->u32
+    where never writes
 {
     if le
     {
@@ -74,6 +75,7 @@ func rd16(p: [*] const u8, le: bool)->u32
 }
 
 func rd32(p: [*] const u8, le: bool)->u32
+    where never writes
 {
     if le
     {

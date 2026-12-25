@@ -767,7 +767,8 @@ func readPasses(input: *BitInput)->PassLayout fail
     return result
 }
 
-internal func divideUp(value, by: u32)->u32 => cast(u32, (cast(u64, value) + by - 1) / by)
+internal func divideUp(value, by: u32)->u32
+    where never writes => cast(u32, (cast(u64, value) + by - 1) / by)
 
 func layoutFrame(frame: *FrameHeader) fail
 {

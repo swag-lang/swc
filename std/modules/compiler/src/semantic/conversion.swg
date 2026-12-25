@@ -1124,7 +1124,10 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
     }
 
     let goal = body.typeOf(target)
-    if source.kind == .BlockPointer and goal.kind == .Pointer and goal.element != Native.Void and pointsAlike(body.program, value.type, target)
+    if source.kind == .BlockPointer and
+       goal.kind == .Pointer and
+       goal.element != Native.Void and
+       pointsAlike(body.program, value.type, target)
     {
         // The address of one object is trusted by all that receives it. The one of a place that is there, as in `ref state`, is a good one.
         let isPlace = body.tree().kindOf(node) == .UnaryExpr and body.operatorOf(node) == .KwdRef
@@ -1204,6 +1207,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
     if decided.step == .Fill
     {
         return fillArray(body, value, target, node, context)
+    }
+
+    if decided.step == .Elements
+    {
+        return convertElements(body, value, target, node, context.wraps)
     }
 
     if decided.step == .Fields
@@ -1854,9 +1862,6 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
                ? Operand.data(target, value.bits + offset)
                : Operand.value(target, builder.addressAt(body.scalar(value), offset))
 
-    case .Elements:
-        return convertElements(body, value, target)
-
     default:
         var result = value
         result.type  = target
@@ -1990,7 +1995,7 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
 }
 
 // Copies an array with every element in a wider type.
-private func convertElements(body: *Body, value: Operand, target: TypeId)->Operand
+private func convertElements(body: *Body, value: Operand, target: TypeId, node: NodeId, wraps: bool)->Operand
 {
     let source         = deref body.typeOf(value.type)
     let result         = deref body.typeOf(target)
@@ -2004,7 +2009,12 @@ private func convertElements(body: *Body, value: Operand, target: TypeId)->Opera
         let item = isKnown
                    ? body.loadData(source.element, value.bits + i * size)
                    : Operand.place(source.element, value.first, value.bits + i * size)
-        let wider = convert(body, item, result.element, 0, {role: .Explicit})
+        let wider = convert(body, item, result.element, node, {role: .Explicit, wraps: wraps})
+        if wider.isError()
+        {
+            return wider
+        }
+
         if isKnown
         {
             body.storeData(offset + i * newSize, wider)

@@ -31,6 +31,7 @@ struct MemoryPlace
     root:   u32                         // Its number
     holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
     from:   u64                         // Where this address is
+    bytes:  TypeId = Native.Invalid     // Of what a callee gives there as bytes, or `Invalid`
 }
 
 // Holds something that ends a place.
@@ -102,6 +103,41 @@ struct MemoryStore
     callee: u32 = NoValue
     base:   u32 = NoValue     // Value that led to what it shows
     given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
+    type:   TypeId            // What the address there says that it shows, when this is known
+    behind: BehindMade = .Nothing     // Whether the function made an object between the place and what it shows
+    maker:  TypeId            // Type of this object
+}
+
+// Tells how an object that the function made is between a place and a view.
+enum BehindMade: u8
+{
+    Nothing
+    One         // The place shows the object, and the object has or owns the view
+    Several     // Another object shows it too, or its type is not known
+}
+
+// Holds a view that goes with an object that the function made.
+struct CarriedView
+{
+    region: u32
+    first:  u64
+    behind: BehindMade
+}
+
+// Holds the views that go with one object.
+struct CarriedWalk
+{
+    start: u32
+    first: u64
+    count: u64
+}
+
+// Holds an object that a place which keeps something shows.
+struct ShownObject
+{
+    region: u32
+    first:  u64
+    type:   TypeId
 }
 
 // Holds a pointer that goes in a list or in a field that owns its objects.
@@ -361,8 +397,22 @@ struct MemoryChecker
     rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
     isQueued:     Array!{bool}     // The same: it waits in `queue`
     tied:         TiedGraphs       // Regions of the functions that can be judged again
+    lost:         Array!{TypeId}           // What the store being judged gives as bytes, as [[Compiler.Semantic.MemoryChecker.readLost]]
     toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
     hasRoots:     bool             // `rootsOf` is read
+    hasMade:      bool             // A call gave an object to the function
+    storeGoal:    MemoryRoot       // Where the last store that was judged goes, or a variable of the function when it does not go out
+    carriedTo:    MarkTable        // Objects that the function made, with the places that show them: these are judged
+    carried:      Array!{CarriedView}     // The views that go with these objects
+    walks:        Array!{CarriedWalk}     // The part of `carried` of each one
+    carries:      Array!{u64}             // By region of an object that the function made, as `rootsOf`: what goes with it
+    madeList:     Array!{u32}             // These objects
+    hasCarried:   bool                    // `carries` is read
+    levelOf:      Array!{u8}              // By region, during a walk: how far it is
+    madeOf:       u32              // Objects that the function called now can have made, or `NoValue`
+    namedCount:   u64              // The first places that a result shows, which the signature of the function called names
+    keptTypes:    Array!{TypeId}          // What the views of the place that keeps can show
+    keptObjects:  Array!{ShownObject}     // The objects that they show
 
     // Used by one function at a time, for the time of a walk.
     slotOf:  Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
@@ -507,6 +557,7 @@ impl MemoryChecker
         .loose.clear()
         .many.clear()
         .far.clear()
+        .hasMade = false
         .shownLists.clear()
         .lists.clear()
         .listed.clear()
@@ -704,6 +755,7 @@ impl MemoryChecker
             return {}
         }
 
+        result.bytes = place.bytes
         if result.region == NoValue or place.count == 0
         {
             return result

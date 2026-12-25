@@ -79,16 +79,17 @@ impl SampleTables
     {
         const Slice = GridPoints * GridPoints
         .colors.resize(GridPoints * Slice)
-        let colors = .colors.storage()
-        parallel for |colors, profile| red in GridPoints
+        let slices = Swag.partsOf(.colors.toSlice(), Slice)
+        parallel for |slices, profile| red in slices.count()
         {
             const Step = 1.0 / cast(f32, GridPoints - 1)
+            let colors = slices[red]
             for index in Slice
             {
                 let green = index / GridPoints
                 let blue  = index % GridPoints
                 let light = profile.toLinearSrgb([cast(f32, red) * Step, cast(f32, green) * Step, cast(f32, blue) * Step, 0])
-                colors[red * Slice + index] = cast(F32x4, [linearToSrgb(light.x), linearToSrgb(light.y), linearToSrgb(light.z), 0_f32])
+                colors[index] = cast(F32x4, [linearToSrgb(light.x), linearToSrgb(light.y), linearToSrgb(light.z), 0_f32])
             }
         }
     }
@@ -199,14 +200,14 @@ func convertSamples!{T}(image: *Image, profile: *const Transform)
     let shared  = ref tables
     let size    = cast(u64, format.channels())
     let red     = format == .BGR8 or format == .BGRA8 ? 2_u64 : 0
-    let batches = (cast(u64, image.height) + RowsPerBatch - 1) / RowsPerBatch
-    parallel for |image, shared, size, red| batch in batches
+    let stride  = cast(u64, image.rowStride)
+    let batches = image.storedBands(RowsPerBatch)
+    parallel for |batches, shared, stride, size, red| batch in batches.count()
     {
-        let first = batch * RowsPerBatch
-        for y in first until Math.min(first + RowsPerBatch, cast(u64, image.height))
+        let rows = batches[batch]
+        for y in rows.count / stride
         {
-            let row = image.pixels.storage() + y * cast(u64, image.rowStride)
-            shared.convertRow(cast([*] T, row), cast(u64, image.width) * size, size, red)
+            shared.convertRow(cast([*] T, rows.buffer + y * stride), stride / #sizeof(T), size, red)
         }
     }
 }
@@ -216,9 +217,12 @@ func convertSamples!{T}(image: *Image, profile: *const Transform)
 func convertPixels(image: *Image, profile: *const Transform)
 {
     let isGray = profile.space == .Gray
-    parallel for |image, profile, isGray| y in cast(u64, image.height)
+    let shape  = image.geometry()
+    let rows   = image.storedRows()
+    parallel for |const shape, rows, profile, isGray| y in rows.count()
     {
-        let row = image.pixels.storage() + y * cast(u64, image.rowStride)
+        let image = ref shape
+        let row   = rows[y].buffer
         var last:  [4] f32 = [-1, -1, -1, -1]
         var color: Math.Vector3
         for x in cast(u64, image.width)

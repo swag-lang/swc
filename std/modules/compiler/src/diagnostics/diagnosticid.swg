@@ -180,6 +180,7 @@ enum DiagnosticId: u16
     SemaErrSimdElementType
     SemaErrSimdShape
     SemaErrSimdLaneCount
+    SemaErrSimdLaneRepeated
     SemaErrSimdOperator
     SemaErrSimdScalarCast
     SemaErrForeignSimdType
@@ -842,8 +843,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrModifierUnsupported,                  "sema_err_modifier_unsupported",                     .Error,   "modifier '{what}' is not supported on '{tok}'"},
     {.SemaErrBitCastSize,                          "sema_err_bit_cast_size",                            .Error,   "cannot bit-cast from '{type}' to '{requested-type}'; source is {left} bits, destination is {right} bits"},
     {.SemaErrSimdElementType,                      "sema_err_simd_element_type",                        .Error,   "a '#simd' vector accepts u8, s8, u16, s16, u32, s32, u64, s64, f32 or f64 lanes, found '{type}'"},
-    {.SemaErrSimdShape,                            "sema_err_simd_shape",                               .Error,   "a '#simd' vector accepts one-dimensional 16-byte or 32-byte shapes, found '{type}'; [help] use a supported shape such as '#simd [4] f32' or '#simd [8] f32'"},
+    {.SemaErrSimdShape,                            "sema_err_simd_shape",                               .Error,   "a '#simd' vector accepts one-dimensional 16-byte or 32-byte shapes, and 2 or 3 lanes of 32 bits, found '{type}'; [help] use a supported shape such as '#simd [3] f32', '#simd [4] f32' or '#simd [8] f32'"},
     {.SemaErrSimdLaneCount,                        "sema_err_simd_lane_count",                          .Error,   "'{requested-type}' needs {value} lane values, found {count}"},
+    {.SemaErrSimdLaneRepeated,                     "sema_err_simd_lane_repeated",                       .Error,   "cannot assign to '{value}', because it names a lane more than once; [help] name each lane once on the left of an assignment"},
     {.SemaErrSimdOperator,                         "sema_err_simd_operator",                            .Error,   "'{type}' does not support operator '{tok}' on its lanes"},
     {.SemaErrSimdScalarCast,                       "sema_err_simd_scalar_cast",                         .Error,   "cannot cast from '{type}' to '{requested-type}', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar"},
     {.SemaErrForeignSimdType,                      "sema_err_foreign_simd_type",                        .Error,   "a foreign function with a C calling convention does not accept the simd type '{type}'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"},
@@ -1370,6 +1372,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "the end of '{value}' can write what others see, and the owner that '{sym}' returns does not tell; [help] keep it in an owner of its own type"},
+    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the bytes of '{type}' leave the function, and a caller cannot tell whose they are; [help] take the view of the numbers as a parameter"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and nothing here proves it; [help] test it before the call, or ask the same with 'where'"},

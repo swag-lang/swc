@@ -155,11 +155,13 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     let vertical            = ResizeTools.calcContributions(height, source.height, cast(f64, height) / source.height, mode)
     let format              = workSource.pixelFormat
     let legacy              = format == .RGB8 or format == .RGBA8 or format == .BGR8 or format == .BGRA8
+    let rows                = intermediate.storedRows()
+    let columns             = Swag.tilesOf(result.pixels.toSlice(), cast(u64, result.rowStride), result.bytesPerPixel, cast(u32, height))
     for row in source.height
     {
         if legacy
         {
-            ResizeTools.scaleRow(ref intermediate, workSource, row, ref horizontal)
+            ResizeTools.scaleRow(rows[row], ref intermediate, workSource, row, ref horizontal)
         }
         else if format == .RGBAF32
         {
@@ -167,7 +169,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
         }
         else
         {
-            ResizeTools.scaleRowGeneric(ref intermediate, workSource, row, ref horizontal)
+            ResizeTools.scaleRowGeneric(rows[row], ref intermediate, workSource, row, ref horizontal)
         }
     }
 
@@ -183,7 +185,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
         }
         else
         {
-            ResizeTools.scaleColGeneric(ref result, ref intermediate, column, ref vertical)
+            ResizeTools.scaleColGeneric(columns[column], ref result, ref intermediate, column, ref vertical)
         }
     }
 

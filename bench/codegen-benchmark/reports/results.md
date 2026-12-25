@@ -2,14 +2,16 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1200, the published release |
+| `swc` | 0.1.1202 in development, commit `2a3f23dda` for `sudoku`, `raster` and `regex`, `ef3caa12d` for the others, not a published release |
 | Date | December 2026 |
-| Host | Intel Xeon at 2.1 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
+| Host | Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5 |
-| Runs | Best of 3 for compile times, best of 5 for programs, one process at a time |
+| Runs | Best of 3 for compile times, best of two passes of 5 for programs, one process at a time |
 
-In the Fibonacci row, only the Swag program had its argument known when it runs: the reference programs
-had the constant one, and none of them computed the result while compiling.
+`swc` writes code for x86-64-v3, with 32-byte vectors and fused products. The columns marked v3 let gcc and
+clang use the same instructions. The other ones are the usual builds, for any x86-64 processor.
+
+The host is not the one of the report on 0.1.1200, so only the ratios of the two compare.
 
 ## Compile time
 
@@ -19,59 +21,96 @@ none of them inlined, then links an executable that calls all of them.
 
 | Compiler | Time |
 |---|---:|
-| **`swc` release** | **0.15 s** |
-| **`swc` devmode** | **0.21 s** |
-| Go `go build` | 1.11 s |
-| rustc `-C opt-level=0` | 2.25 s |
-| gcc `-O0` | 3.27 s |
-| rustc `-O` | 4.13 s |
-| clang `-O2` | 6.48 s |
-| gcc `-O2` | 18.62 s |
+| **`swc` release, one function changed** | **0.07 s** |
+| **`swc` release** | **0.09 s** |
+| **`swc` devmode** | **0.11 s** |
+| Go `go build` | 0.81 s |
+| rustc `-C opt-level=0` | 1.50 s |
+| gcc `-O0` | 1.74 s |
+| rustc `-O` | 2.86 s |
+| clang `-O2` | 4.05 s |
+| gcc `-O2` | 10.20 s |
 
 `swc` uses the four cores for this one file. On one thread (`-j 1`) its `release` build takes
-0.19 s. The Go time does not include the build of the standard library, which was done before.
+0.13 s. The Go time does not include the build of the standard library, which was done before.
 
-Small programs build in about 10 ms: the n-body and Mandelbrot kernels below take that with
-`swc`, where gcc needs 40 to 70 ms, clang 70 to 100 ms and rustc 80 to 110 ms. `swc` keeps no
-compiled code between two builds, so these are full builds.
+`swc` keeps the code of the functions that it built, and uses it again for those that did not change. The first
+line measures that. All the other builds start without this code.
+
+Small programs build in 7 to 10 ms: the n-body and Mandelbrot kernels below take that with
+`swc`, where gcc needs 30 to 45 ms, clang 50 to 70 ms and rustc 60 to 80 ms.
 
 Scripts skip the link step: `swc hello.swgs` compiles into memory and runs through the JIT in about
-50 ms the first time, and a script that imports `core` in about 100 ms. `swc` keeps the code of a
-script that ran, so the next run takes a few milliseconds.
+30 ms the first time, and a script that imports `core` in about 60 ms. `swc` keeps the code of a
+script that ran, so the next run takes 2 to 3 ms.
 
 ## Speed of the generated code
 
 Lower is better. Each cell is the wall time of the whole process, in milliseconds, pinned to one core.
-The fastest result of each row is in bold.
+The fastest result of each row is in bold. Two results less than 4 percent apart are the same one: the passes differ by
+that much.
 
 | Kernel | Swag | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| N-body, 10M steps | 650 | 579 | 552 | 683 | 546 | **483** | 993 |
-| Matrix multiply, 1024x1024 f32 | 161 | 198 | **140** | 175 | 167 | 192 | 511 |
-| Matrix multiply, transposed | 812 | 743 | **729** | 751 | 1472 | 754 | 862 |
-| Matrix multiply, rows as slices | 158 | 184 | **150** | 194 | 165 | 195 | 518 |
-| Sieve of Eratosthenes, 100M | 1553 | 1600 | 1548 | 1549 | 1485 | **1474** | 1527 |
-| Collatz, 6M starts | **1009** | 1783 | 1766 | 1235 | 1268 | 1304 | 2040 |
-| Mandelbrot, 2400x2400 | 856 | 741 | 792 | 729 | **693** | 726 | 745 |
-| Recursive Fibonacci, see below | 567 | **511** | **511** | 935 | 947 | 1003 | 1668 |
-| Spectral norm | 550 | 528 | **523** | 531 | 533 | 528 | 577 |
-| saxpy | 659 | **651** | 1410 | 680 | 681 | 667 | 1610 |
-| Complex rotation, split arrays | **95** | 136 | 316 | 112 | 102 | 115 | 641 |
-| Integer mix over three arrays | **52** | 88 | 60 | 69 | 68 | 69 | 382 |
-| Quicksort | 1181 | 1153 | 1110 | 1114 | **1109** | 1251 | 1237 |
-| FNV-1a hash | 1205 | 1217 | 1212 | 1201 | 1209 | **1046** | 1220 |
-| Vector structs passed by value | **10** | 14 | 115 | 37 | 30 | 51 | 58 |
-| Trial division | 276 | 442 | 442 | 269 | **265** | 269 | 445 |
-| Integer reductions | **35** | 181 | 37 | 165 | 58 | 157 | 319 |
-| Byte arithmetic | **15** | 26 | 19 | 22 | 20 | 25 | 715 |
+| N-body, 10M steps | **308** | 396 | 391 | 446 | 388 | 345 | 675 |
+| Matrix multiply, 1024x1024 f32 | **147** | 151 | 152 | 153 | 154 | 166 | 360 |
+| Matrix multiply, transposed | **257** | 566 | 551 | 560 | 1079 | 559 | 646 |
+| Matrix multiply, rows as slices | 147 | 157 | 154 | 153 | **146** | 160 | 361 |
+| Sieve of Eratosthenes, 100M | **657** | 721 | 739 | 761 | 682 | 676 | 686 |
+| Collatz, 6M starts | **742** | 1201 | 1251 | 904 | 913 | 969 | 1374 |
+| Mandelbrot, 2400x2400 | **469** | 481 | 528 | 477 | 479 | 480 | 493 |
+| Recursive Fibonacci | 362 | **359** | **359** | 545 | 544 | 574 | 1091 |
+| Spectral norm | **196** | 378 | 378 | 379 | 378 | 378 | 381 |
+| saxpy | **47** | 559 | 1007 | 552 | 553 | 538 | 1338 |
+| Complex rotation, split arrays | **65** | 81 | 222 | 75 | 73 | 76 | 404 |
+| Integer mix over three arrays | **37** | 58 | 41 | 45 | 45 | 46 | 260 |
+| Quicksort | **764** | 765 | 784 | 786 | 789 | 893 | 875 |
+| FNV-1a hash | 781 | 890 | 888 | 886 | 887 | **779** | 898 |
+| Vector structs passed by value | **6** | 10 | 73 | 21 | 21 | 35 | 40 |
+| Trial division | **191** | 315 | 315 | 194 | 194 | 194 | 321 |
+| Integer reductions | **23** | 124 | 27 | 111 | 34 | 111 | 226 |
+| Byte arithmetic | **10** | 17 | 11 | 14 | 14 | 16 | 516 |
 
-On most of these kernels Swag is level with the C and Rust compilers or ahead of them. It trails on:
+| Program | Swag | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `lz` | 315 | 332 | 320 | 312 | **309** | 395 | 362 |
+| `json` | **228** | 332 | 262 | 231 | 232 | 264 | 435 |
+| `hashmap` | 216 | **212** | 216 | 219 | 219 | 221 | 268 |
+| `rays` | **155** | 175 | 159 | 185 | 168 | 182 | 174 |
+| `sha256` | 208 | 219 | **206** | 239 | 225 | 224 | 267 |
+| `vm` | 489 | 583 | 589 | 496 | 497 | **476** | 594 |
+| `paths` | **177** | 334 | 325 | 323 | 319 | 337 | 359 |
+| `words` | **300** | 311 | 308 | 301 | **300** | 337 | 388 |
+| `blur` | **27** | 294 | 83 | 105 | 79 | 102 | 376 |
+| `fft` | **99** | 102 | 101 | 102 | 105 | 100 | 110 |
+| `lu` | **98** | 150 | **98** | 103 | 99 | 105 | 141 |
+| `edit` | **206** | 360 | 360 | 258 | 220 | 514 | 516 |
+| `queens` | 152 | 173 | **151** | 166 | 156 | 174 | 179 |
+| `treap` | 282 | 276 | **274** | 304 | 302 | 288 | 324 |
+| `life` | **16** | 333 | 233 | 311 | 315 | 468 | 399 |
+| `bigint` | **141** | 152 | 153 | 156 | 153 | 146 | 158 |
+| `huffman` | **254** | 310 | 305 | 297 | 302 | 294 | 327 |
+| `base64` | **254** | 407 | 315 | 340 | 337 | 355 | 543 |
+| `sudoku` | **150** | 285 | 169 | 289 | 196 | 285 | 317 |
+| `raster` | **84** | 203 | 174 | 201 | 128 | 207 | 266 |
+| `kmeans` | 215 | 279 | **209** | 250 | 218 | 218 | 603 |
+| `regex` | 199 | 199 | **190** | 196 | 192 | 255 | 294 |
 
-- **Mandelbrot**, 1.24 times the time of the best compiler.
-- **N-body**, 1.35 times the time of rustc and 12 percent behind gcc `-O2`.
-- **FNV-1a**, 15 percent behind rustc, and **transposed matrix multiply**, **matrix multiply** and
-  **recursive Fibonacci**, 11 to 15 percent behind the best compiler.
+Against the usual builds, gcc and clang at `-O2`, rustc and Go, Swag has the best time of 33 rows out of 40, and is at
+most 4 percent behind the best one on the other seven. With gcc and clang at `-O3` for the same processor, it has the best
+time of 29 rows, and is within 3 percent on ten more. It trails on `regex`, 5 percent behind gcc `-O3` v3.
 
-The Fibonacci kernel asks for a constant argument, and `swc` computes that result while it compiles:
-the program of the benchmark runs in 2 ms. The row above gives the same program with an argument
-that is only known when it runs.
+As a geometric mean, Swag takes this part of the time of the other compilers:
+
+| Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
+|---|---:|---:|---:|---:|---:|---:|
+| 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
+| 22 programs | 0.62 | 0.74 | 0.70 | 0.75 | 0.65 | 0.52 |
+
+A program that the compiler was not worked on with says more than one that it was. The last five programs of the table were
+written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the
+first on `base64` and `raster`, and behind the best compiler on `kmeans` (10 percent), `sudoku` (15 percent) and `regex`
+(24 percent).
+
+The argument of the Fibonacci kernel is only known when it runs. With a constant one, `swc` computes the result
+while it compiles.

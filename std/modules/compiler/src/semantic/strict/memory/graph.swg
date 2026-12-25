@@ -77,6 +77,7 @@ struct Region
     firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
     changed:    u32      // Last time that it became another region, or that it stopped being a constant
     linked:     u32      // Last time that it received a link
+    isMade:     bool     // A call of the function gave it, and it can show what the function puts there
 }
 
 // Holds one of the types of the objects that a region stands for, or `Invalid` for an object that no address with a type shows.
@@ -117,7 +118,7 @@ struct RegionGraph
     regionTypes: Array!{RegionType}
     codes:       Array!{RegionCode}
     steps:       u64     // Work done for the function, which has a limit
-    unions: u64     // Times that two regions became one
+    unions:      u64     // Times that two regions became one
     clock:       u32     // Counts what changes in the regions
     limit:       u64
 
@@ -448,7 +449,7 @@ impl RegionGraph
         added.next = .regions[start].firstLink
         .regions[start].firstLink = cast(u32, .links.count)
         .links.add(added)
-        .clock                += 1
+        .clock += 1
         .regions[start].linked = .clock
         if .regions[start].flags == .Fixed
         {
@@ -459,7 +460,7 @@ impl RegionGraph
     // Remembers that a region is not what it was.
     mtd touch(region: u32)
     {
-        .clock                  += 1
+        .clock += 1
         .regions[region].changed = .clock
     }
 
@@ -844,7 +845,7 @@ impl RegionGraph
     }
 
     // Tells that a region stands for objects of one more type, which is `Invalid` for one that no address with a type shows.
-    private mtd addType(region: u32, type: TypeId)
+    mtd addType(region: u32, type: TypeId)
         where ends .regionTypes
     {
         const MaxTypes = 16
@@ -976,7 +977,7 @@ impl RegionGraph
     private mtd joinWords(into: u32, word: RegionWord)
     {
         let known = ref .words[into]
-        known.shift = known.shift == word.shift ? known.shift : AnyOffset
+        known.shift  = known.shift == word.shift ? known.shift : AnyOffset
         known.use    = known.isItem or word.isItem ? .Owned : known.use == word.use ? known.use : .Unknown
         known.isItem = known.isItem or word.isItem
         .pending.add({known.target, word.target})
@@ -1055,7 +1056,7 @@ impl RegionGraph
 
             let item = .regions[from]
             .ups[from] = into
-            .unions += 1
+            .unions    += 1
             .touch(into)
             .regions[into].linked = .clock
             let kept = ref .regions[into]
@@ -1086,6 +1087,7 @@ impl RegionGraph
             kept.isEmpty   = kept.isEmpty and item.isEmpty
             kept.isMixed   = isKnown
             kept.isLoose   = kept.isLoose or item.isLoose
+            kept.isMade    = kept.isMade or item.isMade
             kept.isShowing = kept.isShowing and item.isShowing
             let isOwner = kept.isOwner != item.isOwner
             kept.isOwner = kept.isOwner or item.isOwner

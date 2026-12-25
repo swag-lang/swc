@@ -193,6 +193,7 @@ private func readHPlanes(codec: *HCompressDecoder, bits: *TileBits, target: [*] 
 
 #[Swag.Inline]
 internal func roundHCoefficient!{T}(value, unit: T)->T
+    where never writes
 {
     return (value + unit / 2 - cast(T, value < 0 and unit > 1)) & -unit
 }

@@ -31,6 +31,22 @@ The importer reads these extensions itself: `KHR_materials_emissive_strength`, `
 through decoders registered with [[Prism.Gltf.registerDecoder]], which also replace the built-in
 ones. Any other extension the document uses is listed in [[Prism.Scene.ignoredExtensions]].
 
+Two optional Prism extensions live on the document. `PRISM_lighting.sky` is a constant linear
+RGB radiance in nits. Each entry in `PRISM_lighting.rectangles` names a punctual point
+`light` and its full `width` and `height` in meters. The point intensity is the on-axis
+candela of the rectangle, which faces local -Z. Other readers keep the point fallback.
+The optional `visibleFraction` scales the rectangle's radiance by the share of its emitting
+area left uncovered by a fixed housing inside the shadow map's near plane. It ranges from
+zero to one and defaults to one. Leave it at one for occlusion resolved by the renderer.
+The optional `indirect` array supplies a nonnegative bounce multiplier per light in file order.
+The `scattering` array does the same for volumetric scattering. The optional `fog` object
+sets `density`, `baseHeight`, `heightFalloff`, `albedo`, `anisotropy` and `maxDistance` in
+the units of [[Prism.VolumetricFogSettings]]. The view controls fog quality and enablement.
+
+`PRISM_decals.decals` lists [[Prism.Decal]] projections in paint order. Each has a
+`material` index and a column-major affine `matrix` from the unit box to world space.
+Opaque lit surfaces receive the base color, metallic, roughness and normal maps in box UVs.
+
 A specular-glossiness material keeps its reflectance as the specular color of a surface that is not
 metallic, and its glossiness becomes a roughness image. It wins over the metallic-roughness values a
 file gives beside it.

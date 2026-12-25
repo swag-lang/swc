@@ -214,7 +214,7 @@ ProbeLight probeReceivedLight(TraceSurface s, vec3 ray, uint wanted, uvec2 sourc
             }
             else
             {
-                TraceLightSample light = tracePunctual(i - ProbeSourcePunctual, s.position);
+                TraceLightSample light = tracePunctual(i - ProbeSourcePunctual, s.position, true);
                 value     = light.radiance;
                 direction = light.direction;
                 origin    = traceOffset(s.position, s.geometric, direction);
@@ -470,6 +470,20 @@ void traceProbeRay(uint probe, vec3 origin, uint ray, uvec4 rays, uint base, boo
     bool contact = placing && distance == 0.0;
     vec3 radiance = contact ? vec3(0.0) : (emission + bounced) * pane;
     float offset = fixedRay || source.x == TraceNone ? 0.0 : traceInstanceOffset(source.x);
+    // A probe across a thin partition can see the sky even when every
+    // visible receiver is indoors. Check its connection to the visible side
+    // of the cell once per update. Distant blockers along the view ray are
+    // unrelated to the interpolation footprint.
+    // The automatic studio is fill lighting. Testing its visibility from
+    // the eye would make the fill vary as the camera passes a partition.
+    if (ray == rays.y && (traceFrame.counts.w & TraceFramePanorama) != 0u && traceFrame.environment.x > 0.0)
+    {
+        vec3 eye = traceFrame.cameraPosition.xyz - origin;
+        float reach = length(eye);
+        float spacing = probeCascadeSpacing(probe / probesPerCascade()).x;
+        if (reach > TraceEpsilon && traceAny(origin, eye / reach, min(reach - TraceEpsilon, 2.52 * spacing)))
+            offset = -max(offset, 1e-10);
+    }
     prismBuffer(probeBuffers, probePushRays).texels[base] = floatBitsToUint(vec4(radiance, distance));
     // Only a contact needs the second texel for relocation. Its zero offset
     // also tells the irradiance pass to ignore the normal as a light sample.

@@ -41,24 +41,24 @@ struct ShownStep
     size:   u64
     from:   TypeId     // Of the value, or `Invalid`
     depth:  u32
-    goals:  u64        // Types of the group that are searched there
+    goals:  u64     // Types of the group that are searched there
 }
 
 // Addresses behind addresses that a search follows by their type, and those from which the regions of one type share their words.
 // From the first number on, it only follows what the code wrote: an event looks at the type of what else is there. What a call writes goes
 // to the last level.
-private const MaxDepth = 4_u32
+const MaxDepth         = 4_u32
 private const MaxPaths = 1_u32
 
 // Holds what a search found behind a place, for the next one that asks the same.
 struct ShownList
 {
-    source: MemoryPlace
-    type:   TypeId
-    first:  u32
-    count:  u32
-    call:   u32     // The last call that knows it to hold, or 0 when it always does
-    seen:   u32     // Where what the search read without a type starts in `seen`, for the others
+    source:  MemoryPlace
+    type:    TypeId
+    first:   u32
+    count:   u32
+    call:    u32     // The last call that knows it to hold, or 0 when it always does
+    seen:    u32     // Where what the search read without a type starts in `seen`, for the others
     seenEnd: u32
 }
 
@@ -204,7 +204,7 @@ impl MemoryChecker
                 let source = .resolve(ref place, params.toSlice())
                 if source.region != NoValue and target.region != NoValue
                 {
-                    .keep(at, target, [source], callee)
+                    .keep(at, target, [source], callee, isNamed: subject.count != 0)
                 }
             }
         }
@@ -216,6 +216,11 @@ impl MemoryChecker
             if source.region != NoValue and target.region != NoValue
             {
                 .keep(at, target, [source], callee)
+                if fact.isMade
+                {
+                    .madeOf = NoValue
+                    .keepMade(at, target, target.region, target.first, target.type, [source], callee, 0)
+                }
             }
         }
 
@@ -229,6 +234,7 @@ impl MemoryChecker
         }
 
         .readClosures(at, args, callee)
+        let named = shown.count
         .readGiven(at, callee, info, rangeOf(ref params, 0, info.paramCount), ref shown)
         if shown.isEmpty()
         {
@@ -236,11 +242,24 @@ impl MemoryChecker
             return
         }
 
+        .namedCount = named
+        var isMade: bool
+        for ref fact in signature.found where fact.kind == .Result and fact.isMade
+        {
+            isMade = true
+        }
+
         if isStored
         {
             if args.count != 0 and .isAddress(args[0])
             {
                 .showIn(.regionOf[args[0]], .shiftOf[args[0]], info.returnType, shown.toSlice(), 0)
+                if isMade
+                {
+                    .madeOf = NoValue
+                    let place = MemoryPlace{region: .regionOf[args[0]], first: .shiftOf[args[0]], type: info.returnType}
+                    .keepMade(at, place, place.region, place.first, place.type, shown.toSlice(), callee, 0)
+                }
             }
         }
         else if inst.dst != NoValue and
@@ -252,6 +271,14 @@ impl MemoryChecker
             .graph.regions[region].isEmpty = true
             .startShown(info.returnType)
             discard .showParts(region, type, .types.goalOf(info.returnType, type), shown.toSlice(), true)
+            .showBehind(region, 0, type, shown.toSlice(), 0)
+            if isMade
+            {
+                .madeOf = NoValue
+                .graph.putInside(region, {kind: .Inside, region: .madeBy(shown.toSlice()), first: 0, size: WholeSize})
+                .graph.regions[.graph.find(region)].isLoose = true
+            }
+
             .graph.regions[.graph.find(region)].isEmpty = false
             .bind(inst.dst, region, type != Native.Invalid ? 0_u64 : AnyOffset)
         }
@@ -336,7 +363,7 @@ impl MemoryChecker
         let types = ref .program!.types
         for i in info.paramCount
         {
-            let param = ref .program!.params[info.firstParam + i]
+            let param = ref .program.params[info.firstParam + i]
             if not param.isMove and not param.isForward or params[i].region == NoValue
             {
                 continue
@@ -346,7 +373,7 @@ impl MemoryChecker
             {
                 for k in info.paramCount where k != i
                 {
-                    let other = ref .program!.params[info.firstParam + k]
+                    let other = ref .program.params[info.firstParam + k]
                     let kind  = types.kindOf(types.plainOf(other.type))
                     let isSet = (kind == .Pointer or kind == .BlockPointer or kind == .Slice) and
                                 not other.isConst and
@@ -503,7 +530,7 @@ impl MemoryChecker
             way = place.steps[0]
         }
 
-        let param   = isWay ? place.index : NoValue
+        let param = isWay ? place.index : NoValue
         if place.count == 2 and found.type == Native.Invalid
         {
             let shown = ref .graph.regions[.graph.find(found.region)]
@@ -577,7 +604,9 @@ impl MemoryChecker
     // receives can lead to the list through a view or a captured variable, which `drops` alone does not reach.
     private mtd endItems(at, callee: u32, place: *const MemoryPlace)
     {
-        if not .signatures!.structs.hasLists or place.type == Native.Invalid or place.first == AnyOffset
+        if not .signatures!.structs.hasLists or
+           place.type == Native.Invalid or
+           place.first == AnyOffset
         {
             return
         }
@@ -861,6 +890,7 @@ impl MemoryChecker
             let type   = .graph.regions[region].type
             if type != Native.Invalid and .types.hasView(type)
             {
+                .namedCount = shown.count
                 .showIn(region, .shiftOf[args[0]], type, shown.toSlice(), 0)
             }
         }
@@ -870,7 +900,7 @@ impl MemoryChecker
     // What a view shows
 
     // Leaves in a place of the caller the views that the callee keeps.
-    private mtd keep(at: u32, target: MemoryPlace, sources: [..] const MemoryPlace, callee: u32)
+    private mtd keep(at: u32, target: MemoryPlace, sources: [..] const MemoryPlace, callee: u32, isNamed = false)
     {
         let types = ref .program!.types
         let kind  = types.storageKind(target.type)
@@ -885,7 +915,13 @@ impl MemoryChecker
         }
 
         .startShown(target.type)
+        .keptTypes.clear()
+        .keptObjects.clear()
         .keepWords(at, target, target.region, target.first, words.toSlice(), sources, callee, 0)
+        if isNamed and not (TypeTable.isAddress(kind) and target.size != WholeSize)
+        {
+            .keepBehind(at, target, sources, callee)
+        }
         if TypeTable.isAddress(kind) and target.size != WholeSize
         {
             // The field that the clause names shows an object, which can be what keeps the views.
@@ -931,7 +967,9 @@ impl MemoryChecker
 
             if .graph.words[index].use == .Owned
             {
-                if word.target != Native.Invalid and .types.hasView(word.target) and .isNext(.graph.words[index].target, word.target, depth)
+                if word.target != Native.Invalid and
+                   .types.hasView(word.target) and
+                   .isNext(.graph.words[index].target, word.target, depth)
                 {
                     var inner: Array!{AddressWord}
                     .listWords(word.target, 0, ref inner)
@@ -945,8 +983,165 @@ impl MemoryChecker
             .graph.regions[shown].isEmpty = true
             if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
             {
-                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue})
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue, type: word.target})
                 .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
+            }
+
+            if depth == 0 or not .keptTypes.contains(word.target)
+            {
+                .keptTypes.add(word.target)
+            }
+
+            if word.target != Native.Invalid and .types.hasView(word.target)
+            {
+                .keptObjects.add({.graph.words[index].target, .graph.words[index].shift, word.target})
+            }
+        }
+    }
+
+    // Lets the objects that a named list shows keep the views that the list cannot have itself: the callee can have made these objects.
+    //
+    // `desk.notes keeps leaf` says so of the notes when no address in the list can show a leaf, or what a leaf shows. The function that writes
+    // the clause is refused for all the other objects that it makes: see [[Compiler.Semantic.MemoryChecker.isTied]].
+    private mtd keepBehind(at: u32, place: MemoryPlace, sources: [..] const MemoryPlace, callee: u32)
+    {
+        if .canShowOne(.keptTypes.toSlice(), sources)
+        {
+            return
+        }
+
+        for object, i in .keptObjects where not .graph.isOver()
+        {
+            var isKnown: bool
+            for k in i
+            {
+                let other = ref .keptObjects[k]
+                if other.type == object.type and
+                   other.first == object.first and
+                   .graph.find(other.region) == .graph.find(object.region)
+                {
+                    isKnown = true
+                    break
+                }
+            }
+
+            if not isKnown
+            {
+                .keepObject(at, place, object, object.region, object.first, object.type, sources, callee, 0)
+            }
+        }
+    }
+
+    private mtd keepObject(at: u32, place: MemoryPlace, object: *const ShownObject, region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, callee, depth: u32)
+    {
+        var words: Array!{AddressWord}
+        .listWords(type, 0, ref words)
+        for word in words where word.target != Native.Invalid and not .graph.isOver()
+        {
+            if word.use == .Owned
+            {
+                if depth < MaxDepth and .types.hasView(word.target)
+                {
+                    let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
+                    .keepObject(at, place, object, .graph.words[index].target, 0, word.target, sources, callee, depth + 1)
+                }
+
+                continue
+            }
+
+            let shown = .graph.add(.Zero, 0, word.target)
+            .graph.regions[shown].isEmpty = true
+            if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
+            {
+                let given = sources.count == 1 ? sources[0].base : NoValue
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: given, type: word.target, behind: .One, maker: object.type})
+                .joinWord(.graph.wordAt(region, shifted(first, word.offset), ref .types), region, shown, 0)
+            }
+        }
+    }
+
+    // Lets the views of a place show the objects that a function without clause made, which have views of what it received.
+    private mtd keepMade(at: u32, place: MemoryPlace, region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, callee, depth: u32)
+    {
+        var words: Array!{AddressWord}
+        if type != Native.Invalid
+        {
+            .listWords(type, 0, ref words)
+        }
+        else
+        {
+            words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
+        }
+
+        for word in words where not .graph.isOver()
+        {
+            let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
+            if .graph.words[index].use == .Owned
+            {
+                if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
+                {
+                    .keepMade(at, place, .graph.words[index].target, 0, word.target, sources, callee, depth + 1)
+                }
+            }
+            else if word.target == Native.Invalid or .types.hasView(word.target)
+            {
+                let made = .madeBy(sources)
+                .stores.add(MemoryStore{at: at, target: place, source: made, first: 0, size: WholeSize, callee: callee, type: word.target})
+                .joinWord(index, region, made, 0)
+            }
+        }
+    }
+
+    // Finds the region of the objects that a function without clause can have made. One region stands for them all: they show each other, and
+    // what the function received.
+    private mtd madeBy(sources: [..] const MemoryPlace)->u32
+    {
+        if .madeOf != NoValue
+        {
+            return .madeOf
+        }
+
+        let made = .graph.add(.Zero, 0, Native.Invalid)
+        .madeOf                       = made
+        .hasMade                      = true
+        .graph.regions[made].isMade   = true
+        .graph.regions[made].isVaried = true
+        .graph.regions[made].isLoose  = true
+        let shown = .graph.words[.graph.wordAt(made, AnyOffset, ref .types)].target
+        .graph.putInside(shown, {kind: .Inside, region: made, first: 0, size: WholeSize})
+        for ref source in sources
+        {
+            .graph.putInside(shown, {kind: .Inside, region: source.region, first: source.first, size: source.size})
+        }
+
+        .graph.regions[.graph.find(shown)].isLoose = true
+        return made
+    }
+
+    // Lets the object that a result shows have views of what the callee received, when none of the places that its signature names can have this
+    // object: the callee made it then. A value that the callee received too is not asked, since its clause does not say it.
+    private mtd showBehind(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32)
+    {
+        if type == Native.Invalid or not .types.hasView(type) or depth == 0 and .canShowOne([type], sources[0 until .namedCount])
+        {
+            return
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(type, 0, ref words)
+        for word in words where word.target != Native.Invalid and not .graph.isOver()
+        {
+            let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
+            if word.use == .Owned
+            {
+                if depth < MaxDepth
+                {
+                    .showBehind(.graph.words[index].target, 0, word.target, sources, depth + 1)
+                }
+            }
+            else
+            {
+                discard .showParts(.graph.words[index].target, word.target, .types.goalOf(word.type, word.target), sources, false)
             }
         }
     }
@@ -995,8 +1190,11 @@ impl MemoryChecker
             {
                 discard .showParts(.graph.words[index].target, word.target, .types.goalOf(word.type, word.target), sources, true)
                 .graph.words[index].shift = word.target != Native.Invalid ? 0_u64 : AnyOffset
+                .showBehind(.graph.words[index].target, 0, word.target, sources, 0)
             }
-            else if word.target != Native.Invalid and .types.hasView(word.target) and .isNext(.graph.words[index].target, word.target, depth)
+            else if word.target != Native.Invalid and
+                    .types.hasView(word.target) and
+                    .isNext(.graph.words[index].target, word.target, depth)
             {
                 .showIn(.graph.words[index].target, 0, word.target, sources, depth + 1)
             }
@@ -1015,6 +1213,7 @@ impl MemoryChecker
     {
         .startGoals(type)
         .shownCall += 1
+        .madeOf    = NoValue
         .deep.clear()
         .shownTypes.clear()
         .shownCode.clear()
@@ -1109,9 +1308,18 @@ impl MemoryChecker
             .shownTypes[known].region = region
         }
 
+        for ref source in sources where isByte(type) and source.bytes != Native.Invalid
+        {
+            .graph.addType(.graph.find(region), source.bytes)
+        }
+
         for part in parts where not .graph.isOver()
         {
             .graph.putInside(region, {kind: .Inside, region: part.region, first: part.first, size: part.size, told: part.told})
+            if isByte(type)
+            {
+                .addNumbers(.graph.find(region), .graph.find(part.region))
+            }
         }
 
         .graph.regions[.graph.find(region)].isLoose = true
@@ -1119,8 +1327,52 @@ impl MemoryChecker
     }
 
     // Lists the regions that an address of a type can show in a place, or through it.
+    // Returns whether a type is a number, or a fixed array of them: a callee can give their bytes.
+    private mtd const areNumbers(type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        var first = type
+        while first != Native.Invalid and types.kindOf(first) == .Array
+        {
+            first = types.plainOf(types.get(first).element)
+        }
+
+        return first != Native.Invalid and TypeTable.isNumeric(types.storageKind(first))
+    }
+
+    // Tells that the bytes of a region are those of the numbers of one of its parts, so that one can say it when they leave the function.
+    private mtd addNumbers(region, part: u32)
+    {
+        let item = .graph.regions[part]
+        if not item.isVaried and .areNumbers(item.type)
+        {
+            .graph.addType(region, item.type)
+        }
+
+        var at = item.isVaried ? item.firstType : NoValue
+        while at != NoValue
+        {
+            let known = .graph.regionTypes[at]
+            if .areNumbers(known.type)
+            {
+                .graph.addType(region, known.type)
+            }
+
+            at = known.next
+        }
+    }
+
     private mtd addParts(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart})
     {
+        if source.bytes != Native.Invalid
+        {
+            // The callee says what it gives as bytes, and nothing else of the place is this.
+            var place = source
+            place.bytes = Native.Invalid
+            .addParts(place, type == TextBytes or isByte(type) ? source.bytes : type, parts)
+            return
+        }
+
         let types = ref .program!.types
         let start = parts.count
         let known = .graph.regions[.graph.find(source.region)].type
@@ -1155,7 +1407,9 @@ impl MemoryChecker
                type == Native.Invalid or
                .types.holds(source.type, type) or
                not isAddress and
-               .types.ownsInside(source.type, type)
+               .types.ownsInside(source.type, type) or
+               (type == TextBytes or isByte(type)) and
+               .areNumbers(source.type)
             {
                 let isSame = source.type != Native.Invalid and
                              source.type == (type == TextBytes ? Native.U8 : type) and
@@ -1310,7 +1564,7 @@ impl MemoryChecker
             .shownLists.set(mixed(start, .goals.types[item.first + i]), .lists.count)
             .lists.add({place, .goals.types[item.first + i], next, count, (.unlisted & 1_u64 << i) != 0 ? .shownCall : 0_u32, firstSeen, cast(u32, .seen.count)})
             starts[i] = next
-            next += count
+            next      += count
         }
 
         .listed.resize(next)
@@ -1322,7 +1576,7 @@ impl MemoryChecker
                 let bit = Swag.trailingZeros(bits)
                 .listed[starts[bit]] = {part.region, part.first, part.size, (part.exact & 1_u64 << bit) != 0}
                 starts[bit] += 1
-                bits &= bits - 1
+                bits        &= bits - 1
             }
         }
     }
@@ -1421,7 +1675,7 @@ impl MemoryChecker
         }
 
         let ways    = .waysTo(from, group)
-        var read:   u64
+        var read: u64
         let outline = step.depth >= MaxPaths and .types.isShareable(from) ? .outlineOf(step, ref read) : NoValue
         .graph.steps += ways & 0xFFFFFFFF
         var closure = AnyOffset     // Where the last closure with a known code starts
@@ -1448,7 +1702,7 @@ impl MemoryChecker
                 closure = AnyOffset
                 if .codeAt(step.region, offset) != NoValue
                 {
-                    closure = way.word.offset
+                    closure   = way.word.offset
                     .unlisted |= step.goals
                     .seenNow.add({step.region, NoValue, 0, 0})
                     .addCaptured(step.region, offset, group, step.goals, step.depth)
@@ -1487,7 +1741,7 @@ impl MemoryChecker
             at = word.next
         }
 
-        .unlisted    |= step.goals
+        .unlisted |= step.goals
         .seenNow.add({step.region, NoValue, 0, 0})
         .graph.steps += words.count
         for word in words

@@ -80,18 +80,17 @@ impl Image
     }
 
     #[Swag.Safety(.All, false)]
-    private mtd const turnRowBand!{ColorBytes: u64, ReverseSourceX: bool, ReverseSourceY: bool}(dstImage: *Image, top: u64)
+    private mtd const turnRowBand!{ColorBytes: u64, ReverseSourceX: bool, ReverseSourceY: bool}(target: [..] u8, top: u64)
     {
-        let width        = cast(u64, dstImage.width)
-        let height       = cast(u64, dstImage.height)
+        // The image and the turned one have their sides exchanged.
+        let width        = cast(u64, .height)
         let sourceWidth  = cast(u64, .width)
         let sourceHeight = cast(u64, .height)
         let sourceStride = cast(u64, .rowStride)
-        let targetStride = cast(u64, dstImage.rowStride)
+        let targetStride = width * ColorBytes
         let source       = .pixels.storage()
-        let target       = dstImage.pixels.storage()
         let step         = ReverseSourceY ? -cast(s64, sourceStride) : cast(s64, sourceStride)
-        let rows         = Math.min(QuarterTurnTile, height - top)
+        let rows         = target.count / targetStride
 
         // A packed 24-bit row must have room for either unaligned 16-byte load.
         let fullRows = ColorBytes == 3 and sourceWidth < 8 ? 0_u64 : rows & ~3_u64
@@ -106,7 +105,7 @@ impl Image
                 let sourceX = ReverseSourceX ? sourceWidth - y - 4 : y
                 let sourceY = ReverseSourceY ? sourceHeight - 1 - left : left
                 var read    = cast(s64, sourceY * sourceStride + sourceX * ColorBytes)
-                var write   = target + y * targetStride + left * ColorBytes
+                var write   = target.buffer + rowGroup * 4 * targetStride + left * ColorBytes
                 var unpack: Math.Simd.U8x16
                 #static if ColorBytes == 3
                 {
@@ -141,7 +140,7 @@ impl Image
                     let sourceX = ReverseSourceX ? sourceWidth - 1 - y : y
                     let sourceY = ReverseSourceY ? sourceHeight - 1 - left - first : left + first
                     var read    = cast(s64, sourceY * sourceStride + sourceX * ColorBytes)
-                    var write   = target + y * targetStride + (left + first) * ColorBytes
+                    var write   = target.buffer + row * targetStride + (left + first) * ColorBytes
                     for columns - first
                     {
                         copyPixelDirect!{cast(u8, ColorBytes * 8)}(write, source + cast(u64, read))
@@ -155,21 +154,21 @@ impl Image
 
     private mtd const doQuarterTurn!{ColorBytes: u64, ReverseSourceX: bool, ReverseSourceY: bool}(dstImage: *Image)
     {
-        let bands = (cast(u64, dstImage.height) + QuarterTurnTile - 1) / QuarterTurnTile
-        if .byteCount >= ParallelTurnMinBytes and bands > 1
+        let bands = Swag.partsOf(dstImage.pixels.toSlice(), QuarterTurnTile * cast(u64, dstImage.rowStride))
+        if .byteCount >= ParallelTurnMinBytes and bands.count() > 1
         {
             // Each worker owns a band of destination rows.
             let source = me
-            parallel for |source, dstImage| band in bands
+            parallel for |source, bands| band in bands.count()
             {
-                source.turnRowBand!{ColorBytes, ReverseSourceX, ReverseSourceY}(dstImage, band * QuarterTurnTile)
+                source.turnRowBand!{ColorBytes, ReverseSourceX, ReverseSourceY}(bands[band], band * QuarterTurnTile)
             }
         }
         else
         {
-            for band in bands
+            for band in bands.count()
             {
-                .turnRowBand!{ColorBytes, ReverseSourceX, ReverseSourceY}(dstImage, band * QuarterTurnTile)
+                .turnRowBand!{ColorBytes, ReverseSourceX, ReverseSourceY}(bands[band], band * QuarterTurnTile)
             }
         }
     }
@@ -216,20 +215,20 @@ impl Image
         const ChunkPixels = 64 * 1024
         let pixels = .byteCount / ColorBytes
         let source = .pixels.storage()
-        let target = dstImage.pixels.storage()
         if .byteCount < ParallelTurnMinBytes
         {
-            reverseTurnPixels!{ColorBytes}(source, target, pixels)
+            reverseTurnPixels!{ColorBytes}(source, dstImage.pixels.storage(), pixels)
             return
         }
 
         // A half turn reverses the order of every pixel in the packed buffer.
-        let chunks = (pixels + ChunkPixels - 1) / ChunkPixels
-        parallel for |source, target, pixels| chunk in chunks
+        let chunks = Swag.partsOf(dstImage.pixels.toSlice()[until pixels * ColorBytes], ChunkPixels * ColorBytes)
+        parallel for |source, chunks, pixels| chunk in chunks.count()
         {
-            let start = chunk * ChunkPixels
-            let count = Math.min(ChunkPixels, pixels - start)
-            reverseTurnPixels!{ColorBytes}(source + (pixels - start - count) * ColorBytes, target + start * ColorBytes, count)
+            let target = chunks[chunk]
+            let start  = chunk * ChunkPixels
+            let count  = target.count / ColorBytes
+            reverseTurnPixels!{ColorBytes}(source + (pixels - start - count) * ColorBytes, target.buffer, count)
         }
     }
 

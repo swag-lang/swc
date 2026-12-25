@@ -147,13 +147,22 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights, slices: u32)->f32
         return
     }
 
-    let scene = foggyLamp()
+    var scene = foggyLamp()
     for slices in [64_u32, 128]
     {
         let dark = expect foggyGlow(gpu, ref scene, localLights: 0, slices: slices)
         let lit  = expect foggyGlow(gpu, ref scene, localLights: 8, slices: slices)
         Swag.require(lit > dark * 1.2, "a point light does not scatter into the volumetric fog")
     }
+
+    // At equal projected area the disk approximation must not dim a
+    // strip light according to its longest side.
+    scene.lights[0] = Light{kind: .Rect, intensity: 1, width: 1, height: 1, twoSided: true, range: 8}
+    let square = expect foggyGlow(gpu, ref scene, localLights: 8, slices: 64)
+    scene.lights[0].width  = 4
+    scene.lights[0].height = 0.25
+    let strip = expect foggyGlow(gpu, ref scene, localLights: 8, slices: 64)
+    Swag.require(square > 0 and Math.abs(strip - square) < 0.05 * square, "strip light loses energy in fog")
 }
 
 // A blended red square two units in front of the camera, with the sky behind it.

@@ -286,7 +286,7 @@ impl MemoryChecker
                 root.shown  = place.shown
                 root.from   = place.from
                 root.length = place.length
-                root.hops += place.hops
+                root.hops   += place.hops
             }
         }
     }
@@ -350,8 +350,8 @@ impl MemoryChecker
 
             let part = .graph.links[at]
             ways[count] = .stepTo(start, ref part)
-            count += 1
-            at = part.next
+            count       += 1
+            at          = part.next
         }
 
         for i in count
@@ -406,7 +406,7 @@ impl MemoryChecker
     {
         var next = deref step
         next.region = .graph.find(part.region)
-        next.far += 1
+        next.far    += 1
         if part.kind != .Same
         {
             next.first = part.first
@@ -593,11 +593,11 @@ impl MemoryChecker
             return true
         }
 
-        let start   = said.root == .Global ? .globalRegion(said.index) : .paramPlace[said.index].region
-        var region  = .graph.find(start)
-        var first   = said.root == .Global ? 0_u64 : .paramPlace[said.index].first
-        var holder  = NoValue
-        var from    = 0_u64
+        let start  = said.root == .Global ? .globalRegion(said.index) : .paramPlace[said.index].region
+        var region = .graph.find(start)
+        var first  = said.root == .Global ? 0_u64 : .paramPlace[said.index].first
+        var holder = NoValue
+        var from   = 0_u64
         for k in said.count - 1
         {
             if holder == NoValue ? not .areNamesSaid(region, said) : not .isOnlyIn(region, holder, from)
@@ -694,7 +694,9 @@ impl MemoryChecker
     {
         for ref place, i in allowed where place.holder != NoValue and (place.from == link.first or place.from == AnyOffset)
         {
-            if .graph.find(place.holder) == .graph.find(link.region) and .covers(place, step) and .isOnlyWay(cast(u32, i))
+            if .graph.find(place.holder) == .graph.find(link.region) and
+               .covers(place, step) and
+               .isOnlyWay(cast(u32, i))
             {
                 return true
             }
@@ -1306,7 +1308,9 @@ impl MemoryChecker
 
         let isParam = root.flags & .Param and root.index < .info!.paramCount
         let type    = isParam ? .paramPlace[root.index].type : root.flags & .Global ? .program!.symbols[root.index].type : Native.Invalid
-        return type != Native.Invalid and root.first != AnyOffset and .types.wordAt(type, root.first).use == .Owned
+        return type != Native.Invalid and
+               root.first != AnyOffset and
+               .types.wordAt(type, root.first).use == .Owned
     }
 
     // Returns whether a value came to the function with `#move`, in `region`. The call says to the caller what its end does.
@@ -1513,6 +1517,10 @@ impl MemoryChecker
 
         .judged.clear()
         .toldStores.clear()
+        .carriedTo.clear()
+        .carried.clear()
+        .hasCarried = false
+        .walks.clear()
         .resultShows.clear()
         for i in .stores.count where not .graph.isOver()
         {
@@ -1520,16 +1528,154 @@ impl MemoryChecker
             {
                 let store = .stores[i]
                 .judgeStore(ref store)
+                .judgeCarried(ref store)
             }
         }
 
         .judgeOwnedResult()
     }
 
+    // Finds the types of what a store gives as bytes, where a caller that looks for bytes finds none. `Invalid` is there too when it can also
+    // give true bytes.
+    private mtd readLost(store: *const MemoryStore)
+    {
+        .lost.clear()
+        if not isByte(store.type)
+        {
+            return
+        }
+
+        // A region that receives several addresses has the type of each one.
+        let item    = ref .graph.regions[.graph.find(store.source)]
+        var hasRest = not .hidesBytes(item.type, store.type)
+        if not item.isVaried and not hasRest
+        {
+            .lost.add(item.type)
+        }
+
+        var at = item.isVaried ? item.firstType : NoValue
+        while at != NoValue
+        {
+            let known = .graph.regionTypes[at]
+            if .hidesBytes(known.type, store.type)
+            {
+                .lost.add(known.type)
+            }
+            else
+            {
+                hasRest = true
+            }
+
+            at = known.next
+        }
+
+        if hasRest and not .lost.isEmpty()
+        {
+            .lost.add(Native.Invalid)
+        }
+    }
+
+    // Returns the type of the numbers whose bytes leave a function that has clauses, or `Invalid`. Its callers only tie these bytes to the
+    // numbers when the signature names the view of the numbers itself.
+    private mtd lostBytes(store: *const MemoryStore)->TypeId
+    {
+        .readLost(store)
+        if .lost.isEmpty()
+        {
+            return Native.Invalid
+        }
+
+        for type in .lost where type != Native.Invalid and not .areNumbers(type)
+        {
+            // The number is a field: a caller finds an object there.
+            return type
+        }
+
+        let region    = .graph.find(store.source)
+        let signature = .signatures!.of(.index)
+        for ref clause in signature.clauses where clause.kind == .Result or clause.kind == .Keeps
+        {
+            for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let known = placeOf(.program, unwrap .info, written)
+                let place = .resolveKnown(ref known)
+                if .isViewOf(ref place, known.count != 0 ? known.type : Native.Invalid, region)
+                {
+                    return Native.Invalid
+                }
+            }
+        }
+
+        for ref place, i in .paramPlace where not signature.hasResult and i < 63 and signature.result & 1_u64 << i
+        {
+            if .isViewOf(place, Native.Invalid, region)
+            {
+                return Native.Invalid
+            }
+        }
+
+        return .lost[0]
+    }
+
+    // Adds what a function without clause gives or keeps, once for each type that the caller has to look for.
+    private mtd addShown(fact: StrictFact)
+    {
+        if .lost.isEmpty()
+        {
+            .addFound(fact)
+            return
+        }
+
+        for type in .lost
+        {
+            var item = fact
+            if fact.kind == .Keeps
+            {
+                item.source.bytes = type
+            }
+            else
+            {
+                item.place.bytes = type
+            }
+
+            .addFound(item)
+        }
+    }
+
+    // Returns whether one that looks for bytes in a value of a type does not find them, though each value has some.
+    private mtd hidesBytes(type: TypeId, bytes: TypeId)->bool => type != Native.Invalid and not .types.holds(type, bytes)
+
+    // Returns whether a place is an address that shows a region of numbers, and not an object that leads to it. `type` is that of a
+    // field, or `Invalid` for a parameter, whose place is already what it shows.
+    private mtd isViewOf(place: *const MemoryPlace, type: TypeId, region: u32)->bool
+    {
+        if place.region == NoValue
+        {
+            return false
+        }
+
+        let found = .graph.find(place.region)
+        if found == region
+        {
+            return true
+        }
+
+        let kind = .program!.types.storageKind(type)
+        if type == Native.Invalid or
+           place.first == AnyOffset or
+           not (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
+        {
+            return false
+        }
+
+        let word = .graph.wordOf(found, place.first)
+        return word != NoValue and .graph.find(.graph.words[word].target) == region
+    }
+
     private mtd judgeStore(store: *const MemoryStore)
     {
-        let signature = .signatures!.of(.index)
-        .climbGoal = .Outside
+        .storeGoal.flags = .Local
+        .climbGoal       = .Outside
         .climb(store.target.region, store.target.first, store.target.size, [])
         .climbGoal = .All
         var goal: MemoryRoot
@@ -1545,7 +1691,16 @@ impl MemoryChecker
             return
         }
 
-        .showStored(store, ref goal)
+        .storeGoal = goal
+        .judgeStoreIn(store, ref goal)
+    }
+
+    // Judges what a store shows, once the place that it goes to is known to be outside of the function.
+    private mtd judgeStoreIn(store: *const MemoryStore, goal: *const MemoryRoot)
+    {
+        let signature = .signatures!.of(.index)
+
+        .showStored(store, goal)
         if .canBeOwn(store)
         {
             .climbGoal = .Own
@@ -1558,7 +1713,17 @@ impl MemoryChecker
             }
         }
 
-        if not signature.isInferred and (goal.flags != .Result or goal.index == 1) and not .canBeWrong(store, ref goal)
+        let numbers = goal.index != 1 and not signature.isInferred ? .lostBytes(store) : Native.Invalid
+        if numbers != Native.Invalid
+        {
+            .reportAt(.StrictErrUntrustedOperation, .placeOfRead(store.at, 0), {"type", String.from(.program!.typeName(numbers))})
+            .resultShows.add(.graph.find(store.source))
+            return
+        }
+
+        if not signature.isInferred and
+           (goal.flags != .Result or goal.index == 1) and
+           not .canBeWrong(store, goal)
         {
             if goal.flags == .Result
             {
@@ -1566,6 +1731,11 @@ impl MemoryChecker
             }
 
             return
+        }
+
+        if signature.isInferred
+        {
+            .readLost(store)
         }
 
         if goal.flags != .Result or goal.index == 1 or signature.isInferred
@@ -1588,7 +1758,277 @@ impl MemoryChecker
             return
         }
 
-        .judgeKeeps(store, ref goal)
+        .judgeKeeps(store, goal)
+    }
+
+    // Judges the views of an object that the function made, when a store gives this object to somebody else: they go with it.
+    //
+    // The clause that names the place says what the object itself has, and the callers know no more: `BehindMade` tells it apart.
+    private mtd judgeCarried(store: *const MemoryStore)
+    {
+        let start = .graph.find(store.source)
+        if not .hasMade or .storeGoal.flags == .Local or not .isMade(start)
+        {
+            return
+        }
+
+        if .carriesNothingNew(start, store)
+        {
+            return
+        }
+
+        let types = ref .program!.types
+        let maker = .graph.regions[start].type
+        let isFar = store.behind != .Nothing or
+                    maker == Native.Invalid or
+                    types.plainOf(store.type) != types.plainOf(maker)
+        let place = mixed(mixed(cast(u64, .graph.find(store.target.region)), store.target.first), store.target.size)
+        let key   = mixed(place, cast(u64, start) << 1 | (isFar ? 1_u64 : 0))
+        if .carriedTo.contains(key)
+        {
+            return
+        }
+
+        .carriedTo.set(key, 1)
+        // A view that is judged replaces the source of this store.
+        var one = deref store
+        one.size   = WholeSize
+        one.base   = NoValue
+        one.given  = NoValue
+        one.callee = NoValue
+        one.maker  = maker
+        .walkFrom(start, ref one, isFar)
+    }
+
+    // Judges a view that goes with an object. Returns whether nothing is wrong yet: one mistake is enough for the store.
+    private mtd judgeView(one: *MemoryStore, view: *const CarriedView, isFar: bool, said: u64)->bool
+    {
+        let goal = .storeGoal
+        one.source = view.region
+        one.first  = view.first
+        one.type   = .graph.regions[view.region].type
+        one.behind = isFar ? BehindMade.Several : view.behind
+        .judgeStoreIn(one, ref goal)
+        return .findings!.count == said and not .graph.isOver()
+    }
+
+    // Finds the parameters that each object of the function carries: those that its views, and the ones of the objects that it shows, come from.
+    //
+    // It reads the objects again as long as one has more than before, in both orders, since an object can show one that is before it or after.
+    private mtd readCarried()
+    {
+        .hasCarried = true
+        let count = .graph.regions.count
+        reset(ref .carries, 2 * count, 0_u64)
+        .madeList.clear()
+        for i in count where .graph.ups[i] == i and .rootsOf[2 * i] & MadeBit != 0
+        {
+            .madeList.add(cast(u32, i))
+        }
+
+        var isMore = true
+        var isBack: bool
+        while isMore and not .graph.isOver()
+        {
+            isMore = false
+            for k in .madeList.count
+            {
+                let region = .madeList[isBack ? .madeList.count - 1 - k : k]
+                isMore = .readCarriedOf(region) or isMore
+            }
+
+            isBack = not isBack
+        }
+    }
+
+    // Adds to what an object carries what its addresses and its places carry now. Returns whether this is more than before.
+    private mtd readCarriedOf(region: u32)->bool
+    {
+        var plain = .carries[2 * region]
+        var shown = .carries[2 * region + 1]
+        var word  = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item = .graph.words[word]
+            let next = .graph.find(item.target)
+            word         = item.next
+            .graph.steps += 1
+            if item.use == .None or item.offset == HeadOffset
+            {
+                continue
+            }
+
+            if item.use != .Owned
+            {
+                plain |= .rootsOf[2 * next] & ~MadeBit
+                shown |= .rootsOf[2 * next + 1] & ~MadeBit
+            }
+
+            if .rootsOf[2 * next] & MadeBit != 0
+            {
+                plain |= .carries[2 * next]
+                shown |= .carries[2 * next + 1]
+            }
+        }
+
+        var link = .graph.regions[region].firstLink
+        while link != NoValue
+        {
+            let part = .graph.links[link]
+            let next = .graph.find(part.region)
+            link         = part.next
+            .graph.steps += 1
+            if part.kind == .Inside and .rootsOf[2 * next] & MadeBit != 0
+            {
+                plain |= .carries[2 * next]
+                shown |= .carries[2 * next + 1]
+            }
+        }
+
+        let isMore = plain != .carries[2 * region] or shown != .carries[2 * region + 1]
+        .carries[2 * region]     = plain
+        .carries[2 * region + 1] = shown
+        return isMore
+    }
+
+    // Returns whether what an object carries can go in the place of a store, or was already refused for this instruction.
+    private mtd carriesNothingNew(region: u32, store: *const MemoryStore)->bool
+    {
+        if not .hasCarried
+        {
+            .readCarried()
+        }
+
+        let plain = .carries[2 * region]
+        let shown = .carries[2 * region + 1]
+        let goal  = .storeGoal
+        if plain == 0 and shown & ~OwnBit == 0
+        {
+            return true
+        }
+
+        if goal.flags == .Result or
+           plain & OwnBit != 0 or
+           .signatures!.of(.index).isInferred or
+           (plain | shown) & 1_u64 << LastParam != 0
+        {
+            return false
+        }
+
+        var one = deref store
+        one.behind = .Several
+        for index in LastParam where (plain | shown) & 1_u64 << index != 0
+        {
+            if goal.flags & .Param and goal.index == index and plain & 1_u64 << index == 0
+            {
+                continue
+            }
+
+            if not .toldStores.contains(keyOfAnswer(ref one, ref goal, index, .answerOf(ref one, ref goal, index, plain & 1_u64 << index == 0)))
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Lets a walk go through a region, when the function made it. It goes again through one that is now further than it was.
+    private mtd goThrough(region: u32, level: u8, seen: *Array!{u32})
+    {
+        if .isMade(region) and .levelOf[region] < level
+        {
+            .levelOf[region] = level
+            seen.add(region)
+        }
+    }
+
+    // Judges the views that go with an object that the function made: its own ones, and those of the other such objects that it shows.
+    private mtd walkFrom(start: u32, one: *MemoryStore, isFar: bool)
+    {
+        const NearLevel = 1_u8     // In the object, or in what it owns
+        const FarLevel  = 2_u8
+        let said = .findings!.count
+        for ref walk in .walks where walk.start == start
+        {
+            for i in walk.first until walk.first + walk.count
+            {
+                let view = .carried[i]
+                if not .judgeView(one, ref view, isFar, said)
+                {
+                    return
+                }
+            }
+
+            return
+        }
+
+        if .levelOf.count != .graph.regions.count
+        {
+            reset(ref .levelOf, .graph.regions.count, 0_u8)
+        }
+
+        let first   = .carried.count
+        var isRight = true
+        var seen: Array!{u32}
+        seen.add(start)
+        .levelOf[start] = NearLevel
+        while isRight and not seen.isEmpty()
+        {
+            let region = seen.popBack()
+            let level  = .levelOf[region]
+            var word   = .graph.regions[region].firstWord
+            while isRight and word != NoValue
+            {
+                let item = .graph.words[word]
+                let next = .graph.find(item.target)
+                word         = item.next
+                .graph.steps += 1
+                if item.use == .None or item.offset == HeadOffset
+                {
+                    continue
+                }
+
+                let other = (.rootsOf[2 * next] | .rootsOf[2 * next + 1]) & ~MadeBit
+                if item.use != .Owned and other != 0
+                {
+                    let view = CarriedView{next, item.shift, level == NearLevel ? BehindMade.One : BehindMade.Several}
+                    let key  = mixed(mixed(mixed(cast(u64, start) << 32 | next, item.shift), cast(u8, view.behind)), said << 32 | one.at)
+                    if not .carriedTo.contains(key)
+                    {
+                        .carriedTo.set(key, 1)
+                        .carried.add(view)
+                        isRight = .judgeView(one, ref view, isFar, said)
+                    }
+                }
+
+                .goThrough(next, item.use == .Owned ? level : FarLevel, ref seen)
+            }
+
+            // What a call found is a part of these places, which have the addresses.
+            var link = .graph.regions[region].firstLink
+            while link != NoValue
+            {
+                let part = .graph.links[link]
+                let next = .graph.find(part.region)
+                link         = part.next
+                .graph.steps += 1
+                if part.kind == .Inside
+                {
+                    .goThrough(next, level, ref seen)
+                }
+            }
+        }
+
+        reset(ref .levelOf, .graph.regions.count, 0_u8)
+        if isRight
+        {
+            .walks.add({start, first, .carried.count - first})
+        }
+        else
+        {
+            .carried.resize(first)
+        }
     }
 
     // Judges the views of what the result owns, as an object of an `Own`: the result takes them all at once, and no store has them one by one.
@@ -1744,7 +2184,7 @@ impl MemoryChecker
         {
             for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
             {
-                .addFound(StrictFact{kind: .Result, place: .factOf(root, false), isView: root.shown != NoValue})
+                .addShown(StrictFact{kind: .Result, place: .factOf(root, false), isView: root.shown != NoValue, isMade: store.behind != .Nothing})
             }
 
             return
@@ -1758,7 +2198,7 @@ impl MemoryChecker
                 for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
                     let known = placeOf(.program, info, written)
-                    let place = .resolveKnown(ref known)
+                    let place = .typedPlace(ref known)
                     if place.region != NoValue
                     {
                         places.add(place)
@@ -1772,6 +2212,11 @@ impl MemoryChecker
             {
                 places.add(.paramPlace[i])
             }
+        }
+
+        if store.behind != .Nothing and not .isTiedByResult(store, places.toSlice())
+        {
+            places.clear()
         }
 
         .climb(store.source, store.first, store.size, places.toSlice(), store.base)
@@ -1834,12 +2279,14 @@ impl MemoryChecker
         let info      = unwrap .info
         for ref root in .climbed where root.flags & .Param
         {
-            if signature.isInferred and info.isClosure and (goal.flags & .Param and goal.index == info.paramCount or root.index == info.paramCount)
+            if signature.isInferred and
+               info.isClosure and
+               (goal.flags & .Param and goal.index == info.paramCount or root.index == info.paramCount)
             {
                 let isSame = goal.flags & .Param and goal.index == root.index
                 if not isSame or goal.first != root.first or goal.first == AnyOffset
                 {
-                    .addFound(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
+                    .addShown(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
                 }
 
                 continue
@@ -1869,7 +2316,7 @@ impl MemoryChecker
                     source.type  = .paramPlace[root.index].type
                 }
 
-                .addFound(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: source})
+                .addShown(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: source, isMade: store.behind != .Nothing})
                 continue
             }
 
@@ -1964,7 +2411,11 @@ impl MemoryChecker
             var at = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
             for i in info.paramCount
             {
-                if i == param and event.wayFirst != AnyOffset and at < args.count and .isAddress(args[at]) and .sharesWay(ref event, args[at], .program.params[info.firstParam + i].type)
+                if i == param and
+                   event.wayFirst != AnyOffset and
+                   at < args.count and
+                   .isAddress(args[at]) and
+                   .sharesWay(ref event, args[at], .program.params[info.firstParam + i].type)
                 {
                     .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
                     break
@@ -2238,7 +2689,7 @@ impl MemoryChecker
 
         let owner = .graph.find(root.region)
         var isFound: bool
-        var link = .graph.regions[.graph.find(root.shown)].firstLink
+        var link  = .graph.regions[.graph.find(root.shown)].firstLink
         while link != NoValue
         {
             let list = .graph.find(.graph.links[link].region)
@@ -2464,7 +2915,8 @@ func samePlace(left, right: *const StrictPlace)->bool
        left.index != right.index or
        left.type != right.type or
        left.count != right.count or
-       left.isDeep != right.isDeep
+       left.isDeep != right.isDeep or
+       left.bytes != right.bytes
     {
         return false
     }
@@ -2476,3 +2928,6 @@ func samePlace(left, right: *const StrictPlace)->bool
 
     return true
 }
+
+// Returns whether a type is a number of one byte, as which any number can be read.
+func isByte(type: TypeId)->bool => type == Native.U8 or type == Native.S8

@@ -97,6 +97,8 @@ enum IntrinsicKind: u8
     VecClmul2XorPair             // `Swag.vecCarrylessMul2XorPair`
     VecClmul2XorQuad             // `Swag.vecCarrylessMul2XorQuad`
     VecCarrylessProductSum16     // `Swag.vecCarrylessProductSum16`
+    VecCross                     // `Swag.vecCross`
+    VecDot                       // `Swag.vecDot`
     VecDotAddPairs               // `Swag.vecDotAddPairs`
     VecGather                    // `Swag.vecGather`
     VecHalfHi                    // `Swag.vecHalfHi`
@@ -104,6 +106,7 @@ enum IntrinsicKind: u8
     VecInterleaveHi              // `Swag.vecInterleaveHi`
     VecInterleaveLo              // `Swag.vecInterleaveLo`
     VecJoin                      // `Swag.vecJoin`
+    VecLength                    // `Swag.vecLength`
     VecMask                      // `Swag.vecMask`
     VecMadd                      // `Swag.vecMulAddPairs`
     VecMaddUBS                   // `Swag.vecMulAddPairsSat`
@@ -113,6 +116,7 @@ enum IntrinsicKind: u8
     VecMultiplyAdd52Low          // `Swag.vecMultiplyAdd52Low`
     VecPackSS                    // `Swag.vecNarrowSatS`
     VecPackUS                    // `Swag.vecNarrowSatU`
+    VecNormalized                // `Swag.vecNormalized`
     VecPerm                      // `Swag.vecPermute`
     VecReduceAdd                 // `Swag.vecReduceAdd`
     VecReduceAnd                 // `Swag.vecReduceAnd`
@@ -246,6 +250,8 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.VecClmul2XorPair,         "vecCarrylessMul2XorPair",  5, 5},
     {.VecClmul2XorQuad,         "vecCarrylessMul2XorQuad",  3, 5},
     {.VecCarrylessProductSum16, "vecCarrylessProductSum16", 4, 4},
+    {.VecCross,                 "vecCross",                 2, 2},
+    {.VecDot,                   "vecDot",                   2, 2},
     {.VecDotAddPairs,           "vecDotAddPairs",           3, 3},
     {.VecGather,                "vecGather",                2, 2},
     {.VecHalfHi,                "vecHalfHi",                1, 1},
@@ -253,6 +259,7 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.VecInterleaveHi,          "vecInterleaveHi",          2, 2},
     {.VecInterleaveLo,          "vecInterleaveLo",          2, 2},
     {.VecJoin,                  "vecJoin",                  2, 2},
+    {.VecLength,                "vecLength",                1, 1},
     {.VecMask,                  "vecMask",                  1, 1},
     {.VecMadd,                  "vecMulAddPairs",           2, 2},
     {.VecMaddUBS,               "vecMulAddPairsSat",        2, 2},
@@ -262,6 +269,7 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.VecMultiplyAdd52Low,      "vecMultiplyAdd52Low",      3, 3},
     {.VecPackSS,                "vecNarrowSatS",            2, 2},
     {.VecPackUS,                "vecNarrowSatU",            2, 2},
+    {.VecNormalized,            "vecNormalized",            1, 1},
     {.VecPerm,                  "vecPermute",               2, 2},
     {.VecReduceAdd,             "vecReduceAdd",             1, 1},
     {.VecReduceAnd,             "vecReduceAnd",             1, 1},

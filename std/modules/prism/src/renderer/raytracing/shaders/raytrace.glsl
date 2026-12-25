@@ -58,6 +58,7 @@ struct TraceFrameData
 
 const uint TraceFrameEmittersLit = 2u;     // The emissive pass lights the surfaces of the image.
 const uint TraceFrameSparseEmitters = 4u;
+const uint TraceFramePanorama = 8u;
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
 PRISM_BUFFER(TraceVertices) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceVertexBuffers);
@@ -1445,12 +1446,14 @@ struct TraceLightSample
 
 // Returns the irradiance-scaled radiance from punctual light `index` toward `position`, with its
 // direction and distance, after KHR_lights_punctual.
-TraceLightSample tracePunctual(uint index, vec3 position)
+TraceLightSample tracePunctual(uint index, vec3 position, bool bounce)
 {
     vec4 p0 = tracePunctualTexel(index * 4u);
     vec4 p1 = tracePunctualTexel(index * 4u + 1u);
     vec4 p2 = tracePunctualTexel(index * 4u + 2u);
     vec4 p3 = tracePunctualTexel(index * 4u + 3u);
+    if (bounce)
+        p2.rgb *= 1.0 + p3.z;
     uint kind = floatBitsToUint(p1.w);
     TraceLightSample result;
     if (kind == TraceLightDirectional)
@@ -1466,6 +1469,14 @@ TraceLightSample tracePunctual(uint index, vec3 position)
     result.direction  = toLight / distance;
     result.distance   = distance;
     float attenuation = 1.0 / (distance * distance);
+    if (p2.w > 0.0)
+    {
+        // Approximate a finite emitter by an equal-area disk. Its projected
+        // solid angle approaches pi at contact instead of diverging.
+        float facing = dot(p1.xyz, -result.direction);
+        float cosine = p3.w > 0.0 ? abs(facing) : max(facing, 0.0);
+        attenuation = cosine / (distance * distance + p2.w / 3.14159265);
+    }
     if (p0.w > 0.0)
         attenuation *= clamp(1.0 - pow(distance / p0.w, 4.0), 0.0, 1.0);
     if (kind == TraceLightSpot)
@@ -1476,6 +1487,11 @@ TraceLightSample tracePunctual(uint index, vec3 position)
 
     result.radiance = p2.rgb * attenuation;
     return result;
+}
+
+TraceLightSample tracePunctual(uint index, vec3 position)
+{
+    return tracePunctual(index, position, false);
 }
 
 // Allow for rounding along the normal. A large translation parallel to a surface

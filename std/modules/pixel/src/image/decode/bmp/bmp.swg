@@ -116,7 +116,8 @@ struct Masks
 // Decodes Windows BMP/DIB images, including palettes, bitfields, and RLE data.
 internal struct Decoder {}
 
-func rowStride(width: s32, bitCount: u16)->u64 => ((cast(u64, width) * cast(u64, bitCount) + 31) / 32) * 4
+func rowStride(width: s32, bitCount: u16)->u64
+    where never writes => ((cast(u64, width) * cast(u64, bitCount) + 31) / 32) * 4
 
 // Bytes that a packed picture needs. Some files omit the padding of their last row.
 func packedBytes(width: s32, bitCount: u16, height: s32)->u64

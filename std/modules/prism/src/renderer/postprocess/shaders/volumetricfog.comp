@@ -258,7 +258,7 @@ FogLight fogLight(uint index)
     light.direction   = uintBitsToFloat(t1.xyz);
     light.kind        = t1.w & 0xFFu;
     light.twoSided    = (t1.w & 0x100u) != 0u;
-    light.intensity   = uintBitsToFloat(t2.xyz);
+    light.intensity   = uintBitsToFloat(t2.xyz) * (1.0 + uintBitsToFloat(t1.w & 0xFFFF0000u));
     light.shadowView  = t2.w;
     light.spotScale   = uintBitsToFloat(t3.x);
     light.spotOffset  = uintBitsToFloat(t3.y);
@@ -538,8 +538,8 @@ float localVisibility(ScreenView view, FogLight light, vec3 fromLight)
 
 // Returns the illuminance the local `light` brings to a point `toLight` away from it, as a point
 // light at its center: the windowed inverse square law, the spot cone, and the facing of a rect
-// or disk. The distance stops at the light's size, or at a hundredth of its range, so that the
-// medium around it does not burn.
+// or disk. Bound the near field by the projected source area for panels
+// and by the minimum distance for punctual lights.
 vec3 localIlluminance(FogLight light, vec3 toLight)
 {
     float distance = length(toLight);
@@ -563,6 +563,10 @@ vec3 localIlluminance(FogLight light, vec3 toLight)
     {
         float facing = dot(light.direction, -direction);
         float area = light.kind == FogLightRect ? 4.0 * light.extentX * light.extentY : Pi * light.extentX * light.extentX;
+        // A finite source subtends a bounded solid angle even in its own
+        // froxel. Use the same equal-area disk as the diffuse ray pass.
+        // Clamping distance to the longer half-axis flattened strip lights.
+        d2 = max(distance * distance + area / Pi, 1e-6);
         window *= area * (light.twoSided ? abs(facing) : max(facing, 0.0));
     }
 
@@ -875,10 +879,14 @@ void main()
         vec4 cell = texelFetch(prismTextures3D[nonuniformEXT(pc.source)], ivec3(column, z), 0);
         float end = fogSliceDepth(float(z + 1u), slices, near, pc.far);
         float extinction = max(cell.a, 1e-7);
-        float segment = exp(-extinction * (end - start) * rayLength);
+        float lengthInCell = (end - start) * rayLength;
+        float optical = extinction * lengthInCell;
+        float segment = exp(-optical);
+        // Avoid cancellation of 1-exp(-x) in thin, brightly lit slices.
+        float integral = optical < 0.001 ? lengthInCell * (1.0 - 0.5 * optical) : (1.0 - segment) / extinction;
 
         // The light scattered along the slice, attenuated within it, after Hillaire (2015).
-        light += transmittance * cell.rgb * ((1.0 - segment) / extinction);
+        light += transmittance * cell.rgb * integral;
         transmittance *= segment;
         start = end;
         imageStore(prismImage(prismVolumesRgba16f, pc.destination), ivec3(column, z), vec4(min(light, vec3(65504.0)), transmittance));

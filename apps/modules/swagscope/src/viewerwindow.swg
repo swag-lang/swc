@@ -472,6 +472,7 @@ func reportViewerLoadingChanged(view: *Wnd)
         window.workspace?.updateMediaViewport(window)
         if window.currentView == view
         {
+            window.selectLoadedSearchMatch()
             if window.sceneSlidesPaused and view is Viewers.Picture.Panel
             {
                 window.setPicturePlaying(false)

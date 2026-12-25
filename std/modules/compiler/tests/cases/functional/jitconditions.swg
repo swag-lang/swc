@@ -198,3 +198,42 @@ impl ConditionWriter
         }
     }
 }
+
+// The numbers around a limit, which a comparison can move by one, in a selection and in a truth value.
+#test
+{
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        let last = Swag.U64.Max >> (64 - 8 * cast(u32, sizeOf(type)))
+        for limit in [0_u64, 1, 25, 0x7E, 0x7F, 0x80, 0x7FFF, 0x7FFF_FFFF, 0x8000_0000, last >> 1, (last >> 1) + 1, last - 1, last]
+        {
+            if limit > last
+            {
+                continue
+            }
+
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64])
+            let bound = b.op(.Const, type, imm: limit)
+            var sum   = 1_u32
+            for i in 4
+            {
+                let input = b.op(.Add, .I64, b.op(.And, .I64, 0, b.integer(.I64, 1)), b.integer(.I64, cast(s64, i) - 2))
+                let value = b.op(.Add, type, type == .I64 ? input : b.op(.Truncate, type, input), bound)
+                for op in [IrOp.LtU, .LeU, .LtS, .LeS]
+                {
+                    for isTurned in [false, true]
+                    {
+                        let truth  = b.op(op, type, isTurned ? bound : value, isTurned ? value : bound)
+                        let picked = b.op(.Select, .I64, 1, 2, b.op(op, type, isTurned ? bound : value, isTurned ? value : bound))
+                        sum = b.op(.Mul, .I64, b.op(.Add, .I64, b.op(.Xor, .I64, sum, picked), b.op(.ExtendU, .I64, truth)), b.integer(.I64, 5))
+                    }
+                }
+            }
+
+            b.ret(sum)
+            Swag.require(verifyModule(ref module).isValid())
+            Swag.require(checkModule(ref module), Format.toString("% bytes, limit %", sizeOf(type), limit).toString())
+        }
+    }
+}

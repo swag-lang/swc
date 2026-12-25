@@ -725,6 +725,7 @@ func checkRandomModule(seed: u64, level: OptimizationLevel, sharesSlots = false)
     optimizeModule(ref module, level)
     if sharesSlots
     {
+        carryCopies(ref module, 1)
         shareSlots(ref module, 1)
     }
 

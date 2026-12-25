@@ -1122,6 +1122,11 @@ private impl ValueNumbering
             let third = .numberOf(cast(u32, inst.imm))
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), third | cast(u64, inst.detail) << 32)
 
+        case .DivU, .RemU:
+
+            // What is known of the dividend holds where the source divides, and not for the same division elsewhere.
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), inst.detail)
+
         case .Select, .MulAddF:
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
 
@@ -1962,6 +1967,14 @@ private impl ValueNumbering
                 return .simplifyUnary(inst)
             }
 
+            // `x - (x & -8)` is `x & 7`.
+            let mask = factB.op == .And and (factB.a == a or factB.b == a) ? .constantOf(factB.a == a ? factB.b : factB.a) : Folded{}
+            if mask.isKnown
+            {
+                inst.op = .And
+                inst.b  = .constant(type, ~mask.bits & maskOf(type))
+            }
+
         case .Add:
 
             // `(x - y) + y`
@@ -2249,6 +2262,13 @@ private impl ValueNumbering
             if bits == lowest
             {
                 return .numberOfConstant(.I8, 0)
+            }
+
+            // The lane of a mask, which is `-1` or `0`, is below zero where its comparison holds.
+            let widened = fact.op == .Neg ? .facts[fact.a] : fact
+            if bits == 0 and fact.op == .Neg and widened.op == .ExtendU and .facts[widened.a].isBool
+            {
+                return widened.a
             }
 
         case .LeS:

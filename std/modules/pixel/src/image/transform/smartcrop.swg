@@ -168,26 +168,30 @@ impl Image
     // Build luminance & saturation once (used by saliency and, indirectly, edge)
     mtd const extractLumSat(lum: *Array!{f32}, sat: *Array!{f32})
     {
-        var f   = {lum: lum, sat: sat}
-        let mec = cast #unconst (*Image, me)
-        mec.visitPixels(ref f)
+        let image = me
+        let width = Math.max(cast(u64, .width), 1)
+        let lums  = Swag.partsOf(lum.toSlice(), width)
+        let sats  = Swag.partsOf(sat.toSlice(), width)
+        parallel for |image, const lums, const sats| row in cast(u64, image.height)
         {
-            let p      = image.pixelColor(x, y)
-            let params = cast(*#decltype(f), unwrap userData)
+            let lumRow = lums[row]
+            let satRow = sats[row]
+            for x in lumRow.count
+            {
+                let p = image.pixelColor(cast(s32, x), cast(s32, row))
 
-            // linear luminance
-            let lumBuf = params.lum.storage()
-            lumBuf[index] = p.relativeLuminance()
+                // linear luminance
+                lumRow[x] = p.relativeLuminance()
 
-            // saturation in sRGB
-            let rs     = p.r / 255.0
-            let gs     = p.g / 255.0
-            let bs     = p.b / 255.0
-            let maxC   = Math.max(rs, gs, bs)
-            let minC   = Math.min(rs, gs, bs)
-            let eps    = 1e-6_f32
-            let satBuf = params.sat.storage()
-            satBuf[index] = (maxC > 0.0) ? ((maxC - minC) / (maxC + eps)) : 0.0
+                // saturation in sRGB
+                let rs   = p.r / 255.0
+                let gs   = p.g / 255.0
+                let bs   = p.b / 255.0
+                let maxC = Math.max(rs, gs, bs)
+                let minC = Math.min(rs, gs, bs)
+                let eps  = 1e-6_f32
+                satRow[x] = (maxC > 0.0) ? ((maxC - minC) / (maxC + eps)) : 0.0
+            }
         }
     }
 

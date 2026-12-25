@@ -172,6 +172,9 @@ internal struct Optimizer
     places:    PlaceKeeper
     reuser:    PlaceReuser
     guards:    GuardProver
+    bits:      BitCounter
+    bases:     BaseMerger
+    previous:  StepReader
     products:  ProductNarrower
     safeLoops: LoopGuardMover
     copies:    CopyCoalescer
@@ -183,6 +186,7 @@ internal struct Optimizer
     threader:  JumpThreader
     divisions: DivisionMerger
     reducer:   StrengthReducer
+    strides:   StrideReducer
 
     uses:      ParameterFinder
     arguments: Array!{IrValue}
@@ -328,6 +332,7 @@ internal impl Optimizer
 
         if level == .Full
         {
+            .countBits(module, function)
             .removeGuards(module, function)
             .unrollLoops(module, function)
             .splitEdges(module, function)
@@ -379,6 +384,12 @@ internal impl Optimizer
         }
 
         .graph.build(function)
+        if level == .Full and .previous.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            .graph.build(function)
+        }
+
         if level == .Full and .early.run(function, ref .graph)
         {
             .graph.forgetValues()
@@ -399,6 +410,16 @@ internal impl Optimizer
             }
 
             .mergeSlots(module, function)
+        }
+
+        if level == .Full
+        {
+            .graph.findLoops()
+            if .bases.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+                .graph.build(function)
+            }
         }
 
         .copies.run(function, ref .graph)
@@ -593,6 +614,19 @@ internal impl Optimizer
         return true
     }
 
+    // Without the loop, what comes after it can be known.
+    mtd countBits(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        if .bits.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+    }
+
     // Removes the tests that always pass, with what only they need.
     mtd removeGuards(module: *IrModule, function: *IrFunction)
         where ends .cfg
@@ -607,6 +641,12 @@ internal impl Optimizer
             discard .cfg.run(function)
             .deadCode.run(module, function)
             discard .cfg.run(function)
+            if .guards.hasDivided
+            {
+                .numberValues(module, function)
+                discard .cfg.run(function)
+            }
+
             .graph.build(function)
             if .products.run(function, ref .graph)
             {
@@ -750,6 +790,14 @@ internal impl Optimizer
         }
 
         if .reducer.run(function, ref .graph)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .strides.run(function, ref .graph)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

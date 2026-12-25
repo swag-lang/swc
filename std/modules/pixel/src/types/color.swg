@@ -134,6 +134,7 @@ impl Color
     // Returns the normalized components as a vector whose `w` is alpha and `x`, `y`, `z` are red, green, blue.
     #[Inline, ConstExpr]
     mtd const toVector4()->Math.Vector4
+        where never writes
     {
         var result: #returntype
         result.w = .a / 255.0

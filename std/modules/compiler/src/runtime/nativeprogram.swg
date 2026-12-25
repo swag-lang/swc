@@ -350,6 +350,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         if options.level == .Full and not options.hasDebugInfo
         {
             splitEntries(module, isWindows, options.workers)
+            carryCopies(module, options.workers)
             shareSlots(module, options.workers)
         }
     }

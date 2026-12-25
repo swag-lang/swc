@@ -107,12 +107,12 @@ impl Image
            (format == .RGBF16 and dstImage.pixelFormat == .RGBAF16) or
            (format == .RGBF32 and dstImage.pixelFormat == .RGBAF32)
         {
-            let src = me
-            let dst = dstImage
-            parallel for |src, dst, format| row in cast(u64, .height)
+            let src: *const Image = me
+            let rows = dstImage.storedRows()
+            parallel for |src, rows, format| row in rows.count()
             {
                 let input  = src.pixels.storage() + row * cast(u64, src.rowStride)
-                let output = dst.pixels.storage() + row * cast(u64, dst.rowStride)
+                let output = rows[row].buffer
                 let width  = cast(u64, src.width)
                 switch format
                 {
@@ -136,41 +136,41 @@ impl Image
                         dstImage.pixelFormat == .RGBA8
         if not srcLegacy or not dstLegacy or .alphaMode != dstImage.alphaMode
         {
-            var genericContext = {src: me, dst: dstImage, encodes: encodes and not keepSamples}
-            parallel for |ref genericContext| parIndex in cast(u64, .height)
+            let src: *const Image = me
+            let dst               = dstImage.geometry()
+            let rows              = dstImage.storedRows()
+            let encodesLight      = encodes and not keepSamples
+            parallel for |src, const dst, rows, encodesLight| row in rows.count()
             {
-                let row    = cast(u32, parIndex)
-                let params = ref genericContext
-                let src    = cast(*const Image, params.src)
-                let dst    = cast(*Image, params.dst)
-                let srcRow = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
-                let dstRow = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
-                for x in src.width
+                let from    = src.pixelFormat
+                let into    = dst.pixelFormat
+                let isLight = encodesLight
+                var source  = src.pixels.storage() + row * cast(u64, src.rowStride)
+                var target  = rows[row].buffer
+                for src.width
                 {
-                    let source = srcRow + cast(u64, x) * src.bytesPerPixel
-                    let target = dstRow + cast(u64, x) * dst.bytesPerPixel
-                    var value  = readLogicalPixelValue(source, src.pixelFormat, src.alphaMode)
-                    if params.encodes
+                    var value = readLogicalPixelValue(source, from, src.alphaMode)
+                    if isLight
                     {
-                        value = encodeLight(value, dst.pixelFormat)
+                        value = encodeLight(value, into)
                     }
 
-                    writeLogicalPixelValue(target, dst.pixelFormat, dst.alphaMode, value)
+                    writeLogicalPixelValue(target, into, dst.alphaMode, value)
+                    source += src.bytesPerPixel
+                    target += dst.bytesPerPixel
                 }
             }
 
             return
         }
 
-        var context = {src: me, dst: dstImage}
-        parallel for |ref context| parIndex in cast(u64, .height)
+        let src: *const Image = me
+        let dst  = dstImage.geometry()
+        let rows = dstImage.storedRows()
+        parallel for |src, const dst, rows| row in rows.count()
         {
-            let row          = cast(u32, parIndex)
-            let params       = ref context
-            let src          = cast(*const Image, params.src)
-            let dst          = cast(*Image, params.dst)
-            let srcRow       = src.pixels.storage() + cast(u64, row) * cast(u64, src.rowStride)
-            let dstRow       = dst.pixels.storage() + cast(u64, row) * cast(u64, dst.rowStride)
+            let srcRow       = src.pixels.storage() + row * cast(u64, src.rowStride)
+            let dstRow       = rows[row].buffer
             let srcBlueFirst = src.pixelFormat == .BGR8 or src.pixelFormat == .BGRA8
             let dstBlueFirst = dst.pixelFormat == .BGR8 or dst.pixelFormat == .BGRA8
             let swapColors   = srcBlueFirst != dstBlueFirst

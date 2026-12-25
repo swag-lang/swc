@@ -283,18 +283,32 @@ struct TracedLight
     direction:  Vector3
     kind:       u32
     radiance:   Vector3
-    unused:     f32
+    area:       f32
     spotScale:  f32
     spotOffset: f32
-    padding:    [2] f32
+    indirectBias: f32
+    twoSided:     f32
 }
 
 impl TracedLight
 {
     func from(light: RenderLight)->TracedLight
     {
+        // A ray samples the center. Convert nits to on-axis candela here and apply
+        // the projected cosine at the hit. Punctual lights already store candela.
+        var area = 0_f32
+        if light.kind == .Rect
+        {
+            area = 4 * light.extentX * light.extentY
+        }
+        else if light.kind == .Disk
+        {
+            area = Math.ConstF32.Pi * light.extentX * light.extentX
+        }
+
+        let intensity = area > 0 ? light.radiance * area : light.radiance
         return {light.position, light.range, light.direction, cast(u32, light.kind),
-                light.radiance, 0, light.spotScale, light.spotOffset}
+                intensity, area, light.spotScale, light.spotOffset, light.indirectScale - 1, light.twoSided ? 1 : 0}
     }
 }
 
@@ -344,6 +358,7 @@ impl TraceFrameData
 {
     // Flags of `counts`, with the values of `raytrace.glsl`.
     const EmittersLitFlag    = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
+    const PanoramaFlag       = 8_u32     // The frame uses an explicit sky panorama.
     const SparseEmittersFlag = 4_u32     // Cosine rays seldom find the emitting surfaces.
 
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0

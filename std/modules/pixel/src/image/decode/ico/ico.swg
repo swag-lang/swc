@@ -82,7 +82,8 @@ func isPngSignature(p: [*] const u8, size: u64)->bool
            p[7] == 0x0A
 }
 
-func rowStride32(widthBits: u64)->u64 => ((widthBits + 31) / 32) * 4
+func rowStride32(widthBits: u64)->u64
+    where never writes => ((widthBits + 31) / 32) * 4
 
 func maskBit(andRow: [*] const u8, x: s32)->u32 => cast(u32, ((andRow[x / 8] >> cast(u32, (7 - (x & 7)))) & 1))
 

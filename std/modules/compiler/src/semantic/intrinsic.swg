@@ -12,6 +12,32 @@ private func lowerStringCmp(body: *Body, node: NodeId, list: [..] const u32, val
     return left.isError() or right.isError() ? Operand.error() : callLibrary(body, "equalTexts", [left, right], node)
 }
 
+// Returns whether an intrinsic computes a number from numbers, and thus also works on each lane of a vector.
+private func isOnNumbers(kind: IntrinsicKind)->bool
+{
+    switch kind
+    {
+    case .Min, .Max, .Abs, .Sqrt, .Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin,
+         .ACos, .ATan, .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd,
+         .FusedMulAdd, .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap:
+        return true
+
+    default: return false
+    }
+}
+
+// Lowers a call to an intrinsic on numbers.
+func lowerNumber(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    switch kind
+    {
+    case .Min, .Max: return lowerExtreme(body, node, list, values[0], values[1], kind == .Max)
+    case .Abs:       return lowerAbs(body, node, values[0])
+    case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap: return lowerBits(body, kind, node, list, values)
+    default:         return lowerMath(body, kind, node, list, values)
+    }
+}
+
 // Checks a call written `Swag.name(...)` and writes the code it stands for.
 func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
@@ -95,23 +121,15 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     body.locate(node)
-    if not values.isEmpty() and isVector(body.program, values[0].type) and hasVectorForm(kind)
+    if isOnNumbers(kind)
     {
-        return lowerNumberVector(body, kind, node, list, ref values)
+        return isVector(body.program, values[0].type)
+               ? lowerNumberVector(body, kind, node, list, ref values)
+               : lowerNumber(body, kind, node, list, ref values)
     }
 
     switch kind
     {
-    case .Min, .Max:
-        return lowerExtreme(body, node, list, values[0], values[1], kind == .Max)
-
-    case .Abs:
-        return lowerAbs(body, node, values[0])
-
-    case .Sqrt, .Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos, .ATan,
-         .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd, .FusedMulAdd:
-        return lowerMath(body, kind, node, list, ref values)
-
     case .MakeSlice, .MakeString:
         return lowerView(body, kind, node, list, ref values)
 
@@ -128,9 +146,6 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor,
          .AtomicXchg, .AtomicCmpXchg, .AtomicGet, .AtomicSet:
         return lowerAtomic(body, kind, node, list, ref values)
-
-    case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap:
-        return lowerBits(body, kind, node, list, ref values)
 
     case .KindOf:
         return lowerKindOf(body, values[0], list[0], node)
@@ -1105,7 +1120,7 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return count
     }
 
-    let type  = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.kind == .CString ? .Const : record.flags & .Const)
+    let type = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.kind == .CString ? .Const : record.flags & .Const)
     markRaw(body, .Slice, node)
     let first = body.scalar(values[0])
     checkElementRange(body, first, count, record.element == Native.Invalid ? 1_u64 : types.sizeOf(record.element))

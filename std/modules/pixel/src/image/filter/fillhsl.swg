@@ -144,10 +144,7 @@ public impl Image
                 pix += .bytesPerPixel
             }
 
-            .visitPixels(stride: .width)
-            {
-                Memory.copy(pix, cast([*] u8, image.pixels.storage()), cast(u64, image.width) * image.bytesPerPixel)
-            }
+            .repeatFirstRow()
 
         case .SaturationVert:
             var pms = {hsl: hsl, swapRB: swapRB}
@@ -203,10 +200,7 @@ public impl Image
                 pix += .bytesPerPixel
             }
 
-            .visitPixels(stride: .width)
-            {
-                Memory.copy(pix, cast([*] u8, image.pixels.storage()), cast(u64, image.width) * image.bytesPerPixel)
-            }
+            .repeatFirstRow()
 
         case .LightnessVert:
             var pms = {hsl: hsl, swapRB: swapRB}
@@ -262,10 +256,7 @@ public impl Image
                 pix += .bytesPerPixel
             }
 
-            .visitPixels(stride: .width)
-            {
-                Memory.copy(pix, cast([*] u8, image.pixels.storage()), cast(u64, image.width) * image.bytesPerPixel)
-            }
+            .repeatFirstRow()
 
         case .HueSaturation:
             var pms = {hsl: hsl, swapRB: swapRB}

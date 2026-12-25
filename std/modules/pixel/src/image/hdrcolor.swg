@@ -186,9 +186,18 @@ public impl HdrColor
     // The caller marks the image as [[Pixel.ColorEncoding.Linear]].
     mtd const storeRow(image: *Image, y: s32, red, green, blue: [*] const f32)
     {
-        Swag.assert(image.pixelFormat == .RGBF16 or image.pixelFormat == .GrayF16, "HDR rows need a binary16 image without alpha")
         Swag.assert(y >= 0 and y < image.height, "HDR row is outside the image")
-        let target = cast([*] u16, image.pixels.storage() + cast(u64, image.height - 1 - y) * cast(u64, image.rowStride))
+        let stride = cast(u64, image.rowStride)
+        let start  = cast(u64, image.height - 1 - y) * stride
+        .writeRow(image.pixels.toSlice()[start until start + stride], image, red, green, blue)
+    }
+
+    // Converts one row of coded samples into `output`, one row of `image`.
+    internal mtd const writeRow(output: [..] u8, image: *const Image, red, green, blue: [*] const f32)
+    {
+        Swag.assert(image.pixelFormat == .RGBF16 or image.pixelFormat == .GrayF16, "HDR rows need a binary16 image without alpha")
+        Swag.assert(output.count >= cast(u64, image.rowStride), "HDR row is shorter than one of the image")
+        let target = cast([*] u16, output.buffer)
         if image.pixelFormat == .GrayF16
         {
             for x in cast(u64, image.width)
@@ -219,12 +228,16 @@ public impl HdrColor
         image.convertTo(gray ? .Gray16 : .RGB16)
         var result = Image.create(image.width, image.height, gray ? .GrayF16 : .RGBF16)
         let color  = me
-        let output = ref result
-        parallel for |color, image, output, gray| row in image.height
+        let output = result.geometry()
+        let source: *const Image = image
+        let rows   = result.storedRows()
+        parallel for |color, source, const output, rows| row in rows.count()
         {
+            let image    = source
+            let gray     = image.pixelFormat == .Gray16
             let width    = cast(u64, image.width)
             let channels = gray ? 1_u64 : 3_u64
-            let source   = cast([*] const u16, image.pixels.storage() + cast(u64, image.height - 1 - cast(s32, row)) * cast(u64, image.rowStride))
+            let source   = cast([*] const u16, image.pixels.storage() + row * cast(u64, image.rowStride))
             var planes: Array!{f32}
             planes.resize(width * channels)
             for x in width
@@ -236,7 +249,7 @@ public impl HdrColor
             }
 
             let first = planes.storage()
-            color.storeRow(output, cast(s32, row), first, first + (gray ? 0 : width), first + (gray ? 0 : 2 * width))
+            color.writeRow(rows[row], ref output, first, first + (gray ? 0 : width), first + (gray ? 0 : 2 * width))
         }
 
         result.setColorEncoding(.Linear)

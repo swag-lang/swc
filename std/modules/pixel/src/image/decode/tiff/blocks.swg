@@ -45,7 +45,8 @@ struct ChromaLayout
 impl ChromaLayout
 {
     // Each unit stores its luma samples in rows, then one Cb and one Cr sample.
-    mtd const unitBytes()->u64 => cast(u64, .horizontal) * .vertical + 2
+    mtd const unitBytes()->u64
+        where never writes => cast(u64, .horizontal) * .vertical + 2
 
     mtd const rowBytes(width: u64)->u64 => ((width + .horizontal - 1) / .horizontal) * .unitBytes()
 

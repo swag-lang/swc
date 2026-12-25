@@ -10,7 +10,9 @@ private func percentDecode(uri: string)->String fail
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.
-private const BuiltinExtensions: [20] string = [
+private const BuiltinExtensions: [22] string = [
+    "PRISM_lighting",
+    "PRISM_decals",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_specular",
@@ -118,6 +120,7 @@ impl Parser
         result.materials = try .importMaterials()
         result.textures.add(.addedTextures.toSlice())
         result.lights  = try .importLights()
+        try .importProjections(ref result)
         result.cameras = try .importCameras()
         for variant in .document.extensions.KHR_materials_variants.variants
         {
@@ -1154,6 +1157,120 @@ impl Parser
         }
 
         return result
+    }
+
+    mtd const importProjections(scene: *Scene) fail
+    {
+        let lighting = ref .document.extensions.PRISM_lighting
+        let fog = lighting.fog
+        if not Math.isFinite(fog.density) or fog.density < 0 or not Math.isFinite(fog.baseHeight) or
+           not Math.isFinite(fog.heightFalloff) or fog.heightFalloff < 0 or not Math.isFinite(fog.maxDistance) or fog.maxDistance <= 0 or
+           not Math.isFinite(fog.albedo) or fog.albedo < 0 or fog.albedo > 1 or
+           not Math.isFinite(fog.anisotropy) or Math.abs(fog.anisotropy) > 0.95
+        {
+            fail invalidError("glTF height fog has an invalid density, height, distance or scattering parameter")
+        }
+
+        scene.fog = {density: fog.density, baseHeight: fog.baseHeight, heightFalloff: fog.heightFalloff,
+                     albedo: fog.albedo, anisotropy: fog.anisotropy, maxDistance: fog.maxDistance, horizon: 0, noiseStrength: 0}
+        if not lighting.scattering.isEmpty() and lighting.scattering.count != scene.lights.count
+        {
+            fail invalidError("glTF scattering scales must match the light count")
+        }
+
+        for scale, index in lighting.scattering
+        {
+            if scale < 0 or not Math.isFinite(scale)
+            {
+                fail invalidError("glTF light % needs a nonnegative scattering scale", index)
+            }
+
+            scene.lights[index].scatteringScale = scale
+        }
+
+        if not lighting.indirect.isEmpty() and lighting.indirect.count != scene.lights.count
+        {
+            fail invalidError("glTF indirect scales must match the light count")
+        }
+
+        for scale, index in lighting.indirect
+        {
+            if scale < 0 or not Math.isFinite(scale)
+            {
+                fail invalidError("glTF light % needs a nonnegative indirect scale", index)
+            }
+
+            scene.lights[index].indirectScale = scale
+        }
+
+        if not lighting.sky.isEmpty()
+        {
+            let sky = try vector3(lighting.sky, {}, "PRISM_lighting", "sky")
+            if sky.x < 0 or sky.y < 0 or sky.z < 0
+            {
+                fail invalidError("glTF sky radiance cannot be negative")
+            }
+
+            scene.environment = Pixel.Image.create(64, 32, .RGBF32)
+            let pixels = cast([*] f32, scene.environment.pixels.storage())
+            for index in 64 * 32
+            {
+                pixels[index * 3]     = sky.x
+                pixels[index * 3 + 1] = sky.y
+                pixels[index * 3 + 2] = sky.z
+            }
+        }
+
+        // The punctual fallback stores on-axis candela. A rectangle emits nits over its area.
+        for rectangle in lighting.rectangles
+        {
+            let index = rectangle.light
+            if index >= scene.lights.count or scene.lights[index].kind != .Point
+            {
+                fail invalidError("glTF rectangle needs a distinct point light, got %", index)
+            }
+
+            let area = rectangle.width * rectangle.height
+            if rectangle.width <= 0 or rectangle.height <= 0 or not Math.isFinite(area) or area <= 0 or not Math.isFinite(scene.lights[index].intensity / area)
+            {
+                fail invalidError("glTF rectangle % needs positive finite dimensions", index)
+            }
+
+            if not Math.isFinite(rectangle.visibleFraction) or rectangle.visibleFraction < 0 or rectangle.visibleFraction > 1
+            {
+                fail invalidError("glTF rectangle % needs a visible fraction between zero and one", index)
+            }
+
+            with scene.lights[index]
+            {
+                .kind      = .Rect
+                .width     = rectangle.width
+                .height    = rectangle.height
+                .intensity = .intensity / area * rectangle.visibleFraction
+            }
+        }
+
+        for entry, index in .document.extensions.PRISM_decals.decals
+        {
+            if entry.material >= scene.materials.count or entry.matrix.count != 16
+            {
+                fail invalidError("glTF decal % needs a material and a box matrix", index)
+            }
+
+            var box: Matrix4x4
+            for value, element in entry.matrix
+            {
+                box.m[element / 4, element % 4] = value
+            }
+
+            let det = box.determinant()
+            if box.m[0, 3] != 0 or box.m[1, 3] != 0 or box.m[2, 3] != 0 or box.m[3, 3] != 1 or det == 0 or not Math.isFinite(det)
+            {
+                fail invalidError("glTF decal % needs an invertible affine box", index)
+            }
+
+            scene.decals.add({box, entry.material})
+        }
     }
 
     mtd const importLights()->Array!{Light} fail

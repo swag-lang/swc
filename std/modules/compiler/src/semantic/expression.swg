@@ -1143,6 +1143,15 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         return subject
     }
 
+    if isVector(program, subject.type)
+    {
+        let lanes = namedLanes(body, subject, name, node)
+        if lanes.kind != .Nothing
+        {
+            return lanes
+        }
+    }
+
     let kind = body.kindOf(subject.type)
     if kind == .Interface
     {
@@ -1195,7 +1204,7 @@ func isTooLarge(body: *Body, node: NodeId)->bool
            (not parseInteger(body.program.tokenText(body.unit, tree.node(node).token), ref value) or value.high != 0)
 }
 
-// Returns what a pointer to a struct points at, and any other value as it is.
+// Returns what a pointer to a struct or to a vector points at, and any other value as it is.
 func followPointer(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let record = deref body.typeOf(value.type)
@@ -1205,7 +1214,7 @@ func followPointer(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     let kind = body.kindOf(record.element)
-    if kind != .Struct and kind != .Record
+    if kind != .Struct and kind != .Record and not isVector(body.program, record.element)
     {
         return value
     }

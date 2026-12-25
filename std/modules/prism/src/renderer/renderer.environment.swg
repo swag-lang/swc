@@ -23,7 +23,7 @@ impl Renderer
 
     // Makes the environment of `image` and `options` current, baking it unless it is kept. A frame
     // calls it from its own jobs once the frame before has completed, so it waits for no frame.
-    internal mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions) fail
+    internal mtd useEnvironment(image: Pixel.Image, options: EnvironmentOptions, panorama: bool = true) fail
         where ends .environments
     {
         // Environments kept besides the one in use; each holds a few megabytes of cubes.
@@ -35,7 +35,8 @@ impl Renderer
         key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref shape), #sizeof(shape)), key)
         for cached in .environments where cached.key == key
         {
-            .environment = cached.environment
+            .panoramaSelected = panorama
+            .environment      = cached.environment
             return
         }
 
@@ -50,7 +51,8 @@ impl Renderer
         }
 
         .environments.add(CachedEnvironment{key, baked})
-        .environment = baked
+        .panoramaSelected = panorama
+        .environment      = baked
     }
 
     // Selects the filtered panorama and the directional light used throughout this frame.
@@ -101,7 +103,7 @@ impl Renderer
         {
             if not .environment
             {
-                try .useEnvironment(Environment.studioImage(), StudioOptions)
+                try .useEnvironment(Environment.studioImage(), StudioOptions, panorama: false)
             }
 
             .frameEnvironment = .environment

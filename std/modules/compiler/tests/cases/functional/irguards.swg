@@ -449,3 +449,154 @@ private func runAlone(module: *IrModule, stmt: #code(optimizer: *Optimizer, func
         }
     }
 }
+
+// Returns `value / 9` or `value % 9`, where the program is said to only read the result of a value of `width` bits.
+private func dividedAs(b: *IrWriter, op: IrOp, value, width: u32)->u32
+{
+    let result = b.op(op, .I64, value, b.integer(.I64, 9))
+    b.module.functions[b.index].code.backPtr().detail = width
+    return result
+}
+
+// A division that comes earlier than in the source is wrong for the numbers that it was not for: another one that is right
+// for all of them stays.
+#test
+{
+    var module: IrModule
+    var b     = start(ref module)
+    let small = b.addBlock()
+    let large = b.addBlock()
+    let early = dividedAs(ref b, .DivU, 0, 4)
+    b.branch(b.op(.LtU, .I64, 0, b.integer(.I64, 16)), small, large)
+    b.begin(small)
+    b.ret(early)
+    b.begin(large)
+    b.ret(dividedAs(ref b, .DivU, 0, 0))
+    Swag.require(isKept(#move module))
+}
+
+// Half of what is never negative, or its rest, needs nothing for the sign.
+#test
+{
+    for isPositive in [false, true]
+    {
+        var module: IrModule
+        var b     = start(ref module)
+        let value = isPositive ? b.op(.ShrU, .I64, 0, b.integer(.I64, 1)) : 0_u32
+        let whole = b.op(.DivS, .I64, value, b.integer(.I64, 4))
+        let rest  = b.op(.RemS, .I64, value, b.integer(.I64, 8))
+        b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, whole, b.integer(.I64, 31)), rest))
+        var source = module
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(ref module, ref source))
+
+        // `value >> 2` and `value & 7` are enough.
+        Swag.require(countOf(ref module, 0, .ShrU) == (isPositive ? 1_u32 : 2) and countOf(ref module, 0, .Sub) == (isPositive ? 0_u32 : 1))
+    }
+}
+
+// The rest of a division is only positive when the dividend is.
+#test
+{
+    for isPositive in [false, true]
+    {
+        var module: IrModule
+        var b        = start(ref module)
+        let value    = isPositive ? b.op(.ShrU, .I64, 0, b.integer(.I64, 1)) : 0_u32
+        let nine     = b.integer(.I64, 9)
+        let quotient = b.op(.DivS, .I64, value, nine)
+        let rest     = b.op(.DivS, .I64, b.op(.RemS, .I64, value, nine), b.integer(.I64, 3))
+        b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, quotient, b.integer(.I64, 31)), rest))
+        var source = module
+        optimizeModule(ref module, .Full)
+        let signed = countOf(ref module, 0, .DivS) + countOf(ref module, 0, .RemS)
+        Swag.require(checkModule(ref module, ref source) and signed == (isPositive ? 0_u32 : 2), Format.toString("% signed divisions", signed).toString())
+    }
+}
+
+// What a mask takes away is what the opposite mask keeps, for any mask.
+#test
+{
+    for mask in [-8_s64, 7, 1, 0x5555]
+    {
+        for isSwapped in [false, true]
+        {
+            var module: IrModule
+            var b      = start(ref module)
+            let kept   = b.op(.And, .I64, 0, b.integer(.I64, mask))
+            let result = isSwapped ? b.op(.Sub, .I64, kept, 0) : b.op(.Sub, .I64, 0, kept)
+            b.ret(result)
+            var source = module
+            optimizeModule(ref module, .Full)
+            Swag.require(checkModule(ref module, ref source))
+            Swag.require(countOf(ref module, 0, .Sub) == (isSwapped ? 1_u32 : 0))
+        }
+    }
+}
+
+// Writes `table[index + added]` and `table[index]` for an index of 32 bits, below `limit` when the test is there, and at
+// least zero when `isPositive`. Without them, the index wraps for some inputs.
+private func addIndices(module: *IrModule, added: s64, isTested, isPositive: bool)
+{
+    var b      = start(module)
+    let index  = b.op(.Truncate, .I32, 0)
+    let inside = b.addBlock()
+    let out    = b.addBlock()
+    let test   = b.op(.LtS, .I32, index, b.op(.Truncate, .I32, 1))
+    b.branch(isTested ? test : b.op(.Ne, .I32, index, b.integer(.I32, 77)), inside, out)
+    b.begin(out)
+    b.ret(b.integer(.I64, 3))
+    b.begin(inside)
+    if isPositive
+    {
+        let next = b.addBlock()
+        b.branch(b.op(.LeS, .I32, b.integer(.I32, 0), index), next, out)
+        b.begin(next)
+    }
+
+    let sum    = b.op(.Add, .I32, index, b.integer(.I32, added))
+    let first  = b.op(.ExtendS, .I64, sum)
+    let second = b.op(.ExtendS, .I64, index)
+    b.ret(b.op(.Xor, .I64, b.op(.Mul, .I64, first, b.integer(.I64, 31)), second))
+}
+
+// A constant is added after the extension only when the sum of 32 bits cannot wrap.
+#test
+{
+    for added in [1_s64, 2, -1]
+    {
+        for isTested in [false, true]
+        {
+            for isPositive in [false, true]
+            {
+                var module: IrModule
+                addIndices(ref module, added, isTested, isPositive)
+                Swag.require(verifyModule(ref module).isValid())
+                var source = module
+                optimizeModule(ref module, .Full)
+                for x in [0_u64, 1, 5, 0x7FFF_FFFE, 0x7FFF_FFFF, 0x8000_0000, 0x8000_0001, 0xFFFF_FFFF]
+                {
+                    for y in [0_u64, 6, 0x7FFF_FFFF, 0x8000_0000]
+                    {
+                        var interpreter: Interpreter
+                        requireLoaded(ref interpreter, ref source)
+                        let wanted = interpreter.call(0, [x, y, 0, 0]).value
+                        requireLoaded(ref interpreter, ref module)
+                        Swag.require(interpreter.call(0, [x, y, 0, 0]).value == wanted)
+                    }
+                }
+
+                // `index < limit` leaves room for one, and `index >= 0` for a decrease.
+                var narrow: u32
+                for ref inst in module.functions[0].code where inst.op == .Add and inst.type == .I32
+                {
+                    narrow += 1
+                }
+
+                let isExact = added == 1 ? isTested : added < 0 and isPositive
+                Swag.require((narrow == 0) == isExact and checkModule(ref module, ref source), Format.toString("% % %", added, isTested, isPositive).toString())
+                Swag.require(countOf(ref module, 0, .ExtendS) == 0 or not isPositive or not isExact)
+            }
+        }
+    }
+}

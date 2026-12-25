@@ -115,7 +115,7 @@ impl ScopeJourney
                 return
             }
 
-            Swag.require(watch.elapsedMilliseconds() < 600_000, "The file dialog did not become ready")
+            Swag.require(watch.elapsedMilliseconds() < 60_000, "The file dialog did not become ready")
             for surface in app.surfaces
             {
                 if surface.view() is FileDlg as dialog where not surface.isHidden

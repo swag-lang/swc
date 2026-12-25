@@ -128,7 +128,7 @@ func signedMagic(divisor: u64, bits: u32)->Magic
 }
 
 // Returns the number of bits of `value` without the zeros above.
-private func bitCount(value: u64)->u32 => value ? 64 - cast(u32, Math.leadingZeros(value)) : 0
+func bitCount(value: u64)->u32 => value ? 64 - cast(u32, Math.leadingZeros(value)) : 0
 
 // Returns the 64 high bits of `high * 2^64 / divisor`, where `high` is less than `divisor`.
 private func divideHigh(high, divisor: u64)->u64
@@ -225,7 +225,7 @@ impl Body
     {
         const MaxDepth = 4
 
-        var limit = 8_u32 << sizeLog2(.values[value].type)
+        var limit = .widths.widthAtMost(value, 8_u32 << sizeLog2(.values[value].type))
         var at    = value
         for MaxDepth
         {

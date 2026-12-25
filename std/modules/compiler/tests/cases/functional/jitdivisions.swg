@@ -111,3 +111,173 @@ func addDivision(b: *IrBuilder, op: IrOp, type: IrType, form: Shortening, diviso
         }
     }
 }
+
+// Writes a loop that computes on integers of any width, some of which come from the turn before, and divides some.
+//
+// The function returns a mix of all these values, or the bits that the one of index `shown` had at any turn. Returns
+// this one.
+func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
+{
+    var dice = IrDice{seed}
+    discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+    let rest  = b.value(.I64)
+    let other = b.value(.I64)
+    let left  = b.value(.I64)
+    let sum   = b.value(.I64)
+    let loop  = b.newBlock()
+    let done  = b.newBlock()
+    let one   = b.constant(.I64, 1)
+    b.copy(rest, dice.chance(50) ? b.constant(.I64, dice.below(5)) : b.binary(.And, .I64, 0, b.constant(.I64, 0xFFFF)))
+    b.copy(other, dice.chance(50) ? one : b.binary(.ShrU, .I64, 1, b.constant(.I64, dice.below(64))))
+    b.copy(left, b.constant(.I64, 12))
+    b.copy(sum, b.constant(.I64, 0))
+    b.jump(loop)
+    b.enter(loop)
+    var values: Array!{u32}
+    values.add([rest, other, 2 + dice.below(2)])
+    values.add(b.emit(.ExtendU, .I64, .I64, b.emit(.Truncate, .I32, .I32, b.binary(.Mul, .I64, 2, left))))
+    for 2 + dice.below(8)
+    {
+        const Ops: [12] IrOp = [.Add, .Add, .Sub, .Mul, .Mul, .Or, .Xor, .And, .Shl, .ShrU, .DivU, .RemU]
+        let op = dice.pick(Ops)
+        let a  = dice.pick(values.toSlice())
+        var c  = dice.chance(50) ? b.constant(.I64, dice.next() >> dice.below(64)) : dice.pick(values.toSlice())
+        if op == .Shl or op == .ShrU
+        {
+            c = b.constant(.I64, dice.below(64))
+        }
+        else if op == .DivU or op == .RemU
+        {
+            const Divisors = [3_u64, 7, 10, 100, 1000, 1_000_000_000, 1_000_000_007, 10_000_000_000, 28, 641]
+            c = b.constant(.I64, dice.pick(Divisors))
+            if dice.chance(50)
+            {
+                // The remainder as a program writes it, after the quotient, or almost.
+                let quotient = b.binary(.DivU, .I64, a, c)
+                let from     = dice.chance(80) ? a : dice.pick(values.toSlice())
+                let by       = dice.chance(80) ? c : b.constant(.I64, dice.pick(Divisors))
+                values.add(quotient)
+                values.add(b.binary(.Sub, .I64, from, b.binary(.Mul, .I64, quotient, by)))
+                continue
+            }
+        }
+
+        values.add(b.binary(op, .I64, a, c))
+    }
+
+    values.add(b.binary(.DivU, .I64, values.back(), b.constant(.I64, 1_000_000_007)))
+    for value, i in values
+    {
+        if shown == NoValue
+        {
+            b.copy(sum, b.binary(.Add, .I64, b.binary(.Mul, .I64, sum, b.constant(.I64, 31)), value))
+        }
+        else if i == shown
+        {
+            b.copy(sum, b.binary(.Or, .I64, sum, value))
+        }
+    }
+
+    b.copy(rest, dice.pick(values.toSlice()))
+    b.copy(other, dice.pick(values.toSlice()))
+    b.copy(left, b.binary(.Sub, .I64, left, one))
+    b.branch(b.compare(.Ne, .I64, left, b.constant(.I64, 0)), loop, done)
+    b.enter(done)
+    b.ret(.I64, sum)
+    return shown < values.count ? values[shown] : NoValue
+}
+
+// The width of what a loop divides depends on the turn before, and on values that grow at each turn.
+#test
+{
+    for seed in seedCount(400)
+    {
+        var b: IrBuilder
+        discard addNarrowLoop(ref b, seed, NoValue)
+        let state = verifyModule(ref b.module)
+        Swag.require(state.isValid(), state.message.toString())
+        Swag.require(checkModule(ref b.module), Format.toString("seed %", seed).toString())
+    }
+}
+
+// No value of such a loop has a bit above the width that is found for it.
+#test
+{
+    var narrow = 0_u32
+    for seed in seedCount(400)
+    {
+        for shown in 3_u64 until 16
+        {
+            var b: IrBuilder
+            let value = addNarrowLoop(ref b, seed, shown)
+            if value == NoValue
+            {
+                break
+            }
+
+            var body:   X64.Body
+            var widths: X64.ValueWidths
+            body.build(ref b.module, 0)
+            widths.run(ref body)
+            var isWritten = false
+            for ref inst in body.insts
+            {
+                isWritten = isWritten or inst.dst == value
+            }
+
+            let width = widths.widthAtMost(value, 64)
+            if not isWritten or width == 64
+            {
+                continue
+            }
+
+            narrow += 1
+            for i in FuzzInputs.count
+            {
+                var interpreter = IrInterpreter{module: ref b.module}
+                let bits        = interpreter.run(0, inputsOf(i))
+                Swag.require(bits >> width == 0, Format.toString("seed %, value %, % bits", seed, shown, width).toString())
+            }
+        }
+    }
+
+    Swag.require(narrow > 400, Format.toString("% widths", narrow).toString())
+}
+
+// The remainder of a division by a billion, with a digit after it, has 62 bits: its product needs no shift before it.
+#test
+{
+    for isShort in [false, true]
+    {
+        var b: IrBuilder
+        discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+        let rest = b.value(.I64)
+        let left = b.value(.I64)
+        let loop = b.newBlock()
+        let done = b.newBlock()
+        let by   = b.constant(.I64, 1_000_000_000)
+        b.copy(rest, isShort ? b.constant(.I64, 0) : 1)
+        b.copy(left, b.constant(.I64, 9))
+        b.jump(loop)
+        b.enter(loop)
+        let digit = b.emit(.ExtendU, .I64, .I64, b.emit(.Truncate, .I32, .I32, b.binary(.Mul, .I64, 0, left)))
+        let whole = b.binary(.Or, .I64, b.binary(.Shl, .I64, rest, b.constant(.I64, 32)), digit)
+        b.copy(rest, b.binary(.Sub, .I64, whole, b.binary(.Mul, .I64, b.binary(.DivU, .I64, whole, by), by)))
+        b.copy(left, b.binary(.Sub, .I64, left, b.constant(.I64, 1)))
+        b.branch(b.compare(.Ne, .I64, left, b.constant(.I64, 0)), loop, done)
+        b.enter(done)
+        b.ret(.I64, rest)
+        Swag.require(checkModule(ref b.module))
+
+        var body: X64.Body
+        body.build(ref b.module, 0)
+        var divisions = 0_u32
+        for ref inst in body.insts where inst.op == .DivU
+        {
+            divisions += 1
+            Swag.require((body.planDivision(inst).preShift == 0) == isShort)
+        }
+
+        Swag.require(divisions == 1)
+    }
+}

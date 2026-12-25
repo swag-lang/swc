@@ -268,6 +268,7 @@ struct Body
         rootPairer: RootPairer
         overflows:  OverflowFlags
         stepper:    IndexStepper
+        widths:     ValueWidths
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -350,6 +351,7 @@ impl Body
         .shareFlags()
         .repeatCompares()
         .findDirty()
+        .widths.run(me)
         if .hasWide
         {
             .findWideBlocks()

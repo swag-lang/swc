@@ -182,7 +182,7 @@ impl Explorer
         .closeButton.show(acting and (.window.workspace?.scene()?.views.count orelse 0) > 1)
         // A field or a filter chip needs the room the names of the forms would take.
         let filtering = listing and (open or query.count != 0 or .hasKindFilter())
-        .paneForm.refresh(space < (filtering ? 960 : 640))
+        .paneForm.refresh(space < (filtering ? 960 : 640), folded: space < PaneSelector.FoldWidth)
         .paneForm.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)

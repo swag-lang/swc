@@ -179,3 +179,29 @@ using Core, Gui, Pixel
         Swag.require(viewerChoiceDetail(plugin.key.toString(), recommended: false).count != 0, plugin.key.toString())
     }
 }
+
+// The cells of a grid keep one button for their form, at rest too; a wide pane keeps the three.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let cpp   = scopeTestFixturePath("cpp/sample.cpp")
+    let text  = scopeTestFixturePath("txt/comprehensive.txt")
+    let caps  = scopeTestFixturePath("srt/sample.srt")
+    let files = [cpp, text, caps]
+    workspace.openScene(files, .Grid3)
+    openViews(ref host, workspace)
+    host.finishAnimations()
+    let scene = unwrap workspace.scene()
+    for view in scene.views
+    {
+        let bar = (unwrap view.document).paneBar
+        Swag.require(bar.clientRect().width < PaneSelector.FoldWidth and bar.form.folded)
+    }
+
+    workspace.setLayout(.Single)
+    host.finishAnimations()
+    Swag.require(not workspace.activeDocument().paneBar.form.folded)
+}
+

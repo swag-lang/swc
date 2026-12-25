@@ -48,7 +48,8 @@ struct PaneSelector
 
 impl PaneSelector
 {
-    const Forms = [PaneForm.Tree, .Folder, .File]
+    const Forms     = [PaneForm.Tree, .Folder, .File]
+    const FoldWidth = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
 
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
     {
@@ -287,7 +288,7 @@ impl PaneBar
         }
 
         let width   = .clientRect().width
-        .form.refresh(width < 600, width < 420)
+        .form.refresh(width < 600, width < PaneSelector.FoldWidth)
         let workspace = window.workspace
 
         // Among several panes, only the one the keys act on, or the one under the pointer, offers

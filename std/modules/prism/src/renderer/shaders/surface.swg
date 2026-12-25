@@ -37,6 +37,9 @@ impl SurfaceOptions
     const PointsOnly   = 0x200_u64     // All its lights are points.
     const Probes       = 0x400_u64     // A volume of probes covers a part of the scene.
 
+    // Thin casters filter the light in the shadow maps.
+    const FilteredShadows = 0x800_u64
+
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
 

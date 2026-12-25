@@ -37,3 +37,52 @@ impl EnvironmentConstants
         return sampleCube(.maps.x, .samplers.x, direction, level).xyz
     }
 }
+
+// The environment as the forward passes read it. `isDark` tells that only the lights of the scene count.
+struct Sky
+{
+    record: *const EnvironmentConstants
+    isDark: bool
+}
+
+impl Sky
+{
+    mtd const intensity()->f32 => .isDark ? 0.0_f32 : .record.params.x
+
+    // Returns the radiance that a white Lambertian surface of normal `normal` sends back.
+    mtd const diffuse(normal: F32x3)->F32x3
+    {
+        let intensity = .intensity()
+        if intensity == 0
+        {
+            return splat3(0)
+        }
+
+        let direction = .record.toLocal(normal)
+        var sum: F32x3
+        for i in 9_u32
+        {
+            sum += fetchTexel(.record.maps.y, [cast(s32, i), 0]).xyz * sphericalHarmonic(i, direction)
+        }
+
+        return Swag.max(sum, splat3(0)) * intensity
+    }
+
+    // Returns the light around `direction`, of any length, that a surface of a perceptual roughness mirrors.
+    mtd const mirrored(direction: F32x3, roughness: f32)->F32x3
+    {
+        let intensity = .intensity()
+        if intensity == 0
+        {
+            return splat3(0)
+        }
+
+        return .record.specular(.record.toLocal(normalize(direction)), roughness * (.record.params.y - 1)) * intensity
+    }
+
+    // Returns what the GGX lobe of a view of cosine `nv` keeps of the reflectance at normal incidence, and what it adds to it.
+    mtd const lobe(nv, roughness: f32)->F32x2
+    {
+        return sampleTexture(.record.maps.z, .record.samplers.y, clamp(cast(F32x2, [nv, roughness]), splat2(0), splat2(1))).xy
+    }
+}

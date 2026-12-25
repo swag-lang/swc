@@ -38,13 +38,36 @@ private func surfaceFiles()->string
     return kept(result)
 }
 
+// The files that shade the surfaces, after those of [[SwagSurface]].
+const SwagSurfaceLight = #run lightFiles()
+
+private func lightFiles()->string
+{
+    var result: String
+    result += SwagReflectance
+    result += SwagScreenSpace
+    result += SwagProbes
+    result += swagFile("lights.swg", #include("../../lighting/shaders/lights.swg"))
+    result += swagFile("lightshadows.swg", #include("../../lighting/shaders/lightshadows.swg"))
+    result += swagFile("shadowpages.swg", #include("../../lighting/shaders/shadowpages.swg"))
+    result += swagFile("lighting.swg", #include("../shaders/lighting.swg"))
+    result += swagFile("opaque.swg", #include("../shaders/opaque.swg"))
+    return kept(result)
+}
+
+// Features whose light exists in Swag.
+private const LitFeatures = MaterialFeatures.Unlit | .Ior | .Specular | .TextureTransform
+
 // Bits of a key that only choose the state of the pipeline, or a variant that the options name.
 private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_u64 << ShaderKey.PassShift) | ShaderKey.ProbesBit | ShaderKey.FilteredLightBit |
                           ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
 
 // Returns the stages of the variant `key` of a forward pass in Swag, empty for one that only exists in GLSL: shading, packed cluster
-// pages and deformed meshes. `hasReflectance` tells whether the G-buffer has a third image.
-func swagSurfaceStages(key: ShaderKey, hasReflectance: bool)->{vertex, fragment: String}
+// pages and deformed meshes. `hasReflectance` tells whether the G-buffer has a third image, and `hasLights` whether the pass reads the
+// lights of the frame.
+//
+// Of the shading passes, only the opaque one exists in Swag, for the materials of [[LitFeatures]].
+func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex, fragment: String}
 {
     var result: #returntype
     let pass = key.pass()
@@ -74,6 +97,14 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance: bool)->{vertex, fragment:
     case .Visibility:
         entry = "identifySurface"
 
+    case .Opaque:
+        if key.features() & ~LitFeatures or key.has(ShaderKey.GBufferNormalBit)
+        {
+            return result
+        }
+
+        entry = "shadeOpaque"
+
     default:
         return result
     }
@@ -89,10 +120,27 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance: bool)->{vertex, fragment:
         options |= Shading.SurfaceOptions.Reflectance
     }
 
+    if hasLights
+    {
+        for pair in [[ShaderKey.PunctualOnlyBit, Shading.SurfaceOptions.PunctualOnly], [ShaderKey.PointLightsOnlyBit, Shading.SurfaceOptions.PointsOnly],
+                     [ShaderKey.ProbesBit, Shading.SurfaceOptions.Probes], [ShaderKey.NoShadowMapsBit, Shading.SurfaceOptions.NoShadowMaps]] where key.has(pair[0])
+        {
+            options |= pair[1]
+        }
+
+        // The neutral variant can hide any material.
+        if key.has(ShaderKey.FilteredLightBit) or key.bits == key.fallback().bits
+        {
+            options |= Shading.SurfaceOptions.FilteredShadows
+        }
+
+        options |= Shading.SurfaceOptions.Lights
+    }
+
     // The keys that share a code share its text, and so its compilation.
     let bits       = key.bits & ~StateMask
     let vertexBits = bits & (ShaderKey.PrimitiveMask | ShaderKey.VisibilityBit | (3_u64 << ShaderKey.AlphaShift))
     result.vertex   = swagStage("placeSurface", [SwagSurface], [vertexBits, options & 15])
-    result.fragment = swagStage(entry, [SwagSurface], entry == "keepDepth" ? [] : [bits, options])
+    result.fragment = pass == .Opaque ? swagStage(entry, [SwagSurface, SwagSurfaceLight], [bits, options]) : swagStage(entry, [SwagSurface], entry == "keepDepth" ? [] : [bits, options])
     return result
 }

@@ -671,7 +671,7 @@ internal impl Renderer
         var result: #returntype
         if not mesh
         {
-            let {vertex, fragment} = #move swagSurfaceStages(key, .device.features().maxColorImages >= 3)
+            let {vertex, fragment} = #move swagSurfaceStages(key, .device.features().maxColorImages >= 3, lights)
             result.swagVertex   = #move vertex
             result.swagFragment = #move fragment
         }

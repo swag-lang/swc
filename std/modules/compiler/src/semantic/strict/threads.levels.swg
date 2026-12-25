@@ -85,6 +85,13 @@ impl ThreadLevels
     // Returns the level that the attributes of a lock give it, or the one of a lock without a level in `module`.
     mtd const levelOf(program: *const Program, uses, module: u32)->u32
     {
+        let level = .statedIn(program, uses)
+        return level == NoLevel ? .bottomOf(module) : level
+    }
+
+    // Returns the level that some attributes name, or `NoLevel`.
+    mtd const statedIn(program: *const Program, uses: u32)->u32
+    {
         var item = uses
         while item != 0
         {
@@ -96,7 +103,7 @@ impl ThreadLevels
             item = program.attributeUses[item - 1].previous
         }
 
-        return .bottomOf(module)
+        return NoLevel
     }
 
     // Returns the name of the lock that guards a variable with these attributes, or zero.

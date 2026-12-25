@@ -349,6 +349,18 @@ The two ends of one channel share its level, and each can wait for the other. Th
 with at least one place is not full and empty at once. This is the only exception, it holds for one channel and not
 for its level, and no task has both ends. A circle through a second channel still has to grow.
 
+A stage of a pipeline has the ends of two channels, and waits for each one while it owes something to the other. The
+level that `Swag.Level` gives to what holds its ends decides:
+
+- who receives from one channel sends to a higher one, whichever of the two it waits for;
+- who has the sending ends of several channels can wait to send to each one;
+- who has the receiving ends of several channels cannot wait to receive from one of them.
+
+Follow a circle of such waits. A wait to send leads to who receives there, which can only wait to send, and higher. A
+wait to receive leads to who sends there, which can wait to receive from lower, or to send. So the levels go down, then
+turn once and go up, and never come back. Two channels for questions and answers need both orders at once, and are
+refused. Everything that holds an end of a channel states the same level, or a function would not know what another one does.
+
 The proof needs that a task that has started owes each thing that is waited for:
 
 - A value that carries an obligation, such as a sending end or a promise, lives in a local, a parameter, a capture, or
@@ -398,7 +410,7 @@ The proof needs that a task that has started owes each thing that is waited for:
 | Lock taken twice by the same task | The same level is not above itself |
 | `join` | The children wait only for levels above all that the parent owes at the `join`. The parent runs the children that nobody started |
 | Callback under a lock | The type of the callback says what it locks. Without a clause, it is refused there |
-| Channel | `Swag.channel!{T}(places)` makes the end that sends and the one that receives. Each one moves, and one task has it. It has no level: whoever has an end waits only for the other end of this channel. An end that is dropped closes, so that no wait is forgotten |
+| Channel | `Swag.channel!{T}(places)` makes the end that sends and the one that receives. Each one moves, and one task has it. Whoever has an end waits for the other end of this channel, and for another channel as the levels of what holds the ends allow. An end that is dropped closes, so that no wait is forgotten |
 | Promise | `Swag.promise!{T}()` makes the end that gives and the one that waits. It has no level: whoever still has the end that gives waits for no promise, no task and no executor, and can take any lock. An end that is dropped closes |
 | Barrier | `Swag.Barrier` is refused, since a task can leave without arriving. A barrier with parts comes when a program needs it: arriving and waiting are one operation. A task has one part, and a part that is dropped has arrived for all that follows |
 | Condition | `lock.waitUntil(condition)` gives back its lock and takes it again, so this lock is the highest one held. The condition only reads what the lock guards, and is read again every few milliseconds. Nobody owes the change, so it needs a time limit. A promise or a channel, whose end is owed, replaces it elsewhere |

@@ -152,7 +152,7 @@ modifier requires explicit case coverage without a 'default' arm.
 | 'Up()' | State that a 'maybe *T' field refers to the owner of the object |
 | 'GuardedBy(lock: string)' | Name the lock that a field or a global is used with |
 | 'BoundTo(executor: string)' | Name the executor that alone uses a field or a global |
-| 'Level(name: string)' | Name the level of a lock or of an executor, a field or a global |
+| 'Level(name: string)' | Name the level of a lock, of an executor, or of a channel on what holds one of its ends |
 | 'LevelOrder(names: string...)' | Order the levels of the module, the lowest one first |
 
 'Swag.ExportWhat' currently provides '.Methods' and '.NoZero' flags, plus

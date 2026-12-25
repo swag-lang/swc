@@ -283,12 +283,18 @@ namespace Swag
     #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
     attr BoundTo(executor: string)
 
-    // Names the level of a lock or of an executor.
+    // Names the level of a lock, of an executor or of a channel.
     //
     // A task that holds a lock only takes one of a higher level, so that tasks cannot wait for each other in a circle.
     // All the locks with the same name have the same level: only [[Swag.lockAll]] takes two of them. A lock without a
     // level is taken alone, or under a lock of a module that imports this one.
-    #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
+    //
+    // On what holds an end of a [[Swag.channel]], it gives the level of the channel. A task that receives from one and sends to another
+    // needs the second one above the first one. Both ends of a channel have the same level wherever they go.
+    #[AttrUsage(AttributeUsage.StructVariable |
+                AttributeUsage.GlobalVariable |
+                AttributeUsage.Variable |
+                AttributeUsage.FunctionParameter)]
     attr Level(name: string)
 
     // Orders the levels of a module, the lowest one first. A module has one order.

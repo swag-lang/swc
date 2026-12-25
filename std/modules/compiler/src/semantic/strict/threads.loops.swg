@@ -23,6 +23,7 @@ private struct TurnForm
 {
     using number: TurnNumber     // Bytes from the start of the storage
     capture:      u64            // Place of the captured value that leads there
+    field:        u64            // Place of the slice in this value, when the storage is what one of its fields shows
     isStorage:    bool           // It leads to a captured storage, and not to something of the turn
     isKnown:      bool           // `number` is right
     isElement:    bool           // The storage is the elements of a collection, and not the collection
@@ -166,7 +167,9 @@ private impl TurnChecker
                 continue
             }
 
+            // Two fields can show the same storage.
             let isRight = item.isKnown and
+                          item.field == first.field and
                           not item.isShown and
                           item.step != 0 and
                           item.step == first.step and
@@ -584,6 +587,22 @@ private impl TurnChecker
                 return moved(form, place.offset)
             }
 
+            // The same for a slice in a variable that every turn has. A turn that writes the field is refused: another one reads it.
+            if form.isKnown and
+               not form.isInside and
+               not form.isElement and
+               form.step == 0 and
+               form.first == form.last and
+               form.first >= 0 and
+               .isSliceAt(inst.a, inst.imm)
+            {
+                form.field     = cast(u64, form.first) + inst.imm
+                form.first     = 0
+                form.last      = 0
+                form.isElement = true
+                return moved(form, place.offset)
+            }
+
             // A pointer in the storage leads where its owner says.
             form.isShown  = form.isShown or not .isOwnedAt(inst.a, inst.imm)
             form.isInside = true
@@ -778,6 +797,20 @@ private impl TurnChecker
         }
 
         return {}
+    }
+
+    // Returns whether the code names a slice there, which another object owns.
+    mtd const isSliceAt(address: IrValue, offset: u64)->bool
+    {
+        let function = unwrap .function
+        let types    = ref function.program.types
+        let place    = .origins.places.placeOf(address).at(offset)
+        for ref mark in function.marks.fields where types.kindOf(mark.type) == .Slice and .origins.places.placeOf(mark.address).at(mark.offset).isSame(place)
+        {
+            return function.signatures.isView(function.program, mark.owner)
+        }
+
+        return false
     }
 
     // Returns whether the object that holds a pointer owns what it shows: the end of the object ends it.

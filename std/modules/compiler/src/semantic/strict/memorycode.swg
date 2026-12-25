@@ -737,19 +737,43 @@ impl MemoryChecker
             slotOf[inst.dst] = inst.a
         }
 
+        // The variables of each scope, in the order of the source.
+        reset(ref .firstOf, marks.scopes.count, NoValue)
+        .nextOf.resize(marks.places.count)
+        for i in reversed(marks.places.count)
+        {
+            let place = ref marks.places[i]
+            if place.extent < marks.scopes.count and slotOf[place.value] != NoValue and place.kind != .Temporary
+            {
+                .nextOf[i] = .firstOf[place.extent]
+                .firstOf[place.extent] = cast(u32, i)
+            }
+        }
+
         for ref scoped in marks.strict where scoped.kind == .Scope
         {
-            for ref place in marks.places where place.extent == scoped.what and
-                                                slotOf[place.value] != NoValue and
-                                                place.kind != .Temporary
+            var firstBlock = Swag.U64.Max
+            var named      = scoped.what < marks.scopes.count ? .firstOf[scoped.what] : NoValue
+            while named != NoValue
             {
+                let place = ref marks.places[named]
+                named = .nextOf[named]
                 let region = .slotRegion[slotOf[place.value]]
                 var event  = MemoryEvent{at: scoped.last, kind: .Leaves, place: {region: region, type: .graph.regions[.graph.find(region)].type}, isStorage: true, isEntry: true, isGiven: true, name: place.name}
-                for ref block in code.blocks
+                if firstBlock == Swag.U64.Max
                 {
+                    firstBlock = blockAt(ref code.blocks, scoped.first)
+                }
+
+                for ref block in code.blocks[firstBlock until code.blocks.count]
+                {
+                    if block.first >= scoped.last
+                    {
+                        break
+                    }
+
                     let last = block.first + block.count - 1
-                    if block.first < scoped.last and
-                       scoped.last <= last and
+                    if scoped.last <= last and
                        block.first + block.count > scoped.first
                     {
                         // The code goes on after the block.
@@ -776,4 +800,26 @@ impl MemoryChecker
             }
         }
     }
+}
+
+// Returns the first block with an instruction at a place of the code or after it: they follow each other.
+private func blockAt(blocks: *const Array!{IrBlock}, at: u32)->u64
+{
+    var low  = 0_u64
+    var high = blocks.count
+    while low < high
+    {
+        let middle = (low + high) / 2
+        let block  = ref blocks[middle]
+        if block.first + block.count <= at
+        {
+            low = middle + 1
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    return low
 }

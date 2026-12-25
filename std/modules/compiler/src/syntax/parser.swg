@@ -3288,10 +3288,15 @@ private impl SyntaxParser
             return false
         }
 
+        // `waits` alone names nothing: what comes after it starts something else.
         let next = ref .items[.index + 1]
-        if (next.flags & .EolBefore) != .Zero
+        if (next.flags & .EolBefore) != .Zero or
+           next.kind == .SymLeftCurly or
+           next.kind == .SymEqualGreater or
+           next.kind == .SymSemiColon or
+           next.kind == .KwdWhere
         {
-            return false
+            return .textOf(.index) == "waits"
         }
 
         return next.kind == .Identifier or
@@ -3342,6 +3347,12 @@ private impl SyntaxParser
             if .accept(.KwdTo)
             {
                 target = .parsePostfix()
+            }
+
+        case "waits":
+            if .kind == .Identifier and not .startsLine()
+            {
+                .pushNode(.parsePostfix())
             }
 
         case "never":

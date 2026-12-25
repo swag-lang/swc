@@ -36,21 +36,21 @@ func bothEndsInOneTask()->u32
 }
 
 func waitsForAnother(giver: #move Swag.Promise!{u32}, other: *const Swag.Promised!{u32})
-    where waits Anything
+    where waits
 {
     // Who owes 'other' can wait for 'giver'.
     giver.give(catch other.wait() orelse 0)     // swc-expected-error {{strict_err_lock_order}}
 }
 
 func waitsInACall(giver: #move Swag.Promise!{u32}, other: *const Swag.Promised!{u32})
-    where waits Anything
+    where waits
 {
     waits(other)     // swc-expected-error {{strict_err_lock_order}}
     giver.give(1)
 }
 
 func waits(other: *const Swag.Promised!{u32})
-    where waits Anything
+    where waits
 {
     discard catch other.wait() orelse 0
 }
@@ -97,7 +97,7 @@ func roundALoop(count: u64)
 }
 
 func underALock(receiver: *const Swag.Promised!{u32})
-    where waits Anything
+    where waits
 {
     Swag.scopedLock(ref g_Lock)
     discard catch receiver.wait() orelse 0     // swc-expected-error {{strict_err_lock_order}}
@@ -112,7 +112,7 @@ func inATask(receiver: #move Swag.Promised!{u32}) fail
 
 func onAnExecutor(receiver: *const Swag.Promised!{u32})
     where on g_Work
-    where waits Anything
+    where waits
 {
     // The task that gives it can be behind this one.
     discard catch receiver.wait() orelse 0     // swc-expected-error {{strict_err_lock_order}}

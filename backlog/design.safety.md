@@ -91,6 +91,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
 - Holes found by the attack, each with its case in `tests/strict/open`. An `opDrop` that reads its parent
   (`memory.drop_parent.swg`).
+- Hole: a closure that captured an interface, by value, by address or in a structure, and ends the object through it. The end is not seen
+  by the caller, also when the closure is given to a call (`memory.closure_interface.swg`). A captured pointer is judged well.
+  `strictwatch.swg` with 60 seeds and every form finds it, once in 543 wrong functions.
+- Refusals of right programs (`memory.replaced_view.swg`): the owner of a view ends after the field or the value that had the view was
+  replaced, or on the other path of an `if`. The end of a value with an `opDrop`, and a `defer` after an early `return`, are refused so
+  since the checker reads the end of a value and the result again.
+- Refusal of a right program: `return text.count`, where the owner of the text is a variable of the function. The count is a number and
+  not a view (`memory.returned_count.swg`). `text.count + 1`, or the count in a variable first, is accepted.
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
   what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
@@ -100,6 +108,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
+- Hole: a value that moved is refused only when its type owns one object. A struct with an address, moved in one branch and read
+  after it, is accepted (`memory.moved_address.swg`), and `ValueAnalyzer` says nothing since it cannot prove it. With
+  `Safety(.Lifecycle)`, the program then stops with an access violation in `release`, `devmode` and `release-safe`. Rule: a value
+  moved with `#move` is not read again, whatever its type, except a type that is empty after its move, as `Array` and `String`.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
@@ -154,10 +166,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   itself, or the window, shows storage that ended. `spread` takes each region without a type for a part of what ends, since a type that is
   not known has everything inside. A window always leads to such regions: `Wnd.userData` is a `*void`, its signals keep closures whose
   captures are not known, and `IWnd` hides the type of the object. So any clause `ends any T.f` ends every window.
-  Question: what do these three show? Proposal: a `*void` shows nothing in a strict source, since only a trusted block can make a typed
-  address from it. A closure or an interface that is kept in an object can show an object, and never an element that a collection can move:
-  the place that keeps it refuses this. Then `ends any T.f` leaves them, and `ends any T` still counts them. Tried on `gui` with every
-  source strict, both rules leave 1,970 errors `strict_err_ended_view` of 2,379, and the corpus passes.
+  Decided: a `*void` will show nothing in a strict source, once only a trusted block can make a typed address from it. A closure or an
+  interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
+  storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
 - Question, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a `measure`. So
   each function that measures a control says `ends any Theme`. Proposal: `Application` releases it between two events, as the windows.
 - For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused
@@ -227,13 +238,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
 - Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
   `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
+- Hole: what a closure does counts for nothing when the function that made it calls it, or gives it to a call, inside a turn of a loop: it can
+  write a captured variable in each turn. A task that such a closure starts is not seen either, so the variable can be written before the
+  `join` (`tests/strict/open/threads.closure_turn.swg`). The same code without the closure is refused.
+- Hole: `count` is a public field of `Swag.Parts` and of `Swag.Partition`, so `parts.count = 100` is accepted. `parts[99]` is then outside the
+  storage without `Swag.Safety`, and a partition reads and releases its table with a wrong size. Proposal: a private field that a method
+  `count` returns, as for the other fields.
 - A reduction takes no floating-point number, since the order of the parts would change a sum. A minimum and a maximum wait for a need
   (language.parallelism.013).
-- For the Threads agent, from `swagvault`: the message asks for `where waits`, and the parser takes `waits` alone as an expression
-  (`tests/strict/open/threads.waits_alone.swg`). The clause of a call that waits for a dialog or for a request has no level to name.
-- For the Threads agent, from `Volume.readPhysicalRun` of `swagvault`: a number that a structure copies counts as lent when the structure
-  goes to a task (`tests/strict/open/threads.lent_number.swg`), and the parts of a block are refused when the array is a field of what
-  the loop captures by `ref`, while they pass on the array itself (`tests/strict/open/threads.block_slices.swg`).
+- Limit: two slices in fields of one variable that a loop captures count as the same storage, so that a turn cannot read one and write
+  the other. Capture them apart: the loop then knows that they are two.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

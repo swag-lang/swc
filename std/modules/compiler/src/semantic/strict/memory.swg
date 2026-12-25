@@ -171,6 +171,7 @@ struct MemoryChecker
     moveAts:    Array!{u32}              // Instruction that moves each one
     ended:      Array!{u32}
     foundParts: Array!{FoundPart}
+    firstFound: u32     // First of `foundParts` for the event that is read
     isEnd:      Array!{bool}     // By instruction: it runs what a value does at its end
     isTrusted:  Array!{bool}     // By instruction
 
@@ -230,6 +231,7 @@ struct MemoryChecker
     // Used by one function at a time, for the time of a walk.
     slotOf: Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
     sames:  Array!{u32}
+    firstOf:     Array!{u32}            // First variable of each scope, `nextOf` having the next ones
     nextOf: Array!{u32}     // By region: where its next link goes
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends

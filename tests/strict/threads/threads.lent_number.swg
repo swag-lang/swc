@@ -10,6 +10,15 @@ struct Batch
     values: [..] u64
 }
 
+func saysNothing(values: [..] u64, first: u64)
+{
+    var batch = Batch{first: first, values: values}
+    parallel for |ref batch| index in batch.values.count     // swc-expected-error {{strict_err_missing_clause}}
+    {
+        batch.values[index] = batch.first + index
+    }
+}
+
 // Right: only `values` goes to the turns.
 func fill(values: [..] u64, first: u64)
     where lends values

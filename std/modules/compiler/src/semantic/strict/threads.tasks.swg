@@ -390,7 +390,7 @@ private impl TaskChecker
     mtd addLoans(at, item: u32, group: ThreadPlace, isJoined: bool, sent: *const SentValue)
     {
         let function = unwrap .function
-        for ref origin in .found
+        for ref origin in .found where origin.root != .Value or not isNumberArgument(function, origin.index)
         {
             .loans.add({
                 origin: origin,
@@ -1056,6 +1056,24 @@ func paramAt(program: *const Program, info: *const FunctionInfo, index: u32)->u3
     }
 
     return NoValue
+}
+
+// Returns whether an argument of the code of a function is a number, which leads nowhere: a value, or the size of a slice.
+private func isNumberArgument(function: *const StrictFunction, index: u32)->bool
+{
+    let param = paramAt(function.program, function.info, index)
+    if param == NoValue
+    {
+        return false
+    }
+
+    let types = ref function.program.types
+    let kind  = types.kindOf(function.program.params[function.info.firstParam + param].type)
+    return kind == .Bool or
+           kind == .Enum or
+           TypeTable.isNumeric(kind) or
+           (kind == .Slice or kind == .String) and
+           index != argumentOf(function.program, function.info, param)
 }
 
 // Returns whether the code of a function leaves something to a task.

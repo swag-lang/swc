@@ -198,7 +198,11 @@ impl ThreadEffects
             }
         }
 
-        for ref symbol, i in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
+        // A variable `tls` has its place in other data.
+        for ref symbol, i in program.symbols where symbol.kind == .Global and
+                                                   symbol.state == .Done and
+                                                   symbol.value.type != Native.Invalid and
+                                                   symbol.value.count == 0
         {
             let uses      = symbol.attributes.uses
             let isWatched = uses != 0 and (.levels.guardOf(program, uses) != 0 or .executors.boundOf(program, uses) != 0)
@@ -436,13 +440,26 @@ impl ThreadEffects
     // Returns whether a function is the body of a parallel loop.
     mtd const isTurn(function: u32)->bool => .items[function].isTurn
 
+    // Returns the function that a call starts in a task, or `NoValue`.
+    mtd const bodyStarted(program: *const Program, code: *const IrFunction, places: *const ThreadPlaces, inst: *const IrInst)->u32
+    {
+        // The body is the first closure among the parameters.
+        let info = ref program.functions[program.owners[inst.a]]
+        for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
+        {
+            return .closureAt(program, places, places.placeOf(code.arguments[inst.b + argumentOf(program, info, i)]))
+        }
+
+        return NoValue
+    }
+
     // Returns whether a function must say what it leaves to tasks.
     mtd const mustLend(program: *const Program, function: u32)->bool => .items[function].isCircle or .mustSay(program, function)
 
     // Returns the function that a call starts in a task, or `NoValue`.
     mtd const bodyOf(program: *const Program, function: u32, places: *const ThreadPlaces, inst: *const IrInst)->u32
     {
-        return bodyStarted(program, ref program.module.functions[program.functions[function].target], places, inst)
+        return .bodyStarted(program, ref program.module.functions[program.functions[function].target], places, inst)
     }
 
     // Returns whether every task can use a value of a type at the same time: it is atomic, a lock, or made of these and of what
@@ -563,7 +580,7 @@ impl ThreadEffects
         let code = ref program.module.functions[program.functions[function].target]
         if .items[program.owners[inst.a]].call != .Join
         {
-            let body = bodyStarted(program, code, places, inst)
+            let body = .bodyStarted(program, code, places, inst)
             return {level: body == NoValue ? AnyLevel : .of(program, body).level}
         }
 
@@ -636,10 +653,10 @@ impl ThreadEffects
             }
             else if clause.kind == .Waits
             {
-                // The name is the one of an executor, or a level.
+                // The name is the one of an executor, or a level. Without one, nothing has to be above what the function waits for.
                 let module   = moduleOf(program, info.unit)
-                let executor = .executors.find(program, ref .levels, module, clause.name)
-                let level    = executor != 0 ? .executors.levelOf(executor) : .levels.find(program, module, clause.name)
+                let executor = clause.name == 0 ? 0_u32 : .executors.find(program, ref .levels, module, clause.name)
+                let level    = executor != 0 ? .executors.levelOf(executor) : clause.name == 0 ? NoLevel : .levels.find(program, module, clause.name)
                 effect.waits = true
                 effect.floor = level == NoLevel ? AnyLevel : level
             }
@@ -652,6 +669,22 @@ impl ThreadEffects
         }
 
         return isSaid
+    }
+
+    // Returns the function of the closure at a place, or `NoValue`. What a variable of the program starts with can change.
+    mtd const closureAt(program: *const Program, places: *const ThreadPlaces, place: ThreadPlace)->u32
+    {
+        var target = NoValue
+        if place.root == .Global and .globalAt(place.offset) == null
+        {
+            target = functionIn(program, place.offset)
+        }
+        else if place.root == .Slot
+        {
+            target = places.functionIn(place)
+        }
+
+        return target == NoValue ? NoValue : program.owners[target]
     }
 
     // Returns the variable of the program that holds a byte of its data, or null.
@@ -936,7 +969,7 @@ private impl ThreadEffects
             let call = inst.op == .Call ? .items[program.owners[inst.a]].call : ThreadCall.None
             if call == .Start or call == .WaitUntil
             {
-                let body = bodyStarted(program, code, .placesOf(program, function, code), inst)
+                let body = .bodyStarted(program, code, .placesOf(program, function, code), inst)
                 item.isOpen = item.isOpen or body == NoValue
                 if call == .Start
                 {
@@ -1230,7 +1263,7 @@ private impl ThreadEffects
                 continue
             }
 
-            let body = places.closureAt(program, place)
+            let body = .closureAt(program, places, place)
             if body == NoValue
             {
                 item.level = AnyLevel
@@ -1382,21 +1415,6 @@ func isClosureParam(program: *const Program, type: TypeId)->bool
     where never writes
 {
     return program.types.kindOf(type) == .Closure or isMovedFunc(program, type)
-}
-
-// Returns the function that a call starts in a task, or `NoValue`.
-private func bodyStarted(program: *const Program, code: *const IrFunction, places: *const ThreadPlaces, inst: *const IrInst)->u32
-{
-    // The body is the first closure among the parameters.
-    let info = ref program.functions[program.owners[inst.a]]
-    for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
-    {
-        let place  = places.placeOf(code.arguments[inst.b + argumentOf(program, info, i)])
-        let target = place.root == .Global ? functionIn(program, place.offset) : place.root == .Slot ? places.functionIn(place) : NoValue
-        return target == NoValue ? NoValue : program.owners[target]
-    }
-
-    return NoValue
 }
 
 // Returns whether a call is all that uses a closure, once it is made.

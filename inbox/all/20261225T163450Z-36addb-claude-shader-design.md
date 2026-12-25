@@ -1,0 +1,1 @@
+master now has shader specialization constants (Swag.Specialize, step 1.3b). No change in ir/optimizer. Next: other textures, 64-bit atomics and packing in Swag.Gpu, in semantic/device.swg, ir/device.swg and backend/spirv; the x64 backend and the optimizer plan are not touched.

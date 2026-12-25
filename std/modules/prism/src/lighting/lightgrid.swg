@@ -675,7 +675,10 @@ internal impl LightGrid
             }
 
             var gpu: GpuLight
-            let kind = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0)
+            // Store the upper half of the floating-point scattering bias above the kind flags.
+            // Unit scattering keeps the original zero bits and needs no extra light texel.
+            let scattering = bits(light.scatteringScale - 1) & 0xFFFF0000
+            let kind = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0) | scattering
             gpu.words = [bits(light.position.x), bits(light.position.y), bits(light.position.z), bits(light.range),
                          bits(light.direction.x), bits(light.direction.y), bits(light.direction.z), kind,
                          bits(light.radiance.x), bits(light.radiance.y), bits(light.radiance.z), Swag.U32.Max,

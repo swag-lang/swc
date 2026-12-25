@@ -2,6 +2,19 @@
 
 using Core, Core.Math
 
+// A material projected inside an affine box in world space.
+//
+// The box spans [-1, 1] on each axis. Local X is depth, Z and Y map to U and V.
+// The material's base alpha blends its color, roughness, metallic and optional normal map.
+struct Decal
+{
+    public
+    {
+        boxToWorld: Matrix4x4     // Invertible transform of the projection volume.
+        material:   u32           // Index in [[Prism.Scene.materials]].
+    }
+}
+
 // A complete 3D scene: a node hierarchy, the meshes, lights and cameras it places, the
 // materials of the meshes and the textures they read.
 //
@@ -27,7 +40,9 @@ struct Scene
         images:            Array!{Pixel.Image}         // Decoded texture images; one that could not be read is empty.
         compressedImages:  Array!{CompressedImage}     // GPU blocks of `images`, indexed like them, when the importer kept them; empty otherwise.
         imageFiles:        Array!{ImageFile}           // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
-        lights:            Array!{Light}               // Punctual lights placed by nodes.
+        lights:            Array!{Light}               // Lights placed by nodes.
+        fog:               VolumetricFogSettings      // Height fog used by a view without its own density. The view selects quality and enablement.
+        decals:            Array!{Decal}               // World-space projections in paint order, last on top.
         cameras:           Array!{Camera}              // Cameras placed by nodes.
         environment:       Pixel.Image                 // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
         skins:             Array!{Skin}                // Joint hierarchies that deform skinned meshes.

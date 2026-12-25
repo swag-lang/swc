@@ -388,6 +388,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   below a `const` (`threads.const_holder.swg`).
 - Evidence: with every source strict, the loops refused for what two turns write went from 91 to 44 in `pixel`, from 24 to 12 in
   `video` and from 8 to 1 in `core`. The next lines give the reason of each one that is left.
+- Evidence: the checksums of 1,440 encoders, decoders, filters and ciphers did not change, and `callgrind` counted them on one core. Since the
+  sources before `partsOf`, the 419 cases of `pixel` have 1.7% fewer instructions in all, and `video` and `core` stay the same.
+  The worst are `HdrPlanarView.convertToImage` (1.4%), `convertToLinear` (1.0%), the scalar filters (0.6%) and `aesCtrCrypt` (0.3%). A turn of
+  `aesgcm`, `poly1305` or `aesctr` gets its own part of the output, in place as before.
 - Limit: the threads checker follows what is moved without the order. A storage that a function moves to another object after the loop
   counts as this object during the loop: `outputs` in `jp2writer.swg`, `rows` in `hdrcolor.swg`, `parts` in `encode/exr/channels.swg`.
 - Limit: `never writes` is for the whole function. A function that writes its output cannot say that it only reads a `const` object that

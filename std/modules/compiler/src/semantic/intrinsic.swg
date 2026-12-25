@@ -1105,6 +1105,7 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     }
 
     let type  = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.kind == .CString ? .Const : record.flags & .Const)
+    markRaw(body, .Slice, node)
     let first = body.scalar(values[0])
     checkElementRange(body, first, count, record.element == Native.Invalid ? 1_u64 : types.sizeOf(record.element))
     return Operand.value(type, first, body.scalar(count))

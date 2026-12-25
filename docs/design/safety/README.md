@@ -523,9 +523,10 @@ A module can state a promise for everything it exports. Who imports it then know
 }
 ```
 
-Only such a block can index a `[*] T`, make a pointer from a number or from another type, call a foreign function,
-remove `const`, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
-The text says why the block is right, for the next reader.
+Only such a block can read or write an element of a `[*] T`, or give the address of one to something that trusts it, make a pointer from a
+number or from another type, make a slice from a pointer and a count, call a foreign function, remove `const`, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
+one by one.
 
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and

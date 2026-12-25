@@ -83,11 +83,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
   closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
   function no longer has the errors of today's analyses on views, releases and changes.
-- Evidence: not judged yet: the operations that need a trusted block, a drop that reads its parent, and an arena. The cases are in
+- Evidence: not judged yet: a drop that reads its parent, and an arena. The cases are in
   `tests/strict/open`. An `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
-- Evidence: a pointer field without a mark (`memory.pointer_field.swg`) is judged by a change that is not on master: `swagvault` has one such field in
-  a strict source, `MountedDrive.volume` of `mounteddrives.swg`, which owns its object by hand and must become an `Own` first. A `*void` needs no
-  mark, since it shows nothing.
+- Decided: the operation that needs a trusted block is the access, and not the arithmetic: a `[*] T` can be moved, returned and kept, and its
+  element is refused, read or given as a `*T` (`memory.trusted.swg`, `memory.raw_operations.swg`, `memory.foreign.swg`). The block is not
+  followed back to a slice of the same function: this would settle 39 of the 729 functions of `core`. The count by operation is in step 3 of
+  the [migration](../docs/design/safety/migration.md#step-3-runtime-and-core).
+- Evidence: a pointer field without a mark is refused in a strict source (`memory.pointer_field.swg`). A `*void` needs no mark, since it shows
+  nothing.
 - Decided: a value moved with `#move` or `#relocate` is not read again, whatever its type. Two kinds of types can be read: one that the
   language gives its default value, since its end runs something, and one that is empty after its move, as `Array` and `String`. The
   fields of a small value are followed one by one, so each can receive a value alone. An address of a plain value taken before its move is an

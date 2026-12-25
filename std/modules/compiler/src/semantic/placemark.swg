@@ -80,6 +80,82 @@ private func holdsAddress(program: *const Program, type: TypeId)->bool
     return TypeTable.isPair(kind) or TypeTable.isAddress(kind)
 }
 
+// Tells the checkers of strict safety that the code has an operation that nothing proves. One of a macro is where the macro has it.
+func markRaw(body: *Body, kind: RawKind, node: NodeId, value = NoValue)
+{
+    let program = body.program
+    if not body.builder.isStrict or body.builder.isDead or not program.units[body.unit].isStrict
+    {
+        return
+    }
+
+    let place = program.placeOf(body.unit, node)
+    body.builder.marks.raws.add({cast(u32, body.builder.target.code.count), body.unit, place.start, place.length, kind, value})
+}
+
+// Tells the same of a cast that makes an address the language cannot answer for. A block of several objects without a bound is not trusted:
+// each access to it is an operation of its own.
+func markRawCast(body: *Body, source, target: TypeId, isUnconst: bool, node: NodeId)
+{
+    if not body.builder.isStrict
+    {
+        return
+    }
+
+    if isUnconst
+    {
+        markRaw(body, .Const, node)
+        return
+    }
+
+    let types  = ref body.program.types
+    let from   = deref types.get(types.plainOf(source))
+    let into   = deref types.get(types.plainOf(target))
+    let isView = into.kind == .Slice or into.kind == .CString
+    if into.kind != .Pointer and not isView
+    {
+        return
+    }
+
+    if TypeTable.isInteger(types.storageKind(types.plainOf(source)))
+    {
+        markRaw(body, .Number, node)
+        return
+    }
+
+    let isAddress = from.kind == .Pointer or from.kind == .BlockPointer
+    if isView and isAddress
+    {
+        markRaw(body, .Type, node)
+        return
+    }
+
+    if not isAddress and from.kind != .Slice and from.kind != .Array and from.kind != .Function
+    {
+        return
+    }
+
+    // The bytes of a number can be read one by one, but not as something that has fewer values than a byte. An address without type tells
+    // nothing.
+    let goal = into.element
+    let item = from.element
+    if from.kind != .Function and
+       (types.plainOf(goal) == Native.Void or
+        types.plainOf(goal) == types.plainOf(item) or
+        types.kindOf(item) == .Array and types.plainOf(goal) == types.plainOf(types.leafOf(item)) or
+        pointsAlike(body.program, item, goal) or
+        into.flags & .Const and types.sizeOf(goal) == 1 and TypeTable.isInteger(types.kindOf(goal)) and isNumber(body.program, item))
+    {
+        return
+    }
+
+    var offset = 0_u64
+    if not findBase(body.program, item, goal, ref offset)
+    {
+        markRaw(body, .Type, node)
+    }
+}
+
 // Returns whether the values of a type are numbers, which show nothing even when they are made from an address.
 func isNumber(program: *const Program, type: TypeId)->bool
 {

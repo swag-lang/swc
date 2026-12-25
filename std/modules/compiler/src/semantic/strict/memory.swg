@@ -296,6 +296,7 @@ impl MemoryChecker
         .findings   = findings
         .types.start(function.program, ref function.signatures.structs)
         .firstFinding = findings.count
+        .firstFinding = findings.count
         .graph.clear()
         .splitVariables()
         .start()
@@ -321,7 +322,20 @@ impl MemoryChecker
         }
 
         .refuseLarge()
+        .judgeRaws()
     }
+
+    // Refuses the operations that nothing proves. Trusted code keeps them.
+    private mtd judgeRaws()
+    {
+        for ref mark in .marks!.raws
+        {
+            var finding = StrictFinding{unit: mark.unit, start: mark.start, length: mark.length, id: .StrictErrUntrustedOperation}
+            finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
+            .findings!.add(#move finding)
+        }
+    }
+
 
     // Refuses a function that needs more work than its size allows, and tells nothing else of it.
     private mtd refuseLarge()
@@ -856,4 +870,18 @@ impl MemoryChecker
 private func isIn(unit: *const SourceUnit, position: u32)->bool
 {
     return not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+}
+
+// Returns what the message says of an operation that nothing proves.
+private func textOfRaw(kind: RawKind)->string
+{
+    switch kind
+    {
+    case .Index:   return "the element of a block without a bound"
+    case .Number:  return "an address made from a number"
+    case .Type:    return "an address that another type is read through"
+    case .Const:   return "the write that '#unconst' opens"
+    case .Slice:   return "the count of this view"
+    case .Foreign: return "what a foreign function does"
+    }
 }

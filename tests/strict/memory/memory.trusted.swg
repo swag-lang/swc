@@ -14,9 +14,10 @@ func indexesWithoutBound(values: [*] u32, index: u64)->u32
     return values[index]     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
+// Right: only the access needs the bound.
 func movesAPointer(values: [*] u32)->[*] u32
 {
-    return values + 1     // swc-expected-error {{strict_err_untrusted_operation}}
+    return values + 1
 }
 
 func fromANumber(address: u64)->*u32

@@ -271,26 +271,7 @@ internal func htmlSvgDataUriText(uri: string)->String
 // Replaces the `%XX` escapes of a URL by the bytes they spell. A malformed escape stays as it is.
 internal func htmlDecodePercent(text: string)->String
 {
-    var bytes: Array!{u8}
-    var index = 0_u64
-    while index < text.count
-    {
-        let value = text[index]
-        if value == '%' and
-           index + 2 < text.count and
-           Latin1.isHexDigit(text[index + 1]) and
-           Latin1.isHexDigit(text[index + 2])
-        {
-            let hex = catch StrConv.toU32(Format.toString("0x%", text[index + 1 until index + 3]).toString()) orelse 0_u32
-            bytes.add(cast(u8, hex))
-            index += 3
-            continue
-        }
-
-        bytes.add(value)
-        index += 1
-    }
-
+    let bytes = catch Percent.decode(text, keepMalformed: true) { return String.from(text) }
     return String.from(cast(string, bytes.toSlice()))
 }
 

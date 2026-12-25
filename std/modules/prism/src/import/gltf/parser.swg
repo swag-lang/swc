@@ -5,29 +5,8 @@ using Core, Core.Math
 // Decodes the `%XX` escapes of a URI reference.
 private func percentDecode(uri: string)->String fail
 {
-    var result: #returntype
-    var index = 0_u64
-    while index < uri.count
-    {
-        if uri[index] != '%'
-        {
-            result += uri[index]
-            index  += 1
-            continue
-        }
-
-        let high = index + 1 < uri.count ? Latin1.hexValue(uri[index + 1]) : 0xFF_u8
-        let low  = index + 2 < uri.count ? Latin1.hexValue(uri[index + 2]) : 0xFF_u8
-        if high == 0xFF or low == 0xFF
-        {
-            fail invalidError("glTF URI \"%\" has a malformed percent escape", uri)
-        }
-
-        result += (high << 4) | low
-        index  += 3
-    }
-
-    return result
+    let bytes = catch Percent.decode(uri) { fail invalidError("glTF URI \"%\" has a malformed percent escape", uri) }
+    return String.from(cast(string, bytes.toSlice()))
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.

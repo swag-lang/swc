@@ -1277,34 +1277,13 @@ namespace Clipboard
         }
 
         // One `file://` URI per line, every byte outside the unreserved set percent-encoded.
-        const Hex = "0123456789ABCDEF"
         var list: Array!{u8}
         for path in paths
         {
-            for byte in "file://"
+            let uri = Path.toFileUri(path.toString())
+            for byte in uri.toSlice()
             {
                 list.add(byte)
-            }
-
-            for byte in path.toSlice()
-            {
-                let plain = (byte >= 'a' and byte <= 'z') or
-                            (byte >= 'A' and byte <= 'Z') or
-                            (byte >= '0' and byte <= '9') or
-                            byte == '/' or
-                            byte == '-' or
-                            byte == '_' or
-                            byte == '.' or
-                            byte == '~'
-                if plain
-                {
-                    list.add(byte)
-                    continue
-                }
-
-                list.add('%')
-                list.add(Hex[byte >> 4])
-                list.add(Hex[byte & 15])
             }
 
             list.add('\r')
@@ -1352,8 +1331,7 @@ namespace Clipboard
 
             // Decode each `file://` line; comments and other schemes are skipped.
             let bytes = value.bytes.toSlice()
-            var path: Array!{u8}
-            var i     = 0_u64
+            var i = 0_u64
             while i < bytes.count
             {
                 var lineEnd = i
@@ -1368,34 +1346,10 @@ namespace Clipboard
                     last -= 1
                 }
 
-                let prefix = "file://"
-                if last - i > prefix.count and Memory.compare(bytes.buffer + i, prefix.buffer, prefix.count) == 0
+                var path: String
+                if Path.fromFileUri(ref path, cast(string, bytes[i until last]))
                 {
-                    path.clear()
-                    var at = i + prefix.count
-                    while at < last
-                    {
-                        if bytes[at] == '%' and at + 2 < last
-                        {
-                            // A malformed escape stays as the text it is.
-                            let high = Latin1.hexValue(bytes[at + 1])
-                            let low  = Latin1.hexValue(bytes[at + 2])
-                            if high != 0xFF and low != 0xFF
-                            {
-                                path.add((high << 4) | low)
-                                at += 3
-                                continue
-                            }
-                        }
-
-                        path.add(bytes[at])
-                        at += 1
-                    }
-
-                    if Utf8.isValid(path.toSlice())
-                    {
-                        result.add(String.from(cast(string, path.toSlice())))
-                    }
+                    result.add(#move path)
                 }
 
                 i = lineEnd + 1

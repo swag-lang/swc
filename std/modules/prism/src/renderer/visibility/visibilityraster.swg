@@ -2,23 +2,6 @@
 
 using Core, Core.Math
 
-// The push constants of the hardware tail, `shaders/visibilitytail.vert`.
-struct VisibilityTailConstants
-{
-    frameRecord:   u32
-    drawTable:     u32
-    draws:         u32
-    chunks:        u32
-    tail:          u32
-    culledIds:     u32     // CPU draws, after which come the bucket records.
-    culled:        u32     // Buffer table entry of the culled buffer.
-    buckets:       u32     // Bucket records.
-    bucketChunk:   u32     // First chunk of the buckets.
-    entries:       u32     // Entries of the first lists, which the identifiers of the second lists of instances follow.
-    materialTable: u32     // Buffer table entry of the material records, whose alpha the masked triangles test.
-    capacity:      u32     // Triangles the tail holds, the masked ones from the last entry down.
-}
-
 // The buffers of the software rasterization of one frame, as its passes declare them.
 struct VisibilityRasterFrame
 {
@@ -212,6 +195,7 @@ impl VisibilityRaster
         result += SwagVisibilityDraws
         result += swagFile("visibilitygeometry.swg", #include("shaders/visibilitygeometry.swg"))
         result += swagFile("visibilityraster.swg", #include("shaders/visibilityraster.swg"))
+        result += swagFile("visibilitytail.swg", #include("shaders/visibilitytail.swg"))
         return kept(result)
     }
 
@@ -220,6 +204,10 @@ impl VisibilityRaster
                                              #run kept(swagStage("rasterizeChunk", [RasterFiles], [0])),
                                              #run kept(swagStage("mergeRaster", [RasterFiles])),
                                              #run kept(swagStage("rasterizeChunk", [RasterFiles], [1]))]
+
+    // The stages of the hardware tail in Swag: of the opaque triangles, then of the masked ones.
+    private const TailVertexSwags:   [2] string = [#run kept(swagStage("placeTail", [RasterFiles], [0])), #run kept(swagStage("placeTail", [RasterFiles], [1]))]
+    private const TailFragmentSwags: [2] string = [#run kept(swagStage("identifyTail", [RasterFiles], [0])), #run kept(swagStage("identifyTail", [RasterFiles], [1]))]
 
     // Returns `body` after the version line and `extensions`, then the declarations of the draws.
     func source(body: string, extensions: string = "")->String
@@ -450,15 +438,15 @@ impl VisibilityRaster
                 pushConstantBytes: cast(u32, #sizeof(Shading.VisibilityRasterPush))}
     }
 
-    // Returns the pipeline of the tail, which draws both faces, as its fragments decide, into the
-    // visibility texture, from the stages `vertex` and `fragment` of the tail.
-    func tailDesc(vertex, fragment: string)->PipelineDesc
+    // Returns the pipeline of tail `index`, which draws both faces, as its fragments decide, into the
+    // visibility texture, from its stages `vertex` and `fragment` in GLSL.
+    func tailDesc(index: u32, vertex, fragment: string)->PipelineDesc
         where result from vertex or fragment
     {
-        return {shaders: {vertex, fragment, name: "visibilitytail"},
+        return {shaders: {vertex, fragment, swagVertex: TailVertexSwags[index], swagFragment: TailFragmentSwags[index], name: "visibilitytail"},
                 cullMode: .None,
                 attachments: {color: VisibilityPass.Format, samples: 1},
-                pushConstantBytes: cast(u32, #sizeof(VisibilityTailConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.VisibilityTailPush))}
     }
 
     // Returns the pipeline that writes the depth of the 64-bit buffer, from its fragment stage.
@@ -497,7 +485,7 @@ impl VisibilityRaster
         for index in 2
         {
             let stages = tailSources(cast(u32, index))
-            device.preparePipeline(tailDesc(stages.vertex, stages.fragment))
+            device.preparePipeline(tailDesc(cast(u32, index), stages.vertex, stages.fragment))
         }
 
         let depthFragment = source(DepthSource)
@@ -520,7 +508,7 @@ impl VisibilityRaster
         for index in 2 where not .tails[index].isValid()
         {
             let stages = tailSources(cast(u32, index))
-            .tails[index] = device.adoptGraphics(tailDesc(stages.vertex, stages.fragment))
+            .tails[index] = device.adoptGraphics(tailDesc(cast(u32, index), stages.vertex, stages.fragment))
             if not .tails[index].isValid()
             {
                 return
@@ -551,7 +539,7 @@ impl VisibilityRaster
         for index in 2
         {
             let stages = tailSources(cast(u32, index))
-            .tails[index] = try device.createPipeline(tailDesc(stages.vertex, stages.fragment))
+            .tails[index] = try device.createPipeline(tailDesc(cast(u32, index), stages.vertex, stages.fragment))
         }
 
         let depthFragment = source(DepthSource)
@@ -790,18 +778,18 @@ func recordVisibilityTail(renderer: *const Renderer,
 {
     let draws     = ref renderer.recordedDraws
     let raster    = ref renderer.visibilityRaster
-    let constants = VisibilityTailConstants{frameRecord,
-                                            draws.constants.drawTable,
-                                            draws.visibilityDraws,
-                                            draws.visibilityChunks,
-                                            graph.bufferDescriptor(tail).index,
-                                            cast(u32, draws.keys.count),
-                                            draws.culled.entry,
-                                            raster.buckets,
-                                            raster.bucketChunk,
-                                            draws.culled.entries,
-                                            draws.constants.materialTable,
-                                            cast(u32, second ? raster.secondTailCapacity : raster.tailCapacity)}
+    let constants = Shading.VisibilityTailPush{frameRecord,
+                                               draws.constants.drawTable,
+                                               draws.visibilityDraws,
+                                               draws.visibilityChunks,
+                                               graph.bufferDescriptor(tail).index,
+                                               cast(u32, draws.keys.count),
+                                               draws.culled.entry,
+                                               raster.buckets,
+                                               raster.bucketChunk,
+                                               draws.culled.entries,
+                                               draws.constants.materialTable,
+                                               cast(u32, second ? raster.secondTailCapacity : raster.tailCapacity)}
     for pipeline, kind in raster.tails
     {
         commands.setPipeline(pipeline)

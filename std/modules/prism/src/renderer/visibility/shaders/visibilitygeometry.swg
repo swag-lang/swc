@@ -19,6 +19,12 @@ struct VisibilityEntry
     triangles:  u32
 }
 
+struct VisibilityCorner
+{
+    position: F32x3
+    texCoord: F32x2
+}
+
 impl VisibilityDraw
 {
     // The list of the mesh tail of a bucket of clusters has the arguments of its task draw, the count of its clusters, then their
@@ -81,6 +87,20 @@ impl VisibilityDraw
         }
 
         return result
+    }
+
+    // Returns the local position and the first texture coordinates of a corner of an entry.
+    mtd const cornerOf(firstIndex, corner: u32)->VisibilityCorner
+    {
+        if .commands != 0
+        {
+            let page   = ClusterPageView{.vertices, firstIndex >> ClusterPageCornerBits}
+            let vertex = page.vertex(page.vertexOf((firstIndex & ClusterPageCornerMask) + corner))
+            return {vertex.position, vertex.texCoord}
+        }
+
+        let floats = .vertexAt(firstIndex, corner)
+        return {[floats[0], floats[1], floats[2]], [floats[6], floats[7]]}
     }
 
     // Returns the first texture coordinates of the three corners of a triangle of an entry.

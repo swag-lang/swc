@@ -229,8 +229,8 @@ private func sortedTail(bytes: *const Array!{u8}, kind: u32)->Array!{u32}
     return result
 }
 
-// What a run rasterizes: the chunks of the CPU draws, the first lists of the buckets or their second ones.
-private func compareRaster(scene: *const RasterScene, kind, bucketDispatch, smallPixels: u32)->[8] u32
+// Returns the buffers that the passes read, in the order of [[RasterBuffer]].
+private func rasterTwins(scene: *const RasterScene, tail, dispatch: [..] const u32)->ShaderTwins
 {
     var frame: Shading.FrameConstants
     frame.viewProjection = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0.5], [0, 0, 0, 2]]
@@ -252,8 +252,7 @@ private func compareRaster(scene: *const RasterScene, kind, bucketDispatch, smal
     materials[1].mappings[0]  = [0.7, 0.2, 0.3, 0]
     materials[1].mappings[1]  = [-0.2, 0.7, 0.1, 0]
     materials[1].dielectric.z = 0.2
-    var tail, dispatch, work, texels: Array!{u32}
-    scene.startTail(ref tail, ref dispatch, bucketDispatch == 2, kind)
+    var work, texels: Array!{u32}
     for i in scene.chunks.count
     {
         work.add(cast(u32, i))
@@ -264,18 +263,16 @@ private func compareRaster(scene: *const RasterScene, kind, bucketDispatch, smal
         texels.add(Shading.VisibilityEmpty)
     }
 
-    var twins = ShaderTwins{skipped: (1 << cast(u32, RasterBuffer.Texels)) |
-                            (1 << cast(u32, RasterBuffer.Tail)) |
-                            (1 << cast(u32, RasterBuffer.Counters))}
+    var twins: ShaderTwins
     twins.add([frame])
     twins.add(scene.records.toSlice())
     twins.add(scene.draws.toSlice())
     twins.add(scene.chunks.toSlice())
     twins.add(work.toSlice())
     twins.add(texels.toSlice())
-    twins.add(tail.toSlice())
+    twins.add(tail)
     twins.add(scene.culled.toSlice())
-    twins.add(dispatch.toSlice())
+    twins.add(dispatch)
     twins.addEmpty(64)
     twins.add(scene.vertices.toSlice())
     twins.add(scene.indices.toSlice())
@@ -302,12 +299,25 @@ private func compareRaster(scene: *const RasterScene, kind, bucketDispatch, smal
         twins.links.add({cast(u32, RasterBuffer.Materials), place + 1, Mask + 1})
     }
 
+    return twins
+}
+
+// What a run rasterizes: the chunks of the CPU draws, the first lists of the buckets or their second ones.
+private func compareRaster(scene: *const RasterScene, kind, bucketDispatch, smallPixels: u32)->[8] u32
+{
+    var tail, dispatch: Array!{u32}
+    scene.startTail(ref tail, ref dispatch, bucketDispatch == 2, kind)
+    var twins = rasterTwins(scene, tail.toSlice(), dispatch.toSlice())
+    twins.skipped = (1 << cast(u32, RasterBuffer.Texels)) |
+                    (1 << cast(u32, RasterBuffer.Tail)) |
+                    (1 << cast(u32, RasterBuffer.Counters))
+
     // Both languages round the places of the corners in the same steps.
     let index = kind == 0 ? 1_u32 : 3
     var glsl  = String.from("#version 450\n#define PRISM_BESIDE_SWAG 1\n")
     let text  = VisibilityRaster.computeSource(index)
     glsl += text.toString()["#version 450\n".count until text.count]
-    let count = bucketDispatch == 0 ? cast(u32, work.count) : dispatch[kind * 4]
+    let count = bucketDispatch == 0 ? cast(u32, scene.chunks.count) : dispatch[kind * 4]
     let push  = Shading.VisibilityRasterPush{width: Width,
                                              height: Height,
                                              workCount: count,
@@ -491,4 +501,55 @@ private func compareRaster(scene: *const RasterScene, kind, bucketDispatch, smal
         push.target = tables[2]
         push.depth  = tables[3]
     }, [(Width + 63) / 64, Height, 1])
+}
+
+// Draws a tail with triangles of the CPU draws, of the instances of both lists and of the clusters, opaque then masked.
+#test
+{
+    let scene = RasterScene.create()
+    var tail, dispatch: Array!{u32}
+    scene.startTail(ref tail, ref dispatch, false, 0)
+    let first    = cast(u32, scene.chunks.count)
+    let last     = scene.draws[Draws + 2].firstChunk
+    var count    = 0_u32
+    let clusters = ref scene.draws[Draws + 1]
+    for chunk in last where chunk < first or chunk % 5 != 4
+    {
+        var triangles = 20_u32
+        if chunk >= clusters.firstChunk
+        {
+            // A cluster has as many chunks as the largest one, which few fill.
+            let relative = chunk - clusters.firstChunk
+            let command  = clusters.commands + relative / clusters.entryChunks() * 5
+            triangles = relative % clusters.entryChunks() != 0 ? 0_u32 : Math.min(triangles, scene.culled[command] / 3)
+        }
+
+        for local in triangles
+        {
+            let entry = chunk * Shading.VisibilityChunkTriangles + local
+            tail[Shading.VisibilityTailHeader + count] = entry
+            tail[Shading.VisibilityTailHeader + Capacity - 1 - count] = entry
+            count += 1
+        }
+    }
+
+    Swag.require(count > 300 and count * 2 <= Capacity)
+    for index in 2_u32
+    {
+        var twins  = rasterTwins(ref scene, tail.toSlice(), dispatch.toSlice())
+        let stages = VisibilityRaster.tailSources(index)
+        var glsl   = String.from("#version 450\n#define PRISM_BESIDE_SWAG 1\n")
+        glsl += stages.vertex.toString()["#version 450\n".count until stages.vertex.count]
+        let push = Shading.VisibilityTailPush{culledIds: Draws, buckets: Buckets, bucketChunk: first, entries: 4 + 2 * scene.draws[Draws + 1].capacity, capacity: Capacity}
+        twins.draw!{Shading.VisibilityTailPush}({desc: VisibilityRaster.tailDesc(index, glsl, stages.fragment), vertices: count * 3, width: Width, height: Height}, push, func(push: *Shading.VisibilityTailPush, tables: [..] const u32)
+        {
+            push.frame         = tables[cast(u32, RasterBuffer.Frame)]
+            push.drawTable     = tables[cast(u32, RasterBuffer.Records)]
+            push.draws         = tables[cast(u32, RasterBuffer.Draws)]
+            push.chunks        = tables[cast(u32, RasterBuffer.Chunks)]
+            push.tail          = tables[cast(u32, RasterBuffer.Tail)]
+            push.culled        = tables[cast(u32, RasterBuffer.Culled)]
+            push.materialTable = tables[cast(u32, RasterBuffer.Materials)]
+        })
+    }
 }

@@ -300,7 +300,7 @@ impl Header
     // Finds the layers of documents with deeper samples. Returns an empty slice without them.
     mtd const deepLayers(section: [..] const u8, offset: u64)->[..] const u8 fail
         where result from section =>
-        try .findBlock(section, offset, .layout.depth == 16 ? "Lr16" : .layout.depth == 32 ? "Lr32" : "Layr") orelse []
+            try .findBlock(section, offset, .layout.depth == 16 ? "Lr16" : .layout.depth == 32 ? "Lr32" : "Layr") orelse []
 }
 
 impl Decoder

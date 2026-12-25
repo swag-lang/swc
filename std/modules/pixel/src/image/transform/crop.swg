@@ -29,6 +29,7 @@ impl Image
     // Coordinates are clamped to the image, and the clamped rectangle must keep at least one
     // pixel.
     public mtd crop(x, y, w, h: s32)
+        where ends .pixels
     {
         let cx = Math.clamp(x, 0, .width - 1)
         let cy = Math.clamp(y, 0, .height - 1)
@@ -43,6 +44,7 @@ impl Image
 
     // Crops the image in place to `cropRect`, clamped as by the pixel-coordinate overload.
     public mtd crop(cropRect: Math.Rectangle)
+        where ends .pixels
     {
         .crop(cast(s32, cropRect.x), cast(s32, cropRect.y), cast(s32, cropRect.width), cast(s32, cropRect.height))
     }

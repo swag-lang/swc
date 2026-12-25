@@ -164,6 +164,7 @@ public struct AacFormat
 // read from `source` when it does; one that cannot be read shows nothing. Fails when `config` describes
 // a stream that [[Audio.PacketDecoder.aacLc]] does not decode.
 public func aacFormat(config: [..] const u8, source: *ByteSource, packets: [..] const SoundPacket)->AacFormat fail
+    where ends source.window
     => try Aac.streamFormat(config, false, source, packets)
 
 // Describes the sound of an ALAC stream.

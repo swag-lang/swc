@@ -719,6 +719,7 @@ public impl ImageReader
 
     // Closes the reader; repeated calls are harmless.
     mtd close()
+        where ends me
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)

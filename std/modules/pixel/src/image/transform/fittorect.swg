@@ -7,6 +7,7 @@ public impl Image
     // The result is the largest integer-sized image that fits inside the box; it is not padded to
     // the requested dimensions.
     mtd fitInside(width, height: s32, mode = ResizeMode.Bicubic)
+        where ends .pixels
     {
         Swag.assert(width > 0 and height > 0)
         let targetAspect = width / cast(f32, height)
@@ -40,6 +41,7 @@ public impl Image
     // The aspect ratio is preserved during scaling. The result has exactly
     // `width` by `height` pixels.
     mtd cover(width, height: s32, mode = ResizeMode.Bicubic)
+        where ends .pixels
     {
         Swag.assert(width > 0 and height > 0)
         let targetAspect = width / cast(f32, height)

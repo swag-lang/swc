@@ -682,6 +682,7 @@ impl Core.StrConv.IPokeValue for Color
     // Accepts a packed hexadecimal value (`0xAARRGGBB`), four decimal bytes in alpha, red, green,
     // blue order, or an [[Pixel.Argb]] name. An unknown name reads as black.
     mtd impl poke(buf: string)->string fail
+        where result from buf
     {
         var consumedBytes: u64
         var overflow:      bool

@@ -154,6 +154,7 @@ impl Nv12Frame
     // inputs leave the previous picture intact. Conversion keeps and reuses the owned byte
     // capacity when dimensions stay the same.
     mtd convertFrom(image: *const Image) fail
+        where ends .bytes
     {
         if image.width <= 0 or image.height <= 0 or image.width % 2 or image.height % 2
         {
@@ -237,6 +238,7 @@ impl Nv12Frame
     // fail with [[Core.Errors.BadParameterError]]. Other chroma layouts, matrices, or ranges fail
     // with [[Core.Errors.UnsupportedFormatError]]. A failure leaves the previous picture intact.
     mtd convertFrom(frame: *const PlanarFrame) fail
+        where ends .bytes
     {
         if not frame.isValid() or frame.width % 2 or frame.height % 2
         {

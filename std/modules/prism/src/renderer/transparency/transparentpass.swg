@@ -21,6 +21,9 @@ impl TransmissionRegion
 {
     func full(width, height: u32)->TransmissionRegion => {right: width, bottom: height}
 
+    // Returns the region as a shader reads it.
+    mtd const lanes()->Shading.U32x4 => [.left, .top, .right, .bottom]
+
     func projected(low, high: Vector2, width, height: u32)->TransmissionRegion
     {
         let size  = Vector2{cast(f32, width), cast(f32, height)}
@@ -50,15 +53,6 @@ impl TransmissionRegion
         return {cast(u32, Math.max(left - 1, 0)), cast(u32, Math.max(top - 1, 0)),
                 Math.min(right + 1, nextWidth), Math.min(bottom + 1, nextHeight)}
     }
-}
-
-struct DownsampleConstants
-{
-    source:      u32
-    destination: u32
-    second:      u32
-    third:       u32
-    region:      TransmissionRegion
 }
 
 // Copies the scene behind the glass into the mip-chained texture that transmission refracts.
@@ -104,7 +98,7 @@ impl IRenderPass for TransmissionCopyPass
                 source: source.index,
                 destination: destination.index,
                 sampler: .sampler.index,
-                region: [region.left, region.top, region.right, region.bottom],
+                region: region.lanes(),
                 background: vectorOf(.constants.background)})
             commands.dispatch((region.right - region.left + 7) / 8, (region.bottom - region.top + 7) / 8)
             commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, levelCount: 1})
@@ -151,7 +145,7 @@ impl IRenderPass for TransmissionCopyPass
 
             // A whole, aligned tile can produce two further levels locally. Keep
             // cropped updates on the single-level path to preserve their padded borders.
-            var constants = DownsampleConstants{source.index, destination.index, 0, 0, region}
+            var constants = Shading.DownsamplePush{source: source.index, destination: destination.index, region: region.lanes()}
             var count     = 1_u32
             if region.left == 0 and
                region.top == 0 and

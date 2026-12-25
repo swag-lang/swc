@@ -36,7 +36,7 @@ impl Renderer
 
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            compute(device, "downsample.comp", DownsampleShader)
+            device.prepareComputePipeline({shaders: DownsampleShaders})
             device.prepareComputePipeline({shaders: TransmissionRefreshShaders})
         }
 
@@ -62,7 +62,8 @@ impl Renderer
         if ScreenSpaceLighting.supports(features)
         {
             ScreenSpaceLighting.preparePipelines(device, FullScreenShader)
-            compute(device, "contactshadow.comp", cast(string, ScreenContactShadows.source()))
+            let contactShadow = ScreenContactShadows.source()
+            device.prepareComputePipeline({shaders: {glslCompute: contactShadow, swagCompute: ScreenContactShadows.ShadowSwag, name: "contactshadow.comp"}})
             GlassReflectionPass.preparePipelines(device)
         }
 
@@ -87,7 +88,10 @@ impl Renderer
 
 internal impl Renderer
 {
-    const DownsampleShader = #run shaderText(#include("shaders/downsample.comp"))
+    const DownsampleShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/downsample.comp")),
+        swagCompute: #run swagShader("downsampleLevel", "downsample.swg", #include("shaders/downsample.swg")),
+        name: "downsample.comp"}
 
     const TransmissionRefreshShaders = ShaderSources{
         glslCompute: #run shaderText(#include("shaders/transmissionrefresh.comp")),

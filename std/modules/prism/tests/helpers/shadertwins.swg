@@ -14,11 +14,15 @@ struct ShaderTwins
     textures:   Array!{TextureDesc}
     images:     Array!{TextureDesc}     // Written, and compared after the buffers
     pixels:     Array!{Array!{u8}}
+    starts:     Array!{Array!{u8}}     // What each image holds before the run, or nothing
     tolerance:  f32     // When it is not zero, the buffers hold floats that can differ by this share of the largest one
 }
 
 impl ShaderTwins
 {
+    // Descriptor of the sampler, for the buffers that name it.
+    const SamplerIndex = 1_u32
+
     // Adds a buffer that starts with `values`.
     mtd add!{T}(values: [..] const T)
     {
@@ -33,8 +37,9 @@ impl ShaderTwins
     }
 
     // Adds an image that the shader writes.
-    mtd addImage(width, height: u32, format: TextureFormat)
+    mtd addImage(width, height: u32, format: TextureFormat, bytes: [..] const u8 = [])
     {
+        .starts.add(copyOf(bytes))
         .images.add({width: width, height: height, format: format, mipmaps: false, storage: true})
     }
 
@@ -79,15 +84,16 @@ impl ShaderTwins
             }
 
             var written: Array!{TextureHandle}
-            for desc in .images
+            for desc, i in .images
             {
-                let image = expect gpu.createTexture(desc, [])
+                let image = expect gpu.createTexture(desc, .starts[i].toSlice())
                 written.add(image)
                 tables.add((expect gpu.createStorageTextureDescriptor(image, 0)).index)
             }
 
             let sampler = expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
             tables.add((expect gpu.createSamplerDescriptor(sampler)).index)
+            Swag.require(tables[tables.count - 1] == SamplerIndex)
 
             var constants = push
             place(ref constants, tables.toSlice())
@@ -104,10 +110,24 @@ impl ShaderTwins
                 .keep(#move bytes, isSwag)
             }
 
-            for image in written
+            for image, i in written
             {
                 var bytes: Array!{u8}
                 expect gpu.readTextureBytes({texture: image}, ref bytes)
+                let format = .images[i].format
+                if format == .Rgba16Float or format == .Rg16Float or format == .R16Float
+                {
+                    // The comparison is made on floats.
+                    let halves = cast([*] const u16, bytes.toSlice().buffer)
+                    var floats: Array!{f32}
+                    for half in Swag.makeSlice(halves, bytes.count / 2)
+                    {
+                        floats.add(halfToFloat(half))
+                    }
+
+                    bytes = copyOf(floats.toSlice())
+                }
+
                 .keep(#move bytes, isSwag)
             }
         }
@@ -116,6 +136,13 @@ impl ShaderTwins
         {
             .compareBuffer(i)
         }
+    }
+
+    // Compares a screen-space pass, from the GLSL that follows what they share.
+    mtd compareScreen!{T}(name, glsl: string, push: T, place: func||(*T, [..] const u32), groups: [3] u32 = [1, 1, 1])
+    {
+        let text = ScreenSpaceLighting.source(glsl)
+        .compare!{T}({glslCompute: text, swagCompute: ScreenSpaceLighting.swagOf(name), name: name}, push, place, groups)
     }
 
     private mtd keep(bytes: #move Array!{u8}, isSwag: bool)

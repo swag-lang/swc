@@ -22,6 +22,36 @@ using Core
     }, [5, 4, 1])
 }
 
+// One level of the transmission source from another whose size is odd, and three from one that halves exactly.
+#test
+{
+    var random: Random.Generator
+    var halves: Array!{u16}
+    for 64 * 48 * 4
+    {
+        halves.add(Usd.floatToHalf(random.nextF32(0, 3)))
+    }
+
+    let bytes = Swag.makeSlice(cast([*] const u8, halves.toSlice().buffer), 64 * 48 * 8)
+    for isExact in [false, true]
+    {
+        var twins: ShaderTwins
+        let size:  Shading.U32x2 = isExact ? cast(Shading.U32x2, [64, 48]) : cast(Shading.U32x2, [61, 47])
+        twins.tolerance = 1e-3
+        twins.addImage(size.x, size.y, .Rgba16Float, bytes[0 until cast(u64, size.x * size.y * 8)])
+        twins.addImage(size.x / 2, size.y / 2, .Rgba16Float)
+        twins.addImage(16, 12, .Rgba16Float)
+        twins.addImage(8, 6, .Rgba16Float)
+        twins.compare!{Shading.DownsamplePush}(Renderer.DownsampleShaders, {second: isExact ? 1 : 0, region: [0, 0, size.x / 2, size.y / 2]}, func(push: *Shading.DownsamplePush, tables: [..] const u32)
+        {
+            push.source      = tables[0]
+            push.destination = tables[1]
+            push.third       = push.second != 0 ? tables[3] : 0
+            push.second      = push.second != 0 ? tables[2] : 0
+        }, [4, 3, 1])
+    }
+}
+
 // The joints of three instances, of which one has none and one more than a workgroup.
 #test
 {

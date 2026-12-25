@@ -24,6 +24,11 @@ alias Columns4x4 = [4] F32x4
 const TableSet    = 0_u32
 const BufferTable = 2_u32
 
+// Returns a vector whose lanes all have one value.
+func splat2(x: f32)->F32x2 => [x, x]
+func splat3(x: f32)->F32x3 => [x, x, x]
+func splat4(x: f32)->F32x4 => [x, x, x, x]
+
 // Returns the buffer of a descriptor, to read it.
 func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Gpu.readBuffer!{T}(TableSet, BufferTable, descriptor)
 
@@ -45,6 +50,34 @@ func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch
 
 // Returns `x` kept between `low` and `high`, lane by lane.
 func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
+
+// Returns the texture of a descriptor.
+func textureAt(descriptor: u32)->*const Swag.Gpu.Texture2D => Swag.Gpu.texture2D(TableSet, TextureTable, descriptor)
+
+// Returns the sampler of a descriptor.
+func samplerAt(descriptor: u32)->*const Swag.Gpu.Sampler => Swag.Gpu.sampler(TableSet, SamplerTable, descriptor)
+
+// Returns level `level` of a texture, seen through a sampler.
+func sampleTexture(texture, sampler: u32, at: F32x2, level = 0.0_f32)->F32x4
+{
+    return Swag.Gpu.sampleLevel(textureAt(texture), samplerAt(sampler), at, level)
+}
+
+// Returns a vector of length one with the direction of `v`.
+func normalize(v: F32x3)->F32x3 => v * (1 / Swag.sqrt(Swag.vecDot(v, v)))
+
+// Returns a direction turned by the first three columns of a matrix.
+func turn(m: Columns4x4, v: F32x3)->F32x3 => m[0].xyz * v.x + m[1].xyz * v.y + m[2].xyz * v.z
+
+// Returns the part of a number after its point.
+func fraction!{T}(x: T)->T => x - Swag.floor(x)
+
+// Returns the smooth step from 0 at `low` to 1 at `high`.
+func smoothstep!{T}(low, high: f32, x: T)->T
+{
+    let t = Swag.min(Swag.max((x - low) / (high - low), 0.0_f32), 1.0_f32)
+    return t * t * (3 - 2 * t)
+}
 
 // Returns the value at `t` between `a` and `b`.
 func mix!{T}(a, b: T, t: f32)->T => a + (b - a) * t

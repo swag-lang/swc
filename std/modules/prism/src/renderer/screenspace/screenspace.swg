@@ -52,17 +52,6 @@ struct GtaoConstants
     power:       f32
 }
 
-// Push constants of `shaders/guide.comp`.
-struct ScreenGuideConstants
-{
-    view:        u32
-    depth:       u32
-    normals:     u32
-    destination: u32
-    size:        [2] u32
-    scale:       u32
-}
-
 // Push constants of `shaders/temporal.comp`.
 struct ScreenTemporalConstants
 {
@@ -144,17 +133,6 @@ enum ScreenTemporalFlags: u32
     CutTested    = 2     // The cut flag of the frame is bound, and a cut drops the history.
 }
 
-// Push constants of `shaders/cut.comp`.
-struct ScreenCutConstants
-{
-    view:           u32
-    depth:          u32
-    motion:         u32
-    previousDepth:  u32
-    destination:    u32
-    depthTolerance: f32
-}
-
 // Push constants of `shaders/trace.comp`.
 struct ScreenTraceConstants
 {
@@ -229,14 +207,6 @@ enum ScreenAntiAliasingFlags: u32
     CutTested        = 2     // The cut flag of the frame is bound, and a cut drops the history.
     Reactive         = 4     // The frame has transparent draws: the opaque copy and the reactive mask are bound.
     PreviousReactive = 8     // The previous reactive mask is bound.
-}
-
-// Push constants of `shaders/opaquecopy.comp`.
-struct ScreenOpaqueCopyConstants
-{
-    color:       u32
-    destination: u32
-    size:        [2] u32
 }
 
 // What the screen-space passes of a frame leave for the shading, as resources of its graph;
@@ -469,6 +439,18 @@ struct ScreenSpaceLighting
     shadowSinRadius:        f32         // Sine of the previous traced light's angular radius.
 }
 
+#assert(#sizeof(ScreenView) == #sizeof(Shading.ScreenView))
+
+const SwagScreenSpace = #run swagFile("screenspace.swg", #include("shaders/screenspace.swg"))
+
+// Returns the text of a stage whose function `entry` uses what the screen-space passes share.
+//
+// Call it through `#run`, as [[shaderText]].
+func screenShader(entry, name: string, source: [..] const u8, arguments: [..] const u64 = [])->string
+{
+    return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, swagFile(name, source)], arguments))
+}
+
 impl ScreenSpaceLighting
 {
     // Formats of the G-buffer: octahedral normal, roughness and metallicity, then motion, previous
@@ -497,9 +479,6 @@ impl ScreenSpaceLighting
     private const VerifySource         = #run shaderText(#include("shaders/probeverify.comp"))
     private const OcclusionTraceSource = #run shaderText(#include("shaders/tracedocclusion.comp"))
     private const ShadowTraceSource    = #run shaderText(#include("shaders/tracedshadow.comp"))
-    private const CutSource            = #run shaderText(#include("shaders/cut.comp"))
-    private const OpaqueSource         = #run shaderText(#include("shaders/opaquecopy.comp"))
-    private const GuideSource          = #run shaderText(#include("shaders/guide.comp"))
     private const TaaSource            = #run shaderText(#include("shaders/taa.comp"))
     private const TraceSource          = #run shaderText(#include("shaders/trace.comp"))
     private const ResolveSource        = #run shaderText(#include("shaders/resolve.comp"))
@@ -507,6 +486,11 @@ impl ScreenSpaceLighting
     private const ProbesSource         = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
     private const DebugSource          = #run shaderText(#include("shaders/debugview.frag"))
     private const DepthCopySource      = #run shaderText(#include("shaders/depthcopy.frag"))
+
+    // GLSL of the passes that also have a text in Swag.
+    const CutSource    = #run shaderText(#include("shaders/cut.comp"))
+    const OpaqueSource = #run shaderText(#include("shaders/opaquecopy.comp"))
+    const GuideSource  = #run shaderText(#include("shaders/guide.comp"))
 
     // Definitions of the variants of the temporal filter, the resolve and the trace.
     private const OcclusionTemporal  = "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n"
@@ -541,10 +525,26 @@ impl ScreenSpaceLighting
         return result
     }
 
+    private const CutSwag        = #run screenShader("detectCut", "cut.swg", #include("shaders/cut.swg"))
+    private const OpaqueCopySwag = #run screenShader("copyOpaque", "opaquecopy.swg", #include("shaders/opaquecopy.swg"))
+    private const GuideSwag      = #run screenShader("writeGuide", "guide.swg", #include("shaders/guide.swg"))
+
+    // Returns the Swag text of a pass that has one, whatever its GLSL starts with.
+    func swagOf(name: string)->string
+    {
+        switch name
+        {
+        case "cut.comp":        return CutSwag
+        case "guide.comp":      return GuideSwag
+        case "opaquecopy.comp": return OpaqueCopySwag
+        default:                return ""
+        }
+    }
+
     private func compute(device: IDevice, name, body: string, defines: string = "")->PipelineHandle fail
     {
         let text = ScreenSpaceLighting.source(body, defines)
-        return try device.createComputePipeline({shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        return try device.createComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 
     // Returns the body of the volumetric fog variant `variant` of [[Prism.FogVariants]]: the
@@ -678,12 +678,12 @@ impl ScreenSpaceLighting
         func prepare(device: *VulkanDevice, name, body: string, defines: string = "")
         {
             let text = ScreenSpaceLighting.source(body, defines)
-            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
+            device.prepareComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name), name: name}})
         }
 
         func gather(device: *VulkanDevice, name, text: string)
         {
-            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            device.prepareComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
         prepare(device, "hzb.comp", HzbSource)
@@ -801,7 +801,7 @@ impl ScreenSpaceLighting
 
     private func effectPipeline(device: IDevice, interactive: maybe *VulkanDevice, name, text: string)->PipelineHandle fail
     {
-        let desc = ComputePipelineDesc{shaders: {glslCompute: text, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        let desc = ComputePipelineDesc{shaders: {glslCompute: text, swagCompute: swagOf(name), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
         return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
     }
 
@@ -1204,11 +1204,11 @@ impl ScreenSpaceLighting
 
         let name      = size.scale == 1 ? "signal guide" : "half-resolution signal guide"
         let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
-        let constants = ScreenGuideConstants{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height]}
+        let constants = Shading.GuidePush{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height]}
         var dispatch  = ScreenDispatch.of(.guidePipeline, constants, size.width, size.height)
-        dispatch.bind(#offsetof(ScreenGuideConstants.depth), .gbuffer, .Depth)
-        dispatch.bind(#offsetof(ScreenGuideConstants.normals), .gbuffer, .Color, 0)
-        dispatch.bind(#offsetof(ScreenGuideConstants.destination), result, .Storage)
+        dispatch.bind(#offsetof(Shading.GuidePush.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(Shading.GuidePush.normals), .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(Shading.GuidePush.destination), result, .Storage)
         let pass = graph.addPass(name, .Compute)
         .readGBuffer(graph, pass)
         graph.write(pass, result)
@@ -1559,9 +1559,9 @@ impl ScreenSpaceLighting
         where ends graph
     {
         .opaque     = graph.createTexture("opaque scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        .opaqueCopy = ScreenDispatch.of(.opaqueCopyPipeline, ScreenOpaqueCopyConstants{size: [width, height]}, width, height)
-        .opaqueCopy.bind(#offsetof(ScreenOpaqueCopyConstants.color), sceneColor, .Color, 0)
-        .opaqueCopy.bind(#offsetof(ScreenOpaqueCopyConstants.destination), .opaque, .Storage)
+        .opaqueCopy = ScreenDispatch.of(.opaqueCopyPipeline, Shading.OpaqueCopyPush{size: [width, height]}, width, height)
+        .opaqueCopy.bind(#offsetof(Shading.OpaqueCopyPush.color), sceneColor, .Color, 0)
+        .opaqueCopy.bind(#offsetof(Shading.OpaqueCopyPush.destination), .opaque, .Storage)
         let pass = graph.addPass("opaque scene copy", .Compute)
         graph.read(pass, sceneColor)
         graph.write(pass, .opaque)
@@ -1733,12 +1733,12 @@ private impl ScreenSpaceLighting
     mtd declareCut(graph: *RenderGraph, settings: ScreenSpaceSettings, previousDepth: GraphResource)
     {
         .cut = graph.createTexture("camera cut", {width: 1, height: 1, format: .R32Float, mipmaps: false, storage: true})
-        let constants = ScreenCutConstants{view: .viewDescriptor.index, depthTolerance: settings.temporal.depthTolerance}
+        let constants = Shading.CutPush{view: .viewDescriptor.index, depthTolerance: settings.temporal.depthTolerance}
         var dispatch  = ScreenDispatch.of(.cutPipeline, constants, 1, 1)
-        dispatch.bind(#offsetof(ScreenCutConstants.depth), .gbuffer, .Depth)
-        dispatch.bind(#offsetof(ScreenCutConstants.motion), .gbuffer, .Color, 1)
-        dispatch.bind(#offsetof(ScreenCutConstants.previousDepth), previousDepth, .Texture)
-        dispatch.bind(#offsetof(ScreenCutConstants.destination), .cut, .Storage)
+        dispatch.bind(#offsetof(Shading.CutPush.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(Shading.CutPush.motion), .gbuffer, .Color, 1)
+        dispatch.bind(#offsetof(Shading.CutPush.previousDepth), previousDepth, .Texture)
+        dispatch.bind(#offsetof(Shading.CutPush.destination), .cut, .Storage)
         let pass = graph.addPass("camera cut", .Compute)
         .readGBuffer(graph, pass)
         graph.read(pass, previousDepth)

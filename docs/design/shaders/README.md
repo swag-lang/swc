@@ -746,6 +746,11 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `transmissionrefresh` | 634 for 634 | 40 for 40 | Yes |
 | `jointpalette` | 5235 for 5716 | 327 for 357 | Yes |
 | `streamingdepth` | 6678 for 6692 | 417 for 418 | Yes |
+| `downsample` | 2992 for 4772 | 218 for 327 | Yes |
+| `opaquecopy` | 615 for 615 | 38 for 38 | Yes |
+| `guide` | 895 for 895 | 56 for 56 | Yes |
+| `contactshadow` | 2637 for 2689 | 303 for 325 | Yes |
+| `cut` | 1499 for 1499 | 123 for 123 | Yes |
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.

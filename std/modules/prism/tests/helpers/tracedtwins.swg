@@ -19,6 +19,16 @@ struct TracedTwins
     isMean:   bool     // Compare the means of the channels instead. A blend draws its coverage from the bits of the ray, so its last digit changes everything.
 }
 
+// The blended surfaces of the scene of [[TracedTwins]].
+enum TwinLayers
+{
+    None
+    Films      // Two unlit ones, which a glass shows in order, with a rough glass and lamps.
+    Deep       // A third one too, whose coverage is a sample.
+    Lit        // Others, whose coverage is a sample.
+    Stacks     // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
+}
+
 impl TracedTwins
 {
     // Materials of the scene.
@@ -30,6 +40,10 @@ impl TracedTwins
     private const Shadowless  = 5_u32
     private const FrontShadow = 6_u32
     private const Emissive    = 7_u32
+    private const Film        = 8_u32
+    private const RoughGlass  = 9_u32
+    private const Curtain     = 10_u32
+    private const Metal       = 11_u32
 
     // Opens a device for [[create]], with ray queries or not.
     func open(rayQuery: bool)->*CpuDevice
@@ -37,11 +51,11 @@ impl TracedTwins
         return expect CpuDevice.open({cacheDirectory: testShaderDirectory(), checkShaders: true, rayQuery: rayQuery, shaderLanguage: .Swag})
     }
 
-    // Prepares the scene, with a blended surface or not. The rays go through acceleration structures when the device has ray queries.
-    func create(device: *CpuDevice, isBlended: bool)->TracedTwins
+    // Prepares the scene. The rays go through acceleration structures when the device has ray queries.
+    func create(device: *CpuDevice, layers: TwinLayers = .None)->TracedTwins
     {
         let gpu: IDevice = device
-        var result       = TracedTwins{device: device, renderer: expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16}), strays: 8, isMean: isBlended}
+        var result       = TracedTwins{device: device, renderer: expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16}), strays: 8, isMean: layers == .Lit}
         let settings     = ref result.renderer.settings
         deref settings = cpuRenderSettings()
         settings.screenSpace.enabled             = true
@@ -52,14 +66,25 @@ impl TracedTwins
         settings.shadows.traced.enabled          = true
         settings.emissiveLights                  = true
 
-        var scene = tracedScene(isBlended)
+        var scene = tracedScene(layers)
         expect result.renderer.upload(ref scene)
         result.world.extract(ref scene)
         let sun = Matrix4x4.createLookAt({0, 0, 0}, {-0.6, -1, -0.4}, {0, 1, 0}).inverted()
         discard result.world.addLight(Light{kind: .Directional, intensity: 3}, sun)
+        if layers == .Films or layers == .Deep
+        {
+            for i in 6
+            {
+                let place = Matrix4x4.createTranslation({i * 0.9 - 2, 1.6, 1.5 - i * 0.5})
+                discard result.world.addLight(Light{kind: i % 3 == 0 ? .Spot : .Point, intensity: 2 + i, range: i % 2 == 0 ? 0.0 : 4.0, innerConeAngle: 0.5, outerConeAngle: 1.2}, place)
+            }
+        }
+
         result.target = expect gpu.createTarget({width: 32, height: 24})
         var camera: OrbitCamera
         camera.fit(scene.bounds())
+        camera.orbit(Angle.fromDegrees(25), Angle.fromDegrees(35))
+        camera.distance *= 0.55
 
         // The second frame has the structures that the first one builds.
         for 2
@@ -158,7 +183,7 @@ impl TracedTwins
         return results[0]
     }
 
-    private func tracedScene(isBlended: bool)->Scene
+    private func tracedScene(layers: TwinLayers)->Scene
     {
         var result: #returntype
 
@@ -193,6 +218,15 @@ impl TracedTwins
         light.setTexture(.Emissive, {texture: 0})
         result.materials.add(light)
 
+        result.materials.add(Material{baseColor: {0.9, 0.3, 0.6, 0.4}, metallic: 0, alphaMode: .Blend, unlit: true, doubleSided: true})
+        glass.roughness = 0.2
+        result.materials.add(glass)
+        var curtain = Material{baseColor: {0.8, 0.8, 0.7, 1}, metallic: 0, doubleSided: true, diffuseTransmission: {factor: 0.6, color: {0.9, 0.7, 0.5}}}
+        curtain.setTexture(.DiffuseTransmissionColor, {texture: 0})
+        result.materials.add(curtain)
+
+        result.materials.add(Material{baseColor: {0.9, 0.8, 0.6, 0.7}, metallic: 1, roughness: 0.4, alphaMode: .Blend, doubleSided: true})
+
         // The floor and the balls of the screen.
         placeQuad(ref result, Plain, {-6, 0, 6}, {12, 0, 0}, {0, 0, -12})
         const Balls: [3] Vector4 = [{0, 0.7, 0, 0.7}, {1.3, 0.3, 0.8, 0.3}, {-1.5, 0.9, -1, 0.9}]
@@ -204,10 +238,30 @@ impl TracedTwins
         }
 
         placeQuad(ref result, Masked, {-2, 0.05, 1.6}, {1.5, 0, 0}, {0, 1.4, -0.3})
-        if isBlended
+        if layers == .Lit
         {
             placeQuad(ref result, Blended, {0.4, 0.1, 1.5}, {1.2, 0, 0.3}, {0, 0.9, 0})
             placeQuad(ref result, Blended, {-1.4, 2.2, 1}, {2.4, 0, 0.3}, {0, 0.2, -1.2})
+        }
+
+        if layers == .Stacks
+        {
+            placeQuad(ref result, Blended, {-3, 0.15, 3}, {3.5, 0, 0}, {0, 0.1, -3})
+            placeQuad(ref result, Blended, {-2, 0.4, 3.5}, {3.5, 0, 0}, {0, 0.1, -3})
+            placeQuad(ref result, Blended, {-1.5, 0.6, 3.2}, {1, 0, 0}, {0, 0.1, -1})
+            placeQuad(ref result, Metal, {0.6, 0.2, 4.2}, {2.6, 0, 0}, {0, 0.1, -2.6})
+            placeQuad(ref result, Emissive, {1, 0.7, 2.4}, {1.6, 0, 0}, {0, 0.7, 0.1})
+        }
+
+        if layers == .Films or layers == .Deep
+        {
+            for i in layers == .Deep ? 3 : 2
+            {
+                placeQuad(ref result, Film, {-3, 1.6 + i * 0.4, 3}, {5, 0, 0}, {0, 0.1, -5})
+            }
+
+            placeQuad(ref result, RoughGlass, {-3.5, 0.02, 4.5}, {3.4, 0, 0}, {0, 0, -4})
+            placeQuad(ref result, ThinGlass, {0.4, 0.03, 4.5}, {3, 0, 0}, {0, 0, -4})
         }
 
         placeQuad(ref result, ThinGlass, {1.9, 0, 1.4}, {0, 0, -1.6}, {0, 1.3, 0})
@@ -215,10 +269,17 @@ impl TracedTwins
         placeQuad(ref result, Shadowless, {-0.6, 1.8, 0.9}, {1.1, 0, 0}, {0, 0, -1})
         placeQuad(ref result, FrontShadow, {-3, 1.5, 1}, {1, 0, 0}, {0, 0, -1})
         placeQuad(ref result, FrontShadow, {-3, 1.5, 0}, {0, 0, -1}, {1, 0, 0})
+        placeQuad(ref result, Curtain, {-1.2, 0.6, 1.4}, {1.8, 0, 0.2}, {0, 1.1, 0.1})
+        placeQuad(ref result, Curtain, {1.5, 1.2, -1.2}, {0, 0, 1.5}, {0.1, 1, 0})
         placeQuad(ref result, Emissive, {1.8, 1.8, -1}, {0, 0, 1.2}, {0.7, 0.3, 0})
         var shell = primitiveOf(Shell)
         addSphere(ref shell, 0.35, 8)
         placeAt(ref result, #move shell, {0.9, 0.36, 1.9})
+
+        // Behind this one there is only the sky.
+        var ball = primitiveOf(Shell)
+        addSphere(ref ball, 0.9, 12)
+        placeAt(ref result, #move ball, {-7, 0.8, -3})
 
         // The same strip, mirrored and stretched.
         var strip = primitiveOf(Masked)

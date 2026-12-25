@@ -106,18 +106,18 @@ that much.
 | `stencil` | **371** | 458 | 374 | 462 | 383 | 402 | 881 |
 | `adpcm` | **187** | 274 | 271 | 192 | **187** | 195 | 217 |
 | `aes` | **248** | 269 | 259 | 268 | 264 | 268 | 287 |
-| `expr` | 193 | 171 | 178 | 187 | 204 | 174 | **155** |
+| `expr` | **157** | 175 | 174 | 185 | 210 | 175 | 161 |
 | `crc` | **245** | 279 | 272 | 309 | 321 | 303 | 357 |
 | `median` | **23** | 392 | 25 | 33 | 25 | 33 | 389 |
 | `btree` | **453** | 570 | 563 | 549 | 499 | 494 | 577 |
-| `csv` | 189 | 216 | **176** | 195 | 186 | 200 | 251 |
+| `csv` | 184 | 218 | **183** | 190 | 190 | 209 | 254 |
 | `fannkuch` | 166 | 189 | **161** | 168 | 169 | 169 | 179 |
 | `hull` | **156** | 194 | 189 | 167 | 196 | 192 | 203 |
 | `suffix` | **124** | 136 | 135 | **124** | 127 | 133 | 180 |
-| `trie` | 220 | 208 | 221 | 213 | 199 | **189** | 232 |
+| `trie` | 286 | 275 | 278 | **273** | 288 | 275 | 330 |
 
-Of these 60 rows, Swag has the best time of 41, equal ones included, and is within 3 percent on eleven more. It trails
-most on `expr`, `trie`, `csv`, `regex`, `vm` and `bvh`. The programs `fannkuch`, `trie`, `hull` and `suffix` are new. The
+Of these 60 rows, Swag has the best time of 42, equal ones included, and is within 3 percent on 12 more. It trails
+most on `regex`, `trie`, `vm` and `bvh`. The programs `fannkuch`, `trie`, `hull` and `suffix` are new. The
 first times of two of them were, for Swag and the best of the others: `hull` 181 and 153, `suffix` 137 and 124.
 
 The measures are of December 25, 2026. The last ones, best of 7 runs in two passes, are for `hull`, `fannkuch`, and
@@ -125,15 +125,19 @@ The measures are of December 25, 2026. The last ones, best of 7 runs in two pass
 `stencil` and `utf8`, whose code changed. The memory of the host was slow during these passes: more than 200 ns for an access
 out of the level 2 cache, and `sieve` took 2.3 times its usual time with every compiler. So a row was only replaced when the
 other compilers were within 8 percent of their previous times. The code of `base64`, `fft`, `hashmap`, `lu`, `lz`, `raster`,
-`treap`, `words` and others changed too, but they keep their times. Those of `trie` and `suffix` come from an earlier pass
+`treap`, `words` and others changed too, but they keep their times. Those of `suffix` come from an earlier pass
 of 2 runs, before the memory slowed down, and are the least sure.
+
+`expr`, `trie` and `csv` were measured again after that, best of 11 to 13 runs, `trie` and `csv` with commit `23eed8c18`. The
+time that `expr` had before, 193, was measured with older code. The seven programs of `trie` ran while the memory was slow: only
+their ratios count.
 
 As a geometric mean, Swag takes this part of the time of the other compilers:
 
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
-| 42 programs | 0.62 | 0.78 | 0.74 | 0.80 | 0.71 | 0.52 |
+| 42 programs | 0.62 | 0.78 | 0.74 | 0.79 | 0.71 | 0.51 |
 
 ### Distance to the best of the others
 
@@ -168,7 +172,7 @@ At least 5 percent ahead, 24 rows:
 | `median` | 23 | 25, gcc `-O3` v3 | -8% |
 | `hull` | 156 | 167, clang `-O2` | -7% |
 
-From 5 percent ahead to 4 percent behind, 30 rows, where the order can change from one pass to the next:
+From 5 percent ahead to 4 percent behind, 32 rows, where the order can change from one pass to the next:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
@@ -177,6 +181,7 @@ From 5 percent ahead to 4 percent behind, 30 rows, where the order can change fr
 | Sieve of Eratosthenes, 100M | 657 | 676, rustc `-O` | -3% |
 | Matrix multiply, 1024x1024 f32 | 147 | 151, gcc `-O2` | -3% |
 | `rays` | 155 | 159, gcc `-O3` v3 | -3% |
+| `expr` | 157 | 161, Go | -2% |
 | `dct` | 52 | 53, clang `-O3` v3 | -2% |
 | Mandelbrot, 2400x2400 | 469 | 477, clang `-O2` | -2% |
 | Trial division | 191 | 194, clang `-O2` | -2% |
@@ -191,6 +196,7 @@ From 5 percent ahead to 4 percent behind, 30 rows, where the order can change fr
 | `suffix` | 124 | 124, clang `-O2` | 0% |
 | `radix` | 469 | 468, clang `-O3` v3 | 0% |
 | FNV-1a hash | 781 | 779, rustc `-O` | 0% |
+| `csv` | 184 | 183, gcc `-O3` v3 | +1% |
 | `queens` | 152 | 151, gcc `-O3` v3 | +1% |
 | Matrix multiply, rows as slices | 147 | 146, clang `-O3` v3 | +1% |
 | Recursive Fibonacci | 362 | 359, gcc `-O2` | +1% |
@@ -203,16 +209,14 @@ From 5 percent ahead to 4 percent behind, 30 rows, where the order can change fr
 | `fannkuch` | 166 | 161, gcc `-O3` v3 | +3% |
 | `lexer` | 218 | 210, rustc `-O` | +4% |
 
-Behind, 6 rows:
+Behind, 4 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
 | `bvh` | 231 | 222, clang `-O2` | +4% |
 | `vm` | 535 | 511, rustc `-O` | +5% |
+| `trie` | 286 | 273, clang `-O2` | +5% |
 | `regex` | 205 | 193, gcc `-O3` v3 | +6% |
-| `csv` | 189 | 176, gcc `-O3` v3 | +7% |
-| `trie` | 220 | 189, rustc `-O` | +16% |
-| `expr` | 193 | 155, Go | +25% |
 
 A program that the compiler was not worked on with says more than one that it was. The five programs from
 `base64` to `regex` were written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the

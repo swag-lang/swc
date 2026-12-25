@@ -745,7 +745,7 @@ impl RayScene
     internal func traversalDefine(hardware: bool)->string => hardware ? "#define TRACE_HARDWARE_ONLY\n" : "#undef PRISM_RAY_QUERY\n"
 
     // The files that a shader written in Swag needs to trace rays, then to know the surfaces that they hit.
-    internal const SwagRays    = #run kept(String.join(swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
+    internal const SwagRays    = #run kept(String.join(swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
     internal const SwagSurface = #run swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))
 
     // Its lights and the reflectance of its surfaces, after [[SwagSurface]].

@@ -5,26 +5,44 @@
 
 impl Tracer
 {
-    // Returns the light of the punctual lights that a surface sends back toward `view`, each one with a traced shadow.
+    // Returns the part of a light that reaches a point from `reach` away, with what the panes and the layers on the way let through.
+    private mtd lightThrough(origin, direction: F32x3, reach: f32)->F32x3
+    {
+        .beginPanes(reach)
+        .films.visibility = 1
+        let isBlocked = .isBlocked(origin, direction, reach)
+        .isThroughPanes = false
+        return isBlocked ? splat3(0) : .panesTransmission(reach, direction) * .films.visibility
+    }
+
+    // Returns the part of a light that a surface sends back toward `view`, with its shadow.
+    mtd shadowedLight(surface: *const TraceSurface, view: F32x3, light: LightSample)->F32x3
+    {
+        let value = surface.reflected(view, light.direction) * light.radiance
+        if Swag.vecAll(value == 0)
+        {
+            return value
+        }
+
+        var aimed  = light
+        let origin = traceOffset(surface.position, surface.geometric, light.direction)
+        let reach  = aimed.aim(surface.position, origin)
+        if (Mode & .Films) != .None
+        {
+            return value * .lightThrough(origin, aimed.direction, reach)
+        }
+
+        return .isBlocked(origin, aimed.direction, reach) ? splat3(0) : value
+    }
+
+    // Returns the light of the punctual lights that a surface sends back toward `view`.
     mtd punctualLight(surface: *const TraceSurface, view: F32x3)->F32x3
     {
         var result: F32x3
         let count = .scene.frame().counts.y
         for i in count
         {
-            var light = .scene.lamp!{false}(i, surface.position)
-            let value = surface.reflected(view, light.direction) * light.radiance
-            if Swag.vecAll(value == 0)
-            {
-                continue
-            }
-
-            let origin = traceOffset(surface.position, surface.geometric, light.direction)
-            let reach  = light.aim(surface.position, origin)
-            if not .isBlocked(origin, light.direction, reach)
-            {
-                result += value
-            }
+            result += .shadowedLight(surface, view, .scene.lamp!{false}(i, surface.position))
         }
 
         return result

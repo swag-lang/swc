@@ -76,6 +76,55 @@ struct TraceInstance
 
 const InstanceDeforming = 1_u32     // In the last word: a pose moves its vertices.
 
+impl TraceFrame
+{
+    // Returns the depth of a point in front of the camera.
+    mtd const viewDepth(position: F32x3)->f32
+    {
+        let clip = transform(.viewProjection, [position.x, position.y, position.z, 1])
+        return .lens.y == 0 ? clip.w : .lens.x + (clip.z * 0.5 + 0.5) * .lens.y
+    }
+
+    // Returns the unit direction from a point to the camera.
+    mtd const towardCamera(position: F32x3)->F32x3
+    {
+        let m = .viewProjection
+        return normalize(.lens.y == 0 ? .cameraPosition.xyz - position : -cast(F32x3, [m[0].z, m[1].z, m[2].z]))
+    }
+
+    // Returns the point of the scene at a depth of the image, from -1 to 1, in an image of `size` texels.
+    mtd const unproject(pixel, size: F32x2, depth: f32)->F32x3
+    {
+        let ndc   = pixel / size * 2 - 1
+        let point = transform(.inverseViewProjection, [ndc.x, ndc.y, depth, 1])
+        return point.xyz / point.w
+    }
+}
+
+impl TraceScene
+{
+    // Returns a number from 1 to 2^24 that names a placement, negative when a pose moves it.
+    //
+    // The names that give the coverage do not change with the order of the instances. Take the transform too, so that the light of a
+    // placement that moves does not last from the motion of the camera alone. Each side of a surface has its own name.
+    mtd const placementName(instance: u32, isBack: bool)->f32
+    {
+        const Factors: U32x4 = [0x9E3779B1, 0x85EBCA77, 0xC2B2AE3D, 0x27D4EB2F]
+        let record = .instance(instance)
+        let info   = record.info
+        let rows   = record.toWorld
+        var key    = pcg(info.x ^ pcg(info.y))
+        for row in [rows.x, rows.y, rows.z]
+        {
+            let words = cast #bit (U32x4, row) * Factors
+            key = pcg(key ^ pcg(words.x + #wrap words.y + #wrap words.z + #wrap words.w))
+        }
+
+        let name = cast(f32, Swag.max(key & 0x7FFFFF, 1) | (isBack ? 0x800000_u32 : 0))
+        return (info.w & InstanceDeforming) == 0 ? name : -name
+    }
+}
+
 struct TraceMaterial
 {
     base:             F32x4          // Color and opacity.
@@ -202,6 +251,7 @@ impl TraceScene
     mtd const instance(index: u32)->*const TraceInstance => ref bufferAt!{TraceInstance}(.world.y)[index]
     mtd const primitive(index: u32)->U32x4               => bufferAt!{TracePrimitive}(.geometry.w)[index].words
     mtd const triangle(index: u32)->U32x4                => bufferAt!{U32x4}(.geometry.z)[index]
+    mtd const isDeforming(index: u32)->bool              => (.instance(index).info.w & InstanceDeforming) != 0
     mtd const materialFlags(index: u32)->u32             => cast #bit (u32, .material(index).emission.w)
 
     // Returns a row of the vertices: each one has three, its position, normal and tangent, with the first coordinates in the W of

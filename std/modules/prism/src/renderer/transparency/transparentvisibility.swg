@@ -16,6 +16,9 @@ struct TransparentVisibilityFilterConstants
     lens:               Vector4     // Near plane and depth range of an orthographic view, then those of the previous one.
 }
 
+#assert(#sizeof(TransparentVisibilityFilterConstants) == #sizeof(Shading.TransparentFilterPush))
+#assert(#sizeof(TraceConstants) == #sizeof(Shading.TransparentVisibilityPush))
+
 // Shares a bounded grid of indirect visibility samples among the alpha-blended draws.
 struct TransparentVisibilityPass
 {
@@ -53,15 +56,30 @@ impl TransparentVisibilityPass
         return result
     }
 
+    private const SwagEmission = #run swagFile("transparentemission.swg", #include("shaders/transparentemission.swg"))
+
+    private func traceSwag()->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, SwagEmission, swagFile("transparentvisibility.swg", #include("shaders/transparentvisibility.swg"))]
+        return kept(swagStage("traceTransparentVisibility", files, [cast(u64, Shading.TraceMode.TopOnly)]))
+    }
+
+    private func filterSwag()->string
+    {
+        return kept(swagStage("filterTransparentVisibility", [SwagCommon, SwagEmission, swagFile("transparentvisibility.filter.swg", #include("shaders/transparentvisibility.filter.swg"))]))
+    }
+
     func pipelineDesc(source: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source, name: "transparentvisibility.comp"},
+        const Swag = #run traceSwag()
+        return {shaders: {glslCompute: source, swagCompute: Swag, name: "transparentvisibility.comp"},
                 pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
     }
 
     func filterDesc(source: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source, name: "transparentvisibility.filter.comp"},
+        const Swag = #run filterSwag()
+        return {shaders: {glslCompute: source, swagCompute: Swag, name: "transparentvisibility.filter.comp"},
                 pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 

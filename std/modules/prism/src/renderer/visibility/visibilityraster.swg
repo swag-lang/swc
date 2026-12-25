@@ -48,13 +48,6 @@ struct VisibilityTailConstants
     capacity:      u32     // Triangles the tail holds, the masked ones from the last entry down.
 }
 
-// The push constants of `shaders/visibilitydepth.frag`.
-struct VisibilityDepthConstants
-{
-    texels: u32
-    width:  u32
-}
-
 // The buffers of the software rasterization of one frame, as its passes declare them.
 struct VisibilityRasterFrame
 {
@@ -233,7 +226,8 @@ impl VisibilityRaster
     private const RasterSource       = #run shaderText(#include("shaders/visibilityraster.comp"))
     private const TailVertexSource   = #run shaderText(#include("shaders/visibilitytail.vert"))
     private const TailFragmentSource = #run shaderText(#include("shaders/visibilitytail.frag"))
-    private const DepthSource        = #run shaderText(#include("shaders/visibilitydepth.frag"))
+    const DepthSource                = #run shaderText(#include("shaders/visibilitydepth.frag"))
+    private const DepthSwag          = #run kept(swagStage("copyVisibilityDepth", [SwagCommon, SwagDepthCopy, SwagVisibilityDraws, swagFile("visibilitydepth.swg", #include("shaders/visibilitydepth.swg"))]))
     const DrawsSource                = #run shaderText(#include("shaders/visibilitydraws.glsl"))
     private const FullScreenSource   = #run shaderText(#include("../shaders/fullscreen.vert"))
 
@@ -478,12 +472,12 @@ impl VisibilityRaster
     // Returns the pipeline that writes the depth of the 64-bit buffer, from its fragment stage.
     func depthDesc(fragment: string)->PipelineDesc
     {
-        return {shaders: {FullScreenSource, fragment, name: "visibilitydepth.frag"},
+        return {shaders: {FullScreenSource, fragment, swagVertex: CoverScreenSwag, swagFragment: DepthSwag, name: "visibilitydepth.frag"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,
                 attachments: {color: .Rgba16Float, samples: 1},
-                pushConstantBytes: cast(u32, #sizeof(VisibilityDepthConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.VisibilityDepthPush))}
     }
 
     // Starts building the pipelines on the shared task pool of `device`, when it can rasterize in
@@ -783,7 +777,7 @@ impl IRenderPass for VisibilityDepthPass
     {
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(VisibilityDepthConstants{graph.bufferDescriptor(.texels).index, .width})
+        commands.setPushConstants(Shading.VisibilityDepthPush{graph.bufferDescriptor(.texels).index, .width})
         commands.draw(3)
         commands.endPass()
     }

@@ -1,0 +1,251 @@
+#global internal
+#global namespace Shading
+
+// The fragment stages of the forward passes that store a surface without its light.
+
+// Returns the reader of the material of a draw at a fragment.
+func materialReader!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, push: *const ForwardPush, frame: *const FrameConstants)->MaterialReader
+{
+    var texCoords: [4] F32x2 = [input.texCoord, input.texCoord, input.texCoord, input.texCoord]
+    #static if SurfaceKey{Key}.extraSets() != 0
+    {
+        for i in SurfaceKey{Key}.extraSets()
+        {
+            texCoords[i + 1] = input.texCoords[i]
+        }
+    }
+
+    var color = splat4(1)
+    #static if SurfaceKey{Key}.has(SurfaceKey.VertexColor)
+    {
+        color = input.color
+    }
+
+    let material = ref bufferAt!{MaterialConstants}(push.materialTable)[push.material]
+    return {{Key}, {Options}, material, push.materialTable, frame.viewport.w, texCoords, color}
+}
+
+// Keeps the pixels of a draw in the crossfade between two levels of detail.
+//
+// Both levels are drawn, and an ordered dither of 8 by 8 pixels, fixed on the screen, gives each pixel to one of them, the incoming one
+// where its threshold is below the fade. Every pass of the camera discards the same pixels.
+func clipLevelFade(fade: f32)
+{
+    if fade == 0
+    {
+        return
+    }
+
+    let p         = cast(U32x2, Swag.Gpu.fragmentPosition().xy) & 7
+    let xy        = p.x ^ p.y
+    let rank      = (xy & 1) << 5 | (p.y & 1) << 4 | (xy & 2) << 2 | (p.y & 2) << 1 | (xy & 4) >> 1 | (p.y & 4) >> 2
+    let threshold = (cast(f32, rank) + 0.5) / 64
+    if fade > 0 ? threshold >= fade : threshold < -fade
+    {
+        // The derivatives and the levels of the neighbors still need the fragment.
+        Swag.Gpu.demoteFragment()
+    }
+}
+
+// Returns the normal of the triangle of a fragment, on the side of its front face: glTF requires a flat shading without normals.
+func faceNormal(frame: *const FrameConstants, place: F32x3)->F32x3
+{
+    let face = normalize(Swag.vecCross(Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)))
+    return (Swag.vecDot(face, frame.towardCamera(place)) < 0) == Swag.Gpu.isFrontFacing() ? -face : face
+}
+
+// Returns the draw and the face of a fragment, then its triangle, as a visibility buffer stores them. Zero marks a pixel that no draw
+// covers: positions are stored plus one, above the bit of the face.
+private func identity(draw: u32)->U32x2 => [(draw + 1) << 1 | (Swag.Gpu.isFrontFacing() ? 1_u32 : 0), Swag.Gpu.primitiveIndex()]
+
+// Stores the depth of opaque surfaces, which need nothing else.
+#[Swag.Shader(.Fragment)]
+func keepDepth() {}
+
+// Stores the depth of the surfaces that a mask cuts, and of the panes behind the nearest ones, whose depth another image has.
+#[Swag.Shader(.Fragment)]
+func cutDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)
+{
+    let push  = ref given
+    let key   = SurfaceKey{Key}
+    let frame = frameAt(push.frame)
+    if key.has(SurfaceKey.LevelFade)
+    {
+        clipLevelFade(push.levelFade)
+    }
+
+    if SurfaceOptions{Options}.pass() == .TransmissionDepth and frame.transmissionDepth.z != 0
+    {
+        let at = Swag.Gpu.fragmentPosition()
+        if at.z <= fetchTexel(frame.transmissionDepth.z, cast(S32x2, at.xy)).x
+        {
+            Swag.Gpu.demoteFragment()
+        }
+    }
+
+    if key.alphaMode() == .Mask
+    {
+        let reader = materialReader!{Key, Options}(ref input, push, frame)
+        if reader.baseColor().w < reader.alphaCutoff()
+        {
+            Swag.Gpu.discardFragment()
+        }
+    }
+}
+
+// Stores the depth of the surfaces that a mask cuts in several samples. The coverage switches at the cutoff over about one pixel, so
+// that masked edges are smooth.
+#[Swag.Shader(.Fragment)]
+func coverDepth!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+    let push = ref given
+    if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
+    {
+        clipLevelFade(push.levelFade)
+    }
+
+    let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
+    let alpha  = reader.baseColor().w
+    return [0, 0, 0, (alpha - reader.alphaCutoff()) / Swag.max(Swag.Gpu.fwidth(alpha), 1e-4) + 0.5]
+}
+
+// Stores which triangle of which draw covers each pixel.
+#[Swag.Shader(.Fragment)]
+func identifySurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->U32x2
+{
+    let push = ref given
+    let key  = SurfaceKey{Key}
+    if key.has(SurfaceKey.LevelFade)
+    {
+        clipLevelFade(push.levelFade)
+    }
+
+    if key.alphaMode() == .Mask
+    {
+        let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
+        if reader.baseColor().w < reader.alphaCutoff()
+        {
+            Swag.Gpu.discardFragment()
+        }
+    }
+
+    return identity(input.visibilityDraw)
+}
+
+// Stores the depth and the instance of the nearest visible surface, for the picking. Two exact halves of 16 bits keep the slot of the
+// instance through float attachments.
+#[Swag.Shader(.Fragment)]
+func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
+{
+    let push = ref given
+    let key  = SurfaceKey{Key}
+    if key.has(SurfaceKey.LevelFade)
+    {
+        clipLevelFade(push.levelFade)
+    }
+
+    if key.alphaMode() != .Opaque
+    {
+        let reader = materialReader!{Key, Options}(ref input, push, frameAt(push.frame))
+        let alpha  = reader.baseColor().w
+        if key.alphaMode() == .Mask ? alpha < reader.alphaCutoff() : alpha <= 0
+        {
+            Swag.Gpu.discardFragment()
+        }
+    }
+
+    return [Swag.Gpu.fragmentPosition().z, cast(f32, input.instance & 0xFFFF), cast(f32, input.instance >> 16), 1]
+}
+
+// What the screen-space passes read of a surface.
+struct SurfaceRecord!{Key: u64, Options: u64}
+{
+    surface: F32x4     // Octahedral normal, perceptual roughness, metallic.
+    motion:  F32x4     // Since the previous frame, in texture units; logarithm of the previous view depth; share of the history to drop.
+
+    #static if SurfaceOptions{Options}.has(SurfaceOptions.Reflectance)
+    {
+        #[Swag.ShaderField(.Smooth, 2)]
+        reflectance: F32x4     // Diffuse albedo, then what the diffuse light can expect of the surface.
+    }
+
+    #static if SurfaceOptions{Options}.hasIdentity({Key})
+    {
+        #[Swag.ShaderField(.Flat, 3)]
+        visibility: U32x2
+    }
+}
+
+// Fills the G-buffer: the shading normal, the roughness and the metallic of the surface, and how far it moved on the screen since the
+// previous frame.
+#[Swag.Shader(.Fragment)]
+func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->SurfaceRecord!{Key, Options}
+{
+    // Share of the history that the temporal resolves drop where a surface shows a view: most of it, so that the content of the view
+    // leaves no trail, but not all, so that the jitter of its edges still resolves a little.
+    const ViewReactive = 0.9_f32
+
+    let push    = ref given
+    let key     = SurfaceKey{Key}
+    let options = SurfaceOptions{Options}
+    let frame   = frameAt(push.frame)
+    if key.has(SurfaceKey.LevelFade)
+    {
+        clipLevelFade(push.levelFade)
+    }
+
+    let isFront   = Swag.Gpu.isFrontFacing()
+    let normal    = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+    let reader    = materialReader!{Key, Options}(ref input, push, frame)
+    let material  = reader.material
+    let baseColor = reader.baseColor()
+    if key.alphaMode() == .Mask and baseColor.w < reader.alphaCutoff()
+    {
+        // The levels of the maps in the rest of the quad still need this fragment.
+        Swag.Gpu.demoteFragment()
+    }
+
+    let shape = surfaceFrame(normal, input.tangent, isFront)
+    var core  = reader.core(ref shape, baseColor.xyz, input.place)
+    if key.has(SurfaceKey.Unlit)
+    {
+        core.roughness = 1
+        core.metallic  = 0
+    }
+
+    var result: #returntype
+    #static if SurfaceOptions{Options}.has(SurfaceOptions.Reflectance)
+    {
+        if not key.has(SurfaceKey.Unlit)
+        {
+            let through = reader.transmission()
+            let spread  = reader.diffuseTransmission()
+            let albedo  = core.baseColor * (1 - core.metallic) * (1 - core.f0 * core.specular) * ((1 - through) * (1 - spread))
+
+            // Hits on an emitter need the light of the previous frame, which includes its own emission. The full alpha tells the compact
+            // receiver of ReSTIR a standard dielectric: another Fresnel term needs the record of the material, but still accepts probes.
+            // 255 and 254 are for an opaque reflection, 253 and 252 for a diffuse lobe behind.
+            let isStandard = core.specular == 1 and Swag.vecAll(Swag.abs(core.f0 - 0.04) <= 1e-6)
+            let eligible   = ((isStandard ? 255.0_f32 : 254.0) - (spread > 0 ? 2.0_f32 : 0.0)) / 255
+            result.reflectance = withAlpha(albedo, Swag.vecAny(reader.emission() > 0) ? 0 : eligible)
+        }
+    }
+
+    #static if SurfaceOptions{Options}.hasIdentity({Key})
+    {
+        result.visibility = identity(input.visibilityDraw)
+    }
+
+    let packed = encodeOctahedral(core.normal)
+    result.surface = [packed.x, packed.y, core.roughness, core.metallic]
+
+    // W is the view depth of the place where the skinned or morphed point was, or Z gives it in an orthographic view. The current point
+    // cannot give it, so it is kept with the motion.
+    let now        = input.currentClip
+    let before     = input.previousClip
+    let depth      = frame.lens.w == 0 ? before.w : frame.lens.z + (before.z * 0.5 + 0.5) * frame.lens.w
+    let wasVisible = depth > 0
+    let velocity   = wasVisible ? (now.xy / now.w - before.xy / before.w) * 0.5 : splat2(0)
+    result.motion = [velocity.x, velocity.y, wasVisible ? Swag.log2(depth) : -65504, cast(u32, material.emissive.w) != 0 ? ViewReactive : 0]
+    return result
+}

@@ -222,14 +222,6 @@ impl Environment
     }
 }
 
-// Push constants of the filter passes, as `shaders/filter.glsl` declares them.
-private struct FilterConstants
-{
-    config: [4] s32     // Cube face drawn, sample count, face size of the source, unused.
-    params: Vector4     // Roughness, level bias, size of the level drawn, largest value written.
-    source: [2] u32     // Texture and sampler table entries of the image read; zero for none.
-}
-
 // Prefilters environments for image-based lighting on the GPU of a device.
 //
 // The baker compiles its filter passes once and integrates the split-sum BRDF table shared by
@@ -285,6 +277,17 @@ impl EnvironmentBaker
     private const IrradianceShader = #run shaderText(#include("shaders/irradiance.frag"))
     private const BrdfShader       = #run shaderText(#include("shaders/brdf.frag"))
 
+    // The same passes in Swag.
+    private const SwagFilter     = #run swagFile("environmentfilter.swg", #include("shaders/environmentfilter.swg"))
+    private const EquirectSwag   = #run filterSwag("projectPanorama")
+    private const SpecularSwag   = #run filterSwag("filterSpecular")
+    private const IrradianceSwag = #run filterSwag("projectIrradiance")
+    private const ProjectionSwag = #run filterSwag("projectIrradianceCube")
+    private const SheenSwag      = #run filterSwag("filterSheen")
+    private const BrdfSwag       = #run filterSwag("integrateReflectance")
+
+    private func filterSwag(entry: string)->string => kept(swagStage(entry, [SwagCommon, SwagBrdf, SwagReflectance, SwagIbl, SwagFilter]))
+
     // Largest finite value of a 16-bit float, the radiance a 16-bit cube clamps to.
     //
     // Public because the default of [[Prism.EnvironmentBaker.recordEquirect]] names it, and a
@@ -298,22 +301,23 @@ impl EnvironmentBaker
     {
         const names: [5] string = ["equirect.frag", "specular.frag", "irradiance.frag", "charlie.frag", "brdf.frag"]
         let passes: [5] string = [EquirectShader, SpecularShader, IrradianceShader, SheenShader, BrdfShader]
+        let swag:   [5] string = [EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag, BrdfSwag]
         for index in passes.count
         {
             let withIbl = index == 2
             let source  = passSource(passes[index], withIbl)
-            device.preparePipeline(passDesc(source, names[index]))
+            device.preparePipeline(passDesc(source, swag[index], names[index]))
         }
     }
 
-    // Returns the description of a filter pass of fragment stage `source`.
-    func passDesc(source: string, name: string = "environment")->PipelineDesc
-        where result from source or name
+    // Returns the description of a filter pass of fragment stage `source`, `swag` in Swag.
+    func passDesc(source, swag: string, name: string = "environment")->PipelineDesc
+        where result from source or swag or name
     {
-        return {shaders: {VertexShader, source, name: name},
+        return {shaders: {VertexShader, source, swagVertex: CoverScreenSwag, swagFragment: swag, name: name},
                 cullMode: .None,
                 depthTest: false,
-                pushConstantBytes: cast(u32, #sizeof(FilterConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.FilterPush))}
     }
 
     // Creates a baker on `device`: compiles its passes, then integrates the BRDF table, or reads
@@ -329,27 +333,27 @@ impl EnvironmentBaker
         // What is cached depends on the device and its driver, and on the shaders that computed it.
         let features = device.features()
         let identity = features.identity.count ? features.identity : features.name
-        let filterSources: [8] string = [VertexShader, BrdfSource, FilterSource, Environment.glslSource(),
-                                         EquirectShader, SpecularShader, IrradianceShader, SheenShader]
-        let tableSources: [4] string = [VertexShader, BrdfSource, FilterSource, BrdfShader]
+        let filterSources: [12] string = [VertexShader, BrdfSource, FilterSource, Environment.glslSource(),
+                                          EquirectShader, SpecularShader, IrradianceShader, SheenShader,
+                                          EquirectSwag, SpecularSwag, IrradianceSwag, SheenSwag]
+        let tableSources: [5] string = [VertexShader, BrdfSource, FilterSource, BrdfShader, BrdfSwag]
 
         var result = EnvironmentBaker{device: device}
         result.cache.cook      = options.cache
         result.environmentSeed = sourcesHash(identity, filterSources)
 
-        result.equirectPipeline   = try result.createPass(EquirectShader, withIbl: false, name: "equirect.frag")
-        result.specularPipeline   = try result.createPass(SpecularShader, withIbl: false, name: "specular.frag")
-        result.irradiancePipeline = try result.createPass(IrradianceShader, withIbl: true, name: "irradiance.frag")
+        result.equirectPipeline   = try result.createPass(EquirectShader, EquirectSwag, withIbl: false, name: "equirect.frag")
+        result.specularPipeline   = try result.createPass(SpecularShader, SpecularSwag, withIbl: false, name: "specular.frag")
+        result.irradiancePipeline = try result.createPass(IrradianceShader, IrradianceSwag, withIbl: true, name: "irradiance.frag")
 
         // Preserve the scalar summation order of CPU reference images.
         if device is VulkanDevice and features.compute and features.storageTextures
         {
-            let projection = passSource(IrradianceShader, true, true)
-            result.projection = try device.createComputePipeline({shaders: {glslCompute: projection, name: "irradiance.comp"},
-                                                                  pushConstantBytes: cast(u32, #sizeof(FilterConstants))})
+            let projection = projectionSource()
+            result.projection = try device.createComputePipeline(projectionDesc(projection))
         }
 
-        result.sheenPipeline = try result.createPass(SheenShader, withIbl: false, name: "charlie.frag")
+        result.sheenPipeline = try result.createPass(SheenShader, SheenSwag, withIbl: false, name: "charlie.frag")
 
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
@@ -519,7 +523,8 @@ impl EnvironmentBaker
         {
             commands.beginTexturePass({cube.texture, 0, face}, {})
             commands.setPipeline(.equirectPipeline)
-            commands.setPushConstants(FilterConstants{[cast(s32, face), 0, 0, 0], {0, 0, cast(f32, cube.size), maxValue}, [equirect.index, .equirectEntry.index]})
+            commands.setPushConstants(Shading.FilterPush{face: cast(s32, face), size: cast(f32, cube.size), largest: maxValue,
+                                                         source: equirect.index, sampler: .equirectEntry.index})
             commands.draw(3)
             commands.endPass()
         }
@@ -559,9 +564,9 @@ impl EnvironmentBaker
             {
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.specularPipeline)
-                commands.setPushConstants(FilterConstants{[cast(s32, face), cast(s32, count), cast(s32, source.size), 0],
-                                                          {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max},
-                                                          [source.entry.index, .cubeEntry.index]})
+                commands.setPushConstants(Shading.FilterPush{face: cast(s32, face), samples: cast(s32, count), sourceSize: cast(s32, source.size),
+                                                             roughness: roughness, level: Math.max(lodBias, 0), size: cast(f32, size), largest: Swag.F32.Max,
+                                                             source: source.entry.index, sampler: .cubeEntry.index})
                 commands.draw(3)
                 commands.endPass()
             }
@@ -588,9 +593,9 @@ impl EnvironmentBaker
             {
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.sheenPipeline)
-                commands.setPushConstants(FilterConstants{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
-                                                          {roughness, 0, cast(f32, size), Swag.F32.Max},
-                                                          [source.entry.index, .cubeEntry.index]})
+                commands.setPushConstants(Shading.FilterPush{face: cast(s32, face), samples: cast(s32, Math.max(samples, 1)), sourceSize: cast(s32, source.size),
+                                                             roughness: roughness, size: cast(f32, size), largest: Swag.F32.Max,
+                                                             source: source.entry.index, sampler: .cubeEntry.index})
                 commands.draw(3)
                 commands.endPass()
             }
@@ -620,8 +625,9 @@ impl EnvironmentBaker
             level += 1
         }
 
-        let constants = FilterConstants{[0, 0, cast(s32, Math.max(source.size >> level, 1)), cast(s32, output.index)],
-                                        {0, cast(f32, level), 9, Swag.F32.Max}, [source.entry.index, .cubeEntry.index]}
+        let constants = Shading.FilterPush{sourceSize: cast(s32, Math.max(source.size >> level, 1)), output: output.index,
+                                           level: cast(f32, level), size: 9, largest: Swag.F32.Max,
+                                           source: source.entry.index, sampler: .cubeEntry.index}
         if output.index
         {
             var barrier = Barrier.ofTexture(destination, .ShaderRead, .ShaderWrite)
@@ -774,7 +780,7 @@ internal impl EnvironmentBaker
         }
 
         .brdfTable = try .device.createTexture(desc, [])
-        let pipeline = try .createPass(BrdfShader, withIbl: false, name: "brdf.frag")
+        let pipeline = try .createPass(BrdfShader, BrdfSwag, withIbl: false, name: "brdf.frag")
         defer .device.destroyPipeline(pipeline)
         .commands.clear()
         drawInto(ref .commands, .brdfTable)
@@ -782,7 +788,7 @@ internal impl EnvironmentBaker
         {
             .beginTexturePass({me.brdfTable}, {})
             .setPipeline(pipeline)
-            .setPushConstants(FilterConstants{[0, cast(s32, samples), 0, 0], {0, 0, cast(f32, size), HalfMax}, [0, 0]})
+            .setPushConstants(Shading.FilterPush{samples: cast(s32, samples), size: cast(f32, size), largest: HalfMax})
             .draw(3)
             .endPass()
         }
@@ -925,10 +931,19 @@ private impl EnvironmentBaker
         return result
     }
 
+    // Returns the source of the projection of a cube in compute.
+    internal func projectionSource()->String => passSource(IrradianceShader, true, true)
+
+    // Returns the description of the projection of a cube in compute, whose `text` [[projectionSource]] returned.
+    internal func projectionDesc(text: string)->ComputePipelineDesc
+    {
+        return {shaders: {glslCompute: text, swagCompute: ProjectionSwag, name: "irradiance.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.FilterPush))}
+    }
+
     // Compiles a filter pass drawn by one triangle over its target, reading unit zero.
-    mtd createPass(fragment: string, withIbl: bool, name: string = "environment")->PipelineHandle fail
+    mtd createPass(fragment, swag: string, withIbl: bool, name: string = "environment")->PipelineHandle fail
     {
         let source = passSource(fragment, withIbl)
-        return try .device.createPipeline(passDesc(source, name))
+        return try .device.createPipeline(passDesc(source, swag, name))
     }
 }

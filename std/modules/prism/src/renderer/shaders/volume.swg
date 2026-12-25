@@ -1,0 +1,39 @@
+#global internal
+#global namespace Shading
+
+// How light crosses the volume behind a transmissive surface, after the Khronos glTF Sample Viewer.
+
+// Returns the direction that a ray takes past a surface, zero where it reflects whole. `ratio` is the index of the side that it leaves
+// over the one of the side that it enters.
+private func refract(incident, normal: F32x3, ratio: f32)->F32x3
+{
+    let cosine = Swag.vecDot(normal, incident)
+    let square = 1 - ratio * ratio * (1 - cosine * cosine)
+    return square < 0 ? splat3(0) : incident * ratio - normal * (ratio * cosine + Swag.sqrt(square))
+}
+
+impl DrawConstants
+{
+    // Returns the path that refracted light takes through the volume, from the point where it enters to the one where it leaves.
+    mtd const refractedPath(normal, toward: F32x3, thickness, ior: f32)->F32x3
+    {
+        let first = .normals[0]
+        if thickness <= 0 or first.w == 0
+        {
+            return splat3(0)
+        }
+
+        // The length of the ray in the units of the mesh scales it, without a change of its direction in the world.
+        let refracted    = refract(-toward, normalize(normal), 1 / ior)
+        let local: F32x3 = [Swag.vecDot(first.xyz, refracted), Swag.vecDot(.normals[1].xyz, refracted), Swag.vecDot(.normals[2].xyz, refracted)]
+        let length       = Swag.sqrt(Swag.vecDot(local, local))
+        return length > 0 ? refracted * (thickness / length) : splat3(0)
+    }
+}
+
+// Returns the light that is left after `distance` in a medium where white light takes `color` after `reach`, zero for a clear one.
+// Dispersed wavelengths can travel different distances.
+func attenuate(light, distance, color: F32x3, reach: f32)->F32x3
+{
+    return reach == 0 ? light : Swag.pow(color, distance / reach) * light
+}

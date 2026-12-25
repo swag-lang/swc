@@ -155,17 +155,6 @@ impl IRenderPass for ScreenDispatch
     }
 }
 
-// Push constants of the debug view, as `shaders/debugview.frag` declares them.
-struct ScreenDebugConstants
-{
-    source:   u32
-    mode:     u32
-    nearest:  u32
-    exposure: f32
-    size:     [2] f32
-    range:    f32
-}
-
 // Draws one screen-space result over the display instead of the lit frame, as
 // [[Prism.ScreenSpaceSettings.debugView]] asks.
 struct ScreenDebugPass
@@ -175,7 +164,7 @@ struct ScreenDebugPass
     source:    GraphResource
     kind:      ScreenBindingKind     // `Texture` for a history image, `Color` for a G-buffer image.
     color:     u32     // Color image of the G-buffer shown.
-    constants: ScreenDebugConstants
+    constants: Shading.DebugViewPush
 }
 
 impl IRenderPass for ScreenDebugPass
@@ -208,7 +197,7 @@ impl IRenderPass for ScreenDepthCopyPass
     {
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(graph.depthDescriptor(.gbuffer).index)
+        commands.setPushConstants(Shading.DepthCopyPush{graph.depthDescriptor(.gbuffer).index})
         commands.draw(3)
         commands.endPass()
     }

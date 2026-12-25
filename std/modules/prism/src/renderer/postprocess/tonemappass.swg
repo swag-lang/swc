@@ -2,23 +2,6 @@
 
 using Core, Core.Math
 
-// Push constants of the output pass.
-struct OutputConstants
-{
-    background:  Vector4         // Display color shown where nothing was drawn.
-    toneMapper:  s32             // [[Prism.ToneMapper]] value.
-    bloomLevels: s32             // Levels of the bloom chain the upsampled level zero adds up.
-    localGrid:   [2] s32         // Local exposure map size, or zero when it is off.
-    resources:   [4] u32         // Bloom chain entry, first texel of its upsampled level zero, exposure state entry; zero for none.
-    post:        Vector4         // Bloom intensity, then the width and height of bloom level zero.
-    contrast:    u32             // Two half floats for scene contrast, zero for standard local exposure.
-    local:       Vector3         // Source width and height, then map spacing.
-    sceneColor:  ColorSource     // Table entries of the resolved scene color.
-    shadowRange: f32
-    grade:       [8] u32         // Pairs of half floats, leaving the pass within 128 bytes.
-    dither:      f32             // Quantization step of the display a screen-fixed noise spans before rounding, zero for a float display.
-}
-
 // Returns the quantization step of a display stored as `format`, which the tone map pass spreads a
 // screen-fixed noise over so that gradients do not band; zero for a float display, which does not
 // band.
@@ -47,28 +30,32 @@ struct ToneMapPass
     bloom:         GraphResource     // Bloom chain it reads, when bloom is on.
     exposure:      GraphResource     // Metered exposure it reads, when metering is on.
     localExposure: GraphResource     // Edge-preserving local log luminance, when local tone mapping is on.
-    sampler:       u32     // Sampler table entry the scene color is read with.
-    constants:     OutputConstants
+    sampler:       u32               // Sampler table entry the scene color is read with.
+    background:    Vector4           // Display color shown where nothing was drawn.
+    constants:     Shading.TonemapPush
 }
 
 impl IRenderPass for ToneMapPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        commands.beginPass(graph.target(.display), .constants.background)
+        commands.beginPass(graph.target(.display), .background)
         commands.setPipeline(.pipeline)
         var constants = .constants
+        constants.background = vectorOf(.background)
         if .bloom.isValid()
         {
-            constants.resources[0] = graph.bufferDescriptor(.bloom).index
+            constants.bloom = graph.bufferDescriptor(.bloom).index
         }
 
         if .localExposure.isValid()
         {
-            constants.resources[3] = graph.bufferDescriptor(.localExposure).index
+            constants.local = graph.bufferDescriptor(.localExposure).index
         }
 
-        constants.sceneColor = ColorSource.of(graph, .sceneColor, .sampler)
+        let source = ColorSource.of(graph, .sceneColor, .sampler)
+        constants.source  = source.texture
+        constants.sampler = source.sampler
         commands.setPushConstants(constants)
         commands.draw(3)
         commands.endPass()

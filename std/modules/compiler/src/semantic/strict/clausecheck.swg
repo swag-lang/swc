@@ -584,7 +584,14 @@ private impl ClauseCheck
         case .Param where place.index < info.paramCount:
             let param  = ref program.params[info.firstParam + place.index]
             var path: String
-            let isSeen = place.count == 0 or .walk(param.type, place.steps[0], ref path, isEnd, false)
+            var isSeen = place.count == 0 or .walk(param.type, place.steps[0], ref path, isEnd, false)
+            if isSeen and place.count == 3 and place.steps[1].first == AnyOffset
+            {
+                // A field of the objects of a list.
+                let word = .types.wordAt(.rootOf(param.type), place.steps[0].first)
+                isSeen = .walk(.program.types.get(.program.types.plainOf(word.target)).element, place.steps[2], ref path, isEnd, false)
+            }
+
             if not param.isMe or path.isEmpty()
             {
                 text.append(.nameOf(info, place.index))

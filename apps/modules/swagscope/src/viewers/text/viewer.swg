@@ -1204,7 +1204,8 @@ impl Panel
 
     // Extrapolates the full document height from the bytes read so far and places the resident
     // window within it, so the scroll bar spans the whole file while only part of it is loaded.
-    mtd updateEstimatedHeight()
+    // `appended` leaves the window where it is, as text added after it moves none of it.
+    mtd updateEstimatedHeight(appended = false)
     {
         let consumed = .bytesRead - .residentStart
         if not consumed
@@ -1234,7 +1235,11 @@ impl Panel
         // a scroll position name the right part of the file. A raised estimate moves it, and the
         // reader's view moves by as much, so the text on screen stays where it was.
         let previousOffset = .residentOffsetY
-        .residentOffsetY = .fileSize ? .virtualHeight * cast(f32, .residentStart) / cast(f32, .fileSize) : 0
+        if not appended or .residentStart <= .contentStart
+        {
+            .residentOffsetY = .fileSize ? .virtualHeight * cast(f32, .residentStart) / cast(f32, .fileSize) : 0
+        }
+
         .editor.setVirtualDocumentRange(.residentOffsetY, .virtualHeight)
         if .repositioning or not .residentStart or .residentOffsetY == previousOffset
         {
@@ -1245,6 +1250,53 @@ impl Panel
         defer .repositioning = false
         let position = .editor.scrollPosition()
         .editor.setScrollPosition(Math.Point{position.x, position.y + .residentOffsetY - previousOffset})
+    }
+
+    // Puts a replacement window where the text it shares with the previous one already was.
+    private mtd placeWindow(anchored: f32)
+    {
+        let target = Viewer.placedWindowOffset(.editor, anchored, .residentOffsetY, .residentStart <= .contentStart)
+        .residentOffsetY = target
+        .virtualHeight   = Math.max(.virtualHeight, target + .editor.loadedDocumentHeight())
+        .editor.setVirtualDocumentRange(target, .virtualHeight)
+        if target != anchored
+        {
+            let position = .editor.scrollPosition()
+            .editor.setScrollPosition(Math.Point{position.x, position.y + target - anchored})
+        }
+    }
+
+    // Squares the estimate with what a paint has just laid out: a window read before the first
+    // paint has none yet, and the window holding the end of the file ends the document.
+    mtd settleHeight()
+    {
+        let loadedHeight = .editor.loadedDocumentHeight()
+        if loadedHeight <= 0
+        {
+            return
+        }
+
+        if .virtualHeight <= 0
+        {
+            if .hasMore()
+            {
+                .updateEstimatedHeight()
+            }
+
+            return
+        }
+
+        if .hasMore() or .residentStart <= .contentStart
+        {
+            return
+        }
+
+        let end = .residentOffsetY + loadedHeight
+        if Math.abs(end - .virtualHeight) >= 1
+        {
+            .virtualHeight = end
+            .editor.setVirtualDocumentRange(.residentOffsetY, end)
+        }
     }
 
     // Schedules the next read when the reader needs one and none is in flight. The short delay
@@ -1343,8 +1395,14 @@ impl Panel
             .repositioning = true
             defer .repositioning = false
             let oldPosition = .editor.scrollPosition()
+            var anchored: f32
+            var keeps = false
             if .read.replace
             {
+                keeps = .read.encoding == .displayedEncoding and
+                        .hasText and
+                        Viewer.anchoredWindowOffset(.editor, .wrapping, .residentText, .residentStart, .residentEnd, .residentOffsetY, .read.text, .read.start, .read.end, .read.encoding, ref anchored)
+
                 .residentStart = .read.start
                 .contentStart  = .read.contentStart
                 if .statisticsStart != .contentStart
@@ -1370,8 +1428,13 @@ impl Panel
                 .numberWindow()
             }
 
-            .updateEstimatedHeight()
+            .updateEstimatedHeight(appended: not .read.replace)
             .editor.setScrollPosition(oldPosition)
+            if keeps
+            {
+                .placeWindow(anchored)
+            }
+
             if not .pendingMatch.isEmpty() or .pendingCaret
             {
                 let at = Math.max(.pendingSeekOffset, .residentStart) - .residentStart
@@ -1905,7 +1968,10 @@ impl Panel
                     .bytesRead - .residentStart >= Viewer.ResidentWindowSize and
                     newPosition.y > oldPosition.y and
                     newPosition.y + viewport.height * Viewer.StreamLookAhead > residentEnd
-        let outside = newPosition.y < .residentOffsetY or newPosition.y + viewport.height > residentEnd
+        // Only a side that has more of the file can be left. The viewport is measured with the
+        // margins of the editor, so at the end of the file it reaches past the last line.
+        let outside = (.residentStart > .contentStart and newPosition.y < .residentOffsetY) or
+                      (.hasMore() and newPosition.y + viewport.height > residentEnd)
         .pendingSeek = .displayedEncoding != .encoding or (.virtualHeight > 0 and (before or after or outside))
         .pendingMatch.clear()
         .pendingCaret          = false
@@ -1920,8 +1986,15 @@ impl Panel
 
         if .pendingSeek
         {
-            let ratio = Math.clamp(newPosition.y / .virtualHeight, 0, 1)
-            .pendingSeekOffset = cast(u64, (ratio * cast(f32, .fileSize)))
+            .pendingSeekOffset = Viewer.seekOffset(newPosition.y,
+                                                   Math.abs(newPosition.y - oldPosition.y),
+                                                   viewport.height,
+                                                   .residentOffsetY,
+                                                   loadedHeight,
+                                                   .virtualHeight,
+                                                   .residentStart,
+                                                   .residentEnd,
+                                                   .fileSize)
         }
 
         .scheduleMore()
@@ -2136,6 +2209,11 @@ impl Panel
             {
             case PaintEvent as paintEvt:
                 Viewer.paintResidentText(paintEvt, ref view.repositioning)
+                if paintEvt.target is RichEditView
+                {
+                    view.settleHeight()
+                }
+
                 return true
 
             case KeyEvent as keyEvt where isWrapKey(keyEvt):

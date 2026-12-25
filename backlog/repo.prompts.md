@@ -1267,6 +1267,24 @@ Repository maintenance
       limited to unresolved outcomes and remove completed or disproved entries. Clean only
       reviewed generated residue. Preserve canonical test output roots and pre-existing work.
 
+Documentation
+
+   Before packaging, check that what a reader reaches from the main README.md is true of the
+   version being released. Follow every link of that file, and the links of the pages it leads
+   to, down to the whole tree: reference pages, tools/README.md, bench/README.md, the READMEs
+   of the applications and of the archives, and the design documents. Check the commands, the
+   names, the paths, the counts, the version numbers, the pictures and the stated limits
+   against the code, and run the commands that a reader is told to run. Fix what is wrong, and
+   record in a backlog what cannot be fixed now.
+
+   Measure again at every release what the documentation states as measured, and above all
+   reference/modules/web/src/performance.md (compile times and execution times). Run the backend
+   benchmark, bench/codegen-benchmark, with the compiler being released, on a machine that
+   runs nothing else, as its README states. Replace the report in its reports folder, then
+   the figures and the text of the page from that report, including where swc is behind.
+   Do the same with the other benchmarks of bench/ whose figures a page quotes. Never publish
+   a release with figures of an older version presented as current.
+
 Release
 
    Follow the release steps of tools/README.md, which own the details.

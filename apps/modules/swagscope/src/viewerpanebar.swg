@@ -531,7 +531,7 @@ impl ViewerWindow
         return String.from(Path.fileName(.currentFile) orelse .currentFile.toString())
     }
 
-    // Three glyphs of one ink: the folder form is not a folder, so it takes its own.
+    // One glyph per form: the folder form is not a folder, so it takes its own.
     mtd paneFormIcon(form: PaneForm, size: f32)->Icon
     {
         switch form
@@ -563,7 +563,16 @@ impl ViewerWindow
             menu.addColumnHeader(side == .Left ? text.scene_AddLeft : text.scene_AddRight, PaneArtSize, art)
             for form, index in PaneSelector.Forms
             {
-                let item = menu.addItem(names[index], PaneCommands.Add, .paneFormIcon(form, size))
+                // Each form takes its hue here, where the glyphs are what tells the rows apart.
+                var icon = .paneFormIcon(form, size)
+                switch form
+                {
+                case .Tree:   icon.color = .themeColors().arc
+                case .Folder: icon.color = .themeColors().fileKind_Folder
+                case .File:   icon.color = .themeColors().softText
+                }
+
+                let item = menu.addItem(names[index], PaneCommands.Add, icon)
                 setMenuArguments!{PaneAddOptions}(item, {side: side, kind: form})
             }
         }

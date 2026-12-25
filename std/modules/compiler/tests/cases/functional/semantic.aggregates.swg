@@ -1029,7 +1029,7 @@
     expectOutput(source, "18")
 }
 
-// A lone name that is also a field gives this field, with or without the type before the braces.
+// A lone name that is also a field gives this field, after a named value, with or without the type before the braces.
 #test
 {
     let source =
@@ -1037,8 +1037,8 @@
            #main
            {
                let y = 1, x = 2
-               let p: P = {y, x}
-               let q    = P{y, x}
+               let p: P = {y: y, x}
+               let q    = P{y: y, x}
                Swag.print(p.x, p.y, q.x, q.y)
            }"""
     expectOutput(source, "2121")

@@ -2304,6 +2304,7 @@ private impl Body
         let info    = ref .values[value]
         if info.defs != 1
         {
+            .shareVariable(at, end)
             return
         }
 
@@ -2366,6 +2367,37 @@ private impl Body
             }
 
             if not tests
+            {
+                return
+            }
+        }
+    }
+
+    // Makes the first tests of a variable read the flags of the comparison at `at`, which gives it a new content.
+    mtd shareVariable(at, end: u32)
+    {
+        let compare = ref .insts[at]
+        let value   = compare.dst
+        if compare.op == .EqF or compare.op == .NeF
+        {
+            return
+        }
+
+        for i in at + 1 until end
+        {
+            let inst = ref .insts[i]
+            if (inst.op == .Branch or inst.op == .Select) and
+               inst.form == .None and
+               not (inst.flags & .Fused) and
+               inst.c == value
+            {
+                inst.form                 = .SameFlags
+                inst.c                    = NoValue
+                .values[value].givesFlags = true
+                .values[value].uses       -= 1
+            }
+
+            if inst.dst == value or not .keepsFlags(inst)
             {
                 return
             }

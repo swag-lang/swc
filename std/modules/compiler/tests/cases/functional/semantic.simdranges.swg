@@ -159,7 +159,7 @@ using Core
            }
            func fill(into: [*] u64, count, seed: u64)
            {
-               for i in count { into[i] = (i + seed) * #wrap 0x9E3779B97F4A7C15 ^ (seed << 40) }
+               for i in count { into[i] = ((i + seed) * #wrap 0x9E3779B97F4A7C15) ^ (seed << 40) }
            }
            #main
            {

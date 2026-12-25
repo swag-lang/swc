@@ -293,9 +293,9 @@ A <=> B ==  1 if A > B
         #assert(#typeof(a) == s32)
         Swag.require(a == -1)
 
-        Swag.require(-10 <=> 10 == -1)
-        Swag.require(10 <=> -10 == 1)
-        Swag.require(10 <=> 10 == 0)
+        Swag.require((-10 <=> 10) == -1)
+        Swag.require((10 <=> -10) == 1)
+        Swag.require((10 <=> 10) == 0)
     }
 
     scope
@@ -432,29 +432,46 @@ unwrap ref deref not ~ - +    (prefix)
 * / %
 + -
 >> <<
-ref
+&
 ^
 |
-<=> < <= > >=
+<=> < <= > >= is
 == !=
 and
 or
 orelse  ? :
 ```
 
-The prefix operators bind tighter than every binary operator, so 'not a == b' parses
-as '(not a) == b' and '-a * b' parses as '(-a) * b'.
+The prefix operators bind tighter than every binary operator, so '-a * b' parses as
+'(-a) * b'.
 
 When two operators share the same precedence level, they group from left to
 right. This describes parsing, not a general promise about operand evaluation
-order. The loosest level, 'orelse' and the ternary, groups to the right:
-'a orelse b ? c : d' parses as 'a orelse (b ? c : d)'.
+order. The loosest level, 'orelse' and the ternary, groups to the right.
 
 Unlike C, the bitwise operators '& ^ |' all bind **tighter** than the comparison
 operators. This makes 'flags & Mask == 0' parse as '(flags & Mask) == 0', which is
-almost always the intent, so the classic C footgun is avoided by design. Among the
-comparisons, the ordering operators '<=> < <= > >=' bind tighter than the equality
-operators '== !=', so 'a < b == c' parses as '(a < b) == c'.
+almost always the intent, so the classic C footgun is avoided by design.
+
+### Forms That Need Parentheses
+
+Some forms follow the table but read as something else. The compiler rejects them,
+and its message gives the parentheses that keep the reading of the table:
+
+| Rejected | Write | Or |
+| --- | --- | --- |
+| 'not a == b' | '(not a) == b' | 'not (a == b)' |
+| 'a orelse b > 5' | 'a orelse (b > 5)' | '(a orelse b) > 5' |
+| 'a == b == c' | '(a == b) == c' | 'a == b and b == c' |
+| '1 << a + 1' | '1 << (a + 1)' | '(1 << a) + 1' |
+
+- 'not' cannot be the left operand of a comparison, of 'is', or of an arithmetic or bit
+  operator. It needs no parentheses beside 'and' and 'or', or on the right side.
+- The fallback of 'orelse', also after 'catch', cannot be a comparison, 'and', 'or' or a
+  ternary.
+- A comparison, 'is' included, cannot be the operand of another comparison.
+- A shift or a bit operator cannot take an arithmetic operation as an operand. Shifts and
+  bit operators mix with each other as the table says.
 */
 #test
 {
@@ -472,14 +489,16 @@ operators '== !=', so 'a < b == c' parses as '(a < b) == c'.
     // Under the C ordering this would be 2 & (3 == 2) and would not even compile.
     Swag.require(2 & 3 == 2)
 
-    // Ordering comparisons bind tighter than equality: parses as (1 < 2) == true.
-    Swag.require(1 < 2 == true)
+    // A comparison is compared again only between parentheses.
+    Swag.require((1 < 2) == true)
+    Swag.require((1 <=> 2) == -1)
 
-    // The spaceship shares the ordering level, still tighter than equality: (1 <=> 2) == -1.
-    Swag.require(1 <=> 2 == -1)
+    // Shifts and arithmetic mix only between parentheses.
+    Swag.require(1 << (2 + 1) == 8)
+    Swag.require((1 << 2) + 1 == 5)
 
     // Prefix operators bind tighter than any binary operator.
-    Swag.require((not false == true) == true)
+    Swag.require((not false) == true)
     Swag.require(-2 * 3 == -6)
     Swag.require(~0_u8 == 255)
 

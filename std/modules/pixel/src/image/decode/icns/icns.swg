@@ -263,7 +263,7 @@ impl Decoder
         for ref icon, index in .icons
         {
             let kind  = Kinds[icon.kind]
-            let score = (cast(u64, kind.width) * cast(u64, kind.height) << 8) + cast(u64, kind.storage) + 1
+            let score = ((cast(u64, kind.width) * cast(u64, kind.height)) << 8) + cast(u64, kind.storage) + 1
             if score > best
             {
                 best   = score

@@ -1041,7 +1041,7 @@ impl MemoryChecker
             group = kind.next
         }
 
-        let result = first << 32 | ways.fits.count - first
+        let result = first << 32 | (ways.fits.count - first)
         ways.fitsOf.set(key, result)
         return result
     }

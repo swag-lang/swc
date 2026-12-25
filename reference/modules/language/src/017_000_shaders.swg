@@ -89,6 +89,33 @@ func halveImage(push: CopyPush)
 }
 
 /**
+'texture2DArray', 'texture3D' and 'textureCube' name the textures of the other shapes, which take
+three coordinates. The third one is the layer, the depth, or the last part of a direction.
+'image3D' names a volume to write. 'texture2DInteger' reads whole numbers, and
+'texture2DMultisampled' reads one sample of a texel.
+
+'sampleCompare' reads a map of depths as a shadow: it compares the texels around a place with a
+reference, and returns the part of them that passes. 'sampleGradient' takes how fast the
+coordinates change, for a shader that has no derivatives.
+*/
+
+struct LightPush
+{
+    volume, shadows, linear, comparer, target: u32     // Places in the tables
+    size: f32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(4, y: 4, z: 4)]
+func lightVolume(push: LightPush)
+{
+    let cell   = Swag.Gpu.globalInvocationId()
+    let at     = (cast(#simd [3] f32, cell) + 0.5) / push.size
+    let light  = Swag.Gpu.sampleLevel(Swag.Gpu.texture3D(0, 0, push.volume), Swag.Gpu.sampler(0, 1, push.linear), at, 0)
+    let shadow = Swag.Gpu.sampleCompare(Swag.Gpu.texture2D(0, 0, push.shadows), Swag.Gpu.sampler(0, 1, push.comparer), at.xy, at.z)
+    Swag.Gpu.store(Swag.Gpu.image3D(0, 3, push.target, .Rgba16F), cast(#simd [3] s32, cell), light * shadow)
+}
+
+/**
 # Drawing
 
 A '.Vertex' shader runs for each vertex of a draw, and a '.Fragment' shader for each pixel
@@ -216,8 +243,8 @@ A 'groupshared' variable has one copy for each workgroup. 'Swag.Gpu.workgroupBar
 for all the invocations of the workgroup, which then see what the others wrote there.
 
 An atomic such as 'Swag.Gpu.atomicAdd' changes a number that several invocations change at
-once, in a buffer or in a 'groupshared' variable, and returns what it was. It orders nothing
-else: 'Swag.Gpu.memoryBarrier' does it for the memories that it names.
+once, in a buffer or in a 'groupshared' variable, and returns what it was. The number has 32 or 64
+bits. An atomic orders nothing else: 'Swag.Gpu.memoryBarrier' does it for the memories that it names.
 */
 
 struct CountPush

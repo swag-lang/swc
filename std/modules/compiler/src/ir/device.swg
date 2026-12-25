@@ -36,7 +36,18 @@ enum IrDeviceCall: u8
     Exp2
     Log
     Log2
-    RoundEven                // Nearest whole number, the even one when there are two
+    RoundEven       // Nearest whole number, the even one when there are two
+    ReverseBits     // Integer whose first bit is the last one of the other
+    PackHalf2       // Two half floats in an integer, the first lane in its low bits. The next ones are alike.
+    PackUnorm2      // Two numbers from 0 to 1, on 16 bits each
+    PackSnorm2      // Two numbers from -1 to 1
+    PackUnorm4      // Four numbers from 0 to 1, on 8 bits each
+    PackSnorm4
+    UnpackHalf2     // The vectors that they were made of
+    UnpackUnorm2
+    UnpackSnorm2
+    UnpackUnorm4
+    UnpackSnorm4
     Any                      // Tells whether a lane of a mask is set
     All                      // Tells whether every lane of a mask is set
     DerivativeX              // How much a value changes with the next pixel of the row
@@ -44,9 +55,13 @@ enum IrDeviceCall: u8
     DerivativeWidth          // The sum of the sizes of both
     Sample                   // Texel of a texture read by a sampler at coordinates of floats, whose changes give the mip level
     SampleLevel              // The same in a given mip level
+    SampleGradient           // The same in the mip level that given changes of the coordinates have
+    SampleCompare            // Share of the texels around some coordinates that a sampler accepts beside a number
     Gather                   // Channel of the four texels around some coordinates
     Fetch                    // Texel of a texture at coordinates of integers, in a mip level
     Extent                   // Number of texels of a mip level in each direction
+    LevelCount               // Number of mip levels of a texture
+    SampleCount              // Number of samples of a texel
     GlobalInvocationId       // Place of the invocation among all those of the dispatch
     LocalInvocationId        // Place of the invocation in its workgroup
     LocalInvocationIndex     // The same as one number
@@ -61,7 +76,7 @@ enum IrDeviceCall: u8
     MemoryBarrier            // Orders the writes to the memories that its argument tells, a constant
     ImageLoad                // Texel of an image
     ImageStore               // Writes a texel of an image
-    AtomicAdd                // Changes a number of 32 bits behind an address, and gives what it was
+    AtomicAdd                // Changes a number of 32 or 64 bits behind an address, and gives what it was
     AtomicAnd
     AtomicOr
     AtomicXor
@@ -82,7 +97,10 @@ const FirstDeviceEffect = IrDeviceCall.ControlBarrier
 const FirstDeviceInput = IrDeviceCall.GlobalInvocationId
 
 // Tells whether a function that only depends on its arguments reads a texture, which costs far more than a computation.
-func readsTexture(call: IrDeviceCall)->bool => call >= .Sample and call <= .Extent
+func readsTexture(call: IrDeviceCall)->bool => call >= .Sample and call <= .SampleCount
+
+// Tells whether a function gives texels, and not what is known of the texture.
+func readsTexels(call: IrDeviceCall)->bool => call >= .Sample and call < .Extent
 
 // Tells whether a function computes with the values of the neighbor invocations. All of them must come to it: it cannot go
 // under a condition that was not there.
@@ -130,6 +148,16 @@ enum IrResourceKind: u8
     Workgroup      // Memory that a workgroup shares, which has no descriptor. Its binding only tells it from the others.
 }
 
+// Names how the texels of a texture or of an image are found.
+enum IrImageShape: u8
+{
+    Plane       // By two coordinates
+    Planes      // By two coordinates and the number of a plane
+    Volume      // By three coordinates
+    Cube        // By a direction from the center of a cube
+    Samples     // By two coordinates and the number of a sample
+}
+
 // Names how the texels of an image are in memory, in the order of `Swag.Gpu.ImageFormat`.
 enum IrImageFormat: u8
 {
@@ -145,11 +173,13 @@ enum IrImageFormat: u8
 // Describes a table of descriptors of a device.
 struct IrResource
 {
-    public kind:    IrResourceKind     // What each descriptor gives
-    public set:     u32                // Its descriptor set
-    public binding: u32                // Its binding there
-    public layout:  u32                // Layout of an element of a buffer, or [[Compiler.NoValue]]
-    public format:  IrImageFormat      // How the texels of an image are
+    public kind:      IrResourceKind     // What each descriptor gives
+    public set:       u32                // Its descriptor set
+    public binding:   u32                // Its binding there
+    public layout:    u32                // Layout of an element of a buffer, or [[Compiler.NoValue]]
+    public format:    IrImageFormat      // How the texels of an image are
+    public shape:     IrImageShape       // How the texels of a texture or of an image are found
+    public isInteger: bool               // The texels are integers
 }
 
 // Names the stage of a device that starts a function, in the order of `Swag.ShaderStage`.

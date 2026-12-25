@@ -322,6 +322,88 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(fetches[2] < sums[0] and sums[1] < fetches[3])
 }
 
+// Each kind of texture is read by its coordinates, and what does not depend on a lane goes with its number.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func shapes(push: Push)
+            {
+                let out                    = Gpu.buffer!{F32x4}(0, 2, push.target)
+                let linear                 = Gpu.sampler(0, 1, push.count)
+                let at: #simd [3] f32      = [push.scale, 0.5, 2]
+                let texel: #simd [2] s32   = [3, 4]
+                let samples                = Gpu.texture2DMultisampled(0, 0, push.source)
+                out[0]   = Gpu.sampleLevel(Gpu.texture3D(0, 0, push.source), linear, at, 1)
+                out[1]   = Gpu.sampleLevel(Gpu.textureCube(0, 0, push.source), linear, at, 1)
+                out[2]   = Gpu.sampleLevel(Gpu.texture2DArray(0, 0, push.source), linear, at, 1)
+                out[3]   = Gpu.sampleGradient(Gpu.texture2D(0, 0, push.source), linear, at.xy, at.yz, at.zy)
+                out[4].x = Gpu.sampleCompare(Gpu.texture2D(0, 0, push.source), linear, at.xy, at.z)
+                out[5]   = Gpu.fetch(samples, texel, cast(s32, Gpu.sampleCount(samples)) - 1)
+                out[6].x = cast(f32, Gpu.fetch(Gpu.texture2DInteger(0, 0, push.source), texel).y)
+                let volume = Gpu.image3D(0, 3, push.source, .Rgba16F)
+                Gpu.store(volume, Gpu.extent(volume) - 1, out[7])
+            }
+        """)
+    Swag.require(report.count(.ImageSampleExplicitLod) == 4 and report.count(.ImageSampleDrefExplicitLod) == 1)
+    Swag.require(report.count(.ImageFetch) == 2 and report.count(.ImageQuerySamples) == 1)
+    Swag.require(report.count(.ImageQuerySize) == 1 and report.count(.ImageWrite) == 1)
+
+    // The plane, the volume, the cube, the array, the samples, the integers, and the image.
+    Swag.require(report.count(.TypeImage) == 7)
+}
+
+// A number of 64 bits changes in one operation, and packed numbers take one each.
+#test
+{
+    let report = shaders("""
+            struct Nearest { word: u32; pad: u32; nearest: u64 }
+
+            #[Swag.Shader(.Compute)]
+            func pack(push: Push)
+            {
+                let items = Gpu.buffer!{Nearest}(0, 2, push.target)
+                let index = Gpu.globalInvocationId().x
+                Gpu.atomicMin(ref items[0].nearest, cast(u64, push.count) << 32 | index)
+                items[index].word = Gpu.packHalf2x16(Gpu.unpackSnorm2x16(push.count)) ^ Gpu.reverseBits(index)
+            }
+        """)
+    Swag.require(report.count(.AtomicUMin) == 1 and
+                 report.count(.ExtInst) == 2 and
+                 report.count(.BitReverse) == 1)
+}
+
+// A vector that a loop fills again at each turn goes out of the loop when its lanes do, and one that keeps a lane of the
+// turn before stays there.
+#test
+{
+    for isWhole in [true, false]
+    {
+        let text   = Format.toString("""
+                #[Swag.Shader(.Compute)]
+                func fill(push: Push)
+                {
+                    let out         = Gpu.buffer!{F32x4}(0, 2, push.target)
+                    let edge        = Swag.sqrt(push.scale)
+                    var line: F32x4 = [1, 2, 3, 4]
+                    for i in push.count
+                    {
+                        line.x = edge
+                        line.y = %
+                        line.z = edge * 2
+                        line.w = edge * 3
+                        out[i] = line
+                    }
+                }
+            """, isWhole ? "edge * 4" : "line.y + 1")
+        let report = shaders(text.toString())
+        let loops  = report.placesOf(.LoopMerge)
+        let builds = report.placesOf(.CompositeConstruct)
+        Swag.require(loops.count == 1 and builds.count == (isWhole ? 1_u64 : 2))
+        Swag.require((builds[builds.count - 1] < loops[0]) == isWhole)
+    }
+}
+
 // The numbers that several invocations change, in a buffer and in the memory of the workgroup.
 #test
 {
@@ -715,6 +797,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let grid       = #include("../../../../../../docs/design/shaders/measures/grid.swg")
     let tonemap    = #include("../../../../../../docs/design/shaders/measures/tonemap.swg")
     let material   = #include("../../../../../../docs/design/shaders/measures/material.swg")
+    let textures   = #include("../../../../../../docs/design/shaders/measures/textures.swg")
     for text in [
         cast(string, lights),
         cast(string, cull),
@@ -723,7 +806,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         cast(string, forward),
         cast(string, grid),
         cast(string, tonemap),
-        cast(string, material)]
+        cast(string, material),
+        cast(string, textures)]
     {
         let report = compileShaders(text)
         for ref shader in report.shaders

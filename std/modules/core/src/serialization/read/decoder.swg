@@ -700,7 +700,11 @@ impl Decoder
         }
     }
 
+    #[Swag.Trusted("The record that 'beginStruct' adds for 'data' goes away on each path: 'endStruct' takes it out first")]
     private mtd readStruct(data: [*] u8, type: *const TypeInfoStruct) fail
+        where ends data
+        where ends me
+        where ends any Array!{UnknownField}
     {
         let idecoder: IDecoder = me
         let itf = Swag.makeInterface(data, type, ISerialize)

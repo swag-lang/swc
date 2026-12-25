@@ -161,3 +161,80 @@ const Missing = [
     Swag.require(Utf8.contains(cast([..] const u8, result), "'M.two' does not say 'ends any Theme' and 'ends any Window', which its body does"), result.toString())
     Swag.require(not Utf8.contains(cast([..] const u8, result), "'M.said'"), result.toString())
 }
+
+// What is asked for is the narrowest true clause: the field that ends and not all that leads to it. What is too far for a clause, or in a
+// variable that no signature shows, is not asked for once the clauses name what leads to it.
+#test
+{
+    const Narrow = """
+        #global public
+
+        using Core
+
+        struct Font
+        {
+            private back: Array!{*Font}
+            public size:  u32
+        }
+
+        struct Run { public font: maybe *Font }
+
+        struct Page { public items: Array!{String} }
+
+        struct Book
+        {
+            public first: maybe *Page
+            public pages: Array!{*Page}
+            public titles: Array!{String}
+        }
+
+        private var g_Hidden: Array!{String}
+        var g_Shown: Array!{String}
+
+        impl Font
+        {
+            mtd find(i: u32)->*Font => .back.isEmpty() ? me : .back[i]
+        }
+
+        impl Book
+        {
+            mtd current()->*Page => .first orelse .pages[0]
+        }
+
+        func clearHidden() { g_Hidden.clear() }
+        func clearShown() { g_Shown.clear() }
+
+        func choose(run: *Run, font: *Font) { run.font = font.find(1) }
+        func chooseSaid(run: *Run, font: *Font)
+            where run.font keeps font { run.font = font.find(1) }
+        func chooseOther(run: *Run, font, other: *Font)
+            where run.font keeps font { run.font = other.find(font.size) }
+
+        func clearPage(book: *Book) { book.current().items.clear() }
+        func clearPageSaid(book: *Book)
+            where ends any Page.items { book.current().items.clear() }
+        func clearPageTitles(book: *Book)
+            where ends book.titles { book.current().items.clear() }
+
+        func call(body: func||()->*Font)->*Font => body()
+        func callSaid(body: func||()->*Font)->*Font
+            where result from body => body()
+        func callNothing(body: func||()->*Font)->*Font
+            where result from nothing => body()
+        """
+
+    var work: DriverWorkspace
+    work.root = rootOfSources()
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Narrow)
+    let result = work.run("sema --module m --check-clauses")
+    for text in ["'M.clearShown' does not say 'ends g_Shown', which",
+                 "'M.choose' does not say 'run.font keeps font', which",
+                 "'M.chooseOther' does not say 'run.font keeps other', which",
+                 "'M.clearPage' does not say 'ends any Page.items', which",
+                 "'M.clearPageTitles' does not say 'ends any Page.items', which",
+                 "sema m, 5 errors"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
+    }
+}

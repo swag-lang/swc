@@ -166,7 +166,8 @@ public impl TypeFace
     // so the source allocator must live that long. Later calls with the same key reuse the face.
     // Invalid input fails without creating a cache entry.
     func createFromSource(fullName: string, source: *const FontSource, faceIndex: u32 = 0)->*TypeFace fail
-        where result from nothing =>
+        where result from source
+        where g_HashTypeFace keeps source =>
             try createCached(fullName, faceIndex, "", source)
 
     // Renders an image using one uncached face of an immutable font source.

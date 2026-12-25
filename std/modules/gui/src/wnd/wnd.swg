@@ -3335,10 +3335,7 @@ impl Wnd
     //
     // A `null` identifier posts nothing.
     mtd postCommandEvent(cmdId: maybe WndId, arguments: [..] const string)
-        where cmdId keeps me
         where ends any Application.postedEvents
-        where ends cmdId
-        where ends me
     {
         if cmdId == null
         {
@@ -3364,10 +3361,7 @@ impl Wnd
 
     // Queues a command with an optional single positional argument.
     mtd postCommandEvent(cmdId: maybe WndId, argument: string = "")
-        where cmdId keeps me
         where ends any Application.postedEvents
-        where ends cmdId
-        where ends me
     {
         let arguments = [argument]
         .postCommandEvent(cmdId, arguments[until (argument.count ? 1 : 0)])

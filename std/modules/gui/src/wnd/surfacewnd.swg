@@ -946,13 +946,13 @@ impl SurfaceWnd
     }
 
     func onMinimize(btn: *Button)
-        where ends any Wnd
+        where ends any Application.postedEvents
     {
         btn.surface!.requestMinimize()
     }
 
     func onMaximize(btn: *Button)
-        where ends any Wnd
+        where ends any Application.postedEvents
     {
         let srfn = unwrap btn.surface
         if srfn.isMaximized
@@ -966,7 +966,7 @@ impl SurfaceWnd
     }
 
     func onClose(btn: *Button)
-        where ends any Wnd
+        where ends any Application.postedEvents
     {
         btn.surface!.requestClose()
     }

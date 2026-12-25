@@ -638,7 +638,7 @@ impl ViewerWorkspace
 
         let primary = .primary
         for button in [primary.returnExplorerCaptionButton, primary.outlineCaptionButton,
-                       primary.informationCaptionButton, primary.viewerCaptionButton, primary.contentsCaptionButton, primary.explorerPaneCaptionButton,
+                       primary.windowMenuCaptionButton, primary.contentsCaptionButton,
                        .mediaPlayPause, .mediaLinks]
         {
             button.hookOnEvent = holdInput
@@ -1061,6 +1061,11 @@ impl ViewerWorkspace
         if previous and .usesCellCaptions() and previous.usesTimedViewerBar()
         {
             previous.concealViewerBar()
+        }
+
+        for changed in [previous, document] where changed
+        {
+            changed.refreshPaneChrome()
         }
     }
 

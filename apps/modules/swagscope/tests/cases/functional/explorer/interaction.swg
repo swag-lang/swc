@@ -46,8 +46,8 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(explorer.pinFolder.flags.has(.IconOnly))
     Swag.require(iconOnlyWidth(explorer.pinFolder))
     Swag.require(explorer.pinFolder.toolTip == appStrings().explore_PinFolder)
-    Swag.require(explorer.addButton.flags.has(.IconOnly))
-    Swag.require(iconOnlyWidth(explorer.addButton))
+    Swag.require(explorer.moreButton.flags.has(.IconOnly))
+    Swag.require(iconOnlyWidth(explorer.moreButton))
 }
 
 // The caption action stays selected while the information sheet is open and closes it again.
@@ -80,12 +80,12 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     let viewport = explorer.scroll.position
     explorer.showInformation()
     Swag.require(explorer.grid.position == grid and explorer.scroll.position == viewport)
-    Swag.require(window.informationCaptionButton.isChecked)
-    Swag.require(window.informationCaptionButton.isLocallyVisible())
+    Swag.require(window.informationOpen() and explorer.moreButton.isLocallyVisible())
 
-    host.clickWnd(window.informationCaptionButton)
+    host.clickPopupMenuItemWhenShown(ViewerCommands.Information)
+    host.clickWnd(explorer.moreButton)
     host.pump()
-    Swag.require(not window.informationCaptionButton.isChecked)
+    Swag.require(not window.informationOpen())
 
     Swag.require(not window.infoSheet.isLocallyVisible())
     Swag.require(explorer.grid.position == grid and explorer.scroll.position == viewport)

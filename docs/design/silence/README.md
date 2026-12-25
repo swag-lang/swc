@@ -39,8 +39,9 @@ rules they follow. Where a picture and a rule disagree, the rule wins.
    direct controls, so neither a command name nor a shortcut is needed for the basic task.
 5. **One accent at a time.** Voltage acts, Arc chooses. Two yellow things on one screen is one too
    many.
-6. **Air is a material.** Measured columns, reading margins, nothing flush with an edge, nothing
-   boxed that space can separate.
+6. **Air is a material.** Measured columns, reading margins, chrome never flush with an edge,
+   nothing boxed that space can separate. The work itself may run from one edge of its pane to the
+   other: a picture, a page, a table, a code file or the bytes of a file.
 7. **The default theme carries the hand.** The toolkit ships two themes, Encre (dark) and Papier
    (light), both recognisable as Swag. An application that wants another look adds its own theme
    on top; the toolkit keeps two to maintain.
@@ -221,16 +222,17 @@ duplicating screenshots.
   buttons. Under the pointer a window button reaches full contrast on the raised ground; close
   takes the critical ink on its tint, and only then.
 - Every standard application places the shared Appearance button immediately before the window
-  controls. It opens the anchored option sheet for Theme and Language. Option sheets apply
+  controls, unless its strip carries one window menu there; that menu then names the appearance.
+  Both open the anchored option sheet for Theme and Language. Option sheets apply
   settings as they are chosen and keep the current page open for further changes. An outside
   press dismisses the sheet. The same appearance choices are available from the lens and the
   command menu.
 - Scope places the Outline action in the leading caption group after Commands. Its panel opens
-  in a left lane; viewer analysis panels remain in the right lane. The trailing actions keep the
-  order View As, Information, Full Screen, Appearance from the title toward the window controls.
-  Contextual actions use the same order when a viewer omits one of them. An active mode uses an
-  Arc fill and outline, including an open outline or information sheet and a viewer choice that
-  differs from the default.
+  in a left lane; viewer analysis panels remain in the right lane. Beside the window controls its
+  strip holds two buttons only: the layouts, which also add a pane, then the window menu
+  (**Recent Files**, **Full Screen**, **Appearance**). View As and Information belong to the pane
+  they act on; their commands, lens entries and shortcuts stay. An active mode uses an Arc fill
+  and outline, including an open outline and a viewer choice that differs from the default.
 - Scope's active scene tab uses the selected button's tinted ground and faint outline.
   Tab labels stay in Soft ink and file icons keep their file-kind hue across states. The cell
   with keyboard focus keeps its quiet label and uses only an outline.
@@ -469,6 +471,10 @@ The menu is generated from command registrations. Each registration can specify 
 subgroup or exclusion; an application does not maintain a second menu command list. The lens stays
 complete, including commands omitted from the menu and actions supplied by contextual sources.
 The popup closes after a choice or `Esc`, and it leaves the image or document undimmed.
+
+A popup menu entry may carry a second, faint line saying what the choice gives, as View As does.
+A menu whose choices form two parallel sets may break into columns, each under a heading, as Add
+Pane does for the left and the right: `Left` and `Right` cross them, `Up` and `Down` stay in one.
 
 An application that registers the shared appearance owner exposes Theme and Language as menu
 subgroups. Their entries come from the shipped palettes and registered languages, show the current
@@ -782,9 +788,11 @@ the screen to its work.
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
 - Panes: every Scope pane, Explorer or viewer, carries one top bar, 40 high: the **Tree · Folder ·
-  File** selector, the pane's navigation and path, then add pane and close, with View As,
-  Contents and Information for a file. It alone names the file and carries its cross: no chip, no
-  title-strip duplicate. One quiet glyph starts the bottom line of a pane that follows another, or
+  File** selector with its icons, the pane's navigation and path, then the viewer chip (View As:
+  the kind's glyph in its hue, signature ink when it is not the default), the pane menu and close.
+  It alone names the file and carries its cross: no title-strip duplicate. In a tab of several
+  panes, only the focused or hovered pane shows the chip, the menu and the cross, and the focused
+  pane carries a 2 px Arc line on its top edge. A tab with one pane draws no line. One quiet glyph starts the bottom line of a pane that follows another, or
   could, and cuts or restores that link; the edge two panes share carries no mark. A
   drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
   the viewer's own actions. A narrow
@@ -1026,7 +1034,7 @@ renders them from `golden/charter.swg` in `apps/modules/swagscope/tests/cases/go
   header with the column name and its inferred type in faint mono; numbers right-aligned in
   mono; hairlines between rows; the chosen row on the Arc ground; a sum of the chosen numeric
   column in the reading line.
-- HTML: the page rendered in a centred reading column, preserving its authored layout. The full
+- HTML: the page takes the whole pane and preserves its authored layout and margins. The full
   outline opens on demand; source and rendering are two views of the lens.
 
 ![Subtitles](imgs/scope.subtitle.png) ![Binary](imgs/scope.binary.png) ![Text](imgs/scope.text.paper.png)
@@ -1038,8 +1046,8 @@ renders them from `golden/charter.swg` in `apps/modules/swagscope/tests/cases/go
   size), large light figures (sections, imports, entropy, strings), the sections as one
   proportional bar with its legend, then the imports by library; the parts of the report are
   named in the reading line and are lens entries.
-- Text: prose in a reading column of 680, 16/22, no line numbers; code keeps its numbered
-  column and a line pitch of 1.35 times the fixed face size.
+- Text: prose in a reading column of 680, 16/22, no line numbers; code keeps its line numbers,
+  starts on the edge of its pane and has a line pitch of 1.35 times the fixed face size.
 
 ### Swag Capture
 

@@ -9,11 +9,11 @@ using Core, Gui
     host.setup(960, 680)
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let button = window.fullScreenCaptionButton
+    let button = window.windowMenuCaptionButton
     Swag.require(button.isVisible() and button.focusPolicy == .None)
-    Swag.require(button.id == ViewerCommands.FullScreen)
     Swag.require(button.surfaceRect().right() <= host.surfaceWnd.minimizeBtn!.surfaceRect().x)
 
+    host.clickPopupMenuItemWhenShown(ViewerCommands.FullScreen)
     host.clickWnd(button)
     host.pumpPostedEvents()
     Swag.require(window.fullScreen and not button.isLocallyVisible())
@@ -30,8 +30,9 @@ using Core, Gui
 {
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
-    let button = window.fullScreenCaptionButton
+    let button = window.windowMenuCaptionButton
     Swag.require(button.isVisible())
+    host.clickPopupMenuItemWhenShown(ViewerCommands.FullScreen)
     host.clickWnd(button)
     host.pumpPostedEvents()
     Swag.require(window.fullScreen)
@@ -44,6 +45,7 @@ using Core, Gui
     explorer.setMode(.Names)
     completeExplorer(ref host, explorer)
     Swag.require(window.isExploring() and button.isVisible())
+    host.clickPopupMenuItemWhenShown(ViewerCommands.FullScreen)
     host.clickWnd(button)
     host.pumpPostedEvents()
     Swag.require(window.fullScreen)

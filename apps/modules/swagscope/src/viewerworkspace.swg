@@ -1664,7 +1664,7 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
-                view.document.refreshPaneBar()
+                view.document.refreshPaneChrome()
                 view.document.paneBar.form.invalidate()
             }
         }

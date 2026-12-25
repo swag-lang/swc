@@ -522,7 +522,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(Utf8.contains(reversed, Format.toString(Table.texts().ui_RowAt, 2).toString()), reversed)
 }
 
-// Wide reading margins yield to the columns in a narrow cell and return when there is room.
+// The table runs from one edge of its pane to the other, wide or narrow.
 #test
 {
     var host: Testing.HeadlessHost
@@ -530,12 +530,10 @@ using Core, Pixel, Gui, Viewers
     var document = expect Table.parseDocument("Name,Category,Measure,Sample\nNorth,Survey,120,May\n", ',')
     let view     = Table.Panel.createDocument(ref host.root, #move document)
     let columns  = view.list.header.contentWidth()
-    view.resize(columns + 2 * Table.PageMargin + 40, 420)
-    Swag.require(view.padding.x == Table.PageMargin and view.padding.z == Table.PageMargin)
+    view.resize(columns + 260, 420)
+    Swag.require(view.padding.x == 0 and view.padding.z == 0 and view.list.position.x == 0)
     view.resize(columns, 260)
-    Swag.require(view.padding.x == view.themeMetrics().floating_Inset and view.padding.z == view.padding.x)
-    view.resize(columns + 2 * Table.PageMargin + 40, 420)
-    Swag.require(view.padding.x == Table.PageMargin and view.padding.z == Table.PageMargin)
+    Swag.require(view.padding.x == 0 and view.padding.z == 0 and view.list.position.x == 0)
 }
 
 // Frequency compares decoded cells exactly and defines a missing cell as empty. A capped scan

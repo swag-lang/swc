@@ -1,3 +1,3 @@
-updated: 20261225T093054Z
-doing: speed of generated code: optimizer passes, bench/codegen-benchmark (Linux cloud container)
-files: std/modules/compiler/src/ir/optimizer, std/modules/compiler/src/backend/x64, bench/codegen-benchmark
+updated: 20261225T103311Z
+doing: generated code: fourth lot in validation (carried totals, signed divisions, early turns, copies), push follows
+files: std/modules/compiler/src/ir/optimizer, src/backend/x64, src/ir/contraction.swg, bench/codegen-benchmark

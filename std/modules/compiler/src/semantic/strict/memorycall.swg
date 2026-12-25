@@ -207,7 +207,7 @@ impl MemoryChecker
             let type   = .types.targetOf(info.returnType)
             let region = .graph.add(.Zero, 0, type)
             .graph.regions[region].isEmpty = true
-            .shownTypes.clear()
+            .startShown()
             discard .showParts(region, type, .types.goalOf(info.returnType, type), shown.toSlice(), true)
             .graph.regions[.graph.find(region)].isEmpty = false
             .bind(inst.dst, region, type != Native.Invalid ? 0_u64 : AnyOffset)
@@ -498,7 +498,10 @@ impl MemoryChecker
             effect: .effect,
             capture: capture.first,
             captureSize: capture.size})
-        if place.root == .Param and place.index < info.paramCount and .effect == NoValue and not (isWhole and not isOwner)
+        if place.root == .Param and
+           place.index < info.paramCount and
+           .effect == NoValue and
+           not (isWhole and not isOwner)
         {
             .setObject(.events.backPtr(), callee, place.index, ref params[place.index])
         }
@@ -745,7 +748,7 @@ impl MemoryChecker
             words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
         }
 
-        .shownTypes.clear()
+        .startShown()
         .keepWords(at, target, target.region, target.first, words.toSlice(), sources, callee, 0)
         if TypeTable.isAddress(kind) and target.size != WholeSize
         {
@@ -819,7 +822,7 @@ impl MemoryChecker
         const MaxDepth = 4_u32
         if depth == 0
         {
-            .shownTypes.clear()
+            .startShown()
         }
 
         var words: Array!{AddressWord}
@@ -842,8 +845,16 @@ impl MemoryChecker
     // Tells that a region is what an address of a type can show among some places. Returns false when it can be in none.
     private mtd show(region: u32, type: TypeId, sources: [..] const MemoryPlace, isResult = false)->bool
     {
-        .shownTypes.clear()
+        .startShown()
         return .showParts(region, type, type, sources, isResult)
+    }
+
+    // Forgets what the places of the last call show.
+    private mtd startShown()
+    {
+        .shownTypes.clear()
+        .shownCode.clear()
+        .isCodeShown = false
     }
 
     // Does the same as [[show]] for one address of a value: those of a same type show the same places.
@@ -905,16 +916,22 @@ impl MemoryChecker
         else if parts.count > ManyParts
         {
             // The addresses of one type in a value, and the calls that receive the same places, share one region.
+            if .shownTypes[known].region != NoValue
+            {
+                .graph.unite(region, .shownTypes[known].region)
+                return true
+            }
+
             var key = cast(u64, .graph.find(sources[0].region)) << 40 ^ sources[0].first << 20 ^ type
             for part in parts
             {
                 key = mixed(key, cast(u64, .graph.find(part.region)) << 32 | part.first & 0xFFFFFFFF)
             }
 
-            let same = .shownTypes[known].region != NoValue ? .shownTypes[known].region : .many.contains(key) ? cast(u32, .many.find(key)) : NoValue
-            if same != NoValue
+            let same = .many.find(key)
+            if same != Swag.U64.Max
             {
-                .graph.unite(region, same)
+                .graph.unite(region, cast(u32, same))
                 return true
             }
 

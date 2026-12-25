@@ -12,10 +12,10 @@ using Core
 // Holds what the second walk needs, and reuses its memory.
 struct MemoryFlow
 {
-    count:       u64     // Bits of a state
-    firstWord:   u64     // Bit of the first address in a region
-    firstMove:   u64     // Bit of the first value that moves
-    width:       u64     // 64 bit words of a state
+    count:       u64             // Bits of a state
+    firstWord:   u64             // Bit of the first address in a region
+    firstMove:   u64             // Bit of the first value that moves
+    width:       u64             // 64 bit words of a state
     holderStart: Array!{u32}     // By region
     holders:     Array!{u32}     // Bits of the addresses that lead to each region
     eventStart:  Array!{u32}     // By instruction
@@ -41,7 +41,7 @@ struct MemoryFlow
     next:        Array!{u32}
     inner:       Array!{u32}     // Bits of the addresses of the values of a case that each event ends
     wordOwner:   Array!{u32}     // By word: the region that has it, once something asks
-    outlined:    MarkTable     // The same as `told`, for the words that a region has in its outline
+    outlined:    MarkTable       // The same as `told`, for the words that a region has in its outline
 }
 
 impl MemoryFlow
@@ -137,7 +137,7 @@ impl MemoryChecker
         {
             let b = .flow.waiting.popBack()
             .flow.isWaiting[b] = false
-            .graph.steps += width / 4
+            .graph.steps       += width / 4
             let last = code.blocks[b].first + code.blocks[b].count - 1
             let next = successorsOf(ref code.code[last])
             let dead = .flow.flags.deadSide(b)
@@ -284,7 +284,9 @@ impl MemoryChecker
         reset(ref flow.told, flow.count, false)
         flow.outlined.clear()
         reset(ref flow.isPlace, values, false)
-        for ref inst in code.code where (inst.op == .SlotAddress or inst.op == .GlobalAddress) and .writes[inst.dst] == 1 and .typeOf[inst.dst] == Native.Invalid
+        for ref inst in code.code where (inst.op == .SlotAddress or inst.op == .GlobalAddress) and
+                                        .writes[inst.dst] == 1 and
+                                        .typeOf[inst.dst] == Native.Invalid
         {
             flow.isPlace[inst.dst] = true
         }
@@ -369,7 +371,10 @@ impl MemoryChecker
     private mtd isExact(place: *const MemoryPlace)->bool
     {
         let region = .graph.find(place.region)
-        return place.first != AnyOffset and .graph.isOne(region) and not .flow.indexed.contains(region)
+        return place.first != AnyOffset and
+               .graph.isOne(region) and
+               not .flow.indexed.contains(region) and
+               not .isShared(region, place.first, place.size)
     }
 
     // Returns whether a region is one place only, so that writing it replaces what was there.
@@ -394,7 +399,9 @@ impl MemoryChecker
                 for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
                 {
                     let holder = .flow.holders[h]
-                    if .isEndedWith(event, holder) and not .flow.fresh.isFresh(holder) and not .isRenewed(event, holder)
+                    if .isEndedWith(event, holder) and
+                       not .flow.fresh.isFresh(holder) and
+                       not .isRenewed(event, holder)
                     {
                         .flow.set(holder)
                     }
@@ -425,7 +432,9 @@ impl MemoryChecker
             .readOperands(at, inst)
         }
 
-        if isLast and not .ownViews.isEmpty() and (inst.op == .Return or inst.op == .Call or inst.op == .CallIndirect)
+        if isLast and
+           not .ownViews.isEmpty() and
+           (inst.op == .Return or inst.op == .Call or inst.op == .CallIndirect)
         {
             .readOwnViews(at, inst)
         }
@@ -513,14 +522,20 @@ impl MemoryChecker
         }
 
         let region = .graph.find(.regionOf[address])
-        let first  = shifted(.shiftOf[address], offset)
+        let first  = .placeAt(address, offset, size).first
+        if .isShared(region, first, size)
+        {
+            return
+        }
+
         for ref place, i in .moved where .graph.find(place.region) == region
         {
             // The language empties what it moved, which gives it no value.
-            let code     = ref .code!.code
-            let isEmptied = at >= .moveAts[i] and code[at].position == code[.moveAts[i]].position and at - .moveAts[i] < 8
-            if not isEmptied and (first == place.first and (size >= place.size or place.type == Native.Invalid) or
-               first != AnyOffset and place.first != AnyOffset and first <= place.first and (place.size == WholeSize ? size == WholeSize : place.first + place.size <= first + #wrap size))
+            let code      = ref .code!.code
+            let isEmptied = at >= .moveAts[i] and
+                            code[at].position == code[.moveAts[i]].position and
+                            at - .moveAts[i] < 8
+            if not isEmptied and (first == place.first and (size >= place.size or place.type == Native.Invalid) or first != AnyOffset and place.first != AnyOffset and first <= place.first and (place.size == WholeSize ? size == WholeSize : place.first + place.size <= first + #wrap size))
             {
                 .flow.clear(.flow.firstMove + i)
             }
@@ -569,7 +584,8 @@ impl MemoryChecker
 
         switch inst.op
         {
-        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Trap, .Breakpoint, .Prefetch, .LoadThread:
+        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress,
+             .HostAddress, .Jump, .Trap, .Breakpoint, .Prefetch, .LoadThread:
             break
 
         case .Load, .AtomicLoad:
@@ -589,6 +605,7 @@ impl MemoryChecker
             discard .readValue(at, inst.dst, 0)
 
         case .Return:
+
             // The count of a view is a number, good after the end of what the view shows: it was read before.
             if inst.a == NoValue or .pairOf[inst.a] == NoValue
             {
@@ -644,7 +661,8 @@ impl MemoryChecker
         }
 
         let region = .graph.find(.regionOf[address])
-        .readRegion(at, region, shifted(.shiftOf[address], offset), size, .nameOf[address], position)
+        let place  = .placeAt(address, offset, size)
+        .readRegion(at, region, place.first, place.size, .nameOf[address], position)
     }
 
     private mtd readRegion(at, region: u32, first, size: u64, name: NameId, position: u32)
@@ -654,7 +672,10 @@ impl MemoryChecker
         while word != NoValue
         {
             let item = ref .graph.words[word]
-            if meets(item.offset, item.size, first, size) and .flow.isSet(.flow.firstWord + word) and item.use != .Owned and item.use != .None
+            if meets(item.offset, item.size, first, size) and
+               .flow.isSet(.flow.firstWord + word) and
+               item.use != .Owned and
+               item.use != .None
             {
                 if isOutlined ? .flow.isNewIn(region, .flow.firstWord + word) : .flow.isNew(.flow.firstWord + word)
                 {
@@ -667,7 +688,9 @@ impl MemoryChecker
             word = item.next
         }
 
-        for ref place, i in .moved where .flow.isSet(.flow.firstMove + i) and .graph.find(place.region) == region and meets(place.first, place.size, first, size)
+        for ref place, i in .moved where .flow.isSet(.flow.firstMove + i) and
+                                         .graph.find(place.region) == region and
+                                         meets(place.first, place.size, first, size)
         {
             if .flow.isNew(.flow.firstMove + i)
             {

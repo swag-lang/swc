@@ -120,6 +120,7 @@ struct RegionGraph
     private isMerging: bool          // The regions are not the same object: they are put together to have fewer of them
     private pending:   Array!{RegionPair}
     private known:     MarkTable     // By what a link says: the region that has it, and its number
+    private wordsAt:   MarkTable     // By region and offset: the word, for the regions that have more than [[Compiler.Semantic.FewWords]]
 }
 
 // Tells which regions a search already met, and forgets them all at once.
@@ -173,6 +174,9 @@ const WholeSize = Swag.U64.Max
 // Words of a region above which they are no longer told apart.
 const MaxWords = 1024_u32
 
+// Words of a region that a search reads one after the other.
+const FewWords = 12_u32
+
 // Stands for the offset of the word at the start of an outline, which shows nothing: the words of each region that has this
 // outline end with it.
 const HeadOffset = AnyOffset - 1
@@ -225,6 +229,7 @@ impl RegionGraph
         .regionTypes.clear()
         .codes.clear()
         .known.clear()
+        .wordsAt.clear()
         .outlines.clear()
         .steps = 0
     }
@@ -536,8 +541,8 @@ impl RegionGraph
             let fact = AddressWord{offset: word.offset, size: word.size, use: word.use}
             word.next = .regions[start].firstWord
             .regions[start].firstWord = cast(u32, .words.count)
-            .regions[start].wordCount += 1
             .words.add(word)
+            .countWord(start, .regions[start].firstWord)
             .linkWord(start, .find(word.target), word.offset, fact)
         }
     }
@@ -545,6 +550,19 @@ impl RegionGraph
     // Returns the word at an offset of a region, or `NoValue`.
     mtd const wordOf(start: u32, offset: u64)->u32
     {
+        if .regions[start].wordCount > FewWords
+        {
+            let exact = .wordsAt.find(mixed(start, offset))
+            let known = exact != Swag.U64.Max ? exact : .wordsAt.find(mixed(start, AnyOffset))
+            if known != Swag.U64.Max
+            {
+                return cast(u32, known)
+            }
+
+            let outline = .regions[start].outline
+            return outline != NoValue ? .wordOf(outline, offset) : NoValue
+        }
+
         var at = .regions[start].firstWord
         while at != NoValue
         {
@@ -554,10 +572,40 @@ impl RegionGraph
                 return at
             }
 
+            if word.offset == HeadOffset
+            {
+                let outline = .regions[start].outline
+                if outline != NoValue and .regions[outline].wordCount > FewWords
+                {
+                    return .wordOf(outline, offset)
+                }
+            }
+
             at = word.next
         }
 
         return NoValue
+    }
+
+    // Counts a word that a region just received, and names its place when there are too many to read them all.
+    private mtd countWord(start, index: u32)
+    {
+        .regions[start].wordCount += 1
+        let count = .regions[start].wordCount
+        if count == FewWords + 1
+        {
+            let end = .regions[start].outline != NoValue ? .regions[.regions[start].outline].firstWord : NoValue
+            var at  = .firstOwn(start)
+            while at != end
+            {
+                .wordsAt.set(mixed(start, .words[at].offset), at)
+                at = .words[at].next
+            }
+        }
+        else if count > FewWords
+        {
+            .wordsAt.set(mixed(start, .words[index].offset), index)
+        }
     }
 
     // Returns the word at an offset of a region, which leads to a region of its own when nothing was there.
@@ -573,8 +621,16 @@ impl RegionGraph
         let start = .find(region)
         .open(start)
         let width  = types.sizeOf(.regions[start].type)
-        let offset = place != AnyOffset and width != 0 ? place % width : place
-        let known  = .wordOf(start, offset)
+        let rest   = place != AnyOffset and width != 0 ? place % width : place
+        var offset = rest
+        var known  = .wordOf(start, offset)
+        if known == NoValue
+        {
+            // The words that a region has are at the place that the elements of an array share.
+            offset = types.sharedPlace(.regions[start].type, rest).first
+            known  = offset != rest ? .wordOf(start, offset) : NoValue
+        }
+
         if known != NoValue and (offset != AnyOffset or .words[known].offset == AnyOffset)
         {
             if .words[known].offset == AnyOffset
@@ -680,7 +736,7 @@ impl RegionGraph
             .regions[start].firstWord = index
         }
 
-        .regions[start].wordCount += 1
+        .countWord(start, index)
         if .isFixed(start)
         {
             // What a constant shows is a constant.
@@ -1017,15 +1073,16 @@ impl RegionGraph
                 {
                     .words[at].next = .regions[into].firstWord
                     .regions[into].firstWord = at
-                    .regions[into].wordCount += 1
+                    .countWord(into, at)
                 }
 
                 at = next
             }
 
             // A word whose place is not known is all of them.
-            var isLoose: bool
-            at = .regions[into].firstWord
+            let isNamed = .regions[into].wordCount > FewWords
+            var isLoose = isNamed and .wordsAt.contains(mixed(into, AnyOffset))
+            at = isNamed ? NoValue : .regions[into].firstWord
             while at != NoValue and .words[at].offset != HeadOffset
             {
                 isLoose = isLoose or .words[at].offset == AnyOffset

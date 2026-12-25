@@ -135,9 +135,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a place of the checker can stand for several objects, and keeps the list of their types (`RegionType` in `memorygraph.swg`,
   `memory.joined_types.swg`, `memory.mixed_constant.swg`). It kept one type before, which depended on the order: a view was good after
   the end of its object when an array of another type stood beside it in the same value.
-- Lead: an address with an index joins all the addresses of its value, while an index never leaves its array. In a method such as
-  `Program.clear` of the compiler, which clears one list after the other, each line is refused after the first one. Only the addresses
-  of the arrays have to be joined.
+- Evidence: the elements of an array of more than eight have the place of the first one (`sharedPlace` in `memorytypes.swg`,
+  `memory.long_array.swg`), and an index never leaves its array. What an element receives replaces nothing of the others. An index
+  joined all the addresses of the object before, so that `Program.clear` of the compiler was refused at each line after the first.
 - Evidence: a variable of a function ends with what it owns, whatever can show it, so what a function writes in an object
   that came by `#move` needs no clause. What this object showed before still does (`memory.moved_object_field.swg`).
 - Decided: a value moved out of an element of the caller leaves a place without a value, so the function must put another one

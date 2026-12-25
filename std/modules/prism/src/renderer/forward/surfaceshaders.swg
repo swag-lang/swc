@@ -47,9 +47,7 @@ private func lightFiles()->string
     result += SwagReflectance
     result += SwagScreenSpace
     result += SwagProbes
-    result += swagFile("lights.swg", #include("../../lighting/shaders/lights.swg"))
-    result += swagFile("lightshadows.swg", #include("../../lighting/shaders/lightshadows.swg"))
-    result += swagFile("shadowpages.swg", #include("../../lighting/shaders/shadowpages.swg"))
+    result += SwagLightShadows
     result += swagFile("lighting.swg", #include("../shaders/lighting.swg"))
     result += swagFile("opaque.swg", #include("../shaders/opaque.swg"))
     return kept(result)

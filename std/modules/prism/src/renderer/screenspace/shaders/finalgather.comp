@@ -81,7 +81,7 @@ vec3 gatherLight(TraceSurface s, bool uncached, bool corner, inout TraceRandom r
         }
         else
         {
-            light   = tracePunctual(k - 1u, s.position);
+            light   = tracePunctual(k - 1u, s.position, true);
             weight *= dot(s.normal, light.direction);
         }
 

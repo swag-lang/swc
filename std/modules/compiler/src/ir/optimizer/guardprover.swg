@@ -2,7 +2,8 @@
 
 using Core
 
-// Removes the tests that lead to a trap when what comes before shows that they always pass.
+// Removes the tests that lead to a trap when what comes before shows that they always pass, divides as unsigned numbers the
+// ones that are never negative, and computes on 64 bits the indices of 32 bits that never wrap.
 //
 // Each test asks a question such as `is index + 1 at most count`, and the answer is looked for from the value to what it is
 // computed from, through the branches that the program took to reach the test. A counter is proven by induction: what holds
@@ -34,11 +35,15 @@ struct GuardProver
         findsSign:   bool                   // The question is already about a sign
         isDerived:   bool                   // The question is already about what is made of the value that another one is about
         passes:      Array!{Pass}
+        longs:       Array!{Long}     // 64-bit form of each value that has one
+        newCode:     Array!{IrInst}
+        newBlocks:   Array!{IrBlock}
         function:    maybe *IrFunction
         loop:        u32 = NoValue     // The answers can need something of what enters this loop
     }
 
-    needs: Array!{Need}     // What the last answers need, when they are about a loop
+    needs:      Array!{Need}     // What the last answers need, when they are about a loop
+    hasDivided: bool             // The last run changed divisions or indices, which can be simpler now
 }
 
 // Holds what must be true before a loop for a test in it to always pass, between numbers that the loop does not change.
@@ -119,6 +124,13 @@ private struct Assumption
     isTrue:    bool
 }
 
+// Tells how to compute on 64 bits a sum of 32 bits that one of its extensions was proven to read without a loss.
+private struct Long
+{
+    value:    u32 = NoValue     // Its 64-bit form, or [[Compiler.NoValue]] when it has none
+    isSigned: bool     // Its first operand can be negative
+}
+
 private struct Pass
 {
     block:  u32
@@ -190,20 +202,24 @@ impl Wide
 
 impl GuardProver
 {
-    // Removes tests of `function`, and tells whether there were some. `graph` must be built.
+    // Improves `function`, and tells whether it changed. `graph` must be built.
     //
     // A test that always passes becomes a jump. The blocks that nothing reaches any more stay.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         // What enters the function and a loop at the same place has no merge.
-        if not hasStop(function) or graph.predecessorsOf(0).count != 0
+        let isTested = hasStop(function)
+        .hasDivided = false
+        if (not isTested and not readsSigns(function)) or graph.predecessorsOf(0).count != 0
         {
             return false
         }
 
         .start(function, graph)
+        .hasDivided = .divideUnsigned(function, graph)
+        let hasLong = .extendExactly(function, graph)
         .passes.clear()
-        for block in graph.order
+        for block in graph.order where isTested
         {
             let last = ref .code[function.blocks[block].first + function.blocks[block].count - 1]
             if last.op != .Branch or last.a == last.b
@@ -225,13 +241,20 @@ impl GuardProver
             }
         }
 
+        // The proofs above read the code where it was.
+        if hasLong
+        {
+            .computeLong(function)
+            .hasDivided = true
+        }
+
         for pass in .passes
         {
             let last = function.terminatorOf(pass.block)
             deref last = {op: .Jump, dst: NoValue, a: pass.target, b: NoValue, position: last.position}
         }
 
-        return .passes.count != 0
+        return .passes.count != 0 or .hasDivided
     }
 
     // Reads `function` for [[Compiler.GuardProver.passesInLoop]].
@@ -302,6 +325,170 @@ impl GuardProver
 // Returns whether `block` stops the program.
 #[Swag.Inline]
 func isStop(function: *IrFunction, block: u32)->bool => function.terminatorOf(block).op == .Trap
+
+// Tells whether `inst` depends on the sign of its first operand, which a division by a power of two looks for too.
+private func readsSign(inst: *const IrInst)->bool => inst.op == .DivS or inst.op == .RemS or inst.op == .ShrS
+
+// Tells whether `inst` makes a signed index of 64 bits.
+#[Swag.Inline]
+private func isIndex(function: *const IrFunction, inst: *const IrInst)->bool
+{
+    return inst.op == .ExtendS and inst.type == .I64 and function.values[inst.a] == .I32
+}
+
+private func readsSigns(function: *const IrFunction)->bool
+{
+    for ref inst in function.code where readsSign(inst) or isIndex(function, inst)
+    {
+        return true
+    }
+
+    return false
+}
+
+// Divisions.
+private impl GuardProver
+{
+    // Makes unsigned the divisions of what is never negative, such as a counter, by a positive constant.
+    mtd divideUnsigned(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        var hasChanged = false
+        for block in graph.order
+        {
+            let first = function.blocks[block].first
+            for at in first until first + function.blocks[block].count where readsSign(ref function.code[at])
+            {
+                let inst     = ref .code[at]
+                let constant = .constantOf(inst.b)
+                let isSign   = inst.op == .ShrS and constant.bits == sizeOf(inst.type) * 8 - 1
+                if not constant.isKnown or
+                   (inst.op == .ShrS and not isSign) or
+                   constant.bits == 0 or
+                   numberOf(constant.bits, inst.type, true).isNegative()
+                {
+                    continue
+                }
+
+                .steps = MaxSteps
+                .ranges.clear()
+                if not .prove({inst.a, NoValue, isSigned: true, isBaseSigned: true, isLeast: true, offset: Wide{}}, {block}, MaxDepth)
+                {
+                    continue
+                }
+
+                hasChanged = true
+                if isSign
+                {
+                    function.code[at] = IrInst{op: .Const, type: inst.type, dst: function.code[at].dst, position: inst.position}
+                    continue
+                }
+
+                let most = .rangeOf(inst.a, true, false, {block}, MaxRange)
+                let bits = 64 - cast(u32, Swag.leadingZeros(most.low))
+                function.code[at].op     = inst.op == .DivS ? .DivU : .RemU
+                function.code[at].detail = Math.max(bits, 1)
+            }
+        }
+
+        return hasChanged
+    }
+}
+
+// Indices.
+private impl GuardProver
+{
+    // Finds the extensions of 32-bit numbers that need no sign, or that can be done before a constant is added, and tells
+    // whether [[computeLong]] has something to write.
+    //
+    // The operand of a sum is often extended for another access, and the constant goes in the address.
+    mtd extendExactly(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        reset(ref .longs, function.values.count, Long{})
+        var hasChanged = false
+        for block in graph.order
+        {
+            let first = function.blocks[block].first
+            for at in first until first + function.blocks[block].count where isIndex(function, ref function.code[at])
+            {
+                .steps = MaxSteps
+                .ranges.clear()
+                let inst = ref function.code[at]
+                let name = .code[at].a
+                let def  = .definitionOf(name)
+                if def and
+                   def.op == .Add and
+                   not .definitions!.isVariable[inst.a] and
+                   .constantOf(def.b).isKnown and
+                   .isExact(name, true, {block}, MaxDepth)
+                {
+                    let isSigned = not .isNeverNegative(def.a, block)
+                    let long     = ref .longs[inst.a]
+                    if long.value == NoValue
+                    {
+                        deref long = Long{function.addValue(.I64), isSigned}
+                    }
+
+                    if long.isSigned or not isSigned
+                    {
+                        deref inst = IrInst{op: .Copy, type: .I64, dst: inst.dst, a: long.value, position: inst.position}
+                        hasChanged = true
+                        continue
+                    }
+                }
+
+                if .isNeverNegative(name, block)
+                {
+                    inst.op    = .ExtendU
+                    hasChanged = true
+                }
+            }
+        }
+
+        return hasChanged
+    }
+
+    mtd isNeverNegative(name, block: u32)->bool
+    {
+        return .prove({name, NoValue, isSigned: true, isBaseSigned: true, isLeast: true, offset: Wide{}}, {block}, MaxDepth)
+    }
+
+    // Writes the 64-bit form of the sums after them.
+    mtd computeLong(function: *IrFunction)
+    {
+        .newCode.clear()
+        .newBlocks.clear()
+        for block in function.blocks
+        {
+            let first = cast(u32, .newCode.count)
+            for i in block.first until block.first + block.count
+            {
+                let inst = function.code[i]
+                if writesValue(ref inst) and
+                   inst.dst < .longs.count and
+                   .longs[inst.dst].value != NoValue
+                {
+                    let long  = .longs[inst.dst]
+                    let whole = function.addValue(.I64)
+                    let added = function.addValue(.I64)
+                    let bits  = .constantOf(.code[i].b).bits
+                    .newCode.add(IrInst{op: long.isSigned ? .ExtendS : .ExtendU, type: .I64, dst: whole, a: inst.a, position: inst.position})
+                    .newCode.add(IrInst{op: .Const, type: .I64, dst: added, position: inst.position, imm: cast #bit (u64, signedOf(bits, .I32))})
+                    .newCode.add(inst)
+                    .newCode.add(IrInst{op: .Add, type: .I64, dst: long.value, a: whole, b: added, position: inst.position})
+                }
+                else
+                {
+                    .newCode.add(inst)
+                }
+            }
+
+            .newBlocks.add(IrBlock{first, cast(u32, .newCode.count) - first})
+        }
+
+        swap(ref function.code, ref .newCode)
+        swap(ref function.blocks, ref .newBlocks)
+    }
+}
 
 // Names.
 private impl GuardProver
@@ -2137,6 +2324,12 @@ private impl GuardProver
 
         case .Add, .Sub:
             let isDifference = def.op == .Sub
+            let divisor      = .divisorOfRest(def)
+            if divisor != 0 and not .rangeOf(def.a, true, true, moment, depth - 1).isNegative()
+            {
+                return isLeast ? Wide{} : Wide{divisor - 1, 0}
+            }
+
             if not .hasFact(value, isSigned ? .ExactS : .ExactU, moment) and not .fitsSum(def, isDifference, isSigned, moment)
             {
                 return .rangeOfDecrease(def, bits, isSigned, isLeast, moment, depth)
@@ -2235,6 +2428,31 @@ private impl GuardProver
         default:
             return limit
         }
+    }
+
+    // Returns `c` when `def` is `x - x / c * c`, where `c` is positive, or zero.
+    mtd divisorOfRest(def: *const IrInst)->u64
+    {
+        let product = def.op == .Sub ? .definitionOf(def.b) : null
+        if not product or product.op != .Mul
+        {
+            return 0
+        }
+
+        let quotient = .definitionOf(product.a)
+        let divisor  = .constantOf(product.b)
+        if not quotient or
+           (quotient.op != .DivS and quotient.op != .DivU) or
+           quotient.a != def.a or
+           not divisor.isKnown
+        {
+            return 0
+        }
+
+        let bits = .constantOf(quotient.b)
+        return bits.isKnown and
+               bits.bits == divisor.bits and
+               not numberOf(bits.bits, def.type, true).isNegative() ? bits.bits : 0
     }
 
     // Returns the range of a sum that can wrap. One that takes a constant away never gets greater when it does not.

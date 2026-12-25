@@ -330,7 +330,7 @@ impl MemoryChecker
         let types = ref .program!.types
         for i in info.paramCount
         {
-            let param = ref .program!.params[info.firstParam + i]
+            let param = ref .program.params[info.firstParam + i]
             if not param.isMove and not param.isForward or params[i].region == NoValue
             {
                 continue
@@ -340,7 +340,7 @@ impl MemoryChecker
             {
                 for k in info.paramCount where k != i
                 {
-                    let other = ref .program!.params[info.firstParam + k]
+                    let other = ref .program.params[info.firstParam + k]
                     let kind  = types.kindOf(types.plainOf(other.type))
                     let isSet = (kind == .Pointer or kind == .BlockPointer or kind == .Slice) and
                                 not other.isConst and
@@ -939,7 +939,7 @@ impl MemoryChecker
             .graph.regions[shown].isEmpty = true
             if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
             {
-                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue})
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue, type: word.target})
                 .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
             }
         }
@@ -1097,9 +1097,18 @@ impl MemoryChecker
             .shownTypes[known].region = region
         }
 
+        for ref source in sources where isByte(type) and source.bytes != Native.Invalid
+        {
+            .graph.addType(.graph.find(region), source.bytes)
+        }
+
         for part in parts where not .graph.isOver()
         {
             .graph.putInside(region, {kind: .Inside, region: part.region, first: part.first, size: part.size})
+            if isByte(type)
+            {
+                .addNumbers(.graph.find(region), .graph.find(part.region))
+            }
         }
 
         .graph.regions[.graph.find(region)].isLoose = true
@@ -1107,8 +1116,52 @@ impl MemoryChecker
     }
 
     // Lists the regions that an address of a type can show in a place, or through it.
+    // Returns whether a type is a number, or a fixed array of them: a callee can give their bytes.
+    private mtd const areNumbers(type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        var first = type
+        while first != Native.Invalid and types.kindOf(first) == .Array
+        {
+            first = types.plainOf(types.get(first).element)
+        }
+
+        return first != Native.Invalid and TypeTable.isNumeric(types.storageKind(first))
+    }
+
+    // Tells that the bytes of a region are those of the numbers of one of its parts, so that one can say it when they leave the function.
+    private mtd addNumbers(region, part: u32)
+    {
+        let item = .graph.regions[part]
+        if not item.isVaried and .areNumbers(item.type)
+        {
+            .graph.addType(region, item.type)
+        }
+
+        var at = item.isVaried ? item.firstType : NoValue
+        while at != NoValue
+        {
+            let known = .graph.regionTypes[at]
+            if .areNumbers(known.type)
+            {
+                .graph.addType(region, known.type)
+            }
+
+            at = known.next
+        }
+    }
+
     private mtd addParts(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart})
     {
+        if source.bytes != Native.Invalid
+        {
+            // The callee says what it gives as bytes, and nothing else of the place is this.
+            var place = source
+            place.bytes = Native.Invalid
+            .addParts(place, type == TextBytes or isByte(type) ? source.bytes : type, parts)
+            return
+        }
+
         let types = ref .program!.types
         let start = parts.count
         let known = .graph.regions[.graph.find(source.region)].type
@@ -1143,7 +1196,8 @@ impl MemoryChecker
                type == Native.Invalid or
                .types.holds(source.type, type) or
                not isAddress and
-               .types.ownsInside(source.type, type)
+               .types.ownsInside(source.type, type) or
+               (type == TextBytes or isByte(type)) and .areNumbers(source.type)
             {
                 let isSame = source.type != Native.Invalid and
                              source.type == (type == TextBytes ? Native.U8 : type) and

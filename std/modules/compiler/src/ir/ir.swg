@@ -33,9 +33,9 @@ enum IrOp: u8
     Sub                // d = a - b, wrapping
     Mul                // d = a * b, wrapping
     DivS               // d = a / b, signed; the most negative value over -1 wraps
-    DivU               // d = a / b, unsigned
+    DivU               // d = a / b, unsigned; `detail` is how many low bits of `a` can be set where the source divides, or zero
     RemS               // d = a % b, signed; the most negative value over -1 gives 0
-    RemU               // d = a % b, unsigned
+    RemU               // d = a % b, unsigned; the same
     And                // d = a & b
     Or                 // d = a | b
     Xor                // d = a ^ b

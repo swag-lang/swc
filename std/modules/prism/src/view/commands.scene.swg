@@ -29,7 +29,8 @@ struct SceneCounts
         materials:         u64              // Surfaces used by primitives.
         textures:          u64              // Images read through samplers.
         images:            u64              // Decoded images.
-        lights:            u64              // Punctual lights.
+        lights:            u64              // Lights placed by nodes.
+        decals:            u64              // World-space material projections.
         cameras:           u64              // Authored cameras.
         skins:             u64              // Joint hierarchies.
         animations:        u64              // Clips.
@@ -611,6 +612,7 @@ private func sceneCounts(scene: *const Scene, bounds: Bounds)->SceneCounts
     result.textures          = scene.textures.count
     result.images            = scene.images.count
     result.lights            = scene.lights.count
+    result.decals            = scene.decals.count
     result.cameras           = scene.cameras.count
     result.skins             = scene.skins.count
     result.animations        = scene.animations.count

@@ -1299,3 +1299,59 @@
             """
     expectOutput(source, "24")
 }
+
+// A macro that a body declares counts in this body alone: a method of the same name changes nothing of what a loop knows elsewhere.
+#test
+{
+    let source =
+        """
+            func other()
+            {
+                var x = 1_u64
+                #[Swag.Macro]
+                func move(value: u64) { x += value }
+                move(1)
+            }
+            struct A { p: maybe *u64, n: u64 }
+            impl A
+            {
+                mtd move(by: u64) { .n += by }
+                mtd run()
+                {
+                    let first = unwrap .p
+                    for i in 2_u64 { .move(i + deref (unwrap .p)) }
+                    .move(deref first)
+                }
+            }
+            #main { other(); var x = 1_u64; var a = A{p: ref x}; a.run() }
+            """
+    let expected =
+        """15:50 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*u64' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+// It counts in the functions of this body too, which can call it.
+#test
+{
+    let source =
+        """
+            #main
+            {
+                var x = 1_u64
+                var p: maybe *u64 = ref x
+                #[Swag.Macro]
+                func move() { p = null }
+                if p == null { return; }
+                for i in 2
+                {
+                    if p == null
+                    {
+                        Swag.print("null", i)
+                        break
+                    }
+                    move()
+                }
+            }
+            """
+    expectOutput(source, "null1")
+}

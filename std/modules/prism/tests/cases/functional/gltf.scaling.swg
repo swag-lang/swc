@@ -2,6 +2,22 @@
 
 using Core
 
+// Flat exports with one node per placement can exceed the old 16K default.
+#test
+{
+    var json: String
+    json.append("{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{}")
+    for 16384
+    {
+        json.append(",{}")
+    }
+
+    json.append("]}")
+    let scene = expect Scene.decode(json, "")
+    Swag.require(scene.nodes.count == 16385)
+    requireError(try Scene.decode(json, "", null, {maxNodes: 16384}), Errors.OverflowError, "glTF document exceeds the limit of 16384 nodes")
+}
+
 // Returns a document of `count` nodes under one root, each with a mesh and a material of its
 // own, as exporters write scenes of many small objects.
 func manyObjectsDocument(count: u32)->String

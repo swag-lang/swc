@@ -258,7 +258,7 @@ FogLight fogLight(uint index)
     light.direction   = uintBitsToFloat(t1.xyz);
     light.kind        = t1.w & 0xFFu;
     light.twoSided    = (t1.w & 0x100u) != 0u;
-    light.intensity   = uintBitsToFloat(t2.xyz);
+    light.intensity   = uintBitsToFloat(t2.xyz) * (1.0 + uintBitsToFloat(t1.w & 0xFFFF0000u));
     light.shadowView  = t2.w;
     light.spotScale   = uintBitsToFloat(t3.x);
     light.spotOffset  = uintBitsToFloat(t3.y);

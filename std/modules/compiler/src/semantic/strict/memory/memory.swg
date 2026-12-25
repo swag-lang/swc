@@ -31,6 +31,7 @@ struct MemoryPlace
     root:   u32                         // Its number
     holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
     from:   u64                         // Where this address is
+    bytes:  TypeId = Native.Invalid     // Of what a callee gives there as bytes, or `Invalid`
 }
 
 // Holds something that ends a place.
@@ -99,6 +100,7 @@ struct MemoryStore
     callee: u32 = NoValue
     base:   u32 = NoValue     // Value that led to what it shows
     given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
+    type:   TypeId            // What the address there says that it shows, when this is known
 }
 
 // Holds a pointer that goes in a list or in a field that owns its objects.
@@ -301,6 +303,7 @@ struct MemoryChecker
     rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
     isQueued:     Array!{bool}     // The same: it waits in `queue`
     tied:         TiedGraphs       // Regions of the functions that can be judged again
+    lost:         Array!{TypeId}           // What the store being judged gives as bytes, as [[Compiler.Semantic.MemoryChecker.readLost]]
     toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
     hasRoots:     bool             // `rootsOf` is read
 
@@ -637,6 +640,7 @@ impl MemoryChecker
             return {}
         }
 
+        result.bytes = place.bytes
         if result.region == NoValue or place.count == 0
         {
             return result

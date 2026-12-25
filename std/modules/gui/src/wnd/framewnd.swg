@@ -146,8 +146,6 @@ impl FrameWnd
         where .view keeps what
         where what.parent keeps me
         where ends .children
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         if .view != null and .view == what
         {

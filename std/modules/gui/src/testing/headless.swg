@@ -143,7 +143,7 @@ impl HeadlessHost
         .theme.metrics.surfaceWnd_CornerRadius = 0
 
         .app.theme = .theme
-        .app.style.own(.theme)
+        .app.style.own(.theme, ref .app)
 
         .surface.app = ref .app
         .surface.setDpiScaleRaw(dpiScale)
@@ -304,7 +304,6 @@ impl HeadlessHost
     // CPU renderer, theme, and style instead of rebuilding resources.
     mtd bindApplication(app: *Application)
         where app keeps me
-        where ends any Theme
     {
         app.setRenderer(.app.renderer)
         app.theme = .theme
@@ -1723,5 +1722,6 @@ impl HeadlessHost
         }
 
         .app.toDelete.clear()
+        .app.releaseThemes()
     }
 }

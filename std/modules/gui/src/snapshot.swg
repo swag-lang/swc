@@ -33,7 +33,7 @@ private impl ViewSnapshot
         theme.metrics.surfaceWnd_ShadowSize   = 0
         theme.metrics.surfaceWnd_CornerRadius = 0
         .app.theme                            = theme
-        .app.style.own(theme)
+        .app.style.own(theme, ref .app)
         defer .app.releaseRenderResources()
 
         .surface.app = ref .app

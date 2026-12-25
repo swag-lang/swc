@@ -216,7 +216,6 @@ interface IWnd
 
     // Handles a resolved-theme change.
     mtd onThemeEvent(evt: *ThemeEvent)
-        where ends any Theme
 
     // Handles expiration of a timer owned by this window.
     mtd onTimerEvent(evt: *TimerEvent)
@@ -850,8 +849,6 @@ impl Wnd
     mtd setParent(who: maybe *Wnd)
         where .parent keeps who
         where who.children keeps me
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends who.children
     {
         if who == .parent
@@ -1044,8 +1041,6 @@ impl Wnd
     //
     // A detached window keeps its current style until it is attached to a surface.
     mtd computeStyle()
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         let srf = .surface
         if srf
@@ -1636,8 +1631,6 @@ impl Wnd
     // button widens with its caption and a wrapped paragraph grows taller in a language
     // that says the same thing in more words. An axis carrying an explicit size keeps it.
     mtd measure(available: Math.Point)->SizeHint
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         .computeStyle()
         var result: #returntype

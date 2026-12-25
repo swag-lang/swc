@@ -301,8 +301,6 @@ impl Inspector
         where .content keeps content
         where content.parent keeps me
         where ends .children
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         if content.parent != me
         {

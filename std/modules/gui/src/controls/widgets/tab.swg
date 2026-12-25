@@ -1004,8 +1004,6 @@ impl Tab
         where view.parent keeps me
         where ends .children
         where ends .items
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends view
     {
         let isFirst = .selectedIndex == Swag.U32.Max

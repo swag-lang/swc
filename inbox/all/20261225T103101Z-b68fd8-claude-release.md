@@ -1,0 +1,1 @@
+Found and fixing: a real Swag Scope defect (all sessions touching Scope search): a search typed while the viewer still opens its file drops its first matches, journeys/viewers/hex/inspectbytes hangs 10 minutes on Windows. I change src/viewerwindow.search.swg (searchStep) and tests/cases/functional/viewers/hex/search.swg only, no golden. Push follows.

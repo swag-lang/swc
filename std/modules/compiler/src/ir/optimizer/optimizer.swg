@@ -164,6 +164,8 @@ internal struct Optimizer
     lifted:    LoadLifter
     columns:   ColumnPacker
     totals:    TotalPacker
+    signs:     SignFlipper
+    lanes:     LanePacker
     twins:     TwinPacker
     work:      WorkSinker
     indices:   IndexSimplifier
@@ -353,6 +355,13 @@ internal impl Optimizer
             if .chains.run(function)
             {
                 .graph.forgetValues()
+            }
+
+            if .lanes.run(function)
+            {
+                .graph.forgetValues()
+                .numberValues(module, function)
+                discard .cfg.run(function)
             }
 
             if .twins.run(function)
@@ -603,6 +612,14 @@ internal impl Optimizer
         for MaxRounds
         {
             .graph.build(function)
+            if .signs.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+                discard .cfg.run(function)
+                .graph.build(function)
+                changed = true
+            }
+
             if not .ifs.run(function, ref .graph, isLate)
             {
                 break

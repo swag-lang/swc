@@ -2412,6 +2412,12 @@ private impl Vectorizer
             let a = inst.flags & .MemA ? .loadOp(inst.c, inst.type, at) : .operand(inst.a, inst.type, at)
             return a != NoValue and .setVector(inst.dst, .bitsOp(inst.op, inst.type, a))
 
+        case .BitCast:
+
+            // The lanes have the same bits.
+            let a = .operand(inst.a, .body().values[inst.a].type, at)
+            return a != NoValue and .setVector(inst.dst, a)
+
         case .NegF:
             let a    = .operand(inst.a, inst.type, at)
             let sign = inst.type == .F64 ? 0x8000_0000_0000_0000_u64 : 0x8000_0000
@@ -5991,7 +5997,7 @@ private impl Vectorizer
 
         if not isOnce or hasRest
         {
-            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: isBack ? 0 - #wrap width : width * .fields})
+            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: isBack ? 0_u64 - #wrap width : width * .fields})
         }
 
         if isOnce

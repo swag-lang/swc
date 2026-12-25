@@ -3299,6 +3299,24 @@ private impl Emitter
     mtd emitNegateFloat(inst: *const Inst)
     {
         let target = .floatTarget(inst.dst)
+        if inst.form == .FlipSign
+        {
+            let sign = .abi.floatScratch + 1
+            .asm.movToFloat(inst.type == .F64, sign, .source(inst.b, R10))
+
+            // Memory would need the sixteen bytes of a vector.
+            var from = .source(inst.a, target)
+            if from.reg == NoReg
+            {
+                .load(target, inst.a)
+                from = regOperand(target)
+            }
+
+            .asm.vex(false, .None, .Op0F, 0x57, target, sign, from)
+            .storePlace(inst.dst, target)
+            return
+        }
+
         .load(target, inst.a)
         .asm.vex(false, .None, .Op0F, 0x57, target, target, memOperand(Mem{fix: .Pool, disp: inst.type == .F64 ? NegateF64 : NegateF32}))
         .storePlace(inst.dst, target)

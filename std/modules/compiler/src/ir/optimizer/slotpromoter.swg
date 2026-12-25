@@ -10,6 +10,8 @@ using Core
 // the scalars; two slots copied to each other end with the same ones.
 struct SlotPromoter
 {
+    isForDevice: bool     // A copy of a structure is worth as many scalars as it has, none of 64 bits
+
     private
     {
         writes:     Array!{u32}
@@ -19,6 +21,7 @@ struct SlotPromoter
         pieces:     Array!{SlotPiece}
         copies:     Array!{u32}     // Instructions that copy from or to a slot
         code:       Array!{IrInst}
+        function:   maybe *IrFunction     // The one being rewritten
         position:   u32
         hasHalves:  bool     // The two halves of a vector are written one after the other
     }
@@ -184,7 +187,19 @@ private impl SlotPromoter
 
         // The widest parts come first, for the other ones to be found inside. A read across two of them comes
         // after both.
-        if hasVectorValues(function)
+        if .isForDevice
+        {
+            for size in [16_u32, 12, 8]
+            {
+                for ref inst in function.code where (inst.op == .Load or inst.op == .Store) and
+                                                    hasLanes(inst.type) and
+                                                    sizeOf(inst.type) == size
+                {
+                    .access(function, inst)
+                }
+            }
+        }
+        else if hasVectorValues(function)
         {
             for type, turn in [IrType.V256, .V128, .V128]
             {
@@ -368,6 +383,22 @@ private impl SlotPromoter
 
             if offset < piece.offset + pieceSize and piece.offset < offset + size
             {
+                if hasLanes(piece.type) or hasLanes(type)
+                {
+                    if .holdsLanes(piece.offset, piece.type, offset, type)
+                    {
+                        return false
+                    }
+
+                    if .holdsLanes(offset, type, piece.offset, piece.type)
+                    {
+                        // The vector takes the place of the scalars that are its lanes.
+                        .dropPiece(state, at)
+                        at = piece.next
+                        continue
+                    }
+                }
+
                 if isVector(piece.type) and
                    offset >= piece.offset and
                    offset + size <= piece.offset + pieceSize and
@@ -393,6 +424,38 @@ private impl SlotPromoter
         state.firstPiece = cast(u32, .pieces.count - 1)
         state.pieceCount += 1
         return true
+    }
+
+    // Tells whether a vector at `offset` has all of a value at `other` as some of its lanes.
+    mtd holdsLanes(offset: u32, type: IrType, other: u32, otherType: IrType)->bool
+    {
+        let first = other - #wrap offset
+        return hasLanes(type) and
+               other >= offset and
+               first + sizeOf(otherType) <= sizeOf(type) and
+               first % 4 == 0 and
+               laneOf(otherType) >= .I32 and
+               sizeOf(laneOf(otherType)) == 4
+    }
+
+    // Takes a scalar out of the list of a slot. Its place in `pieces` stays, with what follows it.
+    mtd dropPiece(state: *SlotState, index: u32)
+    {
+        let next = .pieces[index].next
+        state.pieceCount -= 1
+        if state.firstPiece == index
+        {
+            state.firstPiece = next
+            return
+        }
+
+        var at = state.firstPiece
+        while .pieces[at].next != index
+        {
+            at = .pieces[at].next
+        }
+
+        .pieces[at].next = next
     }
 
     mtd checkBorders(value: u32, size: u64)
@@ -529,7 +592,7 @@ private impl SlotPromoter
                 let promoted = keepsTarget ? source : target
                 let state    = ref .slots[promoted.slot]
                 let covered  = .coverageOf(promoted, inst.imm)
-                let limit    = state.isFilled and not state.isMixed ? MaxBuiltPieces : MaxCopiedPieces
+                let limit    = .isForDevice ? MaxPieces : state.isFilled and not state.isMixed ? MaxBuiltPieces : MaxCopiedPieces
                 if covered.count > limit or keepsTarget and covered.size != inst.imm and state.isReceiver
                 {
                     state.isKept = true
@@ -598,7 +661,7 @@ private impl SlotPromoter
 
             while at < next
             {
-                let type: IrType = at % 8 == 0 and next - at >= 8 ? .I64 :
+                let type: IrType = at % 8 == 0 and next - at >= 8 and not .isForDevice ? .I64 :
                                    at % 4 == 0 and next - at >= 4 ? .I32 :
                                    at % 2 == 0 and next - at >= 2 ? .I16 : .I8
                 discard .addPiece(origin.slot, cast(u32, at), type)
@@ -659,9 +722,75 @@ private impl SlotPromoter
             return
         }
 
+        if hasLanes(piece.type)
+        {
+            .emitReadLanes(target, type, piece, cast(u32, offset - piece.offset) / 4)
+            return
+        }
+
         let lane   = cast(u8, (offset - piece.offset) / sizeOf(type))
         let detail = packedDetail(.Extract, type, piece.type == .V256, lane)
         .emit({op: .Packed, type: type, dst: target, a: piece.value, b: piece.value, imm: piece.value, detail: detail})
+    }
+
+    // Reads `target` from lane `first` of a vector on.
+    mtd emitReadLanes(target: u32, type: IrType, piece: *const SlotPiece, first: u32)
+    {
+        let function = unwrap .function
+        let lane     = laneOf(piece.type)
+        let count    = laneCount(type)
+        let isSame   = laneOf(type) == lane
+        let given    = count == 1 ? lane : vectorTypeOf(lane, count)
+        let into     = isSame ? target : function.addValue(given)
+        if count == 1
+        {
+            .emit({op: .Extract, type: given, dst: into, a: piece.value, detail: first})
+        }
+        else
+        {
+            var lanes = 0_u32
+            for i in count
+            {
+                lanes |= (first + i) << (4 * i)
+            }
+
+            .emit({op: .Shuffle, type: given, dst: into, a: piece.value, b: piece.value, detail: lanes})
+        }
+
+        if not isSame
+        {
+            .emit({op: .BitCast, type: type, dst: target, a: into})
+        }
+    }
+
+    // Writes `source` from lane `first` of a vector on.
+    mtd emitWriteLanes(piece: *const SlotPiece, first, source: u32, type: IrType)
+    {
+        let function = unwrap .function
+        let lane     = laneOf(piece.type)
+        let count    = laneCount(type)
+        var given    = source
+        if laneOf(type) != lane
+        {
+            let wanted = count == 1 ? lane : vectorTypeOf(lane, count)
+            given = function.addValue(wanted)
+            .emit({op: .BitCast, type: wanted, dst: given, a: source})
+        }
+
+        if count == 1
+        {
+            .emit({op: .Insert, type: piece.type, dst: piece.value, a: piece.value, b: given, detail: first})
+            return
+        }
+
+        var lanes = 0_u32
+        let whole = laneCount(piece.type)
+        for i in whole
+        {
+            lanes |= (i >= first and i < first + count ? whole + i - first : i) << (4 * i)
+        }
+
+        .emit({op: .Shuffle, type: piece.type, dst: piece.value, a: piece.value, b: given, detail: lanes})
     }
 
     // Writes `source` at `offset` of the slot that `piece` belongs to.
@@ -670,6 +799,12 @@ private impl SlotPromoter
         if sizeOf(type) == sizeOf(piece.type)
         {
             .emitCopy(piece.value, piece.type, source, type)
+            return
+        }
+
+        if hasLanes(piece.type)
+        {
+            .emitWriteLanes(piece, cast(u32, offset - piece.offset) / 4, source, type)
             return
         }
 
@@ -690,6 +825,8 @@ private impl SlotPromoter
 
     mtd rewrite(function: *IrFunction)
     {
+        .function = function
+        defer .function = null
         .code.clear()
         for ref block in function.blocks
         {

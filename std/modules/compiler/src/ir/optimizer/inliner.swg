@@ -263,6 +263,43 @@ impl Inliner
         return true
     }
 
+    // Replaces every call of function `index` to one that does not reach itself. Tells whether there was one.
+    mtd runAll(module: *IrModule, index: u32, calls: *const CallOrder, reads: *Array!{u32})->bool
+    {
+        let function = ref module.functions[index]
+        .newIndex.clear()
+        .chosen.clear()
+        var count = 0_u32
+        var found = false
+        for ref block in function.blocks
+        {
+            .newIndex.add(count)
+            count += 1
+            for at in block.first until block.first + block.count where function.code[at].op == .Call
+            {
+                let target = function.code[at].a
+                let callee = ref module.functions[target]
+                let isKept = calls.isRecursive[target] or callee.blocks.isEmpty()
+                .chosen.add(isKept ? null : callee)
+                if isKept
+                {
+                    continue
+                }
+
+                reads.add(target << 2 | cast(u32, KeptRead.Output))
+                count += cast(u32, callee.blocks.count) + 1
+                found = true
+            }
+        }
+
+        if found
+        {
+            .replaceCalls(function)
+        }
+
+        return found
+    }
+
     // Does the same for the calls of function `index` that were found since, and the other ones left.
     mtd runAgain(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies, reads: *Array!{u32})->bool
         where .blocks keeps module
@@ -652,7 +689,7 @@ private impl Inliner
         for slot in callee.slots
         {
             // The debugger only knows the variables of the caller.
-            function.slots.add(IrSlot{slot.size, slot.align})
+            function.slots.add(IrSlot{size: slot.size, align: slot.align, layout: slot.layout})
         }
 
         for argument in callee.arguments

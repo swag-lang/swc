@@ -41,6 +41,7 @@ struct Library
     hasReversed: bool                 // The declarations of `reversed` are read
     hasBuild:    bool                 // The declarations of the build configuration are read
     hasVerdict:  bool                 // What a failed `Swag.check` calls is read
+    deviceUnit:  u32                  // Source of what a device computes, or zero before it is read
     infoUnit:    u32                  // Source of the records that describe types, or zero before it is read
     infoType:    TypeId               // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     processUnit: u32                  // Source of the context and of what a program knows about its process, or zero before it is read
@@ -215,6 +216,11 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
     if name == "Build" or name == "ICompiler"
     {
         return loadBuild(program)
+    }
+
+    if name == "Gpu"
+    {
+        return loadDevice(program)
     }
 
     if Slice.contains(ReversedNames, name)

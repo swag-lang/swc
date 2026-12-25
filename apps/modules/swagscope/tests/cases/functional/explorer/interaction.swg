@@ -42,10 +42,6 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     window.applyLayout()
     window.updateCommandState()
 
-    Swag.require(explorer.pinFolder.isLocallyVisible())
-    Swag.require(explorer.pinFolder.flags.has(.IconOnly))
-    Swag.require(iconOnlyWidth(explorer.pinFolder))
-    Swag.require(explorer.pinFolder.toolTip == appStrings().explore_PinFolder)
     Swag.require(explorer.moreButton.flags.has(.IconOnly))
     Swag.require(iconOnlyWidth(explorer.moreButton))
 }

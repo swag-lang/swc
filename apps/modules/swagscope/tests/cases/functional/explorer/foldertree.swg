@@ -208,8 +208,9 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     Swag.require(scene.views[scene.viewInCell(0)].document == treeWindow)
     Swag.require(scene.views[scene.viewInCell(1)].document == window)
     Swag.require(treeExplorer.treeMode and not treeExplorer.closeButton.isLocallyVisible())
-    Swag.require(explorer.paneForm.isLocallyVisible() and explorer.paneForm.position.x == 0 and
-                 explorer.paneForm.position.right() <= explorer.upButton.position.x)
+    Swag.require(explorer.paneForm.isLocallyVisible() and
+                 explorer.paneForm.position.x == 0 and
+                 explorer.paneForm.position.right() <= explorer.address.position.x)
     completeTreeSelection(ref host, tree, "Reports")
     let reading = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.get","target":"scope.explorer"}""")
     Swag.require(Utf8.contains(reading, #raw """"open":true""") and Utf8.contains(reading, #raw """"visible":true"""))
@@ -1970,10 +1971,14 @@ struct OlderScene
     // A listing follows the tree, which then shows folders only.
     Swag.require(not tree.isShowingFiles() and treeFolder(tree, file) == null)
 
+    // The bottom line says how many folders the tree lists; files are not counted.
+    Swag.require(tree.folderCount() == 1 and explorer.footLabel.text() == appStrings().explore_OneFolder)
+
     explorer.setTreeFiles(.Shown)
     Swag.require(tree.isShowingFiles())
     tree.list.expand(unwrap treeFolder(tree, disk))
     waitFolder(ref host, tree, file)
+    Swag.require(tree.folderCount() == 2 and explorer.footLabel.text() == Format.toString(appStrings().explore_FolderCount, 2))
     let inside = Path.combine(disk, "Inside")
     Swag.require(rowOf(tree, unwrap treeFolder(tree, inside)) < rowOf(tree, unwrap treeFolder(tree, file)))
     Swag.require(not treeFolder(tree, file)!.canExpand())

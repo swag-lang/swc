@@ -427,6 +427,19 @@ it, so discuss the contract before the code.
   processor would guess half of the time. The program must read another part of the same node anyway.
 - `earlyloader.swg` reads before a branch what the next test needs, when both ways lead to that test and write nothing:
   the load is done by the time the processor knows that it did not guess the first branch.
+- `bitcounter.swg` replaces a loop that counts the bits of a number by the operation that counts them at once: one that
+  clears the lowest bit, or shifts to the right, until nothing is left, and one that looks for the first bit. The processor
+  guesses the last turn of such a loop wrong most of the time. The loop stays for a number that it would never leave.
+- `looprotator.swg` does not write again at the end of a turn what the test of a loop computes from values that the loop never
+  changes. A second definition would hide from the other passes that the value stays the same.
+- `stepreader.swg` reads a counter before it grows when a loop adds one, then subtracts it to use the counter as an index.
+- `basemerger.swg` comes just before the registers are shared: a loop that keeps both an object and an address in this object
+  reads the object from the second one alone.
+- `latchcopier.swg`, in the backend, writes the end of a turn a second time before a loop with a filter: a turn that stops
+  early takes one jump and not two. The vectorizer and the passes that copy the turns of a loop want a single test, so this
+  comes after them.
+- `vectorizer.swg` keeps in the frame the numbers from before a loop that find no register, and the operations read them there.
+  Those that save the most reads get the registers that are left.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on
   each other, wherever they are in a block, and moves before the first one what the second one needs. Each result has the
   same bits.
@@ -491,8 +504,6 @@ it, so discuss the contract before the code.
 - `carryCopies` keeps in a register a stack variable of 4, 8 or 16 bytes that only goes from one place in memory to another, as
   the exchange of two structures does. It comes after all the functions are optimized: in a caller, the fields of such a
   variable can still be written one by one.
-- `copyLatches` writes the end of a turn a second time before a loop with a filter: a turn that stops early takes one jump and
-  not two. The passes that copy the turns of a loop want a single test, so this waits for all of them.
 - `shareSlots` comes last: it gives one place in the frame to the stack variables that never hold something at the same
   time. `ParameterUses` tells it which functions keep the address that they receive, for the whole module at once. A
   variable whose address goes elsewhere is taken as in use from there on, wherever the code leads.
@@ -720,7 +731,7 @@ it, so discuss the contract before the code.
   queue only has the others.
 - `PackedCode` writes an instruction in 7 bytes instead of 32. The file takes 40 to 70 MB, and is written while the machine
   code is made, only when more than 3% of the functions changed.
-- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `copyLatches`, `shareSlots`, and
+- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `shareSlots`, and
   the machine code.
 
 ### Scripts

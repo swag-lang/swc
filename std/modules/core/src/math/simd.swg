@@ -5,7 +5,7 @@ using Swag
 
 // Provides packed 128-bit vector operations over the `#simd [N] T` types.
 //
-// The aliases name every legal 16-byte vector shape, lane type by lane count, and the
+// The aliases name every legal 16-byte vector shape and the shorter ones, lane type by lane count, and the
 // functions give the packed hardware intrinsics their product spelling: memory transfers,
 // saturating arithmetic, narrowing and widening, byte shuffles, and mask handling. Every
 // operation maps directly to packed backend operations. Gather uses the AVX2 instruction
@@ -32,6 +32,13 @@ namespace Simd
     alias S64x2 = #simd [2] s64     // Two signed 64-bit lanes.
     alias F32x4 = #simd [4] f32     // Four 32-bit float lanes.
     alias F64x2 = #simd [2] f64     // Two 64-bit float lanes.
+
+    alias U32x2 = #simd [2] u32     // Two unsigned 32-bit lanes, in 8 bytes.
+    alias U32x3 = #simd [3] u32     // Three unsigned 32-bit lanes, in 12 bytes.
+    alias S32x2 = #simd [2] s32     // Two signed 32-bit lanes, in 8 bytes.
+    alias S32x3 = #simd [3] s32     // Three signed 32-bit lanes, in 12 bytes.
+    alias F32x2 = #simd [2] f32     // Two 32-bit float lanes, in 8 bytes, as in [[Math.Vector2]].
+    alias F32x3 = #simd [3] f32     // Three 32-bit float lanes, in 12 bytes, as in [[Math.Vector3]].
 
     #[Inline]
     {

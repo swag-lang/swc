@@ -811,7 +811,11 @@ impl Body
 
             let source = .placeOf(value)
             let size   = .sizeOf(target.type)
-            if isVector(.program, target.type)
+            if isVector(.program, target.type) and size < 16
+            {
+                storeSmallVector(me, target, value)
+            }
+            else if isVector(.program, target.type)
             {
                 .builder.copyVector(target.first, target.bits, source.first, source.bits, size)
             }

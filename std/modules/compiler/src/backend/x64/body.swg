@@ -190,7 +190,7 @@ struct Block
     end:          u32
     depth:        u32     // Number of loops around it
     predecessors: u32
-    from:         u32      // One of its predecessors
+    from:         u32      // One of its predecessors, until some of the blocks change
     isLoop:       bool     // A loop without another inside starts there
     isAligned:    bool     // That loop calls nothing, and its place counts
     isShort:      bool     // That loop has few instructions, and starts on a multiple of 32 bytes instead of 16
@@ -268,6 +268,7 @@ struct Body
         zeroJoiner: ZeroJoiner
         rootPairer: RootPairer
         overflows:  OverflowFlags
+        latches:    LatchCopier
         stepper:    IndexStepper
         widths:     ValueWidths
         order:      Array!{u32}     // IR block at each position of the layout
@@ -346,6 +347,7 @@ impl Body
         .zeroJoiner.run(me)
         .stepper.run(me)
         .overflows.run(me)
+        .latches.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()

@@ -197,6 +197,10 @@ These rules make a call safe without its body:
 - What a call ends must not be reached by another of its arguments. Two locals are apart. Two pointers that can lead
   to the same type, by what their types hold, are not. The body can then use its parameters without asking whether
   they are the same.
+- What an object shows goes with it. A function that makes an object, gives it a view of a parameter and leaves it to its caller needs the
+  clause that the view would need in the place of the object. `desk.last keeps leaf` says that the object that `desk.last` shows can have a
+  view of `leaf`, and `desk.notes keeps leaf` says it of the objects that a list shows. `desk keeps leaf` says nothing of what is behind the
+  addresses of the desk. `result from leaf` says it of the object that the result shows.
 - An address leads to what its type can show. A `string`, a `cstring` and a slice of `u8` only show the bytes of a text: those that
   a value owns, a constant, or an array of `u8`. They never show a field that is one number of 8 bits, since only trusted code
   makes a text from the address of a number, and this code answers for it.
@@ -662,6 +666,29 @@ This loses no error:
   function past the limit of the work is refused.
 - What a call writes in a value goes to the last level that this value owns. From the fourth address on, its objects of one type are one
   region, so that types that own each other in a circle have an end.
+
+**What goes with an object that the function made.** The callers read the clauses, and never the body. So the body is refused for all that a
+caller would not understand, and both sides ask the same question, about the types of the places that the clause names. A view that is in the
+object, or in what it owns, is understood in three cases:
+
+- the clause names the address that shows the object;
+- the clause names a list, or another place, that shows objects of this type, and nothing in this place can show the parameter or what the
+  parameter leads to. Without this condition the callers would tie the place itself, and not the object;
+- the object is the result, and none of the places that the signature names can lead to an object of this type.
+
+A view behind a second object that the function made is never understood, nor one in an object whose type the place does not say, as an
+interface. A parameter with `#move` goes in a place without a clause, but not behind an object. When the function has no clause because it is
+private, the table says that the view is behind an object that the function made, and each caller ties one region that stands for all the
+objects of the call: they show each other and what the function received.
+
+This loses no error:
+
+- An object that the function made is known by the call that gave it, and what a call finds later in this object counts as this object. What is
+  perhaps such an object and perhaps the one of a parameter is judged as both.
+- The parameters that go with an object are found as sets, one bit for each parameter, that grow until none changes. An object without a bit
+  carries nothing, so nothing is lost when its views are not walked. All parameters from the sixtieth on share a bit, and this bit is
+  always walked. An object that carries only what is refused already for the same instruction is not walked again.
+- A walk stops at the first mistake, since the function is refused then. The same object, seen near and then further, is walked again.
 
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the

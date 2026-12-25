@@ -437,7 +437,9 @@ func declareNamed(body: *Body, unit: u32, name: NameId, token: TokenId, value: O
                        value.flags & (.Temporary | .Let) == .Temporary and
                        isOwned and
                        not isResult
-        held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
+
+        // Written later, a copy of named lanes changes nothing else once a variable holds it.
+        held = isBuilt ? Operand.place(type, value.first, value.bits, value.flags) : place.kind == .Place ? place : variableStorage(body, name, type)
         if not isBuilt or value.flags & .Owned
         {
             discard give(body, held, value, node)
@@ -1022,6 +1024,11 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
     if not isSame
     {
         body.store(keepIdentity(body, target), result)
+        if isLaneCopy(body.program, target)
+        {
+            writeBackLanes(body, target)
+        }
+
         leaveMoved(body, target, result, valueNode)
         markCase(body, target)
     }
@@ -1162,6 +1169,15 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 
     if target.flags & .Mutable
     {
+        if isLaneCopy(program, target)
+        {
+            var copy = target
+            copy.flags &= ~OperandFlags.Temporary
+            return repeatsLane(program, target)
+                   ? body.reject(.SemaErrSimdLaneRepeated, node, {"value", program.names.get(body.nameOf(tree.slot(insideParens(tree, node), 1)))})
+                   : copy
+        }
+
         if target.flags & .Temporary
         {
             return rejectTemporary(body, node)

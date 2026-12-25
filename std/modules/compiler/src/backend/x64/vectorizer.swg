@@ -82,7 +82,7 @@ struct VectorOp
     isMax:    bool       // `Accumulator` of a search: the greatest element wins
     isLast:   bool       // `Accumulator` of a search: the last of equal elements wins
     isMask:   bool       // Each lane is all ones or all zeros
-    isPooled: bool       // `Constant`: the operations read it from memory
+    isPooled: bool       // `Constant` and `Broadcast`: the operations read it from memory
 
     // `Widen` and `Narrow`: a wide value keeps the halves of each register apart. `Widen` then takes the
     // high half of its lanes from `b`.
@@ -96,7 +96,7 @@ struct VectorOp
     c:       u32 = NoValue
     address: u32 = NoValue
     scalar:  u32 = NoValue
-    imm:     u64
+    imm:     u64     // For a pooled `Broadcast`, its place in the frame
     max:     u64     // The greatest value of a lane, read without a sign
     fields:  u32     // Bit set of the fields it computes
     last:    u32     // Last operation that reads it
@@ -141,6 +141,7 @@ struct VectorLoop
     copies:   u32         // Vectors that each operation works on
     clobbers: u32         // Registers it uses
     spares:   [4] Reg     // Registers that are free after the loop, when a search needs them
+    homes:    u32         // `Broadcast` operations that live in the frame, 32 bytes each
 }
 
 // Returns the code of `op` on two vectors of `type`, with opcode zero when there is none.
@@ -472,6 +473,14 @@ private impl Sources
 // Stands, as the target of a jump, for the scalar loop that finishes the work.
 private const ScalarLoop = 0x7FFF_FFFF_u32
 
+// Tells what stays in memory through a vector loop, when there are not enough registers.
+private enum PoolLevel: u8
+{
+    None
+    Constants
+    Invariants     // The constants, and what is computed before the loop
+}
+
 // Marks the target of a jump as an index of the new blocks.
 private const IsNew = 0x8000_0000_u32
 
@@ -517,6 +526,7 @@ struct Vectorizer
         entries:   Array!{u32}         // New index of each block, for a jump from outside its loop
         moved:     Array!{u32}         // New position of each instruction
         spares:    [4] Reg             // Registers for the end of a search
+        homes:     u32                 // Values computed before the loop that stay in memory
         overlaps:  Array!{Overlap}     // What must be apart to work twice on some elements
         order:     Array!{u32}         // A better order of the operations
         placeOf:   Array!{u32}         // Place of each one in it
@@ -1738,7 +1748,7 @@ private impl Vectorizer
         }
 
         .facts[inst.dst].kind = isLinear ? .Linear : .Invariant
-        return not isLinear or .classifyLinear(inst, at)
+        return not isLinear or .classifyLinear(inst, at) or .classifyVector(inst, at)
     }
 
     // Finds how much a sum of values that grow steadily grows itself.
@@ -4526,18 +4536,18 @@ private impl Vectorizer
 // Registers.
 private impl Vectorizer
 {
-    // Leaves in memory the constants that an instruction can read there, when `isShort`, to free their
-    // registers.
-    mtd poolConstants(isShort: bool)
+    // Leaves in memory what `level` tells and an instruction can read there, to free registers.
+    mtd poolConstants(level: PoolLevel)
     {
         let ops   = .body().vectorOps.storage()
         let count = cast(u32, .body().vectorOps.count)
         for i in .firstOp until count
         {
-            ops[i].isPooled = isShort and ops[i].shape == .Constant and ops[i].scalar == NoValue
+            let op = ref ops[i]
+            op.isPooled = op.shape == .Constant and level != .None and op.scalar == NoValue or op.shape == .Broadcast and level == .Invariants
         }
 
-        for i in .firstOp until count where isShort
+        for i in .firstOp until count where level != .None
         {
             // Only one operand can be in memory.
             let op = ref ops[i]
@@ -4552,11 +4562,26 @@ private impl Vectorizer
             var pooled = NoValue
             switch op.shape
             {
-            case .Binary, .Compare: pooled = op.b
-            case .Blend: pooled = op.a
-            case .Store: pooled = op.from != op.type ? op.b : NoValue
-            case .Widen: pooled = op.isInterleaved ? op.b : NoValue
-            default:     break
+            case .Binary, .Compare:
+                pooled = op.b
+
+            case .Blend:
+                pooled = op.a
+
+            case .Store:
+                pooled = op.from != op.type ? op.b : NoValue
+
+            case .Widen:
+                pooled = op.isInterleaved ? op.b : NoValue
+
+            case .MulAdd:
+                for operand in [op.c, op.b, op.a] where pooled == NoValue and ops[operand].isPooled
+                {
+                    pooled = operand
+                }
+
+            default:
+                break
             }
 
             var isMet: bool
@@ -4572,10 +4597,49 @@ private impl Vectorizer
         }
     }
 
-    // Gives a register to each of the results of each operation. Returns false when there are not enough.
-    mtd assign(copies: u32, clobbers: *u32, isShort: bool)->bool
+    // Gives a register to each of the results of each operation, with as little as possible in memory. Returns false when
+    // there are not enough.
+    mtd assign(copies: u32, clobbers: *u32)->bool
     {
-        .poolConstants(isShort)
+        .homes = 0
+        for level in [PoolLevel.None, .Constants, .Invariants]
+        {
+            .poolConstants(level)
+            if .assignPooled(copies, clobbers)
+            {
+                if level == .Invariants
+                {
+                    .bringBack(copies, clobbers)
+                }
+
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Gives back registers to the values computed before the loop, as long as there are some left.
+    mtd bringBack(copies: u32, clobbers: *u32)
+    {
+        let ops = .body().vectorOps.storage()
+        for i in .firstOp until cast(u32, .body().vectorOps.count) where ops[i].shape == .Broadcast and ops[i].isPooled
+        {
+            ops[i].isPooled = false
+            if not .assignPooled(copies, clobbers)
+            {
+                ops[i].isPooled = true
+                ops[i].imm      = .homes
+                .homes          += 1
+            }
+        }
+
+        discard .assignPooled(copies, clobbers)
+    }
+
+    // Gives registers to what `poolConstants` left out of memory.
+    mtd assignPooled(copies: u32, clobbers: *u32)->bool
+    {
         let ops   = .body().vectorOps.storage()
         let count = cast(u32, .body().vectorOps.count)
         for i in .firstOp until count
@@ -5245,7 +5309,7 @@ private impl Vectorizer
         let addresses = .body().addresses.count
         let arguments = .body().arguments.count
         var clobbers: u32
-        if (.assign(copies, ref clobbers, false) or .assign(copies, ref clobbers, true)) and .buildLoop(copies, clobbers)
+        if .assign(copies, ref clobbers) and .buildLoop(copies, clobbers)
         {
             return true
         }
@@ -5707,7 +5771,7 @@ private impl Vectorizer
         .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: width * .fields})
         discard .compare(.LtU, .I64, Known{value: index}, bound, ref isTrue)
         .branch(loop, cast(u32, .blocks.count) | IsNew)
-        .body().vectorLoops.add(VectorLoop{.firstOp, cast(u32, .body().vectorOps.count), copies, clobbers, .spares})
+        .body().vectorLoops.add(VectorLoop{.firstOp, cast(u32, .body().vectorOps.count), copies, clobbers, .spares, .homes})
         if hasRest
         {
             if isTested

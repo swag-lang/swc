@@ -83,7 +83,7 @@ enum TypeFlags: u16
     Listed    = 0x10       // Tuple that an array literal makes when its elements have different types
     Unnamed   = 0x20       // Array literal whose elements still adapt to their context
     Open      = 0x40       // Remaining arguments of any type, written `...`
-    Simd      = 0x200      // Array of 16 or 32 bytes that is one value, written `#simd [N] T`
+    Simd      = 0x200      // Array that is one value, written `#simd [N] T`
     Generic   = 0x100      // Struct that waits for its generic arguments, which only has a description
     Named     = 0x80       // Type of a declared function, with the names of its parameters
     Native    = 0x200      // Function type that follows the C convention
@@ -363,7 +363,7 @@ impl TypeTable
             index: indexer,
             count: count,
             size: item.size * #wrap count,
-            align: flags & .Simd ? 16 : item.align})
+            align: flags & .Simd and item.size * count >= 16 ? 16 : item.align})
     }
 
     // Returns the type of the elements of an array, past the dimensions written together.

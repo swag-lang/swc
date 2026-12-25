@@ -91,7 +91,7 @@ func extractMailAttachments(report: *const Report, folder: string)->MailExtractR
             continue
         }
 
-        discard try File.writeAllBytes(path, attachment.data.toSlice())
+        try File.writeAllBytesAtomic(path.toString(), attachment.data.toSlice(), replace: false)
         result.written += 1
     }
 

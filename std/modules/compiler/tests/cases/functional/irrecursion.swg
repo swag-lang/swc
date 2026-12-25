@@ -141,3 +141,395 @@ func addTotal(module: *IrModule, shape: TotalShape, op: IrOp, type: IrType)
         Swag.require(runOnce(ref original, 0, [n]).value == runOnce(ref module, 0, [n]).value)
     }
 }
+
+// Writes a function that calls itself, and that returns early for some arguments, before a loop or without one.
+struct SearchWriter
+{
+    dice:   IrDice
+    b:      IrBuilder
+    values: Array!{u32}
+}
+
+impl SearchWriter
+{
+    mtd pick()->u32 => .dice.pick(.values.toSlice())
+
+    mtd compute(count: u32)
+    {
+        const Ops: [7] IrOp = [.Add, .Sub, .Xor, .And, .Or, .Mul, .LtU]
+        for count
+        {
+            let op = .dice.pick(Ops)
+            if op == .LtU
+            {
+                .values.add(.b.emit(.ExtendU, .I64, .I64, .b.compare(.LtU, .I64, .pick(), .pick())))
+                continue
+            }
+
+            .values.add(.b.binary(op, .I64, .pick(), .dice.chance(30) ? .b.constant(.I64, .dice.below(9)) : .pick()))
+        }
+    }
+
+    // Goes to `yes` or to `no`, often because of a comparison with zero.
+    mtd choose(yes, no: u32)
+    {
+        let mask  = .b.binary(.And, .I64, .pick(), .b.constant(.I64, 1 + .dice.below(7)))
+        let zero  = .b.constant(.I64, 0)
+        let other = .dice.chance(60) ? zero : .dice.chance(50) ? .b.constant(.I64, 1) : .pick()
+        let test  = .b.compare(.dice.pick([IrOp.Eq, .Ne, .LtU, .LtS]), .I64, mask, other)
+        let isYes = .dice.chance(50)
+        .b.branch(test, isYes ? yes : no, isYes ? no : yes)
+    }
+
+    mtd write(seed: u64)
+    {
+        .dice = IrDice{seed}
+        discard .b.begin("search", .I64, [.I64, .I64, .I64, .I64])
+        .b.current().isKept = true
+        .values.add([0, 1, 2])
+
+        // The first argument says how many levels are left.
+        let hasLateEnd = .dice.chance(30)
+        var common     = NoValue
+        if not hasLateEnd
+        {
+            .leaveAtEnd()
+        }
+
+        for .dice.below(4)
+        {
+            .compute(.dice.below(3))
+            if .dice.chance(10)
+            {
+                .b.copy(1 + .dice.below(2), .pick())
+            }
+
+            if .dice.chance(10)
+            {
+                .count()
+            }
+
+            let away = .dice.chance(75) or common == NoValue ? .b.newBlock() : common
+            let next = .b.newBlock()
+            .choose(away, next)
+            if common == NoValue and .dice.chance(25)
+            {
+                common = away
+            }
+            else if away != common
+            {
+                .b.enter(away)
+                .b.ret(.I64, .pick())
+            }
+
+            .b.enter(next)
+        }
+
+        if hasLateEnd
+        {
+            .leaveAtEnd()
+        }
+
+        let less  = .b.binary(.Sub, .I64, 0, .b.constant(.I64, 1))
+        let total = .b.value(.I64)
+        .b.copy(total, .pick())
+        if .dice.chance(60)
+        {
+            // The test of the loop is the last one of the short way.
+            let left  = .b.value(.I64)
+            let head  = .b.newBlock()
+            let inner = .b.newBlock()
+            let after = .b.newBlock()
+            .b.copy(left, .b.binary(.And, .I64, .pick(), .b.constant(.I64, 3)))
+            .b.jump(head)
+            .b.enter(head)
+            .b.branch(.b.compare(.Ne, .I64, left, .b.constant(.I64, 0)), inner, after)
+            .b.enter(inner)
+            let count = .values.count
+            .values.add(left)
+            .call(less, total)
+            .values.resize(count)
+            .b.copy(left, .b.binary(.And, .I64, left, .b.binary(.Sub, .I64, left, .b.constant(.I64, 1))))
+            .b.jump(head)
+            .b.enter(after)
+        }
+        else
+        {
+            for 1 + .dice.below(3)
+            {
+                .call(less, total)
+            }
+        }
+
+        .count()
+        .compute(.dice.below(120))
+        .b.ret(.I64, .b.binary(.Xor, .I64, total, .values.back()))
+        if common != NoValue
+        {
+            .b.enter(common)
+            .b.ret(.I64, .b.constant(.I64, 77))
+        }
+
+        discard .b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+        let depth  = .b.binary(.And, .I64, 0, .b.constant(.I64, 3))
+        let memory = .b.emit(.SlotAddress, .I64, .I64, .b.slot(8), NoValue)
+        .b.store(.I64, memory, 3)
+        let result = .b.call(.Call, .I64, 0, [depth, .b.binary(.Xor, .I64, 1, 3), 2, memory])
+        .b.ret(.I64, .b.binary(.Xor, .I64, result, .b.load(.I64, memory)))
+    }
+
+    // Changes what the last argument is the address of.
+    mtd count()
+    {
+        .b.store(.I64, 3, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .b.load(.I64, 3), .b.constant(.I64, 5)), .pick()))
+    }
+
+    mtd leaveAtEnd()
+    {
+        let away = .b.newBlock()
+        let next = .b.newBlock()
+        .b.branch(.b.compare(.LeS, .I64, 0, .b.constant(.I64, 0)), away, next)
+        .b.enter(away)
+        .b.ret(.I64, .pick())
+        .b.enter(next)
+    }
+
+    mtd call(less, total: u32)
+    {
+        .compute(.dice.below(4))
+        let result = .b.call(.Call, .I64, 0, [less, .pick(), .pick(), 3])
+        .b.copy(total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, total, .b.constant(.I64, 31)), result))
+    }
+}
+
+// Doing the short way of a function before it calls itself changes no result.
+#test
+{
+    let seeds  = seedCount(300)
+    var quicks = 0_u32
+    for seed in seeds
+    {
+        var writer: SearchWriter
+        writer.write(seed)
+        let source = ref writer.b.module
+        let state  = verifyModule(source)
+        Swag.require(state.isValid(), state.message.toString())
+
+        // The function alone first, then with all the passes.
+        var part:   IrFunction
+        var graph:  FlowGraph
+        var finder: QuickPart
+        graph.build(ref source.functions[0])
+        graph.findLoops()
+        if finder.run(ref source.functions[0], 0, ref graph, ref part)
+        {
+            quicks += 1
+            var module = deref source
+            let index  = cast(u32, module.functions.count)
+            part.name = "part"
+            module.functions.add(part)
+            module.functions.swap(index, index - 1)
+            for ref inst in module.functions[index].code where inst.op == .Call
+            {
+                inst.a = index - 1
+            }
+
+            let after = verifyModule(ref module)
+            Swag.require(after.isValid(), after.message.toString())
+            Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        }
+
+        var module = deref source
+        optimizeModule(ref module, .Full)
+        let after = verifyModule(ref module)
+        Swag.require(after.isValid(), after.message.toString())
+        Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
+    }
+
+    Swag.require(quicks > seeds / 4, Format.toString("% of %", quicks, seeds).toString())
+}
+
+// What makes the tests before a call differ from those that the function starts with.
+enum Mistake: u8
+{
+    None
+    Memory        // They read a place that then changes
+    Variable      // They read a variable that then changes
+    Parameter     // The function writes one of its parameters
+    Constant      // They compare with something else
+    Taken         // They test another value
+    Other
+    Join     // Another way leads to the call
+}
+
+// Writes a search that takes one bit of a set at each turn of its loop, and does the first tests of the call itself, or
+// others that look like them.
+func addBitSearch(b: *IrBuilder, dice: *IrDice)
+{
+    // The first test, then what is left to take.
+    func addLeft(b: *IrBuilder, dice: *IrDice, all, taken, other: u32, form: u64)->u32
+    {
+        let used = form & 1 ? taken : dice.chance(50) ? b.binary(.Or, .I32, taken, other) : b.binary(.Or, .I32, other, taken)
+        return b.binary(.And, .I32, all, b.emit(.Not, .I32, .I32, used))
+    }
+
+    func addEnd(b: *IrBuilder, dice: *IrDice, all, taken, other: u32, form: u64, isWrong = false)->u32
+    {
+        let left = form & 2 ? other : taken
+        return form & 4 ? b.compare(.Eq, .I32, b.binary(.And, .I32, left, b.constant(.I32, isWrong ? 4 : 5)), b.constant(.I32, 5))
+               : form & 8 ? b.compare(.LtU, .I32, b.load(.I32, 3, isWrong ? 4 : 0), left)
+               : dice.chance(50) ? b.compare(.Eq, .I32, left, all)
+               : b.compare(.Eq, .I32, all, left)
+    }
+
+    let form = dice.next()
+    discard b.begin("search", .I64, [.I32, .I32, .I32, .I64])
+    let count  = b.value(.I64)
+    let left   = b.value(.I32)
+    let end    = b.newBlock()
+    let next   = b.newBlock()
+    let none   = b.newBlock()
+    let loop   = b.newBlock()
+    let done   = b.newBlock()
+    let zero   = b.constant(.I32, 0)
+    let one    = b.constant(.I32, 1)
+    let result = 1 + dice.below(3)
+    b.branch(addEnd(b, dice, 0, 1, 2, form), end, next)
+    b.enter(end)
+    b.ret(.I64, b.constant(.I64, result))
+    b.enter(next)
+    b.copy(count, b.constant(.I64, 0))
+    b.copy(left, addLeft(b, dice, 0, 1, 2, form))
+    let isNe = dice.chance(50)
+    b.branch(b.compare(isNe ? .Ne : .Eq, .I32, left, zero), isNe ? loop : none, isNe ? none : loop)
+    b.enter(none)
+    b.ret(.I64, b.constant(.I64, 0))
+
+    b.enter(loop)
+    let bit   = b.binary(.And, .I32, left, b.emit(.Neg, .I32, .I32, left))
+    let mistake: Mistake = dice.chance(60) ? dice.pick([Mistake.Memory, .Variable, .Parameter, .Constant, .Taken, .Other, .Join]) : .None
+    var taken = b.binary(.Or, .I32, 1, bit)
+    if mistake == .Variable
+    {
+        let copy = b.value(.I32)
+        b.copy(copy, taken)
+        taken = copy
+    }
+
+    var other = 2_u32
+    if dice.chance(60)
+    {
+        other = b.binary(dice.pick([IrOp.Or, .Xor, .Add]), .I32, 2, dice.chance(50) ? bit : one)
+    }
+
+    if dice.chance(20)
+    {
+        b.store(.I32, 3, b.binary(.Add, .I32, b.load(.I32, 3), bit))
+    }
+
+    let after = b.newBlock()
+    let value = b.value(.I64)
+    if dice.chance(75)
+    {
+        // The same tests, but for a detail from time to time.
+        let away  = b.newBlock()
+        let step  = b.newBlock()
+        let again = b.newBlock()
+        let empty = b.newBlock()
+        let seen  = mistake == .Taken ? 1_u32 : taken
+        b.branch(addEnd(b, dice, 0, seen, other, form, mistake == .Constant), away, step)
+        b.enter(away)
+        b.copy(value, b.constant(.I64, result))
+        b.jump(mistake == .Join ? again : after)
+        b.enter(step)
+        let rest   = addLeft(b, dice, 0, seen, mistake == .Other ? 2_u32 : other, form)
+        let isRest = dice.chance(50)
+        b.branch(b.compare(isRest ? .Ne : .Eq, .I32, rest, zero), isRest ? again : empty, isRest ? empty : again)
+        b.enter(empty)
+        b.copy(value, b.constant(.I64, 0))
+        b.jump(after)
+        b.enter(again)
+        switch mistake
+        {
+        case .Memory:    b.store(.I32, 3, b.constant(.I32, dice.below(16)))
+        case .Variable:  b.copy(taken, b.binary(.Or, .I32, taken, one))
+        case .Parameter: b.copy(2, taken)
+        default:         break
+        }
+    }
+
+    b.copy(value, b.call(.Call, .I64, 0, [0, taken, other, 3]))
+    b.jump(after)
+    b.enter(after)
+    b.copy(count, b.binary(.Add, .I64, b.binary(.Mul, .I64, count, b.constant(.I64, 3)), value))
+    b.copy(left, b.binary(.And, .I32, left, b.binary(.Sub, .I32, left, one)))
+    b.branch(b.compare(.Ne, .I32, left, zero), loop, done)
+    b.enter(done)
+    b.ret(.I64, count)
+
+    discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+    let memory = b.emit(.SlotAddress, .I64, .I64, b.slot(8), NoValue)
+    b.store(.I64, memory, b.constant(.I64, 0x7_0000_0003))
+    var total = b.constant(.I64, 0)
+    for 6
+    {
+        var args: [4] u32
+        for i in 3_u32
+        {
+            let bits = b.binary(.Xor, .I32, b.emit(.Truncate, .I32, .I32, i), b.constant(.I32, dice.below(32)))
+            args[i] = b.binary(.And, .I32, bits, b.constant(.I32, i ? 9 : 31))
+        }
+
+        args[3] = memory
+        total   = b.binary(.Add, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 7)), b.call(.Call, .I64, 0, args))
+    }
+
+    b.ret(.I64, b.binary(.Xor, .I64, total, b.load(.I64, memory)))
+}
+
+// Once such a function is cut after its short way, the rest calls itself where this short way was done.
+#test
+{
+    let seeds   = seedCount(1500)
+    var skipped = 0_u32
+    for seed in seeds
+    {
+        var dice = IrDice{seed}
+        var b: IrBuilder
+        addBitSearch(ref b, ref dice)
+        let state = verifyModule(ref b.module)
+        Swag.require(state.isValid(), state.message.toString())
+        var module = b.module
+        var main   = module.functions.popBack()
+        if seed & 1
+        {
+            optimizeModule(ref module, .Full)
+        }
+
+        let count = cast(u32, module.functions.count)
+        splitEntries(ref module, isWindows: (seed & 6) == 0)
+        for i in count until cast(u32, module.functions.count)
+        {
+            skipped += countCalls(ref module, i, i) ? 1 : 0
+        }
+
+        module.functions.add(#move main)
+        let after = verifyModule(ref module)
+        Swag.require(after.isValid(), after.message.toString())
+        Swag.require(checkModule(ref module, ref b.module), Format.toString("seed %", seed).toString())
+    }
+
+    Swag.require(skipped > seeds / 6, Format.toString("% of %", skipped, seeds).toString())
+}
+
+// Returns how many calls of the function `caller` run the function `callee`.
+func countCalls(module: *const IrModule, caller, callee: u32)->u32
+{
+    var result = 0_u32
+    for ref inst in module.functions[caller].code where inst.op == .Call and inst.a == callee
+    {
+        result += 1
+    }
+
+    return result
+}

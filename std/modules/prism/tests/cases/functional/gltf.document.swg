@@ -37,13 +37,17 @@ func document(properties: string)->String => Format.toString(#raw """{"asset": {
     // A file reference is percent-decoded, then must stay inside the document's directory.
     Swag.require(decodeFailure(document(#raw """"buffers": [{"uri": "a%2", "byteLength": 4}]""")) == "glTF URI \"a%2\" has a malformed percent escape")
     Swag.require(decodeFailure(document(#raw """"buffers": [{"uri": "a%zz", "byteLength": 4}]""")) == "glTF URI \"a%zz\" has a malformed percent escape")
-    let outside: [5] string = ["/root.bin", "C:/disk.bin", "https://host/file.bin", "dir/../../up.bin", "dir%2F..%2Fup.bin"]
+    let outside: [5] string = ["/root.bin", "C:/disk.bin", "https://host/file.bin", "dir/../../up.bin", "dir%2F..%2F..%2Fup.bin"]
     for uri in outside
     {
         let json = document(Format.toString(#raw """"buffers": [{"uri": "%", "byteLength": 4}]""", uri))
         Swag.require(decodeFailure(json, baseDirectory: fixtureDirectory()) ==
                      Format.toString("glTF buffer 0 refers to \"%\", which is not a file next to the document", uri))
     }
+
+    // Dot segments that stay inside are resolved before the file is opened.
+    let inside = decodeFailure(document(#raw """"buffers": [{"uri": "dir/../missing.bin", "byteLength": 4}]"""), baseDirectory: fixtureDirectory())
+    Swag.require(Utf8.startsWith(inside, "glTF buffer 0 cannot read "), inside)
 
     let missing = decodeFailure(document(#raw """"buffers": [{"uri": "missing.bin", "byteLength": 4}]"""), baseDirectory: fixtureDirectory())
     Swag.require(Utf8.startsWith(missing, "glTF buffer 0 cannot read \"missing.bin\": "))

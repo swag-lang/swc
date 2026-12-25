@@ -324,3 +324,13 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   It passes on an idle machine; it was not repeated under load.
 - Next: make the test wait for the audio track before it takes the picture.
 - Done when: the test passes while other jobs use every processor.
+
+### app.scope.video.024 — Explain the intermittent failure of the picture subtitle seek test
+
+- Tags: #test #flaky #video
+- Evidence: `Subtitles stored as pictures follow a seek` (`tests/cases/functional/viewers/video/video.swg`)
+  failed once in a Linux Release run of the whole module with `subtitle cue index exceeds the cue
+  count`, on the decoding of cue 3 of `mkv/pgs/generated-pgs.mkv`. The next runs passed.
+- Next: check whether the test can read the picture track before all of its cues are indexed, and
+  wait for them if so.
+- Done when: the cause is known and the test no longer fails on a loaded machine.

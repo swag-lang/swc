@@ -391,12 +391,11 @@ func writeReplacing(path: string, bytes: [..] const u8) fail
         try Directory.create(directory, true)
     }
 
-    let temporary = Format.toString("%.%{X016}.tmp", path, Guid64.random().value)
-    defer #fail catch File.delete(temporary)
-    if try File.writeAllBytes(temporary, bytes) != bytes.count
+    var staged = File.stage(path)
+    if try File.writeAllBytes(staged.path.toString(), bytes) != bytes.count
     {
         fail Errors.InvalidFormatError{"the file was not written whole"}
     }
 
-    try File.move(path, temporary)
+    try staged.commit(durable: false)
 }

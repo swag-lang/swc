@@ -83,26 +83,7 @@ func showInFileExplorer(path: string)->bool
     }
 
     let absolute    = catch Path.absolute(path) { return false }
-    var uri: String = "file://"
-    const Hex = "0123456789ABCDEF"
-    for byte in absolute.toString()
-    {
-        if Latin1.isAsciiLetterOrDigit(byte) or
-           byte == '/' or
-           byte == '-' or
-           byte == '_' or
-           byte == '.' or
-           byte == '~'
-        {
-            uri.append(byte)
-        }
-        else
-        {
-            uri.append("%")
-            uri.append(Hex[byte >> 4])
-            uri.append(Hex[byte & 15])
-        }
-    }
+    let uri = Path.toFileUri(absolute.toString())
 
     // URI encoding also keeps quotes and variant syntax out of this typed string array.
     let items     = Format.toString("['%']", uri.toString())

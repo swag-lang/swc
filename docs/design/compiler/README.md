@@ -387,6 +387,9 @@ it, so discuss the contract before the code.
   gets remove a third of it, such as the direction of an image filter.
   A small function that calls itself gets copies of itself, up to 160 instructions. What its first level keeps during the
   calls can be in memory: only one call out of several levels reads it again.
+  A larger one only gets, before each of its calls to itself, a copy of the tests that make it return at once
+  (`quickpart.swg`): in a search, half of the calls then disappear, with the registers that they save. When `splitEntries`
+  cuts such a function after these tests, `entryskipper.swg` makes the calls go straight to its second part.
 - `indexstepper.swg`, in the backend, reads the memory at an index that was just moved from the new index: `text[at]` after
   `next = at + 1` becomes `text[next - 1]`, whose displacement costs nothing. The old index then ends where the new one
   starts, and `mergeCopies` in the allocator gives one register to all the variables that follow each other this way.
@@ -425,6 +428,10 @@ it, so discuss the contract before the code.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
+- `widths.swg`, in the backend, finds how many bits each value of a function can have, through its loops, when the function
+  divides by a constant: a product with the inverse of the divisor needs fewer steps when the dividend is shorter.
+- `combiner.swg`, in the backend, takes the lowest bit of a set, or removes it, in one instruction when the processor has
+  the bit extensions. The flags that it sets are those of a test of the result.
 - `overflowflags.swg`, in the backend, makes a test of overflow read the flags of the sum, the difference or the product just
   before it. The semantic pass writes this test with plain operations, for the interpreter and the optimizer to need nothing
   else: the signs of the operands and of the result, or both halves of a product. When an instruction that changes the

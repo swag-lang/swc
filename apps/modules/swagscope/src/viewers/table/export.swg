@@ -253,20 +253,11 @@ func exportRows(request: *const ExportRequest)->u64 fail
         }
     }
 
-    let folder    = Path.directoryName(request.path) orelse "."
-    let temporary = Path.combine(folder, Format.toString(".swag-table-%.tmp", Guid128.random()))
-    defer
-    {
-        if File.exists(temporary)
-        {
-            discard catch File.delete(temporary)
-        }
-    }
-
+    var staged = File.stage(request.path.toString())
     let count = request.lineCount()
     scope
     {
-        var stream = try File.open(temporary, .CreateNew, .Write, .Zero)
+        var stream = try File.open(staged.path.toString(), .CreateNew, .Write, .Zero)
         var headings: String
         request.appendHeadings(ref headings)
         try stream.writeAll(headings.toSlice())
@@ -289,7 +280,7 @@ func exportRows(request: *const ExportRequest)->u64 fail
         return 0
     }
 
-    try File.move(request.path, temporary)
+    try staged.commit()
     return count
 }
 

@@ -218,6 +218,90 @@ func isContainedPath(path: string)->bool
     return true
 }
 
+// Resolves `reference`, a relative name from an untrusted source, against `base`, and removes the
+// empty, `.` and `..` components. Returns false, with `result` empty, when the name would leave the
+// root that `base` is relative to.
+//
+// Both `/` and `\` separate components, and `result` uses `/`. `base` is the directory, below that
+// root, that holds the reference: `..` can leave it but not the root. A reference that starts with a
+// separator or names a drive or a scheme is refused, and so is a component that is not a valid file
+// name of the selected target. `result` is empty on success when the name is the root itself. Use
+// `result`, not `reference`, to open the file. The check is lexical: it does not follow links.
+//
+// Use [[Core.Path.isContainedPath]] to refuse dot segments instead of resolving them.
+func resolveContained(result: *String, reference: string, base = "")->bool
+    where ends result
+{
+    result.clear()
+    if reference.count and (reference[0] == '/' or reference[0] == '\\')
+    {
+        return false
+    }
+
+    for c in reference
+    {
+        if c == '/' or c == '\\'
+        {
+            break
+        }
+
+        if c == ':'
+        {
+            return false
+        }
+    }
+
+    var parts: Array!{string}
+    for text in [base, reference]
+    {
+        var start = 0_u64
+        for index in text.count + 1
+        {
+            if index < text.count and text[index] != '/' and text[index] != '\\'
+            {
+                continue
+            }
+
+            let part = text[start until index]
+            start = index + 1
+            if part.count == 0 or part == "."
+            {
+                continue
+            }
+
+            if part == ".."
+            {
+                if parts.isEmpty()
+                {
+                    return false
+                }
+
+                parts.removeBack()
+                continue
+            }
+
+            if not isValidFileName(part)
+            {
+                return false
+            }
+
+            parts.add(part)
+        }
+    }
+
+    for part, index in parts
+    {
+        if index != 0
+        {
+            result.append("/")
+        }
+
+        result.append(part)
+    }
+
+    return true
+}
+
 // Returns the length of the root prefix under the selected target's lexical policy.
 func rootLength(path: string)->u32
 {

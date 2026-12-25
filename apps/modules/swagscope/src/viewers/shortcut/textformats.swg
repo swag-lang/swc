@@ -117,65 +117,10 @@ private func desktopProgram(command: string)->string
 // Turns a `file:` address into the path it names, and leaves any other address as written.
 func addressPath(address: string)->String
 {
-    const Scheme = "file:"
-    if not Utf8.startsWith(address, Scheme, .Latin1NoCase)
-    {
-        return {}
-    }
-
-    // After an empty or local authority the path starts at its slash; another host is a share.
-    var rest = address[Scheme.count to]
-    var host = ""
-    if Utf8.startsWith(rest, "//")
-    {
-        rest = rest[2 to]
-        let slash = Math.min(Utf8.indexOf(rest, '/'_rune), rest.count)
-        host = rest[until slash]
-        rest = rest[slash to]
-    }
-
-    var bytes: Array!{u8}
-    var index = 0_u64
-    while index < rest.count
-    {
-        if rest[index] == '%' and
-           rest.count - index > 2 and
-           Latin1.isHexDigit(rest[index + 1]) and
-           Latin1.isHexDigit(rest[index + 2])
-        {
-            bytes.add(hexDigit(rest[index + 1]) * 16 + hexDigit(rest[index + 2]))
-            index += 3
-            continue
-        }
-
-        bytes.add(rest[index])
-        index += 1
-    }
-
-    if not Utf8.isValid(bytes.toSlice())
-    {
-        return {}
-    }
-
-    // A drive letter follows the slash of a Windows path.
-    let path = cast(string, bytes.toSlice())
-    if path.count > 2 and path[0] == '/' and Latin1.isLetter(path[1]) and path[2] == ':'
-    {
-        return path[1 to]
-    }
-
-    if not host.count or Utf8.compare(host, "localhost", .Latin1NoCase) == 0
-    {
-        return path
-    }
-
-    var share: String = "//"
-    share += host
-    share += path
-    return share
+    var result: String
+    discard Path.fromFileUri(ref result, address, allowHost: true, lenient: true)
+    return result
 }
-
-private func hexDigit(byte: u8)->u8 => Latin1.isDigit(byte) ? byte - '0'_u8 : Latin1.toLower(byte) - 'a'_u8 + 10
 
 impl Document
 {

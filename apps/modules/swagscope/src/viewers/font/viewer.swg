@@ -201,10 +201,7 @@ private func saveFaceSelection(path, identity: string, memberIndex: u32) fail
         try Directory.create(folder, recurse: true)
     }
 
-    let temporary = Path.combine(folder, Format.toString(".font-faces-%.tmp", Guid128.random()))
-    defer discard catch File.delete(temporary)
-    try File.writeAllBytes(temporary, cast([..] const u8, encoded.toString()))
-    try File.move(storePath, temporary)
+    try File.writeAllTextAtomic(storePath, encoded.toString())
 }
 
 // What loading a font file produces: its source, the face and typeface built on it, the details

@@ -49,46 +49,18 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string, 
         return {}
     }
 
-    var parts: Array!{String}
-    if not packageRooted and base.count > root.count
-    {
-        for part in Tokenize.split(base[root.count + 1 to], '/'_rune) where part.count
-        {
-            parts.add(part)
-        }
-    }
-
-    Path.normalize(ref relative)
-    for part in Tokenize.split(relative.toString(), '/'_rune)
-    {
-        if not part.count or part == "."
-        {
-            continue
-        }
-
-        if part == ".."
-        {
-            if parts.isEmpty()
-            {
-                return {}
-            }
-
-            discard parts.popBack()
-            continue
-        }
-
-        parts.add(part)
-    }
-
-    if parts.isEmpty() and not allowRoot
+    let below = not packageRooted and base.count > root.count ? base[root.count + 1 to] : ""
+    var contained: String
+    if not Path.resolveContained(ref contained, relative.toString(), below) or
+       (contained.isEmpty() and not allowRoot)
     {
         return {}
     }
 
     var result = String.from(root)
-    for part in parts
+    for part in Tokenize.split(contained.toString(), '/'_rune) where part.count
     {
-        result = Path.combine(result.toString(), deref part)
+        result = Path.combine(result.toString(), part)
     }
 
     return result
@@ -299,26 +271,7 @@ internal func htmlSvgDataUriText(uri: string)->String
 // Replaces the `%XX` escapes of a URL by the bytes they spell. A malformed escape stays as it is.
 internal func htmlDecodePercent(text: string)->String
 {
-    var bytes: Array!{u8}
-    var index = 0_u64
-    while index < text.count
-    {
-        let value = text[index]
-        if value == '%' and
-           index + 2 < text.count and
-           Latin1.isHexDigit(text[index + 1]) and
-           Latin1.isHexDigit(text[index + 2])
-        {
-            let hex = catch StrConv.toU32(Format.toString("0x%", text[index + 1 until index + 3]).toString()) orelse 0_u32
-            bytes.add(cast(u8, hex))
-            index += 3
-            continue
-        }
-
-        bytes.add(value)
-        index += 1
-    }
-
+    let bytes = catch Percent.decode(text, keepMalformed: true) { return String.from(text) }
     return String.from(cast(string, bytes.toSlice()))
 }
 

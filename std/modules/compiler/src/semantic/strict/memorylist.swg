@@ -148,6 +148,23 @@ impl MemoryChecker
         return false
     }
 
+    // Returns whether a region has an address of an object that a list owns.
+    private mtd const hasItem(list: u32)->bool
+    {
+        var at = .graph.regions[list].firstWord
+        while at != NoValue
+        {
+            if .graph.words[at].isItem
+            {
+                return true
+            }
+
+            at = .graph.words[at].next
+        }
+
+        return false
+    }
+
     // Returns whether a region is an object of the list whose storage is another one.
     private mtd isItemOf(list, region: u32)->bool
     {

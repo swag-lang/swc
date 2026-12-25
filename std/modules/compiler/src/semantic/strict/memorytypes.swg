@@ -347,6 +347,8 @@ struct MemoryTypes
         viewing: HashTable!{u32, bool}
         unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
         longs:   Array!{u8}    // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
+        shares:  MarkTable     // By type and offset: the place in `shared`
+        shared:  Array!{SharedPlace}
         whole:   MarkTable     // By type: the place in `wholes`
         wholes:  Array!{WholeWord}
         targets: Array!{TypeId}
@@ -381,6 +383,8 @@ impl MemoryTypes
             .viewing.clear()
             .unions.clear()
             .longs.clear()
+            .shares.clear()
+            .shared.clear()
             .whole.clear()
             .wholes.clear()
             .targets.clear()
@@ -959,6 +963,7 @@ impl MemoryTypes
     // Returns where the part of a value at an offset is. All the elements of a long array have the place of the first one.
     mtd sharedPlace(type: TypeId, offset: u64)->SharedPlace
         where ends .longs
+        where ends .shared
     {
         let plain = SharedPlace{first: offset}
         if type == Native.Invalid or offset == AnyOffset or .isOpaque(type) or not .hasLongArray(type)
@@ -966,6 +971,26 @@ impl MemoryTypes
             return plain
         }
 
+        let key   = cast(u64, type) << 32 ^ offset
+        let known = offset <= Swag.U32.Max ? .shares.find(key) : Swag.U64.Max
+        if known != Swag.U64.Max
+        {
+            return .shared[known]
+        }
+
+        let result = .readShared(type, offset)
+        if offset <= Swag.U32.Max
+        {
+            .shares.set(key, .shared.count)
+            .shared.add(result)
+        }
+
+        return result
+    }
+
+    private mtd readShared(type: TypeId, offset: u64)->SharedPlace
+    {
+        let plain = SharedPlace{first: offset}
         let types = ref .program!.types
         var item  = types.plainOf(type)
         let width = types.sizeOf(item)

@@ -240,6 +240,7 @@ private func decodeTypedDirect(bytes: [..] const u8, destination: *void, type: *
 
 // Stores the converted value through a pointer, for callers that catch the failure in place.
 internal func encodeTypedValueInto(destination: *Value, data: [*] const u8, dataType: maybe typeinfo, depth: u64) fail
+    where ends destination
 {
     deref destination = try encodeTypedValue(data, dataType, depth)
 }
@@ -440,6 +441,7 @@ private func tagBinCheckCustomSerializer(type: typeinfo) fail
 }
 
 internal func decodeTypedValue(destination: [*] u8, dataType: maybe typeinfo, value: *const Value, depth: u64) fail
+    where ends destination
 {
     if not dataType or depth > TagBinTypedMaxDepth
     {
@@ -736,6 +738,7 @@ public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Ar
 // only for the call. Malformed documents, schema mismatches, and unsupported values fail with
 // [[Core.Errors.SerializationError]].
 public func decodeTyped(bytes: [..] const u8, destination: *void, type: *const Swag.TypeInfoStruct) fail
+    where ends destination
 {
     let fastPlan = try fastPlanFor(type)
     if fastPlan

@@ -148,9 +148,7 @@ impl ByteSource
     // A source that leaves scope closes itself; calling this earlier is how a reader releases a
     // file before its own value goes away.
     mtd close()
-        where ends .fileName
-        where ends .stream
-        where ends .window
+        where ends me
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)
@@ -226,6 +224,7 @@ impl ByteSource
     // read position is at the end. Fails when the file turns out shorter than it was when the
     // source opened it.
     mtd read(buffer: [..] u8)->u64 fail
+        where ends .window
     {
         let wanted = Math.min(buffer.count, .remaining())
         if not wanted
@@ -273,6 +272,7 @@ impl ByteSource
     // Fails when the stream ends first, and leaves the read position unspecified in that case: a
     // decoder that hits the end of a stream reopens or seeks rather than resuming.
     mtd readExact(buffer: [..] u8) fail
+        where ends .window
     {
         if buffer.count > .remaining()
         {
@@ -283,7 +283,8 @@ impl ByteSource
     }
 
     // Reads one byte.
-    mtd readByte()->u8 fail => try .readNative!{u8}()
+    mtd readByte()->u8 fail
+        where ends .window => try .readNative!{u8}()
 
     // Reads one value of type `T` laid out as the host stores it.
     //
@@ -292,6 +293,7 @@ impl ByteSource
     // [[Core.ByteSource.readBigEndian]] for a persisted or transmitted integer.
     // If the value cannot be read, the logical position stays at its start.
     mtd readNative!{T}()->T fail
+        where ends .window
     {
         #static if not Reflection.isPod(T)
         {
@@ -356,6 +358,7 @@ impl ByteSource
     // trailing carriage return. Fails when that count exceeds `maxBytes` or the stream ends
     // before the terminator, which is how a text header of a binary stream stays bounded.
     mtd readLine(maxBytes: u64)->String fail
+        where ends .window
     {
         var result: #returntype
         var consumed = 0_u64
@@ -400,6 +403,7 @@ impl ByteSource
     // skip, or peek on it. A file source grows its window to hold `count` bytes when they do not
     // fit, so a caller bounds `count` to bound its memory.
     mtd peek(count: u64)->[..] const u8 fail
+        where ends .window
     {
         if count > .remaining()
         {

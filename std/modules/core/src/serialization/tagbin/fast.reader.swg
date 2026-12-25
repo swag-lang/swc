@@ -772,6 +772,7 @@ impl FastReader
 
     // Decodes a complete document into `destination`, a record of the type `root` describes.
     mtd decode(root: *const FastRecord, destination: [*]u8) fail
+        where ends destination
     {
         let header = try readDocumentHeader(.input)
         if header.typeId != root.typeId

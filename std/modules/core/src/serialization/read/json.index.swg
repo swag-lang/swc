@@ -37,9 +37,7 @@ public impl Json
     mtd indexValues(input: [..] const u8, nodeLimit: u64)->Array!{JsonNode} fail
         where .input keeps input
         where .stream.readBuffer keeps input
-        where ends .containerRanges
-        where ends .objects
-        where ends .stringRanges
+        where ends me
     {
         try .startRead(input)
         var result: #returntype

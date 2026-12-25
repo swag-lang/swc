@@ -7,4 +7,4 @@ On Windows, open `swagscope.exe`. The program is not signed, so Windows can show
 then "Run anyway".
 
 On Linux, run `./swagscope`. It needs X11 or XWayland and the packages `libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`,
-and `libfaudio0` for sound (names of Debian and Ubuntu).
+`libfaudio0` for sound and `libcurl4` for the network (names of Debian and Ubuntu).

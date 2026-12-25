@@ -433,12 +433,23 @@ impl MemoryChecker
         }
 
         let program = unwrap .program
+        let ending  = ref program.functions[callee]
+        let isPart  = place.root == .Param and place.index < ending.paramCount and .effect == NoValue
+        let isWay   = isPart and .isBehindView(place, program.params[ending.firstParam + place.index].type)
+        var way     = StrictStep{AnyOffset, 0}
+        if isWay
+        {
+            way = place.steps[0]
+        }
+
+        let param   = isWay ? place.index : NoValue
         if place.count == 2 and found.type == Native.Invalid
         {
             let shown = ref .graph.regions[.graph.find(found.region)]
             if shown.flags != .Fixed and not shown.isEmpty
             {
-                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: found.region, type: shown.type}, callee: callee, effect: .effect})
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: found.region, type: shown.type}, callee: callee, effect: .effect,
+                                        param: param, wayFirst: way.first, waySize: way.size})
             }
 
             return
@@ -454,7 +465,8 @@ impl MemoryChecker
                 // What a view shows ends, and not the view.
                 let shown = MemoryPlace{region: word.target, type: .types.targetOf(found.type)}
                 let kind  = program.types.kindOf(shown.type)
-                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect})
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect,
+                                        param: param, wayFirst: way.first, waySize: way.size})
                 return
             }
         }
@@ -475,6 +487,8 @@ impl MemoryChecker
             isStorage: isWhole and not isOwner and not found.isHeld,
             callee: callee,
             param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
+            wayFirst: way.first,
+            waySize: way.size,
             effect: .effect,
             capture: capture.first,
             captureSize: capture.size})
@@ -642,6 +656,16 @@ impl MemoryChecker
         default:
             break
         }
+    }
+
+    // Returns the same for a place of a parameter of any type.
+    private mtd isBehindView(place: *const StrictPlace, type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        let held  = TypeTable.isAddress(types.kindOf(item)) ? types.plainOf(.types.targetOf(item)) : item
+        let kind  = types.kindOf(held)
+        return (kind == .Struct or kind == .Record) and .isShown(place, held)
     }
 
     // Returns whether a place of a receiver is behind something that it only shows.

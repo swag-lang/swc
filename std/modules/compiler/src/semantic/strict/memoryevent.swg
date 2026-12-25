@@ -1561,11 +1561,7 @@ impl MemoryChecker
             let param = event.given != NoValue ? event.given : event.param
             let inst  = ref code.code[event.at]
             let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
-            .endedSeen.start(.graph.regions.count)
-            for region in .endedBy(ref event)
-            {
-                discard .endedSeen.add(region)
-            }
+            .startEnded(ref event)
 
             if event.closure != NoValue and
                event.kind != .Class and
@@ -1578,6 +1574,12 @@ impl MemoryChecker
             var at = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
             for i in info.paramCount
             {
+                if i == param and event.wayFirst != AnyOffset and at < args.count and .isAddress(args[at]) and .sharesWay(ref event, args[at], .program.params[info.firstParam + i].type)
+                {
+                    .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
+                    break
+                }
+
                 let type   = .program.types.plainOf(.program.params[info.firstParam + i].type)
                 let kind   = .program.types.storageKind(type)
                 let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
@@ -1598,6 +1600,15 @@ impl MemoryChecker
                 at += TypeTable.isPair(kind) ? 2_u64 : 1
             }
         }
+    }
+
+    // Returns whether another field of an object than the one that shows what a call ends leads there too.
+    private mtd sharesWay(event: *const MemoryEvent, object: IrValue, type: TypeId)->bool
+    {
+        let item  = .program!.types.plainOf(type)
+        let held  = TypeTable.isAddress(.program.types.kindOf(item)) ? .types.targetOf(item) : item
+        let place = .placeAt(object, 0, .types.sizeOf(held))
+        return .sharedField(event, place.region, place.first == AnyOffset ? 0_u64 : place.first, place.size, 0) != NoValue
     }
 
     // Returns the function that an instruction calls, by its name or in a closure.

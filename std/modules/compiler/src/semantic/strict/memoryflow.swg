@@ -561,7 +561,7 @@ impl MemoryChecker
             discard .readValue(at, mark.first, mark.position)
             if mark.what != 0
             {
-                .readPlace(at, mark.first, mark.what - 1, 1, mark.position)
+                .readPlace(at, mark.first, mark.what - 1, 1, mark.position, .canReadAddress(mark.first))
             }
 
             use += 1
@@ -575,7 +575,7 @@ impl MemoryChecker
         case .Load, .AtomicLoad:
             if not .readValue(at, inst.a, 0)
             {
-                .readPlace(at, inst.a, inst.op == .Load ? inst.imm : 0_u64, 1, 0)
+                .readPlace(at, inst.a, inst.op == .Load ? inst.imm : 0_u64, 1, 0, inst.type == .I64 and .canReadAddress(inst.a))
             }
 
         case .MemCopy:
@@ -636,7 +636,7 @@ impl MemoryChecker
     }
 
     // Looks at what is in a place that is read.
-    private mtd readPlace(at: u32, address: IrValue, offset, size: u64, position: u32)
+    private mtd readPlace(at: u32, address: IrValue, offset, size: u64, position: u32, hasAddress = true)
     {
         if not .isAddress(address)
         {
@@ -644,14 +644,21 @@ impl MemoryChecker
         }
 
         let region = .graph.find(.regionOf[address])
-        .readRegion(at, region, shifted(.shiftOf[address], offset), size, .nameOf[address], position)
+        .readRegion(at, region, shifted(.shiftOf[address], offset), size, .nameOf[address], position, hasAddress)
     }
 
-    private mtd readRegion(at, region: u32, first, size: u64, name: NameId, position: u32)
+    // Returns whether what an address shows can have one inside: the number of a union is where another case has a view.
+    private mtd canReadAddress(address: IrValue)->bool
+    {
+        let type = .typeOf[address] != Native.Invalid ? .types.targetOf(.typeOf[address]) : 0_u32
+        return type == Native.Invalid or .types.hasWord(type)
+    }
+
+    private mtd readRegion(at, region: u32, first, size: u64, name: NameId, position: u32, hasAddress = true)
     {
         let isOutlined = .graph.regions[region].outline != NoValue
         var word       = .graph.regions[region].firstWord
-        while word != NoValue
+        while word != NoValue and hasAddress
         {
             let item = ref .graph.words[word]
             if meets(item.offset, item.size, first, size) and .flow.isSet(.flow.firstWord + word) and item.use != .Owned and item.use != .None
@@ -828,14 +835,21 @@ impl MemoryChecker
     {
         // The event that comes just before it in the source is the one to name.
         var found = NoValue
+        var near  = NoValue     // One that ends the value of a case, which a call can have found
         for ref event, i in .events where event.at < at or found == NoValue
         {
+            if event.innerCount != 0 and event.at < at
+            {
+                near = cast(u32, i)
+            }
+
             if Slice.contains(.endedBy(event), region) or event.innerCount != 0 and event.place.region != NoValue and .graph.find(event.place.region) == region
             {
                 found = cast(u32, i)
             }
         }
 
+        found = found != NoValue ? found : near
         let place = .placeOfRead(at, position)
         let what  = found != NoValue ? String.from(.eventName(ref .events[found])) : String.from("this")
         if name != 0

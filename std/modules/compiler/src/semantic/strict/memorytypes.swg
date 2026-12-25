@@ -701,6 +701,9 @@ impl MemoryTypes
         return result
     }
 
+    // Returns whether a value of a type has an address by itself, whoever owns what it shows.
+    mtd hasWord(type: TypeId)->bool => .isOpaque(type) or .anyWord(type).use != .None
+
     // Returns the types that the addresses of a value show, without those that have none.
     mtd targetsOf(type: TypeId)->Array!{TypeId}
         where ends .words

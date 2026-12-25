@@ -2,7 +2,7 @@
 #global private
 using Core
 
-// Wrong refusal: the address is taken after the assignment that chose the case.
+// Right: the address is taken after the assignment that chose the case. A number is not a view, whatever the other case has there.
 
 enum ShapeKind
 {

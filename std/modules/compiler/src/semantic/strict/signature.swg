@@ -75,6 +75,7 @@ struct StrictSignatures
         closed:  HashTable!{u64, u32}     // By place of a constant closure without captures: its function of the program
         methods: HashTable!{u32, u32}     // By function that implements a method of an interface: this method
         ending:  Array!{u32}              // Functions `opDrop` that end what their type only shows
+        through: Array!{u32}              // Methods that do the same
         circles: CallCircles              // Circles of calls of the module
     }
 
@@ -99,6 +100,9 @@ impl StrictSignatures
 
     // Lists the functions `opDrop` with clauses that end more than what their type owns.
     mtd const enders()->[..] const u32 => .ending.toSlice()
+
+    // Lists the methods whose clauses end what a field of their object only shows.
+    mtd const viewEnders()->[..] const u32 => .through.toSlice()
 
     // Returns whether a struct runs code of the source at its end.
     mtd const endsItself(index: u32)->bool => index < .owners.count and .owners[index]
@@ -238,6 +242,25 @@ impl StrictSignatures
     {
         var types: MemoryTypes
         types.start(program, ref .structs)
+        for ref info, i in program.functions where info.isMethod and info.receiver != Native.Invalid
+        {
+            for ref clause in .items[i].clauses where clause.kind == .Ends
+            {
+                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                {
+                    let place = placeOf(program, info, written)
+                    if place.root == .Param and
+                       place.index == 0 and
+                       place.count != 0 and
+                       types.wordAt(program.types.plainOf(info.receiver), place.steps[0].first).use == .View and
+                       not Slice.contains(.through.toSlice(), cast(u32, i))
+                    {
+                        .through.add(cast(u32, i))
+                    }
+                }
+            }
+        }
+
         for ref layout, i in program.types.structs where .owners[i]
         {
             let index = program.symbols[hookOf(program, layout.type, .Drop)].index

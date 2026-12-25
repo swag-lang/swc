@@ -327,7 +327,8 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
     Swag.require(reader.cardFolder.isEmpty() and Path.equals(reader.currentFile, file))
 }
 
-// Clicks `anchor`, then clicks row `row` of the menu it opens, as the pointer would.
+// Clicks `anchor`, opens the Add Pane submenu of the menu it shows and clicks row `row` of it, as
+// the pointer would.
 func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
 {
     var chosen: bool
@@ -340,9 +341,14 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
         }
 
         host.finishAnimations()
-        deref chosen = true
-        let item = unwrap menu.items[row]
-        Swag.require(not item.hidden and not item.disabled and item.icon.isValid())
+        var item = unwrap menu.items[menu.items.count - 1]
+        if item.popup == null
+        {
+            deref chosen = true
+            item         = unwrap menu.items[row]
+            Swag.require(not item.hidden and not item.disabled and item.icon.isValid())
+        }
+
         let rect  = menu.itemRect(item)
         var point = menu.localToSurface(Math.Point{rect.x + rect.width * 0.5, rect.y + rect.height * 0.5})
         menu.surface!.surfaceToScreen(ref point)
@@ -350,8 +356,12 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
     }
 
     host.clickWnd(anchor)
+    for 4
+    {
+        host.pump()
+    }
+
     host.app.sigFrame.clear()
-    host.pump()
     Swag.require(chosen)
 }
 
@@ -390,7 +400,7 @@ func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
                 let pane = workspace.activeDocument()
                 pane.applyLayout()
                 host.pump()
-                let anchor = pane.isExploring() ? (explorerOf(pane)).addButton : pane.paneBar.add
+                let anchor = pane.isExploring() ? (explorerOf(pane)).moreButton : pane.paneBar.more
                 Swag.require(anchor.isVisible())
 
                 // The left column comes first: its header, then the three forms; a column break and

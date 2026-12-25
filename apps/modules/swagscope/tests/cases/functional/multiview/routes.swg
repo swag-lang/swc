@@ -447,7 +447,14 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let closeFile = original.paneBar.close
     let middle    = unwrap scene.views[1].document
     Swag.require(middle.paneBar.isVisible())
+
+    // A pane that is neither focused nor under the pointer keeps its actions away.
     let closeMiddle = middle.paneBar.close
+    Swag.require(not closeMiddle.isLocallyVisible() and not middle.paneBar.more.isLocallyVisible())
+    var over = workspace.localToSurface(workspace.viewRect(scene, 1).center())
+    host.surface.surfaceToScreen(ref over)
+    host.moveMouse(over)
+    Swag.require(closeMiddle.isLocallyVisible() and middle.paneBar.more.isLocallyVisible())
     let closePoint  = closeMiddle.surfaceRect().center()
     let target      = host.surfaceWnd.windowAt(closePoint.x, closePoint.y)
     Swag.require(target == closeMiddle, Format.toString("hit '%' at %", target?.id orelse "", closePoint))
@@ -503,13 +510,15 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(pdf.documentArea().x > left and pdf.readingLine.surfaceRect() == foot)
 
     let area = pdf.documentArea()
-    host.clickWnd(pdf.paneBar.facts)
-    Swag.require(pdf.paneBar.facts.isChecked and pdf.infoSheet.isLocallyVisible() and not picture.infoSheet.isLocallyVisible())
+    Swag.require(pdf.runCommand(ViewerCommands.Information))
+    host.pump()
+    Swag.require(pdf.informationOpen() and pdf.infoSheet.isLocallyVisible() and not picture.infoSheet.isLocallyVisible())
     Swag.require(pdf.documentArea() == area)
 
     workspace.selectView(0)
-    Swag.require(not outline.isLocallyVisible() and not picture.paneBar.facts.isChecked)
-    host.clickWnd(picture.paneBar.facts)
+    Swag.require(not outline.isLocallyVisible() and not picture.informationOpen())
+    Swag.require(picture.runCommand(ViewerCommands.Information))
+    host.pump()
     Swag.require(picture.infoSheet.isLocallyVisible() and not pdf.infoSheet.isLocallyVisible())
 
     workspace.selectView(1)
@@ -724,7 +733,6 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.clickWnd(listing.explorer.scroll)
     Swag.require(not workspace.focusOnGrid)
     workspace.selectView(0)
-    Swag.require(code.paneBar.facts.isEnabled())
     host.click(title)
     Swag.require(workspace.focusOnGrid and not code.paneBar.choices.isEnabled())
     host.keyPress(.Right, .Alt)

@@ -194,6 +194,16 @@ impl ViewerWindow
 
     // A grid cell keeps its reading line, even with nothing to read, so the cells of a row stay level.
     // A folder cell has none: its own foot counts what it holds.
+    // Shows on the top bar of the pane what applies to it now: its form, path and actions.
+    mtd refreshPaneChrome()
+    {
+        .refreshPaneBar()
+        if .isExploring()
+        {
+            .explorer?.layoutTools()
+        }
+    }
+
     mtd hasCellFooter()->bool => .hasViewCaption() and not .isExploring() and (.workspace?.usesCellCaptions() orelse false)
 
     // Brings the top bar, which names the file and carries its cross, up to the window's state.

@@ -12,6 +12,9 @@ func setMenuArguments!{T}(item: *PopupMenuItem, values: T)
 // The room the picture over a column of the add pane menu takes.
 const PaneArtSize = Math.Vector2{47, 26}
 
+// Thickness of the line marking the focused pane.
+const PaneFocusLine = 2.0
+
 // Draws the two panes of a split over a column of the add pane menu, the new one marked with a
 // cross on its side.
 func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: bool)
@@ -143,6 +146,9 @@ impl PaneSelector
     mtd width()->f32 => .position.width
 }
 
+// Below this width a pane bar keeps the viewer choice in the menu of the pane.
+const PaneChipMinWidth = 340.0
+
 // The bar across the top of a pane that reads a file: its form, its place, and what applies to
 // it.
 struct PaneBar
@@ -150,13 +156,9 @@ struct PaneBar
     using wnd:    Wnd
     late window:  *ViewerWindow
     late form:    *PaneSelector
-    late previous: *IconButton
-    late next:     *IconButton
     late address:  *PathBar
-    late add:      *IconButton
-    late choices:  *IconButton
-    late contents: *IconButton
-    late facts:    *IconButton
+    late choices:  *IconButton     // The chip naming the viewer that reads the file.
+    late more:     *IconButton     // The other actions of the pane.
     late close:    *IconButton
     shown:         String     // The path the breadcrumb names.
 }
@@ -182,11 +184,6 @@ impl PaneBar
             }
         }
 
-        bar.previous = glyph(bar, .ChevronLeft, "scope.pane.previous")
-        bar.previous.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.PreviousFile) }
-        bar.next = glyph(bar, .ChevronRight, "scope.pane.next")
-        bar.next.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.NextFile) }
-
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
             .focusPolicy                = .Click
@@ -204,31 +201,17 @@ impl PaneBar
                 return false
             }
 
-            .breadcrumb.sigFillOverflowMenu += func|window|(_, menu)
-            {
-                if window.paneBar.clientRect().width < 300 and window.cardFolder.isEmpty()
-                {
-                    menu.addItem(ViewerCommands.ViewAs)
-                    menu.addItem(ViewerCommands.Information)
-                    if window.holdsContents()
-                    {
-                        menu.addItem(ViewerCommands.ExploreContents)
-                    }
-                }
-            }
         }
 
-        bar.add = glyph(bar, .Plus, "scope.pane.addButton")
-        bar.add.toolTip    = appStrings().scene_PaneAdd
-        bar.add.sigPressed += func|bar|(_) { bar.window.showAddPaneMenu(bar.add) }
-        bar.choices = glyph(bar, .Duplicate, "scope.pane.viewAs")
-        bar.choices.toolTip    = appStrings().lens_ViewAs
-        bar.choices.sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
-        bar.contents = glyph(bar, .ExploreFolder, "scope.pane.contents")
-        bar.contents.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.ExploreContents) }
-        bar.facts = glyph(bar, .Information, "scope.pane.information")
-        bar.facts.toolTip    = appStrings().cmd_Information
-        bar.facts.sigPressed += func|window|(_) { discard window.runCommand(ViewerCommands.Information) }
+        with bar.choices = IconButton.createQuiet(bar, id: "scope.pane.viewAs")
+        {
+            .resize(Explorer.ControlSize, Explorer.ControlSize)
+            .toolTip    = appStrings().lens_ViewAs
+            .sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
+        }
+
+        bar.more = glyph(bar, .More, "scope.pane.more")
+        bar.more.sigPressed += func|bar|(_) { bar.window.showPaneMenu(bar.more) }
         bar.close = glyph(bar, .WndClose, "scope.pane.close")
         bar.close.sigPressed += func|bar|(_)
         {
@@ -299,26 +282,20 @@ impl PaneBar
         let width   = .clientRect().width
         .form.refresh(width < 600, width < 420)
         let workspace = window.workspace
-        .add.show(workspace?.canAddPane() orelse false)
-        // A narrow pane keeps these in the menu of the path.
-        let wide = width >= 300
-        .choices.show(wide and not card)
-        .facts.show(wide and not card)
-        .contents.show(wide and not card and window.holdsContents())
-        .address.breadcrumb.overflowCommand = wide or card ? null : ViewerCommands.Information
-        .contents.toolTip = appStrings().cmd_ExploreContents
 
-        // A pane keeps the focus of the keys or leaves it to the grid; the signature ink says the
-        // file is read by another viewer than its own.
-        let acts = not (workspace?.focusOnGrid orelse false)
-        .facts.enable(acts)
-        .choices.enable(acts)
-        .contents.enable(acts)
-        .choices.setIconColor(window.activeChoiceIndex < window.choices.count and window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
-        .facts.setChecked(window.informationOpen())
-        let steps = width >= 420 and not card
-        .previous.show(steps)
-        .next.show(steps)
+        // Among several panes, only the one the keys act on, or the one under the pointer, offers
+        // its actions. A narrow pane folds the chip into the menu.
+        let acting = window.paneActsShown()
+        let chip   = acting and width >= PaneChipMinWidth and not card and
+                     window.activeChoiceIndex < window.choices.count
+        .choices.show(chip)
+        .more.show(acting)
+        .close.show(acting)
+        .choices.enable(not (workspace?.focusOnGrid orelse false))
+        if chip
+        {
+            .refreshChip(path)
+        }
 
         // Linked media say how far this one stands from the others beside its name.
         let name  = Path.fileName(path) orelse path
@@ -331,6 +308,21 @@ impl PaneBar
         }
 
         .layout()
+    }
+
+    // Names the viewer on the chip, in the hue of the file kind; the signature ink says the file
+    // is read by another viewer than its own.
+    private mtd refreshChip(path: string)
+    {
+        let window = .window
+        let plugin = ref window.index.plugins[window.choices[window.activeChoiceIndex].pluginIndex]
+        let size   = themeRowIconSize(.themeMetrics())
+        var icon   = window.pluginIcon(plugin)
+        icon.sizeX, icon.sizeY = size
+        icon.color             = .theme().fileGlyph(path, false, size).color
+        .choices.setIcon(icon)
+        .choices.setIconColor(window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
+        .choices.setQuietText(plugin.displayName())
     }
 
     private mtd fillBreadcrumb(path: string, leaf: string)
@@ -372,14 +364,8 @@ impl PaneBar
         var x     = inset
         .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
         x += .form.width() + Explorer.HeaderGap
-        for button in [.previous, .next] where button.isLocallyVisible()
-        {
-            button.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
-            x += Explorer.ControlSize + Explorer.ControlGap
-        }
-
         var right = area.width - inset
-        for button in [.close, .facts, .choices, .contents, .add] where button.isLocallyVisible()
+        for button in [.close, .more, .choices] where button.isLocallyVisible()
         {
             let width = Math.max(button.position.width, Explorer.ControlSize)
             right -= width
@@ -405,6 +391,12 @@ impl IWnd for PaneSelector
 
 impl IWnd for PaneBar
 {
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        .wnd.IWnd.onPaint(evt)
+        .window.paintPaneFocusLine(evt.paintContext.painter, me)
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         .refresh()
@@ -417,6 +409,71 @@ impl ViewerWindow
     mtd hasPaneBar()->bool
     {
         return not .isExploring() and (.isLocationViewer() or not .cardFolder.isEmpty() or (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
+    }
+
+    // Reports whether the pane shows its actions: alone, or the one the keys act on, or the one
+    // under the pointer.
+    mtd paneActsShown()->bool
+    {
+        let workspace = .workspace
+        if not workspace
+        {
+            return true
+        }
+
+        let scene = workspace.scene()
+        return not scene or scene.cellCount() <= 1 or
+               workspace.activeDocument() == me or workspace.isHoveredDocument(me)
+    }
+
+    // Draws the line that marks the pane the keys act on, along the top of its bar, when the tab
+    // holds several panes.
+    mtd paintPaneFocusLine(painter: *Painter, wnd: *Wnd)
+    {
+        let workspace = .workspace
+        if not workspace
+        {
+            return
+        }
+
+        let scene = workspace.scene()
+        if not scene or scene.cellCount() <= 1 or workspace.activeDocument() != me or workspace.focusOnGrid
+        {
+            return
+        }
+
+        painter.fillRect({0, 0, wnd.position.width, PaneFocusLine}, wnd.themeColors().arc)
+    }
+
+    // Offers what else applies to the pane.
+    mtd showPaneMenu(anchor: *Wnd)
+    {
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        let card = not .cardFolder.isEmpty()
+        let exploring = .isExploring()
+        if not exploring and not card and not (.paneBar.choices.isLocallyVisible())
+        {
+            menu.addItem(ViewerCommands.ViewAs)
+        }
+
+        if not card
+        {
+            menu.addItem(ViewerCommands.Information)
+        }
+
+        menu.addItem(ViewerCommands.Find)
+        if not exploring and not card and .holdsContents()
+        {
+            menu.addItem(ViewerCommands.ExploreContents)
+        }
+
+        if .workspace?.canAddPane() orelse false
+        {
+            menu.addSeparator()
+            menu.addPopup(appStrings().scene_PaneAdd, .createAddPaneMenu(), .theme().icon(.Plus, .themeMetrics().menuPopup_IconSize))
+        }
+
+        discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
     }
 
     // The name a pane goes by where another one refers to it.

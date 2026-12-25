@@ -809,7 +809,7 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     let closed = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
     Swag.require(not closed.hidden and not closed.checked)
-    Swag.require(explorer.addButton.isLocallyVisible())
+    Swag.require(explorer.moreButton.isLocallyVisible())
 
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
     let scene = unwrap workspace.scene()
@@ -894,7 +894,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     let scene    = unwrap workspace.scene()
     let viewer   = workspace.activeDocument()
     let instance = viewer.currentView
-    Swag.require(viewer.paneBar.add.isLocallyVisible() and not viewer.explorerPaneCaptionButton.isLocallyVisible())
+    Swag.require(viewer.paneBar.more.isLocallyVisible() and not viewer.explorerPaneCaptionButton.isLocallyVisible())
 
     Swag.require(viewer.runCommand(SceneCommands.ExplorerPane))
     host.pump()

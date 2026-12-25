@@ -46,8 +46,8 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(explorer.pinFolder.flags.has(.IconOnly))
     Swag.require(iconOnlyWidth(explorer.pinFolder))
     Swag.require(explorer.pinFolder.toolTip == appStrings().explore_PinFolder)
-    Swag.require(explorer.addButton.flags.has(.IconOnly))
-    Swag.require(iconOnlyWidth(explorer.addButton))
+    Swag.require(explorer.moreButton.flags.has(.IconOnly))
+    Swag.require(iconOnlyWidth(explorer.moreButton))
 }
 
 // The caption action stays selected while the information sheet is open and closes it again.

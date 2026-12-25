@@ -319,7 +319,7 @@ impl Explorer
             }
         }
 
-        if not .addButton.isLocallyVisible() and .window.workspace.canAddPane()
+        if not .moreButton.isLocallyVisible() and .window.workspace.canAddPane()
         {
             menu.addSeparator()
             menu.addPopup(text.scene_PaneAdd, .window.createAddPaneMenu(), .theme().icon(.Plus, .themeMetrics().menuPopup_IconSize))

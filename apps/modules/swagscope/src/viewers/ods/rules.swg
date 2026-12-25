@@ -1165,7 +1165,7 @@ impl RuleReader
             if not list.savedRange
             {
                 let source = ref workbook.sheets[list.vector.sheet]
-                for offset in Math.min(list.vector.count(), MaxSortedChoices)
+                for offset in Math.min(list.vector.count(), cast(u32, MaxSortedChoices))
                 {
                     if let cell = source.cellAt(list.vector.address(offset))
                     {

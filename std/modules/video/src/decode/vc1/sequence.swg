@@ -167,7 +167,7 @@ impl Sequence
     }
 
     // Reads a sequence header of the advanced profile, table 3, after its start code.
-    mtd readHeader(bits: *BitReader) fail
+    mtd readHeader(bits: *Mpeg2.BitReader) fail
     {
         const ProfileAdvanced = 3_u32
         const Chroma420       = 1_u32
@@ -265,7 +265,7 @@ impl Sequence
     }
 
     // Reads an entry-point header, table 14, after its start code.
-    mtd readEntryPoint(bits: *BitReader) fail
+    mtd readEntryPoint(bits: *Mpeg2.BitReader) fail
     {
         .isBroken          = bits.flag()
         .isClosed          = bits.flag()

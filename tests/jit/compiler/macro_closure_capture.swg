@@ -155,7 +155,7 @@ func macroClosureCaptureValue(value: s32)->s32
         {
             var state = JitMacroClosureState{total: seed, step: 2}
             let bias  = 1
-            return func|state, bias|()->s32
+            return func|var state, bias|()->s32
             {
                 state.total += state.step
                 return state.total + bias
@@ -175,7 +175,7 @@ func macroClosureCaptureValue(value: s32)->s32
         func makeCounter(seed: s32)->func||()->s32
         {
             var state = JitMacroClosureState{total: seed, step: 2}
-            return func|state|()->s32
+            return func|var state|()->s32
             {
                 state.total += state.step
                 return state.total
@@ -186,4 +186,63 @@ func macroClosureCaptureValue(value: s32)->s32
         Swag.require(cb() == 43)
         Swag.require(cb() == 45)
     }
+}
+
+#test
+{
+    struct State
+    {
+        total: s32
+        items: [2] s32
+    }
+
+    func makeCounter()->func||()->s32
+    {
+        let state: State
+        return func|var state|()->s32
+        {
+            state.total    += 1
+            state.items[1] += state.total
+            return state.items[1]
+        }
+    }
+
+    let cb = makeCounter()
+    Swag.require(cb() == 1)
+    Swag.require(cb() == 3)
+}
+
+// What a captured pointer or slice leads to is not held by the closure, which can write it.
+#test
+{
+    struct Target
+    {
+        value: s32
+    }
+
+    struct Links
+    {
+        target: *Target
+        items:  [..] s32
+    }
+
+    var target: Target
+    var values  = [1, 2]
+    var links   = Links{ref target, values}
+    let view:   [..] s32 = values
+    let pointer = ref target
+
+    let write = func|links, view, pointer|()
+    {
+        links.target.value += 1
+        links.items[0]     += 10
+        view[1]            += 20
+        pointer.value      += 1
+        deref links.target = Target{links.target.value + 1}
+    }
+
+    write()
+    Swag.require(target.value == 3)
+    Swag.require(values[0] == 11)
+    Swag.require(values[1] == 22)
 }

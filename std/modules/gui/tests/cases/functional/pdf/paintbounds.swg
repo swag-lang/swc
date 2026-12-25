@@ -12,7 +12,7 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     painter.setContentScale(density)
     painter.begin()
     painter.pushClippingSurfaceRect({0, 0, 128 / density, 96 / density})
-    let textures = func(_: *const Item, _: u64, _: PageImageSize)->Texture { return {} }
+    let textures = func(_: *const Pdf.Item, _: u64, _: PageImageSize)->Texture { return {} }
     let scale    = placement.m11 * density
     expect drawPageItems(ref painter, page, placement, scale, scale, fonts, "", textures, textBoundsMode: mode)
     painter.popClippingRect()

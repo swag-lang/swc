@@ -129,7 +129,7 @@ func steadyRequests(count: u32, marked: bool, frames: u32)->u64
             watch.start()
             renderer.marks.cull(ref world, planes, ref draws)
             watch.stop()
-            best = Math.min(best, cast(f64, watch.elapsedTicks()) * 1_000_000 / cast(f64, Time.monotonicFrequency()))
+            best = Math.min(best, cast(f32, cast(f64, watch.elapsedTicks()) * 1_000_000 / cast(f64, Time.monotonicFrequency())))
         }
 
         Swag.require(marked ? draws.count == 100_000 : draws.isEmpty() and best < 50, Format.toString("% draws culled in % us", draws.count, best))

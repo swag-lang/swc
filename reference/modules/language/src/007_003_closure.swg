@@ -12,9 +12,11 @@ A by-value capture is a plain byte copy into the closure: the closure never runs
 can therefore be captured by value; other types are captured by address with 'ref',
 or taken with '#move'.
 
-The copy is read-only unless the capture is written 'var'. Because the copy is
-storage of the closure's own, the capture list states its mutability rather than
-inheriting it from the source declaration. A null test inside the closure can narrow
+The copy is read-only unless the capture is written 'var', as a whole: its fields, its
+elements and what its methods change. What a captured pointer or slice leads to is not
+part of the copy, and can be written. Because the copy is storage of the closure's own,
+the capture list states its mutability rather than inheriting it from the source
+declaration. A null test inside the closure can narrow
 a read-only value capture. Mutable and by-address captures do not provide that stable
 storage proof.
 
@@ -203,6 +205,47 @@ first assignment. Use 'ref' instead of 'var' to write the outer variable itself.
     writable()
     Swag.require(counter == 1)
     Swag.require(readOnly() == 0)     // The read-only capture copied the original value
+}
+
+/**
+Read-only covers every part of the copy: a field, an element, and a method that changes
+its receiver all need 'var'. A method that only reads is called as on a 'let'.
+*/
+#test
+{
+    struct Tally
+    {
+        count:  s32
+        values: [2] s32
+    }
+
+    var tally: Tally
+
+    let next: func||()->s32 = func|var tally|()->s32
+    {
+        tally.count     += 1
+        tally.values[1] += tally.count
+        return tally.values[1]
+    }
+
+    Swag.require(next() == 1)
+    Swag.require(next() == 3)
+    Swag.require(tally.count == 0)     // The closure changed its own copy
+}
+
+/**
+A pointer or a slice that is captured by value is read-only itself, but what it leads to
+is not held by the closure.
+*/
+#test
+{
+    var values         = [1, 2]
+    let view: [..] s32 = values
+
+    let write: func||() = func|view|() { view[0] = 10 }
+
+    write()
+    Swag.require(values[0] == 10)
 }
 
 /**

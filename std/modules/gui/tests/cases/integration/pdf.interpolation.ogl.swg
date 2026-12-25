@@ -12,7 +12,7 @@ func renderPdfImages(renderer: IRenderer, entry: *PdfResidentPage, scale: f32)->
     painter.setColorMaskFull()
     painter.clear(Argb.White)
 
-    let textures = func|entry, renderer|(item: *const Item, slot: u64, size: PageImageSize)->Texture => entry.textureFor(renderer, item, slot, size)
+    let textures = func|entry, renderer|(item: *const Pdf.Item, slot: u64, size: PageImageSize)->Texture => entry.textureFor(renderer, item, slot, size)
     let box      = Math.Rectangle{0, 0, entry.page.width * scale, entry.page.height * scale}
     let white    = Color.fromArgb(Argb.White)
     expect entry.paintFitted(ref painter, null, box, {scale, 0, 0, scale, 0, 0}, scale, scale, white, white, textures)

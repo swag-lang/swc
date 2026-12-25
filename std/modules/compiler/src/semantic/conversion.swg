@@ -1545,7 +1545,8 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         let local = ref body.locals[value.local - 1]
         if local.token != NoToken
         {
-            program.reportToken(local.source, .SemaNoteLetVariableDeclaredHere, local.token, {"sym", program.names.get(local.name)})
+            let note = local.isFixed ? DiagnosticId.SemaNoteCaptureReadOnly : .SemaNoteLetVariableDeclaredHere
+            program.reportToken(local.source, note, local.token, {"sym", program.names.get(local.name)})
         }
     }
 

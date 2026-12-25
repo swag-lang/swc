@@ -7,7 +7,7 @@ using Swag, Core, SoftGpu.Image
 // expected value below is derived by hand and is exact in `f32`.
 
 // A sampler that clamps to the edge and filters linearly, with a linear mip filter.
-private func clampSampler()->Sampler
+private func clampSampler()->Image.Sampler
 {
     return {addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge}
 }
@@ -24,7 +24,7 @@ private func requireTexel(out: *const SoftGpu.Spirv.FragmentOutputs, location: u
 // Fetches and size queries reach the texture that the bindings return for the descriptor.
 #test
 {
-    var texture = expect Texture.create({format: .Rgba32Float, width: 4, height: 2})
+    var texture = expect Image.Texture.create({format: .Rgba32Float, width: 4, height: 2})
     for y in 2
     {
         for x in 4
@@ -63,9 +63,9 @@ private func requireTexel(out: *const SoftGpu.Spirv.FragmentOutputs, location: u
 
 // A 2D image with four mip levels: level zero holds `x + 10 y`, level one `100 + x + 4 y`, level two
 // 250 and level three 300.
-private func mippedTexture()->Texture
+private func mippedTexture()->Image.Texture
 {
-    var texture = expect Texture.create({format: .Rgba32Float, width: 8, height: 8, levels: 4})
+    var texture = expect Image.Texture.create({format: .Rgba32Float, width: 8, height: 8, levels: 4})
     for y in 8
     {
         for x in 8
@@ -190,7 +190,7 @@ private func mippedTexture()->Texture
 // +X face reads the corner of four texels.
 #test
 {
-    var texture = expect Texture.create({format: .Rgba32Float, dimension: .Cube, width: 4, height: 4})
+    var texture = expect Image.Texture.create({format: .Rgba32Float, dimension: .Cube, width: 4, height: 4})
     for face in 6
     {
         for y in 4
@@ -241,7 +241,7 @@ private func mippedTexture()->Texture
 // fetched as it is.
 #test
 {
-    var texture = expect Texture.create({format: .Rgba32Float, dimension: .Array2D, width: 4, height: 4, layers: 4})
+    var texture = expect Image.Texture.create({format: .Rgba32Float, dimension: .Array2D, width: 4, height: 4, layers: 4})
     for layer in 4
     {
         for y in 4
@@ -286,7 +286,7 @@ private func mippedTexture()->Texture
 // A 3D texture: eight texels blend at a corner, level one is fetched, and both sizes are reported.
 #test
 {
-    var texture = expect Texture.create({format: .Rgba32Float, dimension: .Texture3D, width: 4, height: 4, depth: 4, levels: 2})
+    var texture = expect Image.Texture.create({format: .Rgba32Float, dimension: .Texture3D, width: 4, height: 4, depth: 4, levels: 2})
     for z in 4
     {
         for y in 4
@@ -347,7 +347,7 @@ private func mippedTexture()->Texture
 // less or equal, and the share that passes is returned; the gather returns the four results.
 #test
 {
-    var texture = expect Texture.create({format: .Depth32Float, width: 2, height: 2})
+    var texture = expect Image.Texture.create({format: .Depth32Float, width: 2, height: 2})
     texture.storeFloat(0, 0, 0, 0, 0, 0, {0.25, 0, 0, 1})
     texture.storeFloat(1, 0, 0, 0, 0, 0, {0.5, 0, 0, 1})
     texture.storeFloat(0, 1, 0, 0, 0, 0, {0.75, 0, 0, 1})
@@ -388,7 +388,7 @@ private func mippedTexture()->Texture
 // orders them, with or without a constant offset.
 #test
 {
-    var texture = expect Texture.create({format: .Rgba32Float, width: 4, height: 4})
+    var texture = expect Image.Texture.create({format: .Rgba32Float, width: 4, height: 4})
     for y in 4
     {
         for x in 4
@@ -435,7 +435,7 @@ private func mippedTexture()->Texture
 // A multisampled image: one sample is fetched and the size and sample count are reported.
 #test
 {
-    var texture = expect Texture.create({format: .Rgba32Float, width: 4, height: 2, samples: 4})
+    var texture = expect Image.Texture.create({format: .Rgba32Float, width: 4, height: 2, samples: 4})
     for s in 4
     {
         texture.storeFloat(1, 0, 0, 0, 0, cast(u32, s), {cast(f32, s + 1), 10, 100, 1000})
@@ -469,7 +469,7 @@ private func mippedTexture()->Texture
 // without filtering returns the same integers.
 #test
 {
-    var texture = expect Texture.create({format: .R32Uint, width: 4, height: 2})
+    var texture = expect Image.Texture.create({format: .R32Uint, width: 4, height: 2})
     for y in 2
     {
         for x in 4
@@ -478,7 +478,7 @@ private func mippedTexture()->Texture
         }
     }
 
-    var sampler: Sampler = {addressU: .ClampToEdge, addressV: .ClampToEdge, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}
+    var sampler: Image.Sampler = {addressU: .ClampToEdge, addressV: .ClampToEdge, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}
     var binds = TestBindings{}
     binds.boundTexture = ref texture
     binds.boundSampler = ref sampler
@@ -519,9 +519,9 @@ private func mippedTexture()->Texture
 // descriptor reads zeros and reports zero sizes.
 #test
 {
-    var first  = expect Texture.create({format: .Rgba32Float, width: 2, height: 2})
-    var second = expect Texture.create({format: .Rgba32Float, width: 4, height: 4, levels: 3})
-    var third  = expect Texture.create({format: .Rgba32Float, width: 1, height: 1})
+    var first  = expect Image.Texture.create({format: .Rgba32Float, width: 2, height: 2})
+    var second = expect Image.Texture.create({format: .Rgba32Float, width: 4, height: 4, levels: 3})
+    var third  = expect Image.Texture.create({format: .Rgba32Float, width: 1, height: 1})
     first.clear(0, 0, {1, 2, 3, 4})
     second.clear(0, 0, {5, 6, 7, 8})
     third.clear(0, 0, {9, 10, 11, 12})
@@ -562,7 +562,7 @@ private func mippedTexture()->Texture
 {
     for level in 2
     {
-        var image = expect Texture.create({format: .Rgba32Float, width: 4, height: 4, levels: 2})
+        var image = expect Image.Texture.create({format: .Rgba32Float, width: 4, height: 4, levels: 2})
         for y in 4
         {
             for x in 4
@@ -579,7 +579,7 @@ private func mippedTexture()->Texture
             }
         }
 
-        var layered = expect Texture.create({format: .R32Uint, dimension: .Array2D, width: 4, height: 4, layers: 2})
+        var layered = expect Image.Texture.create({format: .R32Uint, dimension: .Array2D, width: 4, height: 4, layers: 2})
         for y in 4
         {
             for x in 4
@@ -641,7 +641,7 @@ private func mippedTexture()->Texture
 // A storage image descriptor left null reads zeros and ignores writes.
 #test
 {
-    var image = expect Texture.create({format: .Rgba32Float, width: 4, height: 4})
+    var image = expect Image.Texture.create({format: .Rgba32Float, width: 4, height: 4})
     image.clear(0, 0, {3, 0, 0, 1})
     var module = loadModule("image-storage.spv")
     let entry  = unwrap module.entry("main")

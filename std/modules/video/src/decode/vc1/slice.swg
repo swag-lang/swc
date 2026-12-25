@@ -33,7 +33,7 @@ struct SliceDecoder
     tables:       *const CodeTables
     frame:        *const Frame     // The picture that is being decoded.
     next:         *const Frame     // The reference picture shown after a bidirectional one.
-    bits:         BitReader
+    bits:         Mpeg2.BitReader
     columns:      s32     // Macroblocks of the picture or of the field.
     pictureRows:  s32
     row:          s32
@@ -63,7 +63,7 @@ struct SliceDecoder
 
 impl SliceDecoder
 {
-    func create(decoder: *PictureDecoder, bits: BitReader)->SliceDecoder
+    func create(decoder: *PictureDecoder, bits: Mpeg2.BitReader)->SliceDecoder
         where result from decoder or bits
     {
         let header   = ref decoder.header

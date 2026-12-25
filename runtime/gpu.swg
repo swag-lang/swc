@@ -330,6 +330,18 @@ func discardFragment()
 // Makes the fragment write nothing from there on, but goes on, for its neighbors to compute how values change.
 func demoteFragment()
 
+// Ends a task stage, and starts `count` workgroups of the mesh stage in each direction.
+//
+// Every invocation of the workgroup must come to it once, with the same number. What the mesh stage gets is what the
+// workgroup wrote before.
+#[Swag.NoReturn]
+func emitMeshTasks(count: #simd [3] u32)
+
+// Tells how many vertices and triangles a workgroup of a mesh stage gives, at most the numbers of its parameters.
+//
+// Every invocation of the workgroup must come to it once, with the same numbers, before it writes one of them.
+func setMeshOutputs(vertices, triangles: u32)
+
 // Waits for every invocation of the workgroup to come there. What they wrote before in the memory that they share is then
 // seen by all.
 func workgroupBarrier()

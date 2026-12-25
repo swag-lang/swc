@@ -102,8 +102,10 @@ enum IrDeviceCall: u8
     HitIsFrontFacing
     HitObjectOrigin
     HitObjectDirection
-    Discard     // Ends the invocation of a fragment, which writes nothing. A [[Compiler.IrOp.Trap]] follows it.
-    Demote      // Makes the fragment write nothing, and goes on
+    Discard           // Ends the invocation of a fragment, which writes nothing. A [[Compiler.IrOp.Trap]] follows it.
+    Demote            // Makes the fragment write nothing, and goes on
+    EmitTasks         // Starts a number of mesh workgroups in each direction, and ends the task. A [[Compiler.IrOp.Trap]] follows it.
+    SetMeshCounts     // Tells how many vertices and triangles a mesh has
 }
 
 // First function that other invocations can see.
@@ -208,7 +210,12 @@ enum IrStage: u8
     Compute      // Runs for each invocation of a dispatch
     Vertex       // Runs for each vertex of a draw
     Fragment     // Runs for each pixel that a triangle covers
+    Task         // Runs by workgroups, and starts those of the next stage
+    Mesh         // Runs by workgroups, and gives vertices and triangles
 }
+
+// Tells whether the invocations of a stage run by workgroups.
+func hasWorkgroups(stage: IrStage)->bool => stage != .Vertex and stage != .Fragment
 
 // Names what a field of a stage is, in the order of `Swag.ShaderRole`.
 enum IrFieldRole: u8
@@ -217,9 +224,11 @@ enum IrFieldRole: u8
     Linear             // Does it on the screen
     Sample             // Is computed again at each sample
     Flat               // Is the one of the first vertex
+    PerPrimitive       // Is the one of the triangle
     Position           // Place in clip space
     StrictPosition     // The same, with the same bits in each shader that computes it alike
     Depth              // Depth of a fragment
+    PrimitiveIndex     // Number of a triangle
 }
 
 // Tells whether a role is one that the two stages find by a number.
@@ -239,6 +248,10 @@ enum IrShaderMemory: u8
     Specialization     // What the program gives when it makes the pipeline
     Inputs             // What the previous stage gives
     Outputs            // What the next stage gets
+    Payload            // What a task gives to the meshes that it starts
+    Vertices           // The vertices of a mesh, an array
+    Triangles          // The places of the three vertices of each triangle, an array
+    Primitives         // What each triangle has of its own, an array
 }
 
 // Describes a memory that a device gives to a function that it starts, through the address in one of its parameters.
@@ -246,7 +259,7 @@ struct IrShaderParameter
 {
     public memory: IrShaderMemory     // Which one it is
     public layout: u32     // What it holds
-    public first:  u32     // For the inputs and the outputs, their first field in [[Compiler.IrDevice.fields]]
+    public first:  u32     // First field of a memory that goes between two stages, in [[Compiler.IrDevice.fields]]
 }
 
 // Describes a function that a device starts.
@@ -257,6 +270,7 @@ struct IrShader
     public workgroup:  [3] u32     // Number of invocations of a workgroup in each direction
     public parameters: Array!{IrShaderParameter}     // What each of its parameters is, then what it returns when it has a value
     public testsEarly: bool        // The depth test comes before it
+    public locations:  u32         // Number of locations that the vertices and the triangles of a mesh take
 }
 
 impl IrShader

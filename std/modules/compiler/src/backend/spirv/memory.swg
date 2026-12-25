@@ -11,6 +11,7 @@ enum PlaceRoot: u8
     Input              // What the previous stage gives
     Output             // What the next stage gets
     Resource           // What is behind a descriptor
+    Payload            // What a task gives to its meshes
     Workgroup          // A variable of the workgroup
     Slot               // A stack variable
     Data               // The data of the module, which never changes
@@ -134,6 +135,7 @@ struct SpirvMemory
         groupIds:   Array!{u32}     // Variable of the workgroup that each table gives, or zero
         tables:     Array!{DataTable}
         constants:  u32             // Variable of the push constants, or zero
+        payload:    u32             // Variable of what a task gives to its meshes, or zero
         choices:    Array!{u32}     // Constant of each word of the specialization, or zero
         choiceList: u32             // Variable with all of them, or zero
         indexes:    Array!{KnownIndex}
@@ -195,6 +197,7 @@ impl SpirvMemory
         .splitVectors = 0
         .layouts      = module.device.layouts
         .constants    = 0
+        .payload      = 0
         .choiceList   = 0
         let choices = shader.layoutOf(.Specialization)
         reset(ref .choices, choices == NoValue ? 0_u32 : (module.device.layouts[choices].size + 3) / 4, 0)
@@ -337,6 +340,18 @@ impl SpirvMemory
         }
     }
 
+    // Returns the variable of what a task gives to its meshes, or zero when the shader has none.
+    mtd payloadId()->u32
+    {
+        let layout = .shader!.layoutOf(.Payload)
+        if .payload == 0 and layout != NoValue
+        {
+            .payload = .words!.newGlobal(.TaskPayload, .typeOf(layout, isPlain: true))
+        }
+
+        return .payload
+    }
+
     // Reads a value of type `type`, and returns its id.
     mtd load(place: SpirvPlace, type: IrType)->u32
     {
@@ -421,7 +436,9 @@ impl SpirvMemory
         if place.root == .Data or
            place.root == .Constants or
            place.root == .Specialization or
-           place.root == .Input
+           place.root == .Input or
+           place.root == .Payload and
+           .shader!.stage == .Mesh
         {
             .refuse("a write to what is constant")
             return
@@ -818,7 +835,7 @@ private impl SpirvMemory
         case .Constants:
             return .followPath(.shader!.layoutOf(.Constants), place, type, false)
 
-        case .Input, .Output:
+        case .Input, .Output, .Payload:
             return .followPath(.shader!.parameters[place.index].layout, place, type, true)
 
         case .Slot:
@@ -969,6 +986,10 @@ private impl SpirvMemory
             from = .Workgroup
             base = .groupId(place.index)
 
+        case .Payload:
+            from = .TaskPayload
+            base = .payloadId()
+
         case .Input, .Output:
             return .pointField(place, path, count, type)
 
@@ -993,26 +1014,44 @@ private impl SpirvMemory
     // Does the same for an input or an output, whose fields are variables of their own.
     mtd pointField(place: SpirvPlace, path: *const AccessPath, count, type: u32)->u32
     {
+        let words     = unwrap .words
         let parameter = .shader!.parameters[place.index]
-        let layout    = .layouts[parameter.layout]
-        let isWhole   = layout.kind != .Structure
-        let member    = isWhole ? 0_u32 : path.steps[0].constant
-        let field     = isWhole ? parameter.layout : .module!.device.members[layout.first + member].layout
-        let role      = .module!.device.fields[parameter.first + member].role
+
+        // What a mesh gives is an array for each field.
+        let isMany  = parameter.memory > .Payload
+        let start   = isMany ? .layouts[parameter.layout].element : parameter.layout
+        let layout  = .layouts[start]
+        let isWhole = layout.kind != .Structure
+        let at      = isMany ? 1_u32 : 0
+        if isMany and count < (isWhole ? 1_u32 : 2)
+        {
+            .refuse("an access to several vertices at once")
+            return words.constantOf(.ConstantNull, words.pointerType(.Output, type))
+        }
+
+        let member = isWhole ? 0_u32 : path.steps[at].constant
+        let field  = isWhole ? start : .module!.device.members[layout.first + member].layout
+        let role   = .module!.device.fields[parameter.first + member].role
         if parameter.memory == .Inputs and .shader.stage == .Fragment and not hasLocation(role)
         {
             .refuse("the position of a vertex in a fragment, where 'Gpu.fragmentPosition' gives the one of the fragment")
         }
 
-        let id    = .stage!.fieldId(parameter, member, .typeOf(field, isPlain: true))
-        let first = isWhole ? 0_u32 : 1
+        var held = .typeOf(field, isPlain: true)
         var given: Array!{u32}
-        for i in first until count
+        if isMany
+        {
+            held = words.typeOf(.TypeArray, [held, words.uint(.layouts[parameter.layout].count)])
+            given.add(.indexOf(path.steps[0]))
+        }
+
+        let id = .stage!.fieldId(parameter, member, held)
+        for i in at + (isWhole ? 0_u32 : 1) until count
         {
             given.add(.indexOf(path.steps[i]))
         }
 
-        return given.isEmpty() ? id : .chain(parameter.memory == .Outputs ? .Output : .Input, id, given.toSlice(), type, true)
+        return given.isEmpty() ? id : .chain(parameter.memory == .Inputs ? .Input : .Output, id, given.toSlice(), type, true)
     }
 
     mtd chain(storage: SpvStorage, base: u32, indexes: [..] const u32, type: u32, isUniform: bool)->u32

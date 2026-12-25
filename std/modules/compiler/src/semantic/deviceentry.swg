@@ -147,6 +147,18 @@ private func readShader(program: *Program, index: u32, result: *IrShader)->strin
         return addOutputs(program, info, result)
     }
 
+    if result.stage == .Mesh and (result.layoutOf(.Vertices) == NoValue or result.layoutOf(.Triangles) == NoValue)
+    {
+        return "a mesh entry point without a parameter for its vertices and one for its triangles"
+    }
+
+    let layouts    = ref program.module.device.layouts
+    let primitives = result.layoutOf(.Primitives)
+    if primitives != NoValue and layouts[primitives].count != layouts[result.layoutOf(.Triangles)].count
+    {
+        return "two arrays of different lengths for the triangles of a mesh"
+    }
+
     return result.stage == .Vertex and info.returnType == Native.Void ? "a vertex entry point that gives no position" : ""
 }
 
@@ -154,6 +166,13 @@ private func readShader(program: *Program, index: u32, result: *IrShader)->strin
 private func addParameter(program: *Program, info: FunctionInfo, index: u32, result: *IrShader)->string
 {
     let param = deref ref program.params[info.firstParam + index]
+    if hasWorkgroups(result.stage) and
+       result.stage != .Compute and
+       program.types.kindOf(param.type) == .Pointer
+    {
+        return addShared(program, param.type, result)
+    }
+
     if program.types.storageKind(param.type) != .Struct
     {
         return "a parameter that is not a structure in its entry point"
@@ -170,9 +189,9 @@ private func addParameter(program: *Program, info: FunctionInfo, index: u32, res
                : isInput ? "two parameters for what the previous stage gives" : "two parameters for its push constants"
     }
 
-    if isInput and result.stage != .Vertex and result.stage != .Fragment
+    if isInput and hasWorkgroups(result.stage)
     {
-        return "what a previous stage gives, since nothing comes before a compute entry point"
+        return result.stage == .Mesh ? "what a task gives in a parameter that is not a pointer" : "what a previous stage gives, since nothing comes before a compute entry point"
     }
 
     let layout = layoutOf(program, param.type)
@@ -187,15 +206,69 @@ private func addParameter(program: *Program, info: FunctionInfo, index: u32, res
 
     let first = cast(u32, program.module.device.fields.count)
     result.parameters.add(IrShaderParameter{memory, layout, first})
-    return isInput ? addFields(program, param.type, layout, .Inputs, result.stage) : ""
+    return isInput ? addFields(program, param.type, layout, .Inputs, result) : ""
+}
+
+// Describes a parameter that is the address of a memory that a task or a mesh shares with the stages around it, and
+// returns what is wrong with it, or nothing.
+private func addShared(program: *Program, type: TypeId, result: *IrShader)->string
+{
+    let pointer = deref program.types.get(type)
+    let isRead  = pointer.flags & .Const != 0
+    completeType(program, pointer.element)
+    let target = deref program.types.get(pointer.element)
+    let kind   = program.types.storageKind(pointer.element)
+    var memory = IrShaderMemory.Payload
+    var held   = pointer.element
+    if result.stage == .Task ? isRead : not isRead and (kind != .Array or isVector(program, pointer.element))
+    {
+        return result.stage == .Task ? "a pointer to a constant in a task entry point" : "a pointer to something else than an array in what a mesh entry point gives"
+    }
+
+    if result.stage == .Mesh and not isRead
+    {
+        held = target.element
+        completeType(program, held)
+        memory = program.types.storageKind(held) != .Struct
+                 ? .Triangles
+                 : hasPosition(program, held) ? IrShaderMemory.Vertices : .Primitives
+    }
+
+    if result.layoutOf(memory) != NoValue
+    {
+        return "two parameters for the same thing that a stage gives to the next one"
+    }
+
+    let layout = layoutOf(program, pointer.element)
+    if layout == NoValue
+    {
+        return "a pointer to something else than numbers, vectors, arrays and structures in its entry point"
+    }
+
+    let first = cast(u32, program.module.device.fields.count)
+    result.parameters.add(IrShaderParameter{memory, layout, first})
+    if memory == .Payload
+    {
+        return ""
+    }
+
+    let element = program.module.device.layouts[layout].element
+    if memory != .Triangles
+    {
+        return addFields(program, held, element, memory, result)
+    }
+
+    program.module.device.fields.add(IrStageField{})
+    let corners = program.module.device.layouts[element]
+    return corners.kind == .Vector and corners.type == .I32 and corners.count == 3 ? "" : "triangles that are not vectors of three integers"
 }
 
 // Describes what an entry point returns, and returns what is wrong with it, or nothing.
 private func addOutputs(program: *Program, info: FunctionInfo, result: *IrShader)->string
 {
-    if result.stage != .Vertex and result.stage != .Fragment
+    if hasWorkgroups(result.stage)
     {
-        return "a compute entry point that returns a value"
+        return result.stage == .Compute ? "a compute entry point that returns a value" : "a task or a mesh entry point that returns a value"
     }
 
     let type   = info.returnType
@@ -209,7 +282,7 @@ private func addOutputs(program: *Program, info: FunctionInfo, result: *IrShader
     result.parameters.add(IrShaderParameter{.Outputs, layout, first})
     if program.types.storageKind(type) == .Struct
     {
-        return addFields(program, type, layout, .Outputs, result.stage)
+        return addFields(program, type, layout, .Outputs, result)
     }
 
     // A lone value is the first color.
@@ -218,12 +291,14 @@ private func addOutputs(program: *Program, info: FunctionInfo, result: *IrShader
 }
 
 // Describes the fields of a structure that goes from a stage to the next one, and returns what is wrong, or nothing.
-private func addFields(program: *Program, type: TypeId, layout: u32, memory: IrShaderMemory, stage: IrStage)->string
+private func addFields(program: *Program, type: TypeId, layout: u32, memory: IrShaderMemory, result: *IrShader)->string
 {
-    let shape       = deref program.types.structOf(type)
-    let whole       = program.module.device.layouts[layout]
-    var next        = 0_u32
-    var hasPosition = false
+    let stage    = result.stage
+    let shape    = deref program.types.structOf(type)
+    let whole    = program.module.device.layouts[layout]
+    let isMany   = memory == .Vertices or memory == .Primitives
+    var next     = isMany ? result.locations : 0_u32
+    var isPlaced = false
     for i in shape.fieldCount
     {
         let field  = program.types.fields[shape.firstField + i]
@@ -244,7 +319,7 @@ private func addFields(program: *Program, type: TypeId, layout: u32, memory: IrS
         }
 
         let isPosition = added.role == .Position or added.role == .StrictPosition
-        hasPosition = hasPosition or isPosition
+        isPlaced = isPlaced or isPosition
         if isPosition and (part.kind != .Vector or part.type != .F32 or part.count != 4)
         {
             return "a position that is not a vector of four floats"
@@ -260,18 +335,51 @@ private func addFields(program: *Program, type: TypeId, layout: u32, memory: IrS
             return "a depth that is not a float that a fragment entry point gives"
         }
 
+        if added.role == .PrimitiveIndex and (memory != .Primitives or part.kind != .Scalar or part.type != .I32)
+        {
+            return "a primitive index that is not an integer that a mesh entry point gives to each triangle"
+        }
+
+        if added.role == .PerPrimitive and (memory == .Outputs or memory == .Vertices)
+        {
+            return "a value for a whole triangle in what a vertex or a fragment gives"
+        }
+
         if hasLocation(added.role)
         {
             // Integers are the same for the whole triangle.
-            added.role     = number.type != .F32 ? .Flat : added.role
+            added.role = memory == .Primitives ? .PerPrimitive :
+                         number.type != .F32 and added.role != .PerPrimitive ? .Flat : added.role
             added.location = given.count == 2 and given[1] != Swag.U32.Max ? given[1] : next
-            next           = added.location + (part.kind == .Array ? part.count : 1)
+            next = added.location + (part.kind == .Array ? part.count : 1)
         }
 
         program.module.device.fields.add(added)
     }
 
-    return stage == .Vertex and memory == .Outputs and not hasPosition ? "a vertex entry point that gives no position" : ""
+    // The vertices of a mesh and its triangles share the numbers.
+    if isMany
+    {
+        result.locations = next
+    }
+
+    return stage == .Vertex and memory == .Outputs and not isPlaced ? "a vertex entry point that gives no position" : ""
+}
+
+// Returns whether a field of a structure is the place of a vertex.
+private func hasPosition(program: *Program, type: TypeId)->bool
+{
+    let shape = deref program.types.structOf(type)
+    for i in shape.fieldCount
+    {
+        let given = numbersOf(program, program.types.fields[shape.firstField + i].uses, "ShaderField")
+        if given.count != 0 and (given[0] == cast(u32, IrFieldRole.Position) or given[0] == cast(u32, IrFieldRole.StrictPosition))
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns whether a structure says what one of its fields is for the stages of a device.

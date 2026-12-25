@@ -873,6 +873,72 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(loads[1] == loads[0] + 4 + 1)
 }
 
+// A task tells how many meshes to run and what they get, and a mesh gives its vertices, its triangles and what they have.
+#test
+{
+    let report = shaders("""
+            struct Payload { rows: [8] F32x4 }
+            struct Vertex { #[Swag.ShaderField(.Position)] place: F32x4; color: F32x3; layer: u32 }
+            struct Primitive { #[Swag.ShaderField(.PrimitiveIndex)] number: u32; tint: F32x4 }
+            struct Fragment
+            {
+                #[Swag.ShaderField(.Position)] place: F32x4
+                color: F32x3
+                layer: u32
+                #[Swag.ShaderField(.PerPrimitive)] tint: F32x4
+            }
+
+            #[Swag.Shader(.Task), Swag.Workgroup(8)]
+            func launch(push: Push, payload: *Payload)
+            {
+                let lane = Gpu.localInvocationIndex()
+                payload.rows[lane] = Gpu.readBuffer!{F32x4}(0, 2, push.source)[lane]
+                Gpu.emitMeshTasks([push.count, 1, 1])
+            }
+
+            #[Swag.Shader(.Mesh), Swag.Workgroup(4)]
+            func build(push: Push, payload: *const Payload, vertices: *[12] Vertex, triangles: *[4] U32x3, primitives: *[4] Primitive)
+            {
+                let lane = Gpu.localInvocationIndex()
+                let row  = payload.rows[Gpu.workgroupId().x]
+                Gpu.setMeshOutputs(12, 4)
+                for corner in 3_u32
+                {
+                    let vertex = ref (deref vertices)[lane * 3 + corner]
+                    vertex.place = row * cast(f32, corner)
+                    vertex.color = row.xyz
+                    vertex.layer = push.count
+                }
+
+                (deref triangles)[lane] = [lane * 3, lane * 3 + 1, lane * 3 + 2]
+                let primitive = ref (deref primitives)[lane]
+                primitive.number = lane
+                primitive.tint   = row
+            }
+
+            #[Swag.Shader(.Fragment)]
+            func paint(#[Swag.StageInput] input: Fragment)->F32x4
+            {
+                let color: F32x4 = [input.color, cast(f32, input.layer + Gpu.primitiveIndex())]
+                return color * input.tint
+            }
+        """)
+    Swag.require(report.shaders.count == 3)
+    Swag.require(report.count(.EmitMeshTasks) == 1 and
+                 report.count(.Return) == 0 and
+                 report.count(.Unreachable) == 0)
+    let mesh = ShaderReport{shaders: [report.shaders[1]]}
+    Swag.require(mesh.count(.SetMeshOutputs) == 1)
+    for ref shader in report.shaders
+    {
+        Swag.require(shader.statistics.wordAccesses == 0)
+    }
+
+    // Both stages know each value by the same number: those of a triangle follow those of a vertex.
+    Swag.require(Slice.equals(numbersOf(ref report.shaders[1], .Location).toSlice(), [0_u32, 1, 2]))
+    Swag.require(Slice.equals(numbersOf(ref report.shaders[2], .Location).toSlice(), [0_u32, 0, 1, 2]))
+}
+
 // The programs that the design measures compile, with every address followed.
 #test
 {
@@ -886,6 +952,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let material   = #include("../../../../../../docs/design/shaders/measures/material.swg")
     let textures   = #include("../../../../../../docs/design/shaders/measures/textures.swg")
     let rays       = #include("../../../../../../docs/design/shaders/measures/rays.swg")
+    let meshlets   = #include("../../../../../../docs/design/shaders/measures/meshlets.swg")
     for text in [
         cast(string, lights),
         cast(string, cull),
@@ -896,7 +963,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         cast(string, tonemap),
         cast(string, material),
         cast(string, textures),
-        cast(string, rays)]
+        cast(string, rays),
+        cast(string, meshlets)]
     {
         let report = compileShaders(text)
         for ref shader in report.shaders
@@ -919,6 +987,13 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         ("struct P { x: u32 }\n#[Swag.Shader(.Vertex)] func f()->P => {1}", "a shader cannot have a vertex entry point that gives no position"),
         ("#[Swag.Shader(.Vertex)] func f() {}", "a shader cannot have a vertex entry point that gives no position"),
         ("struct P { #[Swag.ShaderField(.Position)] x: u32 }\n#[Swag.Shader(.Vertex)] func f()->P => {1}", "a shader cannot have a position that is not a vector of four floats"),
+        ("#[Swag.Shader(.Task)] func f()->u32 { return 1 }", "a shader cannot have a task or a mesh entry point that returns a value"),
+        ("#[Swag.Shader(.Task)] func f(x: *const u32) { discard x }", "a shader cannot have a pointer to a constant in a task entry point"),
+        ("#[Swag.Shader(.Mesh)] func f(x: *u32) { discard x }", "a shader cannot have a pointer to something else than an array in what a mesh entry point gives"),
+        ("#[Swag.Shader(.Mesh)] func f(x: *[4] #simd [3] u32) { discard x }", "a shader cannot have a mesh entry point without a parameter for its vertices and one for its triangles"),
+        ("#[Swag.Shader(.Mesh)] func f(x: *[4] #simd [2] u32) { discard x }", "a shader cannot have triangles that are not vectors of three integers"),
+        ("#[Swag.Shader(.Mesh)] func f(x, y: *[4] #simd [3] u32) { discard x; discard y }", "a shader cannot have two parameters for the same thing that a stage gives to the next one"),
+        ("struct V { #[Swag.ShaderField(.Position)] p: #simd [4] f32 }\nstruct P { x: f32 }\n#[Swag.Shader(.Mesh)] func f(v: *[4] V, t: *[2] #simd [3] u32, p: *[4] P) { discard v; discard t; discard p }", "a shader cannot have two arrays of different lengths for the triangles of a mesh"),
         ("struct P { x: f64 }\n#[Swag.Shader(.Fragment)] func f(#[Swag.StageInput] a: P) { discard a }", "a shader cannot have a field that goes from a stage to another one and is not a number of 32 bits, a vector or an array of them")]
     {
         let report = lowerShaderText(it.item0)
@@ -941,6 +1016,9 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         let told   = report.shaders.isEmpty() ? report.message.toString() : report.shaders[0].failure.toString()
         Swag.require(told == it.item1, told)
     }
+
+    let endless = lowerShaderText("#[Swag.Shader(.Task)] func f() {}")
+    Swag.require(endless.shaders[0].failure == "a task that can end without 'Swag.Gpu.emitMeshTasks'")
 
     let report = lowerShaderText("""
             struct Push { depth, target: u32 }

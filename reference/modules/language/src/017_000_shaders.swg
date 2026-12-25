@@ -324,6 +324,73 @@ func countPositive(push: CountPush)
 }
 
 /**
+# Task and Mesh Stages
+
+A '.Mesh' entry point replaces the vertex stage. Its invocations run by workgroups, and each
+workgroup gives some vertices and triangles. A '.Task' entry point can come before it, to tell
+how many of these workgroups to run.
+
+They return nothing, and write behind parameters that are pointers. The type of each one tells
+what it is:
+
+- '*T' is what a task gives to the meshes that it starts, which get it as a '*const T'.
+- '*[N] T' is at most 'N' vertices, when a field of 'T' is a position.
+- '*[N] #simd [3] u32' is at most 'N' triangles, each one the places of its vertices.
+- '*[N] T' of another structure is what each triangle has of its own. A fragment reads such a
+  value in a field that is '.PerPrimitive'.
+
+'Swag.Gpu.setMeshOutputs' tells how many vertices and triangles there are, before the first one
+is written. 'Swag.Gpu.emitMeshTasks' ends a task.
+*/
+
+struct BladePush
+{
+    blades, count: u32     // The buffer of the blades of grass, and how many it has
+}
+
+struct BladeTasks
+{
+    first: u32
+}
+
+struct BladeSide
+{
+    color: #simd [4] f32
+}
+
+#[Swag.Shader(.Task)]
+func launchBlades(push: BladePush, payload: *BladeTasks)
+{
+    let group = Swag.Gpu.workgroupId().x * 16
+    payload.first = group
+    Swag.Gpu.emitMeshTasks([Swag.min(push.count - group, 16), 1, 1])
+}
+
+#[Swag.Shader(.Mesh)]
+func buildBlade(push: BladePush, payload: *const BladeTasks, vertices: *[3] DiscVarying, triangles: *[1] #simd [3] u32, sides: *[1] BladeSide)
+{
+    let index = payload.first + Swag.Gpu.workgroupId().x
+    let foot  = Swag.Gpu.readBuffer!{#simd [4] f32}(0, 2, push.blades)[index]
+    Swag.Gpu.setMeshOutputs(3, 1)
+    for corner in 3_u32
+    {
+        let side   = cast(f32, corner) - 1
+        let vertex = ref (deref vertices)[corner]
+        vertex.position = [foot.x + side * 0.01, corner == 1 ? foot.y + foot.w : foot.y, foot.z, 1]
+        vertex.local    = [side, 0]
+    }
+
+    (deref triangles)[0]   = [0, 1, 2]
+    (deref sides)[0].color = [0.1, 0.5 + foot.w, 0.1, 1]
+}
+
+#test
+{
+    Swag.require(Swag.shaderOf(launchBlades).stage == .Task)
+    Swag.require(Swag.shaderOf(buildBlade).stage == .Mesh)
+}
+
+/**
 # Exact Floats
 
 In a shader, the compiler can change the order of a sum, and the driver of the device can merge

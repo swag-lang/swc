@@ -517,12 +517,234 @@ private func longestTests(function: *IrFunction, block: u32)->u32
                 }
             }
 
-            // Three constants are compared: once each, or nearly when many paths are left.
+            // Three constants are compared: once or twice each, however many tests there are.
             if not isWritten
             {
                 let tests = longestTests(ref module.functions[0], 0)
-                Swag.require(tests <= 4, Format.toString("seed %: % tests", seed, tests).toString())
+                Swag.require(tests <= 6, Format.toString("seed %: % tests", seed, tests).toString())
             }
+        }
+    }
+}
+
+// Writes blocks that each go to one of two later ones, or back to an earlier one, by a test of variables that they also write.
+//
+// The function returns what the paths computed. The parameters are three small numbers.
+private func addPaths(module: *IrModule, dice: *IrDice, count: u32)
+{
+    var b = IrWriter.start(module, "paths", .I64, [.I64, .I64, .I64])
+    var values: Array!{u32}     // The parameters, then the variables
+    values.add([0_u32, 1, 2])
+    for i in 3_u32
+    {
+        let variable = b.value(.I64)
+        b.copy(variable, i)
+        values.add(variable)
+    }
+
+    let place = b.op(.SlotAddress, .I64, b.slot(8))
+    b.store(.I64, place, 0)
+    let sum  = b.value(.I64)
+    let left = b.value(.I64)
+    let held = b.value(.I8)
+    b.copy(sum, b.integer(.I64, 1))
+    b.copy(left, b.integer(.I64, 6))
+    b.copy(held, b.op(.Eq, .I64, 0, 1))
+    var blocks: Array!{u32}
+    for count + 1
+    {
+        blocks.add(b.addBlock())
+    }
+
+    // The same tests come again.
+    var pool: [3] {value: u32, bits: u32}
+    for ref it in pool
+    {
+        deref it = {values[dice.below(values.count)], dice.below(3)}
+    }
+
+    let end = blocks[count]
+    b.jump(blocks[0])
+    for i in count
+    {
+        b.begin(blocks[i])
+        if dice.chance(40)
+        {
+            b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 7)), b.integer(.I64, i)))
+        }
+
+        if dice.chance(30)
+        {
+            let target = values[3 + dice.below(3)]
+            switch dice.below(4)
+            {
+            case 0:  b.copy(target, b.integer(.I64, dice.below(3)))
+            case 1:  b.copy(target, values[dice.below(3)])
+            case 2:  b.copy(target, b.op(.Load, .I64, place))
+            default: b.store(.I64, place, dice.chance(50) ? b.integer(.I64, dice.below(3)) : target)
+            }
+        }
+
+        let known = pool[dice.below(3)]
+        let isOld = dice.chance(60)
+        let first = isOld ? known.value : values[dice.below(values.count)]
+        let other = isOld ? b.integer(.I64, known.bits) : dice.chance(70) ? b.integer(.I64, dice.below(3)) : values[dice.below(values.count)]
+        var test  = b.op(dice.chance(50) ? .Eq : .Ne, .I64, first, other)
+        if dice.chance(20)
+        {
+            b.copy(held, test)
+        }
+
+        test = dice.chance(20) ? held : test
+
+        // Many blocks have only one way in. What goes back counts the turns.
+        let next   = blocks[i + 1]
+        let isBack = dice.chance(20)
+        let away   = isBack ? b.addBlock() : blocks[i + 1 + dice.below(Swag.min(6, count - i))]
+        let isNext = dice.chance(50)
+        b.branch(test, isNext ? next : away, isNext ? away : next)
+        if isBack
+        {
+            b.begin(away)
+            b.copy(left, b.op(.Sub, .I64, left, b.integer(.I64, 1)))
+            b.branch(b.op(.Eq, .I64, left, b.integer(.I64, 0)), end, blocks[dice.below(i + 1)])
+        }
+    }
+
+    b.begin(end)
+    for i in 3_u32
+    {
+        b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 5)), values[3 + i]))
+    }
+
+    b.ret(sum)
+}
+
+// Skips the tests of `function` alone, without the passes that make its loops regular.
+private func skipTests(function: *IrFunction)
+{
+    var graph:    FlowGraph
+    var threader: JumpThreader
+    var cfg:      CfgSimplifier
+    threader.start()
+    for 4
+    {
+        graph.build(function)
+        if not threader.run(function, ref graph)
+        {
+            break
+        }
+
+        graph.forgetValues()
+        discard cfg.run(function)
+    }
+}
+
+// The tests that the paths skip are the ones whose result they know, whatever order the blocks were changed in.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Paths = func(u64, u64, u64)->u64
+
+    for seed in seedCount(800)
+    {
+        var module: IrModule
+        var dice = IrDice{seed}
+        addPaths(ref module, ref dice, 4 + dice.below(14))
+        let isAlone = seed % 4 != 0
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        let source = module
+        if isAlone
+        {
+            skipTests(ref module.functions[0])
+        }
+        else
+        {
+            optimizeModule(ref module)
+        }
+
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        let expected = expect JitProgram.compile(ref source)
+        let found    = expect JitProgram.compile(ref module)
+        for i in 27_u64
+        {
+            let a = i % 3
+            let b = i / 3 % 3
+            let c = i / 9
+            let x = cast(Paths, expected.address(0))(a, b, c)
+            let y = cast(Paths, found.address(0))(a, b, c)
+            Swag.require(x == y, Format.toString("seed %, % % %: % and not %", seed, a, b, c, y, x).toString())
+        }
+    }
+}
+
+// Writes tests that follow each other, where the fourth one repeats the first, and the last one repeats the third.
+//
+// The third one reads a variable that the second one chose. The parameters are the numbers that the first two and the fifth
+// ones compare, then what the variable holds.
+private func addRepeats(module: *IrModule)
+{
+    var b    = IrWriter.start(module, "repeats", .I64, [.I64, .I64, .I64, .I64])
+    let zero = b.integer(.I64, 0)
+    let one  = b.integer(.I64, 1)
+    let held = b.value(.I64)
+    var steps: [7] u32
+    for ref it in steps
+    {
+        deref it = b.addBlock()
+    }
+
+    let other = b.addBlock()
+    let end   = b.addBlock()
+    b.branch(b.op(.Eq, .I64, 0, one), steps[0], end)
+    b.begin(steps[0])
+    b.copy(held, 3)
+    b.branch(b.op(.Eq, .I64, 1, one), other, steps[1])
+    b.begin(other)
+    b.copy(held, b.op(.Mul, .I64, 3, b.integer(.I64, 5)))
+    b.jump(steps[1])
+    b.begin(steps[1])
+    b.branch(b.op(.Eq, .I64, held, zero), steps[2], end)
+    b.begin(steps[2])
+    b.branch(b.op(.Eq, .I64, 0, one), steps[3], end)
+    b.begin(steps[3])
+    b.branch(b.op(.Eq, .I64, 2, one), steps[4], end)
+    b.begin(steps[4])
+    b.branch(b.op(.Eq, .I64, held, zero), steps[5], steps[6])
+    b.begin(steps[5])
+    b.ret(b.integer(.I64, 10))
+    b.begin(steps[6])
+    b.ret(b.integer(.I64, 20))
+    b.begin(end)
+    b.ret(b.integer(.I64, 30))
+}
+
+// A test that is no longer on the way that a path took does not tell which one it was.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Repeats = func(u64, u64, u64, u64)->u64
+
+    for isAlone in [false, true]
+    {
+        var module: IrModule
+        addRepeats(ref module)
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        if isAlone
+        {
+            skipTests(ref module.functions[0])
+        }
+        else
+        {
+            optimizeModule(ref module)
+        }
+
+        let program = expect JitProgram.compile(ref module)
+        for i in 16_u64
+        {
+            let isEnd = i & 5 != 5 or i & 8 != 0
+            let found = cast(Repeats, program.address(0))(i & 1, i >> 1 & 1, i >> 2 & 1, i >> 3)
+            Swag.require(found == (isEnd ? 30_u64 : 10), Format.toString("% gives %", i, found).toString())
         }
     }
 }

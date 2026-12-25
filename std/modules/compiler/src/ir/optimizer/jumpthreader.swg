@@ -267,8 +267,8 @@ private impl JumpThreader
                 return tested
             }
 
-            // The same comparison, or the opposite one.
-            if .isStable(inst.dst)
+            // The same comparison, or the opposite one. The path can go around a loop and change what it compares.
+            if .isStable(inst.dst) and .isKept(function, inst.a) and .isKept(function, inst.b)
             {
                 let decided = .testedBefore(function, graph, before, inst.dst, inst)
                 if decided.isKnown
@@ -569,7 +569,13 @@ private impl JumpThreader
         var next     = .join
         for MaxSteps
         {
-            let last    = function.terminatorOf(block)
+            let last = function.terminatorOf(block)
+            if last.op == .Branch and last.a != next and last.b != next
+            {
+                // This way was threaded already, and leads to a new block.
+                return {}
+            }
+
             let it      = function.blocks[block]
             var at      = it.first + it.count - 1
             var isFound = last.op != .Branch or last.a == last.b
@@ -650,6 +656,12 @@ private impl JumpThreader
         }
 
         return NoValue
+    }
+
+    // Tells whether `value` always holds the same number from the test that found it to the end of the path.
+    mtd isKept(function: *IrFunction, value: u32)->bool
+    {
+        return .isFixed(value) and (not .isWritten(value) or .constantOf(function, value).isKnown)
     }
 
     mtd const isWritten(value: u32)->bool

@@ -107,3 +107,57 @@ private func unevenDocument()->String
     Swag.require(view.isWindowed() and view.layout.documentHeight > 400)
     Swag.require(smallest > view.layout.documentHeight * 2, Format.toString("%", smallest))
 }
+
+// One wheel step a little taller than the viewport reads on from the text on screen. The first
+// window estimates this page several times taller than it is, so a place taken from the size of the
+// file alone names a passage already read.
+#test
+{
+    var source: String = "<html><body>"
+    for index in 30_000
+    {
+        source += Format.toString("<p>Paragraph % carries enough words to fill a line of the page and then a bit more.</p>\n", index)
+    }
+
+    source += "</body></html>"
+    let fileName = Testing.tempFilePath("gui_html_wheel_", ".html")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, source)
+
+    var host: Testing.HeadlessHost
+    host.setup(500, 400)
+    let view = HtmlView.createFile(ref host.root, fileName)
+    view.resize(500, 400)
+    view.applyLayout()
+    Swag.require(view.isWindowed())
+
+    let settle = func|view, host = ref host|()
+    {
+        for 4000 where view.isLoading() or view.loadTimer
+        {
+            Swag.drainWork()
+            host.pump()
+            if view.loadTimer
+            {
+                host.fireTimer(view.loadTimer)
+            }
+
+            discard host.render(view)
+        }
+
+        discard host.render(view)
+        host.pump()
+        host.finishAnimations()
+    }
+
+    settle()
+    var last = view.virtualAnchor().offset
+    for count in 300
+    {
+        host.mouseWheel({200, 200}, -10)
+        settle()
+        let anchor = view.virtualAnchor()
+        Swag.require(anchor.found and anchor.offset >= last, Format.toString("wheel % reads % after %", count, anchor.offset, last).toString())
+        last = anchor.offset
+    }
+}

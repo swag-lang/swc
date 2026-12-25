@@ -12,6 +12,12 @@ using Core
 // The result of an addition of integers does not depend on the order of its terms. The processor runs several turns at
 // once, and each one only needs `e` from the turn before: what depends on it is added last. This is only done in a loop
 // of one block, when a turn can then start sooner after another one.
+//
+// ```text
+// t = (a < b ? a : b) + 1                 t = a < b ? a + 1 : b + 1
+// ```
+//
+// In the same way, what is added to a choice is added to both values while they are compared.
 struct ChainShortener
 {
     private
@@ -71,6 +77,13 @@ impl ChainShortener
             }
 
             if .shorten(function, function.blocks[i])
+            {
+                .replace(function, i)
+                .describe(function)
+                isChanged = true
+            }
+
+            while .addFirst(function, function.blocks[i])
             {
                 .replace(function, i)
                 .describe(function)
@@ -186,6 +199,76 @@ private impl ChainShortener
         swap(ref .code, ref .added)
         .times.resize(function.values.count)
         return .growthOf(function, .code.toSlice()) < before
+    }
+
+    // Writes in `code` the block with one constant added before a choice instead of after. Returns false when no turn starts
+    // sooner this way.
+    mtd addFirst(function: *IrFunction, block: IrBlock)->bool
+    {
+        let before = .growthOf(function, function.code[block.first until block.first + block.count])
+        for at in block.first until block.first + block.count
+        {
+            let sum  = function.code[at]
+            let home = sum.op == .Add and isLink(ref sum) ? .homes[sum.a] : NoValue
+            if home == NoValue or
+               home == Several or
+               home < block.first or
+               home >= at or
+               .uses[sum.a] != 1 or
+               function.code[home].op != .Select or
+               not .isConstant(function, sum.b) or
+               not .isKept(function, home, at)
+            {
+                continue
+            }
+
+            let count  = function.values.count
+            let choice = function.code[home]
+            let yes    = function.addValue(sum.type)
+            let no     = function.addValue(sum.type)
+            .code.clear()
+            .code.add(rangeOf(ref function.code, block.first, home - block.first))
+            .code.add(rangeOf(ref function.code, home + 1, at - home - 1))
+            .code.add(IrInst{.Add, sum.type, yes, choice.a, sum.b, sum.position})
+            .code.add(IrInst{.Add, sum.type, no, choice.b, sum.b, sum.position})
+            .code.add(IrInst{.Select, sum.type, sum.dst, yes, no, choice.position, imm: choice.imm})
+            .code.add(function.code[at + 1 until block.first + block.count])
+            .times.resize(function.values.count)
+            if .growthOf(function, .code.toSlice()) < before
+            {
+                return true
+            }
+
+            function.values.resize(count)
+        }
+
+        return false
+    }
+
+    mtd isConstant(function: *const IrFunction, value: u32)->bool
+    {
+        let home = .homes[value]
+        return home != NoValue and home != Several and function.code[home].op == .Const
+    }
+
+    // Tells whether what the instruction at `home` reads is the same at `at`.
+    mtd isKept(function: *IrFunction, home, at: u32)->bool
+    {
+        for i in home + 1 until at where writesValue(ref function.code[i])
+        {
+            var isRead = false
+            visitReads(function, ref function.code[home])
+            {
+                isRead = isRead or deref operand == function.code[i].dst
+            }
+
+            if isRead
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Finds what the chain that ends at `at` joins, from the operands of instruction `from`.

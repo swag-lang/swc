@@ -189,48 +189,48 @@ struct Explorer
 
     late
     {
-        window:         *ViewerWindow
-        header:         *Wnd
-        tools:          *StackLayoutCtrl
-        address:        *PathBar
-        title:          *Label
-        status:         *Label
-        failure:        *ViewerErrorView
-        extractAll:     *IconButton
-        modeMenu:       *IconButton     // Opens the Explorer's view options.
-        sortButton:     *IconButton     // Opens the sort choices for the tiles.
-        pinFolder:      *IconButton
-        paneForm:       *PaneSelector     // Tree, Folder or File.
-        linkButton:     *IconButton       // The link of the pane, which starts its foot.
-        moreButton:     *IconButton       // The other actions of the pane, among them adding one.
-        closeButton:    *IconButton       // Closes the pane.
-        backButton:     *IconButton
-        forwardButton:  *IconButton
-        upButton:       *IconButton
-        searchButton:   *IconButton
-        kindChip:       *ExplorerChip
-        queryChip:      *ExplorerChip     // The name looked for.
-        scopeChip:      *ExplorerChip     // Says the query looks below the folder.
-        foot:           *Wnd
-        footLabel:      *Label
-        footSpace:      *Label     // The room left on the volume, at the end of the foot.
-        openLink:       *IconButton
-        compareLink:    *IconButton
-        stopLink:       *IconButton
-        skippedLink:    *IconButton     // Opens the places a search did not enter.
-        filesLink:      *IconButton     // Lists or hides the files of the tree.
-        emptyBelow:     *IconButton     // The two ways out of an empty filter result.
-        emptyClear:     *IconButton
-        filter:         *EditBox
-        list:           *ListCtrl
-        archiveHeader:  *Header
-        scroll:         *ScrollWnd
-        grid:           *ExplorerGrid
+        window:        *ViewerWindow
+        header:        *Wnd
+        tools:         *StackLayoutCtrl
+        address:       *PathBar
+        title:         *Label
+        status:        *Label
+        failure:       *ViewerErrorView
+        extractAll:    *IconButton
+        modeMenu:      *IconButton     // Opens the Explorer's view options.
+        sortButton:    *IconButton     // Opens the sort choices for the tiles.
+        pinFolder:     *IconButton
+        paneForm:      *PaneSelector     // Tree, Folder or File.
+        linkButton:    *IconButton       // The link of the pane, which starts its foot.
+        moreButton:    *IconButton       // The other actions of the pane, among them adding one.
+        closeButton:   *IconButton       // Closes the pane.
+        backButton:    *IconButton
+        forwardButton: *IconButton
+        upButton:      *IconButton
+        searchButton:  *IconButton
+        kindChip:      *ExplorerChip
+        queryChip:     *ExplorerChip     // The name looked for.
+        scopeChip:     *ExplorerChip     // Says the query looks below the folder.
+        foot:          *Wnd
+        footLabel:     *Label
+        footSpace:     *Label     // The room left on the volume, at the end of the foot.
+        openLink:      *IconButton
+        compareLink:   *IconButton
+        stopLink:      *IconButton
+        skippedLink:   *IconButton     // Opens the places a search did not enter.
+        filesLink:     *IconButton     // Lists or hides the files of the tree.
+        emptyBelow:    *IconButton     // The two ways out of an empty filter result.
+        emptyClear:    *IconButton
+        filter:        *EditBox
+        list:          *ListCtrl
+        archiveHeader: *Header
+        scroll:        *ScrollWnd
+        grid:          *ExplorerGrid
     }
 
-    lockMark:              maybe *IconButton    // Says the folder is read in private.
-    storeMark:             maybe *IconButton    // Says the folder is a File Store.
-    readButton:            maybe *IconButton    // Goes back to reading the document listed here.
+    lockMark:              maybe *IconButton     // Says the folder is read in private.
+    storeMark:             maybe *IconButton     // Says the folder is a File Store.
+    readButton:            maybe *IconButton     // Goes back to reading the document listed here.
     detailNameWidth:       f32
     density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
     columnsRoom:           f32     // The width of the page the Details columns were fitted to.
@@ -348,7 +348,7 @@ func kindFilterIcon(filter: ExplorerKindFilter)->ThemeIcons
 impl Explorer
 {
     // The air between a pane and its edges, the same at every width: a pane fills the room it has.
-    const PageMargin       = 12.0
+    const PageMargin = 12.0
 
     // The size the title of an album is set in.
     const TitleFontSize    = 36_u32
@@ -1226,8 +1226,8 @@ impl Explorer
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        .modeMenu.toolTip       = text.explore_View
-        .searchButton.toolTip   = text.ui_FilterFiles
+        .modeMenu.toolTip     = text.explore_View
+        .searchButton.toolTip = text.ui_FilterFiles
         .paneForm.refresh()
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()

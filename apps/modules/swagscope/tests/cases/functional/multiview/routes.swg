@@ -455,8 +455,8 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.surface.surfaceToScreen(ref over)
     host.moveMouse(over)
     Swag.require(closeMiddle.isLocallyVisible() and middle.paneBar.more.isLocallyVisible())
-    let closePoint  = closeMiddle.surfaceRect().center()
-    let target      = host.surfaceWnd.windowAt(closePoint.x, closePoint.y)
+    let closePoint = closeMiddle.surfaceRect().center()
+    let target     = host.surfaceWnd.windowAt(closePoint.x, closePoint.y)
     Swag.require(target == closeMiddle, Format.toString("hit '%' at %", target?.id orelse "", closePoint))
     Swag.require(closeMiddle.id == "scope.pane.close")
 
@@ -512,7 +512,9 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let area = pdf.documentArea()
     Swag.require(pdf.runCommand(ViewerCommands.Information))
     host.pump()
-    Swag.require(pdf.informationOpen() and pdf.infoSheet.isLocallyVisible() and not picture.infoSheet.isLocallyVisible())
+    Swag.require(pdf.informationOpen() and
+                 pdf.infoSheet.isLocallyVisible() and
+                 not picture.infoSheet.isLocallyVisible())
     Swag.require(pdf.documentArea() == area)
 
     workspace.selectView(0)

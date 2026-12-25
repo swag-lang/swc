@@ -166,6 +166,7 @@ impl Explorer
         .sortButton.setQuietText(.sortLabel())
         .sortButton.resize(Math.ceil(.sortButton.itf.measureContent({}).x), ControlSize)
         .searchButton.show(listing)
+
         // Among several panes, only the one the keys act on, or under the pointer, offers its
         // actions; an open search keeps its own.
         let acting = .window.paneActsShown() or open
@@ -180,6 +181,7 @@ impl Explorer
 
         .moreButton.show(acting and (.window.workspace != null or space >= 420))
         .closeButton.show(acting and (.window.workspace?.scene()?.views.count orelse 0) > 1)
+
         // A field or a filter chip needs the room the names of the forms would take.
         let filtering = listing and (open or query.count != 0 or .hasKindFilter())
         .paneForm.refresh(space < (filtering ? 960 : 640), folded: space < PaneSelector.FoldWidth)
@@ -241,7 +243,9 @@ impl Explorer
             .paneForm.hide()
         }
 
-        .searchButton.show(listing and acting and (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
+        .searchButton.show(listing and
+                           acting and
+                           (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
         .tools.computeLayout()

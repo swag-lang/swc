@@ -196,31 +196,31 @@ func viewerChoiceDetail(key: string, recommended: bool)->string
     let text = appStrings()
     switch
     {
-    case recommended:                                         return text.scene_ViewRecommended
-    case key == "binary" or key == "hex":                     return text.scene_ViewBytes
-    case key == "code" or key == "text":                      return text.scene_ViewRaw
-    case key == "archive":                                return text.scene_ViewArchive
-    case key == "comic":                                  return text.scene_ViewComic
-    case key == "docx" or key == "odt" or key == "rtf":   return text.scene_ViewDocument
-    case key == "pdf":                                    return text.scene_ViewPdf
-    case key == "epub":                                   return text.scene_ViewBook
-    case key == "font":                                   return text.scene_ViewFont
-    case key == "html":                                   return text.scene_ViewPage
-    case key == "markdown":                               return text.scene_ViewMarkdown
-    case key == "notebook":                               return text.scene_ViewNotebook
-    case key == "image":                                  return text.scene_ViewPicture
-    case key == "video":                                  return text.scene_ViewFilm
-    case key == "sound":                                  return text.scene_ViewSound
-    case key == "midi":                                   return text.scene_ViewMidi
-    case key == "model":                                  return text.scene_ViewModel
-    case key == "xlsx" or key == "ods":                   return text.scene_ViewSheets
-    case key == "table":                                  return text.scene_ViewTable
-    case key == "pptx" or key == "odp":                   return text.scene_ViewSlides
-    case key == "odg":                                    return text.scene_ViewDrawing
-    case key == "shortcut":                               return text.scene_ViewShortcut
-    case key == "subtitle":                               return text.scene_ViewCaptions
-    case key == "trace":                                  return text.scene_ViewTrace
-    default:                                              return ""
+    case recommended:                     return text.scene_ViewRecommended
+    case key == "binary" or key == "hex": return text.scene_ViewBytes
+    case key == "code" or key == "text":  return text.scene_ViewRaw
+    case key == "archive":                return text.scene_ViewArchive
+    case key == "comic":                  return text.scene_ViewComic
+    case key == "docx" or key == "odt" or key == "rtf": return text.scene_ViewDocument
+    case key == "pdf":                    return text.scene_ViewPdf
+    case key == "epub":                   return text.scene_ViewBook
+    case key == "font":                   return text.scene_ViewFont
+    case key == "html":                   return text.scene_ViewPage
+    case key == "markdown":               return text.scene_ViewMarkdown
+    case key == "notebook":               return text.scene_ViewNotebook
+    case key == "image":                  return text.scene_ViewPicture
+    case key == "video":                  return text.scene_ViewFilm
+    case key == "sound":                  return text.scene_ViewSound
+    case key == "midi":                   return text.scene_ViewMidi
+    case key == "model":                  return text.scene_ViewModel
+    case key == "xlsx" or key == "ods":   return text.scene_ViewSheets
+    case key == "table":                  return text.scene_ViewTable
+    case key == "pptx" or key == "odp":   return text.scene_ViewSlides
+    case key == "odg":                    return text.scene_ViewDrawing
+    case key == "shortcut":               return text.scene_ViewShortcut
+    case key == "subtitle":               return text.scene_ViewCaptions
+    case key == "trace":                  return text.scene_ViewTrace
+    default: return ""
     }
 }
 
@@ -720,7 +720,7 @@ impl ViewerWindow
     private mtd showViewerChoicesMenu()
     {
         // Opens under the button of the pane bar, or else its path, or the caption button.
-        let menu   = .createViewerChoicesMenu()
+        let menu = .createViewerChoicesMenu()
         var button: *IconButton = .paneBar.choices
         if .isExploring() and .explorer
         {

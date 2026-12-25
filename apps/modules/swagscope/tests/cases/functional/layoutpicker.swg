@@ -204,4 +204,3 @@ using Core, Gui, Pixel
     host.finishAnimations()
     Swag.require(not workspace.activeDocument().paneBar.form.folded)
 }
-

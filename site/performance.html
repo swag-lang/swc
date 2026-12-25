@@ -41,7 +41,7 @@
 <tr><td>Correctness</td><td>Each program prints a checksum, the same for every compiler up to the last printed digits of floating-point sums</td></tr>
 </tbody>
 </table>
-<p>Release 0.1.1200 has a known defect that can make some <span class="code-inline">release</span> code wrong (std.compiler.089). The kernels here print the expected checksums.</p>
+<p>Release 0.1.1200 had a defect that could make some <span class="code-inline">release</span> code wrong, which 0.1.1201 corrects. The kernels here print the expected checksums.</p>
 <p>Kernels are the same algorithm written once per language, with plain loops and fixed-size global data. Swag is built in its <span class="code-inline">release</span> configuration. gcc and clang appear at <span class="code-inline">-O2</span> and at <span class="code-inline">-O3 -march=x86-64-v3</span>, rustc at <span class="code-inline">-C opt-level=3</span>, and Go with its default build.</p>
 <h2 id="Compile_time">Compile time</h2>
 <p>The edit-and-rebuild loop is dominated by how long the compiler takes on a project of ordinary size. This test builds one file of 4,000 independent functions, each a small loop of integer arithmetic, none of them inlined, then links an executable that calls all of them.</p>

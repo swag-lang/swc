@@ -355,7 +355,6 @@ impl ViewerWorkspace
             .sigPressed += func|workspace = me|(_) { workspace.showMediaTransport() }
             .hide()
         }
-
     }
 
     mtd createMediaLinkSheet()->*OptionSheet.View
@@ -554,7 +553,6 @@ impl ViewerWorkspace
                 player.setPlaying(playing)
             }
         }
-
     }
 
     mtd stopScene()
@@ -572,7 +570,6 @@ impl ViewerWorkspace
 
             ScenePlayer.from(view.document).stop()
         }
-
     }
 
     mtd scenePlayModeIs(mode: Viewer.PlayMode)->bool
@@ -658,6 +655,7 @@ impl ViewerWorkspace
         page.addHeading(text.scene_ExplorerSetups)
         page.addCommand(SceneCommands.ExplorerFile, workspace.activeDocument())
         page.addCommand(SceneCommands.ExplorerExplorerFile, workspace.activeDocument())
+
         // The strip offers no other way in to a new pane.
         page.addAction(text.scene_PaneAdd,
                        func|workspace|() { workspace.activeDocument().showAddPaneMenu(ref workspace.mediaTransport.button) },

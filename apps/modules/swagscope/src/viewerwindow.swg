@@ -75,44 +75,44 @@ struct ViewerWindow
 
     late
     {
-        searchBar:                   *FloatingPanel
-        searchGroup:                 *Wnd
-        searchNavigation:            *Wnd
-        searchBox:                   *EditBox
-        searchCountLabel:            *Label
-        searchPrevious:              *IconButton
-        searchNext:                  *IconButton
-        searchCancelButton:          *IconButton
-        searchCloseButton:           *IconButton
-        searchOptionsButton:         *IconButton
-        searchResults:               *ViewerSearchResults
-        appearanceButton:            *AppearanceButton
-        windowMenuCaptionButton:     *CaptionButton
-        lens:                        *Lens.View
-        commandsCaptionButton:       *CaptionButton
-        information:                 *ViewerInformation
-        infoSheet:                   *InfoSheet
-        readingLine:                 *ViewerReadingLine
-        documentHost:                *Wnd
-        documentPanel:               *Wnd
-        paneBar:                     *PaneBar
-        mainSplitter:                *SplitterCtrl
-        outlinePanelPlaceholder:     *Wnd
-        sidePanelPlaceholder:        *Wnd
-        informationHost:             *Wnd
-        readingCover:                *Wnd
-        loadingOverlay:              *ViewerLoadingOverlay
-        searchOverlay:               *ViewerSearchOverlay
-        dropHighlight:               *FileDropHighlight
-        viewerBar:                   *FloatingPanel
-        home:                        *ViewerHome
+        searchBar:               *FloatingPanel
+        searchGroup:             *Wnd
+        searchNavigation:        *Wnd
+        searchBox:               *EditBox
+        searchCountLabel:        *Label
+        searchPrevious:          *IconButton
+        searchNext:              *IconButton
+        searchCancelButton:      *IconButton
+        searchCloseButton:       *IconButton
+        searchOptionsButton:     *IconButton
+        searchResults:           *ViewerSearchResults
+        appearanceButton:        *AppearanceButton
+        windowMenuCaptionButton: *CaptionButton
+        lens:                    *Lens.View
+        commandsCaptionButton:   *CaptionButton
+        information:             *ViewerInformation
+        infoSheet:               *InfoSheet
+        readingLine:             *ViewerReadingLine
+        documentHost:            *Wnd
+        documentPanel:           *Wnd
+        paneBar:                 *PaneBar
+        mainSplitter:            *SplitterCtrl
+        outlinePanelPlaceholder: *Wnd
+        sidePanelPlaceholder:    *Wnd
+        informationHost:         *Wnd
+        readingCover:            *Wnd
+        loadingOverlay:          *ViewerLoadingOverlay
+        searchOverlay:           *ViewerSearchOverlay
+        dropHighlight:           *FileDropHighlight
+        viewerBar:               *FloatingPanel
+        home:                    *ViewerHome
     }
 
     workspace:          maybe *ViewerWorkspace
-    folderCard:         maybe *FolderCard     // Stands in for a file in a pane given a folder.
-    cardFolder:         String                // The folder that card names, or empty.
+    folderCard:         maybe *FolderCard       // Stands in for a file in a pane given a folder.
+    cardFolder:         String                  // The folder that card names, or empty.
     cutPaneSource:      maybe *ViewerWindow     // The pane the last cut link came from, to restore it.
-    pathDragPath:       String                // Level of a breadcrumb under a press that may become a drag.
+    pathDragPath:       String                  // Level of a breadcrumb under a press that may become a drag.
     pathDragOrigin:     Math.Point
     thumbnailMode:      bool
     explorerActive:     bool
@@ -1282,7 +1282,7 @@ impl ViewerWindow
         .commandsCaptionButton.show(not .fullScreen)
         .windowMenuCaptionButton.show(not .fullScreen)
         .windowMenuCaptionButton.toolTip = text.scene_WindowMenu
-        .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
+        .commandsCaptionButton.toolTip   = Gui.strings().lens_Commands
         if .workspace and .workspace.tabs != null
         {
             .refreshPaneBar()
@@ -2006,14 +2006,13 @@ impl ViewerWindow
                 .sigPressed     += func|window = result|(_) { window.captionDocument().showWindowMenu() }
                 .sigPopupClosed += func|window = result|(_) { window.recentPopupOwner?.viewerRecentClosed() }
             }
-
         }
         else
         {
             let primary = workspace!.primary
-            result.windowMenuCaptionButton     = primary.windowMenuCaptionButton
-            result.commandsCaptionButton       = primary.commandsCaptionButton
-            result.appearanceButton            = primary.appearanceButton
+            result.windowMenuCaptionButton = primary.windowMenuCaptionButton
+            result.commandsCaptionButton   = primary.commandsCaptionButton
+            result.appearanceButton        = primary.appearanceButton
         }
 
         with result.mainSplitter = SplitterCtrl.create(result)
@@ -2052,9 +2051,7 @@ impl ViewerWindow
         result.dropHighlight = FileDropHighlight.create(result, appStrings().ui_DropTitle, "scope.drop.highlight")
         result.createLens()
         result.privacy.window = result
-        if result.isWorkspacePrimary()
-        {
-        }
+        if result.isWorkspacePrimary() {}
 
         result.privacyTimer = result.addTimer(250_ms)
         result.hookChildEvents()

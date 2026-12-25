@@ -406,6 +406,8 @@ it, so discuss the contract before the code.
   `max(x - 2, 0)` in a filter that reads the neighbors of a pixel. The loop as it was does up to eight turns at each end,
   and a copy without these tests, which the backend can then give vectors, does the others. A short row only takes the
   loop as it was.
+- `differencetester.swg` compares two numbers in a loop whose end alone reads their difference, and computes this at the
+  end. Two numbers extended in the same way are compared before that.
 - `earlyloader.swg` reads before a branch what the next test needs, when both ways lead to that test and write nothing:
   the load is done by the time the processor knows that it did not guess the first branch.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on

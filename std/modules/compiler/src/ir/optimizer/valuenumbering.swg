@@ -1122,6 +1122,11 @@ private impl ValueNumbering
             let third = .numberOf(cast(u32, inst.imm))
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), third | cast(u64, inst.detail) << 32)
 
+        case .DivU, .RemU:
+
+            // What is known of the dividend holds where the source divides, and not for the same division elsewhere.
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), inst.detail)
+
         case .Select, .MulAddF:
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
 
@@ -1960,6 +1965,14 @@ private impl ValueNumbering
                 inst.a  = inst.b
                 inst.b  = NoValue
                 return .simplifyUnary(inst)
+            }
+
+            // `x - (x & -8)` is `x & 7`.
+            let mask = factB.op == .And and (factB.a == a or factB.b == a) ? .constantOf(factB.a == a ? factB.b : factB.a) : Folded{}
+            if mask.isKnown
+            {
+                inst.op = .And
+                inst.b  = .constant(type, ~mask.bits & maskOf(type))
             }
 
         case .Add:

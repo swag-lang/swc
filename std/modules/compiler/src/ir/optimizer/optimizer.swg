@@ -608,6 +608,12 @@ internal impl Optimizer
             discard .cfg.run(function)
             .deadCode.run(module, function)
             discard .cfg.run(function)
+            if .guards.hasDivided
+            {
+                .numberValues(module, function)
+                discard .cfg.run(function)
+            }
+
             .graph.build(function)
             if .products.run(function, ref .graph)
             {

@@ -270,7 +270,8 @@ impl Body
     {
         let isSigned = inst.op == .DivS or inst.op == .RemS
         let width    = 8_u32 << sizeLog2(inst.type)
-        let bits     = .unsignedBits(inst.a)
+        let known    = .unsignedBits(inst.a)
+        let bits     = inst.width ? Math.min(known, cast(u32, inst.width)) : known
         if not isSigned
         {
             return planUnsigned(zeroExtend(inst.type, inst.imm), bits)

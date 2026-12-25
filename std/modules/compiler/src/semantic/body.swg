@@ -754,7 +754,7 @@ impl Body
         if .program.machine.isDevice
         {
             // A device has no bytes there, only values of these types.
-            .builder.target.slots.backPtr().layout = layoutOf(.program, type)
+            .builder.target.slots.backPtr().layout = localLayoutOf(.program, type)
         }
 
         return Operand.place(type, address, flags: .Temporary)

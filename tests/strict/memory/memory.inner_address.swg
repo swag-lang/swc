@@ -1,9 +1,10 @@
 #global #[Swag.StrictSafety]
 #global private
+
 using Core
 
-// Wrong code that is accepted: a value has the address of a part of an object, and this part is not the first of the object. A call that receives
-// the value reads the views of the first part, so it misses the end of what the other one shows.
+// A value has the address of a part of an object, and this part is not always the first of the object. A call that receives the value reads the
+// views of the part that the address shows.
 
 struct Node
 {
@@ -31,7 +32,7 @@ struct Entry
 struct Pair
 {
     #[Swag.View]
-    left:  maybe *Row
+    left: maybe *Row
     #[Swag.View]
     right: maybe *Row
 }
@@ -39,7 +40,7 @@ struct Pair
 struct Large
 {
     using base: Row
-    other: Row
+    other:      Row
 }
 
 struct Sizes
@@ -78,7 +79,6 @@ func otherNode(sizes: Sizes)->maybe *Node
     return row ? row.other.node : null
 }
 
-// Refused today: the part is the first one.
 func firstPart()->u64
 {
     var table: Table
@@ -111,20 +111,20 @@ func secondPart()->u64
 func byPlace()->u64
 {
     var table: Table
-    var row:   maybe *Row = null
+    var row:   maybe *Row  = null
     var kept:  maybe *Node = null
     if true
     {
         var node: Node
         table.second.node = ref node
-        row = ref table.second
+        row  = ref table.second
         kept = nodeAt(ref row)
     }
 
     return kept ? kept.count : 0     // swc-expected-error {{strict_err_ended_view}}
 }
 
-// Two addresses in one object: only the first one is followed.
+// Two addresses in one object.
 func twoParts()->u64
 {
     var table: Table
@@ -152,4 +152,23 @@ func twoTypes()->u64
     }
 
     return kept ? kept.count : 0     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// A call gives the address of the part.
+func rowOf(entry: Entry)->maybe *Row
+    where result from entry => entry.row
+
+func partByACall()->u64
+{
+    var table: Table
+    var row:   maybe *Row = null
+    if true
+    {
+        var node: Node
+        table.second.node = ref node
+        row = rowOf({ref table.second})
+    }
+
+    let kept = row ? row.node : null     // swc-expected-error {{strict_err_ended_view}}
+    return kept ? kept.count : 0
 }

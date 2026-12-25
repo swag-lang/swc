@@ -1539,6 +1539,7 @@ impl MemoryChecker
                 let store = .stores[i]
                 .judgeStore(ref store)
                 .judgeCarried(ref store)
+                .judgeOtherGoals(ref store)
             }
         }
 
@@ -1550,39 +1551,70 @@ impl MemoryChecker
     private mtd readLost(store: *const MemoryStore)
     {
         .lost.clear()
+        .lostFrom.clear()
         if not isByte(store.type)
         {
             return
         }
 
-        // A region that receives several addresses has the type of each one.
-        let item    = ref .graph.regions[.graph.find(store.source)]
-        var hasRest = not .hidesBytes(item.type, store.type)
-        if not item.isVaried and not hasRest
-        {
-            .lost.add(item.type)
-        }
+        let source  = .graph.find(store.source)
+        var hasRest = .addLost(source, store.type)
 
-        var at = item.isVaried ? item.firstType : NoValue
-        while at != NoValue
+        // What a field of an object shows is a region of its own, with the regions that the function stored there as its parts.
+        var link = .graph.regions[source].firstLink
+        while link != NoValue
         {
-            let known = .graph.regionTypes[at]
-            if .hidesBytes(known.type, store.type)
+            let part = .graph.links[link]
+            link = part.next
+            if part.kind == .Inside and part.from == StoredPart
             {
-                .lost.add(known.type)
+                hasRest = .addLost(.graph.find(part.region), store.type) or hasRest
             }
-            else
-            {
-                hasRest = true
-            }
-
-            at = known.next
         }
 
         if hasRest and not .lost.isEmpty()
         {
             .lost.add(Native.Invalid)
+            .lostFrom.add(NoValue)
         }
+    }
+
+    // Adds the types of a region where one that looks for bytes finds none. Returns whether it finds some with another type.
+    private mtd addLost(region: u32, bytes: TypeId)->bool
+    {
+        // A region that receives several addresses has the type of each one.
+        let item = ref .graph.regions[region]
+        if not item.isVaried
+        {
+            let isHidden = .hidesBytes(item.type, bytes)
+            if isHidden
+            {
+                .lost.add(item.type)
+                .lostFrom.add(region)
+            }
+
+            return not isHidden
+        }
+
+        var result: bool
+        var at = item.firstType
+        while at != NoValue
+        {
+            let known = .graph.regionTypes[at]
+            if .hidesBytes(known.type, bytes)
+            {
+                .lost.add(known.type)
+                .lostFrom.add(region)
+            }
+            else
+            {
+                result = true
+            }
+
+            at = known.next
+        }
+
+        return result
     }
 
     // Returns the type of the numbers whose bytes leave a function that has clauses, or `Invalid`. Its callers only tie these bytes to the
@@ -1601,7 +1633,17 @@ impl MemoryChecker
             return type
         }
 
-        let region    = .graph.find(store.source)
+        for type, i in .lost where type != Native.Invalid and not .isNamedView(.lostFrom[i])
+        {
+            return type
+        }
+
+        return Native.Invalid
+    }
+
+    // Returns whether the signature names an address that shows a region of numbers, for the result or for a place.
+    private mtd isNamedView(region: u32)->bool
+    {
         let signature = .signatures!.of(.index)
         for ref clause in signature.clauses where clause.kind == .Result or clause.kind == .Keeps
         {
@@ -1611,7 +1653,7 @@ impl MemoryChecker
                 let place = .resolveKnown(ref known)
                 if .isViewOf(ref place, known.count != 0 ? known.type : Native.Invalid, region)
                 {
-                    return Native.Invalid
+                    return true
                 }
             }
         }
@@ -1620,11 +1662,11 @@ impl MemoryChecker
         {
             if .isViewOf(place, Native.Invalid, region)
             {
-                return Native.Invalid
+                return true
             }
         }
 
-        return .lost[0]
+        return false
     }
 
     // Adds what a function without clause gives or keeps, once for each type that the caller has to look for.
@@ -1703,6 +1745,59 @@ impl MemoryChecker
 
         .storeGoal = goal
         .judgeStoreIn(store, ref goal)
+    }
+
+    // Judges a store for the other places that it can go to, when a choice, or what a call gave, can be one of several: a clause for the nearest
+    // one says nothing of these.
+    private mtd judgeOtherGoals(store: *const MemoryStore)
+    {
+        let goal = .storeGoal
+        if goal.flags == .Local or goal.flags == .Result
+        {
+            return
+        }
+
+        if not .hasRoots
+        {
+            .readRoots()
+        }
+
+        let region = .graph.find(store.target.region)
+        let plain  = .rootsOf[2 * region] & ~(OwnBit | MadeBit)
+        let shown  = .rootsOf[2 * region + 1] & ~(OwnBit | MadeBit)
+        let own    = rootBitOf(goal.flags, goal.index) & ~OwnBit
+        if (plain | shown) & ~own == 0 and (goal.shown != NoValue or shown == 0)
+        {
+            return
+        }
+
+        let said = .findings!.count
+        .climb(store.target.region, store.target.first, store.target.size, [])
+        var others: Array!{MemoryRoot}
+        for ref root in .climbed where not (root.flags & .Local) and
+                                       root.flags != .Fixed and
+                                       not (root.flags & .Given and root.shown == NoValue)
+        {
+            var isKnown = root.flags == goal.flags and
+                          root.index == goal.index and
+                          (root.shown == NoValue) == (goal.shown == NoValue)
+            for ref other in others
+            {
+                isKnown = isKnown or root.flags == other.flags and root.index == other.index and (root.shown == NoValue) == (other.shown == NoValue)
+            }
+
+            if not isKnown
+            {
+                others.add(root)
+            }
+        }
+
+        for ref other in others where .findings.count == said and not .graph.isOver()
+        {
+            .storeGoal = deref other
+            .judgeStoreIn(store, other)
+            .judgeCarried(store)
+        }
     }
 
     // Judges what a store shows, once the place that it goes to is known to be outside of the function.
@@ -1792,7 +1887,8 @@ impl MemoryChecker
         let isFar = store.behind != .Nothing or
                     maker == Native.Invalid or
                     types.plainOf(store.type) != types.plainOf(maker)
-        let place = mixed(mixed(cast(u64, .graph.find(store.target.region)), store.target.first), store.target.size)
+        let goal  = mixed(cast(u64, .storeGoal.index) << 32 | cast(u8, .storeGoal.flags), .storeGoal.shown == NoValue ? 0_u64 : 1)
+        let place = mixed(mixed(mixed(cast(u64, .graph.find(store.target.region)), store.target.first), store.target.size), goal)
         let key   = mixed(place, cast(u64, start) << 1 | (isFar ? 1_u64 : 0))
         if .carriedTo.contains(key)
         {
@@ -2326,7 +2422,15 @@ impl MemoryChecker
                     source.type  = .paramPlace[root.index].type
                 }
 
-                .addShown(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: source, isMade: store.behind != .Nothing})
+                let place = .factOf(goal, false)
+                if goal.shown != NoValue and not .isKnownAt(store, goal, ref place, [.typedPlace(ref source)])
+                {
+                    // No fact says that it goes so far.
+                    .report(.StrictErrEscapingView, store.at)
+                    return
+                }
+
+                .addShown(StrictFact{kind: .Keeps, place: place, source: source, isMade: store.behind != .Nothing, isBehind: goal.shown != NoValue})
                 continue
             }
 
@@ -2673,6 +2777,8 @@ impl MemoryChecker
 
         for ref known in .facts where known.kind == fact.kind and
                                       known.isView == fact.isView and
+                                      known.isMade == fact.isMade and
+                                      known.isBehind == fact.isBehind and
                                       samePlace(ref known.place, ref fact.place) and
                                       samePlace(ref known.source, ref fact.source)
         {

@@ -204,6 +204,7 @@ struct Inliner
         isKnown:     Array!{bool}     // Values of a callee that the constants of a call give
         isCopied:    bool             // The calls to look at come from copies, for a part
         bringsCalls: bool             // A function chosen in a loop makes calls
+        isRounded:   bool             // A device rounds each operation of the copies, as in the caller
     }
 }
 
@@ -214,6 +215,7 @@ private const MaxLoopSize     = 48       // Instructions of a function called in
 private const MaxPairSize     = 64       // The same, for one called in two places, that calls nothing
 private const MaxOnlySize     = 400      // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128      // Bytes of stack variables
+private const MaxOnlySlots    = 4096     // The same, for a function called in one place, by one that does not call itself back
 private const MaxInlinedSize  = 400      // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160      // Instructions of a function that holds copies of itself
 private const MaxQuickCalls   = 4        // Calls of a function to itself that get a copy of its short way
@@ -263,7 +265,7 @@ impl Inliner
         return true
     }
 
-    // Replaces every call of function `index` to one that does not reach it. Tells whether there was one.
+    // Replaces every call of function `index` to one that does not reach it, for a device. Tells whether there was one.
     mtd runAll(module: *IrModule, index: u32, links: *const CallOrder, reads: *Array!{u32})->bool
     {
         let function = ref module.functions[index]
@@ -296,7 +298,9 @@ impl Inliner
 
         if found
         {
+            .isRounded = function.isStrictFloat
             .replaceCalls(function)
+            .isRounded = false
         }
 
         return found
@@ -531,7 +535,7 @@ private impl Inliner
                               not calls.callsItself[target] and
                               not callee.isKept and
                               (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
-                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
+                              sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index]) and
                               (isFit or
                                (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)) or
                                (isPair and calls.isRecursive[index] and size <= MaxPairSize))
@@ -772,6 +776,10 @@ private impl Inliner
             }
 
             .blocks.add(IrBlock{start, cast(u32, .code.count) - start})
+            if .isRounded
+            {
+                roundFloats(.code.toSlice()[start until .code.count])
+            }
         }
     }
 
@@ -788,6 +796,17 @@ private impl Inliner
 }
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
+
+// Returns how many bytes of stack variables a function can have to be copied in place of one of its calls.
+private func slotLimitOf(callee: *IrFunction, callers: u32, isInCycle: bool)->u64
+{
+    if callee.isInlined
+    {
+        return Swag.U64.Max
+    }
+
+    return callee.isLocal and callers == 1 and not isInCycle ? MaxOnlySlots : MaxCalleeSlots
+}
 
 // Returns how many instructions a function can have to be copied in place of one of its calls.
 private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop, isInCycle: bool)->u64
@@ -830,11 +849,12 @@ func outlineOfSize(callee: *const IrFunction, isCalledOnce, isCalledTwice: bool)
     let isLarge = callee.isInlined or callee.isLocal and isCalledOnce
     let limit   = Math.max(cast(u64, isCalledTwice ? MaxPairFolded : MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MaxLoopSize)
     let size    = Math.min(callee.code.count, limit + 1)
-    return (size << 4) |
+    return (size << 5) |
            (isCalledTwice and callee.isLocal ? 4_u64 : 0) |
            (isCalledTwice and callee.isLocal and writesVariable(callee) ? 8_u64 : 0) |
            (makesCalls(callee) ? 1_u64 : 0) |
-           (sizeOfSlots(callee) > MaxCalleeSlots ? 2_u64 : 0)
+           (sizeOfSlots(callee) > MaxCalleeSlots ? 2_u64 : 0) |
+           (callee.isLocal and isCalledOnce and sizeOfSlots(callee) > MaxOnlySlots ? 16_u64 : 0)
 }
 
 // Tells whether two copies of a function are better than two calls to it, where it runs often.

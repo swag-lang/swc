@@ -93,7 +93,10 @@ vec3 gatherLight(TraceSurface s, bool uncached, bool corner, inout TraceRandom r
     }
 
     if (gatherEmittersLit && meshShare > 0.0)
-        incident += traceMeshIrradiance(s.position, s.geometric, s.normal, 4u, random) * (intensity * meshShare);
+    {
+        float width = gatherSmallEmitters() ? gatherCellSize(s.position) : 0.0;
+        incident += traceMeshIrradiance(s.position, s.geometric, s.normal, 4u, random, width * width) * (intensity * meshShare);
+    }
     return incident;
 }
 
@@ -194,7 +197,12 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
         light              = vec3(0.0);
 
         uint link = links++;
-        vec3 direction = traceCosineDirection(s.normal, traceNext(random), traceNext(random) * 2.0 * Pi);
+        // The key already hashes the world cell and both normals. Rotate
+        // the R2 step relative to the primary rays and the placement grid
+        // so their radial and angular offsets do not advance in lockstep.
+        vec2 rotation = vec2(entry.x & 65535u, entry.x >> 16u) / 65536.0;
+        vec2 sampleUV = fract(rotation + float(passExtra.z & 4095u) * vec2(-0.5698402910, 0.7548776662));
+        vec3 direction = traceCosineDirection(s.normal, sampleUV.x, sampleUV.y * 2.0 * Pi);
         if (dot(direction, s.geometric) <= 0.0)
             break;
 
@@ -280,11 +288,13 @@ void main()
             gatherCell(GatherCells).x = 0u;
     }
 
-    uint cell;
+    uint cell, key;
     TraceSurface s;
-    if (claim >= gatherClaimCount() || !gatherClaimed(claim, cell, s))
+    if (claim >= gatherClaimCount() || !gatherClaimed(claim, cell, key, s))
         return;
-    TraceRandom random = traceRandom(uvec2(claim & 255u, claim >> 8u), passExtra.z, 5u);
+    // Queue slots follow the order of the GPU's atomic increments. The
+    // surface key survives both queue reordering and hash-table collisions.
+    TraceRandom random = traceRandom(uvec2(key & 65535u, key >> 16u), passExtra.z, 5u);
     gatherRefresh(cell, s, random);
 }
 #else

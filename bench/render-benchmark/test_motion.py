@@ -13,6 +13,21 @@ import motion
 
 
 class MotionTest(unittest.TestCase):
+    def test_replay_keeps_pose_and_detects_opposite_errors(self):
+        def image(path):
+            frame = int(path.stem.split(".")[-1])
+            value = frame if path.parent.name == "0" else frame + (3 if frame % 2 else -3)
+            return Image.new("L", (3, 2), value)
+
+        with patch.object(Image, "open", image):
+            view = motion.View("scene", Path("scene.glb"))
+            self.assertEqual(motion.replay_error(Path("0"), Path("0"), view), 0)
+            self.assertEqual(motion.replay_error(Path("0"), Path("1"), view), 3)
+        old = dict(scene="x", sha256="abc")
+        new = dict(old, replay=0.4)
+        self.assertEqual(list(motion.regressions(old, new)), [])
+        self.assertEqual(list(motion.regressions(dict(old, replay=0), new)), ["replay 0 -> 0.4"])
+
     def test_inventory(self):
         def count(views):
             return sum(len(view.motions()) for view in views)

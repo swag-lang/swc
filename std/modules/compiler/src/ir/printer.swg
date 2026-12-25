@@ -143,6 +143,10 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
 
     case .Each:
         Format.append(buffer, " % v%, v%, v%", nameOf(eachOpOf(inst.detail)), inst.a, inst.b, inst.imm)
+        if isRounded(inst)
+        {
+            buffer.addBytes(", rounded")
+        }
 
     case .Extract:
         Format.append(buffer, " v% lane %", inst.a, inst.detail)

@@ -109,16 +109,17 @@ uint gatherClaimCount()
 
 // Reads claim `claim` of this frame: its cell and the surface to light. False when the cell has
 // changed hands since.
-bool gatherClaimed(uint claim, out uint cell, out TraceSurface s)
+bool gatherClaimed(uint claim, out uint cell, out uint key, out TraceSurface s)
 {
     uint  at     = GatherCells + 1u + claim * 2u;
     uvec4 first  = gatherCell(at);
     uvec4 second = gatherCell(at + 1u);
     cell        = first.w;
+    key         = second.w;
     s.position  = uintBitsToFloat(first.xyz);
     s.normal    = gatherUnpackDirection(second.x);
     s.geometric = gatherUnpackDirection(second.y);
-    return second.z == passExtra.z && cell < GatherCells && gatherCell(cell).x == second.w;
+    return second.z == passExtra.z && cell < GatherCells && gatherCell(cell).x == key;
 }
 
 uint gatherStamps()
@@ -133,12 +134,17 @@ uint gatherCellAge(uint state)
     return (passExtra.z - (state >> 8u)) & 0xffffffu;
 }
 
+float gatherCellSize(vec3 position)
+{
+    float size = 1.0 / (GatherCellDensity * probeCascadeSpacing(0u).y);
+    return size * exp2(ceil(max(log2(distance(position, traceFrame.cameraPosition.xyz) * GatherCellAngle / size), 0.0)));
+}
+
 // Returns the key of the cell of a surface. A random shift of up to half a cell along the surface blurs the
 // borders of the cells.
 uint gatherCellKey(TraceSurface s, inout TraceRandom random)
 {
-    float size = 1.0 / (GatherCellDensity * probeCascadeSpacing(0u).y);
-    size *= exp2(ceil(max(log2(distance(s.position, traceFrame.cameraPosition.xyz) * GatherCellAngle / size), 0.0)));
+    float size = gatherCellSize(s.position);
     mat3  basis = tangentFrame(s.geometric);
     vec3  shift = basis[0] * (traceNext(random) - 0.5) + basis[1] * (traceNext(random) - 0.5) + s.geometric * 0.3;
     uvec3 cell  = uvec3(ivec3(floor(s.position / size + shift)));

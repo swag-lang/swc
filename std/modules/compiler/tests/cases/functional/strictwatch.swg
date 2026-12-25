@@ -251,6 +251,20 @@ private struct Campaign
     holes:    [FaultCount] String     // The first accepted function that has this fault
 }
 
+private impl Campaign
+{
+    // Returns whether no function had one of the faults.
+    mtd const hasMissingFault()->bool
+    {
+        for i in 1 until FaultCount where .refused[i] + .accepted[i] == 0
+        {
+            return true
+        }
+
+        return false
+    }
+}
+
 // Returns all that the compiler says of a source.
 private func textOf(list: *const DiagnosticList)->String
 {
@@ -358,6 +372,14 @@ private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
     for seed in cast(u32, count)
     {
         attack(ref campaign, seed, 40, isLong)
+    }
+
+    // The rarest fault does not come with each small number of seeds.
+    var next = cast(u32, count)
+    while next < 4 * count and campaign.hasMissingFault()
+    {
+        attack(ref campaign, next, 40, isLong)
+        next += 1
     }
 
     for item, i in Judged

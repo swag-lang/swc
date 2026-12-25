@@ -162,7 +162,27 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `create(window: *MainWindow)->*Page`, the page shows the window, and a window leads to its pages, so that `result from window` reads as "one
   of its pages". No clause says "a new object that shows the window". To say it for each such result refuses 35 more right functions, and
   costs 23% in `gui`. If `result from x` names `x` itself or what it owns, as proposed for `keeps`, most of these functions are right as
-  they are. A view behind two objects that the function made has no clause either.
+  they are (`tests/strict/open/memory.result_behind.swg`).
+- Refused though right: a chain that a loop builds and leaves in a field, since no clause names all the notes of the chain. The smallest one is
+  `for n { let note = Memory.new!{Note}(); note.leaf = leaf; note.next = desk.last; desk.last = note }` (`inALoop` of
+  `memory.kept_distance.swg`). A search of the sources finds no function with this shape in `core`, the compiler, `swagvault` and `gui`,
+  and one in `pixel` (`clipper.swg`).
+- Evidence: the attacks on this change found twelve other forms. Eleven are closed: an object that another function made or that a structure or an
+  address brought (`memory.made_elsewhere.swg`), a clause that names a global (`memory.global_behind.swg`), a store one step too far, a
+  chain made in a loop, a clause for one of two places (`memory.kept_distance.swg`, `memory.kept_ways.swg`), the bytes of numbers in an object
+  (`memory.bytes_in_object.swg`). A moved value that a global keeps was accepted too (`memory.moved_kept.swg`).
+- Hole: `tests/strict/open/memory.kept_far.swg` stays. A value given to a call leads to objects behind its views, and the caller only ties the
+  first ones. Following them all costs 9% in `gui`, joins objects that have nothing in common, and refuses ten more right functions there. It
+  waits for the far objects told apart for each value.
+- Hole: a call finds an element of a list, then a private function puts a new object in this element, and the caller reads the object by the
+  element that it has (`tests/strict/open/memory.found_row.swg`). It is in the family of `tests/strict/open/memory.found_element.swg`:
+  the list and the call give the same element under two names. The trial that closes the second one does not close this one yet.
+- Refused though right: an object that the function makes, and that receives a view after the last change of what it shows
+  (`tests/strict/open/memory.made_after.swg`). The order is known for the variables only. On all sources taken as
+  strict, 1,796 functions of `core`, the compiler, `swagvault` and `gui` are refused for an ended view. This is the cause in 56 to 99 of
+  them (1 to 2, 3 to 10, 4 to 8, and 48 to 79). The first number has a change that comes before the object in the code, and the second one
+  also counts those where no change does, as in a loop, and which were not read one by one. A cure: one bit for each instruction that makes an
+  object, unset until this instruction runs, which covers all the fields of the object.
 - Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is
   not looked at, since its regions are those of a result.
 - Evidence: an `opDrop` cannot use, by a view, an object of a type that can own its own object, since the end of this owner can be what

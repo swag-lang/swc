@@ -26,6 +26,22 @@ impl ShaderReport
         return count
     }
 
+    // Returns how many results of the first shader have a decoration without arguments.
+    mtd const countDecorated(decoration: SpvDecoration)->u32
+    {
+        var count = 0_u32
+        let words = ref .shaders[0].words
+        var at    = 5_u64
+        while at < words.count
+        {
+            let isDecorate = words[at] & 0xFFFF == cast(u32, SpvOp.Decorate)
+            count += isDecorate and words[at + 2] == cast(u32, decoration) ? 1_u32 : 0
+            at    += words[at] >> 16
+        }
+
+        return count
+    }
+
     // Returns the place of each instruction `op` in the first shader.
     mtd const placesOf(op: SpvOp)->Array!{u32}
     {

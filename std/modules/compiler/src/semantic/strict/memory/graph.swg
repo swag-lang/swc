@@ -31,6 +31,9 @@ enum LinkKind: u8
     Same       // It is the other one, as each region of this type that keeps its words there
 }
 
+// Stands in a link for a part that a store of the function gave, and not a call.
+const StoredPart = 1_u64
+
 // Relates a region to a part of another one. For `Keeps` and `Shares`, the part is the one of the region itself.
 struct RegionLink
 {
@@ -38,7 +41,7 @@ struct RegionLink
     region: u32     // The other one
     first:  u64     // Part of the region that the link starts from, or of the other one
     size:   u64
-    from:   u64     // For `Shares`, start of the part of the other one
+    from:   u64     // For `Shares`, start of the part of the other one. For `Inside`, `StoredPart` when an address of the function was stored
     next:   u32
     told:   u32     // A function of the module made the view: place given to it in [[MemoryChecker.tolds]] plus one, or zero
 }
@@ -415,11 +418,13 @@ impl RegionGraph
         }
     }
 
-    // Tells the type of what is at the start of a region.
+    // Tells the type of what is at the start of a region. Bytes say nothing of a region whose types are known.
     mtd hint(region: u32, type: TypeId)
     {
         let known = ref .regions[.find(region)]
-        known.type = known.type == Native.Invalid and type != Native.Void ? type : known.type
+        known.type = known.type == Native.Invalid and
+                     not (known.isVaried and isByte(type)) and
+                     type != Native.Void ? type : known.type
     }
 
     mtd link(region: u32, link: RegionLink)

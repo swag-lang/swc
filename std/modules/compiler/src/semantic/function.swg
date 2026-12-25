@@ -462,6 +462,10 @@ func lowerFunction(program: *Program, index: u32)
     if info.attributes.flags & .StrictFloat
     {
         body.builder.target.isStrictFloat = true
+        if program.machine.isDevice
+        {
+            roundFloats(body.builder.target.code.toSlice())
+        }
     }
 
     if body.builder.target.name == "Swag.__threadWord"

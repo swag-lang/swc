@@ -175,16 +175,20 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | The addresses of a type are read in place | 1,348 | 9,781 | 10,997 | 63,340 |
 | `8d764955c7`, on the sources of that day | 1,391 | 22,506 | 11,908 | 77,492 |
 | What a call found is tied as sets, and each search is done once | 1,382 | 11,537 | 6,641 | 75,783 |
-| `f0ab319433`: objects made by a function carry what they show | 1,399 | 11,549 | 6,669 | 81,780 |
+| `475e6908f2`: an object that the function made is judged with the views that it carries | 1,416 | 11,951 | 6,678 | 81,877 |
+| A clause and what a private function tells have one distance | 1,459 | 8,787 | 7,068 | 82,812 |
+| `fed6c19a49`: what a call leaves in an object that a list shows is in this object under each name, on the sources of that day | 1,460 | 9,199 | 7,068 | 82,908 |
 | No clause for storage that no signature shows | 1,598 | 14,078 | 8,471 | 86,905 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
 The sources that are measured changed once, since the language did and old ones no longer compile: a line compares with the one before it, and the four
-last ones have the same sources. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
+lines before the last one have the same sources. The last push does not change the number of steps of the checker: the compiler takes more there
+because its sources have grown. The compiler that is measured takes the other changes of `master` too: just before `475e6908f2`, it was at
+1,407, 11,874, 6,583 and 75,490, and just before the line after it at 1,418, 11,984, 6,709 and 82,321. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
 its 22,506.
 
-**The limit is not met**: the checkers are at 3.0 times the limit in `core`, 7.8 times in the compiler, 3.2 times in `swagvault` and 21.3 times in `gui`.
+**The limit is not met**: the checkers are at 2.8 times the limit in `core`, 4.9 times in the compiler, 2.7 times in `swagvault` and 20.3 times in `gui`.
 
 **The rule on hidden storage made the checkers slower**: 14% in `core`, 22% in the compiler, 27% in `swagvault` and 6% in `gui`. It closes a hole,
 and its cost was accepted. In the compiler it adds 2,529 M:
@@ -196,13 +200,21 @@ and its cost was accepted. In the compiler it adds 2,529 M:
 On the whole `sema` this is 3,612 to 3,725 M in `core`, 11,739 to 13,086 in the compiler, 11,785 to 12,628 in `swagvault` and 51,263 to 53,840 in
 `gui`: 3%, 11%, 7% and 5%.
 
-The two last lines change the errors, since each closes a hole. The others give the same ones as the line before them, on the compiler, `pixel`,
-`swagvault` and `gui`, but the one where what a call found is tied as sets. It closes three holes, and its other changes keep the errors:
+Every line but the last four gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The first of these
+four closes three holes, and its other changes keep the errors:
 
 - What is stored through the result of a call is in the variable that this result is a part of (`memory.found_variable.swg`), and what one
   name of an object received is read by a call that has another name (`memory.stored_in_owned.swg`).
 - A view under five owners or more is followed (`memory.deep_ways.swg`).
 - What a call wrote in a region that it found reaches each place that this region can be (`memory.chained_ways.swg`).
+
+The others only close holes. The two after it, against the compiler just before the first one, cost 3.5% in `core`, 6.9% in `swagvault` and 9.1% in
+`gui`, and the compiler takes 26% less:
+
+- `475e6908f2` follows what an object made by the function carries, each time that a store leaves this object to the callers. This is a part of the
+  checker that did not exist, and `gui` makes many such objects.
+- The next one says exactly where a private function stores, in a place or in the objects that the place shows. Its callers tie less, which
+  is what the compiler gains: the state of the checkers has some 2,000 addresses, and each call of a private function read them all.
 
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
 

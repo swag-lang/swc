@@ -223,6 +223,32 @@ These rules make a call safe without its body:
   clause that the view would need in the place of the object. `desk.last keeps leaf` says that the object that `desk.last` shows can have a
   view of `leaf`, and `desk.notes keeps leaf` says it of the objects that a list shows. `desk keeps leaf` says nothing of what is behind the
   addresses of the desk. `result from leaf` says it of the object that the result shows.
+- A clause has one distance: the place that it names, what this place owns, and the objects that its views show. A store further than that, or
+  in an object that the function can also reach by another way, needs another clause. The callers look at this distance and no further.
+  The two places are an address and a list:
+
+  ```swag
+  func post(desk: *Desk, leaf: *const Leaf)
+      where desk.last keeps leaf          // The object that this address shows
+  {
+      let note = Memory.new!{Note}()
+      note.leaf = leaf
+      desk.last = note
+  }
+
+  func postInList(desk: *Desk, leaf: *const Leaf)
+      where desk.notes keeps leaf         // The objects that the items of this list show
+      where ends desk.notes
+  {
+      let note = Memory.new!{Note}()
+      note.leaf = leaf
+      desk.notes.add(note)
+  }
+  ```
+
+  `desk keeps leaf` is refused for both: it says nothing of what is behind the addresses of the desk.
+- A function without clause can put a value that came with `#move` in its result, and in a parameter whose type can have it: the caller sees it go
+  there. It needs a clause for a global variable, for a place that can only have what is behind the value, and for an object that it made.
 - An address leads to what its type can show. A `string`, a `cstring` and a slice of `u8` only show the bytes of a text: those that
   a value owns, a constant, or an array of `u8`. They never show a field that is one number of 8 bits, since only trusted code
   makes a text from the address of a number, and this code answers for it.
@@ -724,7 +750,7 @@ object, or in what it owns, is understood in three cases:
 - the object is the result, and none of the places that the signature names can lead to an object of this type.
 
 A view behind a second object that the function made is never understood, nor one in an object whose type the place does not say, as an
-interface. A parameter with `#move` goes in a place without a clause, but not behind an object. When the function has no clause because it is
+interface. When the function has no clause because it is
 private, the table says that the view is behind an object that the function made, and each caller ties one region that stands for all the
 objects of the call: they show each other and what the function received.
 
@@ -736,6 +762,21 @@ This loses no error:
   carries nothing, so nothing is lost when its views are not walked. All parameters from the sixtieth on share a bit, and this bit is
   always walked. An object that carries only what is refused already for the same instruction is not walked again.
 - A walk stops at the first mistake, since the function is refused then. The same object, seen near and then further, is walked again.
+- An object that another function made, and that came by a result, a structure or an address, is known by its place: no parameter and no global
+  has it or leads to it, so that no caller has another way to it. It is judged as if this function had made it.
+
+**How far a store goes.** The caller looks in the place of the clause, in what it owns, and in the objects that its views show. The body is judged by the
+same words: the walk goes from the parameter through the steps of the clause, and then by one view. At each step, the region must have no
+other way from the same parameter or global. Without this condition, a region that joins two objects would pass for the one of the clause.
+
+- The table of a private function says which of the two distances a store has, in the place or in the objects that it shows, and if the
+  function made the object. A store further than both is refused in the private function, since no line of the table says it.
+- A store in a place that is one of several, by a choice or by what a call gave, is judged for each parameter and each global that has the place,
+  and not for the nearest one alone. The parameters are read from the same sets as above, so none is missed.
+- A loop can tell only at its end where an address leads, and the start of the next turn reads it. The code is then read again, until no
+  instruction reads an address before the one that says where it leads.
+- The bytes of numbers that leave the function in an object are refused as when they leave alone: the types of all that the function stored in
+  a field are looked at, and not only the type of the field.
 
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the

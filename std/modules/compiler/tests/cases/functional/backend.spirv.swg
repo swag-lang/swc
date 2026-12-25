@@ -376,6 +376,126 @@ private func shaders(text: string)->ShaderReport
     Swag.require(cost.earlyExits == 0 and cost.exitFlags == 0 and report.count(.Switch) == 0)
 }
 
+// `Swag.StrictFloat` rounds each operation on a number and on lanes, in a function, a block and what is copied in them.
+#test
+{
+    let report = shaders("""
+            #[Swag.StrictFloat]
+            func exact(a, b: f32)->f32 => a * b + a
+            func free(a, b: f32)->f32 => a * b + a
+            #[Swag.StrictFloat]
+            func around(a, b: f32)->f32 => free(b, a)
+
+            #[Swag.Shader(.Compute)]
+            func round(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                let value  = target[index]
+                var result = value * value.x + value
+                #[Swag.StrictFloat]
+                {
+                    result = result * value.y + value
+                }
+
+                target[index + 1] = [exact(value.x, value.y), free(value.z, value.x), around(value.w, value.y), 1]
+                target[index]     = result
+            }
+        """)
+
+    // A product and a sum for each of the three that are strict, and one operation for each of the other two.
+    Swag.require(report.countDecorated(.NoContraction) == 6)
+    Swag.require(report.count(.ExtInst) == 2)
+}
+
+// The members of a structure stay values beside an array that is read at an index known when it runs.
+#test
+{
+    let report = shaders("""
+            struct State { planes: [4] F32x4; count: u32; isOpen: bool; low: [3] f32 }
+
+            #[Swag.Shader(.Compute)]
+            func split(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                var state: State
+                for i in 4_u32 { state.planes[i] = target[i]; }
+                state.count  = push.count
+                state.isOpen = push.count > 3
+                state.low[0] = cast(f32, index)
+                target[index] = state.isOpen ? state.planes[index & 3] * state.low[0] : state.planes[state.count & 3]
+            }
+        """)
+
+    // The array alone has a variable.
+    Swag.require(report.shaders[0].statistics.wordAccesses == 0)
+    Swag.require(report.count(.Variable) == 4, Format.toString("%", report.count(.Variable)).toString())
+}
+
+// A program that ends in a choice has no scope to leave for that: Mesa makes a loop of each one.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func leave(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                if target[index] == 0 { return; }
+                if push.count > 2
+                {
+                    target[index] = 3
+                    if target[index + 1] == 4 { return; }
+                    target[index + 1] = 5
+                }
+
+                target[index + 2] = 6
+            }
+        """)
+    Swag.require(report.shaders[0].statistics.earlyExits == 0 and report.count(.Switch) == 0)
+}
+
+// A loop with few turns is written once for each, with the calls and the choices that it has.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func turns(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let source = Gpu.buffer!{F32x4}(0, 2, push.source)
+                let target = Gpu.buffer!{f32}(0, 2, push.target)
+                var isIn   = true
+                for i in 6_u32
+                {
+                    let plane = source[index + i]
+                    if Swag.vecDot(plane, source[index]) < -Swag.abs(plane.w) { isIn = false; }
+                }
+
+                target[index] = isIn ? 1 : 0
+            }
+        """)
+    Swag.require(report.count(.LoopMerge) == 0)
+}
+
+// The programs that the design measures compile, with every address followed.
+#test
+{
+    let lights     = #include("../../../../../../docs/design/shaders/measures/lights.swg")
+    let cull       = #include("../../../../../../docs/design/shaders/measures/cull.swg")
+    let taa        = #include("../../../../../../docs/design/shaders/measures/taa.swg")
+    let clustercut = #include("../../../../../../docs/design/shaders/measures/clustercut.swg")
+    for text in [cast(string, lights), cast(string, cull), cast(string, taa), cast(string, clustercut)]
+    {
+        let report = compileShaders(text)
+        for ref shader in report.shaders
+        {
+            Swag.require(shader.statistics.wordAccesses == 0)
+        }
+    }
+}
+
 // What a device cannot do is told, with its name.
 #test
 {

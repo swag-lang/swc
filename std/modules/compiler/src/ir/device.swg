@@ -81,14 +81,15 @@ enum IrLayoutKind: u8
 // Describes a type of a device in memory.
 struct IrLayout
 {
-    public kind:    IrLayoutKind     // Family
-    public type:    IrType           // Type of a number
-    public size:    u32              // Bytes that it takes
-    public stride:  u32              // Bytes between two elements
-    public element: u32              // Layout of an element
-    public count:   u32              // Number of lanes, of elements or of members
-    public first:   u32              // First member
-    public name:    String           // Name in the source, or nothing
+    public kind:       IrLayoutKind     // Family
+    public type:       IrType           // Type of a number
+    public size:       u32              // Bytes that it takes
+    public stride:     u32              // Bytes between two elements
+    public element:    u32              // Layout of an element
+    public count:      u32              // Number of lanes, of elements or of members
+    public first:      u32              // First member
+    public name:       String           // Name in the source, or nothing
+    public hasAddress: bool             // An address is somewhere in it, which only a variable of a function can hold
 }
 
 // Describes a member of a structure in memory.
@@ -194,6 +195,33 @@ func eachOpOf(detail: u32)->IrOp
 {
     let code = cast(u8, detail & 0xFF)
     return deref cast(*const IrOp, ref code)
+}
+
+// What the detail of an [[Compiler.IrOp.Each]] also has when its lanes round as [[Compiler.RoundedFloat]] tells for a float.
+const RoundedEach = 0x100_u32
+
+// Marks the operations on floats of `code` that a device could merge or reorder, for it to round each one by itself.
+//
+// The marks follow the operations where they are copied, so a function keeps its rounding wherever it is inlined.
+func roundFloats(code: [..] IrInst)
+{
+    for ref inst in code
+    {
+        let op = inst.op == .Each ? eachOpOf(inst.detail) : inst.op
+        if op < .AddF or op > .DivF
+        {
+            continue
+        }
+
+        if inst.op == .Each
+        {
+            inst.detail |= RoundedEach
+        }
+        else
+        {
+            inst.imm = RoundedFloat
+        }
+    }
 }
 
 // Returns the function that the detail of a [[Compiler.IrOp.Compute]] or of a [[Compiler.IrOp.Device]] tells.

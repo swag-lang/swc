@@ -751,7 +751,12 @@ private impl SpirvWriter
             return
         }
 
-        if .function!.values[inst.dst] == .I64
+        let product = .needs.productIn(inst)
+        if product
+        {
+            .writeProductSum(inst, product)
+        }
+        else if .function!.values[inst.dst] == .I64
         {
             .writeWide(inst, form)
         }
@@ -1144,6 +1149,22 @@ private impl SpirvWriter
         let b    = traitsOf(op) & .ReadsB ? .wholeOf(inst.b) : 0_u32
         let last = traitsOf(op) & .ReadsImm ? .wholeOf(cast(u32, inst.imm)) : 0_u32
         .define(inst, .apply(op, inst.type, from, .wholeOf(inst.a), b, last))
+    }
+
+    // Writes a product and the sum that it is a part of as one operation.
+    mtd writeProductSum(inst, product: *const IrInst)
+    {
+        let type = .memory.typeOfIr(inst.type)
+        let sum  = .wholeOf(product.dst == inst.b ? inst.a : inst.b)
+        if product.op != .Each
+        {
+            .define(inst, .words.extend(.Fma, type, [.wholeOf(product.a), .wholeOf(product.b), sum]))
+            return
+        }
+
+        let sides  = .needs.factorOf(product)
+        let factor = sides.lane != NoValue ? .words.spread(type, .wholeOf(sides.lane), laneCount(inst.type)) : .wholeOf(product.b)
+        .define(inst, .words.extend(.Fma, type, [.wholeOf(sides.vector), factor, sum]))
     }
 
     // Writes an operation on numbers or on each lane of vectors, and returns its id.

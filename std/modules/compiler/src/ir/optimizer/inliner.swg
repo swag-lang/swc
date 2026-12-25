@@ -263,8 +263,8 @@ impl Inliner
         return true
     }
 
-    // Replaces every call of function `index` to one that does not reach itself. Tells whether there was one.
-    mtd runAll(module: *IrModule, index: u32, calls: *const CallOrder, reads: *Array!{u32})->bool
+    // Replaces every call of function `index` to one that does not reach it. Tells whether there was one.
+    mtd runAll(module: *IrModule, index: u32, links: *const CallOrder, reads: *Array!{u32})->bool
     {
         let function = ref module.functions[index]
         .newIndex.clear()
@@ -279,7 +279,9 @@ impl Inliner
             {
                 let target = function.code[at].a
                 let callee = ref module.functions[target]
-                let isKept = calls.isRecursive[target] or callee.blocks.isEmpty()
+                let isKept = links.isRecursive[target] or
+                             links.cycleOf[target] == links.cycleOf[index] or
+                             callee.blocks.isEmpty()
                 .chosen.add(isKept ? null : callee)
                 if isKept
                 {

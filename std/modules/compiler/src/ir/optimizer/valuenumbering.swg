@@ -2314,6 +2314,15 @@ private impl ValueNumbering
         let fact = .facts[a]
         if fact.op != inst.op
         {
+            // `(x << c1) * c2` is `x * (c2 << c1)`.
+            let shift = inst.op == .Mul and fact.op == .Shl ? .constantOf(fact.b) : Folded{}
+            let moved = shift.isKnown ? .holderOf(fact.a) : NoValue
+            if moved != NoValue and shift.bits < cast(u64, sizeOf(type)) * 8
+            {
+                inst.a = moved
+                inst.b = .constant(type, bits << shift.bits & ones)
+            }
+
             return NoValue
         }
 

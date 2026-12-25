@@ -159,7 +159,7 @@ impl RichEditLexerSwag
             "Swag.print", "Swag.compilerError", "Swag.compilerWarning", "Swag.breakpoint", "Swag.assert",
             "Swag.require", "Swag.prove", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
             "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
-            "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.args", "Swag.jit",
+            "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.shaderOf", "Swag.args", "Swag.jit",
             "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules",
             "Swag.vecDotAddPairs", "Swag.vecCross", "Swag.vecDot", "Swag.vecLength", "Swag.vecNormalized"])
 

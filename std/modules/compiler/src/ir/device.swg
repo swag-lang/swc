@@ -82,7 +82,8 @@ struct IrLayoutMember
 // Names what a program reaches through a descriptor.
 enum IrResourceKind: u8
 {
-    Buffer     // Memory that a shader reads and writes
+    Buffer         // Memory that a shader reads and writes
+    ReadBuffer     // Memory that nothing writes while the shader runs
 }
 
 // Describes a table of descriptors of a device.

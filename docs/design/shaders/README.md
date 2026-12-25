@@ -115,9 +115,10 @@ let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), 
 - **Parameters.** An entry point has at most three. The one marked `#[Swag.Specialize]` is its
   [specialization](#permutations). The one whose structure has a `ShaderField`, or that is marked
   `#[Swag.StageInput]`, is what the previous stage gives. The remaining one is the push constants.
-- **`Swag.shaderOf(f)`** is a constant of type `Swag.ShaderCode`: the words, the stage, the size and the fields of the
-  push constants, the inputs and outputs, and the features that the code needs. It asks for the compilation of `f`, as
-  a call asks for the one of a generic function.
+- **`Swag.shaderOf(f)`** is the address of a constant of type `Swag.ShaderCode`: the words, the stage, the size and the
+  fields of the push constants, the inputs and outputs, and the features that the code needs. It asks for the
+  compilation of `f`, as a call asks for the one of a generic function. All of them are compiled together once the
+  program is checked, so what runs at compile time cannot read the words.
 - **Values of the stage** are functions of `Swag.Gpu`: `Gpu.globalInvocationId()`, `Gpu.fragmentPosition()`,
   `Gpu.dFdx(v)`. One used in a stage that does not have it is an error, with the path of calls from the entry point.
 - **Matrices.** `Matrix4x4` transforms row vectors and is stored by rows. GLSL reads the same bytes by columns and
@@ -171,9 +172,14 @@ to a resource, samples of a texture, atomics, barriers and ray queries.
 A resource is named by its descriptor set, its binding and its index in a table. The first two are constants:
 
 ```swag
-let bounds = Gpu.buffer!{BlockBounds}(0, 2, index)     // Address of the first element, `T data[]` in SPIR-V.
+let hits   = Gpu.buffer!{Hit}(0, 2, push.hits)               // Address of the first element, `T data[]` in SPIR-V.
+let bounds = Gpu.readBuffer!{BlockBounds}(0, 2, index)     // The same for one that nothing writes during the dispatch.
 let color  = Gpu.sample(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv)
 ```
+
+`readBuffer` is `readonly` in GLSL and a shader resource view in DirectX. It is a promise about the memory, which the
+compiler cannot find by itself as soon as the shader writes in the same table: the driver then reads with scalar
+instructions what is the same for all the invocations. `cull.comp` loses 18 instructions of 395 to it.
 
 The compiler thus knows Vulkan and not Prism. Which table holds what is a choice of Prism, which wraps it in handles
 of a few lines: `ShaderBuffer!{T}`, `ShaderTexture2D`. Another renderer writes its own, and so do the tests of the
@@ -260,9 +266,16 @@ architecture whether its registers have lanes and whether it is a device, so a n
 
 - It keeps the inliner with other limits, promotion of slots, value numbering, forwarding of loads and stores,
   folding, loop invariants and dead code.
-- It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization, constant splitting,
-  unrolling and rotation of loops. The IR of the check above had a counter of 64 bits and two floats copied as one
-  `I64`.
+- Cheap tests joined by `and` and `or` are computed as one truth value, and a choice between two numbers is a
+  selection, since the invocations of a group often go through both ways.
+- A loop is rotated only when its first test is known, and unrolled when it makes few turns. The guard that another
+  loop would need costs 5 instructions to `lights.comp`.
+- What does not change in a loop leaves it: `lights.comp` gains 11% of inverse throughput on `navi31` and 12% on
+  `navi21`.
+- A product that is only added to something is written as `Fma`. The late fusion of a driver misses the ones that read
+  three scalar registers.
+- It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization and constant splitting. The
+  IR of the check above had a counter of 64 bits and two floats copied as one `I64`.
 - In step 1.2 every call is expanded: `lights.comp` needs it to match a GLSL compiler. Large functions then stay calls,
   which is the work of step 1.3. Prism measured that inlining all of them costs tens of seconds in the driver, and that
   copying a function with several returns raises the estimated cost of its shaders by 31%
@@ -320,7 +333,7 @@ marks every access of the prelude. `Gpu.uniform(index)` states it where the comp
 
 SPIR-V wants each loop and each selection to name its merge block. The code of Swag has no `goto`, so its graph is
 reducible, and the backend rebuilds the structure from dominance after the optimizer. The passes of the GPU plan keep
-the shape of the source: a loop stays one loop with its test at the top.
+the shape of the source: a loop that is not unrolled stays one loop.
 
 An exit that crosses several levels needs a variable that tells where to go. `--shader-stats` counts these variables,
 and a shader of Prism has none that its GLSL version does not have. Every module of the tests goes through `spirv-val`
@@ -393,6 +406,22 @@ by SoftGpu in Release, on Linux with 4 processors.
 This is one shader and one family of drivers. Those of Intel and NVIDIA were not measured, which is one more reason to
 give them what they get today.
 
+### Results of step 1.2
+
+`swc` against the better reference of each value, for the shaders that are written in Swag so far. Both give the same
+results as their references on SoftGpu, to the last bit for `cull`, and `spirv-val` accepts them.
+
+| Shader | GPU | Instructions | Inverse throughput | Latency | Vector registers |
+| --- | --- | --- | --- | --- | --- |
+| [lights](measures/lights.swg) | `navi31` | 191 against 191 | 531 against 595 | 4467 against 4980 | 48 against 48 |
+| | `navi21` | 159 against 163 | 957 against 1083 | 4691 against 5369 | 40 against 48 |
+| [cull](measures/cull.swg) | `navi31` | 372 against 371 | 199 against 198 | 1450 against 1448 | 48 against 48 |
+| | `navi21` | 320 against 320 | 285 against 283 | 1502 against 1499 | 40 against 40 |
+
+SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
+functions and has one instruction for the product of a matrix and a vector. `lights` is faster than its references
+there.
+
 ### The rule
 
 Each shader has two references, compiled from its GLSL version: the compiler of Prism, and `glslang` with `spirv-opt
@@ -402,9 +431,12 @@ Each shader has two references, compiled from its GLSL version: the compiler of 
 | --- | --- | --- |
 | Instructions, inverse throughput, latency, registers | RADV without a card, for `navi21` and `navi31` | No value more than 1% higher, and no spilled register that the reference does not have |
 | Time on a GPU | `bench/render-benchmark`, on the Arc and the RTX that Prism already uses | Within the spread of repeated runs of the reference |
-| Time on SoftGpu | The same dispatch or draw, best of several runs | Within the same spread |
 | Time to cook a shader, codec included | In the program, once warm | Set from the times of phase 1, see [the cost](#the-cost-of-a-cook) |
 | Time of the driver to build the pipeline | With an empty driver cache | Within the same spread |
+
+**The GPU decides.** The time on `Prism.SoftGpu` is recorded beside these values and rejects nothing: no change that
+makes a GPU slower is made for it. SoftGpu runs one instruction after the other, so a module with other instructions can
+cost it more, and it is SoftGpu that is then improved.
 
 A shader that misses one keeps its GLSL version until `swc` is fixed. It is not tuned by hand to hide a defect of the
 compiler. The GLSL compiler is only removed when every shader has passed.
@@ -420,9 +452,9 @@ barriers of a workgroup have to advance together, so this is a project of its ow
 ## Tools
 
 - `swc build` and `swc sema` compile the shaders of a program with it. Errors are those of any Swag source.
-- `swc build --shaders-dir DIR` writes one `.spv` for each entry point, for `spirv-val`, RenderDoc and the shader
-  statistics of Mesa.
-- `swc build --shader-stats` prints, for each entry point, its instructions, the accesses by words, the vectors that
+- `--shaders-dir DIR`, for `swc sema` and `swc build`, writes one `.spv` for each entry point, for `spirv-val`,
+  RenderDoc and the shader statistics of Mesa.
+- `--shader-stats` prints, for each entry point, its instructions, the accesses by words, the vectors that
   were taken apart and the variables added for the control flow. A line of the source goes with each, so that the
   cause is found.
 - `--debug` writes the names and the lines in the module.

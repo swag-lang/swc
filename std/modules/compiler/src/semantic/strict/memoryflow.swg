@@ -875,7 +875,11 @@ impl MemoryChecker
         found = found != NoValue ? found : near
         let place = .placeOfRead(at, position)
         let what  = found != NoValue ? String.from(.eventName(ref .events[found])) : String.from("this")
-        if name != 0
+        if found != NoValue and .events[found].isEntry and .events[found].callee == .index and .events[found].isGiven
+        {
+            .reportAt(.StrictErrEndedView, place, {"owner", String.from(.program!.typeName(.events[found].place.type))})
+        }
+        else if name != 0
         {
             .reportAt(.StrictErrEndedView, place, {"sym", String.from(.program!.names.get(name))}, {"what", what})
         }

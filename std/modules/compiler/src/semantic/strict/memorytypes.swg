@@ -110,6 +110,9 @@ impl StructFacts
         }
     }
 
+    // Returns whether the facts are about all the structs of the program.
+    mtd const isComplete(program: *const Program)->bool => .uses.count == program.types.fields.count and .isReset.count == program.types.structs.count
+
     // Returns whether the objects of a type show their owner.
     mtd const hasUp(program: *const Program, type: TypeId)->bool
         where never writes

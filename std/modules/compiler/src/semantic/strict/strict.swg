@@ -166,6 +166,7 @@ func checkStrict(program: *Program, workers = 0_u32)
 
     effects.read(program, ref signatures, ref list)
     readLends(program, ref signatures, ref effects)
+    signatures.completeStructs(program)
 
     // Each thread takes the sources that have its number in turn.
     let threads = Math.max(Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount()), 1)

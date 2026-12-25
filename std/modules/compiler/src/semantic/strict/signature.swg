@@ -161,14 +161,7 @@ impl StrictSignatures
     {
         resolveEnds(program)
         .readMethods(program)
-        for ref layout in program.types.structs
-        {
-            .owners.add(layout.symbol != 0 and
-                        layout.state == .Done and
-                        hookOf(program, layout.type, .Drop) != 0)
-        }
-
-        .structs.read(program, ref .owners)
+        .readStructs(program)
         .readTargets(program)
         var types: MemoryTypes
         types.start(program, ref .structs)
@@ -211,6 +204,34 @@ impl StrictSignatures
         }
 
         .readEnders(program)
+    }
+
+    // Reads the facts of the structs again when what came after them added others, as the end of a value of a generic type does.
+    mtd completeStructs(program: *Program)
+    {
+        const MaxTurns = 4
+        for MaxTurns
+        {
+            if .structs.isComplete(program)
+            {
+                return
+            }
+
+            .readStructs(program)
+        }
+    }
+
+    private mtd readStructs(program: *Program)
+    {
+        .owners.clear()
+        for ref layout in program.types.structs
+        {
+            .owners.add(layout.symbol != 0 and
+                        layout.state == .Done and
+                        hookOf(program, layout.type, .Drop) != 0)
+        }
+
+        .structs.read(program, ref .owners)
     }
 
     // Finds the interface method that each strict one gives a body to.

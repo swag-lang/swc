@@ -81,7 +81,8 @@ impl MemoryChecker
         .listWords(type, 0, ref words)
         for ref word in words where word.use == .View and not .types.isOpaque(word.target) and .types.ownsInside(word.target, type)
         {
-            let shown = .graph.words[.graph.wordAt(place.region, shifted(place.first, word.offset), ref .types)].target
+            let index = .graph.wordAt(place.region, shifted(place.first, word.offset), ref .types)
+            let shown = .graph.words[index].target
             .events.add(MemoryEvent{at: 0, kind: .Ends, place: {region: shown, type: word.target}, isStorage: true, isEntry: true, isGiven: true, callee: .index})
         }
     }

@@ -248,8 +248,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence for the next question, from `pixel`: its bodies ask for 1030 clauses that they do not have. 204 are about storage that a program
   that imports it can see, and are written. The others name internal functions, or private lists as `FontCache.fonts` and `Image.workingBuffer`.
 - Decided by the owner on 2026-12-25 (decision 12 of the design): no clause is owed for storage that no signature shows, and a function that
-  holds a view of it loses this view at the calls that can end it. `memoryhidden.swg` computes who shows and who ends it for each source, then
-  judges once more the sources that relied on the contrary, so that the result does not depend on their order nor on the threads. Cases:
+  holds a view of it loses this view at the calls that can end it. `strict/memory/hidden.swg` computes who shows and who ends it, then
+  judges once more the functions that relied on the contrary, so that the result does not depend on their order nor on the threads. Cases:
   `memory.hidden_list.swg`, `memory.hidden_calls.swg`, `memory.hidden_ways.swg`, `memory.hidden_macro.swg`. What it does not see is what
   `memory.closure_stored.swg` of `open` shows: a function of another module that runs a closure which it keeps.
 - Evidence: four functions of `pixel`, `Svg.parseImageSize` and the three `Drawing.parse`, say `ends any LinePath.elements` for the paths of

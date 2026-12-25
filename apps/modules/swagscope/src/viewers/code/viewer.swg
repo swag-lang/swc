@@ -629,7 +629,6 @@ impl Panel
         let font  = .theme().createDefaultFontFs(size)
         .editor.style.setFont(font, .Regular)
         Viewer.setLinePitch(.editor, font, size, Viewer.CodePitch)
-        Viewer.centerColumn(.editor, Viewer.CodeColumn * scale)
     }
 
     mtd toggleBlanks()
@@ -1354,9 +1353,7 @@ impl Panel
     {
         with .editor = RichEditCtrl.create(me)
         {
-            .dockStyle   = .Center
-            .marginLeft  = Viewer.ColumnInset
-            .marginRight = Viewer.ColumnInset
+            .dockStyle = .Center
             .style.setFont(me.theme().createDefaultFontFs(me.themeMetrics().defaultFixedFontSize), .Regular)
             .queryTextMarks = func|view = me|(marks)
             {
@@ -1370,18 +1367,6 @@ impl Panel
                                                   view.contentStart,
                                                   view.fileSize,
                                                   readFailed: not view.failureReason.isEmpty())
-            }
-
-            // The column follows the width the editor really has: the panel is told of its own
-            // resize before it places the editor, and would centre the text on the previous width.
-            .hookOnEvent = func|view = me|(_, evt)
-            {
-                if evt is ResizeEvent
-                {
-                    Viewer.centerColumn(view.editor, Viewer.CodeColumn * cast(f32, view.zoomPercent) / 100)
-                }
-
-                return false
             }
         }
     }

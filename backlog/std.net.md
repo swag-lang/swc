@@ -11,6 +11,7 @@ whole layout.
 
 ### std.net.003 — Add a cancellable DNS resolver
 
+- Tags: #feature #robustness #concurrency #api #net
 - Evidence: `Dns.resolve` blocks in the platform resolver and cannot be cancelled.
 - Next: define a cancellable asynchronous contract and keep the synchronous API available.
 - Done when: cancellation and completion have defined results and tests preserve resolver ordering,
@@ -18,6 +19,7 @@ whole layout.
 
 ### std.net.004 — No non-blocking socket readiness API
 
+- Tags: #feature #design #concurrency #api #net
 - Next: add non-blocking sockets and readiness notification after the concurrency decision in
   language.parallelism.001. Keep the readiness mechanism separate from the blocking socket
   foundation.
@@ -28,6 +30,7 @@ whole layout.
 
 ### std.net.005 — Expose TLS for general TCP clients and servers
 
+- Tags: #feature #design #security #api #net
 - Evidence: `Http.get` and `Http.post` already use verified HTTPS through WinHTTP and libcurl.
   Raw TCP and the WebSocket server have no equivalent secure stream contract.
 - Next: provide client and server TLS over the socket contract. Decide explicitly whether each
@@ -38,6 +41,7 @@ whole layout.
 
 ### std.net.006 — Align HTTP cancellation and whole-transfer deadlines
 
+- Tags: #bug #robustness #api #linux #windows #net
 - Evidence: `Http.Cancellation` interrupts a transfer on Linux, but Windows reads it between
   native calls only, so a blocked WinHTTP call ends at its phase timeout. `timeoutMs` bounds the
   whole transfer on Linux and each phase on Windows, and each redirect followed by
@@ -50,6 +54,7 @@ whole layout.
 
 ### std.net.008 — Support secure WebSocket transport
 
+- Tags: #feature #security #api #net
 - Next: add verified TLS transport to the WebSocket client and server after std.net.005.
 - Done when: local `wss://` peers test credential validation, masked and fragmented frames,
   control frames, limits, and close handshakes over TLS.
@@ -57,11 +62,13 @@ whole layout.
 
 ### std.net.013 — Verify and bound the HTTP client session
 
-- Evidence: `Http.Client` is built and type-checked for Windows, but its cases ran on Linux only.
+- Tags: #feature #design #validate #robustness #windows #net
+- Evidence: `Http.Client` and `Http.FetchQueue` are built and type-checked for Windows, but their
+  cases ran on Linux only.
   It keeps up to eight idle libcurl handles without an idle lifetime, gives no per-origin
   connection limit, speaks HTTP/1.1 only, and has no explicit proxy or shutdown contract.
   [Go HTTP transport](https://github.com/golang/go/blob/master/src/net/http/transport.go)
-- Next: run the module tests on Windows, then decide which pool limits and protocol a page with
+- Next: run the module tests and the example `web1` on Windows, then decide which pool limits and protocol a page with
   many resources needs, from measurements.
 - Done when: local peers exercise method semantics and connection reuse on both hosts, and idle
   eviction and pool shutdown have a documented contract.
@@ -69,6 +76,7 @@ whole layout.
 
 ### std.net.014 — Select and connect to a dual-stack host under one deadline
 
+- Tags: #feature #robustness #concurrency #api #net
 - Evidence: `Dns.resolve` returns candidate endpoints, and `TcpStream.connect` expects an
   already selected endpoint. The caller implements address fallback and timeout sharing.
   [Go dialer](https://github.com/golang/go/blob/master/src/net/dial.go)
@@ -80,6 +88,7 @@ whole layout.
 
 ### std.net.015 — Stream HTTP server bodies under a request deadline
 
+- Tags: #feature #security #robustness #memory #api #net
 - Evidence: `Http.ServerConnection` yields an owned body and sets a per-read idle timeout.
   The caller cannot consume a large upload incrementally or cap the entire request duration.
   [Go HTTP server timeouts](https://github.com/golang/go/blob/master/src/net/http/server.go)
@@ -92,6 +101,7 @@ whole layout.
 
 ### std.net.017 — Know public suffixes and keep cookies across runs
 
+- Tags: #feature #conformance #security #api #net
 - Evidence: without its `isPublicSuffix` callback, `Http.CookieJar` refuses single-label domains
   only, so a site under `co.uk` can set a cookie for all of them. The jar lives in memory, and
   applies neither `SameSite` nor `HttpOnly`.
@@ -103,6 +113,7 @@ whole layout.
 
 ### std.net.018 — Convert internationalized host names
 
+- Tags: #bug #feature #conformance #i18n #net
 - Evidence: `Url.escape` encodes non-ASCII text, and `Url.parseHttp` then rejects the host, so an
   address such as `http://münchen.de/` cannot be requested.
 - Next: apply the UTS 46 mapping and Punycode to the host before a request.
@@ -111,9 +122,21 @@ whole layout.
 
 ### std.net.019 — Cache HTTP responses
 
+- Tags: #feature #optim #conformance #api #net
 - Evidence: `Http.Client` fetches a resource again at every request and reads neither
   `Cache-Control`, `ETag` nor `Last-Modified`.
 - Next: add an opt-in bounded memory cache to the client, with conditional requests.
 - Done when: local peers show fresh hits, revalidation with 304, `no-store`, `Vary` and eviction
   under the size limit.
+- Related: std.net.013
+
+### std.net.020 — Order and stream the requests of a fetch queue
+
+- Tags: #feature #optim #memory #api #net
+- Evidence: `Http.FetchQueue` starts requests in the order they were added, limits them as a whole
+  and not by host, keeps every body in memory and reports no progress.
+- Next: let a caller put a request ahead of others, then deliver a large body to a file with its
+  byte count as it arrives.
+- Done when: a local server shows that a style sheet added late starts before waiting pictures, and
+  that a download larger than the memory limit is written, reported and cancelled.
 - Related: std.net.013

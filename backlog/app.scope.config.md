@@ -5,6 +5,7 @@ INI, properties, and environment files.
 
 ### app.scope.config.001 — Complete TOML structure and add typed YAML inspection
 
+- Tags: #feature #conformance #security
 - Evidence: TOML Structure shows table and key paths, typed scalar and aggregate values, and
   their UTF-8 source spans. The uv 0.9.9 manifest contains a string `project.version`, a boolean
   `tool.maturin.strip`, and an array `project.keywords`. Arrays and inline tables are shown as
@@ -20,6 +21,7 @@ INI, properties, and environment files.
 
 ### app.scope.config.002 — Extend the configuration outline beyond the supported INI and Java Properties syntax
 
+- Tags: #feature #conformance #ui #i18n
 - Evidence: bounded UTF-8 INI outlines retain literal values within explicit sections. Code
   also filters single-line UTF-8 Java Properties keys, selects their original byte ranges,
   and copies decoded or source values. Spring Boot's Gradle wrapper URL loses its authored
@@ -41,6 +43,7 @@ INI, properties, and environment files.
 
 ### app.scope.config.003 — Inspect configuration against explicit local schemas
 
+- Tags: #feature #conformance #ui
 - Evidence: Scope has syntax-colored configuration source and bounded TOML structure. Schema
   associations and source-linked configuration diagnostics are open.
   [Taplo](https://github.com/tamasfe/taplo/blob/master/crates/taplo-cli/src/commands/lint.rs)

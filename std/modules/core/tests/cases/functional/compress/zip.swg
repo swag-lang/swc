@@ -213,3 +213,205 @@ const Members: [3] Member = [
     Swag.require(Zip.decodeText(bytes, utf8: false) == "café")
     Swag.require(Zip.dosDateTime(0, 0).year == 0)
 }
+
+func temporaryDirectory()->String
+{
+    return Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-unzip-%", Guid128.random()))
+}
+
+// Gives the directory record of the only entry a Unix creator and `mode`.
+func setUnixMode(archive: *Array!{u8}, name: string, mode: u64)
+{
+    let record = archive.count - 22 - 46 - name.count
+    archive[record + 5]  = 3
+    archive[record + 40] = Math.byteAt(mode, 0)
+    archive[record + 41] = Math.byteAt(mode, 1)
+}
+
+func requireRefusal(archive: [..] const u8, fault: ExtractFault, options: ExtractOptions = {})
+{
+    let directory = temporaryDirectory()
+    var reader    = expect Zip.Reader.openMemory(archive)
+    var failure: Swag.Error
+    catch Zip.extract(ref reader, directory, options) into failure
+    Swag.require(not failure.isEmpty())
+    Swag.require((assume cast(*ExtractError, failure.value())).fault == fault)
+    Swag.require(not Directory.exists(directory))
+}
+
+#test
+{
+    let directory = temporaryDirectory()
+    defer discard catch Directory.delete(directory, recurse: true)
+
+    let members: [3] Member = [
+        {"bin/",                "",   false, false},
+        {"bin/deflated.txt",    Text, true,  false},
+        {"docs/a/streamed.txt", Text, true,  true}]
+    let archive = build(members)
+    var reader  = expect Zip.Reader.openMemory(archive.toSlice())
+    expect Zip.extract(ref reader, directory)
+
+    Swag.require(expect File.readAllText(Path.combine(directory, "bin/deflated.txt")) == Text)
+    Swag.require(expect File.readAllText(Path.combine(directory, "docs/a/streamed.txt")) == Text)
+
+    var failure: Swag.Error
+    catch Zip.extract(ref reader, directory) into failure
+    Swag.require((assume cast(*ExtractError, failure.value())).fault == .DestinationExists)
+}
+
+// Nothing is left behind by a refused or damaged archive.
+#test
+{
+    for name in ["../escape", "/rooted", "a//b", "a/./b", "a\\b"]
+    {
+        let members: [1] Member = [{name, Text, false, false}]
+        requireRefusal(build(members).toSlice(), .UnsafePath)
+    }
+
+    let twice: [2] Member = [{"a.txt", Text, false, false}, {"A.txt", Text, false, false}]
+    requireRefusal(build(twice).toSlice(), .Duplicate)
+    let shadowed: [2] Member = [{"a", Text, false, false}, {"a/b", Text, false, false}]
+    requireRefusal(build(shadowed).toSlice(), .Duplicate)
+
+    let one: [1] Member = [{"a.txt", Text, false, false}]
+    var link = build(one)
+    setUnixMode(ref link, "a.txt", 0xA1FF)
+    requireRefusal(link.toSlice(), .Link)
+
+    requireRefusal(build(Members).toSlice(), .TooManyEntries, {maxEntries: 2})
+    requireRefusal(build(Members).toSlice(), .TooLarge, {maxTotalSize: 2 * Text.count})
+
+    // The second entry is damaged, after the first one was written.
+    let pair: [2] Member = [{"a.txt", Text, false, false}, {"b.txt", Text, false, false}]
+    var damaged = build(pair)
+    damaged[2 * (30 + "a.txt".count) + Text.count] ^= 1
+    let directory = temporaryDirectory()
+    var reader    = expect Zip.Reader.openMemory(damaged.toSlice())
+    var failure: Swag.Error
+    catch Zip.extract(ref reader, directory) into failure
+    Swag.require((assume cast(*Zip.ZipError, failure.value())).fault == .Checksum)
+    Swag.require(not Directory.exists(directory))
+}
+
+#static if #os == Swag.TargetOs.Linux
+{
+    #test
+    {
+        let directory = temporaryDirectory()
+        defer discard catch Directory.delete(directory, recurse: true)
+
+        let one: [1] Member = [{"run", Text, false, false}]
+        var archive         = build(one)
+        setUnixMode(ref archive, "run", 0x81ED)
+        var reader = expect Zip.Reader.openMemory(archive.toSlice())
+        expect Zip.extract(ref reader, directory)
+
+        let path = Path.combine(directory, "run")
+        var status: Linux.stat
+        Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
+        Swag.require((status.st_mode & 0x40) != 0)
+    }
+}
+
+// Writes one stored entry with every size and offset in the ZIP64 records.
+func build64(name, content: string)->Array!{u8}
+{
+    var result: #returntype
+    let crc = Hash.Crc32.compute(cast([..] const u8, content))
+
+    func put64(result: *Array!{u8}, value: u64)
+    {
+        put32(result, value)
+        put32(result, value >> 32)
+    }
+
+    put32(ref result, 0x04034B50)
+    put16(ref result, 45)
+    put16(ref result, 0)
+    put16(ref result, 0)
+    put32(ref result, 0)
+    put32(ref result, crc)
+    put32(ref result, 0xFFFF_FFFF)
+    put32(ref result, 0xFFFF_FFFF)
+    put16(ref result, name.count)
+    put16(ref result, 20)
+    result.add(cast([..] const u8, name))
+    put16(ref result, 1)
+    put16(ref result, 16)
+    put64(ref result, content.count)
+    put64(ref result, content.count)
+    result.add(cast([..] const u8, content))
+
+    let directoryOffset = result.count
+    put32(ref result, 0x02014B50)
+    put16(ref result, 45)
+    put16(ref result, 45)
+    put16(ref result, 0)
+    put16(ref result, 0)
+    put32(ref result, 0)
+    put32(ref result, crc)
+    put32(ref result, 0xFFFF_FFFF)
+    put32(ref result, 0xFFFF_FFFF)
+    put16(ref result, name.count)
+    put16(ref result, 28)
+    for 3
+    {
+        put16(ref result, 0)
+    }
+
+    put32(ref result, 0)
+    put32(ref result, 0xFFFF_FFFF)
+    result.add(cast([..] const u8, name))
+    put16(ref result, 1)
+    put16(ref result, 24)
+    put64(ref result, content.count)
+    put64(ref result, content.count)
+    put64(ref result, 0)
+
+    let endOffset = result.count
+    put32(ref result, 0x06064B50)
+    put64(ref result, 44)
+    put16(ref result, 45)
+    put16(ref result, 45)
+    put32(ref result, 0)
+    put32(ref result, 0)
+    put64(ref result, 1)
+    put64(ref result, 1)
+    put64(ref result, endOffset - directoryOffset)
+    put64(ref result, directoryOffset)
+
+    put32(ref result, 0x07064B50)
+    put32(ref result, 0)
+    put64(ref result, endOffset)
+    put32(ref result, 1)
+
+    put32(ref result, 0x06054B50)
+    put32(ref result, 0)
+    put16(ref result, 0xFFFF)
+    put16(ref result, 0xFFFF)
+    put32(ref result, 0xFFFF_FFFF)
+    put32(ref result, 0xFFFF_FFFF)
+    put16(ref result, 0)
+    return result
+}
+
+#test
+{
+    let archive = build64("big.txt", Text)
+    var reader  = expect Zip.Reader.openMemory(archive.toSlice())
+    Swag.require(reader.entries.count == 1)
+    Swag.require(reader.entries[0].sizes64 and reader.entries[0].uncompressedSize == Text.count)
+    let bytes = expect reader.unpack(0, 1024)
+    Swag.require(Slice.equals(bytes.toSlice(), cast([..] const u8, Text)))
+}
+
+// A descriptor must repeat what the directory says.
+#test
+{
+    let members: [1] Member = [{"a.txt", Text, true, true}]
+    var archive = build(members)
+    archive[archive.count - 22 - 46 - "a.txt".count - 12] ^= 1
+    var reader = expect Zip.Reader.openMemory(archive.toSlice())
+    requireFault(ref reader, 0, .DescriptorMismatch)
+}

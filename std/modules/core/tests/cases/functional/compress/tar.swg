@@ -13,11 +13,11 @@ func octal(result: [..] u8, value: u64)
 }
 
 // Appends one header and its payload, padded to whole blocks.
-func append(archive: *Array!{u8}, name, content: string, type: u8 = '0', link: string = "")
+func append(archive: *Array!{u8}, name, content: string, type: u8 = '0', link: string = "", mode: u64 = 420)
 {
     var header: [512] u8
     Memory.copy(ref header[0], name.buffer, name.count)
-    octal(header[100 until 108], 420)
+    octal(header[100 until 108], mode)
     octal(header[124 until 136], content.count)
     header[156] = type
     Memory.copy(ref header[157], link.buffer, link.count)
@@ -104,4 +104,104 @@ func terminate(archive: *Array!{u8})
     reader = Tar.Reader.create(archive[until 512])
     discard catch reader.next(ref entry) into failure
     Swag.require((assume cast(*Tar.TarError, failure.value())).fault == .PayloadOutside)
+}
+
+func temporaryDirectory()->String
+{
+    return Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-untar-%", Guid128.random()))
+}
+
+func requireRefusal(archive: [..] const u8, fault: ExtractFault)
+{
+    let directory = temporaryDirectory()
+    var failure: Swag.Error
+    catch Tar.extract(archive, directory) into failure
+    Swag.require(not failure.isEmpty())
+    Swag.require((assume cast(*ExtractError, failure.value())).fault == fault)
+    Swag.require(not Directory.exists(directory))
+}
+
+#test
+{
+    let directory = temporaryDirectory()
+    defer discard catch Directory.delete(directory, recurse: true)
+
+    var archive: Array!{u8}
+    append(ref archive, "./", "", '5')
+    append(ref archive, "./bin/", "", '5', mode: 493)
+    append(ref archive, "./bin/run", "program", mode: 493)
+    append(ref archive, "./docs/a/read.txt", "text")
+    terminate(ref archive)
+    expect Tar.extract(archive.toSlice(), directory)
+
+    Swag.require(expect File.readAllText(Path.combine(directory, "bin/run")) == "program")
+    Swag.require(expect File.readAllText(Path.combine(directory, "docs/a/read.txt")) == "text")
+
+    #static if #os == Swag.TargetOs.Linux
+    {
+        let path = Path.combine(directory, "bin/run")
+        var status: Linux.stat
+        Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
+        Swag.require((status.st_mode & 0x40) != 0)
+    }
+}
+
+#test
+{
+    var escaping: Array!{u8}
+    append(ref escaping, "../escape", "payload")
+    terminate(ref escaping)
+    requireRefusal(escaping.toSlice(), .UnsafePath)
+
+    var link: Array!{u8}
+    append(ref link, "link", "", '2', "/etc/passwd")
+    terminate(ref link)
+    requireRefusal(link.toSlice(), .Link)
+
+    var cut: Array!{u8}
+    append(ref cut, "file", "payload")
+    requireRefusal(cut.toSlice(), .Truncated)
+}
+
+// A global record applies to every member after it, a local one to the next only.
+#test
+{
+    var archive: Array!{u8}
+    append(ref archive, "global", "15 path=shared\n", 'g')
+    append(ref archive, "record", "9 size=3\n", 'x')
+    append(ref archive, "first", "payload")
+    append(ref archive, "second", "payload")
+    terminate(ref archive)
+
+    var reader = Tar.Reader.create(archive.toSlice())
+    var entry: Tar.Entry
+    Swag.require(expect reader.next(ref entry))
+    Swag.require(entry.path == "shared" and entry.size == 3)
+    Swag.require(expect reader.next(ref entry))
+    Swag.require(entry.path == "shared" and entry.size == 7)
+}
+
+#test
+{
+    func requireFault(archive: [..] const u8, fault: Tar.Fault)
+    {
+        var reader = Tar.Reader.create(archive)
+        var entry:   Tar.Entry
+        var failure: Swag.Error
+        discard catch reader.next(ref entry) into failure
+        Swag.require(not failure.isEmpty())
+        Swag.require((assume cast(*Tar.TarError, failure.value())).fault == fault)
+    }
+
+    var extended: Array!{u8}
+    append(ref extended, "record", "99 path=x\n", 'x')
+    requireFault(extended.toSlice(), .Extended)
+
+    var unknown: Array!{u8}
+    append(ref unknown, "device", "", '3')
+    requireFault(unknown.toSlice(), .Type)
+
+    var linked: Array!{u8}
+    append(ref linked, "link", "payload", '2', "target")
+    requireFault(linked.toSlice(), .LinkPayload)
 }

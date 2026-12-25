@@ -1090,7 +1090,6 @@ func detectDelimiter(fileName, text: string)->u8
 }
 
 // The air between the table and the edges of the window, as the columns fit their content.
-const PageMargin = 112.0
 
 // What the values of one column add up to: how many cells are empty and, over those reading as
 // quantities, their range and their sum.
@@ -1856,8 +1855,8 @@ private impl Panel
         .services.searchChanged(me)
     }
 
-    // Keeps the table as wide as its columns, its hairlines ending with its last column, and the
-    // words of its first column on the page margin. The row ground extends by its own inset.
+    // Keeps the table as wide as its columns, its hairlines ending with its last column. It starts
+    // on the left edge of the pane, its first words held off it by the cell's own padding.
     mtd fitWidth()
     {
         if .list.header.items.isEmpty()
@@ -1865,22 +1864,8 @@ private impl Panel
             return
         }
 
-        // Keep the broad reading margin when the columns fit. A narrow cell spends its width on data.
-        let inset  = .themeMetrics().floating_Inset
-        let spare  = .clientRect().width - .list.header.contentWidth()
-        let margin = Math.clamp(Math.floor(spare / 2), inset, PageMargin)
-        .padding.x = margin
-        .padding.z = margin
-        .strip.fit(Math.max(.clientRect().width - margin * 2, 0))
+        .strip.fit(Math.max(.clientRect().width, 0))
         .applyLayout()
-
-        let textLeft = .list.header.surfaceRect().x + .list.header.itemPositionForColumn(0) + .list.header.itemPadding
-        let delta    = Math.round(textLeft - .localToSurface(Math.Point{.padding.x, 0}).x)
-        if delta != 0
-        {
-            .list.margin.x -= delta
-            .applyLayout()
-        }
 
         // The row viewport excludes the list frame, padding and any vertical scrollbar.
         // Measure those insets again if fitting the columns changes the scrollbar state.
@@ -2333,7 +2318,7 @@ private impl Panel
         registerTexts(parent.app())
         let result = Wnd.create!{Panel}(parent, "scope.table")
         result.backgroundStyle = .View
-        result.padding         = Math.Vector4{PageMargin, 24, PageMargin, 0}
+        result.padding         = Math.Vector4{0, 24, 0, 0}
 
         result.strip = ViewStrip.create(result)
         with result.list = ListCtrl.createMultiColumns(result)

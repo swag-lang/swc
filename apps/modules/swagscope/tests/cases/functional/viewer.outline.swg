@@ -202,7 +202,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     let caption = window.outlineCaptionButton
     Swag.require(caption.isLocallyVisible() and caption.icon.isValid() and not caption.isChecked)
     Swag.require(window.currentSidePanelButton!.id == OutlineToggleId)
-    Swag.require(window.fullScreenCaptionButton.position.right() <= window.appearanceButton.position.x)
+    Swag.require(caption.position.right() <= window.windowMenuCaptionButton.position.x)
 
     caption.button.sigPressed.call(caption.button)
     host.pumpPostedEvents()

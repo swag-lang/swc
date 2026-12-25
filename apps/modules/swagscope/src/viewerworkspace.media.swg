@@ -704,6 +704,11 @@ impl ViewerWorkspace
         page.addHeading(text.scene_ExplorerSetups)
         page.addCommand(SceneCommands.ExplorerFile, workspace.activeDocument())
         page.addCommand(SceneCommands.ExplorerExplorerFile, workspace.activeDocument())
+        // The strip offers no other way in to a new pane.
+        page.addAction(text.scene_PaneAdd,
+                       func|workspace|() { workspace.activeDocument().showAddPaneMenu(ref workspace.mediaTransport.button) },
+                       closesSheet: true,
+                       icon: .theme().icon(.Plus, size))
         if scene and scene.views.count > 1
         {
             page.addAction(scene.maximized ? text.scene_RestoreLayout : text.scene_Maximize,

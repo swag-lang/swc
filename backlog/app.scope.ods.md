@@ -6,6 +6,7 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 
 ### app.scope.ods.001 — Preserve Calc number style and geometry beyond the covered subset
 
+- Tags: #feature #conformance #rendering #i18n #office
 - Evidence: saved display strings win; when they are absent the number, percentage, currency,
   date, time and conditional styles are translated to the XLSX format engine and match Calc 24.2
   on a 49-row generated workbook except where Scope follows Excel (`-0.004` as `0.00` keeps its
@@ -68,6 +69,7 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 
 ### app.scope.ods.002 — Inspect saved Calc ranges, filters and criteria
 
+- Tags: #feature #ui #office
 - Evidence: the reader separates visible rows from saved filtered or collapsed rows and stores
   both hidden forms together. Database ranges and filter definitions are not parsed. [Calc AutoFilter](https://help.libreoffice.org/latest/en-US/text/scalc/guide/autofilter.html)
   exposes filter columns and matched records, and [Calc range names](https://help.libreoffice.org/latest/en-US/text/scalc/guide/value_with_name.html)
@@ -80,6 +82,7 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 
 ### app.scope.ods.003 — Resolve Calc notes, drawings and embedded charts by cell
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: Scope renders both cached line charts at A23 and F23 in Sheet1, retaining four series
   per chart, saved labels and empty category slots. Scope uses the start cell and saved extent.
   Calc’s two frames are about 30 px taller at 96 dpi and include subtitles, manually placed
@@ -123,6 +126,7 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 
 ### app.scope.ods.004 — Open the selected Calc sheet without projecting the full workbook
 
+- Tags: #optim #memory #startup #office
 - Evidence: a large workbook shows the first rows of its active sheet early, but the load still
   inflates and validates the whole `content.xml` part, then projects every sheet into memory.
 - Next: index sheet ranges with bounded reads, then load the active grid and its referenced

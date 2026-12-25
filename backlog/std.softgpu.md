@@ -7,6 +7,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.001 — Run the module tests on Windows
 
+- Tags: #test #validate #windows
 - Evidence: texture, raster and SPIR-V outputs have only been validated on Linux.
 - Next: run the SoftGpu tests of Prism (`tests/cases/functional/softgpu/`) in Release on Windows and compare its recorded outputs.
 - Done when: every result matches or a configuration-specific difference is explained and fixed.
@@ -14,6 +15,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.002 — Support the remaining SPIR-V features
 
+- Tags: #bug #feature #conformance #gpu
 - Evidence: some constructs are refused with a message that names them: images of 64-bit integers, a
   matrix reached through a selected pointer, whose stride is lost, `OpPtrDiff` on device addresses,
   and atomic operations on floats. Two are accepted and wrong: an input attachment reads the texel at
@@ -28,6 +30,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.004 — Close the texture format and sampling gaps
 
+- Tags: #feature #test #conformance #rendering #image
 - Evidence: ASTC covers 4x4 LDR only, invalid blocks and non-LDR void extents return magenta,
   signed BC6H differs from one decoder on a small number of texels, and Dref gather has one fixture.
 - Next: add other ASTC block sizes and HDR, compare signed BC6H with a second decoder, and test
@@ -36,6 +39,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.005 — Complete the raster state
 
+- Tags: #feature #conformance #rendering
 - Evidence: Raster has no dual-source blending, logic operations, `gl_PointCoord`, polygon modes
   other than fill, or line stippling and smoothing; depth bias assumes a 32-bit float attachment,
   and two- and eight-sample configurations have only a coverage-mask test.
@@ -44,6 +48,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.006 — Make the interpreter and raster faster
 
+- Tags: #optim #simd #rendering
 - Evidence: the frames of `tests/cases/integration/cpuexplore.swg`, with the checks of the shaders off
   (`PRISM_CPU_UNCHECKED`), show what real shaders cost. Program counter samples (Linux, Release) give:
   - `Machine.exec` 45%, spread over its instructions: the largest part is the fetch and the jump, 7% of the
@@ -66,6 +71,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.007 — Check multiply-add behavior across configurations
 
+- Tags: #test #validate #conformance #windows
 - Evidence: `Core.Math.mulAdd` and compiler floating-point contraction are exercised in different
   configurations, but image and raster results have not been compared across them on Windows.
 - Next: run the affected sampler and raster tests in Release and DevMode on Windows and compare
@@ -74,6 +80,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.008 — Document and attribute the public API and test data
 
+- Tags: #doc #api #build
 - Evidence: every public declaration of `SoftGpu` has a comment. The block-decoder tables have
   third-party sources and licenses recorded only in fixture documentation.
 - Next: regenerate module help, and add missing third-party notices.
@@ -81,6 +88,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.009 — Make the module error text thread-safe
 
+- Tags: #bug #robustness #concurrency
 - Evidence: rejected SPIR-V text is kept in the global `g_rejection` in `src/device/cpu/softgpu/spirv/decoder.swg`.
   Concurrent parse failures can overwrite one another.
 - Next: carry the message in the error value or guard it, then test concurrent rejected parses.
@@ -88,6 +96,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.010 — Preserve screen-linear varyings through homogeneous clipping
 
+- Tags: #bug #conformance #rendering
 - Evidence: the clipper interpolates every varying with the
   homogeneous edge fraction. For two vertices with W equal
   to one and two, a clip intersection halfway in homogeneous
@@ -104,6 +113,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.011 — Clamp window depth after interpolation
 
+- Tags: #bug #conformance #rendering
 - Evidence: depth clamp currently clamps triangle corner
   depths before interpolation and clamps again after bias.
   For depths −1, 0.5 and 0.5 at barycentric weights 0.25,
@@ -119,6 +129,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.016 — Execute 8, 16 and 64-bit types and subgroups
 
+- Tags: #feature #test #validate #windows
 - Evidence: integers of 8 and 16 bits, floats of 16 and 64 bits and every subgroup operation of
   Vulkan 1.3 run on Linux, with exact tests whose expected bits come from separate references. The
   same tests have not run on Windows. Still refused on these types: 16-bit inputs and outputs,
@@ -130,6 +141,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.017 — Compare the interpreter with a second implementation
 
+- Tags: #test #conformance
 - Evidence: the bit-exact comparisons of GLSL compilers run both modules on `SoftGpu`, so an
   error of the interpreter itself is the same on both sides and stays unseen. The tests with exact
   answers cover chosen cases only.
@@ -142,6 +154,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.019 — Remove the remaining silent differences of the interpreter
 
+- Tags: #bug #investigate #conformance
 - Evidence: found by reading the code, not reproduced. `OpFRem` and `OpFMod` compute
   `x - y * trunc(x / y)` (`floor` for `OpFMod`), which is inexact for large quotients at every width.
   The execution modes that round 32-bit floats toward zero or flush their subnormals are ignored
@@ -155,6 +168,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.020 — Check the opt-in paths of the CPU device against Vulkan
 
+- Tags: #test #validate #conformance #gpu
 - Evidence: `CpuDeviceOptions.meshShaders` and `CpuDeviceOptions.rayQuery` are off by default, because
   the renderer takes other paths when a device reports them. Their pictures match the vertex path
   and the traversal in the shaders, both on the CPU. No Vulkan driver compared them: the front face

@@ -6,6 +6,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.001 — Complete XLSX grid and chart fidelity
 
+- Tags: #bug #conformance #rendering #office
 - Evidence: Scope converts a stored width to pixels with the integer digit advance Excel measures
   for the Normal font (7 px for Calibri 11, 8 px for Arial 11, Verdana 10 or Segoe UI 11). Calc
   24.2 multiplies the same stored width by the fractional digit advance of the installed face
@@ -50,6 +51,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   has 42 rules over 18 sheets. Products1 and Products3 can exercise relative date rules by
   changing stored cell values. Month periods are supported; other periods and formula forms remain.
@@ -62,6 +64,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.003 — Extend pivot styles, filters, and summary functions
 
+- Tags: #feature #conformance #office
 - Evidence: multi-member page filters are available; row and column selections still need their
   equivalent. On [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx),
   empty authored columns stay visible in Scope and are removed in Calc. On a themed copy, the
@@ -74,6 +77,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.004 — Apply per-column differential formats in structured tables
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: values with matching direct cell and table styles cannot establish precedence. Apache
   POI's [tableStyle.xlsx](https://github.com/apache/poi/blob/trunk/test-data/spreadsheet/tableStyle.xlsx)
   stores distinct totals DXFs across `B2:E7`.
@@ -86,6 +90,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.005 — Inspect remaining worksheet validation rules and prompts
 
+- Tags: #feature #ui #office
 - Evidence: the validation fixtures cover saved literal and range lists and leave unsupported
   formula-dependent choice sources unavailable while preserving the saved value.
 - Next: check saved input prompts and validation rules beyond the supported literal and range
@@ -95,6 +100,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.008 — Complete worksheet shape transforms and effects
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: outlines, connectors, nested groups, bitmap crops, flips and rotations, picture and pattern
   fills, dashes, line heads and per-paragraph labels follow the file and were compared with Calc 24.2
   on `xlsx/drawings/pictures-and-strokes.xlsx`. Shadows, bevels, compound, gradient and pattern
@@ -109,6 +115,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.010 — Match automatic scatter bounds
 
+- Tags: #bug #validate #conformance #rendering #office
 - Evidence: the automatic horizontal axis in [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx)
   ends at 1 in Scope and 1.2 in Calc (and 7 against 6 on its other data); the bottom legend and
   automatic title already agree. Calc leaves a margin of 5 percent of the data span beyond an
@@ -123,6 +130,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.012 — Preserve pie and doughnut label placement
 
+- Tags: #bug #conformance #rendering #office
 - Evidence: Emerson's “Complaints over the Weekend” pie chart stores centered 59% and 41%
   labels. Scope places them at the radial midpoint of each slice. Label ink and backgrounds and the
   chart's radial fill are drawn; label patterns are averaged to one color, and label size and bold
@@ -137,6 +145,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.015 — Check automatic line-chart axes
 
+- Tags: #validate #conformance #rendering #office
 - Evidence: line points sit between the ticks or on them as `crossBetween` states. On 123233_charts.xlsx
   Calc uses a finer automatic major unit (200 million against 500 million).
 - Next: compare automatic axes with Calc. Use
@@ -147,6 +156,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.016 — Check sparkline date axes and filtered rows
 
+- Tags: #validate #conformance #rendering #office
 - Next: compare date-axis spacing and recalculation after sheet filters, starting with the
   sparklines on Basic features in [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx).
   Verify the red indexed low marker against the workbook specification before copying Calc's black.
@@ -158,6 +168,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.018 — Finish three-dimensional pie walls and effects
 
+- Tags: #feature #conformance #rendering #office
 - Next: add a fixture with exploded slices to test the exposed side faces. Compare sizing and
   title metrics on Basic features in [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx)
   and identify which other three-dimensional chart forms warrant support.
@@ -166,6 +177,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.019 — Match three-dimensional ribbon perspective and axes
 
+- Tags: #bug #conformance #rendering #office
 - Evidence: Basic features in [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx)
   still differs from Calc in perspective, automatic scaling, and gridlines.
 - Next: isolate those differences in a fixture with readable values and saved camera settings.
@@ -173,6 +185,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.021 — Expand worksheet equation layout
 
+- Tags: #feature #conformance #rendering #office
 - Next: add fixtures for inline equations and OOXML math structures beyond text, fractions, and
   paired scripts. The standalone equation in Basic features remains a regression reference.
 - Done when: supported structures preserve math layout and inline placement, and unsupported
@@ -180,6 +193,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.026 — Browse defined names and inspect complex targets
 
+- Tags: #feature #ui #office
 - Evidence: the Lens now navigates visible absolute cell and rectangle targets by scoped name.
   Scope and Gnumeric select `Schedule!D5` and `Schedule!H5` for `loanAmt` and `rate` in the same
   [Loan Amortization Schedule](https://github.com/worleyek/loan-amortization/blob/5aba2760a40fdeb2ba4653d5aa8c0b9f83711aaa/loan_amortization_schedule.xlsx).
@@ -192,6 +206,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.027 — Search workbook formulas and follow their references
 
+- Tags: #feature #ui #office
 - Evidence: the Lens can inspect and copy the selected cell’s stored formula and distinguish a
   saved result, empty result and missing cache. In the original
   [EMI Loan Calculator](https://github.com/roopan-99/EMI-LOAN-Calulation-with-Amortization-Schedule/tree/e5e684247f27b9b6b55f38f81a5bf3df5a386d00),
@@ -206,6 +221,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.028 — Expand worksheet print ranges and page settings
 
+- Tags: #feature #conformance #office
 - Evidence: the active worksheet previews and exports one saved rectangular area, a saved title block
   of up to 39 rows when it fits, and saved orientation and edge margins on A4, Letter and Legal paper.
   The grid uses uniform cells and falls back to default margins when an authored pair leaves no room
@@ -219,6 +235,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.029 — Stream cross-sheet ranges and reuse shared workbook metadata
 
+- Tags: #optim #memory #office
 - Evidence: a deferred open projects the ranges needed by the active sheet's charts, sparklines
   and validation lists. Only the requested cells enter the temporary source model, up to 512 ranges,
   16,384 cells and 8 MiB of projected cells. The source worksheet stays deferred and chart caches
@@ -234,6 +251,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.030 — Finish combined chart groups and verify them on the published dashboard
 
+- Tags: #feature #validate #conformance #rendering #office
 - Evidence: a column group with a line group on the same or on a secondary value axis, stacked and
   percent-stacked columns, horizontal bars, data labels at saved positions and a legend above or
   below the plot agree with Calc 24.2 on the generated `xlsx/chart-combos.xlsx`. Scope still

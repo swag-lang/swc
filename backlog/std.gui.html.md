@@ -15,6 +15,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.001 — Add horizontal scrolling to bounded overflow regions
 
+- Tags: #feature #ui #rendering #html
 - Evidence: Scope can pan to the right edge of the original PostgreSQL 17.12 `CREATE TABLE`
   and `CREATE INDEX` pages, as Chromium does on the same HTML and stylesheet. The outer
   viewport tracks unwrapped inline runs and visible overflowing boxes independently of CSS
@@ -29,6 +30,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.002 — Keep table row spans within their row group
 
+- Tags: #bug #conformance #rendering #html
 - Evidence: `layoutTable` places bounded positive `colspan` and `rowspan`, distributes intrinsic
   width and height, and has functional tests for both. It flattens `thead`, `tbody` and `tfoot`
   for placement and clamps a zero row span to one, losing the group boundary and the zero-span
@@ -41,6 +43,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.003 — Complete table sizing, spacing and borders
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: Scope honors absolute and percentage widths on `col` and `colgroup` in
   auto-layout tables, including `span` and a group width for columns without their own
   width. The original IPython table declares 30.8%, 23.1%, 23.1% and 23.1%. Scope and
@@ -61,6 +64,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.004 — Complete grid line placement and track sizing
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: named rectangular areas place the original Rust 1.90.0 `Vec` breadcrumb, title,
   and version/source line in three rows, as Chromium does on the same document. The named-area
   path sizes declared rows and supports gaps and empty-cell placement. Numeric `grid-column` and
@@ -73,6 +77,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.005 — Complete flex ordering, alignment and column wrapping
 
+- Tags: #bug #feature #conformance #rendering #html
 - Intent: four parsed properties never reach flex layout. `order` is stored and never sorted on.
   `align-content` never distributes the cross axis of a wrapped container. `align-items:
   baseline` falls through to start alignment because `layoutFlexLine` only handles center, end
@@ -93,6 +98,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.006 — Keep fixed boxes attached through clipping and stacking contexts
 
+- Tags: #bug #conformance #ui #rendering #html
 - Evidence: the full-width ebook banner in the original French Debian Administrator's Handbook
   stays anchored while the page scrolls in Scope and Chromium. Scope uses the same viewport
   coordinates to paint, hit-test links, select text, reveal matches and scroll any internal
@@ -109,6 +115,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.007 — Respect bidirectional order and alignment in HTML
 
+- Tags: #bug #feature #conformance #rendering #i18n #html
 - Evidence: the Arabic Debian Administrator’s Handbook declares `dir="rtl"` around its
   APT chapter. From left to right, Chromium displays `apt`, `apt-get`, `aptitude` in the
   title. Scope displays `aptitude`, `apt-get`, `apt`, matching a Chromium diagnostic that
@@ -129,6 +136,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.009 — Extend inline SVG sizing and document integration
 
+- Tags: #feature #conformance #rendering #image #html
 - Evidence: bounded, complete inline SVG vectors use the existing SVG raster and tile path.
   Scope and Chromium render the menu, home and sign-in icons from the same original Octicons
   HTML, including authored dimensions and inherited `currentColor`. The vector parser
@@ -147,6 +155,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.010 — Complete CSS background layers and radial gradients
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: one local picture, raster or vector, is placed, sized and repeated as authored and
   resolves from its own stylesheet's folder, above or below one linear gradient. Further pictures of
   a layered declaration, `space` and `round` repetition, `background-origin`, `background-clip`,
@@ -158,6 +167,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.011 — Complete CSS shadow painting
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: Scope paints a single outset `box-shadow` on laid-out boxes, including offset,
   spread, blur and a color or `currentColor`. The original GLM `to_string` reference gains its
   gray shadow below the function panel. Shadow ink stays outside the caster and the document's
@@ -173,6 +183,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.012 — Finish patterned and mixed-width CSS border geometry
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: `paint.swg` paints dashed, dotted and double sides, with two thin strokes for `double`
   from three pixels of width, and uniform rounded outlines in all three styles. Only a solid side
   is mitred on the corner diagonal: dashed, dotted and double sides stay rectangles that overlap
@@ -186,6 +197,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.013 — Apply CSS transforms to boxes and hit targets
 
+- Tags: #feature #validate #conformance #ui #rendering #html
 - Evidence: the French Debian Administrator’s Handbook puts its download link above the
   fixed banner with `top: -37px`, rotates it by 45 degrees around the upper-left corner,
   and clips it to a 149-pixel square on wide viewports. Chromium shows the diagonal ribbon.
@@ -204,6 +216,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.014 — Legacy presentational HTML support is incomplete
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: the remaining attributes legacy documents style themselves with — cell dimensions,
   `valign`, `bgcolor`, `border`, `cellpadding`, `cellspacing`,
   `hspace`, `vspace`, `nowrap`, and `<font color size face>` — are stored and never consulted,
@@ -220,6 +233,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.015 — Cascade layers collapse into source order
 
+- Tags: #bug #conformance #rendering #html
 - Evidence: `@layer` blocks are parsed by `HtmlStyleSheet.parseAtRule`, unwrapped into
   plain source order, so a sheet that uses layers to de-prioritize its reset cascades in the
   wrong order.
@@ -230,6 +244,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.016 — Extend CSS-wide resets past the inherited text subset
 
+- Tags: #feature #conformance #html
 - Evidence: `applyWideKeyword` handles `inherit`, `initial` and `unset` for selected text
   properties. The tests cover inherited link color and unset color. Background, layout and other
   properties have no shared default/copy handling, and `all`, `revert` and `revert-layer` lack
@@ -242,6 +257,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.019 — Verify parser limits and graceful truncation
 
+- Tags: #test #security #robustness #html
 - Evidence: the byte cap and element depth cap bound source storage and nesting. Existing tests
   cover implicit structure and recovery from misnested formatting. There is no focused coverage
   tying recovery and parser diagnostics to byte limits, long attribute values or CSS value budgets.
@@ -252,6 +268,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.020 — Rebaseline parsing on the large Rustdoc fixture
 
+- Tags: #optim #test #html
 - Evidence: the earlier profile of `html.rustdoc-large.html` (8.15 MB) measured about 130 ms for
   Swag and 64 ms for Rust `tl`. It preceded the source-size reservations in `reserveForSource`.
 - Next: repeat the same parsing comparison and profile tokenizer scanning, text storage and
@@ -261,6 +278,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.023 — `z-index` does not hoist a positioned descendant into its stacking context
 
+- Tags: #bug #design #conformance #ui #rendering #html
 - Evidence: `paintChildren` orders positioned *siblings* by `stackingLevel` within their parent, and
   `hasStacked` is set on a box only when one of its own children carries a non-zero level. A
   positioned box nested under static ancestors therefore paints at its tree level: a `z-index: 10`
@@ -277,6 +295,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.027 — Read WOFF2 fonts and choose split faces per character
 
+- Tags: #feature #conformance #rendering #i18n #font #html
 - Evidence: `@font-face` loads local and embedded TrueType, OpenType and WOFF files under the
   stylesheet's resource root and picks a face by weight and style. The Rust 1.90.0 offline book
   ships WOFF2 only, which the font reader does not decode, so its Font Awesome icons still show
@@ -291,6 +310,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.028 — Complete layered CSS imports and diagnostics
 
+- Tags: #feature #conformance #robustness #html
 - Evidence: Scope loads the versioned local CSS links in the published Python 3.13 `pathlib`
   manual and applies the nested `basic.css` import. Relative imports use their stylesheet's
   directory and keep source order and enclosing media conditions. The loader bounds the active
@@ -306,6 +326,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.029 — Apply CSS masks to the composed element
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: `paintDecorations` uses a decoded mask image to shape the box's background color,
   including SVG data URLs. The mask is centred and fitted within the box and does not apply to
   its text, images or descendant painting. [CSS Masking rendering model](https://www.w3.org/TR/css-masking-1/#the-mask-image-rendering-model).
@@ -317,6 +338,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.030 — Add a print media context for HTML output
 
+- Tags: #feature #conformance #rendering #api #html
 - Evidence: `HtmlMediaState` describes only an interactive screen, so callers cannot request a
   print layout. The Rust ownership chapter ships separate local print rules to remove screen
   navigation and adapt the page to paper.
@@ -328,6 +350,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.035 — Support vertical writing modes in HTML layout
 
+- Tags: #feature #conformance #ui #rendering #i18n #html
 - Evidence: `HtmlComputedStyle` maps logical margin and padding for horizontal writing. Layout
   has one horizontal inline axis and writes each line on a vertical stack. Documents using
   `writing-mode: vertical-rl` or `vertical-lr` still use horizontal text flow.
@@ -340,6 +363,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.036 — Complete HTML interaction selectors and link focus
 
+- Tags: #feature #conformance #ui #a11y #html
 - Evidence: Scope and Chromium reveal the GNU Bash manual's heading link through
   `span:hover a.copiable-link` and preserve its layout and fragment. Scope applies `:hover`
   to `visibility` at paint and hit-test time.
@@ -360,6 +384,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.037 — Complete base URL handling for offline HTML
 
+- Tags: #feature #conformance #security #html
 - Evidence: the file viewer resolves the first local `base href` in the document head for linked
   stylesheets, images and relative file navigation, within any enclosing publication root.
   The original LibreOffice Draw help chapter again shows its styled masthead, command card and
@@ -375,6 +400,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.038 — Complete HTML disclosure semantics and keyboard access
 
+- Tags: #feature #conformance #ui #a11y #html
 - Evidence: clicking an authored first summary opens and closes its disclosure in file-backed
   and standalone HTML views. The Click “Windows Console Notes” changelog reveals the original
   note and can collapse again. The open attribute updates styling, the marker and visibility
@@ -390,6 +416,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.039 — Place inline floats on the active line
 
+- Tags: #bug #conformance #rendering #html
 - Evidence: the original Sphinx 8.1.3 Logging and Project API pages use
   `.viewcode-link { float: right }` for their `[source]` links. Chromium puts the link on
   the same line as `getLogger`, `SphinxLoggerAdapter`, `warning`, and `doc2path`. Scope
@@ -406,6 +433,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.040 — Render CSS list marker images
 
+- Tags: #feature #conformance #rendering #html
 - Evidence: the French Debian Administrator’s Handbook imports `Common_Content/css/common.css`
   through `default.css`. Its first list uses `list-style-image: url("../images/dot.png")`
   with `circle` as the marker fallback. Chromium paints all five original 5×6 PNG markers.
@@ -421,6 +449,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.041 — Raise the inline children of superscript and subscript text
 
+- Tags: #bug #conformance #rendering #html
 - Evidence: layout reads `vertical-align` from the style of each text item, and the property does not
   inherit, so `<sup><a href="#n">1</a></sup>` stays on the baseline while `<a href="#n"><sup>1</sup></a>` is
   raised. Browsers raise both. The Word reader writes its note and comment marks in the first form.
@@ -429,6 +458,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.042 — Split HTML attributes on ASCII white space only
 
+- Tags: #bug #conformance #i18n #html
 - Evidence: `parser.swg` and the class reader of `document.swg` test single bytes with
   `Latin1.isSpace`, which accepts 0x85 and 0xA0. Those bytes also end UTF-8 characters:
   `Р` is `D0 A0`. An unquoted attribute value or a class name holding one is cut inside
@@ -439,6 +469,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.043 — Keep relative offsets and negative margins out of the following flow
 
+- Tags: #bug #conformance #rendering #html
 - Evidence: `layoutBlockChildren` in `controls/html/layout.swg` continues at the bottom of a child's box
   after `position:relative` has moved it, so a `top` offset also moves the blocks that follow. Adjoining
   margins collapse with `Math.max` alone, so a negative margin beside a zero one is ignored. Swag Scope
@@ -451,13 +482,72 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.044 — Refine the loading of host-supplied resources
 
+- Tags: #optim #investigate #html #net
 - Evidence: `HtmlView.setRemoteText` lays out a page whose sheets, pictures and fonts its host
-  supplies. The media type and `@charset` of a sheet are not read, so a sheet that is not UTF-8 is
-  taken as code page 1252. Pictures, including SVG, are decoded by the pass that lays them out, and
-  each batch of sheets or fonts reads the rules and lays the page out again. No official
-  application hosts such a page yet.
-- Next: connect a host that fetches over `net`, then measure on real pages the cost of the repeated
-  layouts and of the decoding before changing either.
-- Done when: a fetched sheet is read in its declared encoding, and a page with many resources stays
-  responsive while they arrive.
+  supplies. Pictures, including SVG, are decoded by the pass that lays them out, and
+  each batch of sheets or fonts reads the rules and lays the page out again. Only the example
+  `web1` hosts such a page, and no official application does. On a virtual display without a
+  graphics card, `web1` took seconds to show its first page; the resources then came in 16 ms, and
+  the time of the window start and of the first layout were not separated.
+- Next: measure on real pages, through `web1`, the cost of the repeated layouts and of the decoding
+  before changing either.
+- Done when: a page with many resources stays responsive while they arrive.
+- Related: std.core.075
 
+### std.gui.html.045 — Let HTML forms be filled and submitted
+
+- Tags: #feature #ui #api #html
+- Evidence: `form`, `input`, `select`, `textarea` and `button` are parsed, but no control takes
+  input and nothing is submitted, so a web page offers no search and no sign-in.
+- Next: show text fields, checkboxes, radio buttons, lists and buttons with their state and
+  keyboard focus, then hand the host the method, URL and encoded fields of a submission.
+- Done when: a search form and a sign-in form of a local server work by keyboard and pointer, and
+  the view still opens no connection.
+- Related: std.gui.html.036
+
+### std.gui.html.046 — Choose the picture of `srcset` and `picture`
+
+- Tags: #feature #conformance #rendering #image #html
+- Evidence: the engine reads the `src` of a picture only; it reads neither `srcset` nor the
+  `source` elements of `picture`, which web pages use for resolution and format.
+- Next: select one candidate from the density, the laid-out width and the media and type
+  conditions, and request that one only.
+- Done when: the cases of the HTML standard for width and density descriptors pick one candidate
+  each, and a page that gives only `srcset` shows its picture.
+
+### std.gui.html.047 — Show what stands for embedded content
+
+- Tags: #feature #ui #rendering #html
+- Evidence: `iframe`, `video`, `audio`, `object` and `canvas` are recognized and not played or
+  loaded.
+- Next: draw each with its size, its poster or fallback content and its address, which activates
+  as a link.
+- Done when: a page with a frame and a video keeps its layout and lets the reader reach both.
+
+### std.gui.html.048 — Print a host-supplied page with its resources
+
+- Tags: #bug #rendering #api #html
+- Evidence: `HtmlPrintLayout` lays a print out from the source text alone, so a page set by
+  `HtmlView.setRemotePage` would print without its sheets and pictures.
+- Next: hand the print layout the resources the view already holds.
+- Done when: printing a page from a local server gives its sheets, pictures and fonts, and asks the
+  host for nothing already held.
+- Related: std.gui.html.030
+
+### std.gui.html.049 — Show the settled state of CSS animations and transitions
+
+- Tags: #feature #rendering #html
+- Evidence: the engine reads no `@keyframes`. Content that a page hides until an animation reveals
+  it can stay hidden.
+- Next: collect such pages, then apply the final values of a finite animation that keeps them.
+- Done when: the collected pages show their content, without any motion.
+
+### std.gui.html.050 — Decide whether pages run scripts
+
+- Tags: #feature #design #investigate #security #html
+- Evidence: the engine runs no script, so a page built by script shows empty or partial. Running
+  scripts needs a JavaScript engine, a document model they can change, event and network
+  interfaces and a sandbox, each far larger than the rest of this backlog.
+- Next: measure on the pages the readers want how many are unreadable without scripts, then decide:
+  stay script-free, or adopt an existing engine.
+- Done when: the decision and its grounds are written in the header of this file.

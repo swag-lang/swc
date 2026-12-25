@@ -21,6 +21,7 @@ reading.
 
 ### app.scope.hexa.001 — Extend the hex inspector with timestamp and color readings
 
+- Tags: #feature #ui
 - Evidence: timestamp readings cover the FAT date/time pair and Windows FILETIME. Color readings
   cover file-order RGBA8. The footer already shows the selection start, end and length.
   [ImHex](https://github.com/WerWolv/ImHex#features) offers timestamp visualization.
@@ -31,6 +32,7 @@ reading.
 
 ### app.scope.hexa.002 — Synchronize Binary report selection with Hex byte ranges
 
+- Tags: #feature #ui
 - Evidence: Hex already builds structure tabs from `Binary.Document`, each tab selects its
   range, and the caret resolves a top-level group and supported scalar field in the local
   inspector. The separate Binary report and Hex grid do not share selection, overlap resolution
@@ -44,6 +46,7 @@ reading.
 
 ### app.scope.hexa.003 — Compare byte ranges with insertion alignment and bounded input
 
+- Tags: #feature #memory #ui
 - Evidence: whole-file comparison aligns formatted 16-byte lines and limits either input to
   8 MiB. A byte insertion can shift all following rows, and the model cannot compare regions.
   [Hex Fiend](https://github.com/HexFiend/HexFiend#features) shows differences between binary files
@@ -55,6 +58,7 @@ reading.
 
 ### app.scope.hexa.004 — Persist named hexadecimal range bookmarks
 
+- Tags: #feature #ui
 - Evidence: Hex keeps one session-local offset. [ImHex](https://github.com/WerWolv/ImHex#features)
   has named, colored range bookmarks with comments and jump commands.
 - Next: extend the existing offset history and session-local bookmark with named ranges, color,
@@ -64,6 +68,7 @@ reading.
 
 ### app.scope.hexa.005 — The text lane is ASCII-only
 
+- Tags: #feature #ui #i18n
 - Evidence: `Viewers.Hex.isPrintable` accepts only bytes `0x20..0x7E`; every other byte becomes a dot. The
   lane cannot decode UTF-8, UTF-16/32, Windows/OEM pages, or EBCDIC, and selection has no way to
   associate a multi-byte character with its source bytes.
@@ -75,6 +80,7 @@ reading.
 
 ### app.scope.hexa.008 — External file changes can make offsets and search results stale
 
+- Tags: #bug #robustness #ui
 - Evidence: `Viewers.Hex.Document` records size at open, display and search use separate streams, and a
   later short read permanently fails that document instance. The host now detects stable metadata
   changes and reloads while retiring searches, but display, copy, search and analysis do not
@@ -89,6 +95,7 @@ reading.
 
 ### app.scope.hexa.010 — Configure hex grid grouping and address presentation
 
+- Tags: #feature #ui
 - Evidence: row width is auto or 8/16/32/64 bytes. Raw-byte grouping is fixed at eight, and
   changing scalar width also changes the visual grouping.
 - Next: make row width and visual grouping independent of scalar interpretation. Persist
@@ -98,6 +105,7 @@ reading.
 
 ### app.scope.hexa.011 — Copy is capped text, not bounded binary interchange
 
+- Tags: #feature #memory #ui
 - Evidence: copy materializes at most the first 1 MiB and emits spaced hex, printable ASCII with
   dots, or the visible dump. There is no raw-byte clipboard form, streamed save-selection path,
   source literal, encoded export, or direct copy of the selection length. The lens already
@@ -110,6 +118,7 @@ reading.
 
 ### app.scope.hexa.012 — A proportional scrollbar gives no whole-file overview
 
+- Tags: #feature #ui
 - Evidence: the fixed-span scrollbar keeps every row reachable but shows no distribution of search
   matches, selections, bookmarks, differences, structures, or high-entropy regions. Search now
   marks every occurrence that lies in the visible grid, but there is no whole-file minimap.
@@ -122,6 +131,7 @@ reading.
 
 ### app.scope.hexa.013 — Hexadecimal state is not restored
 
+- Tags: #feature #ui
 - Evidence: application serialization persists window, search, recent-file, and viewer-choice
   state, and the caret and scroll position of an unchanged file, but not hexadecimal width,
   representation, endian, row layout, encoding, font size, selection, panels, or bookmarks.
@@ -134,6 +144,7 @@ reading.
 
 ### app.scope.hexa.014 — The custom-painted grid exposes no accessibility semantics
 
+- Tags: #feature #ui #a11y
 - Evidence: bytes, characters, caret, selection, and column headers are painted directly by one
   `Wnd`. `src/viewers/hex/accessibility.swg` publishes a bounded Grid, Row and Cell tree of
   at most 96 rows, with each byte's offset, value and character, the caret, and focus and
@@ -149,6 +160,7 @@ reading.
 
 ### app.scope.hexa.015 — Selection is limited to one contiguous range
 
+- Tags: #feature #ui
 - Evidence: the grid stores one anchor and one caret, so it cannot represent rectangles or
   disjoint byte ranges.
 - Next: define a bounded range collection and specify how rectangular row slices and independently
@@ -159,6 +171,7 @@ reading.
 
 ### app.scope.hexa.016 — Expose byte comparison and finish hexadecimal shortcuts
 
+- Tags: #feature #ui
 - Evidence: existing lens and popup actions include bounded copying, numeric presentation,
   bookmarks and analysis. File comparison is launched from the scene, without a Hex action for
   comparing the currently selected range.
@@ -171,6 +184,7 @@ reading.
 
 ### app.scope.hexa.019 — There is no safe declarative binary schema for unknown formats
 
+- Tags: #feature #design #security
 - Evidence: the `Binary` viewer contains curated compiled readers, but a reader cannot describe a
   private or experimental structure without changing and rebuilding Swag Scope. General-purpose
   tools such as [Kaitai Struct](https://github.com/kaitai-io/kaitai_struct#readme) define binary
@@ -185,6 +199,7 @@ reading.
 
 ### app.scope.hexa.020 — Executable bytes cannot be disassembled
 
+- Tags: #feature #design #security
 - Evidence: PE, ELF, and Mach-O structure readers identify executable regions, but the hexadecimal
   viewer cannot interpret a selected code range or use image metadata to choose architecture,
   address base, and section bounds.
@@ -197,6 +212,7 @@ reading.
 
 ### app.scope.hexa.021 — Selected binary data has no domain visualizers
 
+- Tags: #feature #design #ui
 - Evidence: a raw selection cannot be previewed as pixels, palette entries, PCM samples, or a
   numeric series even though Swag Scope already ships reusable image, audio, and plot-capable
   primitives.
@@ -208,6 +224,7 @@ reading.
 
 ### app.scope.hexa.022 — Existing hexadecimal guarantees lack boundary and interaction tests
 
+- Tags: #test
 - Evidence: external file-version changes have no deterministic test seam;
   `Viewers.Hex.Document` reads the file directly.
 - Next: add the injectable range-reader seam with app.scope.hexa.008, then test version changes
@@ -219,6 +236,7 @@ reading.
 
 ### app.scope.hexa.023 — Verify a calculated digest against an expected value
 
+- Tags: #feature #security #ui
 - Evidence: the range analyzer streams CRC, MD5, SHA and BLAKE2 results and the lens copies them
   with range coordinates. A user must compare them against a published digest outside Scope.
   [GNU Coreutils](https://www.gnu.org/software/coreutils/manual/html_node/cksum-common-options.html)

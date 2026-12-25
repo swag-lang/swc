@@ -220,7 +220,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     Swag.require(scene.views.count == 2 and scene.links.explorer and scene.linked)
     Swag.require(scene.views[scene.viewInCell(0)].document == treeWindow)
     Swag.require(scene.views[scene.viewInCell(1)].document == window)
-    Swag.require(treeExplorer.treeMode and treeExplorer.closeButton.isVisible())
+    Swag.require(treeExplorer.treeMode and not treeExplorer.closeButton.isLocallyVisible())
     Swag.require(explorer.paneForm.isLocallyVisible() and explorer.paneForm.position.x == 0 and
                  explorer.paneForm.position.right() <= explorer.upButton.position.x)
     completeTreeSelection(ref host, tree, "Reports")

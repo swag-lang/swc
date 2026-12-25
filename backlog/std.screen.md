@@ -6,6 +6,7 @@ A recorder and a still capture can use the same source. `std/video` owns media f
 
 ### std.screen.001 — Define borrowed frames, persistent targets and source-loss results
 
+- Tags: #feature #design #api #video
 - Evidence: `Screen.Source` owns resources and writes caller-owned BGRA8 buffers. Target values are
   bounds snapshots, and the API lacks borrowed GPU frames, persistent monitor IDs and window targets.
   OBS persists monitor identity and selects between DXGI and Windows Graphics Capture.
@@ -19,6 +20,7 @@ A recorder and a still capture can use the same source. `std/video` owns media f
 
 ### std.screen.002 — Reduce Windows capture readback and cover window and display changes
 
+- Tags: #feature #optim #robustness #windows #video
 - Evidence: crops smaller than three quarters of an output can still trigger full reads without
   filtering dirty rectangles. A 60-second run with shared DXGI readback saw a 319 ms spike and
   missed 42 slots. One deferred staging texture acquired only 450 fresh frames in 901 slots.
@@ -34,6 +36,7 @@ A recorder and a still capture can use the same source. `std/video` owns media f
 
 ### std.screen.003 — Capture Wayland screen frames through the portal
 
+- Tags: #feature #linux #video
 - Evidence: an X11 root read cannot capture a Wayland compositor or provide a compositor-owned
   window stream. The ScreenCast portal supports cursor metadata and permission-scoped restore
   tokens. [ScreenCast portal interface](https://github.com/flatpak/xdg-desktop-portal/blob/main/data/org.freedesktop.portal.ScreenCast.xml)
@@ -47,6 +50,7 @@ A recorder and a still capture can use the same source. `std/video` owns media f
 
 ### std.screen.004 — Move Windows still capture to Screen.Source and expose recording delays
 
+- Tags: #refactor #dedup #robustness #api #windows #video #image
 - Evidence: Windows `getScreenRectImageInto` uses GDI. `Source` already provides capture age,
   native presentation time and cumulative readback metrics. `VideoCaptureSession` counts
   repeats, but its `ScreenFrameSource` does not expose the source age or readback deltas.
@@ -58,6 +62,7 @@ A recorder and a still capture can use the same source. `std/video` owns media f
 
 ### std.screen.005 — Capture HDR with explicit color and SDR fallback
 
+- Tags: #feature #rendering #api #windows #video #image
 - Evidence: `Source.grabInto` writes BGRA8 and exposes no capture color information. OBS
   negotiates float surfaces and tags scRGB for HDR display capture.
   [OBS D3D11 duplicator](https://github.com/obsproject/obs-studio/blob/master/libobs-d3d11/d3d11-duplicator.cpp)

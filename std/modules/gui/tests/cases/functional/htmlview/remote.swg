@@ -110,6 +110,46 @@ func supplyText(view: *HtmlView, url: string, text: string)
     Swag.require(log.urls.count == 2 and log.urls[1] == "http://cdn.test/v2/more.css")
 }
 
+// A received page is read with the label of its transport, then with what it declares.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 200)
+    let view = HtmlView.createText(ref host.root, "")
+    func text(view: *HtmlView, bytes: [..] const u8, charset: string)->String
+    {
+        Swag.require(view.setRemotePage(bytes, "http://site.test/", ref resolveWebReference, charset))
+        return view.document.attribute(view.elementById("p"), "title")
+    }
+
+    var latin: Array!{u8}
+    latin.add(cast([..] const u8, "<p id=p title="))
+    latin.add(0xE9_u8)
+    latin.add('>')
+    Swag.require(text(view, latin.toSlice(), "") == "é" and view.encoding == .Windows1252)
+    Swag.require(text(view, latin.toSlice(), "ISO-8859-1") == "é")
+    let utf = "<meta charset=windows-1252><p id=p title=é>"
+    Swag.require(text(view, cast([..] const u8, utf), "") == "Ã©")
+    Swag.require(text(view, cast([..] const u8, utf), "utf-8") == "é")
+    Swag.require(not view.setRemotePage(latin.toSlice(), "page.html", ref resolveWebReference))
+}
+
+// A sheet is read with the label of its transport, or with its own `@charset` rule.
+#test
+{
+    var host: Testing.HeadlessHost
+    var log:  RequestLog
+    let view = openRemotePage(ref host, ref log, "<link rel=stylesheet href=a.css><link rel=stylesheet href=b.css>")
+    view.pumpResources()
+    let first  = "@charset \"utf-8\"; a { x: 1 }"
+    let second = "@charset \"windows-1252\"; a { x: 1 }"
+    Swag.require(htmlSheetCharset(cast([..] const u8, first)) == "utf-8")
+    let decided = htmlResourceEncoding(cast([..] const u8, second), "", htmlSheetCharset(cast([..] const u8, second)))
+    Swag.require(decided.encoding == .Windows1252 and decided.source == .Declaration)
+    let transport = htmlResourceEncoding(cast([..] const u8, second), "utf-8", "windows-1252")
+    Swag.require(transport.encoding == .Utf8)
+}
+
 // A remote page reads nothing from disk, whatever it writes.
 #test
 {

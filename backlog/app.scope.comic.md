@@ -7,6 +7,7 @@ Reference product: [OpenComic](https://github.com/ollm/OpenComic). It is feature
 
 ### app.scope.comic.001 — CBZ has page turns but no complete comic reading modes
 
+- Tags: #feature #ui #image #archive
 - Evidence: `Viewers.Comic` lists image members in natural filename order and opens one page through
   `EmbeddedViewer`. Previous and next controls are available, and a lens option maps left/right
   keys to manga reading order. A clickable page counter accepts a one-based page number. A
@@ -30,6 +31,7 @@ Reference product: [OpenComic](https://github.com/ollm/OpenComic). It is feature
 
 ### app.scope.comic.002 — Resume comic reading and keep page bookmarks
 
+- Tags: #feature #ui #archive
 - Evidence: the shared reading history restores the page and reading direction of an unchanged
   book left in progress. A replacement at the same path starts at the beginning with its own
   default direction. [OpenComic](https://github.com/ollm/OpenComic#features) also offers named bookmarks.
@@ -41,6 +43,7 @@ Reference product: [OpenComic](https://github.com/ollm/OpenComic). It is feature
 
 ### app.scope.comic.003 — Navigate a panel-sized region without losing the page position
 
+- Tags: #feature #ui #image
 - Evidence: comic pages embed the Image viewer, so readers can pan and zoom an entire page.
   The comic command group has page turns and page jump only. [OpenComic](https://github.com/ollm/OpenComic#features)
   offers Guided View and a floating magnifier.

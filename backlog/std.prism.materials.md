@@ -6,6 +6,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.001 — Shade like the reference glTF renderers
 
+- Tags: #feature #conformance #rendering #3d
 - Evidence: the forward shader lit a surface with one key light and a sky and ground hemisphere, and
   the Compare* conformance scenes looked flat next to their reference images. The image-based
   lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an equirectangular
@@ -170,6 +171,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.002 — Support every ratified glTF material extension
 
+- Tags: #feature #conformance #gpu #rendering #3d
 - Evidence: `Prism.Material` carries the parameters and textures of every ratified material
   extension and the importer fills them, with `KHR_texture_transform` and
   `KHR_materials_variants`; `Material.features()` and `Material.textureMask()` give the bits a
@@ -504,6 +506,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.003 — Render opaque and transparent surfaces through separate paths
 
+- Tags: #feature #optim #gpu #rendering #3d
 - The forward transparency benchmark includes Vitrine, an assembly of five public models behind
   independently placed glass panes and translucent films. At 640x400, 46,411 pixels from the front
   orbit see transparent fragments from at least two of the nine object groups. A pixel sees up to
@@ -971,6 +974,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.004 — Shade skin, hair and dense translucent materials
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: the material model covers the ratified glTF extensions (std.prism.materials.002), including
   diffuse transmission and volume, but light does not scatter under a surface across pixels, and
   strands have no hair model.
@@ -983,6 +987,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.005 — Project decals onto surfaces
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: there is no way to add stains, signs or damage to surfaces without editing meshes,
   which scene authors and games rely on.
 - Next: clustered decals: oriented boxes binned in the light clusters, sampled in the material
@@ -994,6 +999,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.006 — Render particles and volumetric effects lit like the scene
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: Prism draws meshes, but smoke, fire, sparks and dust, which games and visualizations
   need, have no path, and transparent surfaces miss the volumetric lighting of the scene.
 - Next: GPU-simulated particle buffers drawn as soft particles (depth-faded billboards and
@@ -1010,6 +1016,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.007 — Remove the bright green specks on Sponza's green curtain
 
+- Tags: #bug #investigate #rendering #3d
 - Evidence: under the solar sky at noon, short vertical dashes one pixel wide, about twice as
   bright as the cloth around them, appear on the green curtain of the east arcade, on a Windows
   GPU and under lavapipe. All of them lie on parts of the curtain whose back faces the sun and
@@ -1028,6 +1035,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.008 — Render water surfaces
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: transmission and refraction exist for glass (std.prism.materials.003), but no surface moves
   like water, and lakes, rivers and seas have no path.
 - Next: an FFT ocean spectrum in compute, sampled as displacement and normal cascades on a
@@ -1041,6 +1049,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.009 — Render dense vegetation that moves in the wind
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: masked foliage and diffuse transmission render correctly (std.prism.013, 022), but
   leaves and grass stay static and each instance costs a classic draw, so fields of grass and
   forests exceed the draw budget.
@@ -1054,6 +1063,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.010 — Extend materials with custom shader code
 
+- Tags: #feature #gpu #rendering #api #3d
 - Evidence: every material is a glTF material evaluated by Prism's built-in material functions,
   so an application cannot add a procedural surface, an animated effect or a custom lighting
   response without changing the module.
@@ -1067,6 +1077,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.011 — Match the decorated porcelain under diffuse transmission
 
+- Tags: #bug #investigate #rendering #3d
 - Next: compare rear probe visibility at the rim and the decorated wall across the three
   teacup views. Check transitions between the two finest grids.
 - Evidence: `render-benchmark/reports/porcelain/report.html` reconstructs the missing Cycles
@@ -1080,6 +1091,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.012 — Recover the exit direction of curved glass
 
+- Tags: #bug #conformance #rendering #3d
 - Next: compare the second interface of the USD shader ball with the direction inside
   the volume. Check thickness-map attenuation separately from the lighting at the exit.
 - Evidence: in `render-benchmark/reports/glass-exits/report.html`, lighting bent rays over
@@ -1104,6 +1116,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.013 — Make the rear glass refresh match a complete copy on Intel Arc
 
+- Tags: #bug #investigate #gpu #rendering #3d
 - Next: capture each mip before the foreground pane draws. Compare the first modified
   level and its synchronization against a complete copy on the same frame.
 - Evidence: `integration/transmission.swg` compares a 131 × 127 view of an offset rear
@@ -1116,6 +1129,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.014 — Check the brightness of light transmitted through tinted glazing
 
+- Tags: #validate #rendering #3d
 - Next: check the corners of the filter shadow under the pendant, where direct
   and indirect light meet. Test multiple raster casters at distinct depths.
 - Evidence: `render-benchmark/reports/canopy/report.html` compares the same sky through
@@ -1160,6 +1174,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.015 — Preserve blended transmission while the exact shader cooks
 
+- Tags: #bug #rendering #3d
 - Evidence: the neutral transparent material keeps specular
   transmission for opaque-mode panes but drops it for alpha
   blending. The background-copy plan uses that selected
@@ -1178,6 +1193,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 ### std.prism.materials.017 — Carry textured and tinted dielectric reflection into ray hits
 
+- Tags: #bug #conformance #rendering #3d
 - Evidence: `evaluateMaterial` reads the scalar specular map's alpha,
   the specular color and its RGB map. `RayScene.tracedMaterial` uploads
   only the scalar factor. Switching from screen hits to scene hits can

@@ -335,3 +335,63 @@ private func countsNarrow(module: *const IrModule)->bool
     Swag.require(isNarrow(.Ne, 0, 1))
     Swag.require(isNarrow(.LtS, 0x7FFF_FFFF, 1))
 }
+
+// Writes a loop that computes the next index in its first block, and gives it to the counter in its last one.
+private func buildSplitLoop(first, step: s64, test: IrOp)->IrModule
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "split", .I64, [.I64, .I64, .I64, .I64])
+    let limit = b.op(.Truncate, .I32, 0)
+    let place = b.op(.SlotAddress, .I64, b.slot(64))
+    let sum   = b.value(.I64)
+    let i     = b.value(.I32)
+    let loop  = b.addBlock()
+    let odd   = b.addBlock()
+    let last  = b.addBlock()
+    let done  = b.addBlock()
+    b.emit({op: .MemZero, dst: NoValue, a: place, imm: 64})
+    b.copy(sum, 0)
+    b.copy(i, b.integer(.I32, first))
+    b.branch(b.op(test, .I32, i, limit), loop, done)
+    b.begin(loop)
+    let wide = b.op(.ExtendU, .I64, i)
+    let next = b.op(.Add, .I32, i, b.integer(.I32, step))
+    b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(.Xor, .I64, wide, b.op(.Shl, .I64, b.op(.ExtendU, .I64, next), b.integer(.I64, 3)))))
+    b.branch(b.op(.Eq, .I64, b.op(.And, .I64, sum, b.integer(.I64, 5)), b.integer(.I64, 1)), odd, last)
+    b.begin(odd)
+    b.store(.I64, b.op(.Add, .I64, place, b.op(.And, .I64, sum, b.integer(.I64, 56))), wide)
+    b.jump(last)
+    b.begin(last)
+    b.copy(i, next)
+    b.branch(b.op(test, .I32, next, limit), loop, done)
+    b.begin(done)
+    for at in 8
+    {
+        b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(.Load, .I64, place, imm: at * 8)))
+    }
+
+    b.ret(sum)
+    return module
+}
+
+#test
+{
+    for first in [0, 7, 0x7FFF_FFF0, 0xFFFF_FFF0]
+    {
+        for test in [IrOp.LtU, .LtS, .LeU, .Ne]
+        {
+            for step in [1, 3]
+            {
+                let source = buildSplitLoop(first, step, test)
+                var module = source
+                Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+                optimizeModule(ref module, .Full)
+                Swag.require(checkModule(ref module, ref source))
+                if first == 0 and test != .LtS
+                {
+                    Swag.require(countsNarrow(ref module) == (test != .LtU or step != 1), Format.toString("% %", test, step).toString())
+                }
+            }
+        }
+    }
+}

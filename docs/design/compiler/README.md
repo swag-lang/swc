@@ -408,6 +408,9 @@ it, so discuss the contract before the code.
   loop as it was.
 - `differencetester.swg` compares two numbers in a loop whose end alone reads their difference, and computes this at the
   end. Two numbers extended in the same way are compared before that.
+- `branchflattener.swg` replaces all the branches of a turn by selections when a loop writes one result per turn, such as
+  the next generation of a grid of cells. The backend can then give it vectors. A place that only some turns read is
+  read each time when it is between two others that every turn reads, close enough for the same pages to hold them.
 - `earlyloader.swg` reads before a branch what the next test needs, when both ways lead to that test and write nothing:
   the load is done by the time the processor knows that it did not guess the first branch.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on

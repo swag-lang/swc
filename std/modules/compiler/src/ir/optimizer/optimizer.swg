@@ -160,6 +160,7 @@ internal struct Optimizer
     tester:    DifferenceTester
     early:     EarlyLoader
     edges:     EdgeSplitter
+    flattener: BranchFlattener
     columns:   ColumnPacker
     totals:    TotalPacker
     twins:     TwinPacker
@@ -330,6 +331,7 @@ internal impl Optimizer
             .unrollLoops(module, function)
             .splitEdges(module, function)
             .moveInvariants(module, function)
+            .flattenLoops(module, function)
             if .divisions.run(function)
             {
                 .graph.forgetValues()
@@ -649,6 +651,20 @@ internal impl Optimizer
             .numberValues(module, function)
             discard .cfg.run(function)
             .unrollLoops(module, function)
+        }
+    }
+
+    // A short loop without branches inside can work on vectors.
+    mtd flattenLoops(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        .graph.findLoops()
+        if .flattener.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
         }
     }
 

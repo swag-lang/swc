@@ -194,7 +194,7 @@ impl ThreadEffects
                 continue
             }
 
-            let method = interfaceMethod(program, i)
+            let method = knownInterfaceMethod(program, i)
             if method != NoValue and program.units[info.unit].isStrict
             {
                 .ofMethod.add(i, method)

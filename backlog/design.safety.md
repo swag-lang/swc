@@ -402,13 +402,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: an error that a source which is not strict gives to `fail` is not judged, even when its `opPostCopy` or its `opDrop` takes a lock.
 - Evidence: `Swag.Once!{T}` is in the runtime, and `threads.once.swg` has its cases. The presets of the curves, and the font and the
   shapes of the debug view of `prism`, use it. The tables of reflection, of typefaces and of plans grow with each key: `Once` does not fit them.
-- Evidence: a `const` view shared by tasks let its functions write behind it, in what the value owns or shows. `threads.ways.swg`
+- Evidence: a `const` view shared by tasks let its functions write behind it, in what the value owns or shows. `threads/ways.swg`
   refuses it (`threads.const_ways.swg`). With every source strict, `core` has 13 more refusals of this kind, `pixel` 35 and `video` 2. Those
   read are a `const` receiver that writes through `storage()` or through its own pointer: `Thread` and `TagBin` are for step 3.
 - Evidence: `Swag.tilesOf` gives each turn a tile or a column (`threads.tiles.swg`). The strips of the compressed Fujifilm sensors need it:
   they are columns of the picture. A turn can give its part or its tile to a function, which was refused, and a part of a copy of the
   splitter is refused, which was accepted.
 - Limit: the values that a closure captures take 64 bytes in all, and a splitter takes 32 or 40 of them.
+- Evidence: a turn can move a pointer inside its own part, and `Parts.fromEnd(index)` gives the parts from the last one, for the pictures
+  whose rows are stored from the bottom (`threads.partition_order.swg`).
+- Evidence: for the question on the collections above, no refusal needs a clause that says that the elements are apart. With every source
+  strict, `core` has 8 loops that are refused for what two turns write, `pixel` 91 and `video` 24. None of them reads the element of a
+  collection other than `Array` and `StaticArray`. They write through raw pointers with a computed offset, split the work in uneven
+  ranges, or give a whole object to each task.
+- Evidence: the checkers leave the program as they found it. They resolved the signatures of all the methods of all the implementations,
+  which added 2,160 functions to `clock.swgs`. `knownInterfaceMethod` only reads what is known, with the same errors on `core`, the
+  compiler, `gui` and `swagvault`, every source strict. An assert in `checkStrict` holds it for the functions, the instances, the
+  structs, the code and the data.
+- Next: `resolveEnds` (`strict/values/end.swg`) and `endOf` still resolve the end of types that nothing ends, which adds at most 20 types
+  to `gui` and 2 to `clock.swgs`. Once they only read what is known, the assert also takes the types and their fields.
 - Limit: `Globalization.currentCulture` gives a pointer that any thread can write through, and fills it at the first call without a lock.
   It is public behaviour, so step 3 decides: a culture of the thread, or one that is replaced whole.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.

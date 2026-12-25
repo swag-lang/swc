@@ -252,13 +252,14 @@ func addNeverLocks(program: *Program, index: u32)
 {
     let info = program.function(index)
     if info.isLambda or
-       info.kind != .Normal and info.kind != .Prototype or
+       info.kind != .Normal and
+       info.kind != .Prototype or
        info.never & (Effects.Locks | .Waits) != .Zero
     {
         return
     }
 
-    for ref clause in program.clauses[info.firstClause until info.firstClause + info.clauseCount] where clause.kind == .Locks or clause.kind == .Waits
+    for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Locks or program.clauses[i].kind == .Waits
     {
         return
     }

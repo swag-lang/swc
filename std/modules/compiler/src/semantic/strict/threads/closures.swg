@@ -76,7 +76,7 @@ impl ClosureUses
     mtd const madeIn(function: u32)->[..] const ClosureUse
     {
         let known = .ranges.tryFind(function)
-        return known == null ? [] : .uses[known.value.a until known.value.b]
+        return known == null ? [] : rangeOf(ref .uses, known.value.a, known.value.b - known.value.a)
     }
 
     // Returns the instruction that lets a parameter run after the call while the signature does not say it, or null.

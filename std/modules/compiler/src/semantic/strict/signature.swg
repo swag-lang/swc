@@ -269,7 +269,7 @@ impl StrictSignatures
                            program.units[info.unit].isStrict and
                            program.symbols[info.container].kind == .Implementation and
                            program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncImpl != 0
-            let method = isMethod ? interfaceMethod(program, index) : NoValue
+            let method = isMethod ? knownInterfaceMethod(program, index) : NoValue
             if method != NoValue
             {
                 .methods.add(index, method)

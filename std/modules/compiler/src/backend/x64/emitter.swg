@@ -1368,15 +1368,19 @@ private impl Emitter
         .receiveParameters()
     }
 
-    // Leaves the function. A second return goes back to what the first one wrote when this is long: the instructions
-    // and their unwind rows are there once. A short one is written again, which saves a jump at each call. With `next`, it
-    // goes to this function instead.
+    // Leaves the function. A second return goes back to what the first one wrote when a jump is shorter: the instructions
+    // and their unwind rows are there once. One that comes without a call writes a few of them again, since the jump would
+    // cost as much as they do. With `next`, it goes to this function instead.
     mtd emitEpilogue(next = NoValue)
     {
-        const MinSharedSteps = 6_u32     // Registers and frame to give back
+        const MinSharedSteps = 3_u32     // Registers and frame to give back
+        const MinLongSteps   = 6_u32     // The same, when the return comes without a call
 
         let steps = Math.countOnes(.saved) + (.moved ? 1_u32 : 0)
-        if next == NoValue and .epilogue != NoLabel and steps >= MinSharedSteps
+        if next == NoValue and
+           .epilogue != NoLabel and
+           steps >= MinSharedSteps and
+           (steps >= MinLongSteps or .body.hasCall(.block, .block))
         {
             .asm.jumpBack(.epilogue)
             return
@@ -2656,10 +2660,12 @@ private impl Emitter
                 return
             }
 
-            if what == .Add and dst != NoReg and left != NoReg and inst.form != .Checked and not .wantsCarry(inst, .current)
+            if what == .Add and left != NoReg and inst.form != .Checked and not .wantsCarry(inst, .current)
             {
                 .isSum = false
-                .asm.lea(wide, dst, Mem{base: left, disp: imm})
+                let target = .intTarget(inst.dst)
+                .asm.lea(wide, target, Mem{base: left, disp: imm})
+                .storePlace(inst.dst, target)
                 return
             }
 
@@ -2694,7 +2700,6 @@ private impl Emitter
         }
 
         if what == .Add and
-           dst != NoReg and
            left != NoReg and
            right.reg != NoReg and
            not same and
@@ -2702,7 +2707,9 @@ private impl Emitter
            not .wantsCarry(inst, .current)
         {
             .isSum = false
-            .asm.lea(wide, dst, Mem{base: left, index: right.reg})
+            let sum = .intTarget(inst.dst)
+            .asm.lea(wide, sum, Mem{base: left, index: right.reg})
+            .storePlace(inst.dst, sum)
             return
         }
 

@@ -524,3 +524,14 @@ Operating-system integrations, including native accessibility and input methods,
   `runFrame`: `postedEvents` holds an event for the address of the old window, and the next frame stops with `value is null`.
   Then let the application hold what a notification leads to, and clear it with the window.
 - Done when: this test passes in both configurations, and no closure of a task holds the address of a window.
+
+### std.gui.082 — Release a window as its whole type
+
+- Tags: #bug #memory
+- Evidence: `Application.destroyWnd` gives `Swag.kindOf(wnd.itf)` to the release. A window type with no `IWnd` of its own
+  takes the one of the window that it embeds, so its kind is the embedded type: `Gui.FrameWnd` for a `ListCtrl`. The release
+  then drops the fields of `FrameWnd` alone, and what the list holds in its own fields, such as its lines, is lost. 23 window types of gui and of the applications have no `IWnd` of their own.
+- Next: write the test. A struct with `using frame: FrameWnd` and a field whose `opDrop` counts is made with `Wnd.create!{T}`,
+  destroyed, and released by `runFrame`: the count stays 0. It is 1 when the type has its own `impl IWnd`. Then keep
+  `#typeof(T)` in the window that `create!{T}` makes, and release it by this type.
+- Done when: this test passes, and the functional tests of gui and of the applications pass with the drops that now run.

@@ -29,6 +29,7 @@ func colorToWin()
 var g_StdOutputHandle:   HANDLE
 var g_StdOutputInitAttr: u16
 var g_StdOutputCurAttr:  u16
+var g_AttachedConsole:   bool
 
 #run
 {
@@ -37,7 +38,9 @@ var g_StdOutputCurAttr:  u16
 
 #init
 {
-    catch AttachConsole(ATTACH_PARENT_PROCESS)
+    g_AttachedConsole = true
+    catch AttachConsole(ATTACH_PARENT_PROCESS) { g_AttachedConsole = false }
+
     g_StdOutputHandle = GetStdHandle(STD_OUTPUT_HANDLE)
 
     var csbi: CONSOLE_SCREEN_BUFFER_INFO
@@ -49,7 +52,13 @@ var g_StdOutputCurAttr:  u16
 #drop
 {
     resetColor()
-    catch FreeConsole()
+
+    // A program that runs inside another one, as the compiler runs a test in memory, must not take away the console
+    // that it did not attach.
+    if g_AttachedConsole
+    {
+        catch FreeConsole()
+    }
 }
 
 // Sets the foreground color of later console output.

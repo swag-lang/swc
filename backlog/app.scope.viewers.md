@@ -560,6 +560,9 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
   without the goldens. The tests that ask for Vulkan did not run with it in devmode, where 3 failed before.
 - Evidence: the same kind of limits remains in `reopenmodelwithprismdefaults.swg` (30 s), `multiview/retirement.swg:9` (5 s)
   and `closelongfolderplaylist.swg` (30 s a stage, where one took 49 s).
+- Evidence: `viewers024.patch` was not in the repository; the same waits are written. The short limits are now
+  `Threading.waitUntil`, and `showModelFrame` and `awaitRequestedFrame` wait for a frame asked for after the change.
+- Evidence: the tests tagged `integration.renderer.vulkan` were not run.
 - Next: apply the patch or write the same waits, then run these tests in devmode too.
 - Done when: the tests tagged `integration.renderer.vulkan` pass in both configurations beside four other heavy programs.
 

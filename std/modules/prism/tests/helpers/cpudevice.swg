@@ -10,7 +10,12 @@ using Core.Math
 // pipelines with `meshShaders`.
 func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuDevice fail
 {
-    let cache  = Env.variable("PRISM_CPU_TEST_CACHE")
+    var cache = Env.variable("PRISM_CPU_TEST_CACHE")
+    if cache.isEmpty()
+    {
+        cache = String.from(testShaderDirectory())
+    }
+
     let result = try CpuDevice.open({cacheDirectory: cache.toString(), checkShaders: true, rayQuery: rayQuery, meshShaders: meshShaders})
     result.threads      = Env.variable("PRISM_CPU_SERIAL").count == 0
     result.checkShaders = Env.variable("PRISM_CPU_UNCHECKED").count == 0

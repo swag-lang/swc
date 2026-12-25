@@ -222,7 +222,7 @@ private enum OptionKind
 }
 
 // Stands for no option, or for several that a shortened name fits.
-internal const NoOption        = Swag.U64.Max
+internal const NoOption       = Swag.U64.Max
 private const AmbiguousOption = Swag.U64.Max - 1
 
 private func bit(index: u64)->u64 => index < 64 ? 1_u64 << index : 0

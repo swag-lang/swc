@@ -59,18 +59,12 @@ using Core, Gui, Gui.Testing, Viewers
     // An existing find query also refreshes when its strip is closed.
     window.showSearch()
     window.searchBox.setText("Coast")
-    for 64 where window.searchTimer
-    {
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(ref host, window)
 
     Swag.require(window.searchMatches.count == 3)
     window.hideSearch()
     rebuilt.setColumnFilter({0, 0}, "Costa Rica")
-    for 64 where window.searchTimer
-    {
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(ref host, window)
 
     Swag.require(window.searchMatches.count == 2)
 }

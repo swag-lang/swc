@@ -12,32 +12,42 @@ func cancelWatcherThread(thread: *const Threading.Thread)
     payload.watcher.cancel()
 }
 
+// Reads batches until the change is reported, or returns false when the watcher overflows. The system delivers
+// the batches when it wants to, so only the change itself ends the wait.
 internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.ChangeKind, path: string, oldPath: maybe string = null)->bool fail
 {
-    for 12
+    struct Probe
     {
-        let batch = try watcher.next(500)
+        watcher:  *Directory.Watcher
+        kind:     Directory.ChangeKind
+        path:     string
+        oldPath:  maybe string
+        hasFound: bool
+    }
+
+    var probe = Probe{watcher, kind, path, oldPath, false}
+    Threading.waitUntil("the watcher reports the change", func|ref probe|()->bool
+    {
+        let batch = expect probe.watcher.next(0)
         if batch.status == .Overflow
         {
-            return false
+            return true
         }
 
-        if batch.status != .Changes
+        for change in batch.changes where batch.status == .Changes
         {
-            continue
-        }
-
-        for change in batch.changes
-        {
-            let oldPathMatches = oldPath == null or change.oldPath.toString() == oldPath
-            if change.kind == kind and change.path.toString() == path and oldPathMatches
+            let oldPathMatches = probe.oldPath == null or change.oldPath.toString() == probe.oldPath
+            if change.kind == probe.kind and change.path.toString() == probe.path and oldPathMatches
             {
+                probe.hasFound = true
                 return true
             }
         }
-    }
 
-    return false
+        return false
+    })
+
+    return probe.hasFound
 }
 
 #[Swag.TestTag("integration.watcher")]
@@ -77,7 +87,7 @@ internal func waitForWatchChange(watcher: *Directory.Watcher, kind: Directory.Ch
     expect thread.init(ref cancelWatcherThread, ref payload)
     expect thread.start()
 
-    let batch = expect watcher.next(5000)
+    let batch = expect watcher.next()
     thread.wait()
     Swag.require(batch.status == .Cancelled)
     watcher.cancel()

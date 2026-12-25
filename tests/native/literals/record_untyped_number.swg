@@ -67,7 +67,7 @@ func makeRecord()->struct { owner: Handle; rank: s32; scale: f32 }
     Swag.require({owner: openHandle(7), rank: 4, tail: openHandle(9)}.tail.id == 9)
 }
 
-func recordSize!{T}(_: T)->u64 => #sizeof(T)
+func recordSize!{T}(_: T)->u64       => #sizeof(T)
 func recordScale!{T}(record: T)->f64 => cast(f64, record.scale)
 
 // A type argument deduced from a literal with a runtime field gives every untyped number its place.

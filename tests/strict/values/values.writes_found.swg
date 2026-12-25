@@ -85,7 +85,7 @@ func moved(point: *const Point, by: u32)->Point
     where never writes
 {
     var result: Point
-    var steps: [4] u32
+    var steps:  [4] u32
     for i in 4
     {
         steps[i] = by

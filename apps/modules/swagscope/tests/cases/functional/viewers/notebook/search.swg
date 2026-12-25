@@ -5,18 +5,10 @@ using Core, Gui, Pixel, Viewers
 private func completeNotebookSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     let panel = assume cast(*Notebook.Panel, window.currentView)
-    for 64 where window.searchTimer
-    {
-        panel.search.task.wait()
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(host, window)
 
     Swag.require(window.searchTimer == null and window.searchComplete)
-    for 1_024 where panel.markdown!.isLoading()
-    {
-        host.fireTimers()
-        host.pump()
-    }
+    completeLoading(host, "the notebook to load", func|panel|()->bool => panel.markdown!.isLoading())
 }
 
 private func searchNotebook(host: *Testing.HeadlessHost, window: *ViewerWindow, query: string)
@@ -138,12 +130,13 @@ private func longNotebook(cells: u64)->String
     window.searchBox.setText("result")
     window.openFile(scopeTestFixturePath("ipynb/field-notes.ipynb"))
     completeViewerWindowClassification(ref host, window)
-    for 64 where (assume cast(*Notebook.Panel, window.currentView)).document.cells.count == 4_000
+    Threading.waitUntil("the shorter notebook to replace the long one", func|host = ref host, window|()->bool
     {
         Swag.drainWork()
         host.pump()
         host.fireTimers()
-    }
+        return (assume cast(*Notebook.Panel, window.currentView)).document.cells.count != 4_000
+    })
 
     let next = assume cast(*Notebook.Panel, window.currentView)
     Swag.require(next.document.cells.count < 10 and window.searchMatches.isEmpty())

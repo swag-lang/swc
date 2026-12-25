@@ -15,6 +15,9 @@ struct ProcessStart
 
     // The file can be loaded at any address, and writes its own addresses when it has no loader.
     isRelocatable: bool
+
+    // The code and the data are at addresses that fit 31 bits, whatever loads the file.
+    isFixed: bool
 }
 
 // Compiles every function of `module` to code that can be put in a file.
@@ -34,6 +37,7 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
 {
     var emitter = Emitter{module: module, abi: abi, isNative: true, hasPlaces: true, trap: trap}
     var result: #returntype
+    emitter.asm.isFixed = process and process.isFixed
     emitter.begin()
     result.trap     = Native.Range{0, emitter.byteRoutines}
     result.routines = Native.Range{emitter.byteRoutines, emitter.asm.size() - emitter.byteRoutines}
@@ -394,6 +398,10 @@ private func resolveFixups(emitter: *Emitter, systemCalls: [..] const Native.Sys
         case .Data:
             deref field = 0
             relocations.add(Native.Relocation{fixup.at, 0, addend, .Data})
+
+        case .FixedData:
+            relocations.add(Native.Relocation{fixup.at, 0, cast #bit(s32, deref field), .FixedData})
+            deref field = 0
 
         case .Host:
             if places[fixup.target] != NoValue

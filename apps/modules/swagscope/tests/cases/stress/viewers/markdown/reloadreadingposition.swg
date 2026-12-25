@@ -24,24 +24,15 @@ using Core, Gui, Viewers
     window.openFile(fileName, remember: false)
     completeQueuedViewerFile(ref host, window)
     window.searchBox.setText("manuscript")
-    for 64 where window.searchTimer != null
-    {
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(ref host, window)
 
     let zoom = assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])
     zoom.applyZoom(150)
     let view = assume cast(*Markdown.View, window.currentView)
-    for 64 where view.isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the manuscript to load", func|view|()->bool => view.isLoading())
 
     assume cast(*ScrollWnd, view.children[0]).setScrollPos(0, 700)
-    for 64 where view.isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the manuscript to load", func|view|()->bool => view.isLoading())
 
     let position = assume cast(*ScrollWnd, view.children[0]).scrollPosition()
     Swag.require(position.y > 0)
@@ -57,11 +48,7 @@ using Core, Gui, Viewers
 
     Swag.require(not window.pendingFile.isEmpty())
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimers()
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     Swag.require(not window.readingState.restoring)
     Swag.require(window.choices[window.activeChoiceIndex].key == "markdown")

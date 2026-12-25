@@ -14,7 +14,7 @@ func eliminate(row: [..] s32, pivot: [..] const s32, first, last: u64, factor: s
     while j < last
     {
         row[j] = row[j] - factor * pivot[j]
-        j += 1
+        j      += 1
     }
 }
 
@@ -25,7 +25,7 @@ func eliminatePlain(row: [..] s32, pivot: [..] const s32, first, last: u64, fact
     while j < last
     {
         row[j] = row[j] - factor * pivot[j]
-        j += 1
+        j      += 1
     }
 }
 
@@ -60,7 +60,7 @@ func fillTail(a: [..] u64, b: [..] const u64, first: u64)
     while j < 48
     {
         a[j] = b[j] ^ 0x5A5A
-        j += 1
+        j    += 1
     }
 }
 
@@ -71,7 +71,7 @@ func fillTailPlain(a: [..] u64, b: [..] const u64, first: u64)
     while j < 48
     {
         a[j] = b[j] ^ 0x5A5A
-        j += 1
+        j    += 1
     }
 }
 

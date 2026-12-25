@@ -116,8 +116,12 @@ impl BorrowPlace
                : other.stride % .stride == 0 and
                  other.offset % .stride == .offset and
                  (.last == 0 or
-                  other.last != 0 and other.first >= .first and other.last <= .last or
-                  other.stride == 0 and other.offset >= .first and other.offset < .last) and
+                  other.last != 0 and
+                  other.first >= .first and
+                  other.last <= .last or
+                  other.stride == 0 and
+                  other.offset >= .first and
+                  other.offset < .last) and
                  (.isWord() or not other.isWord())
     }
 
@@ -702,7 +706,7 @@ impl BorrowTable
             let bounds = cast(u64, place.first) << 32 | place.last
             var item   = (cast(u64, place.region) << 32 | place.stride) * #wrap First
             item = (item ^ item >> 32 ^ place.offset ^ (bounds * #wrap Second)) * #wrap Second
-            sum += #wrap (item ^ item >> 29)
+            sum  += #wrap (item ^ item >> 29)
         }
 
         let hash = cast #wrap (u32, sum ^ sum >> 32)

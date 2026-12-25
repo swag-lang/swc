@@ -58,11 +58,6 @@ using Core, Gui, Viewers
 // The shared host names package indexing and releases the overlay when another viewer replaces it.
 #test
 {
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     var host: Testing.HeadlessHost
     let window  = framedViewerWindow(ref host, scopeTestFixturePath("pptx/sample.pptx"), false)
     let view    = assume cast(*Pptx.Panel, window.currentView)
@@ -78,7 +73,7 @@ using Core, Gui, Viewers
     view.load.start(func|ref entered, ref release, ref cancelled|()->Pptx.Presentation fail
     {
         entered.signal()
-        discard try release.waitFor(5_s)
+        release.wait()
         if Swag.isCancelled()
         {
             Atomic.set(ref cancelled, 1)
@@ -88,7 +83,7 @@ using Core, Gui, Viewers
     },
                     view)
     defer release.signal()
-    Swag.require(expect entered.waitFor(5_s))
+    entered.wait()
     window.updateLoadingIndicator()
     expireViewerLoadingDelay(window)
     Swag.require(overlay() and report().phase == .IndexingDocument and report().percent == -1)

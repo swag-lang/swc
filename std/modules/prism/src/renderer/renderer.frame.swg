@@ -596,7 +596,9 @@ private impl Renderer
         slot.declared.reset()
         if previous.pending
         {
-            slot.camera.followFrame(ref previous.camera, .requestedScale, .lastMeasure)
+            // Under fixed pacing, the time the frames took never changes what the next one draws.
+            let measured = .fixedFrameSeconds > 0 ? FrameMeasure{} : .lastMeasure
+            slot.camera.followFrame(ref previous.camera, .requestedScale, measured)
         }
         else
         {

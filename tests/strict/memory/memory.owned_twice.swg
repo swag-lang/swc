@@ -2,9 +2,7 @@
 #global private
 using Core
 
-// Two owners of one object. Each function that has an error is accepted today, and panics when it runs: the object is released twice.
-// `core` has three more ways, which the list of the tests does not have: `other.items = list.items`, `other.items.add(list.items.toSlice())`
-// and `list.items = [item, item]`.
+// Two owners of one object: it would be released twice.
 struct Item
 {
     text: String

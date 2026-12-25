@@ -44,19 +44,7 @@ func clusterOcclusionRenderer(gpu: IDevice, scene: *const Scene, directory: stri
 // and releases no cluster, then two more frames, and returns the last frame.
 func drawSettledClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->Pixel.Image
 {
-    let cuts = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
-    for 100
-    {
-        drawMeshesUntil(renderer, world, camera, target, cuts)
-        let before = renderer.meshStreamingStats()
-        drawMeshesUntil(renderer, world, camera, target, cuts)
-        let after = renderer.meshStreamingStats()
-        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
-        {
-            break
-        }
-    }
-
+    drawClustersUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
     for 2
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})

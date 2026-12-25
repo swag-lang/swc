@@ -12,6 +12,43 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
     return window
 }
 
+// Takes the first picture of a source.
+//
+// A new duplication delivers one only once the desktop presents, which an idle or loaded desktop can
+// delay past the source's own wait. The window is shown again until it does; any other failure stops
+// the test.
+func grabFirst(source: *Source, window: *Env.Window, image: *Image, copyUnchanged = true, updateChangedOnly = false)->bool
+{
+    struct Probe
+    {
+        source:            *Source
+        window:            *Env.Window
+        image:             *Image
+        copyUnchanged:     bool
+        updateChangedOnly: bool
+        isFresh:           bool
+    }
+
+    var probe = Probe{source, window, image, copyUnchanged, updateChangedOnly, false}
+    Threading.waitUntil("the desktop presents a first frame", func|ref probe|()->bool
+    {
+        catch
+        {
+            probe.isFresh = try probe.source.grabInto(probe.image, probe.copyUnchanged, probe.updateChangedOnly)
+        } as error
+        {
+            Swag.require(Utf8.contains(cast([..] const u8, Errors.message(error)), "initial frame"), Errors.message(error))
+            expect probe.window.hide()
+            expect probe.window.show()
+            return false
+        }
+
+        return true
+    })
+
+    return probe.isFresh
+}
+
 // Cursor-only motion produces a new image without leaving the previous cursor behind.
 #[Swag.TestTag("integration.host.windows")]
 #test
@@ -53,7 +90,7 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
     expect frame.show()
     SetCursorPos(captureX + captureWidth / 4, captureY + captureHeight / 4)
     var image: Image
-    Swag.require(expect source.grabInto(ref image))
+    Swag.require(grabFirst(ref source, ref frame, ref image))
     var previous = Image.create(image.width, image.height, image.pixelFormat)
     Memory.copy(previous.pixels.storage(), image.pixels.storage(), image.byteCount)
 
@@ -96,24 +133,18 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
     var source = expect Source.open({x, y, width, height, false})
     expect frame.show()
     var image: Image
-    Swag.require(expect source.grabInto(ref image, copyUnchanged: false))
+    Swag.require(grabFirst(ref source, ref frame, ref image, copyUnchanged: false))
 
-    for 32
+    // A busy desktop can deliver fresh frames for a while, and grabs between two presents find none.
+    Threading.waitUntil("the capture sees an unchanged frame", func|ref source, ref image|()->bool
     {
         image = Image.create(1, 1, .BGRA8)
-        let fresh = expect source.grabInto(ref image, copyUnchanged: false)
-        if fresh
-        {
-            continue
-        }
+        return not expect source.grabInto(ref image, copyUnchanged: false)
+    })
 
-        Swag.require(image.width == width and image.height == height)
-        Swag.require(Memory.compare(image.pixels.storage(), source.composed.pixels.storage(), image.byteCount) == 0,
-                     "an unchanged frame should initialize a replacement target")
-        return
-    }
-
-    Swag.require(false, "the capture should see an unchanged frame")
+    Swag.require(image.width == width and image.height == height)
+    Swag.require(Memory.compare(image.pixels.storage(), source.composed.pixels.storage(), image.byteCount) == 0,
+                 "an unchanged frame should initialize a replacement target")
 }
 
 // Split readbacks copy only the selected top-down regions into bottom-up image storage.
@@ -189,8 +220,7 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
                  pointOptions.height == selection.height)
 
     var image: Image
-    let fresh = expect source.grabInto(ref image)
-    Swag.require(fresh)
+    Swag.require(grabFirst(ref source, ref window, ref image))
     let lastCaptureTime = source.lastFrameCaptureMicroseconds()
     Swag.require(lastCaptureTime > 0)
     let lastPresentationTime = source.lastFramePresentationMicroseconds()
@@ -217,7 +247,22 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
 
     // Present on this output after reopening so an idle desktop can supply a fresh frame.
     expect window.show()
-    Swag.require(expect native.beginGrab())
+    Threading.waitUntil("the reopened duplication acquires a frame", func|native, ref window|()->bool
+    {
+        var isBegun = false
+        catch
+        {
+            isBegun = try native.beginGrab()
+        } as error
+        {
+            Swag.require(Utf8.contains(cast([..] const u8, Errors.message(error)), "initial frame"), Errors.message(error))
+            expect window.hide()
+            expect window.show()
+        }
+
+        return isBegun
+    })
+
     Swag.require(native.pending)
     native.abortGrab()
     Swag.require(not native.pending and native.pendingResource == null and native.pendingTexture == null)
@@ -239,7 +284,7 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
                                      cast(s32, bounds.width), cast(s32, bounds.height), false})
     expect frame.show()
     var image: Image
-    let firstFresh = expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true)
+    let firstFresh = grabFirst(ref source, ref frame, ref image, copyUnchanged: false, updateChangedOnly: true)
     Swag.require(firstFresh and source.lastFrameCaptureMicroseconds() > 0)
     Swag.require(source.lastFramePresentationMicroseconds() > 0 and
                  source.lastFramePresentationMicroseconds() <= source.lastFrameCaptureMicroseconds())
@@ -293,16 +338,18 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
         return
     }
 
+    var frame  = captureFrameWindow("screen-two-outputs-frame", left, top)
     var source = expect Source.open({left, top, right - left, Math.min(bottom - top, 128), false})
+    expect frame.show()
     Swag.require(source.sources.count >= 2 and
                  source.sources[0].device == source.sources[1].device and
                  source.sources[0].context == source.sources[1].context)
     var image: Image
-    discard expect source.grabInto(ref image)
+    discard grabFirst(ref source, ref frame, ref image)
     expect source.reopen()
     Swag.require(source.sources[0].device == source.sources[1].device and
                  source.sources[0].context == source.sources[1].context)
-    discard expect source.grabInto(ref image)
+    discard grabFirst(ref source, ref frame, ref image)
     for native in source.sources
     {
         Swag.require(not native.pending)
@@ -342,14 +389,16 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
 
     let width     = cast(s32, right - left)
     let height    = cast(s32, bottom - top)
+    var frame     = captureFrameWindow("screen-desktop-frame", cast(s32, first.x), cast(s32, first.y))
     var source    = expect Source.openDesktop()
     let selection = source.captureOptions()
     Swag.require(selection.x == cast(s32, left) and
                  selection.y == cast(s32, top) and
                  selection.width == width and
                  selection.height == height)
+    expect frame.show()
     var image: Image
-    Swag.require(expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true))
+    Swag.require(grabFirst(ref source, ref frame, ref image, copyUnchanged: false, updateChangedOnly: true))
     for native in source.sources
     {
         Swag.require(not native.pending)
@@ -398,7 +447,7 @@ func captureFrameWindow(identifier: string, x, y: s32)->Env.Window
         var source = expect Source.open({x, y, width, height, false})
         expect frame.show()
         var image: Image
-        Swag.require(expect source.grabInto(ref image, copyUnchanged: false, updateChangedOnly: true))
+        Swag.require(grabFirst(ref source, ref frame, ref image, copyUnchanged: false, updateChangedOnly: true))
         Swag.require(image.width == width and image.height == height)
 
         // A presented desktop pixel is opaque; the empty surface is zero throughout.

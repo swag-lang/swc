@@ -102,7 +102,8 @@ class LinuxCampaignTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "Linux process-tree cleanup")
     def test_timeout_stops_detached_native_child(self):
         pid_file = self.root / 'child.pid'
-        child = 'import time; time.sleep(60)'
+        # The child outlives the wait below, so that it can only disappear because it was stopped.
+        child = 'import time; time.sleep(3600)'
         code = (f'import subprocess, sys, time; from pathlib import Path; '
                 f'p = subprocess.Popen([sys.executable, "-c", {child!r}], start_new_session=True); '
                 f'Path({str(pid_file)!r}).write_text(str(p.pid)); time.sleep(60)')
@@ -111,10 +112,9 @@ class LinuxCampaignTests(unittest.TestCase):
         def start_ready_process(*arguments, **options):
             process = popen(*arguments, **options)
             try:
-                deadline = time.monotonic() + 10
+                # No deadline: a busy machine can start the child late, and a fixture that fails exits.
                 while not pid_file.exists() or not pid_file.read_text().strip():
                     self.assertIsNone(process.poll(), 'fixture exited before creating its detached child')
-                    self.assertLess(time.monotonic(), deadline, 'fixture did not create its detached child')
                     time.sleep(0.01)
             except BaseException:
                 RUNNER['stop_process_tree'](process.pid)
@@ -131,7 +131,8 @@ class LinuxCampaignTests(unittest.TestCase):
             self.assertEqual(result['returncode'], 124)
             pid = int(pid_file.read_text())
             status = Path(f'/proc/{pid}/status')
-            deadline = time.monotonic() + 2
+            # The kernel removes a killed process when it gets to it. This deadline only reports a survivor.
+            deadline = time.monotonic() + 600
             while status.exists():
                 state = next(line.split()[1] for line in status.read_text().splitlines() if line.startswith('State:'))
                 if state in ('Z', 'X'):

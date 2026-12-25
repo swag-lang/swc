@@ -559,7 +559,7 @@ func fade(a: [..] u16, first: u64, scale: u32)
     while i < a.count
     {
         a[i] = cast(u16, (cast(u32, a[i]) * scale) >> 16)
-        i += 1
+        i    += 1
     }
 }
 
@@ -570,7 +570,7 @@ func fadePlain(a: [..] u16, first: u64, scale: u32)
     while i < a.count
     {
         a[i] = cast(u16, (cast(u32, a[i]) * scale) >> 16)
-        i += 1
+        i    += 1
     }
 }
 

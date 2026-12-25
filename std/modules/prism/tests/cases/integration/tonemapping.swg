@@ -194,6 +194,7 @@ impl IRenderPass for FillPass
     let gpu: IDevice = device
     if not gpu.features().storageBuffers
     {
+        reportSkippedCase()
         return
     }
 

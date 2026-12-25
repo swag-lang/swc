@@ -11,7 +11,7 @@ func finishPicture(journey: *CaptureJourney, command: WndId = "", primaryLabel: 
     defer app.sigFrame.clear()
     app.sigFrame += func|journey, command, primaryLabel, clickPrimary, ref acted|(application)
     {
-        Swag.require(journey.watch.elapsedMilliseconds() < 15_000, "in-place output did not finish")
+        journey.requireProgress("the in-place output")
         for surface in application.surfaces
         {
             if surface.view() is CaptureRectWnd as overlay

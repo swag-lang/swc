@@ -266,6 +266,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let gpu: IDevice = device
     if not gpu.features().storageTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -371,6 +372,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -588,6 +590,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -712,6 +715,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 

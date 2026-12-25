@@ -11,6 +11,7 @@ using Core, Core.Math
     let gpu: IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 

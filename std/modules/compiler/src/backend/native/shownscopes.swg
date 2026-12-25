@@ -44,7 +44,9 @@ impl ShownScopes
         positions.reserve(rows.count)
         for ref row in rows
         {
-            if row.position != NoValue and row.position >= code.shownFirst and row.position <= code.shownLast
+            if row.position != NoValue and
+               row.position >= code.shownFirst and
+               row.position <= code.shownLast
             {
                 last = row.position
             }
@@ -157,7 +159,7 @@ impl ShownFrames
     func of(program: *const Program)->ShownFrames
     {
         var result: #returntype
-        var next   = 0_u32
+        var next = 0_u32
         for ref code in program.module.functions
         {
             result.firsts.add(next)

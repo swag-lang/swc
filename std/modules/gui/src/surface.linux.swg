@@ -554,19 +554,31 @@ impl Surface
 
     // Requests closure through the surface's ordinary deferred close command.
     mtd requestClose()
-        where ends any Surface { postLinuxSurfaceCommand(me, .Close) }
+        where ends any Surface
+    {
+        postLinuxSurfaceCommand(me, .Close)
+    }
 
     // Requests minimization through the surface's ordinary system-command route.
     mtd requestMinimize()
-        where ends any Surface { postLinuxSurfaceCommand(me, .Minimize) }
+        where ends any Surface
+    {
+        postLinuxSurfaceCommand(me, .Minimize)
+    }
 
     // Requests maximization through the surface's ordinary system-command route.
     mtd requestMaximize()
-        where ends any Surface { postLinuxSurfaceCommand(me, .Maximize) }
+        where ends any Surface
+    {
+        postLinuxSurfaceCommand(me, .Maximize)
+    }
 
     // Requests restoration through the surface's ordinary system-command route.
     mtd requestRestore()
-        where ends any Surface { postLinuxSurfaceCommand(me, .Restore) }
+        where ends any Surface
+    {
+        postLinuxSurfaceCommand(me, .Restore)
+    }
 
     // Shows a maximized surface and remembers its current normal placement.
     mtd showMaximized() { .showMaximized(#copy .position) }

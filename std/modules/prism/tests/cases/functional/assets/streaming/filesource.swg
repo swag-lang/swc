@@ -100,7 +100,7 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     for backend in fileSourceBackends()
     {
         var profile: ProfileSnapshot
-        profile.durationMs = 10_000
+        profile.durationMs = 600_000     // Longer than any wait of the test: no span falls outside.
         profile.collecting.store(monotonicTicksToNanoseconds(Time.monotonicTicks()))
         var files = Streaming.FileSource.create({backend: backend})
         var batch: RangeBatch
@@ -164,13 +164,12 @@ impl Streaming.ISource for DelayedFileSource
     defer catch File.delete(fast)
     defer catch File.delete(slow)
     var profile: ProfileSnapshot
-    profile.durationMs = 10_000
+    profile.durationMs = 600_000     // Longer than any wait of the test: no span falls outside.
     profile.collecting.store(monotonicTicksToNanoseconds(Time.monotonicTicks()))
     var files   = DelayedFileSource{Streaming.FileSource.create({backend: .Threads, threads: 1}), slow, ref profile}
     var loader  = Streaming.Loader.create({})
     var decoded = Sync.Event.create()
     var first, second: Streaming.Request
-    var started:       bool
     scope
     {
         // Only the second read has to acquire this lock before returning to the lane.
@@ -190,13 +189,13 @@ impl Streaming.ISource for DelayedFileSource
             second = loads.request({source: stream, resource: slow.toString(), size: 64, priority: 1})
         })
 
-        started = expect decoded.waitFor(Time.Duration.fromMilliseconds(2000))
+        // The first decode runs while the second read is still held back.
+        Threading.waitUntil("a completed read is decoded before an unrelated file", func|done|()->bool => expect done.waitFor(0_ms))
         Swag.check(loader.state(second) == .Reading)
     }
 
     loader.waitFor(first)
     loader.waitFor(second)
-    Swag.check(started, "a completed read waited for an unrelated file")
     Swag.check(holdsPattern(loader.data(first), seed: 7, offset: 0))
     Swag.check(holdsPattern(loader.data(second), seed: 8, offset: 0))
     loader.release(first)

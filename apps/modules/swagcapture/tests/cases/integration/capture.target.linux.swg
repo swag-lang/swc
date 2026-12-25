@@ -23,6 +23,17 @@ func paintRecordFixtureWindow(window: *Env.Window, pixel: u32)
     Swag.require(cleared == null)
 }
 
+// Another client's requests reach the server in no order with this query: it is asked again
+// until the window is in the awaited state.
+func waitWindowShown(id: u64, visible: bool)
+{
+    Threading.waitUntil("the server to show or hide the window", func|id, visible|()->bool
+    {
+        let bounds = getCaptureWindowBounds(id)
+        return bounds.exists and bounds.visible == visible
+    })
+}
+
 // A full-screen root read excludes a floating control even when it covers recorded pixels.
 #[Swag.TestTag("integration.capture.x11")]
 #test
@@ -54,12 +65,13 @@ func paintRecordFixtureWindow(window: *Env.Window, pixel: u32)
                                           width: 64, height: 48, stopLoopOnClose: false})
     expect window.setPosition(50, 60)
     expect window.show()
-    let id    = cast(u64, (expect window.xcbDrawable()).window)
+    let id = cast(u64, (expect window.xcbDrawable()).window)
+    waitWindowShown(id, true)
     let first = getCaptureWindowBounds(id)
-    Swag.require(first.exists and first.visible)
 
     let target = CaptureTarget.create({first.rect.x + 5, first.rect.y + 7, 20, 15}, id)
     expect window.setPosition(90, 110)
+    Threading.waitUntil("the server to move the window", func|id, before = first.rect|()->bool => getCaptureWindowBounds(id).rect != before)
     let moved = getCaptureWindowBounds(id)
     let area  = target.resolve()
     Swag.require(area.visible and
@@ -67,9 +79,11 @@ func paintRecordFixtureWindow(window: *Env.Window, pixel: u32)
                  Math.Rectangle{moved.rect.x + 5, moved.rect.y + 7, 20, 15})
 
     expect window.hide()
+    waitWindowShown(id, false)
     let hidden = target.resolve()
     Swag.require(hidden.exists and not hidden.visible)
     expect window.show()
+    waitWindowShown(id, true)
     Swag.require(target.resolve().visible)
 }
 
@@ -85,7 +99,8 @@ func paintRecordFixtureWindow(window: *Env.Window, pixel: u32)
                                           width: 64, height: 48, stopLoopOnClose: false})
     expect window.setPosition(40, 45)
     expect window.show()
-    let id    = cast(u64, (expect window.xcbDrawable()).window)
+    let id = cast(u64, (expect window.xcbDrawable()).window)
+    waitWindowShown(id, true)
     let first = getCaptureWindowBounds(id)
     var recorder: Recorder
     recorder.main   = fixture.main
@@ -96,22 +111,27 @@ func paintRecordFixtureWindow(window: *Env.Window, pixel: u32)
     recorder.nextFrame = Swag.U64.Max
 
     expect window.setPosition(80, 90)
+    Threading.waitUntil("the server to move the window", func|id, before = first.rect|()->bool => getCaptureWindowBounds(id).rect != before)
+    recorder.nextTargetCheck = 0
     recorder.testAdvance()
     Swag.require(recorder.area == recorder.target.resolve().area)
 
     expect window.hide()
+    waitWindowShown(id, false)
     recorder.nextTargetCheck = 0
     recorder.testAdvance()
     Swag.require(recorder.state == .Paused and recorder.pausedForTarget)
     let elapsed = recorder.elapsed()
 
     expect window.show()
+    waitWindowShown(id, true)
     recorder.nextTargetCheck = 0
     recorder.testAdvance()
     Swag.require(recorder.state == .Recording and not recorder.pausedForTarget)
     Swag.require(recorder.elapsed() >= elapsed)
 
     expect window.close()
+    Threading.waitUntil("the server to drop the window", func|id|()->bool => not getCaptureWindowBounds(id).exists)
     recorder.nextTargetCheck = 0
     recorder.testAdvance()
     Swag.require(recorder.state == .Stopped)

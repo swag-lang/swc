@@ -215,6 +215,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -248,6 +249,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -278,6 +280,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -304,6 +307,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -330,6 +334,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -356,6 +361,7 @@ func upscalingRenderer(gpu: IDevice, resolution: ResolutionSettings)->Renderer
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -403,6 +409,7 @@ func slideBars(gpu: IDevice, renderer: *Renderer, fence: *Fence)->Pixel.Image
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -536,6 +543,7 @@ func renderMonitor(gpu: IDevice, renderer: *Renderer, settings: RenderSettings, 
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 

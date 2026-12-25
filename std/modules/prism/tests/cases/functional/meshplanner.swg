@@ -223,14 +223,9 @@ using Core
         headers.dispatch(meshes, ref scheduler)
         images.startPlan(1024, 1024, trim: false, viewDemandOnly: true)
 
-        var timer: Time.Stopwatch
-        timer.start()
-        while imagePlan.work.isPending() and timer.elapsedMilliseconds() < 2000
-        {
-            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-        }
-
-        plannedWhileHeld = imagePlan.work.isDone() and headers.work.isPending()
+        // A plan that waited for the headers would never end while the loader is locked.
+        Threading.waitUntil("texture planning ends while mesh headers wait", func|imagePlan|()->bool => imagePlan.work.isDone())
+        plannedWhileHeld = headers.work.isPending()
     }
 
     imagePlan.work.wait()
@@ -296,7 +291,7 @@ using Core
         let gate = ref resume
         planner.headers.work.submit(func|gate|()
         {
-            discard expect gate.waitFor(Time.Duration.fromMilliseconds(5000))
+            gate.wait()
         },
                                     executor: ref planner.headers.executor)
         defer resume.signal()

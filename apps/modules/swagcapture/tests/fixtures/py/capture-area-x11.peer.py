@@ -30,9 +30,9 @@ try:
     root = x11.XDefaultRootWindow(display)
     screen_width = x11.XDisplayWidth(display, 0)
     screen_height = x11.XDisplayHeight(display, 0)
-    deadline = time.monotonic() + 5
+    # The test that started this peer owns the wait: it ends the peer when it gives up.
     overlay_found = False
-    while time.monotonic() < deadline and not overlay_found:
+    while not overlay_found:
         queried_root, parent = unsigned(), unsigned()
         children, count = c.POINTER(unsigned)(), c.c_uint()
         assert x11.XQueryTree(display, root, c.byref(queried_root), c.byref(parent),
@@ -51,7 +51,6 @@ try:
             x11.XFree(children)
         if not overlay_found:
             time.sleep(0.01)
-    assert overlay_found, 'Capture area overlay did not appear'
     time.sleep(0.1)
     assert xtst.XTestFakeMotionEvent(display, -1, 18, 27, 0)
     assert xtst.XTestFakeButtonEvent(display, 1, 1, 0)

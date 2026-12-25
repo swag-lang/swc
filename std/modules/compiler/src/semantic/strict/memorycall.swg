@@ -110,6 +110,11 @@ impl MemoryChecker
             params.add(captured)
         }
 
+        if .copiesOwnedList(info, params.toSlice())
+        {
+            .items.add({at, NoValue})
+        }
+
         // What the result shows.
         var shown: Array!{MemoryPlace}
         if info.returnType != Native.Void and .types.hasView(info.returnType)
@@ -154,7 +159,12 @@ impl MemoryChecker
         for ref clause in signature.clauses where clause.kind == .Keeps
         {
             let subject = placeOf(program, info, ref clause.subject)
-            let target  = .resolve(ref subject, params.toSlice())
+            if .isViewless(ref subject, info)
+            {
+                continue
+            }
+
+            let target = .resolve(ref subject, params.toSlice())
             for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
                 let place  = placeOf(program, info, written)
@@ -689,6 +699,35 @@ impl MemoryChecker
         let held  = TypeTable.isAddress(types.kindOf(item)) ? types.plainOf(.types.targetOf(item)) : item
         let kind  = types.kindOf(held)
         return (kind == .Struct or kind == .Record) and .isShown(place, held)
+    }
+
+    // Returns whether a place of a parameter is an owned storage whose values show nothing, as the one of `Array!{u8}`: whatever the
+    // function puts there is a copy.
+    private mtd isViewless(place: *const StrictPlace, info: *const FunctionInfo)->bool
+    {
+        if place.root != .Param or place.index >= info.paramCount or place.count == 0 or place.isDeep
+        {
+            return false
+        }
+
+        let types = ref .program!.types
+        let given = types.plainOf(.program.params[info.firstParam + place.index].type)
+        var held  = TypeTable.isAddress(types.kindOf(given)) ? types.plainOf(.types.targetOf(given)) : given
+        for i in place.count
+        {
+            let word = .types.wordAt(held, place.steps[i].first)
+            if word.use != .Owned or
+               word.target == Native.Invalid or
+               word.target == Native.Void or
+               place.steps[i].size > word.size
+            {
+                return false
+            }
+
+            held = word.target
+        }
+
+        return not .types.hasView(held)
     }
 
     // Returns whether a place of a receiver is behind something that it only shows.

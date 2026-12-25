@@ -7,12 +7,12 @@ private const TableBytes = 1024_u32
 // Tells how the counter of the inner loop changes.
 private enum CounterShape
 {
-    Step           // By a constant, once
-    Named          // The same, through another value
-    TwoSteps       // Twice
-    Conditional    // By one of two constants
-    Multiplied     // By a product
-    FromInput      // By a constant, from a number that only the caller knows
+    Step            // By a constant, once
+    Named           // The same, through another value
+    TwoSteps        // Twice
+    Conditional     // By one of two constants
+    Multiplied      // By a product
+    FromInput       // By a constant, from a number that only the caller knows
 }
 
 // Writes two loops that read and write a table at products of their counters.
@@ -152,9 +152,9 @@ private func countLoopProducts(module: *IrModule, type: IrType)->u32
 // Writes `sum += p[i * 800] * a * b`, or a loop that uses the product `i * 800` as a number.
 private func addColumn(module: *IrModule, factor: u64, isNumber: bool)
 {
-    var b     = IrWriter.start(module, "column", .I32, [.I64, .I64, .I32, .I32])
-    let i     = b.value(.I64)
-    let sum   = b.value(.I32)
+    var b   = IrWriter.start(module, "column", .I32, [.I64, .I64, .I32, .I32])
+    let i   = b.value(.I64)
+    let sum = b.value(.I32)
     b.copy(i, b.integer(.I64, 0))
     b.copy(sum, b.integer(.I32, 0))
     let loop = b.addBlock()
@@ -177,11 +177,11 @@ private func addColumn(module: *IrModule, factor: u64, isNumber: bool)
     for isPlace in [true, false]
     {
         var module: IrModule
-        var b     = IrWriter.start(ref module, "scale", .I64, [.I64, .I64])
-        let i     = b.value(.I64)
-        let sum   = b.value(.I64)
-        let loop  = b.addBlock()
-        let done  = b.addBlock()
+        var b    = IrWriter.start(ref module, "scale", .I64, [.I64, .I64])
+        let i    = b.value(.I64)
+        let sum  = b.value(.I64)
+        let loop = b.addBlock()
+        let done = b.addBlock()
         b.copy(i, b.integer(.I64, 0))
         b.copy(sum, i)
         b.jump(loop)

@@ -279,6 +279,7 @@ impl List
 
     // Deletes every node and leaves the list empty.
     mtd clear()
+        where ends .head
     {
         var n = .head
         while n
@@ -294,6 +295,8 @@ impl List
 
     // Unlinks and deletes `node`, which must belong to this list.
     mtd remove(node: *ListEntry)
+        where ends node
+        where drops ListEntry
     {
         if node.prev
         {

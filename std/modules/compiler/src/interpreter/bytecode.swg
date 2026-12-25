@@ -237,9 +237,9 @@ enum ByteOp: u8
 
     Return     // Returns a, or nothing when `size` is 0
 
-    Trap     // a is the index of the trap
-    Stop     // Ends a call that is refused something
-    Decode   // Stands for the code of a function that was not called yet
+    Trap       // a is the index of the trap
+    Stop       // Ends a call that is refused something
+    Decode     // Stands for the code of a function that was not called yet
 
     Next     // The additional word of the instruction before it, which never runs
     Nop      // Removed before the code runs

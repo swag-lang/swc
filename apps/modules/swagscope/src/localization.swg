@@ -26,9 +26,9 @@ struct AppStrings
     scene_Scenes:               string = "Tabs · %"
     scene_SceneList:            string = "Tabs"
     scene_Current:              string = "current tab"
-    scene_SwitchNext: string = "next"     // What Ctrl Tab does while the list of views is open.
-    scene_SwitchPrevious: string = "previous"     // What Ctrl Shift Tab does there.
-    scene_SwitchOpen: string = "release to open"     // What letting go of Ctrl does there.
+    scene_SwitchNext:           string = "next"                // What Ctrl Tab does while the list of views is open.
+    scene_SwitchPrevious:       string = "previous"            // What Ctrl Shift Tab does there.
+    scene_SwitchOpen:           string = "release to open"     // What letting go of Ctrl does there.
     scene_Files:                string = "% Files"
     scene_Videos:               string = "% Videos"
     scene_Layout:               string = "Layout"
@@ -391,7 +391,7 @@ struct AppStrings
     ui_Viewer:                          string = "Viewer"                                      // Tooltip of the viewer selector.
     ui_SameKind:                        string = "Only Files of the Same Kind"                 // Tooltip of the folder-navigation filter toggle.
     ui_Options:                         string = "Options"                                     // Tooltip of the button opening the options of a viewer.
-    ui_TipMute:                         string = "Mute or Unmute"                          // Tooltip of the mute button of a player.
+    ui_TipMute:                         string = "Mute or Unmute"                              // Tooltip of the mute button of a player.
     ui_Volume:                          string = "Volume"                                      // Tooltip of the volume slider of a player, and its row among the options.
     ui_PlayMode:                        string = "Play Mode"                                   // Tooltip of the play-mode button, and its row among the options.
     ui_PlayOnce:                        string = "Stop at the End"                             // Play-mode entry leaving a played file where it ended.
@@ -430,8 +430,8 @@ struct AppStrings
     ui_SpeedNormal:                     string = "Normal"     // The source playback rate of a medium.
     ui_CloseSearch:                     string = "Close Search"
     ui_Search:                          string = "Find in document"                                                   // Placeholder of the search field.
-    ui_SearchPrevious:                  string = "Previous Match"                                          // Tooltip of the previous-match button.
-    ui_SearchNext:                      string = "Next Match"                                                    // Tooltip of the next-match button.
+    ui_SearchPrevious:                  string = "Previous Match"                                                     // Tooltip of the previous-match button.
+    ui_SearchNext:                      string = "Next Match"                                                         // Tooltip of the next-match button.
     ui_SearchCancel:                    string = "Cancel Search"                                                      // Tooltip of the button that stops a running file scan.
     ui_SearchOptions:                   string = "Search Options"                                                     // Tooltip of the search-options menu button.
     ui_SearchMode:                      string = "Search"                                                             // Shared query mode that finds occurrences.
@@ -589,14 +589,14 @@ struct AppStrings
     help_KeepViewerRecent:         string = "Keep viewer history on this device for 30 days."
     help_KeepViewerRecentArgument: string = "Use enabled: true or enabled: false to set retention."
     help_OpenViewerRecentArgument: string = "Use path: with a file in the active viewer’s recent list."
-    cmd_ClearHistory:              string = "Clear History…"        // Command emptying the list of recent files, after a confirmation.
-    cmd_ClearCaches:               string = "Clear Caches"          // Command removing stored previews and media lookup caches.
-    cmd_Find:                      string = "Find in Document"      // Command showing the find bar.
-    cmd_FilterFiles:               string = "Filter Files"          // Command showing the folder filter.
-    cmd_FindNext:                  string = "Next Match"            // Command moving to the next occurrence.
-    cmd_FindPrevious:              string = "Previous Match"        // Command moving to the previous occurrence.
-    cmd_Information:               string = "Information"           // Command showing the sheet of readings about the open file.
-    cmd_ViewerMenu:             string = "Choose Viewer"
+    cmd_ClearHistory:              string = "Clear History…"       // Command emptying the list of recent files, after a confirmation.
+    cmd_ClearCaches:               string = "Clear Caches"         // Command removing stored previews and media lookup caches.
+    cmd_Find:                      string = "Find in Document"     // Command showing the find bar.
+    cmd_FilterFiles:               string = "Filter Files"         // Command showing the folder filter.
+    cmd_FindNext:                  string = "Next Match"           // Command moving to the next occurrence.
+    cmd_FindPrevious:              string = "Previous Match"       // Command moving to the previous occurrence.
+    cmd_Information:               string = "Information"          // Command showing the sheet of readings about the open file.
+    cmd_ViewerMenu:                string = "Choose Viewer"
     cmd_ComputeSha256:             string = "Calculate SHA-256"     // Command calculating the hash of the open file.
     cmd_CancelSha256:              string = "Cancel SHA-256 Calculation"     // Command stopping a calculation in progress.
     cmd_CopySha256:                string = "Copy SHA-256"          // Command copying the complete hash to the clipboard.
@@ -649,8 +649,8 @@ struct AppStrings
     dlg_AllFiles:   string = "All Files"       // Filter matching every extension.
 
     // What each command is for, shown by the lens under the command line.
-    help_Open:                     string = "Open a file in Swag Scope."
-    help_Explore:                  string = "Browse the folder of the current file."
+    help_Open:                              string = "Open a file in Swag Scope."
+    help_Explore:                           string = "Browse the folder of the current file."
     arg_MarkupShow:                         string = "Draw the tracked changes, or read the text with every change accepted."
     arg_ChangeIndex:                        string = "Number of the tracked change, from 1, in the order of the list."
     arg_JumpToNameName:                     string = "Start of the name of a file or folder."
@@ -770,81 +770,81 @@ struct AppStrings
     arg_CellAddress:                        string = "Address of the cell, with or without its sheet, or a defined name."
     arg_SheetSheet:                         string = "Number of a visible sheet, from 1."
     arg_IndexStatusRoot:                    string = "Indexed folder or volume to inspect. Without it, every index is listed."
-    help_Print:                    string = "Print the current document."
-    help_Close:                    string = "Close the current file."
-    help_FullScreen:               string = "Show the window full screen, or leave full screen."
-    help_GeneralOptions:           string = "Open the general options of Swag Scope."
-    help_ViewerChoose:             string = "Choose which viewer shows the current file."
-    help_TextSetZoom:              string = "Set the zoom of the text, as a percentage."
-    help_TextBookmarkGoTo:         string = "Jump to a bookmark of the text."
-    help_TextHistoryBack:          string = "Go back to the previous position in the text."
-    help_TextHistoryForward:       string = "Go forward to the next position in the text."
-    help_TextBookmarkAdd:          string = "Bookmark the current position in the text."
-    help_TextBookmarkPrevious:     string = "Jump to the previous bookmark."
-    help_TextBookmarkNext:         string = "Jump to the next bookmark."
-    help_TextBookmarkClear:        string = "Remove every bookmark of the text."
-    help_TextBookmarkRename:       string = "Rename a bookmark of the text."
-    help_TextLogFollow:            string = "Stay at the end of the log as new lines are appended."
-    help_TextLogOpenAtEnd:         string = "Open logs on their last lines. A log you return to still opens where you left it."
-    help_TextLogNextEvent:         string = "Jump to the next recognized event of the log."
-    help_TextLogPreviousEvent:     string = "Jump to the previous recognized event of the log."
-    help_TextLogNextError:         string = "Jump to the next error or fatal event of the log."
-    help_TextLogPreviousError:     string = "Jump to the previous error or fatal event of the log."
-    help_TextLogNextWarning:       string = "Jump to the next warning of the log."
-    help_TextLogPreviousWarning:   string = "Jump to the previous warning of the log."
-    help_TextLogShow:              string = "List the events of the log beside its text, all of them or one severity."
-    help_TextLogGoToEvent:         string = "Select an event of the log in its text."
-    help_TextLogGoToTime:          string = "Select the first listed event of the log at a given time."
-    help_TextLogZoomTime:          string = "List only the events of the chosen period of the log and divide it into shorter ones."
-    help_TextLogAllTimes:          string = "List the events of the log at every time again."
-    help_TextWrap:                 string = "Wrap long lines at the width of the window instead of scrolling sideways."
-    help_TextNumbers:              string = "Show line numbers beside the text."
-    help_TextBlanks:               string = "Show spaces and tabs as visible marks."
-    help_TextTabWidth2:            string = "Show a tab as 2 columns wide."
-    help_TextTabWidth4:            string = "Show a tab as 4 columns wide."
-    help_TextTabWidth8:            string = "Show a tab as 8 columns wide."
-    help_TextMonospace:            string = "Show the text in a monospace font."
-    help_ViewerZoomIn:             string = "Zoom the view in."
-    help_ViewerZoomOut:            string = "Zoom the view out."
-    help_ViewerZoomReset:          string = "Show the content at its actual size."
-    help_TextZoomMenu:             string = "Open the zoom choices of the text."
-    help_TextOptions:              string = "Open the options of the text viewer."
-    help_FileOpenSibling:          string = "Open another file of the same folder."
-    help_ViewerRevealOffset:       string = "Go to a line of the text."
-    help_Reload:                   string = "Read the file again from disk."
-    help_PreviousFile:             string = "Open the preceding file in the active reader’s sequence."
-    help_NextFile:                 string = "Open the following file in the active reader’s sequence."
-    help_InformationComputeSha256: string = "Calculate the SHA-256 hash of the file."
-    help_FileOpenDefault:          string = "Open the file with the application the system associates with it."
-    help_FileOpenWith:             string = "Choose another application to open the file with."
-    help_FileLocate:               string = "Select the file in the system file manager."
-    help_FileCopyPath:             string = "Copy the full path of the file to the clipboard."
-    help_FileCopyName:             string = "Copy the name of the file to the clipboard."
-    help_FileForget:               string = "Remove the file from the history of opened files."
-    help_FileOpenLink:             string = "Open the document this link points to."
-    help_SameKind:                 string = "When moving to another file, skip the files of a different kind."
-    help_FileCopyFacts:            string = "Copy the properties of the file to the clipboard."
-    help_ClearHistory:             string = "Forget every recently opened file."
-    help_ExploreOpenPlace:         string = "Choose a place to browse."
-    help_Places:                   string = "Choose a place to browse."
-    help_ExploreOnlineMovies:      string = "Fetch movie posters and details from the internet for the files shown."
-    help_ExploreOnlineMusic:       string = "Fetch music covers and details from the internet for the files shown."
-    help_GoToLine:                 string = "Go to a line of the text."
-    help_Find:                     string = "Search the document for a text."
-    help_FindNext:                 string = "Go to the next match of the search."
-    help_FindPrevious:             string = "Go to the previous match of the search."
-    help_SearchMatch:              string = "Jump to one of the matches of the search."
-    help_SearchMatchCase:          string = "Tell upper and lower case apart in the search."
-    help_SearchWholeWord:          string = "Match only whole words in the search."
-    help_SearchRegularExpression:  string = "Read the search as a regular expression."
-    help_Information:              string = "Show the information panel of the file."
-    help_PlayOnce:                 string = "Stop when the file ends."
-    help_PlayRepeat:               string = "Play the file again when it ends."
-    help_PlayFolder:               string = "When the file ends, play the next file of the folder."
-    help_PlayShuffle:              string = "When the file ends, play a random file of the folder."
-    help_About:                    string = "Show the version and the credits of Swag Scope."
-    help_Quit:                     string = "Quit Swag Scope."
-    help_Encoding:                 string = "Read the text of the file with this character encoding."
+    help_Print:                             string = "Print the current document."
+    help_Close:                             string = "Close the current file."
+    help_FullScreen:                        string = "Show the window full screen, or leave full screen."
+    help_GeneralOptions:                    string = "Open the general options of Swag Scope."
+    help_ViewerChoose:                      string = "Choose which viewer shows the current file."
+    help_TextSetZoom:                       string = "Set the zoom of the text, as a percentage."
+    help_TextBookmarkGoTo:                  string = "Jump to a bookmark of the text."
+    help_TextHistoryBack:                   string = "Go back to the previous position in the text."
+    help_TextHistoryForward:                string = "Go forward to the next position in the text."
+    help_TextBookmarkAdd:                   string = "Bookmark the current position in the text."
+    help_TextBookmarkPrevious:              string = "Jump to the previous bookmark."
+    help_TextBookmarkNext:                  string = "Jump to the next bookmark."
+    help_TextBookmarkClear:                 string = "Remove every bookmark of the text."
+    help_TextBookmarkRename:                string = "Rename a bookmark of the text."
+    help_TextLogFollow:                     string = "Stay at the end of the log as new lines are appended."
+    help_TextLogOpenAtEnd:                  string = "Open logs on their last lines. A log you return to still opens where you left it."
+    help_TextLogNextEvent:                  string = "Jump to the next recognized event of the log."
+    help_TextLogPreviousEvent:              string = "Jump to the previous recognized event of the log."
+    help_TextLogNextError:                  string = "Jump to the next error or fatal event of the log."
+    help_TextLogPreviousError:              string = "Jump to the previous error or fatal event of the log."
+    help_TextLogNextWarning:                string = "Jump to the next warning of the log."
+    help_TextLogPreviousWarning:            string = "Jump to the previous warning of the log."
+    help_TextLogShow:                       string = "List the events of the log beside its text, all of them or one severity."
+    help_TextLogGoToEvent:                  string = "Select an event of the log in its text."
+    help_TextLogGoToTime:                   string = "Select the first listed event of the log at a given time."
+    help_TextLogZoomTime:                   string = "List only the events of the chosen period of the log and divide it into shorter ones."
+    help_TextLogAllTimes:                   string = "List the events of the log at every time again."
+    help_TextWrap:                          string = "Wrap long lines at the width of the window instead of scrolling sideways."
+    help_TextNumbers:                       string = "Show line numbers beside the text."
+    help_TextBlanks:                        string = "Show spaces and tabs as visible marks."
+    help_TextTabWidth2:                     string = "Show a tab as 2 columns wide."
+    help_TextTabWidth4:                     string = "Show a tab as 4 columns wide."
+    help_TextTabWidth8:                     string = "Show a tab as 8 columns wide."
+    help_TextMonospace:                     string = "Show the text in a monospace font."
+    help_ViewerZoomIn:                      string = "Zoom the view in."
+    help_ViewerZoomOut:                     string = "Zoom the view out."
+    help_ViewerZoomReset:                   string = "Show the content at its actual size."
+    help_TextZoomMenu:                      string = "Open the zoom choices of the text."
+    help_TextOptions:                       string = "Open the options of the text viewer."
+    help_FileOpenSibling:                   string = "Open another file of the same folder."
+    help_ViewerRevealOffset:                string = "Go to a line of the text."
+    help_Reload:                            string = "Read the file again from disk."
+    help_PreviousFile:                      string = "Open the preceding file in the active reader’s sequence."
+    help_NextFile:                          string = "Open the following file in the active reader’s sequence."
+    help_InformationComputeSha256:          string = "Calculate the SHA-256 hash of the file."
+    help_FileOpenDefault:                   string = "Open the file with the application the system associates with it."
+    help_FileOpenWith:                      string = "Choose another application to open the file with."
+    help_FileLocate:                        string = "Select the file in the system file manager."
+    help_FileCopyPath:                      string = "Copy the full path of the file to the clipboard."
+    help_FileCopyName:                      string = "Copy the name of the file to the clipboard."
+    help_FileForget:                        string = "Remove the file from the history of opened files."
+    help_FileOpenLink:                      string = "Open the document this link points to."
+    help_SameKind:                          string = "When moving to another file, skip the files of a different kind."
+    help_FileCopyFacts:                     string = "Copy the properties of the file to the clipboard."
+    help_ClearHistory:                      string = "Forget every recently opened file."
+    help_ExploreOpenPlace:                  string = "Choose a place to browse."
+    help_Places:                            string = "Choose a place to browse."
+    help_ExploreOnlineMovies:               string = "Fetch movie posters and details from the internet for the files shown."
+    help_ExploreOnlineMusic:                string = "Fetch music covers and details from the internet for the files shown."
+    help_GoToLine:                          string = "Go to a line of the text."
+    help_Find:                              string = "Search the document for a text."
+    help_FindNext:                          string = "Go to the next match of the search."
+    help_FindPrevious:                      string = "Go to the previous match of the search."
+    help_SearchMatch:                       string = "Jump to one of the matches of the search."
+    help_SearchMatchCase:                   string = "Tell upper and lower case apart in the search."
+    help_SearchWholeWord:                   string = "Match only whole words in the search."
+    help_SearchRegularExpression:           string = "Read the search as a regular expression."
+    help_Information:                       string = "Show the information panel of the file."
+    help_PlayOnce:                          string = "Stop when the file ends."
+    help_PlayRepeat:                        string = "Play the file again when it ends."
+    help_PlayFolder:                        string = "When the file ends, play the next file of the folder."
+    help_PlayShuffle:                       string = "When the file ends, play a random file of the folder."
+    help_About:                             string = "Show the version and the credits of Swag Scope."
+    help_Quit:                              string = "Quit Swag Scope."
+    help_Encoding:                          string = "Read the text of the file with this character encoding."
 
     // What each command of the other viewers is for.
     help_Outline:                      string = "Show the outline of the document and jump to a heading."
@@ -1293,125 +1293,125 @@ private func resolveArgumentText(key: string)->maybe string
     let texts = appStrings()
     switch key
     {
-    case "Draw the tracked changes, or read the text with every change accepted.": return texts.arg_MarkupShow
-    case "Number of the tracked change, from 1, in the order of the list.": return texts.arg_ChangeIndex
-    case "Start of the name of a file or folder.": return texts.arg_JumpToNameName
-    case "Folder or volume to index.": return texts.arg_IndexRoot
-    case "Rebuild an index that is already saved.": return texts.arg_IndexRefresh
-    case "Name to find, or a folder path and the start of a name. End it with a slash to list the folder.": return texts.arg_SearchText
-    case "Most paths to return.": return texts.arg_SearchLimit
-    case "Index to search.": return texts.arg_SearchRoot
-    case "One or more folders or volumes.": return texts.arg_LocationPathPaths
-    case "Section of places to fold or unfold.": return texts.arg_PlaceSectionSection
-    case "Pinned folder to move.": return texts.arg_PinPlacePath
-    case "New place in the list, from 1.": return texts.arg_PinPlacePosition
-    case "Names and facts to look for. Without it, the current query is kept.": return texts.arg_QueryQuery
+    case "Draw the tracked changes, or read the text with every change accepted.":                            return texts.arg_MarkupShow
+    case "Number of the tracked change, from 1, in the order of the list.":                                   return texts.arg_ChangeIndex
+    case "Start of the name of a file or folder.":                                                            return texts.arg_JumpToNameName
+    case "Folder or volume to index.":                                                                        return texts.arg_IndexRoot
+    case "Rebuild an index that is already saved.":                                                           return texts.arg_IndexRefresh
+    case "Name to find, or a folder path and the start of a name. End it with a slash to list the folder.":   return texts.arg_SearchText
+    case "Most paths to return.":                                                                             return texts.arg_SearchLimit
+    case "Index to search.":                                                                                  return texts.arg_SearchRoot
+    case "One or more folders or volumes.":                                                                   return texts.arg_LocationPathPaths
+    case "Section of places to fold or unfold.":                                                              return texts.arg_PlaceSectionSection
+    case "Pinned folder to move.":                                                                            return texts.arg_PinPlacePath
+    case "New place in the list, from 1.":                                                                    return texts.arg_PinPlacePosition
+    case "Names and facts to look for. Without it, the current query is kept.":                               return texts.arg_QueryQuery
     case "Criterion to remove, as the query writes it, such as ext:md. Without it, the last one is removed.": return texts.arg_CriterionCriterion
-    case "Web address to open in the browser.": return texts.arg_LinkUrl
-    case "File to open in this window.": return texts.arg_LinkPath
-    case "Heading to show in that file.": return texts.arg_LinkSection
-    case "Key of a viewer that can show the current file.": return texts.arg_ViewerViewer
-    case "Position of the first byte, from 0.": return texts.arg_OffsetOffset
-    case "Number of bytes to highlight.": return texts.arg_OffsetLength
-    case "Number of the tab, from 1.": return texts.arg_TabTab
-    case "Number of the match in the search results, from 1.": return texts.arg_SearchMatchMatch
-    case "Characters to show on each side of a match: 12, 24 or 48.": return texts.arg_SearchContextRadius
-    case "Target of the heading, as the outline lists it.": return texts.arg_OutlineHeadingTarget
-    case "Position to go to, written as this viewer shows it.": return texts.arg_PositionPosition
-    case "Page to go to. Without it, a prompt opens.": return texts.arg_PagePage
-    case "Number of the column, from 1.": return texts.arg_SortColumn
-    case "Sort from the largest to the smallest. Without it, the order of a sorted column is reversed.": return texts.arg_SortDescending
-    case "Zoom, in whole percent.": return texts.arg_ZoomPercent
-    case "Folder that receives the attachments.": return texts.arg_MailExtractFolder
-    case "Part of a name or of a path.": return texts.arg_FilterText
-    case "Extension with its dot, or nothing for the files that have none.": return texts.arg_TypeFilterExtension
-    case "Column that orders the file types.": return texts.arg_TypeSortColumn
-    case "Index of the glyph.": return texts.arg_GlyphGlyph
-    case "Character, or its code point, such as U+0041.": return texts.arg_GlyphCharacter
-    case "Unicode block, by name.": return texts.arg_RangeBlock
-    case "Unicode script, by name.": return texts.arg_RangeScript
-    case "Unicode block to check, by name.": return texts.arg_CoverageBlock
-    case "Unicode script to check, by name.": return texts.arg_CoverageScript
-    case "List the characters that share a glyph.": return texts.arg_CoverageAliases
-    case "Text to check. Without it, the sample text is checked.": return texts.arg_MissingText
-    case "Range of characters to check, such as U+0600-U+06FF.": return texts.arg_MissingRange
-    case "Check the text of the clipboard.": return texts.arg_MissingClipboard
-    case "Number of the face, from 1. Without it, the list of faces opens.": return texts.arg_FaceFace
-    case "Position, as the viewer writes it.": return texts.arg_OffsetCommandPosition
-    case "Select the bytes instead of highlighting them.": return texts.arg_OffsetCommandSelect
-    case "Bytes on a row.": return texts.arg_HexRowWidth
-    case "Bytes in a value.": return texts.arg_HexValueWidth
-    case "How a value is written.": return texts.arg_HexFormat
-    case "Read the most significant byte first.": return texts.arg_HexBigEndian
-    case "Channel to show alone, or the whole picture.": return texts.arg_ChannelChannel
-    case "Part of the picture that is measured.": return texts.arg_InspectionArea
-    case "Level under which shadows are marked, in percent.": return texts.arg_InspectionShadow
-    case "Level above which highlights are marked, in percent.": return texts.arg_InspectionHighlight
-    case "Smallest zoom that shows the pixel grid, in percent.": return texts.arg_InspectionGridZoom
-    case "Zoom, from 2 to 6400 percent. Without it, a prompt opens.": return texts.arg_ImageZoomPercent
-    case "Groups in the distribution of each channel, up to 1024.": return texts.arg_ReadHistogramBins
-    case "Number of the row, from 1. Without it, the selected row is used.": return texts.arg_StructureIndex
-    case "Target an attribute rather than an element.": return texts.arg_StructureAttribute
-    case "Width of the text.": return texts.arg_ReadingWidth
-    case "Look of the document.": return texts.arg_ReadingTheme
-    case "Number of the track to show, from 1, or all.": return texts.arg_MidiTrack
-    case "What the colors of the notes tell apart.": return texts.arg_MidiMode
-    case "How the pitches are written.": return texts.arg_MidiPitchLabels
-    case "Choice of keyboard width, from 0.": return texts.arg_MidiKeyboardWidth
-    case "Mark the notes of the key signature.": return texts.arg_MidiScaleHighlight
-    case "Play the animation, or pause it.": return texts.arg_AnimationPlaying
-    case "Number of the camera, from 1, or 0 to move freely.": return texts.arg_SceneCameraCamera
-    case "Panorama to load. Without it, a file is asked for.": return texts.arg_SkyFile
-    case "Quality of the picture.": return texts.arg_ModelTuningQuality
-    case "Diagnostic picture to show.": return texts.arg_ModelTuningDiagnostic
-    case "Number of the animation clip, from 1.": return texts.arg_ModelTuningClip
-    case "Setting to return to its original value.": return texts.arg_ModelTuningRestore
-    case "XMP file to write.": return texts.arg_ExportMetadataPath
-    case "Folder that receives the files.": return texts.arg_ExtractPath
-    case "Grow the selection instead of moving it.": return texts.arg_CueNavigationExtend
-    case "Kind of events to list. Without it, every event is listed.": return texts.arg_LogEventsSeverity
-    case "Position of the event in the file, in bytes.": return texts.arg_LogEventOffset
-    case "Date and time, as the log writes them.": return texts.arg_LogTimeTime
-    case "Number of the bookmark, from 1.": return texts.arg_RenameBookmarkBookmark
-    case "Index of the link, as the dependencies list it.": return texts.arg_FollowFlowLink
-    case "Index of the counter track, from 0.": return texts.arg_CounterRangeTrack
-    case "Start of the interval, in microseconds.": return texts.arg_CounterRangeStartUs
-    case "End of the interval, in microseconds.": return texts.arg_CounterRangeEndUs
-    case "Time a frame may take, in milliseconds.": return texts.arg_FrameAnalysisBudgetMs
-    case "List only the frames that take longer.": return texts.arg_FrameAnalysisOverBudget
-    case "Keep only the selected tracks.": return texts.arg_OccurrenceFiltersSelectedTracks
-    case "Keep only the measured interval.": return texts.arg_OccurrenceFiltersMeasuredRange
-    case "Shortest duration to keep, in microseconds.": return texts.arg_OccurrenceFiltersMinDurationUs
-    case "Longest duration to keep, in microseconds.": return texts.arg_OccurrenceFiltersMaxDurationUs
-    case "Name of an argument the event must have.": return texts.arg_OccurrenceFiltersArgumentKey
-    case "Value that argument must have.": return texts.arg_OccurrenceFiltersArgumentValue
-    case "Drop the filters in force before these.": return texts.arg_OccurrenceFiltersReplacePredicates
-    case "Index of the group, from 0.": return texts.arg_GroupCollapseGroup
-    case "Fold the group, or unfold it.": return texts.arg_GroupCollapseCollapsed
-    case "Part of the name or of the identifier of a track or process. Empty shows them all.": return texts.arg_TrackFilterQuery
-    case "Index of a visible track, from 0.": return texts.arg_TrackSelectionTrack
-    case "Index of the track, from 0.": return texts.arg_SelectEventTrack
-    case "Index of the event in its track, from 0.": return texts.arg_SelectEventEvent
-    case "Bring the event into view.": return texts.arg_SelectEventReveal
-    case "Fit the view to the event.": return texts.arg_SelectEventFrame
-    case "Number of the loop, from 1. Without it, the loop at the playhead starts or stops.": return texts.arg_PlayLoopLoop
-    case "Number of the chapter, from 1.": return texts.arg_ChapterChapter
-    case "Number of the edition, from 1.": return texts.arg_EditionEdition
-    case "Number of the audio track, from 1.": return texts.arg_AudioTrack
-    case "Playback speed, such as 1.5.": return texts.arg_SpeedRate
-    case "Where the subtitles come from.": return texts.arg_SubtitleSource
-    case "Number of the subtitle track, from 1.": return texts.arg_SubtitleTrack
-    case "Font of the subtitles.": return texts.arg_SubtitleStyleFont
-    case "Size of the subtitles.": return texts.arg_SubtitleStyleSize
-    case "Effect around the letters.": return texts.arg_SubtitleStyleEffect
-    case "Place of the subtitles in the picture.": return texts.arg_SubtitleStylePosition
-    case "Color of the subtitles.": return texts.arg_SubtitleStyleColor
-    case "Delay of the subtitles, in seconds.": return texts.arg_SubtitleStyleDelay
-    case "Volume, from 0 to 100.": return texts.arg_VolumePercent
-    case "Raise the volume with 1, or lower it with -1.": return texts.arg_VolumeStep
-    case "Address of the cell, with or without its sheet, or a defined name.": return texts.arg_CellAddress
-    case "Number of a visible sheet, from 1.": return texts.arg_SheetSheet
-    case "Indexed folder or volume to inspect. Without it, every index is listed.": return texts.arg_IndexStatusRoot
+    case "Web address to open in the browser.":                                                               return texts.arg_LinkUrl
+    case "File to open in this window.":                                                                      return texts.arg_LinkPath
+    case "Heading to show in that file.":                                                                     return texts.arg_LinkSection
+    case "Key of a viewer that can show the current file.":                                                   return texts.arg_ViewerViewer
+    case "Position of the first byte, from 0.":                                                               return texts.arg_OffsetOffset
+    case "Number of bytes to highlight.":                                                                     return texts.arg_OffsetLength
+    case "Number of the tab, from 1.":                                                                        return texts.arg_TabTab
+    case "Number of the match in the search results, from 1.":                                                return texts.arg_SearchMatchMatch
+    case "Characters to show on each side of a match: 12, 24 or 48.":                                         return texts.arg_SearchContextRadius
+    case "Target of the heading, as the outline lists it.":                                                   return texts.arg_OutlineHeadingTarget
+    case "Position to go to, written as this viewer shows it.":                                               return texts.arg_PositionPosition
+    case "Page to go to. Without it, a prompt opens.":                                                        return texts.arg_PagePage
+    case "Number of the column, from 1.":                                                                     return texts.arg_SortColumn
+    case "Sort from the largest to the smallest. Without it, the order of a sorted column is reversed.":      return texts.arg_SortDescending
+    case "Zoom, in whole percent.":                                                                           return texts.arg_ZoomPercent
+    case "Folder that receives the attachments.":                                                             return texts.arg_MailExtractFolder
+    case "Part of a name or of a path.":                                                                      return texts.arg_FilterText
+    case "Extension with its dot, or nothing for the files that have none.":                                  return texts.arg_TypeFilterExtension
+    case "Column that orders the file types.":                                                                return texts.arg_TypeSortColumn
+    case "Index of the glyph.":                                                                               return texts.arg_GlyphGlyph
+    case "Character, or its code point, such as U+0041.":                                                     return texts.arg_GlyphCharacter
+    case "Unicode block, by name.":                                                                           return texts.arg_RangeBlock
+    case "Unicode script, by name.":                                                                          return texts.arg_RangeScript
+    case "Unicode block to check, by name.":                                                                  return texts.arg_CoverageBlock
+    case "Unicode script to check, by name.":                                                                 return texts.arg_CoverageScript
+    case "List the characters that share a glyph.":                                                           return texts.arg_CoverageAliases
+    case "Text to check. Without it, the sample text is checked.":                                            return texts.arg_MissingText
+    case "Range of characters to check, such as U+0600-U+06FF.":                                              return texts.arg_MissingRange
+    case "Check the text of the clipboard.":                                                                  return texts.arg_MissingClipboard
+    case "Number of the face, from 1. Without it, the list of faces opens.":                                  return texts.arg_FaceFace
+    case "Position, as the viewer writes it.":                                                                return texts.arg_OffsetCommandPosition
+    case "Select the bytes instead of highlighting them.":                                                    return texts.arg_OffsetCommandSelect
+    case "Bytes on a row.":                                                                                   return texts.arg_HexRowWidth
+    case "Bytes in a value.":                                                                                 return texts.arg_HexValueWidth
+    case "How a value is written.":                                                                           return texts.arg_HexFormat
+    case "Read the most significant byte first.":                                                             return texts.arg_HexBigEndian
+    case "Channel to show alone, or the whole picture.":                                                      return texts.arg_ChannelChannel
+    case "Part of the picture that is measured.":                                                             return texts.arg_InspectionArea
+    case "Level under which shadows are marked, in percent.":                                                 return texts.arg_InspectionShadow
+    case "Level above which highlights are marked, in percent.":                                              return texts.arg_InspectionHighlight
+    case "Smallest zoom that shows the pixel grid, in percent.":                                              return texts.arg_InspectionGridZoom
+    case "Zoom, from 2 to 6400 percent. Without it, a prompt opens.":                                         return texts.arg_ImageZoomPercent
+    case "Groups in the distribution of each channel, up to 1024.":                                           return texts.arg_ReadHistogramBins
+    case "Number of the row, from 1. Without it, the selected row is used.":                                  return texts.arg_StructureIndex
+    case "Target an attribute rather than an element.":                                                       return texts.arg_StructureAttribute
+    case "Width of the text.":                                                                                return texts.arg_ReadingWidth
+    case "Look of the document.":                                                                             return texts.arg_ReadingTheme
+    case "Number of the track to show, from 1, or all.":                                                      return texts.arg_MidiTrack
+    case "What the colors of the notes tell apart.":                                                          return texts.arg_MidiMode
+    case "How the pitches are written.":                                                                      return texts.arg_MidiPitchLabels
+    case "Choice of keyboard width, from 0.":                                                                 return texts.arg_MidiKeyboardWidth
+    case "Mark the notes of the key signature.":                                                              return texts.arg_MidiScaleHighlight
+    case "Play the animation, or pause it.":                                                                  return texts.arg_AnimationPlaying
+    case "Number of the camera, from 1, or 0 to move freely.":                                                return texts.arg_SceneCameraCamera
+    case "Panorama to load. Without it, a file is asked for.":                                                return texts.arg_SkyFile
+    case "Quality of the picture.":                                                                           return texts.arg_ModelTuningQuality
+    case "Diagnostic picture to show.":                                                                       return texts.arg_ModelTuningDiagnostic
+    case "Number of the animation clip, from 1.":                                                             return texts.arg_ModelTuningClip
+    case "Setting to return to its original value.":                                                          return texts.arg_ModelTuningRestore
+    case "XMP file to write.":                                                                                return texts.arg_ExportMetadataPath
+    case "Folder that receives the files.":                                                                   return texts.arg_ExtractPath
+    case "Grow the selection instead of moving it.":                                                          return texts.arg_CueNavigationExtend
+    case "Kind of events to list. Without it, every event is listed.":                                        return texts.arg_LogEventsSeverity
+    case "Position of the event in the file, in bytes.":                                                      return texts.arg_LogEventOffset
+    case "Date and time, as the log writes them.":                                                            return texts.arg_LogTimeTime
+    case "Number of the bookmark, from 1.":                                                                   return texts.arg_RenameBookmarkBookmark
+    case "Index of the link, as the dependencies list it.":                                                   return texts.arg_FollowFlowLink
+    case "Index of the counter track, from 0.":                                                               return texts.arg_CounterRangeTrack
+    case "Start of the interval, in microseconds.":                                                           return texts.arg_CounterRangeStartUs
+    case "End of the interval, in microseconds.":                                                             return texts.arg_CounterRangeEndUs
+    case "Time a frame may take, in milliseconds.":                                                           return texts.arg_FrameAnalysisBudgetMs
+    case "List only the frames that take longer.":                                                            return texts.arg_FrameAnalysisOverBudget
+    case "Keep only the selected tracks.":                                                                    return texts.arg_OccurrenceFiltersSelectedTracks
+    case "Keep only the measured interval.":                                                                  return texts.arg_OccurrenceFiltersMeasuredRange
+    case "Shortest duration to keep, in microseconds.":                                                       return texts.arg_OccurrenceFiltersMinDurationUs
+    case "Longest duration to keep, in microseconds.":                                                        return texts.arg_OccurrenceFiltersMaxDurationUs
+    case "Name of an argument the event must have.":                                                          return texts.arg_OccurrenceFiltersArgumentKey
+    case "Value that argument must have.":                                                                    return texts.arg_OccurrenceFiltersArgumentValue
+    case "Drop the filters in force before these.":                                                           return texts.arg_OccurrenceFiltersReplacePredicates
+    case "Index of the group, from 0.":                                                                       return texts.arg_GroupCollapseGroup
+    case "Fold the group, or unfold it.":                                                                     return texts.arg_GroupCollapseCollapsed
+    case "Part of the name or of the identifier of a track or process. Empty shows them all.":                return texts.arg_TrackFilterQuery
+    case "Index of a visible track, from 0.":                                                                 return texts.arg_TrackSelectionTrack
+    case "Index of the track, from 0.":                                                                       return texts.arg_SelectEventTrack
+    case "Index of the event in its track, from 0.":                                                          return texts.arg_SelectEventEvent
+    case "Bring the event into view.":                                                                        return texts.arg_SelectEventReveal
+    case "Fit the view to the event.":                                                                        return texts.arg_SelectEventFrame
+    case "Number of the loop, from 1. Without it, the loop at the playhead starts or stops.":                 return texts.arg_PlayLoopLoop
+    case "Number of the chapter, from 1.":                                                                    return texts.arg_ChapterChapter
+    case "Number of the edition, from 1.":                                                                    return texts.arg_EditionEdition
+    case "Number of the audio track, from 1.":                                                                return texts.arg_AudioTrack
+    case "Playback speed, such as 1.5.":                                                                      return texts.arg_SpeedRate
+    case "Where the subtitles come from.":                                                                    return texts.arg_SubtitleSource
+    case "Number of the subtitle track, from 1.":                                                             return texts.arg_SubtitleTrack
+    case "Font of the subtitles.":                                                                            return texts.arg_SubtitleStyleFont
+    case "Size of the subtitles.":                                                                            return texts.arg_SubtitleStyleSize
+    case "Effect around the letters.":                                                                        return texts.arg_SubtitleStyleEffect
+    case "Place of the subtitles in the picture.":                                                            return texts.arg_SubtitleStylePosition
+    case "Color of the subtitles.":                                                                           return texts.arg_SubtitleStyleColor
+    case "Delay of the subtitles, in seconds.":                                                               return texts.arg_SubtitleStyleDelay
+    case "Volume, from 0 to 100.":                                                                            return texts.arg_VolumePercent
+    case "Raise the volume with 1, or lower it with -1.":                                                     return texts.arg_VolumeStep
+    case "Address of the cell, with or without its sheet, or a defined name.":                                return texts.arg_CellAddress
+    case "Number of a visible sheet, from 1.":                                                                return texts.arg_SheetSheet
+    case "Indexed folder or volume to inspect. Without it, every index is listed.":                           return texts.arg_IndexStatusRoot
     default: return null
     }
 }

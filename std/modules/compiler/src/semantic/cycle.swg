@@ -94,11 +94,13 @@ private func addPath(program: *const Program, links: *Array!{SymbolId}, goal: Sy
 {
     var steps:   Array!{SymbolId}
     var parents: Array!{u64}
-    let name     = program.symbols[goal].name
+    let name = program.symbols[goal].name
     steps.add(links.back())
     parents.add(0)
     var index = 0_u64
-    while index < steps.count and steps.count < PathLimit and mentionOf(program, steps[index], name) == NoToken
+    while index < steps.count and
+          steps.count < PathLimit and
+          mentionOf(program, steps[index], name) == NoToken
     {
         for ref symbol, id in program.symbols where symbol.kind == .Function and
                                                     symbol.token != NoToken and

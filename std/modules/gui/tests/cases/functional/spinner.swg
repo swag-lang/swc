@@ -65,6 +65,9 @@ func renderSpinner(dpiScale: f32)->Image
     var host: Testing.HeadlessHost
     host.setup(64, 64)
 
+    // The clamp of a measured delta is what is under test, not the fixed step of a host.
+    host.app.setFrameDeltaRange(0, 0.1)
+
     let spin = Spinner.create(ref host.root, {16, 16, 32, 32})
     discard host.render()
     spin.animationPhase = 0

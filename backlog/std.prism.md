@@ -1287,6 +1287,28 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: the same module has two.
 - Related: std.core.086
 
+### std.prism.205 — Make the motion test of the final gather stable
+
+- Tags: #bug #test #flaky #rendering #3d
+- Evidence: on Windows, on 2026-12-25, `tests/cases/integration/finalgather.motion.swg:107` fails in every run, in
+  release and in devmode, on different checks each time, each by little: the corner step of `duo-blue` and `duo-amber`
+  from 4.1 to 4.9 for a bound of 4, the wall stripes of `relay-silver` and `uplink-gold` from 1.01 to 1.23 for a bound
+  of 1. Only the integrations of Windows with the Vulkan SDK run it (`integration.renderer.vulkan.long`).
+- Evidence: the test of the same file at line 13 failed once in devmode, its dark patches at 2.104 percent for a
+  bound of 2.1.
+- Evidence: the release after 0.1.1200 was published with this failure, by the choice of the owner.
+- Next: see why the rendered frames differ from one run to the next, then set each bound from the frames of many runs.
+- Done when: the test passes in a hundred runs of each configuration, or its checks no longer depend on the run.
+
+### std.prism.206 — Explain the merged moving casters that once shadowed otherwise
+
+- Tags: #investigate #flaky #linux #rendering #3d
+- Evidence: the integration test of `tests/cases/integration/virtualshadows.swg` near line 451 failed once on Linux, on
+  2026-12-25 ("the merged moving casters shadow otherwise than single ones"), and passed in the next full run of the
+  same code.
+- Next: run the case repeatedly under load and keep both images when they differ.
+- Done when: the cause is known and the case passes in repeated runs on a loaded machine.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

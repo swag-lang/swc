@@ -408,7 +408,9 @@ private impl IrVerifier
 
         case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             return .requireInteger(type) and
-                   (type == .I32 or type == .I64 or .fails("works on 32 or 64 bits, not on %", nameOf(type))) and
+                   (type == .I32 or
+                    type == .I64 or
+                    .fails("works on 32 or 64 bits, not on %", nameOf(type))) and
                    .require("dst", inst.dst, type) and
                    .require("a", inst.a, type)
 

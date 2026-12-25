@@ -36,12 +36,12 @@ using Core, Pixel
     overlay.setView(view)
     view.setFocus()
     overlay.show()
-    for 5
+    Threading.waitUntil("the overlay to be activated, focused and presented", func|ref app, view, overlay|()->bool
     {
         app.runFrame()
-    }
+        return view.hasFocus() and app.isActivated and not overlay.isDirty and not overlay.needsPresent
+    })
 
-    Swag.require(view.hasFocus() and app.isActivated)
     Swag.require(overlay.completePaints == 1 and not overlay.isDirty and not overlay.needsPresent)
 
     // Coming out from under another window presents the same picture.
@@ -66,6 +66,9 @@ using Core, Pixel
     app.renderer.removeTexture(ref texture)
 
     main.show()
-    app.runFrame()
-    Swag.require(main.completePaints > hiddenPaints and not main.isDirty)
+    Threading.waitUntil("the window to paint what it kept while hidden", func|ref app, main, hiddenPaints|()->bool
+    {
+        app.runFrame()
+        return main.completePaints > hiddenPaints and not main.isDirty
+    })
 }

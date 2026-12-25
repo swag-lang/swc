@@ -61,6 +61,7 @@ func testAssertLibraryMenuGolden(host: *Gui.Testing.HeadlessHost, main: *MainWnd
         Swag.require(menu != null)
         Swag.require(not button.icon.isValid())
         Swag.require(menu.themeMetrics().menuPopup_IconSize == themeRowIconSize(main.themeMetrics()))
+        host.finishAnimations()
         var image = host.render(main)
         Pixel.Testing.assertImageGolden(ref image, golden)
         let menuDismissed = host.dismissPopupMenu()
@@ -470,6 +471,7 @@ const LibraryGoldenTitles = ["Side panel", "Error bubble", "Swag lexer", "Dark e
         }
 
         Swag.require(host.capturedPopupMenu() != null)
+        host.finishAnimations()
         var image = host.render(main)
         Pixel.Testing.assertImageGolden(ref image, "edit.context-menu")
         Swag.require(host.dismissPopupMenu())

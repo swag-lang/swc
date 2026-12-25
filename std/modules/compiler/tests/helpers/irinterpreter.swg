@@ -397,21 +397,21 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
         let y = asF32(b)
         switch op
         {
-        case .AddF:  return cast #bit(u32, x + y)
-        case .SubF:  return cast #bit(u32, x - y)
-        case .MulF:  return cast #bit(u32, x * y)
-        case .DivF:  return cast #bit(u32, x / y)
-        case .NegF:  return a ^ 0x8000_0000
-        case .SqrtF: return cast #bit(u32, Swag.sqrt(x))
+        case .AddF:   return cast #bit(u32, x + y)
+        case .SubF:   return cast #bit(u32, x - y)
+        case .MulF:   return cast #bit(u32, x * y)
+        case .DivF:   return cast #bit(u32, x / y)
+        case .NegF:   return a ^ 0x8000_0000
+        case .SqrtF:  return cast #bit(u32, Swag.sqrt(x))
         case .FloorF: return cast #bit(u32, Swag.floor(x))
-        case .CeilF: return cast #bit(u32, Swag.ceil(x))
+        case .CeilF:  return cast #bit(u32, Swag.ceil(x))
         case .TruncF: return cast #bit(u32, Swag.trunc(x))
         case .RoundF: return cast #bit(u32, cast(f32, roundAway(x)))
-        case .EqF:   return x == y ? 1 : 0
-        case .NeF:   return x != y ? 1 : 0
-        case .LtF:   return x < y ? 1 : 0
-        case .LeF:   return x <= y ? 1 : 0
-        default:     break
+        case .EqF:    return x == y ? 1 : 0
+        case .NeF:    return x != y ? 1 : 0
+        case .LtF:    return x < y ? 1 : 0
+        case .LeF:    return x <= y ? 1 : 0
+        default:      break
         }
     }
     else
@@ -420,21 +420,21 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
         let y = asF64(b)
         switch op
         {
-        case .AddF:  return cast #bit(u64, x + y)
-        case .SubF:  return cast #bit(u64, x - y)
-        case .MulF:  return cast #bit(u64, x * y)
-        case .DivF:  return cast #bit(u64, x / y)
-        case .NegF:  return a ^ 0x8000_0000_0000_0000
-        case .SqrtF: return cast #bit(u64, Swag.sqrt(x))
+        case .AddF:   return cast #bit(u64, x + y)
+        case .SubF:   return cast #bit(u64, x - y)
+        case .MulF:   return cast #bit(u64, x * y)
+        case .DivF:   return cast #bit(u64, x / y)
+        case .NegF:   return a ^ 0x8000_0000_0000_0000
+        case .SqrtF:  return cast #bit(u64, Swag.sqrt(x))
         case .FloorF: return cast #bit(u64, Swag.floor(x))
-        case .CeilF: return cast #bit(u64, Swag.ceil(x))
+        case .CeilF:  return cast #bit(u64, Swag.ceil(x))
         case .TruncF: return cast #bit(u64, Swag.trunc(x))
         case .RoundF: return cast #bit(u64, roundAway(x))
-        case .EqF:   return x == y ? 1 : 0
-        case .NeF:   return x != y ? 1 : 0
-        case .LtF:   return x < y ? 1 : 0
-        case .LeF:   return x <= y ? 1 : 0
-        default:     break
+        case .EqF:    return x == y ? 1 : 0
+        case .NeF:    return x != y ? 1 : 0
+        case .LtF:    return x < y ? 1 : 0
+        case .LeF:    return x <= y ? 1 : 0
+        default:      break
         }
     }
 

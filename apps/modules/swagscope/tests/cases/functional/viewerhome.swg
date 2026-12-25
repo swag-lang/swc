@@ -188,13 +188,17 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
 internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHome)
 {
     completeHomeFolders(host, home)
-    for 64 where not home.previewsSettled()
+    Threading.waitUntil("the home previews", func|host, home|()->bool
     {
+        if home.previewsSettled()
+        {
+            return true
+        }
+
         home.preview.task.wait()
         host.pump()
-    }
-
-    Swag.require(home.previewsSettled())
+        return home.previewsSettled()
+    })
 }
 
 // A slow folder probe cannot hold up the home or a subsequent history change. Its stale result

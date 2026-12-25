@@ -43,9 +43,9 @@ func countOps(function: *const IrFunction, op: IrOp)->u32
 #test
 {
     var module: IrModule
-    var b       = IrWriter.start(ref module, "f", .I64, [.I64])
-    let first   = b.op(.SlotAddress, .I64, b.slot(16, 16))
-    let second  = b.op(.SlotAddress, .I64, b.slot(16, 16))
+    var b      = IrWriter.start(ref module, "f", .I64, [.I64])
+    let first  = b.op(.SlotAddress, .I64, b.slot(16, 16))
+    let second = b.op(.SlotAddress, .I64, b.slot(16, 16))
     b.store(.I64, first, 0)
     b.store(.I64, first, 0, 8)
     b.emit({op: .Vector, type: .I32, dst: NoValue, a: second, b: first, imm: first, detail: vectorDetail(.Add, false)})
@@ -270,8 +270,8 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
         let has     = b.addBlock()
         let next    = b.addBlock()
         let end     = b.addBlock()
-        let from = b.op(.SlotAddress, .I64, b.slot(16, 16))
-        let into = b.op(.SlotAddress, .I64, b.slot(16, 16))
+        let from    = b.op(.SlotAddress, .I64, b.slot(16, 16))
+        let into    = b.op(.SlotAddress, .I64, b.slot(16, 16))
         b.store(.I64, from, 0)
         b.store(.I64, from, 2, 8)
         b.copy(total, b.integer(.I64, 0))

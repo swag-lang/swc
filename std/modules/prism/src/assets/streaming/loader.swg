@@ -69,6 +69,7 @@ struct Loader
 
     private drained:        AtomicFlag            // Closing with every read and decode published.
     private manualRevision: AtomicValue!{u64}     // Request or staging changes a manual wait must revisit.
+    internal manualParked:  AtomicValue!{u32}     // Manual waits parked until a change or a completion.
 }
 
 // Collects locally so exporting the details never takes the capture lock while a loader lock is held.
@@ -862,7 +863,9 @@ impl Loader
                 .submit(batch)
                 if not done()
                 {
+                    discard .manualParked.add(1)
                     helpUntil(func|loader, revision|()->bool => loader.manualRevision.load() != revision or loader.hasCompletions())
+                    discard .manualParked.sub(1)
                 }
             }
 

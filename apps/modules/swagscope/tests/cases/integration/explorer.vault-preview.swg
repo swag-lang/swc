@@ -46,7 +46,7 @@ using Core, Gui, Pixel, Video, Viewers
     var pictured = 0_u64
     window.openExplorer(mountRoot)
     let explorer = unwrap window.explorer
-    for 2000
+    Threading.waitUntil("the vault previews to be drawn", func|host = ref host, explorer, ref pictured|()->bool
     {
         host.pump()
         pictured = 0
@@ -55,13 +55,8 @@ using Core, Gui, Pixel, Video, Viewers
             pictured += 1
         }
 
-        if pictured and pictured == explorer.entries.count
-        {
-            break
-        }
-
-        Threading.Thread.sleep(20_ms)
-    }
+        return pictured != 0 and (pictured == explorer.entries.count or not explorer.hasPendingWork())
+    })
 
     Swag.require(pictured > 0)
     for ref entry in explorer.entries where entry.texture.isValid()

@@ -29,25 +29,16 @@ func linuxEventWaiter(thread: *const Threading.Thread)
 // reached its wait before the test signals and immediately resets the event.
 internal impl Sync.Event
 {
-    mtd waitForTestWaiters(count: u32)->bool
+    mtd waitForTestWaiters(count: u32)
     {
         let state = unwrap .state
-        var watch: Time.Stopwatch
-        watch.start()
-        while watch.elapsedMilliseconds() < 2000
+        Threading.waitUntil("the waiters register on the event", func|state, count|()->bool
         {
             Swag.require(Linux.pthread_mutex_lock(ref state.mutex) == 0)
             let ready = state.waiters == count
             Swag.require(Linux.pthread_mutex_unlock(ref state.mutex) == 0)
-            if ready
-            {
-                return true
-            }
-
-            Threading.Thread.yield()
-        }
-
-        return false
+            return ready
+        })
     }
 }
 
@@ -76,21 +67,9 @@ internal impl Sync.Event
     Swag.require(event.hasReservedSignal())
 }
 
-func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
+func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)
 {
-    var watch: Time.Stopwatch
-    watch.start()
-    while watch.elapsedMilliseconds() < 2000
-    {
-        if probe.completed.load() == count
-        {
-            return true
-        }
-
-        Threading.Thread.yield()
-    }
-
-    return false
+    Threading.waitUntil("the released waiters complete", func|probe, count|()->bool => probe.completed.load() == count)
 }
 
 // Repeated pre-wait signals coalesce; a second wait needs a fresh signal and observes its data.
@@ -105,12 +84,12 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
     var thread: Threading.Thread
     expect thread.init(ref linuxEventWaiter, ref probe)
     expect thread.start()
-    let waiting   = probe.event.waitForTestWaiters(1)
+    probe.event.waitForTestWaiters(1)
     let firstOnly = probe.completed.load() == 1
     probe.published = 42
     probe.event.signal()
     thread.wait()
-    Swag.require(waiting and firstOnly and probe.completed.load() == 2 and probe.observed == 42)
+    Swag.require(firstOnly and probe.completed.load() == 2 and probe.observed == 42)
     probe.event.release()
     probe.event.release()
     Swag.require(not probe.event.isValid())
@@ -133,19 +112,14 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
             expect thread.start()
         }
 
-        let waiting = probe.event.waitForTestWaiters(3)
+        probe.event.waitForTestWaiters(3)
         probe.event.signal()
         probe.event.reset()
-        let completed = waitForEventCompletion(ref probe, 3)
-
-        // Release any stranded waiter before reporting a failed assertion.
-        probe.event.signal()
+        waitForEventCompletion(ref probe, 3)
         for ref thread in threads
         {
             thread.wait()
         }
-
-        Swag.require(waiting and completed)
     }
 }
 
@@ -162,13 +136,12 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
         expect thread.start()
     }
 
-    let waiting = probe.event.waitForTestWaiters(3)
-    var each    = true
+    probe.event.waitForTestWaiters(3)
     for i in 3_u32
     {
         probe.event.signal()
         probe.event.reset()
-        each = waitForEventCompletion(ref probe, i + 1) and each
+        waitForEventCompletion(ref probe, i + 1)
     }
 
     for 3
@@ -181,5 +154,5 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
         thread.wait()
     }
 
-    Swag.require(waiting and each and probe.completed.load() == 3)
+    Swag.require(probe.completed.load() == 3)
 }

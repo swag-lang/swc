@@ -24,24 +24,17 @@ func expectDesktopColor(app: *Application, view: *CompositionView, point: Math.P
     let origin = view.surfaceRect()
     var screen = point + Math.Point{origin.x, origin.y}
     view.surface!.surfaceToScreen(ref screen)
-    var wait: Time.Stopwatch
-    wait.start()
-    while wait.elapsedMilliseconds() < 2000
+    Threading.waitUntil("DirectComposition to publish the expected desktop pixel", func|app, screen, color, channelTolerance|()->bool
     {
         app.runFrame()
         discard DwmFlush()
         let dc     = GetDC(null)
         let actual = Color.fromAbgr(GetPixel(dc, cast(s32, screen.x), cast(s32, screen.y)) | 0xFF000000)
         discard ReleaseDC(null, dc)
-        if Math.abs(cast(s32, actual.r) - color.r) <= channelTolerance and
-           Math.abs(cast(s32, actual.g) - color.g) <= channelTolerance and
-           Math.abs(cast(s32, actual.b) - color.b) <= channelTolerance
-        {
-            return
-        }
-    }
-
-    Swag.require(false, "DirectComposition did not publish the expected desktop pixel")
+        return Math.abs(cast(s32, actual.r) - color.r) <= channelTolerance and
+               Math.abs(cast(s32, actual.g) - color.g) <= channelTolerance and
+               Math.abs(cast(s32, actual.b) - color.b) <= channelTolerance
+    })
 }
 
 func desktopFrameEdges(surface: *Surface)->[4] COLORREF

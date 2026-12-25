@@ -263,7 +263,7 @@ private impl ExplorerFolderDisk
                 watch.retryAt = now + .retryInterval
                 if mayListen
                 {
-                    let filter    = .wantFiles ? Directory.WatchFilter.DirectoryName | .FileName : Directory.WatchFilter.DirectoryName
+                    let filter = .wantFiles ? Directory.WatchFilter.DirectoryName | .FileName : Directory.WatchFilter.DirectoryName
                     watch.watcher = catch Directory.watch(watch.path, {filter: filter, recurse: .wholeDrive}) orelse {}
                 }
 

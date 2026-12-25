@@ -32,12 +32,14 @@ using Core, Core.Math, Pixel, Gui.Print
 #test
 {
     const Source = #raw """
-<html><body style="margin:0">
-<div style="height:120px;background:#ff0000"></div>
-<table style="width:100%;height:80px;background:#00ff00"><tr><td>Middle page</td></tr></table>
-<div style="height:94px;background:#0000ff">Later content</div>
-</body></html>
-"""
+
+        <html><body style="margin:0">
+        <div style="height:120px;background:#ff0000"></div>
+        <table style="width:100%;height:80px;background:#00ff00"><tr><td>Middle page</td></tr></table>
+        <div style="height:94px;background:#0000ff">Later content</div>
+        </body></html>
+
+        """
     var document = Document{kind: .Html, text: Source}
     let setup    = PageSetup{margin: 15}
     let paper    = Sheet{{150, 110}, {0, 0, 150, 110}}
@@ -68,9 +70,11 @@ using Core, Core.Math, Pixel, Gui.Print
 #test
 {
     var document = Document{kind: .Html, text: #raw """
-<body style="margin:0"><div style="height:90px"></div>
-<p style="margin:0;line-height:24px;color:#070">One line of text</p></body>
-"""}
+
+        <body style="margin:0"><div style="height:90px"></div>
+        <p style="margin:0;line-height:24px;color:#070">One line of text</p></body>
+
+        """}
     let paper    = Sheet{{90, 75}, {0, 0, 90, 75}}
     let layout   = expect prepare(ref document, paper, {margin: 0})
     let pages    = (unwrap layout.html).pages.toSlice()

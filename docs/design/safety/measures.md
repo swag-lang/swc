@@ -184,6 +184,7 @@ Every line gives the same errors as the one before it, on the compiler, `pixel`,
 | Date | Change | `core` | `compiler` | `gui` | `swagvault` |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Objects of owned lists that end through a closure | 134, 149 | 995, 1,084 | 8,347, 8,339 | 2,071, 1,968 |
+| 2026-12-25 | Groups of clauses, and the clauses that the checkers read stay in place | 139, 138 | 1,415, 1,413 | 6,873, 6,992 | 1,018, 1,004 |
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:

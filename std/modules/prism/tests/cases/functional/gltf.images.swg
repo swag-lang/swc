@@ -172,20 +172,22 @@ func imageFiles()->ImageFiles
     files.write("gloss.png", (expect gloss.encodeToBytes("gloss.png")).toSlice())
     files.write("color.png", (expect patternImage(4, 4, 1).encodeToBytes("color.png")).toSlice())
 
-    let json = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_materials_pbrSpecularGlossiness"],
-"extensionsRequired": ["KHR_materials_pbrSpecularGlossiness"],
-"images": [{"uri": "color.png"}, {"uri": "gloss.png"}],
-"samplers": [{"wrapS": 33071}],
-"textures": [{"source": 0}, {"source": 1, "sampler": 0}],
-"materials": [
- {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 1], "baseColorTexture": {"index": 1}},
-  "extensions": {"KHR_materials_pbrSpecularGlossiness": {
-   "diffuseFactor": [0.5, 0.25, 1, 0.75], "diffuseTexture": {"index": 0, "texCoord": 1},
-   "specularFactor": [1, 0.5, 0], "specularGlossinessTexture": {"index": 1, "texCoord": 2}}}},
- {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"specularFactor": [0.04, 0.04, 0.04], "glossinessFactor": 0.25}}},
- {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.5, "specularGlossinessTexture": {"index": 1}}}},
- {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.5, "specularGlossinessTexture": {"index": 1}}}},
- {"extensions": {"KHR_materials_pbrSpecularGlossiness": {}}}]}"""
+    let json = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_materials_pbrSpecularGlossiness"],
+        "extensionsRequired": ["KHR_materials_pbrSpecularGlossiness"],
+        "images": [{"uri": "color.png"}, {"uri": "gloss.png"}],
+        "samplers": [{"wrapS": 33071}],
+        "textures": [{"source": 0}, {"source": 1, "sampler": 0}],
+        "materials": [
+        {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 1], "baseColorTexture": {"index": 1}},
+        "extensions": {"KHR_materials_pbrSpecularGlossiness": {
+        "diffuseFactor": [0.5, 0.25, 1, 0.75], "diffuseTexture": {"index": 0, "texCoord": 1},
+        "specularFactor": [1, 0.5, 0], "specularGlossinessTexture": {"index": 1, "texCoord": 2}}}},
+        {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"specularFactor": [0.04, 0.04, 0.04], "glossinessFactor": 0.25}}},
+        {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.5, "specularGlossinessTexture": {"index": 1}}}},
+        {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.5, "specularGlossinessTexture": {"index": 1}}}},
+        {"extensions": {"KHR_materials_pbrSpecularGlossiness": {}}}]}
+        """
     for isDeferred in [false, true]
     {
         let scene = expect Scene.decode(json, "", files.directory, {deferImageFiles: isDeferred})
@@ -224,8 +226,10 @@ func imageFiles()->ImageFiles
     }
 
     // The images made count against a limit of their own, since a small file can ask for many.
-    const Many = #raw """{"asset": {"version": "2.0"}, "images": [{"uri": "gloss.png"}], "textures": [{"source": 0}], "materials": [
- {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.1, "specularGlossinessTexture": {"index": 0}}}},
- {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.2, "specularGlossinessTexture": {"index": 0}}}}]}"""
+    const Many = #raw """
+        {"asset": {"version": "2.0"}, "images": [{"uri": "gloss.png"}], "textures": [{"source": 0}], "materials": [
+        {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.1, "specularGlossinessTexture": {"index": 0}}}},
+        {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.2, "specularGlossinessTexture": {"index": 0}}}}]}
+        """
     requireError(try Scene.decode(Many, "", files.directory, {maxImageBytes: 8}), Errors.OverflowError)
 }

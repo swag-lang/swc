@@ -28,20 +28,22 @@ using Core
     b.copy(0, b.op(.Not, .I64, 0))
     b.ret(0)
     Swag.require(optimizer.cfg.run(b.function()))
-    const Expected = """func flow(v0: I64, v1: I8)->I64
-                        {
-                            b0:
-                                Branch v1, b1, b2
-                            b1:
-                                v3 = Neg.I64 v0
-                                v0 = Copy.I64 v3
-                                Jump b2
-                            b2:
-                                v4 = Not.I64 v0
-                                v0 = Copy.I64 v4
-                                Return.I64 v0
-                        }
-                        """
+    const Expected = """
+        func flow(v0: I64, v1: I8)->I64
+        {
+            b0:
+                Branch v1, b1, b2
+            b1:
+                v3 = Neg.I64 v0
+                v0 = Copy.I64 v3
+                Jump b2
+            b2:
+                v4 = Not.I64 v0
+                v0 = Copy.I64 v4
+                Return.I64 v0
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -64,25 +66,27 @@ using Core
     Swag.require(optimizer.slots.run(b.function()))
     optimizer.deadCode.run(ref module, b.function())
     optimizer.deadCode.compact(b.function())
-    const Expected = """func slots(v0: I64, v1: I32)->I64
-                        {
-                            slot 0 size 8 align 8
-                            b0:
-                                v2 = SlotAddress.I64 slot 0 + 0
-                                v3 = Const.I32 0
-                                v4 = Const.I64 0
-                                v4 = Copy.I64 v0
-                                v3 = Copy.I32 v1
-                                v5 = Copy.I64 v4
-                                v6 = Copy.I32 v3
-                                v7 = Copy.I32 v6
-                                Store.I64 [v2], v2
-                                v8 = Copy.I64 v5
-                                v9 = ExtendS.I64 v7.I32
-                                v10 = Add.I64 v8, v9
-                                Return.I64 v10
-                        }
-                        """
+    const Expected = """
+        func slots(v0: I64, v1: I32)->I64
+        {
+            slot 0 size 8 align 8
+            b0:
+                v2 = SlotAddress.I64 slot 0 + 0
+                v3 = Const.I32 0
+                v4 = Const.I64 0
+                v4 = Copy.I64 v0
+                v3 = Copy.I32 v1
+                v5 = Copy.I64 v4
+                v6 = Copy.I32 v3
+                v7 = Copy.I32 v6
+                Store.I64 [v2], v2
+                v8 = Copy.I64 v5
+                v9 = ExtendS.I64 v7.I32
+                v10 = Add.I64 v8, v9
+                Return.I64 v10
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -106,24 +110,26 @@ using Core
     b.ret(x)
     optimizer.graph.build(b.function())
     optimizer.webs.run(b.function(), ref optimizer.graph)
-    const Expected = """func webs(v0: I64)->I64
-                        {
-                            b0:
-                                v2 = Neg.I64 v0
-                                v1 = Copy.I64 v2
-                                Store.I64 [v0], v1
-                                v3 = Const.I64 0
-                                v6 = Copy.I64 v3
-                                Jump b1
-                            b1:
-                                v4 = Add.I64 v6, v0
-                                v6 = Copy.I64 v4
-                                v5 = LtS.I64 v6, v0
-                                Branch v5, b1, b2
-                            b2:
-                                Return.I64 v6
-                        }
-                        """
+    const Expected = """
+        func webs(v0: I64)->I64
+        {
+            b0:
+                v2 = Neg.I64 v0
+                v1 = Copy.I64 v2
+                Store.I64 [v0], v1
+                v3 = Const.I64 0
+                v6 = Copy.I64 v3
+                Jump b1
+            b1:
+                v4 = Add.I64 v6, v0
+                v6 = Copy.I64 v4
+                v5 = LtS.I64 v6, v0
+                Branch v5, b1, b2
+            b2:
+                Return.I64 v6
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -154,21 +160,23 @@ using Core
     optimizer.deadCode.run(ref module, b.function())
     discard optimizer.cfg.run(b.function())
     optimizer.deadCode.compact(b.function())
-    const Expected = """func numbers(v0: I64, v1: I64)->I64
-                        {
-                            b0:
-                                v2 = Add.I64 v0, v1
-                                Store.I64 [v0 + 8], v2
-                                v3 = Const.I64 2
-                                v4 = Shl.I64 v2, v3
-                                v5 = Const.I64 0
-                                v6 = DivU.I64 v5, v2
-                                v7 = Const.I64 3
-                                v8 = ShrU.I64 v4, v7
-                                v9 = Add.I64 v8, v6
-                                Return.I64 v9
-                        }
-                        """
+    const Expected = """
+        func numbers(v0: I64, v1: I64)->I64
+        {
+            b0:
+                v2 = Add.I64 v0, v1
+                Store.I64 [v0 + 8], v2
+                v3 = Const.I64 2
+                v4 = Shl.I64 v2, v3
+                v5 = Const.I64 0
+                v6 = DivU.I64 v5, v2
+                v7 = Const.I64 3
+                v8 = ShrU.I64 v4, v7
+                v9 = Add.I64 v8, v6
+                Return.I64 v9
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -195,22 +203,24 @@ using Core
     b.ret(0)
     optimizer.deadCode.run(ref module, b.function())
     optimizer.deadCode.compact(b.function())
-    const Expected = """func dead(v0: I64, v1: I64)->I64
-                        {
-                            b0:
-                                v2 = DivS.I64 v0, v1
-                                v3 = Const.I64 0
-                                v4 = DivS.I64 v0, v3
-                                Jump b1
-                            b1:
-                                v5 = Sub.I64 v0, v1
-                                v0 = Copy.I64 v5
-                                v6 = LtS.I64 v0, v1
-                                Branch v6, b2, b1
-                            b2:
-                                Return.I64 v0
-                        }
-                        """
+    const Expected = """
+        func dead(v0: I64, v1: I64)->I64
+        {
+            b0:
+                v2 = DivS.I64 v0, v1
+                v3 = Const.I64 0
+                v4 = DivS.I64 v0, v3
+                Jump b1
+            b1:
+                v5 = Sub.I64 v0, v1
+                v0 = Copy.I64 v5
+                v6 = LtS.I64 v0, v1
+                Branch v6, b2, b1
+            b2:
+                Return.I64 v0
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -237,27 +247,29 @@ using Core
     b.begin(end)
     b.ret(sum)
     optimizeModule(ref module)
-    const Expected = """func loop(v0: I64, v1: I64)->I64
-                        {
-                            b0:
-                                v2 = Const.I64 0
-                                v3 = Copy.I64 v2
-                                v4 = LtS.I64 v2, v0
-                                Branch v4, b1, b3
-                            b1:
-                                v5 = Load.I64 [v1]
-                                v6 = Mul.I64 v5, v0
-                                v7 = Const.I64 1
-                                Jump b2
-                            b2:
-                                v3 = Add.I64 v3, v6
-                                v2 = Add.I64 v2, v7
-                                v8 = LtS.I64 v2, v0
-                                Branch v8, b2, b3
-                            b3:
-                                Return.I64 v3
-                        }
-                        """
+    const Expected = """
+        func loop(v0: I64, v1: I64)->I64
+        {
+            b0:
+                v2 = Const.I64 0
+                v3 = Copy.I64 v2
+                v4 = LtS.I64 v2, v0
+                Branch v4, b1, b3
+            b1:
+                v5 = Load.I64 [v1]
+                v6 = Mul.I64 v5, v0
+                v7 = Const.I64 1
+                Jump b2
+            b2:
+                v3 = Add.I64 v3, v6
+                v2 = Add.I64 v2, v7
+                v8 = LtS.I64 v2, v0
+                Branch v8, b2, b3
+            b3:
+                Return.I64 v3
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -282,23 +294,25 @@ using Core
     b.begin(end)
     b.ret(i)
     optimizeModule(ref module)
-    const Expected = """func stays(v0: I64, v1: I64)->I64
-                        {
-                            b0:
-                                v2 = Const.I64 0
-                                v3 = LtS.I64 v2, v0
-                                Branch v3, b1, b2
-                            b1:
-                                v4 = Load.I64 [v1]
-                                Store.I64 [v1 + 8], v2
-                                v5 = DivU.I64 v0, v1
-                                v2 = Add.I64 v4, v5
-                                v6 = LtS.I64 v2, v0
-                                Branch v6, b1, b2
-                            b2:
-                                Return.I64 v2
-                        }
-                        """
+    const Expected = """
+        func stays(v0: I64, v1: I64)->I64
+        {
+            b0:
+                v2 = Const.I64 0
+                v3 = LtS.I64 v2, v0
+                Branch v3, b1, b2
+            b1:
+                v4 = Load.I64 [v1]
+                Store.I64 [v1 + 8], v2
+                v5 = DivU.I64 v0, v1
+                v2 = Add.I64 v4, v5
+                v6 = LtS.I64 v2, v0
+                Branch v6, b1, b2
+            b2:
+                Return.I64 v2
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -369,22 +383,24 @@ using Core
     b.ret(x)
     optimizer.graph.build(b.function())
     optimizer.copies.run(b.function(), ref optimizer.graph)
-    const Expected = """func coalesce(v0: I64, v1: I64)->I64
-                        {
-                            b0:
-                                v2 = Copy.I64 v0
-                                v3 = Copy.I64 v0
-                                v4 = Add.I64 v2, v1
-                                Store.I64 [v0], v2
-                                v2 = Copy.I64 v4
-                                v5 = Mul.I64 v0, v1
-                                v3 = Copy.I64 v1
-                                v3 = Copy.I64 v5
-                                v2 = Xor.I64 v2, v3
-                                v2 = Copy.I64 v2
-                                Return.I64 v2
-                        }
-                        """
+    const Expected = """
+        func coalesce(v0: I64, v1: I64)->I64
+        {
+            b0:
+                v2 = Copy.I64 v0
+                v3 = Copy.I64 v0
+                v4 = Add.I64 v2, v1
+                Store.I64 [v0], v2
+                v2 = Copy.I64 v4
+                v5 = Mul.I64 v0, v1
+                v3 = Copy.I64 v1
+                v3 = Copy.I64 v5
+                v2 = Xor.I64 v2, v3
+                v2 = Copy.I64 v2
+                Return.I64 v2
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
 }
 
@@ -413,18 +429,20 @@ using Core
     Swag.require(countOf(ref fast, 0, .Call) == 3)
 
     optimizeModule(ref module)
-    const Expected = """func caller(v0: I64)->I64
-                        {
-                            b0:
-                                v1 = Const.I64 0
-                                v2 = LtS.I64 v0, v1
-                                v3 = Neg.I64 v0
-                                v4 = Select.I64 v2 ? v3 : v0
-                                v5 = Call.I64 small(v4)
-                                v6 = Call.I64 fib(v5)
-                                Return.I64 v6
-                        }
-                        """
+    const Expected = """
+        func caller(v0: I64)->I64
+        {
+            b0:
+                v1 = Const.I64 0
+                v2 = LtS.I64 v0, v1
+                v3 = Neg.I64 v0
+                v4 = Select.I64 v2 ? v3 : v0
+                v5 = Call.I64 small(v4)
+                v6 = Call.I64 fib(v5)
+                Return.I64 v6
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
     Swag.require(runOnce(ref module, 0, [cast #bit (u64, -10_s64)]).value == 55)
 }
@@ -513,15 +531,17 @@ func addShortBranch(module: *IrModule, name: string, op: IrOp)
     Swag.require(countOf(ref fast, 0, .Select) == 0)
 
     optimizeModule(ref module)
-    const Expected = """func sum(v0: I64, v1: I64)->I64
-                        {
-                            b0:
-                                v2 = LtS.I64 v0, v1
-                                v3 = Add.I64 v1, v0
-                                v4 = Select.I64 v2 ? v3 : v0
-                                Return.I64 v4
-                        }
-                        """
+    const Expected = """
+        func sum(v0: I64, v1: I64)->I64
+        {
+            b0:
+                v2 = LtS.I64 v0, v1
+                v3 = Add.I64 v1, v0
+                v4 = Select.I64 v2 ? v3 : v0
+                Return.I64 v4
+        }
+
+        """
     requireFunction(ref module, 0, Expected)
     Swag.require(countOf(ref module, 1, .Select) == 0)
     Swag.require(countOf(ref module, 2, .Select) == 0)
@@ -789,22 +809,24 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
     optimizer.numbers.run(ref module, b.function(), ref optimizer.graph, ref optimizer.webs.definitions, ref signatures)
     optimizer.deadCode.run(ref module, b.function())
     optimizer.deadCode.compact(b.function())
-    const Expected = """func caller(v0: I64)->I64
-                        {
-                            b0:
-                                v1 = Call.I64 find()
-                                Store.I64 [v1], v0
-                                Jump b1
-                            b1:
-                                Call other()
-                                v2 = Call.I64 find()
-                                Store.I64 [v2], v1
-                                Jump b2
-                            b2:
-                                v3 = Call.I64 find()
-                                Return.I64 v3
-                        }
-                        """
+    const Expected = """
+        func caller(v0: I64)->I64
+        {
+            b0:
+                v1 = Call.I64 find()
+                Store.I64 [v1], v0
+                Jump b1
+            b1:
+                Call other()
+                v2 = Call.I64 find()
+                Store.I64 [v2], v1
+                Jump b2
+            b2:
+                v3 = Call.I64 find()
+                Return.I64 v3
+        }
+
+        """
     requireFunction(ref module, 2, Expected)
 }
 

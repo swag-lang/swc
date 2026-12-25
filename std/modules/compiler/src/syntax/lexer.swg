@@ -582,6 +582,11 @@ private impl Lexer
             case '"':
                 if at[1] == '"' and at[2] == '"'
                 {
+                    if deref flags & .EolInside
+                    {
+                        .checkLayout(from, at)
+                    }
+
                     return at + 3
                 }
 
@@ -618,6 +623,70 @@ private impl Lexer
 
             default:
                 deref flags |= .EolInside
+                at += 1
+            }
+        }
+    }
+
+    // Reports a literal of several lines whose quotes do not stand alone: the opening ones end their
+    // line, and the closing ones follow the indentation that every line starts with.
+    mtd checkLayout(from, close: [*] const u8)
+    {
+        var at = from + 3
+        while at[0] == ' ' or at[0] == '\t'
+        {
+            at += 1
+        }
+
+        if at[0] != '\n' and at[0] != '\r'
+        {
+            var stop = at
+            while stop < close and stop[0] != '\n' and stop[0] != '\r'
+            {
+                stop += 1
+            }
+
+            .report(.LexErrStringOpenLine, at, cast(u64, stop - at))
+            return
+        }
+
+        var indent = close
+        while (indent - 1)[0] == ' ' or (indent - 1)[0] == '\t'
+        {
+            indent -= 1
+        }
+
+        if (indent - 1)[0] != '\n' and (indent - 1)[0] != '\r'
+        {
+            .report(.LexErrStringCloseLine, close, 3)
+            return
+        }
+
+        let width = cast(u64, close - indent)
+        while at < indent
+        {
+            // `at` is on a line ending.
+            at += 1
+            var same = 0_u64
+            while same < width and at[same] == indent[same]
+            {
+                same += 1
+            }
+
+            var first = at + same
+            while first[0] == ' ' or first[0] == '\t'
+            {
+                first += 1
+            }
+
+            if same < width and first[0] != '\n' and first[0] != '\r'
+            {
+                .report(.LexErrStringIndent, at, Math.max(cast(u64, first - at), 1))
+                return
+            }
+
+            while at < indent and at[0] != '\n' and at[0] != '\r'
+            {
                 at += 1
             }
         }

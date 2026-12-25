@@ -7,10 +7,11 @@ using Swag, Core
 // Dashes keep their authored lengths, whatever the length of the path.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='215' height='60' fill='none' stroke='red' stroke-width='8' stroke-dasharray='12 6'>\
         <path d='M5 10H215'/><rect x='5' y='24' width='30' height='30'/><path d='M60 25H215' stroke-dashoffset='9'/>\
-        <circle cx='85' cy='45' r='10' stroke-width='4'/></svg>"""
+        <circle cx='85' cy='45' r='10' stroke-width='4'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {7,   10, 0xFFFF0000},
@@ -38,10 +39,11 @@ using Swag, Core
 // Each dash takes the cap of its line, down to dashes without a length.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='100' height='40' fill='none' stroke='red' stroke-width='8'>\
         <path d='M10 8H90' stroke-dasharray='12 16' stroke-linecap='round'/><path d='M10 20H90' stroke-dasharray='0 16' stroke-linecap='round'/>\
-        <path d='M10 32H90' stroke-dasharray='12 16' stroke-linecap='square'/></svg>"""
+        <path d='M10 32H90' stroke-dasharray='12 16' stroke-linecap='square'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {8,  8,  0xFFFF0000},

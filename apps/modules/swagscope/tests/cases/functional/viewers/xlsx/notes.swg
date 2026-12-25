@@ -30,9 +30,11 @@ private func noteWorkbook(comments: string)->Array!{u8}
     let path = Gui.Testing.tempFilePath("scope-worksheet-note-", ".xlsx")
     defer discard catch File.delete(path)
     let comments = """
+
         <comments><authors><author>Editor</author></authors><commentList>
-          <comment ref='C3' authorId='0'><text><r><t>Provenance &amp; </t></r><r><t>context</t></r></text></comment>
-        </commentList></comments>"""
+        <comment ref='C3' authorId='0'><text><r><t>Provenance &amp; </t></r><r><t>context</t></r></text></comment>
+        </commentList></comments>
+        """
     discard expect File.writeAllBytes(path, noteWorkbook(comments).toSlice())
 
     var host: HeadlessHost
@@ -60,10 +62,12 @@ private func noteWorkbook(comments: string)->Array!{u8}
     let path = Gui.Testing.tempFilePath("scope-worksheet-note-search-", ".xlsx")
     defer discard catch File.delete(path)
     let comments = """
+
         <comments><authors><author>Reviewer</author></authors><commentList>
-          <comment ref='A1' authorId='0'><text><r><t>Rounded upstream</t></r></text></comment>
-          <comment ref='C3' authorId='0'><text><r><t>Provenance &amp; </t></r><r><t>context</t></r></text></comment>
-        </commentList></comments>"""
+        <comment ref='A1' authorId='0'><text><r><t>Rounded upstream</t></r></text></comment>
+        <comment ref='C3' authorId='0'><text><r><t>Provenance &amp; </t></r><r><t>context</t></r></text></comment>
+        </commentList></comments>
+        """
     discard expect File.writeAllBytes(path, noteWorkbook(comments).toSlice())
 
     var host: HeadlessHost

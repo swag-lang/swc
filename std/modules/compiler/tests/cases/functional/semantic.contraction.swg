@@ -6,6 +6,7 @@
 #test
 {
     const Program = """
+
         func sum(a, b, c: f64)->f64        => a * b + c
         func right(a, b, c: f64)->f64      => c + a * b
         func opposite(a, b, c: f64)->f64   { let n = -c; return n - a * b; }
@@ -14,54 +15,54 @@
 
         func turning(a, b, c: f64)->f64
         {
-            var result: f64
-            let n = -c
-            for 2 { result = a * b - n * 1.0; }
-            return result
+        var result: f64
+        let n = -c
+        for 2 { result = a * b - n * 1.0; }
+        return result
         }
 
         func named(a, b, c: f64)->f64
         {
-            let product = a * b
-            let same    = product
-            return same + c
+        let product = a * b
+        let same    = product
+        return same + c
         }
 
         func twice(a, b, c: f64)->f64
         {
-            let product = a * b
-            let first   = product + c
-            return first + (product + c)
+        let product = a * b
+        let first   = product + c
+        return first + (product + c)
         }
 
         func changed(a, b, c: f64)->f64
         {
-            var factor  = a
-            let product = factor * b
-            factor = c
-            let result = product + c
-            return factor == 0 ? 1.0 : result
+        var factor  = a
+        let product = factor * b
+        factor = c
+        let result = product + c
+        return factor == 0 ? 1.0 : result
         }
 
         func later(a, b, c: f64)->f64
         {
-            let product = a * b
-            if c > 0 { return 1; }
-            return product + c
+        let product = a * b
+        if c > 0 { return 1; }
+        return product + c
         }
 
         func total(a, b, c: f64)->f64
         {
-            var result = c
-            for 1 { result += a * b; }
-            return result
+        var result = c
+        for 1 { result += a * b; }
+        return result
         }
 
         func added(a, b, c: f64)->f64
         {
-            var result = c
-            result += a * b
-            return result
+        var result = c
+        result += a * b
+        return result
         }
 
         #[Swag.StrictFloat]
@@ -75,16 +76,17 @@
 
         #main
         {
-            const X = 1.0_f64 + 1.0 / 134217728.0
-            const Y = -1.0_f64 - 1.0 / 67108864.0
-            const Early = #run sum(X, X, Y)
-            Swag.print(Early == sum(X, X, Y) and Early == sum(g_X, g_X, g_Y), "\\n")
-            Swag.print(sum(g_X, g_X, g_Y) != 0, " ", right(g_X, g_X, g_Y) != 0, " ", opposite(g_X, g_X, g_Y) != 0, " ")
-            Swag.print(difference(g_X, g_X, g_Y) != 0, " ", named(g_X, g_X, g_Y) != 0, " ", twice(g_X, g_X, g_Y) != 0, " ")
-            Swag.print(changed(g_X, g_X, g_Y) != 0, " ", later(g_X, g_X, g_Y) != 0, " ", total(g_X, g_X, g_Y) != 0, " ")
-            Swag.print(added(g_X, g_X, g_Y) != 0, " ", strict(g_X, g_X, g_Y) != 0, " ")
-            Swag.print(short(g_Short, g_Short, -1.0_f32 - 1.0 / 2048.0) != 0, " ", products(g_X, g_X, g_Y) != 0, " ", turning(g_X, g_X, g_Y) != 0)
+        const X = 1.0_f64 + 1.0 / 134217728.0
+        const Y = -1.0_f64 - 1.0 / 67108864.0
+        const Early = #run sum(X, X, Y)
+        Swag.print(Early == sum(X, X, Y) and Early == sum(g_X, g_X, g_Y), "\\n")
+        Swag.print(sum(g_X, g_X, g_Y) != 0, " ", right(g_X, g_X, g_Y) != 0, " ", opposite(g_X, g_X, g_Y) != 0, " ")
+        Swag.print(difference(g_X, g_X, g_Y) != 0, " ", named(g_X, g_X, g_Y) != 0, " ", twice(g_X, g_X, g_Y) != 0, " ")
+        Swag.print(changed(g_X, g_X, g_Y) != 0, " ", later(g_X, g_X, g_Y) != 0, " ", total(g_X, g_X, g_Y) != 0, " ")
+        Swag.print(added(g_X, g_X, g_Y) != 0, " ", strict(g_X, g_X, g_Y) != 0, " ")
+        Swag.print(short(g_Short, g_Short, -1.0_f32 - 1.0 / 2048.0) != 0, " ", products(g_X, g_X, g_Y) != 0, " ", turning(g_X, g_X, g_Y) != 0)
         }
+
         """
 
     expectOutput(Program, "true\ntrue true true true true false false false false true false true false true", {contractsFloats: true})
@@ -96,6 +98,7 @@
 #test
 {
     const Program = """
+
         alias Lanes = #simd [4] f32
 
         func sum(a, b, c: Lanes)->Lanes        => a * b + c
@@ -106,27 +109,27 @@
 
         func changed(a, b, c: Lanes)->Lanes
         {
-            var first   = a
-            var second  = b
-            let product = first * second
-            first  = c
-            second = c
-            let result = product + c
-            return first[0] == second[3] ? result : c
+        var first   = a
+        var second  = b
+        let product = first * second
+        first  = c
+        second = c
+        let result = product + c
+        return first[0] == second[3] ? result : c
         }
 
         func twice(a, b, c: Lanes)->Lanes
         {
-            let product = a * b
-            let first   = product + c
-            return first + (product + c)
+        let product = a * b
+        let first   = product + c
+        return first + (product + c)
         }
 
         func total(a, b, c: Lanes)->Lanes
         {
-            var result = c
-            for 1 { result += a * b; }
-            return result
+        var result = c
+        for 1 { result += a * b; }
+        return result
         }
 
         func marked(a, b, c: Lanes)->Lanes => Swag.mulAdd(a, b, c)
@@ -141,12 +144,13 @@
 
         #main
         {
-            let x = Swag.vecSplat(g_X)
-            let y = Swag.vecSplat(g_Y)
-            show(sum(x, x, y)); show(right(x, x, y)); show(opposite(x, x, y)); show(difference(x, x, y))
-            show(products(x, x, y)); show(changed(x, x, y)); show(twice(x, x, y)); show(total(x, x, y))
-            show(marked(x, x, y)); show(strict(x, x, y))
+        let x = Swag.vecSplat(g_X)
+        let y = Swag.vecSplat(g_Y)
+        show(sum(x, x, y)); show(right(x, x, y)); show(opposite(x, x, y)); show(difference(x, x, y))
+        show(products(x, x, y)); show(changed(x, x, y)); show(twice(x, x, y)); show(total(x, x, y))
+        show(marked(x, x, y)); show(strict(x, x, y))
         }
+
         """
 
     expectOutput(Program, "true true true true true true false true false false ", {contractsFloats: true})

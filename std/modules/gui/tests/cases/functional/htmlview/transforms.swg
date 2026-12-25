@@ -10,13 +10,15 @@ using Core, Pixel
     host.setup(260, 200)
     defer host.shutdown()
     let view = HtmlView.createText(ref host.root, """
+
         <style>
         body { margin: 0; background: #fff }
         #shape { position: absolute; left: 110px; top: 30px; width: 100px; height: 40px;
-                 color: white; background: #9a0000; transform-origin: left top; transform: rotate(90deg) }
+        color: white; background: #9a0000; transform-origin: left top; transform: rotate(90deg) }
         #words { margin: 0 }
         </style>
         <div id="shape"><p id="words">Vertical <a id="link" href="#shape">Jump</a></p></div>
+
         """)
     view.resize(260, 200)
     view.applyLayout()
@@ -76,14 +78,16 @@ using Core, Pixel
     host.setup(220, 150)
     defer host.shutdown()
     let view = HtmlView.createText(ref host.root, """
+
         <style>
         body { margin: 0; background: #fff }
         #clip { position: absolute; left: 40px; top: 40px; width: 80px; height: 60px; overflow: hidden }
         #turn { position: absolute; left: 50px; top: 10px; width: 20px; height: 15px;
-                transform-origin: 0 0; transform: translate(-15px, 5px) scaleX(-1) }
+        transform-origin: 0 0; transform: translate(-15px, 5px) scaleX(-1) }
         #mark { width: 20px; height: 15px; background: #00519a; transform: translateX(100%) }
         </style>
         <div id="clip"><div id="turn"><div id="mark"></div></div></div>
+
         """)
     view.resize(220, 150)
     view.applyLayout()

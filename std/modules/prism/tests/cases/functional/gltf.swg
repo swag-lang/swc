@@ -162,14 +162,16 @@ func requireCube(scene: Scene)
 }
 
 // One triangle without indices in a data URI, and accessors of varying validity over it.
-const TriangleDocument = #raw """{"asset": {"version": "2.0"},
-"buffers": [{"uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA", "byteLength": 36}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
-              {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
-              {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "sparse": {"count": 1}}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": ACCESSOR}}, {"attributes": {"POSITION": 0}, "mode": 0}]}],
-"nodes": [{"mesh": 0}]}"""
+const TriangleDocument = #raw """
+    {"asset": {"version": "2.0"},
+    "buffers": [{"uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA", "byteLength": 36}],
+    "bufferViews": [{"buffer": 0, "byteLength": 36}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "sparse": {"count": 1}}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": ACCESSOR}}, {"attributes": {"POSITION": 0}, "mode": 0}]}],
+    "nodes": [{"mesh": 0}]}
+    """
 
 // Returns the triangle document whose first primitive reads its positions from `accessor`.
 func triangleDocument(accessor: string)->String

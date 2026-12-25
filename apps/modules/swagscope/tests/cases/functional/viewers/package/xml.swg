@@ -97,7 +97,8 @@ func packageWithRelationships(source: string)->String
 // Safe HTTP(S) links and one-recipient mail links are returned; unsafe targets are omitted.
 #test
 {
-    let source   = """<Relationships>
+    let source   = """
+        <Relationships>
         <Relationship Id="web" Type="hyperlink" Target="https://example.invalid/page" TargetMode="External"/>
         <Relationship Id="mail" Type="hyperlink" Target="mailto:help@example.invalid" TargetMode="External"/>
         <Relationship Id="upperScheme" Type="hyperlink" Target="HTTPS://example.invalid/case" TargetMode="External"/>
@@ -110,7 +111,8 @@ func packageWithRelationships(source: string)->String
         <Relationship Id="query" Type="hyperlink" Target="mailto:help@example.invalid?subject=Hello" TargetMode="External"/>
         <Relationship Id="missingAt" Type="hyperlink" Target="mailto:help.example.invalid" TargetMode="External"/>
         <Relationship Id="emptyRecipient" Type="hyperlink" Target="mailto:@example.invalid" TargetMode="External"/>
-    </Relationships>"""
+        </Relationships>
+        """
     let fileName = packageWithRelationships(source)
     defer discard catch File.delete(fileName)
     let archive  = expect Archive.Zip.load(fileName)

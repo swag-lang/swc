@@ -3,6 +3,7 @@
 using Core
 
 const Alpha = """
+
     #global public
     struct Noisy { public id: s32 }
     impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " ") } }
@@ -10,31 +11,38 @@ const Alpha = """
     func touch() { First.id += 10; Second.id += 10; Third.id += 10 }
     #init { Swag.print("+a1 ") }
     #drop { Swag.print("-a1 ") }
+
     """
 
 // Its declarations are only known once its condition is.
 const AlphaChosen = """
+
     #global public
     #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
     var Second = Noisy{2}
     #init { Swag.print("+a2 ") }
     #drop { Swag.print("-a2 ") }
+
     """
 
 const AlphaLast = """
+
     #global public
     var Third = Noisy{3}
     #init { Swag.print("+a3 ") }
     #drop { Swag.print("-a3 ") }
+
     """
 
 const Beta = """
+
     using Alpha
     var One: Noisy = {5}
     var Two: [2] Noisy = [{6}, {7}]
     #init { Swag.print("+b ") }
     #drop { Swag.print("-b ") }
     #main { touch(); One.id = 4; Swag.print("main ") }
+
     """
 
 private func makeWorkspace()->DriverWorkspace
@@ -76,8 +84,10 @@ private func makeWorkspace()->DriverWorkspace
 }
 
 const Head = """
+
     struct M { x: s32 }
     impl M { mtd opDrop() { Swag.print("drop ", .x, " ") } }
+
 
     """
 

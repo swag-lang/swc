@@ -261,7 +261,8 @@ impl Document
     // Writes the reading page again, in the current language.
     mtd writePage()
     {
-        .html = """<html><head><style>
+        .html = """
+            <html><head><style>
             body{padding:28px 0 40px}
             h1{font-size:26px;margin:0}
             p{margin:4px 0}
@@ -274,7 +275,8 @@ impl Document
             .name{width:190px;font-size:13px;opacity:.8}
             .value{width:530px;font-size:14px;overflow-wrap:anywhere}
             .mono{font-family:monospace;font-size:13px}
-            </style></head><body><h1>"""
+            </style></head><body><h1>
+            """
         Package.appendHtmlEscaped(ref .html, .name)
         .html += "</h1><p class=\"kind\">"
         Package.appendHtmlEscaped(ref .html, .kindText())

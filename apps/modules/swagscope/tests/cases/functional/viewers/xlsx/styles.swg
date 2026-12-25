@@ -117,18 +117,22 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         {part: "xl/workbook.xml",            source: "<workbook><sheets><sheet name='Amounts' id='s'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
         {part: "xl/styles.xml",              source: """
+
             <styleSheet>
-              <numFmts><numFmt numFmtId='44' formatCode='_(&quot;$&quot;* #,##0.00_);_(&quot;$&quot;* (#,##0.00)'/></numFmts>
-              <fonts><font><sz val='11'/><name val='Calibri'/></font><font><b/><sz val='11'/><name val='Calibri'/></font></fonts>
-              <cellStyleXfs><xf fontId='0'/></cellStyleXfs><cellStyles><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles>
-              <cellXfs><xf numFmtId='44' fontId='0'/><xf numFmtId='44' fontId='1'/><xf numFmtId='7' fontId='0'/></cellXfs>
-            </styleSheet>"""},
+            <numFmts><numFmt numFmtId='44' formatCode='_(&quot;$&quot;* #,##0.00_);_(&quot;$&quot;* (#,##0.00)'/></numFmts>
+            <fonts><font><sz val='11'/><name val='Calibri'/></font><font><b/><sz val='11'/><name val='Calibri'/></font></fonts>
+            <cellStyleXfs><xf fontId='0'/></cellStyleXfs><cellStyles><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles>
+            <cellXfs><xf numFmtId='44' fontId='0'/><xf numFmtId='44' fontId='1'/><xf numFmtId='7' fontId='0'/></cellXfs>
+            </styleSheet>
+            """},
         {part: "xl/worksheets/sheet.xml",    source: """
+
             <worksheet><cols><col min='4' max='4' width='16'/><col min='5' max='5' width='4'/><col min='6' max='7' width='20'/></cols><sheetData>
-              <row r='4'><c r='D4'><v>35119</v></c><c r='F4'><v>35119</v></c><c r='G4' s='2'><v>35119</v></c></row>
-              <row r='5'><c r='D5'><v>12693</v></c><c r='E5'><v>12693</v></c><c r='F5'><v>-12693</v></c></row>
-              <row r='6'><c r='D6' s='1'><v>22426</v></c></row>
-            </sheetData></worksheet>"""}]
+            <row r='4'><c r='D4'><v>35119</v></c><c r='F4'><v>35119</v></c><c r='G4' s='2'><v>35119</v></c></row>
+            <row r='5'><c r='D5'><v>12693</v></c><c r='E5'><v>12693</v></c><c r='F5'><v>-12693</v></c></row>
+            <row r='6'><c r='D6' s='1'><v>22426</v></c></row>
+            </sheetData></worksheet>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for ref member in parts
     {
@@ -203,19 +207,23 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         {part: "xl/workbook.xml",            source: "<workbook><sheets><sheet name='Labels' id='s'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
         {part: "xl/styles.xml",              source: """
+
             <styleSheet>
-              <fonts><font/><font><sz val='11'/><color rgb='FF5F2583'/></font></fonts>
-              <cellXfs><xf/><xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='90'/></xf>
-                <xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='180'/></xf>
-              </cellXfs>
-            </styleSheet>"""},
+            <fonts><font/><font><sz val='11'/><color rgb='FF5F2583'/></font></fonts>
+            <cellXfs><xf/><xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='90'/></xf>
+            <xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='180'/></xf>
+            </cellXfs>
+            </styleSheet>
+            """},
         {part: "xl/worksheets/sheet.xml",    source: """
+
             <worksheet><cols><col min='1' max='2' width='17'/></cols><sheetData>
-              <row r='1' ht='93' customHeight='1'>
-                <c r='A1' s='1' t='inlineStr'><is><t>Vertical label</t></is></c>
-                <c r='B1' s='2' t='inlineStr'><is><t>Vertical label</t></is></c>
-              </row>
-            </sheetData></worksheet>"""}]
+            <row r='1' ht='93' customHeight='1'>
+            <c r='A1' s='1' t='inlineStr'><is><t>Vertical label</t></is></c>
+            <c r='B1' s='2' t='inlineStr'><is><t>Vertical label</t></is></c>
+            </row>
+            </sheetData></worksheet>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for ref member in parts
     {

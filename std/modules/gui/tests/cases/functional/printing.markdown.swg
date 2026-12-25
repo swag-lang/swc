@@ -6,25 +6,27 @@ using Core, Gui.Print
 #test
 {
     const Source = #raw """
-# North Basin
 
-A **dry** day & clear sky. [Field notes](https://example.invalid/notes)
+        # North Basin
 
-- Sample A
-- [x] Sample B
+        A **dry** day & clear sky. [Field notes](https://example.invalid/notes)
 
-> A short quote
+        - Sample A
+        - [x] Sample B
 
-| Station | Reading |
-| --- | ---: |
-| Reed bed | 12.5 |
+        > A short quote
 
-```cpp
-if (h < 4) { return 0; }
-```
+        | Station | Reading |
+        | --- | ---: |
+        | Reed bed | 12.5 |
 
-$$a^2+b^2=c^2$$
-"""
+        ```cpp
+        if (h < 4) { return 0; }
+        ```
+
+        $$a^2+b^2=c^2$$
+
+        """
     let html = expect Markdown.projectForPrint(Source)
     Swag.require(Utf8.contains(html, "<h1>North Basin</h1>"))
     Swag.require(Utf8.contains(html, "<b>dry</b> day &amp; clear sky."))

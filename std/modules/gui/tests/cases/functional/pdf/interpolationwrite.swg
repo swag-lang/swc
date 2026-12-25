@@ -5,10 +5,12 @@ using Core, Pixel, Pdf
 {
     const Image  = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 4 /Height 2 /BitsPerComponent 8"
     const Marks  = """
+
         q 16 0 0 8 0 0 cm /A Do Q
         q 16 0 0 8 16 0 cm /B Do Q
         q 16 0 0 8 32 0 cm /C Do Q
         q 16 0 0 8 48 0 cm /B Do Q
+
         """
     const Pixels = [64_u8, 193, 18, 213, 135, 32, 127, 72]
     var objects: Array!{u8}

@@ -6,18 +6,22 @@ using Core
 const ImageSize = 64_u32
 
 const VertexText = """
-                   #version 450
-                   // Three vertices from the vertex index: no vertex buffer is bound.
-                   const vec2 positions[3] = vec2[](vec2(-0.8, -0.8), vec2(0.8, -0.8), vec2(0.0, 0.8));
-                   void main() { gl_Position = vec4(positions[gl_VertexIndex], 0.0, 1.0); }
-                   """
+
+    #version 450
+    // Three vertices from the vertex index: no vertex buffer is bound.
+    const vec2 positions[3] = vec2[](vec2(-0.8, -0.8), vec2(0.8, -0.8), vec2(0.0, 0.8));
+    void main() { gl_Position = vec4(positions[gl_VertexIndex], 0.0, 1.0); }
+
+    """
 
 const FragmentText = """
-                     #version 450
-                     layout(push_constant) uniform Draw { vec4 color; } draw;
-                     layout(location = 0) out vec4 result;
-                     void main() { result = draw.color; }
-                     """
+
+    #version 450
+    layout(push_constant) uniform Draw { vec4 color; } draw;
+    layout(location = 0) out vec4 result;
+    void main() { result = draw.color; }
+
+    """
 
 // A vertex and a fragment shader compile at run time, their merged reflection gives the
 // pipeline layout, and dynamic rendering draws a triangle into an image read back by a copy.

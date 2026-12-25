@@ -11,38 +11,40 @@ func isClose(a, b: f32)->bool => Math.abs(a - b) <= Math.max(Math.abs(b), 1) * E
 func lightScene(light, parent, child: string, extra = "", links = "")->Scene
 {
     let text = Format.toString("""
-                               ; FBX 7.4.0 project file
-                               GlobalSettings: {
-                                   Properties70: {
-                                       P: "UnitScaleFactor", "double", "Number", "",1
-                                   }
-                               }
-                               Objects: {
-                                   Model: 20, "Model::Rig", "Null" {
-                                       Properties70: {
-                                           %
-                                       }
-                                   }
-                                   Model: 21, "Model::Panel", "Light" {
-                                       Properties70: {
-                                           %
-                                       }
-                                   }
-                                   NodeAttribute: 31, "NodeAttribute::", "Light" {
-                                       Properties70: {
-                                           %
-                                       }
-                                   }
-                                   %
-                               }
-                               Connections: {
-                                   C: "OO",20,0
-                                   C: "OO",21,20
-                                   C: "OO",31,21
-                                   %
-                               }
 
-                               """, parent, child, light, extra, links)
+        ; FBX 7.4.0 project file
+        GlobalSettings: {
+         Properties70: {
+             P: "UnitScaleFactor", "double", "Number", "",1
+         }
+        }
+        Objects: {
+         Model: 20, "Model::Rig", "Null" {
+             Properties70: {
+                 %
+             }
+         }
+         Model: 21, "Model::Panel", "Light" {
+             Properties70: {
+                 %
+             }
+         }
+         NodeAttribute: 31, "NodeAttribute::", "Light" {
+             Properties70: {
+                 %
+             }
+         }
+         %
+        }
+        Connections: {
+         C: "OO",20,0
+         C: "OO",21,20
+         C: "OO",31,21
+         %
+        }
+
+
+        """, parent, child, light, extra, links)
     return expect Scene.decode(cast([..] const u8, text.toString()), "light.fbx")
 }
 
@@ -86,38 +88,40 @@ func scaling(x, y, z: f32)->String => Format.toString("P: \"Lcl Scaling\", \"\",
 #test
 {
     const Animated = """
-                     AnimationStack: 100, "AnimStack::Take", "" {
-                         Properties70: {
-                             P: "LocalStop", "KTime", "Time", "",46186158000
-                         }
-                     }
-                     AnimationLayer: 101, "AnimLayer::Base", "" {
-                     }
-                     AnimationCurveNode: 200, "AnimCurveNode::Intensity", "" {
-                     }
-                     AnimationCurve: 300, "AnimCurve::", "" {
-                         KeyTime: *2 {
-                             a: 0,46186158000
-                         }
-                         KeyValueFloat: *2 {
-                             a: 100,300
-                         }
-                         KeyAttrFlags: *1 {
-                             a: 4
-                         }
-                         KeyAttrDataFloat: *4 {
-                             a: 0,0,0,0
-                         }
-                         KeyAttrRefCount: *1 {
-                             a: 2
-                         }
-                     }
-                     Model: 22, "Model::Other", "Light" {
-                         Properties70: {
-                             P: "Lcl Scaling", "", "", "A",200,1,200
-                         }
-                     }
-                     """
+
+        AnimationStack: 100, "AnimStack::Take", "" {
+         Properties70: {
+             P: "LocalStop", "KTime", "Time", "",46186158000
+         }
+        }
+        AnimationLayer: 101, "AnimLayer::Base", "" {
+        }
+        AnimationCurveNode: 200, "AnimCurveNode::Intensity", "" {
+        }
+        AnimationCurve: 300, "AnimCurve::", "" {
+         KeyTime: *2 {
+             a: 0,46186158000
+         }
+         KeyValueFloat: *2 {
+             a: 100,300
+         }
+         KeyAttrFlags: *1 {
+             a: 4
+         }
+         KeyAttrDataFloat: *4 {
+             a: 0,0,0,0
+         }
+         KeyAttrRefCount: *1 {
+             a: 2
+         }
+        }
+        Model: 22, "Model::Other", "Light" {
+         Properties70: {
+             P: "Lcl Scaling", "", "", "A",200,1,200
+         }
+        }
+
+        """
     const Links    = "C: \"OO\",22,0\nC: \"OO\",31,22\nC: \"OO\",101,100\nC: \"OO\",200,101\nC: \"OP\",200,31,\"Intensity\"\nC: \"OP\",300,200,\"d|Intensity\""
     let scene = lightScene("P: \"LightType\", \"enum\", \"\", \"\",3\nP: \"Intensity\", \"Number\", \"\", \"A\",100", "", scaling(100, 1, 100), Animated, Links)
     Swag.require(scene.lights.count == 2 and scene.animations.count == 1)

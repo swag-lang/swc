@@ -7,20 +7,24 @@
 // interfaces, generics, enums, and compile-time execution.
 
 const SampleInput =
-    """vJrwpWtwJgWrhcsFMMfFFhFp
-   jqHRNqRjqzjGDLGLrsFMfFZSrLrFZsSL
-   PmmdzqPrVvPwwTWBwg
-   wMqvLMZHhHMvwLHjbvcjnnSBnvTQFn
-   ttgJtRGJQctTZtZT
-   CrZsJsPPZsGzwwsLwLmpwMDw"""
+    """
+        vJrwpWtwJgWrhcsFMMfFFhFp
+        jqHRNqRjqzjGDLGLrsFMfFZSrLrFZsSL
+        PmmdzqPrVvPwwTWBwg
+        wMqvLMZHhHMvwLHjbvcjnnSBnvTQFn
+        ttgJtRGJQctTZtZT
+        CrZsJsPPZsGzwwsLwLmpwMDw
+        """
 
 const CoverageInput =
-    """abca
-   daea
-   faag
-   ZkZm
-   qZZr
-   sZtZ"""
+    """
+        abca
+        daea
+        faag
+        ZkZm
+        qZZr
+        sZtZ
+        """
 
 const EdgeInput = "ammb\r\ncmmd\r\nemmf\r\n"
 

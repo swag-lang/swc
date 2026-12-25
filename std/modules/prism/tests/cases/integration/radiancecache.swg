@@ -36,31 +36,35 @@ impl CacheFixture
         result.constants.cells = (expect gpu.createBufferDescriptor(result.result, 0, 0)).index
 
         var shader = String.from("""
+
             #version 450
             layout(push_constant) uniform Step { uint table; uint cells; uint frame; uint edit; float light; } pc;
             layout(local_size_x = 64) in;
             uvec4 probeVolumeTexel(uint index)
             {
-                return index == 1u || index == 4u ? uvec4(0u, 0u, 0u, index == 1u ? pc.frame : pc.edit) : uvec4(0u);
+            return index == 1u || index == 4u ? uvec4(0u, 0u, 0u, index == 1u ? pc.frame : pc.edit) : uvec4(0u);
             }
+
 
             """)
         shader += cast(string, Source)
         shader += """
 
+
             PRISM_BUFFER(CacheResults) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(cacheResults);
             void main()
             {
-                cacheCell  = ivec3(3, -2, 5);
-                cacheHit   = pc.light >= 0.0;
-                cacheLight = vec3(max(pc.light, 0.0));
-                radianceCachePublish(pc.table);
-                if (cacheHit || gl_LocalInvocationIndex != 0u)
-                    return;
-                vec3 light = vec3(0.0);
-                bool found = radianceCacheLookup(pc.table, cacheCell, light);
-                prismBuffer(cacheResults, pc.cells).texels[0] = vec4(light, found ? 1.0 : 0.0);
+            cacheCell  = ivec3(3, -2, 5);
+            cacheHit   = pc.light >= 0.0;
+            cacheLight = vec3(max(pc.light, 0.0));
+            radianceCachePublish(pc.table);
+            if (cacheHit || gl_LocalInvocationIndex != 0u)
+            return;
+            vec3 light = vec3(0.0);
+            bool found = radianceCacheLookup(pc.table, cacheCell, light);
+            prismBuffer(cacheResults, pc.cells).texels[0] = vec4(light, found ? 1.0 : 0.0);
             }
+
             """
         result.pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: shader, name: "test.radianceCache"},
                                                             pushConstantBytes: cast(u32, #sizeof(CacheStep))})

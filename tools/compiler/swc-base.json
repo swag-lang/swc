@@ -1,6 +1,9 @@
 {
     "tag": "swc-0.1.1201",
     "build": 1201,
+    "step": [
+        "c29c8e7ec1aab17145e564fe049050d61087cd15"
+    ],
     "assets": {
         "windows": {
             "url": "https://github.com/swag-lang/swc/releases/download/swc-0.1.1201/swag-0.1.1201-windows-x86_64.zip",

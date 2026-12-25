@@ -609,19 +609,23 @@ impl SurfaceWnd
 
     // The voice of the window's own buttons: a faint, light glyph that reaches full contrast on a
     // raised ground under the pointer. The application actions keep the voice of any icon button.
-    private const ChromeButtonColors = """btnIcon_Icon         $wnd_BtnIcon
-                                          btnIcon_HotIcon      $wnd_BtnHotIcon
-                                          btnIcon_HotBk        $wnd_BtnHotBk
-                                          btnIcon_PressedIcon  $wnd_BtnHotIcon
-                                          btnIcon_PressedBk    $wnd_BtnPressedBk"""
+    private const ChromeButtonColors = """
+        btnIcon_Icon         $wnd_BtnIcon
+        btnIcon_HotIcon      $wnd_BtnHotIcon
+        btnIcon_HotBk        $wnd_BtnHotBk
+        btnIcon_PressedIcon  $wnd_BtnHotIcon
+        btnIcon_PressedBk    $wnd_BtnPressedBk
+        """
 
     // Close has the same voice, but turns critical under the pointer, since it is the one that
     // destroys.
-    private const CloseButtonColors = """btnIcon_Icon         $wnd_BtnIcon
-                                         btnIcon_HotIcon      $wnd_BtnCloseHotIcon
-                                         btnIcon_HotBk        $wnd_BtnCloseHotBk
-                                         btnIcon_PressedIcon  $wnd_BtnCloseHotIcon
-                                         btnIcon_PressedBk    $wnd_BtnClosePressedBk"""
+    private const CloseButtonColors = """
+        btnIcon_Icon         $wnd_BtnIcon
+        btnIcon_HotIcon      $wnd_BtnCloseHotIcon
+        btnIcon_HotBk        $wnd_BtnCloseHotBk
+        btnIcon_PressedIcon  $wnd_BtnCloseHotIcon
+        btnIcon_PressedBk    $wnd_BtnClosePressedBk
+        """
 
     mtd hitTestCaptionButton(surfacePos: Math.Point)->bool
     {

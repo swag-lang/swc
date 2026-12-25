@@ -7,15 +7,16 @@ const Library = #os == Swag.TargetOs.Windows ? "ucrtbase" : "libc.so.6"
 const Pid     = #os == Swag.TargetOs.Windows ? "_getpid" : "getpid"
 
 const Declarations = """
+
     #[Swag.CallingConvention(.C)]
     alias Compare = func(*const void, *const void)->s32
     #[Swag.Foreign("%", callconv: .C)]
     {
-        #[Swag.ConstExpr]
-        func abs(value: s32)->s32
-        func qsort(base: *void, count, size: u64, compare: Compare)
-        func malloc(size: u64)->*void
-        func missingOne()->s32
+    #[Swag.ConstExpr]
+    func abs(value: s32)->s32
+    func qsort(base: *void, count, size: u64, compare: Compare)
+    func malloc(size: u64)->*void
+    func missingOne()->s32
     }
     #[Swag.Foreign("%", "%", callconv: .C)]
     func pid()->s32
@@ -25,10 +26,11 @@ const Declarations = """
     func backwards(a, b: *const void)->s32 => deref cast(*const s32, b) - deref cast(*const s32, a)
     func sorted()->[4] s32
     {
-        var values: [4] s32 = [4, 1, 3, 2]
-        qsort(ref values[0], 4, 4, ref backwards)
-        return values
+    var values: [4] s32 = [4, 1, 3, 2]
+    qsort(ref values[0], 4, 4, ref backwards)
+    return values
     }
+
     """
 
 func withForeign(source: string)->String
@@ -53,11 +55,13 @@ func messageOf(source: string)->String
 // What runs at compile time can call the system, which can call it back.
 #test
 {
-    expectOutput(withForeign("""const A = abs(-7)
+    expectOutput(withForeign("""
+        const A = abs(-7)
         const B = #run abs(-9) + 1
         const C = #run sorted()
         const D = #run pid()
-        #main { Swag.print(A, " ", B, " ", C[0], C[1], C[2], C[3], " ", D > 0) }"""),
+        #main { Swag.print(A, " ", B, " ", C[0], C[1], C[2], C[3], " ", D > 0) }
+        """),
                  "7 10 4321 true",
                  callsAddresses: true)
 }
@@ -65,17 +69,19 @@ func messageOf(source: string)->String
 // The result keeps what leads to the program, and copies what the evaluation allocated.
 #test
 {
-    expectOutput(withForeign("""var g_Value = 5
+    expectOutput(withForeign("""
+        var g_Value = 5
         func choose()->Compare { return pid() > 0 ? ref backwards : ref backwards }
         func place()->*s32 { discard pid(); return ref g_Value }
         const F = #run choose()
         const P = #run place()
         #main
         {
-            var a = 1_s32
-            var b = 3_s32
-            Swag.print(F(ref a, ref b), " ", deref P)
-        }"""),
+        var a = 1_s32
+        var b = 3_s32
+        Swag.print(F(ref a, ref b), " ", deref P)
+        }
+        """),
                  "2 5",
                  callsAddresses: true)
 }

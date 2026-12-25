@@ -169,19 +169,21 @@ func firstText(source: string)->{ text: String, damaged: bool }
         longName += "x"
     }
 
-    let source = Format.toString("""<a:theme><a:themeElements>
+    let source = Format.toString("""
+        <a:theme><a:themeElements>
         <a:clrScheme name="Test">
-            <a:dk1><a:sysClr val="windowText" lastClr="112233"/></a:dk1>
-            <a:lt1><a:srgbClr val="FEFEFE"/></a:lt1>
-            <a:accent1><a:srgbClr val="not-a-color"/></a:accent1>
-            <a:accent2><a:srgbClr val="ABCDEF"/></a:accent2>
+        <a:dk1><a:sysClr val="windowText" lastClr="112233"/></a:dk1>
+        <a:lt1><a:srgbClr val="FEFEFE"/></a:lt1>
+        <a:accent1><a:srgbClr val="not-a-color"/></a:accent1>
+        <a:accent2><a:srgbClr val="ABCDEF"/></a:accent2>
         </a:clrScheme>
         <a:fontScheme>
-            <a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont>
-            <a:minorFont><a:latin typeface="%"/><a:ea typeface="Ignored"/></a:minorFont>
+        <a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont>
+        <a:minorFont><a:latin typeface="%"/><a:ea typeface="Ignored"/></a:minorFont>
         </a:fontScheme>
         <a:srgbClr val="999999"/>
-        </a:themeElements></a:theme>""", longName)
+        </a:themeElements></a:theme>
+        """, longName)
     theme.read(source)
     Swag.require(theme.defined)
     Swag.require(theme.color("dk1") == "112233" and theme.color("lt1") == "FEFEFE")

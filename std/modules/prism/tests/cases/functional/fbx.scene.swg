@@ -5,38 +5,42 @@ using Core, Core.Math
 const Epsilon = 1.0e-4_f32
 
 const TriangleGeometry = """
-                         Geometry: 10, "Geometry::Triangle", "Mesh" {
-                             Vertices: *9 {
-                                 a: 0,0,0,1,0,0,0,1,0
-                             }
-                             PolygonVertexIndex: *3 {
-                                 a: 0,1,-3
-                             }
-                         }
 
-                         """
+    Geometry: 10, "Geometry::Triangle", "Mesh" {
+     Vertices: *9 {
+         a: 0,0,0,1,0,0,0,1,0
+     }
+     PolygonVertexIndex: *3 {
+         a: 0,1,-3
+     }
+    }
+
+
+    """
 
 // Returns an ASCII document holding `objects` and `connections`, in meters with Y up.
 func document(objects, connections: string, settings = "P: \"UnitScaleFactor\", \"double\", \"Number\", \"\",100")->String
 {
     return Format.toString("""
-                           ; FBX 7.4.0 project file
-                           FBXHeaderExtension: {
-                               FBXVersion: 7400
-                           }
-                           GlobalSettings: {
-                               Properties70: {
-                                   %
-                               }
-                           }
-                           Objects: {
-                           %
-                           }
-                           Connections: {
-                           %
-                           }
 
-                           """, settings, objects, connections)
+        ; FBX 7.4.0 project file
+        FBXHeaderExtension: {
+         FBXVersion: 7400
+        }
+        GlobalSettings: {
+         Properties70: {
+             %
+         }
+        }
+        Objects: {
+        %
+        }
+        Connections: {
+        %
+        }
+
+
+        """, settings, objects, connections)
 }
 
 func decode(objects, connections: string)->Scene fail
@@ -48,13 +52,15 @@ func decode(objects, connections: string)->Scene fail
 func model(id: s64, properties: string)->String
 {
     return Format.toString("""
-                           Model: %, "Model::M%", "Mesh" {
-                               Properties70: {
-                                   %
-                               }
-                           }
 
-                           """, id, id, properties)
+        Model: %, "Model::M%", "Mesh" {
+         Properties70: {
+             %
+         }
+        }
+
+
+        """, id, id, properties)
 }
 
 func mesh(vertices, polygons, layers: string)->String
@@ -62,19 +68,21 @@ func mesh(vertices, polygons, layers: string)->String
     func countOf(numbers: string)->u64 => Tokenize.split(numbers, ",").count
 
     return Format.toString("""
-                           Geometry: 10, "Geometry::G", "Mesh" {
-                               Vertices: *% {
-                                   a: %
-                               }
-                               PolygonVertexIndex: *% {
-                                   a: %
-                               }
-                               %
-                           }
-                           Model: 20, "Model::M", "Mesh" {
-                           }
 
-                           """, countOf(vertices), vertices, countOf(polygons), polygons, layers)
+        Geometry: 10, "Geometry::G", "Mesh" {
+         Vertices: *% {
+             a: %
+         }
+         PolygonVertexIndex: *% {
+             a: %
+         }
+         %
+        }
+        Model: 20, "Model::M", "Mesh" {
+        }
+
+
+        """, countOf(vertices), vertices, countOf(polygons), polygons, layers)
 }
 
 func near(a, b: Vector3)->bool => a.distanceTo(b) < Epsilon
@@ -108,43 +116,53 @@ func placedBy(properties: string, point: Vector3)->Vector3
     let turned = placedBy("P: \"Lcl Rotation\", \"\", \"\", \"A\",90,0,90", {0, 1, 0})
     Swag.require(near(turned, {0, 0, 1}))
     let reversedOrder = placedBy("""
-                                 P: "RotationActive", "bool", "", "",1
-                                 P: "RotationOrder", "enum", "", "",5
-                                 P: "Lcl Rotation", "", "", "A",90,0,90
-                                 """, {0, 1, 0})
+
+        P: "RotationActive", "bool", "", "",1
+        P: "RotationOrder", "enum", "", "",5
+        P: "Lcl Rotation", "", "", "A",90,0,90
+
+        """, {0, 1, 0})
     Swag.require(near(reversedOrder, {-1, 0, 0}))
 
     // The rotation pivot stays in place, and the offset moves it.
     let pivoted = placedBy("""
-                           P: "RotationPivot", "", "", "",1,0,0
-                           P: "RotationOffset", "", "", "",0,0,5
-                           P: "Lcl Rotation", "", "", "A",0,0,90
-                           """, {2, 0, 0})
+
+        P: "RotationPivot", "", "", "",1,0,0
+        P: "RotationOffset", "", "", "",0,0,5
+        P: "Lcl Rotation", "", "", "A",0,0,90
+
+        """, {2, 0, 0})
     Swag.require(near(pivoted, {1, 1, 5}))
 
     // So does the scaling pivot, under its own offset.
     let scaled = placedBy("""
-                          P: "ScalingPivot", "", "", "",1,0,0
-                          P: "ScalingOffset", "", "", "",0,3,0
-                          P: "Lcl Scaling", "", "", "A",2,2,2
-                          """, {2, 0, 0})
+
+        P: "ScalingPivot", "", "", "",1,0,0
+        P: "ScalingOffset", "", "", "",0,3,0
+        P: "Lcl Scaling", "", "", "A",2,2,2
+
+        """, {2, 0, 0})
     Swag.require(near(scaled, {3, 3, 0}))
 
     // The rotation before applies outside the animated one, and the one after is inverted.
     let extra = placedBy("""
-                         P: "RotationActive", "bool", "", "",1
-                         P: "PreRotation", "", "", "",0,0,90
-                         P: "PostRotation", "", "", "",0,0,-90
-                         P: "Lcl Rotation", "", "", "A",90,0,0
-                         """, {0, 1, 0})
+
+        P: "RotationActive", "bool", "", "",1
+        P: "PreRotation", "", "", "",0,0,90
+        P: "PostRotation", "", "", "",0,0,-90
+        P: "Lcl Rotation", "", "", "A",90,0,0
+
+        """, {0, 1, 0})
     Swag.require(near(extra, {0, -1, 0}))
 
     // Without the switch only the plain rotation is left.
     let inactive = placedBy("""
-                            P: "RotationActive", "bool", "", "",0
-                            P: "PreRotation", "", "", "",0,0,90
-                            P: "Lcl Rotation", "", "", "A",90,0,0
-                            """, {0, 1, 0})
+
+        P: "RotationActive", "bool", "", "",0
+        P: "PreRotation", "", "", "",0,0,90
+        P: "Lcl Rotation", "", "", "A",90,0,0
+
+        """, {0, 1, 0})
     Swag.require(near(inactive, {0, 0, 1}))
 }
 
@@ -175,9 +193,11 @@ func placedBy(properties: string, point: Vector3)->Vector3
     {
         var objects = String.from(TriangleGeometry)
         objects.append(model(30, """
-                                 P: "Lcl Translation", "", "", "A",0,0,1
-                                 P: "Lcl Scaling", "", "", "A",1,3,1
-                                 """))
+
+            P: "Lcl Translation", "", "", "A",0,0,1
+            P: "Lcl Scaling", "", "", "A",1,3,1
+
+            """))
         var properties = Format.toString("P: \"InheritType\", \"enum\", \"\", \"\",%\n", inherit)
         properties.append("P: \"Lcl Rotation\", \"\", \"\", \"A\",0,0,90\n")
         objects.append(model(20, properties))
@@ -195,14 +215,16 @@ func placedBy(properties: string, point: Vector3)->Vector3
     var objects = String.from(TriangleGeometry)
     objects.append(model(20, ""))
     let text   = document(objects, PlaceOne, """
-                                            P: "UpAxis", "int", "Integer", "",2
-                                            P: "UpAxisSign", "int", "Integer", "",1
-                                            P: "FrontAxis", "int", "Integer", "",1
-                                            P: "FrontAxisSign", "int", "Integer", "",-1
-                                            P: "CoordAxis", "int", "Integer", "",0
-                                            P: "CoordAxisSign", "int", "Integer", "",1
-                                            P: "UnitScaleFactor", "double", "Number", "",1
-                                            """)
+
+        P: "UpAxis", "int", "Integer", "",2
+        P: "UpAxisSign", "int", "Integer", "",1
+        P: "FrontAxis", "int", "Integer", "",1
+        P: "FrontAxisSign", "int", "Integer", "",-1
+        P: "CoordAxis", "int", "Integer", "",0
+        P: "CoordAxisSign", "int", "Integer", "",1
+        P: "UnitScaleFactor", "double", "Number", "",1
+
+        """)
     let scene  = expect Scene.decode(cast([..] const u8, text.toString()), "scene.fbx")
     let worlds = scene.worldTransforms()
     let last   = worlds[worlds.count - 1]
@@ -252,14 +274,16 @@ func areaOf(scene: *const Scene)->f32
 func layer(kind, mapping, reference, content: string)->String
 {
     return Format.toString("""
-                           LayerElement%: 0 {
-                               Name: "%"
-                               MappingInformationType: "%"
-                               ReferenceInformationType: "%"
-                               %
-                           }
 
-                           """, kind, kind, mapping, reference, content)
+        LayerElement%: 0 {
+         Name: "%"
+         MappingInformationType: "%"
+         ReferenceInformationType: "%"
+         %
+        }
+
+
+        """, kind, kind, mapping, reference, content)
 }
 
 const Square = "0,0,0,1,0,0,1,1,0,0,1,0"
@@ -518,18 +542,20 @@ func smoothed(layer: string)->Array!{Vector3}
 #test
 {
     const Line = """
-                 Geometry: 10, "Geometry::Path", "Line" {
-                     Points: *15 {
-                         a: 0,0,0,1,0,0,1,1,0,2,0,0,3,0,0
-                     }
-                     PointsIndex: *5 {
-                         a: 0,1,-3,3,-5
-                     }
-                 }
-                 Material: 20, "Material::Red", "" {
-                 }
 
-                 """
+        Geometry: 10, "Geometry::Path", "Line" {
+         Points: *15 {
+             a: 0,0,0,1,0,0,1,1,0,2,0,0,3,0,0
+         }
+         PointsIndex: *5 {
+             a: 0,1,-3,3,-5
+         }
+        }
+        Material: 20, "Material::Red", "" {
+        }
+
+
+        """
     let scene = expect decode(Format.toString("%\n%", Line, model(1, "")), "C: \"OO\",1,0\nC: \"OO\",10,1\nC: \"OO\",20,1")
     Swag.require(scene.skippedPrimitives == 0 and scene.meshes.count == 1 and scene.meshes[0].primitives.isEmpty())
     let marks = ref scene.meshes[0].marks[0]
@@ -541,24 +567,26 @@ func smoothed(layer: string)->Array!{Vector3}
 // those of its settings.
 #test
 {
-    const Objects = """Geometry: 10, "Geometry::G", "Mesh" {
-                           Vertices: *9 {
-                               a: 0,0,0, ; the origin }
-                               1,0,0 ;0,1
-                               ;5,6
-                               ,0,1,0
-                           }
-                           PolygonVertexIndex: *3 {
-                               a: 0,1,-3 ; one face
-                           }
-                       }
-                       Model: 20, "Model::M", "Mesh" {
-                       }
-                       "Transport Tool Settings":  {
-                           "Take 001":  {
-                           }
-                       }
-                       """
+    const Objects = """
+        Geometry: 10, "Geometry::G", "Mesh" {
+            Vertices: *9 {
+                a: 0,0,0, ; the origin }
+                1,0,0 ;0,1
+                ;5,6
+                ,0,1,0
+            }
+            PolygonVertexIndex: *3 {
+                a: 0,1,-3 ; one face
+            }
+        }
+        Model: 20, "Model::M", "Mesh" {
+        }
+        "Transport Tool Settings":  {
+            "Take 001":  {
+            }
+        }
+
+        """
     let scene = expect decode(Objects, PlaceOne)
     Swag.require(scene.triangleCount() == 1 and scene.meshes[0].primitives[0].positions[1].x == 1)
 }

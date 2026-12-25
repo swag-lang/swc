@@ -37,15 +37,19 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <text:p><draw:frame text:anchor-type="page" text:anchor-page-number="2" svg:x="11cm" svg:width="8cm" draw:style-name="Box"><draw:text-box><text:p>Title for page two</text:p></draw:text-box></draw:frame>First page one</text:p><text:p text:style-name="Column">Second column of page one</text:p>
         <text:p text:style-name="Column">Third column of page one</text:p>
         <text:p><text:soft-page-break/>First column of page two</text:p>
         <text:p text:style-name="Column">Second column of page two</text:p>
+
         """
     const Styles = """
+
         <styles><page-layout-properties page-width="29.7cm" margin-left="1cm" margin-right="1cm"><columns column-count="3"/></page-layout-properties>
         <style name="Column" family="paragraph"><paragraph-properties break-before="column"/></style>
-        <style name="Box" family="graphic"><graphic-properties wrap="none" horizontal-rel="page"/></style></styles>"""
+        <style name="Box" family="graphic"><graphic-properties wrap="none" horizontal-rel="page"/></style></styles>
+        """
     let path = odtTestPackage(Source, styles: Styles)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
@@ -61,9 +65,11 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <text:p>Only page</text:p>
         <text:p><draw:frame text:anchor-type="page" text:anchor-page-number="7" svg:width="4cm"><draw:text-box><text:p>Far away frame</text:p></draw:text-box></draw:frame>Anchor text</text:p>
-        <text:p>Last paragraph</text:p>"""
+        <text:p>Last paragraph</text:p>
+        """
     let path = odtTestPackage(Source)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
@@ -76,8 +82,10 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <text:p>Before <draw:frame text:anchor-type="as-char" svg:width="2cm" svg:height="1cm"><draw:text-box><text:p>Boxed</text:p></draw:text-box></draw:frame> after</text:p>
-        <text:p>Next <draw:frame text:anchor-type="paragraph" svg:width="2cm"><draw:text-box><text:p>Margin</text:p></draw:text-box></draw:frame>paragraph</text:p>"""
+        <text:p>Next <draw:frame text:anchor-type="paragraph" svg:width="2cm"><draw:text-box><text:p>Margin</text:p></draw:text-box></draw:frame>paragraph</text:p>
+        """
     let path = odtTestPackage(Source)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)

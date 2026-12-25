@@ -13,14 +13,16 @@ private func marginBox(view: *HtmlView, id: string)->*const HtmlBox
 {
     var host: Testing.HeadlessHost
     let view    = openHeadlessHtmlView(ref host, """
-<style>
-body{margin:0}
-.document{display:flex;width:400px}
-#page{width:100%}#article{height:30px;margin-left:25%}
-#side{width:25%;height:30px;margin-left:-100%}
-</style>
-<div class=document><div id=page><div id=article>Article</div></div><div id=side>Contents</div></div>
-""", 520, 300)
+
+        <style>
+        body{margin:0}
+        .document{display:flex;width:400px}
+        #page{width:100%}#article{height:30px;margin-left:25%}
+        #side{width:25%;height:30px;margin-left:-100%}
+        </style>
+        <div class=document><div id=page><div id=article>Article</div></div><div id=side>Contents</div></div>
+
+        """, 520, 300)
     let page    = marginBox(view, "page").rect
     let article = marginBox(view, "article").rect
     let side    = marginBox(view, "side").rect
@@ -34,19 +36,21 @@ body{margin:0}
 {
     var host: Testing.HeadlessHost
     let view    = openHeadlessHtmlView(ref host, """
-<style>
-body{margin:0}.row{display:flex;width:400px;column-gap:10px}
-#mark{width:60px;margin-left:10%;margin-right:5%;height:10px}
-#actions{width:80px;margin-left:auto;margin-right:10%;height:10px}
-#grow{width:300px}#fixed{width:100px;margin:0 10%;height:10px}
-#fill{flex:1 1 0;margin:0 5% 0 -5%;padding-left:5%;height:10px}
-#shrink{width:300px;column-gap:0}#shrink>div{width:150px;height:10px}
-#left{margin-right:10%}
-</style>
-<div id=nav class=row><div id=mark></div><div id=actions></div></div>
-<div id=grow class=row><div id=fixed></div><div id=fill></div></div>
-<div id=shrink class=row><div id=left></div><div id=right></div></div>
-""", 520, 300)
+
+        <style>
+        body{margin:0}.row{display:flex;width:400px;column-gap:10px}
+        #mark{width:60px;margin-left:10%;margin-right:5%;height:10px}
+        #actions{width:80px;margin-left:auto;margin-right:10%;height:10px}
+        #grow{width:300px}#fixed{width:100px;margin:0 10%;height:10px}
+        #fill{flex:1 1 0;margin:0 5% 0 -5%;padding-left:5%;height:10px}
+        #shrink{width:300px;column-gap:0}#shrink>div{width:150px;height:10px}
+        #left{margin-right:10%}
+        </style>
+        <div id=nav class=row><div id=mark></div><div id=actions></div></div>
+        <div id=grow class=row><div id=fixed></div><div id=fill></div></div>
+        <div id=shrink class=row><div id=left></div><div id=right></div></div>
+
+        """, 520, 300)
     let nav     = marginBox(view, "nav").rect
     let mark    = marginBox(view, "mark").rect
     let actions = marginBox(view, "actions").rect
@@ -70,15 +74,17 @@ body{margin:0}.row{display:flex;width:400px;column-gap:10px}
 {
     var host: Testing.HeadlessHost
     let view = openHeadlessHtmlView(ref host, """
-<style>
-body{margin:0}.row{display:flex;flex-wrap:wrap;width:300px;gap:10px}
-.row>div{height:10px;flex-shrink:0}
-#positive>div{width:130px}#a{margin-right:15%}
-#negative>div{width:180px}#d{margin-left:-35%}
-</style>
-<div id=positive class=row><div id=a></div><div id=b></div></div>
-<div id=negative class=row><div id=c></div><div id=d></div></div>
-""", 520, 300)
+
+        <style>
+        body{margin:0}.row{display:flex;flex-wrap:wrap;width:300px;gap:10px}
+        .row>div{height:10px;flex-shrink:0}
+        #positive>div{width:130px}#a{margin-right:15%}
+        #negative>div{width:180px}#d{margin-left:-35%}
+        </style>
+        <div id=positive class=row><div id=a></div><div id=b></div></div>
+        <div id=negative class=row><div id=c></div><div id=d></div></div>
+
+        """, 520, 300)
     let a    = marginBox(view, "a").rect
     let b    = marginBox(view, "b").rect
     let c    = marginBox(view, "c").rect

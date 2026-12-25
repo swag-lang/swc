@@ -9,6 +9,7 @@ using Core, Gui, Viewers
     defer discard catch File.delete(path)
     var source: String = "---\ndraft: private metadata\n---\n"
     source += """
+
         # Field *notes*
 
         [Visible label](https://example.invalid/hidden)
@@ -16,6 +17,7 @@ using Core, Gui, Viewers
         ```python
         print("<tag>")
         ```
+
         """
     discard expect File.writeAllText(path, source.toString())
     let text = Gui.Markdown.extractText(source)

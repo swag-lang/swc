@@ -7,29 +7,31 @@ const BuildSource: [..] const u8 = #include("../../../../../../runtime/build.swg
 
 // What stands behind `Swag.compiler`: the configuration of the module, which its setup changes.
 private const BuildText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     struct __Compiler
     {
-        config: Build.Config
+    config: Build.Config
     }
     impl ICompiler for __Compiler
     {
-        mtd impl getBuildCfg()->maybe *Build.Config => ref .config
+    mtd impl getBuildCfg()->maybe *Build.Config => ref .config
     }
     var __currentCompiler: __Compiler
     var __hasCompiler: bool
     func __compiler(config: *const void)->ICompiler
     {
-        if not __hasCompiler
-        {
-            __hasCompiler            = true
-            __currentCompiler.config = deref cast(*const Build.Config, config)
-        }
-        return cast(ICompiler, ref __currentCompiler)
+    if not __hasCompiler
+    {
+    __hasCompiler            = true
+    __currentCompiler.config = deref cast(*const Build.Config, config)
     }
-}
-"""
+    return cast(ICompiler, ref __currentCompiler)
+    }
+    }
+
+    """
 
 // Reads the declarations of the build configuration, unless they are already known. Returns whether it did.
 func loadBuild(program: *Program)->bool

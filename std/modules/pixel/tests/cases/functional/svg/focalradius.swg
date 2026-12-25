@@ -2,24 +2,25 @@
 
 using Core
 
-internal const SvgFocalRadiusProbe = """\
+internal const SvgFocalRadiusProbe = """
     <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
-      <defs>\
-        <radialGradient id='inside' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='20' fr='8'>\
-          <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
-        </radialGradient>\
-        <radialGradient id='crossing' href='#inside' fx='42' spreadMethod='reflect'/>\
-        <radialGradient id='around' href='#inside' fx='10' fr='40' spreadMethod='repeat'/>\
-      </defs>\
-      <rect width='50' height='50' fill='url(#inside)'/>\
-      <rect width='50' height='50' fill='url(#crossing)' transform='translate(50)'/>\
-      <rect width='50' height='50' fill='url(#around)' transform='translate(100)'/>\
-    </svg>"""
+    <defs>\
+    <radialGradient id='inside' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='20' fr='8'>\
+    <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
+    </radialGradient>\
+    <radialGradient id='crossing' href='#inside' fx='42' spreadMethod='reflect'/>\
+    <radialGradient id='around' href='#inside' fx='10' fr='40' spreadMethod='repeat'/>\
+    </defs>\
+    <rect width='50' height='50' fill='url(#inside)'/>\
+    <rect width='50' height='50' fill='url(#crossing)' transform='translate(50)'/>\
+    <rect width='50' height='50' fill='url(#around)' transform='translate(100)'/>\
+    </svg>
+    """
 
 // A focal circle inside the outer one fills the plane.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
         <radialGradient id='a' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='20' fy='25' fr='8' spreadMethod='pad'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#a)' transform='translate(0)'/>\
@@ -27,7 +28,8 @@ internal const SvgFocalRadiusProbe = """\
         <rect width='50' height='50' fill='url(#b)' transform='translate(50)'/>\
         <radialGradient id='c' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='20' fy='25' fr='8' spreadMethod='repeat'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#c)' transform='translate(100)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {6,   25, 0xB6006D93},
@@ -48,7 +50,7 @@ internal const SvgFocalRadiusProbe = """\
 // Circles that cross leave the part outside their cone empty.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
         <radialGradient id='a' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='42' fy='25' fr='8' spreadMethod='pad'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#a)' transform='translate(0)'/>\
@@ -56,7 +58,8 @@ internal const SvgFocalRadiusProbe = """\
         <rect width='50' height='50' fill='url(#b)' transform='translate(50)'/>\
         <radialGradient id='c' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='42' fy='25' fr='8' spreadMethod='repeat'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#c)' transform='translate(100)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {6,   25, 0x800000FF},
@@ -77,7 +80,7 @@ internal const SvgFocalRadiusProbe = """\
 // Circles that touch inside follow a parabola.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
         <radialGradient id='a' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='43' fy='25' fr='2' spreadMethod='pad'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#a)' transform='translate(0)'/>\
@@ -85,7 +88,8 @@ internal const SvgFocalRadiusProbe = """\
         <rect width='50' height='50' fill='url(#b)' transform='translate(50)'/>\
         <radialGradient id='c' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='43' fy='25' fr='2' spreadMethod='repeat'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#c)' transform='translate(100)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {6,   25, 0x8A0016EB},
@@ -106,7 +110,7 @@ internal const SvgFocalRadiusProbe = """\
 // Circles of one size paint a band.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
         <radialGradient id='a' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='25' fy='45' fr='20' spreadMethod='pad'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#a)' transform='translate(0)'/>\
@@ -114,7 +118,8 @@ internal const SvgFocalRadiusProbe = """\
         <rect width='50' height='50' fill='url(#b)' transform='translate(50)'/>\
         <radialGradient id='c' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='25' fy='45' fr='20' spreadMethod='repeat'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#c)' transform='translate(100)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {6,   25, 0x800000FF},
@@ -135,7 +140,7 @@ internal const SvgFocalRadiusProbe = """\
 // A focal circle around the outer one reverses the cone.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
         <radialGradient id='a' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='10' fy='25' fr='40' spreadMethod='pad'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#a)' transform='translate(0)'/>\
@@ -143,7 +148,8 @@ internal const SvgFocalRadiusProbe = """\
         <rect width='50' height='50' fill='url(#b)' transform='translate(50)'/>\
         <radialGradient id='c' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='10' fy='25' fr='40' spreadMethod='repeat'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#c)' transform='translate(100)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {6,   25, 0x800000FF},
@@ -164,7 +170,7 @@ internal const SvgFocalRadiusProbe = """\
 // A larger focal circle beside the outer one narrows the cone.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
         <radialGradient id='a' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='90' fy='25' fr='30' spreadMethod='pad'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#a)' transform='translate(0)'/>\
@@ -172,7 +178,8 @@ internal const SvgFocalRadiusProbe = """\
         <rect width='50' height='50' fill='url(#b)' transform='translate(50)'/>\
         <radialGradient id='c' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='90' fy='25' fr='30' spreadMethod='repeat'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#c)' transform='translate(100)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {6,   25, 0x800000FF},
@@ -193,7 +200,7 @@ internal const SvgFocalRadiusProbe = """\
 // Concentric circles can shrink towards the outer radius.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='50'>\
         <radialGradient id='a' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='25' fy='25' fr='40' spreadMethod='pad'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#a)' transform='translate(0)'/>\
@@ -201,7 +208,8 @@ internal const SvgFocalRadiusProbe = """\
         <rect width='50' height='50' fill='url(#b)' transform='translate(50)'/>\
         <radialGradient id='c' gradientUnits='userSpaceOnUse' cx='25' cy='25' r='20' fx='25' fy='25' fr='40' spreadMethod='repeat'><stop stop-color='red'/><stop offset='.5' stop-color='lime'/><stop offset='1' stop-color='blue' stop-opacity='.5'/></radialGradient>\
         <rect width='50' height='50' fill='url(#c)' transform='translate(100)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {6,   25, 0x800000FF},

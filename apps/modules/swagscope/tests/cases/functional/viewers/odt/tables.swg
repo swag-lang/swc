@@ -12,11 +12,15 @@ using Core, Gui, Viewers
     Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
 
     const Source = """
+
         <table:table><table:table-column table:style-name="Wide"/><table:table-column table:style-name="Narrow"/>
-        <table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>"""
+        <table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>
+        """
     const Styles = """
+
         <styles><style name="Wide" family="table-column"><table-column-properties column-width="1cm" rel-column-width="3*"/></style>
-        <style name="Narrow" family="table-column"><table-column-properties column-width="9cm" rel-column-width="1*"/></style></styles>"""
+        <style name="Narrow" family="table-column"><table-column-properties column-width="9cm" rel-column-width="1*"/></style></styles>
+        """
     let path = odtTestPackage(Source, styles: Styles)
     defer discard catch File.delete(path)
     let relative = expect Odt.Document.load(path)
@@ -27,11 +31,15 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <table:table><table:table-column table:style-name="Shared"/><table:table-column table:style-name="Fixed"/>
-        <table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>"""
+        <table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>
+        """
     const Styles = """
+
         <styles><style name="Shared" family="table-column"><table-column-properties column-width="1cm" rel-column-width="3*"/></style>
-        <style name="Fixed" family="table-column"><table-column-properties column-width="9cm"/></style></styles>"""
+        <style name="Fixed" family="table-column"><table-column-properties column-width="9cm"/></style></styles>
+        """
     let path = odtTestPackage(Source, styles: Styles)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
@@ -48,9 +56,13 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(html, "box-sizing:border-box;min-height:25.512pt;"))
 
     const Source = """
-        <table:table><table:table-row table:style-name="Optimal"><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table>"""
+
+        <table:table><table:table-row table:style-name="Optimal"><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row></table:table>
+        """
     const Styles = """
-        <styles><style name="Optimal" family="table-row"><table-row-properties row-height="1cm" use-optimal-row-height="true"/></style></styles>"""
+
+        <styles><style name="Optimal" family="table-row"><table-row-properties row-height="1cm" use-optimal-row-height="true"/></style></styles>
+        """
     let path = odtTestPackage(Source, styles: Styles)
     defer discard catch File.delete(path)
     let optimal = expect Odt.Document.load(path)
@@ -106,13 +118,15 @@ private func cellMarkup(html: string, text: string)->string
 }
 
 private const EdgeStyles = """
+
     <styles><style name="Plain" family="table"><table-properties width="8cm"/></style>
     <style name="Apart" family="table"><table-properties width="8cm" border-model="separating"/></style>
     <style name="Back" family="table"><table-properties width="8cm" writing-mode="rl-tb"/></style>
     <style name="Thin" family="table-cell"><table-cell-properties border="0.75pt solid #000000"/></style>
     <style name="Wide" family="table-cell"><table-cell-properties border="3pt solid #c00000"/></style>
     <style name="Twin" family="table-cell"><table-cell-properties border="3pt double-thin #0000c0"/></style>
-    <style name="Bare" family="table-cell"><table-cell-properties border="none"/></style></styles>"""
+    <style name="Bare" family="table-cell"><table-cell-properties border="none"/></style></styles>
+    """
 
 // Two cells share one line: the wider one, or the double one at equal widths.
 #test
@@ -157,11 +171,13 @@ private const EdgeStyles = """
 #test
 {
     const Source = """
+
         <table:table><table:table-row>
         <table:table-cell table:style-name="Bare" table:number-rows-spanned="2"><text:p>tall</text:p></table:table-cell>
         <table:table-cell table:style-name="Wide"><text:p>one</text:p></table:table-cell></table:table-row>
         <table:table-row><table:covered-table-cell/>
-        <table:table-cell table:style-name="Bare"><text:p>two</text:p></table:table-cell></table:table-row></table:table>"""
+        <table:table-cell table:style-name="Bare"><text:p>two</text:p></table:table-cell></table:table-row></table:table>
+        """
     let path = odtTestPackage(Source, styles: EdgeStyles)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
@@ -175,11 +191,13 @@ private const EdgeStyles = """
 #test
 {
     const Source = """
+
         <table:table><table:table-row>
         <table:table-cell table:number-rows-spanned="101"><text:p>tall</text:p></table:table-cell>
         <table:table-cell table:number-columns-spanned="2" table:number-columns-repeated="50"><text:p>pair</text:p></table:table-cell></table:table-row>
         <table:table-row table:number-rows-repeated="100"><table:covered-table-cell/>
-        <table:table-cell table:number-columns-spanned="100"><text:p>wide</text:p></table:table-cell></table:table-row></table:table>"""
+        <table:table-cell table:number-columns-spanned="100"><text:p>wide</text:p></table:table-cell></table:table-row></table:table>
+        """
     let path = odtTestPackage(Source)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
@@ -201,11 +219,13 @@ private const EdgeStyles = """
 #test
 {
     const Source = """
+
         <table:table><table:table-row><table:table-cell table:style-name="Thin">
         <table:table table:is-sub-table="true"><table:table-row>
         <table:table-cell table:style-name="Thin"><text:p>one</text:p></table:table-cell>
         <table:table-cell table:style-name="Thin"><text:p>two</text:p></table:table-cell></table:table-row></table:table>
-        </table:table-cell></table:table-row></table:table>"""
+        </table:table-cell></table:table-row></table:table>
+        """
     let path = odtTestPackage(Source, styles: EdgeStyles)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)

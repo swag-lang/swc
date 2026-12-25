@@ -126,22 +126,26 @@ impl TestPackage
 }
 
 // The relationships of a package whose root model is not at the usual place.
-const TestRelationships3mf = """<?xml version="1.0" encoding="UTF-8"?>
-                                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                                  <Relationship Target="/Metadata/thumbnail.png" Id="rel0" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>
-                                  <Relationship Target="/3D/main.model" Id="rel1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
-                                </Relationships>"""
+const TestRelationships3mf = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Target="/Metadata/thumbnail.png" Id="rel0" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>
+      <Relationship Target="/3D/main.model" Id="rel1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+    </Relationships>
+    """
 
 // Returns a model part. `attributes` are added to its root element.
 func modelPart3mf(attributes, resources, build: string)->String
 {
-    return Format.toString("""<?xml version="1.0" encoding="UTF-8"?>
-                              <model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" %>
-                                <metadata name="Title">A &amp; B <![CDATA[ </model> ]]></metadata>
-                                <!-- <object id="1"/> -->
-                                <resources>%</resources>
-                                <build>%</build>
-                              </model>""", attributes, resources, build)
+    return Format.toString("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" %>
+          <metadata name="Title">A &amp; B <![CDATA[ </model> ]]></metadata>
+          <!-- <object id="1"/> -->
+          <resources>%</resources>
+          <build>%</build>
+        </model>
+        """, attributes, resources, build)
 }
 
 // Returns a package that holds `model` as its root model.
@@ -154,14 +158,18 @@ func package3mf(model: string, deflate: bool = false)->Array!{u8}
 }
 
 // A right triangle with legs of `10` units along X and Y, facing Z.
-const TriangleMesh3mf = """<mesh><vertices>
-                             <vertex x="0" y="0" z="0"/><vertex x="1e1" y="0" z="0"/><vertex x="0" y="+10" z=".0"/>
-                           </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>"""
+const TriangleMesh3mf = """
+    <mesh><vertices>
+      <vertex x="0" y="0" z="0"/><vertex x="1e1" y="0" z="0"/><vertex x="0" y="+10" z=".0"/>
+    </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>
+    """
 
 // The same triangle, whose corners read three properties of the group 9.
-const ColoredMesh3mf = """<mesh><vertices>
-                            <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/>
-                          </vertices><triangles><triangle v1="0" v2="1" v3="2" pid="9" p1="0" p2="1" p3="2"/></triangles></mesh>"""
+const ColoredMesh3mf = """
+    <mesh><vertices>
+      <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/>
+    </vertices><triangles><triangle v1="0" v2="1" v3="2" pid="9" p1="0" p2="1" p3="2"/></triangles></mesh>
+    """
 
 // Imports `model` as the root of a package.
 func load3mf(model: string, options: ImportOptions = {})->Scene fail

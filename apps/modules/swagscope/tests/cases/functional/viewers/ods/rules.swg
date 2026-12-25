@@ -32,11 +32,13 @@ private func ruleFill(sheet: *const Xlsx.Sheet, row, column: u32)->u32
 }
 
 private const RuleStyles = """
+
     <automatic-styles>
-      <style style:name="Hit_20_One" style:display-name="Hit One" style:family="table-cell">
-        <table-cell-properties background-color="#ffeb9c"/><text-properties color="#9c0006" font-weight="bold"/></style>
-      <style style:name="Two" style:family="table-cell"><table-cell-properties background-color="#c6efce"/></style>
-    </automatic-styles>"""
+    <style style:name="Hit_20_One" style:display-name="Hit One" style:family="table-cell">
+    <table-cell-properties background-color="#ffeb9c"/><text-properties color="#9c0006" font-weight="bold"/></style>
+    <style style:name="Two" style:family="table-cell"><table-cell-properties background-color="#c6efce"/></style>
+    </automatic-styles>
+    """
 
 // Calc's gallery of rules shows what the same workbook shows as XLSX.
 #test
@@ -106,51 +108,53 @@ private const RuleStyles = """
 #test
 {
     let book  = rulesWorkbook(Format.toString("""
+
         <document-content>%<body><spreadsheet><table table:name="Q1 'x'.y">
-          <table-row>
-            <table-cell office:value-type="float" office:value="3"><p>3</p></table-cell>
-            <table-cell office:value-type="float" office:value="5"><p>5</p></table-cell>
-            <table-cell office:value-type="string"><p>Alpha</p></table-cell>
-            <table-cell office:value-type="string" office:string-value="" calcext:value-type="error"><p>#N/A</p></table-cell>
-            <table-cell office:value-type="float" office:value="7"><p>7</p></table-cell>
-            <table-cell office:value-type="float" office:value="7"><p>7</p></table-cell>
-            <table-cell office:value-type="date" office:date-value="2026-12-22"><p>x</p></table-cell>
-          </table-row>
-          <table-row>
-            <table-cell office:value-type="float" office:value="9"><p>9</p></table-cell>
-            <table-cell office:value-type="float" office:value="4"><p>4</p></table-cell>
-            <table-cell office:value-type="string"><p>say "hi"</p></table-cell>
-            <table-cell office:value-type="string"><p>fine</p></table-cell>
-            <table-cell office:value-type="float" office:value="7"><p>7</p></table-cell>
-            <table-cell office:value-type="float" office:value="8"><p>8</p></table-cell>
-            <table-cell office:value-type="date" office:date-value="2026-12-19T12:00:00"><p>x</p></table-cell>
-          </table-row>
-          <calcext:conditional-formats>
-            <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.A1:'Q1 ''x''.y'.A2">
-              <calcext:condition calcext:apply-style-name="Hit One" calcext:value="&gt;8" calcext:base-cell-address="'Q1 ''x''.y'.A1"/>
-              <calcext:condition calcext:apply-style-name="Two" calcext:value="between(1,10)" calcext:base-cell-address="'Q1 ''x''.y'.A1"/>
-            </calcext:conditional-format>
-            <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.B2:'Q1 ''x''.y'.B2 'Q1 ''x''.y'.B1">
-              <calcext:condition calcext:apply-style-name="Two" calcext:value="formula-is([.B1]&gt;[.A1])" calcext:base-cell-address="'Q1 ''x''.y'.B1"/>
-            </calcext:conditional-format>
-            <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.C1:'Q1 ''x''.y'.C2">
-              <calcext:condition calcext:apply-style-name="Two" calcext:value="begins-with(&quot;al&quot;)" calcext:base-cell-address="'Q1 ''x''.y'.C1"/>
-              <calcext:condition calcext:apply-style-name="Hit One" calcext:value="=&quot;say &quot;hi&quot;&quot;" calcext:base-cell-address="'Q1 ''x''.y'.C1"/>
-            </calcext:conditional-format>
-            <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.D1:'Q1 ''x''.y'.D2">
-              <calcext:condition calcext:apply-style-name="Hit One" calcext:value="is-error" calcext:base-cell-address="'Q1 ''x''.y'.D1"/>
-              <calcext:condition calcext:apply-style-name="Two" calcext:value="is-no-error" calcext:base-cell-address="'Q1 ''x''.y'.D1"/>
-            </calcext:conditional-format>
-            <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.E1:'Q1 ''x''.y'.F2">
-              <calcext:condition calcext:apply-style-name="Two" calcext:value="unique" calcext:base-cell-address="'Q1 ''x''.y'.E1"/>
-              <calcext:condition calcext:apply-style-name="Hit One" calcext:value="duplicate" calcext:base-cell-address="'Q1 ''x''.y'.E1"/>
-            </calcext:conditional-format>
-            <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.G1:'Q1 ''x''.y'.G2">
-              <calcext:date-is calcext:style="Hit One" calcext:date="yesterday"/>
-              <calcext:date-is calcext:style="Two" calcext:date="last-week"/>
-            </calcext:conditional-format>
-          </calcext:conditional-formats>
-        </table></spreadsheet></body></document-content>""", RuleStyles))
+        <table-row>
+        <table-cell office:value-type="float" office:value="3"><p>3</p></table-cell>
+        <table-cell office:value-type="float" office:value="5"><p>5</p></table-cell>
+        <table-cell office:value-type="string"><p>Alpha</p></table-cell>
+        <table-cell office:value-type="string" office:string-value="" calcext:value-type="error"><p>#N/A</p></table-cell>
+        <table-cell office:value-type="float" office:value="7"><p>7</p></table-cell>
+        <table-cell office:value-type="float" office:value="7"><p>7</p></table-cell>
+        <table-cell office:value-type="date" office:date-value="2026-12-22"><p>x</p></table-cell>
+        </table-row>
+        <table-row>
+        <table-cell office:value-type="float" office:value="9"><p>9</p></table-cell>
+        <table-cell office:value-type="float" office:value="4"><p>4</p></table-cell>
+        <table-cell office:value-type="string"><p>say "hi"</p></table-cell>
+        <table-cell office:value-type="string"><p>fine</p></table-cell>
+        <table-cell office:value-type="float" office:value="7"><p>7</p></table-cell>
+        <table-cell office:value-type="float" office:value="8"><p>8</p></table-cell>
+        <table-cell office:value-type="date" office:date-value="2026-12-19T12:00:00"><p>x</p></table-cell>
+        </table-row>
+        <calcext:conditional-formats>
+        <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.A1:'Q1 ''x''.y'.A2">
+        <calcext:condition calcext:apply-style-name="Hit One" calcext:value="&gt;8" calcext:base-cell-address="'Q1 ''x''.y'.A1"/>
+        <calcext:condition calcext:apply-style-name="Two" calcext:value="between(1,10)" calcext:base-cell-address="'Q1 ''x''.y'.A1"/>
+        </calcext:conditional-format>
+        <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.B2:'Q1 ''x''.y'.B2 'Q1 ''x''.y'.B1">
+        <calcext:condition calcext:apply-style-name="Two" calcext:value="formula-is([.B1]&gt;[.A1])" calcext:base-cell-address="'Q1 ''x''.y'.B1"/>
+        </calcext:conditional-format>
+        <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.C1:'Q1 ''x''.y'.C2">
+        <calcext:condition calcext:apply-style-name="Two" calcext:value="begins-with(&quot;al&quot;)" calcext:base-cell-address="'Q1 ''x''.y'.C1"/>
+        <calcext:condition calcext:apply-style-name="Hit One" calcext:value="=&quot;say &quot;hi&quot;&quot;" calcext:base-cell-address="'Q1 ''x''.y'.C1"/>
+        </calcext:conditional-format>
+        <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.D1:'Q1 ''x''.y'.D2">
+        <calcext:condition calcext:apply-style-name="Hit One" calcext:value="is-error" calcext:base-cell-address="'Q1 ''x''.y'.D1"/>
+        <calcext:condition calcext:apply-style-name="Two" calcext:value="is-no-error" calcext:base-cell-address="'Q1 ''x''.y'.D1"/>
+        </calcext:conditional-format>
+        <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.E1:'Q1 ''x''.y'.F2">
+        <calcext:condition calcext:apply-style-name="Two" calcext:value="unique" calcext:base-cell-address="'Q1 ''x''.y'.E1"/>
+        <calcext:condition calcext:apply-style-name="Hit One" calcext:value="duplicate" calcext:base-cell-address="'Q1 ''x''.y'.E1"/>
+        </calcext:conditional-format>
+        <calcext:conditional-format calcext:target-range-address="'Q1 ''x''.y'.G1:'Q1 ''x''.y'.G2">
+        <calcext:date-is calcext:style="Hit One" calcext:date="yesterday"/>
+        <calcext:date-is calcext:style="Two" calcext:date="last-week"/>
+        </calcext:conditional-format>
+        </calcext:conditional-formats>
+        </table></spreadsheet></body></document-content>
+        """, RuleStyles))
     let sheet = ref book.sheets[0]
     Swag.require(not sheet.simplifiedStyles and sheet.visualRules.count == 11)
     Swag.require(ruleFill(sheet, 0, 0) == 0xFFC6EFCE and ruleFill(sheet, 1, 0) == 0xFFFFEB9C)
@@ -188,12 +192,14 @@ private const RuleStyles = """
     for period in periods
     {
         let book = rulesWorkbook(Format.toString("""
+
             <document-content>%<body><spreadsheet><table table:name="Days"><table-row>
-              <table-cell office:value-type="date" office:date-value="%"><p>a</p></table-cell>
-              <table-cell office:value-type="date" office:date-value="%"><p>b</p></table-cell>
+            <table-cell office:value-type="date" office:date-value="%"><p>a</p></table-cell>
+            <table-cell office:value-type="date" office:date-value="%"><p>b</p></table-cell>
             </table-row><calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="Days.A1:Days.B1">
-              <calcext:date-is calcext:style="Two" calcext:date="%"/>
-            </calcext:conditional-format></calcext:conditional-formats></table></spreadsheet></body></document-content>""",
+            <calcext:date-is calcext:style="Two" calcext:date="%"/>
+            </calcext:conditional-format></calcext:conditional-formats></table></spreadsheet></body></document-content>
+            """,
                                                  RuleStyles,
                                                  period.inside,
                                                  period.outside,
@@ -216,10 +222,12 @@ private const RuleStyles = """
                  "<calcext:data-bar calcext:positive-color='#0000ff'><calcext:formatting-entry calcext:value='SUM([.A1:.A2])' calcext:type='formula'/><calcext:formatting-entry calcext:value='0' calcext:type='maximum'/></calcext:data-bar>"]
     {
         let book = rulesWorkbook(Format.toString("""
+
             <document-content>%<body><spreadsheet><table table:name="Plan">
-              <table-row><table-cell office:value-type="float" office:value="3"><p>3</p></table-cell></table-row>
-              <calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="Plan.A1:Plan.A2">%</calcext:conditional-format></calcext:conditional-formats>
-            </table></spreadsheet></body></document-content>""", RuleStyles, rule))
+            <table-row><table-cell office:value-type="float" office:value="3"><p>3</p></table-cell></table-row>
+            <calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="Plan.A1:Plan.A2">%</calcext:conditional-format></calcext:conditional-formats>
+            </table></spreadsheet></body></document-content>
+            """, RuleStyles, rule))
         Swag.require(book.sheets[0].simplifiedStyles)
     }
 }
@@ -228,17 +236,19 @@ private const RuleStyles = """
 #test
 {
     let book  = rulesWorkbook("""
+
         <document-content><body><spreadsheet><table table:name="Plan">
-          <table-row><table-cell office:value-type="float" office:value="0"/><table-cell office:value-type="float" office:value="30"/></table-row>
-          <table-row><table-cell office:value-type="float" office:value="10"/></table-row>
-          <table-row><table-cell office:value-type="float" office:value="40"/></table-row>
-          <calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="Plan.A1:Plan.A3">
-            <calcext:data-bar calcext:max-length="80" calcext:positive-color="#0000ff" calcext:negative-color="#ff0000" calcext:gradient="false">
-              <calcext:formatting-entry calcext:value="25" calcext:type="percent"/><calcext:formatting-entry calcext:value="[$Plan.$B$1]" calcext:type="formula"/></calcext:data-bar>
-            <calcext:data-bar calcext:positive-color="#0000ff" calcext:show-value="false">
-              <calcext:formatting-entry calcext:value="50" calcext:type="percentile"/><calcext:formatting-entry calcext:value="0" calcext:type="auto-maximum"/></calcext:data-bar>
-          </calcext:conditional-format></calcext:conditional-formats>
-        </table></spreadsheet></body></document-content>""")
+        <table-row><table-cell office:value-type="float" office:value="0"/><table-cell office:value-type="float" office:value="30"/></table-row>
+        <table-row><table-cell office:value-type="float" office:value="10"/></table-row>
+        <table-row><table-cell office:value-type="float" office:value="40"/></table-row>
+        <calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="Plan.A1:Plan.A3">
+        <calcext:data-bar calcext:max-length="80" calcext:positive-color="#0000ff" calcext:negative-color="#ff0000" calcext:gradient="false">
+        <calcext:formatting-entry calcext:value="25" calcext:type="percent"/><calcext:formatting-entry calcext:value="[$Plan.$B$1]" calcext:type="formula"/></calcext:data-bar>
+        <calcext:data-bar calcext:positive-color="#0000ff" calcext:show-value="false">
+        <calcext:formatting-entry calcext:value="50" calcext:type="percentile"/><calcext:formatting-entry calcext:value="0" calcext:type="auto-maximum"/></calcext:data-bar>
+        </calcext:conditional-format></calcext:conditional-formats>
+        </table></spreadsheet></body></document-content>
+        """)
     let sheet = ref book.sheets[0]
     Swag.require(sheet.dataBars.count == 2 and not sheet.simplifiedStyles)
     let first = sheet.dataBars[0]
@@ -260,16 +270,18 @@ private const RuleStyles = """
 #test
 {
     const Mapped = """
+
         <document-content><automatic-styles>
-          <style style:name="Two" style:family="table-cell"><table-cell-properties background-color="#c6efce"/></style>
-          <style style:name="ce1" style:family="table-cell"><style:map style:condition="cell-content()&gt;40" style:apply-style-name="Two" style:base-cell-address="Plan.A1"/>
-            <style:map style:condition="cell-content-is-between(10,30)" style:apply-style-name="Two" style:base-cell-address="Plan.A1"/></style>
+        <style style:name="Two" style:family="table-cell"><table-cell-properties background-color="#c6efce"/></style>
+        <style style:name="ce1" style:family="table-cell"><style:map style:condition="cell-content()&gt;40" style:apply-style-name="Two" style:base-cell-address="Plan.A1"/>
+        <style:map style:condition="cell-content-is-between(10,30)" style:apply-style-name="Two" style:base-cell-address="Plan.A1"/></style>
         </automatic-styles><body><spreadsheet><table table:name="Plan"><table-column table:default-cell-style-name="ce1"/>
-          <table-row><table-cell office:value-type="float" office:value="50"><p>50</p></table-cell><table-cell office:value-type="float" office:value="50"><p>50</p></table-cell></table-row>
-          <table-row><table-cell office:value-type="float" office:value="35"><p>35</p></table-cell></table-row>
-          <table-row><table-cell table:style-name="ce1" office:value-type="float" office:value="20"><p>20</p></table-cell></table-row>
-          %
-        </table></spreadsheet></body></document-content>"""
+        <table-row><table-cell office:value-type="float" office:value="50"><p>50</p></table-cell><table-cell office:value-type="float" office:value="50"><p>50</p></table-cell></table-row>
+        <table-row><table-cell office:value-type="float" office:value="35"><p>35</p></table-cell></table-row>
+        <table-row><table-cell table:style-name="ce1" office:value-type="float" office:value="20"><p>20</p></table-cell></table-row>
+        %
+        </table></spreadsheet></body></document-content>
+        """
     let book  = rulesWorkbook(Format.toString(Mapped, ""))
     let sheet = ref book.sheets[0]
     Swag.require(sheet.visualRules.count == 2 and not sheet.simplifiedStyles)
@@ -277,9 +289,11 @@ private const RuleStyles = """
     Swag.require(not ruleFill(sheet, 1, 0) and ruleFill(sheet, 2, 0) == 0xFFC6EFCE)
 
     let copied = rulesWorkbook(Format.toString(Mapped, """
+
         <calcext:conditional-formats><calcext:conditional-format calcext:target-range-address="Plan.A1:Plan.A3">
-          <calcext:condition calcext:apply-style-name="Two" calcext:value="&gt;40" calcext:base-cell-address="Plan.A1"/>
-        </calcext:conditional-format></calcext:conditional-formats>"""))
+        <calcext:condition calcext:apply-style-name="Two" calcext:value="&gt;40" calcext:base-cell-address="Plan.A1"/>
+        </calcext:conditional-format></calcext:conditional-formats>
+        """))
     Swag.require(copied.sheets[0].visualRules.count == 1 and not copied.sheets[0].simplifiedStyles)
     Swag.require(not ruleFill(ref copied.sheets[0], 2, 0))
 }
@@ -288,28 +302,30 @@ private const RuleStyles = """
 #test
 {
     let book  = rulesWorkbook("""
+
         <document-content><body><spreadsheet>
-          <content-validations>
-            <content-validation table:name="own" table:condition="of:cell-content-is-in-list(&quot;a;b &quot;&quot;q&quot;&quot;&quot;;&quot;c, d&quot;;5)" table:base-cell-address="Plan.A1"/>
-            <content-validation table:name="sorted" table:condition="of:cell-content-is-in-list(&quot;pear&quot;;&quot;10&quot;;&quot;Apple&quot;;&quot;9&quot;)" table:display-list="sort-ascending"/>
-            <content-validation table:name="hidden" table:condition="of:cell-content-is-in-list(&quot;x&quot;)" table:display-list="no"/>
-            <content-validation table:name="whole" table:condition="of:cell-content-is-whole-number() and cell-content()&gt;1"/>
-            <content-validation table:name="fixed" table:condition="of:cell-content-is-in-list([$'List ''s'.$A$1:.$A$3])" table:display-list="sort-ascending" table:base-cell-address="Plan.A2"/>
-            <content-validation table:name="row" table:condition="of:cell-content-is-in-list([.B4:.C4])" table:base-cell-address="Plan.A4"/>
-            <content-validation table:name="named" table:condition="of:cell-content-is-in-list(Picks)" table:base-cell-address="Plan.A6"/>
-          </content-validations>
-          <table table:name="Plan">
-            <table-row><table-cell table:content-validation-name="own"/><table-cell table:content-validation-name="sorted"/><table-cell table:content-validation-name="hidden"/><table-cell table:content-validation-name="whole"/></table-row>
-            <table-row table:number-rows-repeated="2"><table-cell table:content-validation-name="fixed"/></table-row>
-            <table-row><table-cell table:content-validation-name="row"/><table-cell><p>r4</p></table-cell><table-cell><p>s4</p></table-cell></table-row>
-            <table-row><table-cell table:content-validation-name="row"/><table-cell><p>r5</p></table-cell><table-cell><p>s5</p></table-cell></table-row>
-            <table-row><table-cell table:content-validation-name="named"/></table-row>
-          </table>
-          <table table:name="List 's">
-            <table-row><table-cell><p>two</p></table-cell></table-row><table-row><table-cell><p>One</p></table-cell></table-row><table-row><table-cell><p>three</p></table-cell></table-row>
-          </table>
-          <named-expressions><named-range table:name="Picks" table:base-cell-address="Plan.A1" table:cell-range-address="$'List ''s'.$A$1:.$A$3"/></named-expressions>
-        </spreadsheet></body></document-content>""")
+        <content-validations>
+        <content-validation table:name="own" table:condition="of:cell-content-is-in-list(&quot;a;b &quot;&quot;q&quot;&quot;&quot;;&quot;c, d&quot;;5)" table:base-cell-address="Plan.A1"/>
+        <content-validation table:name="sorted" table:condition="of:cell-content-is-in-list(&quot;pear&quot;;&quot;10&quot;;&quot;Apple&quot;;&quot;9&quot;)" table:display-list="sort-ascending"/>
+        <content-validation table:name="hidden" table:condition="of:cell-content-is-in-list(&quot;x&quot;)" table:display-list="no"/>
+        <content-validation table:name="whole" table:condition="of:cell-content-is-whole-number() and cell-content()&gt;1"/>
+        <content-validation table:name="fixed" table:condition="of:cell-content-is-in-list([$'List ''s'.$A$1:.$A$3])" table:display-list="sort-ascending" table:base-cell-address="Plan.A2"/>
+        <content-validation table:name="row" table:condition="of:cell-content-is-in-list([.B4:.C4])" table:base-cell-address="Plan.A4"/>
+        <content-validation table:name="named" table:condition="of:cell-content-is-in-list(Picks)" table:base-cell-address="Plan.A6"/>
+        </content-validations>
+        <table table:name="Plan">
+        <table-row><table-cell table:content-validation-name="own"/><table-cell table:content-validation-name="sorted"/><table-cell table:content-validation-name="hidden"/><table-cell table:content-validation-name="whole"/></table-row>
+        <table-row table:number-rows-repeated="2"><table-cell table:content-validation-name="fixed"/></table-row>
+        <table-row><table-cell table:content-validation-name="row"/><table-cell><p>r4</p></table-cell><table-cell><p>s4</p></table-cell></table-row>
+        <table-row><table-cell table:content-validation-name="row"/><table-cell><p>r5</p></table-cell><table-cell><p>s5</p></table-cell></table-row>
+        <table-row><table-cell table:content-validation-name="named"/></table-row>
+        </table>
+        <table table:name="List 's">
+        <table-row><table-cell><p>two</p></table-cell></table-row><table-row><table-cell><p>One</p></table-cell></table-row><table-row><table-cell><p>three</p></table-cell></table-row>
+        </table>
+        <named-expressions><named-range table:name="Picks" table:base-cell-address="Plan.A1" table:cell-range-address="$'List ''s'.$A$1:.$A$3"/></named-expressions>
+        </spreadsheet></body></document-content>
+        """)
     let sheet = ref book.sheets[0]
     Swag.require(not sheet.simplifiedStyles and sheet.validationLists.count == 6)
 
@@ -340,10 +356,12 @@ private const RuleStyles = """
 #test
 {
     let book = rulesWorkbook("""
+
         <document-content><body><spreadsheet><content-validations>
-          <content-validation table:name="computed" table:condition="of:cell-content-is-in-list(OFFSET([.A1];1;0;3;1))"/>
+        <content-validation table:name="computed" table:condition="of:cell-content-is-in-list(OFFSET([.A1];1;0;3;1))"/>
         </content-validations><table table:name="Plan"><table-row><table-cell table:content-validation-name="computed"/></table-row></table>
-        </spreadsheet></body></document-content>""")
+        </spreadsheet></body></document-content>
+        """)
     Swag.require(book.sheets[0].validationLists.count == 1 and book.sheets[0].simplifiedStyles)
 }
 
@@ -351,13 +369,15 @@ private const RuleStyles = """
 #test
 {
     let book  = rulesWorkbook("""
+
         <document-content><body><spreadsheet><table table:name="Plan">
-          <table-row><table-cell office:value-type="float" office:value="3"><p>3</p></table-cell></table-row>
-          <calcext:sparkline-groups><calcext:sparkline-group calcext:type="column" calcext:color-series="#112233"><calcext:sparklines>
-            <calcext:sparkline calcext:cell-address="Plan.D7" calcext:data-range="Plan.A1:Plan.A3"/>
-            <calcext:sparkline calcext:cell-address="Plan.D8" calcext:data-range="Gone.A1:Gone.A3"/>
-          </calcext:sparklines></calcext:sparkline-group></calcext:sparkline-groups>
-        </table></spreadsheet></body></document-content>""")
+        <table-row><table-cell office:value-type="float" office:value="3"><p>3</p></table-cell></table-row>
+        <calcext:sparkline-groups><calcext:sparkline-group calcext:type="column" calcext:color-series="#112233"><calcext:sparklines>
+        <calcext:sparkline calcext:cell-address="Plan.D7" calcext:data-range="Plan.A1:Plan.A3"/>
+        <calcext:sparkline calcext:cell-address="Plan.D8" calcext:data-range="Gone.A1:Gone.A3"/>
+        </calcext:sparklines></calcext:sparkline-group></calcext:sparkline-groups>
+        </table></spreadsheet></body></document-content>
+        """)
     let sheet = ref book.sheets[0]
     Swag.require(sheet.sparklines.count == 2 and sheet.simplifiedStyles)
     Swag.require(sheet.rowCount == 8 and sheet.columns.count == 4)

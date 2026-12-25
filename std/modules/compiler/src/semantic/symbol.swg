@@ -22,6 +22,7 @@ enum SymbolKind: u8
     Global             // A global variable
     Function           // A function; overloads follow each other
     Attribute          // An attribute; overloads follow each other
+    Group              // A group, which gives one name to a list of clauses
 }
 
 // Holds one declaration that can be referred to by name.
@@ -69,6 +70,7 @@ enum FunctionKind: u8
     Judged        // Written by the compiler: runs a test, which fails after it when one of its checks did
     Attribute     // An attribute, which has parameters and nothing else
     Prototype     // A method that an interface declares without a body, and that nothing writes
+    Group         // A list of clauses `ends any`, with `Swag.EndsGroup`, which nothing can call
 }
 
 // Holds a function without a body, until every other name is known.
@@ -119,7 +121,7 @@ struct FunctionInfo
     hasConstraints: bool              // Has a `where`
     hasConditions:  bool              // A part of it depends on the arguments, and each call tests it. Known once `verdict` is
     isRightShape:   bool              // An operator was told what it is
-    verdict:        ResolveState      // Whether its constraints were checked, and accept it
+    verdict:        ResolveState      // Whether its constraints were checked, and accept it. For a group, whether its clauses were read
     symbol:         SymbolId          // Name, or zero
     container:      SymbolId          // Scope its body looks names up in
     unit:           u32               // Source that holds it

@@ -4,9 +4,11 @@ using Core, Core.Math, Pixel, Pdf
 #test
 {
     const Definition = """
+
         << /ShadingType 3 /ColorSpace /DeviceGray /BBox [0 0 40 40]
-           /Coords [15 15 5 15 15 20] /Extend [true true]
-           /Function << /FunctionType 2 /Domain [0 1] /N 1 /C0 [0.2] /C1 [0.8] >> >>
+        /Coords [15 15 5 15 15 20] /Extend [true true]
+        /Function << /FunctionType 2 /Domain [0 1] /N 1 /C0 [0.2] /C1 [0.8] >> >>
+
         """
     const Content    = "q 25 0 95 100 re W n 2 0 0 2 20 10 cm /R sh Q"
     var extra: Array!{u8}
@@ -31,9 +33,11 @@ using Core, Core.Math, Pixel, Pdf
 #test
 {
     const Definition = """
+
         << /ShadingType 3 /ColorSpace /DeviceGray /BBox [10 10 90 90]
-           /Coords [50 50 0 50 50 50] /Extend [true true]
-           /Function << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1] /C1 [0] >> >>
+        /Coords [50 50 0 50 50 50] /Extend [true true]
+        /Function << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1] /C1 [0] >> >>
+
         """
     const Form       = "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /I true /CS /DeviceGray >> /Resources << /Shading << /R 7 0 R >> >>"
     const Content    = "/M gs 0 g 0 0 100 100 re f"

@@ -6,6 +6,7 @@ const Command = "build --module app -od out -bc release"
 
 // Functions that the optimizer copies, computes, and gives constants to, with addresses, tables and recursive calls.
 const Start = """
+
     const Names = ["one", "two", "three"]
     const Table: [6] s32 = [1, 2, 3, 5, 8, 13]
     var g_Left, g_Right: s32
@@ -14,10 +15,10 @@ const Start = """
     func small(p: *Point)->s32 => p.x + p.y
     func large(p: *Point, k: s32)->s32
     {
-        var sum: s32
-        for i in k { sum += Table[i] * small(p); }
-        // What can stop the program keeps its place in the sources.
-        return sum / p.y
+    var sum: s32
+    for i in k { sum += Table[i] * small(p); }
+    // What can stop the program keeps its place in the sources.
+    return sum / p.y
     }
     func fibonacci(n: s32)->s32 => n < 2 ? n : fibonacci(n - 1) + fibonacci(n - 2)
     func even(n: s32)->bool => n == 0 ? true : odd(n - 1)
@@ -25,18 +26,21 @@ const Start = """
     func apply(call: func(s32)->s32, n: s32)->s32 => call(n) + call(n + 1)
     func area(it: *const Setting)->s32 => it.width * it.height
     func left(n: s32) { g_Left += n; g_Right -= n; }
+
     """
 
 const End = """
+
     #main
     {
-        var p = Point{3, 4}
-        var setting: Setting
-        left(2)
-        Swag.print(area(ref setting), " ", setting.ratio, " ", setting.name, "\\n")
-        Swag.print(large(ref p, 5), " ", fibonacci(10), " ", fibonacci(p.x), " ", even(p.y), " ")
-        Swag.print(apply(func(n) => n * 3, 2), " ", Names[p.x - 1], " ", g_Left, " ", g_Right, "\\n")
+    var p = Point{3, 4}
+    var setting: Setting
+    left(2)
+    Swag.print(area(ref setting), " ", setting.ratio, " ", setting.name, "\\n")
+    Swag.print(large(ref p, 5), " ", fibonacci(10), " ", fibonacci(p.x), " ", even(p.y), " ")
+    Swag.print(apply(func(n) => n * 3, 2), " ", Names[p.x - 1], " ", g_Left, " ", g_Right, "\\n")
     }
+
     """
 
 // Compiles sources with what was kept, then with nothing, and requires the same file.
@@ -103,51 +107,55 @@ func replaced(text, from, by: string)->String
 #test
 {
     const Types = """
+
         struct Text { items: [64] u64; count: u64; }
         impl Text
         {
-            mtd add(value: u64) { .items[.count] = value; .count += 1; }
-            mtd opDrop() { .count = 0; }
+        mtd add(value: u64) { .items[.count] = value; .count += 1; }
+        mtd opDrop() { .count = 0; }
         }
         struct Inner { first: u64; }
         struct Names { count: u64; }
         struct Holder { inner: Inner; names: Names; }
         impl Inner
         {
-            mtd const walk(text: *Text, n: u32, names: *const Names, holder: *const Holder)
-            {
-                for i in n
-                {
-                    text.add(holder.pick(i).count)
-                    text.add(holder.pick(i / 2).count)
-                    text.add(holder.pick(i / 3).count)
-                }
-                text.add(names.count)
-            }
+        mtd const walk(text: *Text, n: u32, names: *const Names, holder: *const Holder)
+        {
+        for i in n
+        {
+        text.add(holder.pick(i).count)
+        text.add(holder.pick(i / 2).count)
+        text.add(holder.pick(i / 3).count)
+        }
+        text.add(names.count)
+        }
         }
         impl Holder
         {
-            mtd const pick(n: u32)->Text
-            {
-                var result: Text
-                .inner.walk(ref result, n, ref .names, me)
-                return result
-            }
+        mtd const pick(n: u32)->Text
+        {
+        var result: Text
+        .inner.walk(ref result, n, ref .names, me)
+        return result
         }
+        }
+
         """
     const Main  = """
+
         #[Swag.NoInline]
         func ask(holder: *const Holder, n: u32)->u64
         {
-            let text = holder.pick(n)
-            return text.items[0]
+        let text = holder.pick(n)
+        return text.items[0]
         }
         #main
         {
-            var holder: Holder
-            holder.names.count = 7
-            Swag.print(ask(ref holder, 0), "\\n")
+        var holder: Holder
+        holder.names.count = 7
+        Swag.print(ask(ref holder, 0), "\\n")
         }
+
         """
     var work: DriverWorkspace
     work.add("compiler", "1")

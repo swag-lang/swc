@@ -5,11 +5,13 @@ using Core, Viewers
 // Footnote prose preserves paragraph order, tabs, line breaks and escaped source text.
 #test
 {
-    let notes = expect Docx.FootnoteCatalog.parse("""<w:footnotes>
+    let notes = expect Docx.FootnoteCatalog.parse("""
+        <w:footnotes>
         <w:footnote w:id="1"><w:p><w:r><w:t>First &amp; foremost</w:t><w:tab/><w:t>note</w:t></w:r></w:p>
-            <w:p><w:r><w:t>Second paragraph</w:t><w:br/><w:t>continued</w:t></w:r></w:p></w:footnote>
+        <w:p><w:r><w:t>Second paragraph</w:t><w:br/><w:t>continued</w:t></w:r></w:p></w:footnote>
         <w:footnote w:id="2"><w:p><w:r><w:t>Later note</w:t></w:r></w:p></w:footnote>
-    </w:footnotes>""")
+        </w:footnotes>
+        """)
     let first = notes.lookup("1")
     let later = notes.lookup("2")
     Swag.require(first.found and not first.limited)
@@ -41,12 +43,14 @@ using Core, Viewers
 // Separator and continuation records are metadata, including their reserved negative IDs.
 #test
 {
-    let notes = expect Docx.FootnoteCatalog.parse("""<footnotes>
+    let notes = expect Docx.FootnoteCatalog.parse("""
+        <footnotes>
         <footnote type="separator" id="0"><p><r><t>ignore separator</t></r></p></footnote>
         <footnote type="continuationSeparator" id="1"><p><r><t>ignore continuation</t></r></p></footnote>
         <footnote type="continuationNotice" id="-2"><p><r><t>ignore notice</t></r></p></footnote>
         <footnote id="1"><p><r><t>Readable note</t></r></p></footnote>
-    </footnotes>""")
+        </footnotes>
+        """)
     Swag.require(not notes.lookup("0").found)
     Swag.require(not notes.lookup("-1").found)
     Swag.require(not notes.lookup("-2").found)
@@ -56,9 +60,11 @@ using Core, Viewers
 // Unsupported shapes keep note prose readable and disclose the simplified formatting.
 #test
 {
-    let notes = expect Docx.FootnoteCatalog.parse("""<footnotes>
+    let notes = expect Docx.FootnoteCatalog.parse("""
+        <footnotes>
         <footnote id="8"><p><r><t>Plain</t><rPr><b/></rPr></r></p><tbl/></footnote>
-    </footnotes>""")
+        </footnotes>
+        """)
     let note  = notes.lookup("8")
     Swag.require(note.found and note.limited and Utf8.contains(note.html, "Plain"))
 }
@@ -66,11 +72,13 @@ using Core, Viewers
 // Common direct emphasis in note runs is retained without a simplification notice.
 #test
 {
-    let notes = expect Docx.FootnoteCatalog.parse("""<footnotes>
+    let notes = expect Docx.FootnoteCatalog.parse("""
+        <footnotes>
         <footnote id="9"><p><r><rPr><b/><i/><u/></rPr><t>Bold &amp; styled</t></r>
-            <r><rPr><strike/></rPr><t> crossed</t></r>
-            <r><rPr><b val="0"/><u val="none"/></rPr><t> plain</t></r></p></footnote>
-    </footnotes>""")
+        <r><rPr><strike/></rPr><t> crossed</t></r>
+        <r><rPr><b val="0"/><u val="none"/></rPr><t> plain</t></r></p></footnote>
+        </footnotes>
+        """)
     let note  = notes.lookup("9")
     Swag.require(note.found and not note.limited, note.html)
     Swag.require(note.html == "<p style=\"margin:0 0 2pt;\"><b><i><u>Bold &amp; styled</u></i></b><s> crossed</s> plain</p>")
@@ -84,9 +92,11 @@ using Core, Viewers
     Swag.require(rootError.value() is Errors.InvalidFormatError)
 
     var duplicateError: Swag.Error
-    discard catch Docx.FootnoteCatalog.parse("""<footnotes>
+    discard catch Docx.FootnoteCatalog.parse("""
+        <footnotes>
         <footnote id="1"><p>first</p></footnote><footnote id="1"><p>duplicate</p></footnote>
-    </footnotes>""") into duplicateError
+        </footnotes>
+        """) into duplicateError
     Swag.require(duplicateError.value() is Errors.InvalidFormatError)
 
     var negativeError: Swag.Error

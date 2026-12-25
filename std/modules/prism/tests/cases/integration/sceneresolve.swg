@@ -3,16 +3,20 @@
 using Core, Core.Math, Pixel
 
 const EdgeVertex = """
+
     #version 450
     layout(location = 0) in vec2 position;
     void main() { gl_Position = vec4(position, 0.0, 1.0); }
+
     """
 
 const EdgeFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
     void main() { fragment = paint.color; }
+
     """
 
 // Size of the targets, in pixels.

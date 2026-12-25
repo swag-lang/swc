@@ -39,9 +39,11 @@ using Swag, Core
 #test
 {
     const Source = """
+
         <svg width="1in" height="36pt" viewBox="0 0 192 96">
-          <rect x="24" y="12" width="144" height="72" fill="#2468ac"/>
+        <rect x="24" y="12" width="144" height="72" fill="#2468ac"/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source)
     Swag.require(drawing.naturalSize() == Math.Vector2{96, 48})

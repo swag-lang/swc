@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 from PIL import Image
 
 import motion
@@ -16,19 +17,35 @@ class MotionTest(unittest.TestCase):
         def count(views):
             return sum(len(view.motions()) for view in views)
 
-        self.assertEqual(count(motion.views()), 52)
-        self.assertEqual(count(motion.views(motion.SAMPLES)), 70)
+        self.assertEqual(count(motion.views()), 58)
+        self.assertEqual(count(motion.views(motion.SAMPLES)), 76)
         views = list(motion.views(motion.SAMPLES, motion.SAMPLES))
-        self.assertEqual(count(views), 76)
-        self.assertEqual(len({v.file for v in views}), 36)
+        self.assertEqual(count(views), 82)
+        self.assertEqual(len({v.file for v in views}), 39)
         with Path(motion.__file__).with_name("reports").joinpath("gi-motion.csv").open() as file:
             rows = list(csv.DictReader(file))
-        self.assertEqual(len(rows), 76)
+        self.assertEqual(len(rows), 82)
         self.assertEqual({(r["scene"], r["motion"]) for r in rows},
                          {(v.name, m) for v in views for m in v.motions()})
         for row in rows:
             self.assertTrue(row["mean"])
             self.assertEqual(len(row["sha256"]), 64)
+
+    def test_turn_stripes(self):
+        # A smooth gradient and a periodic ripple can have the same mean.
+        x = np.arange(120, dtype=np.float32)
+        for scene in ("relay-silver", "uplink-gold"):
+            for amplitude in (0, 3):
+                def read(part, frame, rgb):
+                    self.assertEqual(part, "move")
+                    self.assertTrue(rgb)
+                    self.assertIn(frame, (22, 23))
+                    ripple = np.where((x // 16) % 2, amplitude, -amplitude)
+                    line = x + 32 + (ripple if frame == 22 else 0)
+                    return np.broadcast_to(line[None, :, None], (320, len(x), 3))
+
+                result = motion.local_checks(scene, "Turn", read)
+                self.assertAlmostEqual(result["stripe"], amplitude, places=4)
 
     def test_comparison(self):
         base = dict(scene="x", sha256="abc", error=1., gpu=10., bias=-1., mean=50.)

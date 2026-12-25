@@ -44,14 +44,16 @@ using Core, Pixel
 {
     var host: Testing.HeadlessHost
     let view = openHeadlessHtmlView(ref host, """
-<style>
-#box, #container, #scope { width: 40px }
-@supports (display: grid) { #box { width: 80px } }
-@supports (width: 1cqw) or (anchor-name: --a) { #box { width: 160px } }
-@container (min-width: 1px) { #container { width: 99px } }
-@scope (main) { #scope { width: 99px } }
-</style><div id="box"></div><div id="container"></div><div id="scope"></div>
-""", 400, 200)
+
+        <style>
+        #box, #container, #scope { width: 40px }
+        @supports (display: grid) { #box { width: 80px } }
+        @supports (width: 1cqw) or (anchor-name: --a) { #box { width: 160px } }
+        @container (min-width: 1px) { #container { width: 99px } }
+        @scope (main) { #scope { width: 99px } }
+        </style><div id="box"></div><div id="container"></div><div id="scope"></div>
+
+        """, 400, 200)
     func width(view: *HtmlView, id: string)->f32 => view.layout.constBox(view.boxOfNode(view.elementById(id))).content.width
     Swag.require(width(view, "box") == 80)
     Swag.require(width(view, "container") == 40 and width(view, "scope") == 40)

@@ -7,46 +7,48 @@ using Core
 {
     var work: DriverWorkspace
     work.add("e.swg", """
-enum First
-{
-    A = cast(s32, Second.C)
-    B
-    C = cast(s32, Third.A)
-    D = A
-}
 
-enum Second
-{
-    B = 5
-    C
-}
+        enum First
+        {
+        A = cast(s32, Second.C)
+        B
+        C = cast(s32, Third.A)
+        D = A
+        }
 
-enum Third
-{
-    A = 9
-    B = cast(s32, Second.B)
-}
+        enum Second
+        {
+        B = 5
+        C
+        }
 
-#main
-{
-    for value in First
-    {
+        enum Third
+        {
+        A = 9
+        B = cast(s32, Second.B)
+        }
+
+        #main
+        {
+        for value in First
+        {
         Swag.print(cast(s32, value), " ")
-    }
+        }
 
-    for value in Second
-    {
+        for value in Second
+        {
         Swag.print(cast(s32, value), " ")
-    }
+        }
 
-    for value in Third
-    {
+        for value in Third
+        {
         Swag.print(cast(s32, value), " ")
-    }
+        }
 
-    Swag.print(cast(s32, First.D), "\\n")
-}
-""")
+        Swag.print(cast(s32, First.D), "\\n")
+        }
+
+        """)
     let actual = work.run("run -f e.swg -od out --engine jit")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "6 7 9 6 5 6 9 5 6\n"), actual.toString())
 }

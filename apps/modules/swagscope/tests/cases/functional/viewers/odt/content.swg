@@ -81,18 +81,20 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <table:table>
-          <table:table-row>
-            <table:table-cell table:number-rows-spanned="2"><text:p>Vertical label</text:p></table:table-cell>
-            <table:table-cell table:number-columns-spanned="2"><text:p>Heading across columns</text:p></table:table-cell>
-            <table:covered-table-cell><text:p>Hidden horizontal content</text:p></table:covered-table-cell>
-          </table:table-row>
-          <table:table-row>
-            <table:covered-table-cell><text:p>Hidden vertical content</text:p></table:covered-table-cell>
-            <table:table-cell><text:p>First body cell</text:p></table:table-cell>
-            <table:table-cell><text:p>Second body cell</text:p></table:table-cell>
-          </table:table-row>
-        </table:table><text:p>After the merged table</text:p>"""
+        <table:table-row>
+        <table:table-cell table:number-rows-spanned="2"><text:p>Vertical label</text:p></table:table-cell>
+        <table:table-cell table:number-columns-spanned="2"><text:p>Heading across columns</text:p></table:table-cell>
+        <table:covered-table-cell><text:p>Hidden horizontal content</text:p></table:covered-table-cell>
+        </table:table-row>
+        <table:table-row>
+        <table:covered-table-cell><text:p>Hidden vertical content</text:p></table:covered-table-cell>
+        <table:table-cell><text:p>First body cell</text:p></table:table-cell>
+        <table:table-cell><text:p>Second body cell</text:p></table:table-cell>
+        </table:table-row>
+        </table:table><text:p>After the merged table</text:p>
+        """
     let path = odtTestPackage(Source)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
@@ -106,10 +108,12 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <table:table><table:table-row table:number-rows-repeated="2">
-          <table:table-cell table:number-columns-spanned="257"><text:p>Oversized</text:p></table:table-cell>
-          <table:table-cell table:number-rows-spanned="2"><text:p>Repeated merge</text:p></table:table-cell>
-        </table:table-row></table:table>"""
+        <table:table-cell table:number-columns-spanned="257"><text:p>Oversized</text:p></table:table-cell>
+        <table:table-cell table:number-rows-spanned="2"><text:p>Repeated merge</text:p></table:table-cell>
+        </table:table-row></table:table>
+        """
     let path = odtTestPackage(Source)
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
@@ -190,20 +194,26 @@ using Core, Gui, Viewers
 #test
 {
     const Content  = """
+
         <document-content><body><text><p>Before
-          <frame><object href="./Object 1"/><image href="ObjectReplacements/Object 1"/></frame>After
-          <frame><object href="./Object 2"/></frame>
-          <frame><object href="https://example.invalid/formula"/></frame>
+        <frame><object href="./Object 1"/><image href="ObjectReplacements/Object 1"/></frame>After
+        <frame><object href="./Object 2"/></frame>
+        <frame><object href="https://example.invalid/formula"/></frame>
         </p></text></body></document-content>
+
         """
     const Formula  = """
+
         <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics>
-          <msubsup><mi mathvariant="italic">SO</mi><mn>4</mn><mrow><mn>2</mn><mtext>-&lt;</mtext></mrow></msubsup>
-          <annotation encoding="StarMath 5.0">Source annotation</annotation>
+        <msubsup><mi mathvariant="italic">SO</mi><mn>4</mn><mrow><mn>2</mn><mtext>-&lt;</mtext></mrow></msubsup>
+        <annotation encoding="StarMath 5.0">Source annotation</annotation>
         </semantics></math>
+
         """
     const Fraction = """
+
         <math xmlns="http://www.w3.org/1998/Math/MathML"><mfrac><mn>1</mn><mn>2</mn></mfrac></math>
+
         """
     let names = ["mimetype", "content.xml", "Object 1/content.xml", "Object 2/content.xml", "ObjectReplacements/Object 1"]
     let texts = ["application/vnd.oasis.opendocument.text", Content, Formula, Fraction, "VCLMTF"]
@@ -233,22 +243,30 @@ using Core, Gui, Viewers
 #test
 {
     const Content  = """
+
         <document-content><body><text><p>Rule
-          <frame><object href="./Object 1"/></frame>
-          <frame><object href="./Object 2"/></frame>
-          <frame><object href="./Object 3"/></frame>Stop</p></text></body></document-content>
+        <frame><object href="./Object 1"/></frame>
+        <frame><object href="./Object 2"/></frame>
+        <frame><object href="./Object 3"/></frame>Stop</p></text></body></document-content>
+
         """
     const Fraction = """
+
         <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mfrac><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow>
-          <msqrt><mi>y</mi></msqrt></mfrac><annotation encoding="StarMath 5.0">x+1 over sqrt y</annotation></semantics></math>
+        <msqrt><mi>y</mi></msqrt></mfrac><annotation encoding="StarMath 5.0">x+1 over sqrt y</annotation></semantics></math>
+
         """
     const Matrix   = """
+
         <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo fence="true" stretchy="true">(</mo>
-          <mrow><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow>
-          <mo fence="true" stretchy="true">)</mo></mrow></semantics></math>
+        <mrow><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable></mrow>
+        <mo fence="true" stretchy="true">)</mo></mrow></semantics></math>
+
         """
     const Root     = """
+
         <math xmlns="http://www.w3.org/1998/Math/MathML"><mroot><mi>a</mi><mn>3</mn></mroot></math>
+
         """
     let names = ["mimetype", "content.xml", "Object 1/content.xml", "Object 2/content.xml", "Object 3/content.xml"]
     let texts = ["application/vnd.oasis.opendocument.text", Content, Fraction, Matrix, Root]

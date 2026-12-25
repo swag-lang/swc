@@ -60,81 +60,91 @@ private const SchedulerSource              = #include("../../../../../../runtime
 // frees.
 private const RegistryText = """
 
-func __storageOf(key, size: u32)->maybe *void
-{
+
+    func __storageOf(key, size: u32)->maybe *void
+    {
     if not __isHosted and __isCompiler == 0 { return __hostProcessStorage(key, size) }
     let made = __LinuxRT.mmap(null, size, __LinuxRT.ProtectReadWrite, __LinuxRT.MapPrivateAnonymous, -1, 0)
     return cast(s64, made) == -1 ? null : made
-}
+    }
 
-func __closeStorage(address: *void, size: u64) { discard __LinuxRT.munmap(address, size) }
+    func __closeStorage(address: *void, size: u64) { discard __LinuxRT.munmap(address, size) }
 
-func __closePageRegistry()
-{
+    func __closePageRegistry()
+    {
     let known = Swag.atomicExchange(ref linuxPageRegistryCache, 0)
     if known != 0 { discard __LinuxRT.munmap(cast(*void, known), #sizeof(LinuxPageRegistry)) }
-}
-"""
+    }
+
+    """
 
 // The values that the calls hold are those of the program alone, for the same reason as its pages.
 private const BorrowStorageText = """
 
-func __closeBorrows()
-{
+
+    func __closeBorrows()
+    {
     let registry = Swag.atomicExchange(ref g_ValueBorrowRegistryAddress, 0)
     let extent   = Swag.atomicExchange(ref g_ValueBorrowExtentAddress, 0)
     if registry != 0 { __closeStorage(cast(*void, registry), #sizeof(ValueBorrowRegistry)) }
     if extent != 0 { __closeStorage(cast(*void, extent), #sizeof(ValueBorrowExtent)) }
-}
+    }
 
-func __valueBorrowForget() { __valueBorrowReset() }
+    func __valueBorrowForget() { __valueBorrowReset() }
 
-#[Swag.NoReturn]
-func __borrowPanic(message: string, loc: SourceCodeLocation)
-{
+    #[Swag.NoReturn]
+    func __borrowPanic(message: string, loc: SourceCodeLocation)
+    {
     if __isInterpreted != 0 { __failWith(__heap.host, 5, message, loc) }
     Swag.safetyPanic(message, loc)
-}
+    }
 
-func __reportHeld(address, size, start, held, place: u64, location: *const SourceCodeLocation)
-{
+    func __reportHeld(address, size, start, held, place: u64, location: *const SourceCodeLocation)
+    {
     let found = ValueBorrowConflict{address: start, size: held, location: cast(maybe *const SourceCodeLocation, place)}
     valueBorrowPanic(address, size, ref found, location)
-}
-"""
+    }
+
+    """
 
 // Windows keeps the registry of its pages itself. It finds each reservation without help.
 private const WindowsText = """
 
-func __closePageRegistry() {}
-func __closeStorage(address: *void, size: u64) {}
-func __storageOf(key, size: u32)->maybe *void => __hostProcessStorage(key, size)
-"""
+
+    func __closePageRegistry() {}
+    func __closeStorage(address: *void, size: u64) {}
+    func __storageOf(key, size: u32)->maybe *void => __hostProcessStorage(key, size)
+
+    """
 
 private const PagesText = """
 
-func __closeArenas()
-{
+
+    func __closeArenas()
+    {
     for i in g_AllocatorArenaCount
     {
-        __hostPageRelease(g_AllocatorArenas[i].reserveBase, AllocatorArenaSize + AllocatorSegmentSize)
+    __hostPageRelease(g_AllocatorArenas[i].reserveBase, AllocatorArenaSize + AllocatorSegmentSize)
     }
 
     g_AllocatorArenaCount  = 0
     g_AllocatorFreeSegment = null
-}
-"""
+    }
+
+    """
 
 private const AllocatorText = """
 
-func __closeAllocatorKeys()
-{
+
+    func __closeAllocatorKeys()
+    {
     let cache = atomicGet(ref g_AllocatorThreadHeapFlsId)
     let fast  = atomicGet(ref g_AllocatorThreadHeapTlsId)
     if cache != AllocatorInvalidFlsId { __hostThreadStorageFree(cache) }
     if fast != AllocatorInvalidTlsId { __hostTlsFree(fast) }
-}
-"""
+    }
+
+    """
 
 // Gives a program a scheduler of its own, in a process where the compiler has one too. The registry of its pages is
 // also its own.
@@ -143,10 +153,11 @@ func __closeAllocatorKeys()
 // that runs inside the compiler must not find that one, nor leave its own to the next program.
 private const SchedulerText = """
 
-func __schedulerOf(key: u32, created: *void)->*void => __isHosted or __isCompiler != 0 ? created : __hostProcessSingleton(key, created)
 
-func __closeScheduler()
-{
+    func __schedulerOf(key: u32, created: *void)->*void => __isHosted or __isCompiler != 0 ? created : __hostProcessSingleton(key, created)
+
+    func __closeScheduler()
+    {
     let known = g_Scheduler.load()
     __shutdownScheduler()
     if known == 0 { return; }
@@ -154,8 +165,9 @@ func __closeScheduler()
     __bootstrapFree(cast(maybe [*] void, pool.shards))
     __bootstrapFree(cast(maybe [*] void, pool.workers))
     __bootstrapFree(cast(maybe [*] void, pool))
-}
-"""
+    }
+
+    """
 
 // Those that only the test command has.
 private const RuntimeTestSources: [4] [..] const u8 = [

@@ -179,33 +179,35 @@ func requireSameLayers(actual, expected: Material)
     func stageOf(inputs: string)->Scene
     {
         let body = Format.toString("""
+
             def Mesh "A" (prepend apiSchemas = ["MaterialBindingAPI"])
             {
-                int[] faceVertexCounts = [3]
-                int[] faceVertexIndices = [0, 1, 2]
-                point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
-                rel material:binding = </M>
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            rel material:binding = </M>
             }
             def Material "M"
             {
-                token outputs:surface.connect = </M/P.outputs:surface>
-                token outputs:mtlx:surface.connect = </M/S.outputs:out>
-                def Shader "P"
-                {
-                    uniform token info:id = "UsdPreviewSurface"
-                    float inputs:roughness = 0.25
-                }
-                def Shader "S"
-                {
-                    uniform token info:id = "ND_open_pbr_surface_surfaceshader"
-                    float inputs:specular_roughness = 0.75
-                    %
-                }
-                def Shader "Noise"
-                {
-                    uniform token info:id = "ND_noise2d_float"
-                }
+            token outputs:surface.connect = </M/P.outputs:surface>
+            token outputs:mtlx:surface.connect = </M/S.outputs:out>
+            def Shader "P"
+            {
+            uniform token info:id = "UsdPreviewSurface"
+            float inputs:roughness = 0.25
             }
+            def Shader "S"
+            {
+            uniform token info:id = "ND_open_pbr_surface_surfaceshader"
+            float inputs:specular_roughness = 0.75
+            %
+            }
+            def Shader "Noise"
+            {
+            uniform token info:id = "ND_noise2d_float"
+            }
+            }
+
             """, inputs)
         return expect sceneOfUsda(body)
     }

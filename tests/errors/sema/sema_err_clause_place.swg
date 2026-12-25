@@ -16,6 +16,18 @@ func three() where ends .items     // swc-expected-error {{sema_err_clause_place
 func four() where ends missing     // swc-expected-error {{sema_err_unknown_symbol}}
 {}
 
+func five() where ends one     // swc-expected-error {{sema_err_clause_place}}
+{}
+
+func six(values: *Array) where result from group     // swc-expected-error {{sema_err_clause_place}}
+{
+    discard values
+}
+
+#[Swag.EndsGroup]
+func group() where ends any Array
+{}
+
 struct Array
 {
     items: u64

@@ -166,30 +166,38 @@ using Core, Gui, Gui.Testing, Viewers
     let parts = [
         {part: "xl/workbook.xml",                   source: "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Reference Sheet' id='r'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels",        source: """
+
             <Relationships>
-              <Relationship Id='h' Type='local/worksheet' Target='worksheets/home.xml'/>
-              <Relationship Id='r' Type='local/worksheet' Target='worksheets/reference.xml'/>
-            </Relationships>"""},
+            <Relationship Id='h' Type='local/worksheet' Target='worksheets/home.xml'/>
+            <Relationship Id='r' Type='local/worksheet' Target='worksheets/reference.xml'/>
+            </Relationships>
+            """},
         {part: "xl/worksheets/home.xml",            source: """
+
             <worksheet><sheetData>
-              <row r='1'><c r='A1' t='inlineStr'><is><t>Reference</t></is></c></row>
-              <row r='2'><c r='A2' t='inlineStr'><is><t>Website</t></is></c></row>
+            <row r='1'><c r='A1' t='inlineStr'><is><t>Reference</t></is></c></row>
+            <row r='2'><c r='A2' t='inlineStr'><is><t>Website</t></is></c></row>
             </sheetData><hyperlinks>
-              <hyperlink ref='$A$1:$B$1' location="'Reference Sheet'!$C$5"/>
-              <hyperlink ref='A2' id='site'/>
-              <hyperlink ref='A3' id='file'/>
-            </hyperlinks></worksheet>"""},
+            <hyperlink ref='$A$1:$B$1' location="'Reference Sheet'!$C$5"/>
+            <hyperlink ref='A2' id='site'/>
+            <hyperlink ref='A3' id='file'/>
+            </hyperlinks></worksheet>
+            """},
         {part: "xl/worksheets/reference.xml",       source: """
+
             <worksheet><cols><col min='16383' max='16384' width='12' style='2'/></cols><sheetData>
-              <row r='5'><c r='C5' t='inlineStr'><is><t>Stored destination</t></is></c>
-                         <c r='XFC5' t='inlineStr'><is><t>Last pair</t></is></c></row>
-              <row r='6'><c r='XFD6' t='inlineStr'><is><t>Last column</t></is></c></row>
-            </sheetData><mergeCells><mergeCell ref='XFC5:XFD5'/></mergeCells></worksheet>"""},
+            <row r='5'><c r='C5' t='inlineStr'><is><t>Stored destination</t></is></c>
+            <c r='XFC5' t='inlineStr'><is><t>Last pair</t></is></c></row>
+            <row r='6'><c r='XFD6' t='inlineStr'><is><t>Last column</t></is></c></row>
+            </sheetData><mergeCells><mergeCell ref='XFC5:XFD5'/></mergeCells></worksheet>
+            """},
         {part: "xl/worksheets/_rels/home.xml.rels", source: """
+
             <Relationships>
-              <Relationship Id='site' Type='local/hyperlink' Target='https://example.invalid/help' TargetMode='External'/>
-              <Relationship Id='file' Type='local/hyperlink' Target='file:///tmp/other.xlsx' TargetMode='External'/>
-            </Relationships>"""}]
+            <Relationship Id='site' Type='local/hyperlink' Target='https://example.invalid/help' TargetMode='External'/>
+            <Relationship Id='file' Type='local/hyperlink' Target='file:///tmp/other.xlsx' TargetMode='External'/>
+            </Relationships>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for ref part in parts
     {

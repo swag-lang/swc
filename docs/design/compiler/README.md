@@ -416,6 +416,9 @@ it, so discuss the contract before the code.
   A larger one only gets, before each of its calls to itself, a copy of the tests that make it return at once
   (`quickpart.swg`): in a search, half of the calls then disappear, with the registers that they save. When `splitEntries`
   cuts such a function after these tests, `entryskipper.swg` makes the calls go straight to its second part.
+- `storeupdater.swg`, in the backend, changes an integer in memory with one instruction instead of a load, an operation and a
+  store, for `count[i] += 1` and the like. The value must have no other use. In memory that nothing has used yet, this is
+  also one page fault instead of two.
 - `indexstepper.swg`, in the backend, reads the memory at an index that was just moved from the new index: `text[at]` after
   `next = at + 1` becomes `text[next - 1]`, whose displacement costs nothing. The old index then ends where the new one
   starts, and `mergeCopies` in the allocator gives one register to all the variables that follow each other this way.

@@ -259,6 +259,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   | `shared_write` | 1 | 1 | 0 | 0 | 1 | 0 |
 
   The two defects are the current culture of `Globalization`, which every task can write. The 20 `untrusted_operation` that were read all need a block.
+- Evidence: a slice made from a pointer, as `p[0 until n]`, was accepted until 2026-12-25 without a trusted block, so that `n` could be larger
+  than what is there. It is now refused as `Swag.makeSlice` is (`memory.raw_operations.swg`). In `core` this refuses two more places, in
+  `cultureinfo.swg` and `json.swg`, for 2,040 `untrusted_operation`.
 - Decision needed: what a view of one parameter shows is taken as perhaps the storage of another parameter that the function ends, so that
   `result.append(info.symbol)` is refused with `where ends result.buffer`. The callers already refuse to give both when they know that `info.symbol`
   shows `result`. To take them as apart removes 67 of these errors (34 `ended_view`, 33 `shared_argument`) and adds none in `core`. But a call then has to

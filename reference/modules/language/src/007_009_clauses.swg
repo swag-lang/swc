@@ -78,12 +78,14 @@ var Answer = 42_s32
 | `holds .lock` | The caller has this lock |
 | `locks Cache` | `Cache` is the lowest lock level that the call can take |
 | `waits Cache` | The call can wait for something of this level that is not a lock |
+| `waits` | The call can wait for something without a level: a task, a promise, a group |
 | `on Main` | The function runs on this executor |
 | `lends value to group` | The call leaves `value` to a task of `group` |
 | `lends value` | The call lends `value` to its own tasks, until its end |
 
 In a file with 'Swag.StrictSafety', a public function without `locks` nor `never locks` can take any
-lock, so that nobody calls it with a lock held.
+lock, so that nobody calls it with a lock held. Who calls a function with 'waits' has no lock either, and
+says 'waits' too.
 
 # Effects
 `never` promises that a call does not do something: `panics`, `allocates`, `locks`, `waits`,

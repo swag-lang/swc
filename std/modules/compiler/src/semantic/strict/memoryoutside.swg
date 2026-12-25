@@ -22,7 +22,7 @@ impl MemoryChecker
         .stamp = 1
         .queue.clear()
         .readLeading()
-        let captures = .captures != NoValue ? .graph.find(.captures) : NoValue
+        .readHolders()
         const Levels = [OfOthers, OfParam]
         for level in Levels
         {
@@ -57,7 +57,7 @@ impl MemoryChecker
                     {
                         .addWay(back + (isShown ? 1_u32 : 0))
                     }
-                    else if isShown and (region != captures or not .isCaptured(back / 2))
+                    else if isShown and (not .isHolder(region) or not .isCaptured(back / 2))
                     {
                         .addWay(back)
                         .addWay(back - 1)
@@ -66,6 +66,40 @@ impl MemoryChecker
             }
         }
     }
+
+    // Finds the closures that belong to the function: itself, and those that it received. What they captured is apart from the rest, since
+    // who made them, or gave them, shows it.
+    private mtd readHolders()
+    {
+        .holders.clear()
+        if .captures != NoValue
+        {
+            .holders.add(.graph.find(.captures))
+        }
+
+        for ref place, i in .paramPlace where place.region != NoValue and .isClosureParam(cast(u32, i))
+        {
+            let region = .graph.find(place.region)
+            if not .graph.isOne(region)
+            {
+                continue
+            }
+
+            .holders.add(region)
+            var word = .graph.regions[region].firstWord
+            while word != NoValue
+            {
+                if .graph.words[word].use != .None
+                {
+                    .captured.add(.graph.words[word].target)
+                }
+
+                word = .graph.words[word].next
+            }
+        }
+    }
+
+    private mtd const isHolder(region: u32)->bool => Slice.contains(.holders.toSlice(), region)
 
     // Lists the regions that lead to each one, twice their number, with one more when they are only shown there.
     private mtd readLeading()

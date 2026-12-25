@@ -106,7 +106,7 @@ impl CallbackReader
             return {.Passed, at, NoValue, false, NoValue, 0}
         }
 
-        let body = .places.closureAt(program, place)
+        let body = effects != null ? effects.closureAt(program, ref .places, place) : NoValue
         if body == NoValue
         {
             return {.Unknown, at, NoValue, false, NoValue, 0}

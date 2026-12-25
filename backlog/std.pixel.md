@@ -578,3 +578,41 @@ ships; history lives in Git, not here.
 - Done when: a shaded surface and deformed texture render consistently on the CPU and GPU,
   and degenerate meshes, invalid indices and incompatible texture resources have defined results.
 - Related: std.pixel.004, std.pixel.046
+
+### std.pixel.054 — Publish the color transfer and Lab conversions
+
+- Next: make sRGB to linear (both directions) and Lab D50 to sRGB public, then migrate the Gui,
+  Prism and XCF copies; offer a gamma-correct mip reduction with them.
+- Done when: CPU code outside shaders and SIMD kernels has no private transfer curve or Lab matrix.
+- Evidence: the sRGB curve is copied about a dozen times, Lab three times with different constants,
+  and only the Prism cooker reduces mips in linear light.
+
+### std.pixel.055 — One planar YUV conversion in both directions
+
+- Next: give Pixel matrix and range parameters for YUV to RGB and RGB to YUV, and use it for Y4M,
+  NV12 and the bitmap subtitle colors.
+- Done when: codec-mandated kernels are the only other matrices.
+- Evidence: four 8-bit YUV to RGB matrices exist, Y4M is BT.601 only with its own SIMD path, and RGB
+  to YUV has no Pixel service.
+
+### std.pixel.056 — One rule for luminance and contrasting ink
+
+- Next: choose the weights of `grayscaleValue`, `Image.grayscale` and black or white ink, and
+  migrate the Gui, Capture and Scope copies to `Color`.
+- Done when: the same color gives the same gray and ink everywhere.
+- Evidence: BT.601 and BT.709 weights are mixed, inside Pixel too.
+
+### std.pixel.057 — Round the gray case of HSL
+
+- Next: round in `Color.setHsl` when saturation is zero and remove the two Scope workarounds.
+- Done when: a test gets the same rounding for gray and colored inputs.
+- Evidence: the gray branch truncates; the PPTX theme and XLSX cell colors special-case it.
+
+### std.pixel.058 — Reuse Pixel for curves, compositing and reductions
+
+- Next: replace the private arc-to-Bezier, cubic evaluation, premultiply, source-over and nearest or
+  bilinear reductions of Scope, Capture, Gui, HEIF overlays and the Haar statistics where their
+  results allow it.
+- Done when: each remaining copy states why it differs.
+- Evidence: Linux Gui premultiplies by truncation; the Haar reduction aliases although an area
+  resize exists.

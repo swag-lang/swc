@@ -427,3 +427,12 @@ Operating-system integrations, including native accessibility and input methods,
 - Evidence: in release, `Wnd.destroyNow` loops for ever on a window that waits to be destroyed, where devmode asserts.
 - Next: reduce it to a test, then make both configurations report the misuse the same way.
 - Done when: a test covers the call, and no configuration loops.
+
+### std.gui.077 — Own background loads and the hosted MCP pump
+
+- Next: move the background operation of Scope (`api/lifecycle.swg`) into Gui, and the MCP pump with
+  its two commands into a Lens host; migrate Scope, Capture and Vault.
+- Done when: applications declare their work and commands without rewriting submission, collection
+  or the pump.
+- Evidence: Capture and Vault rewrite the job plumbing, and the Capture and Scope MCP files
+  duplicate the pump.

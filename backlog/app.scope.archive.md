@@ -252,3 +252,11 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   listed again.
 - Next: use `ExplorerPreview.poolBusy` in the Explorer to requeue the entry when a preview releases its work.
 - Done when: a folder view over several GZIP members shows every thumbnail, whatever the order of the workers.
+
+### app.scope.archive.016 — Walk MP4 and Matroska with the Audio readers
+
+- Next: replace the private box and EBML walkers of `contents.media.swg` and use the format
+  detectors of Pixel and Audio for extracted names.
+- Done when: the archive view has no container parser of its own for these formats.
+- Evidence: the Audio readers are public and already shared with Video.
+- Related: std.core.090

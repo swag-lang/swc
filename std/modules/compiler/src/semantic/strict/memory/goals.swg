@@ -54,7 +54,6 @@ impl MemoryChecker
     // Says that the next searches are for what the addresses of a value show.
     private mtd startGoals(type: TypeId)
     {
-        const MaxDepth = 4
         let goals = ref .goals
         if goals.program != .program
         {
@@ -81,22 +80,18 @@ impl MemoryChecker
         var found: Array!{TypeId}
         held.add(type)
         var at = 0_u64
-        for MaxDepth + 1
+        while at < held.count
         {
-            let last = held.count
-            while at < last
+            let words = .types.placeWords(held[at])
+            at += 1
+            for i in words >> 32 until (words >> 32) + (words & 0xFFFFFFFF)
             {
-                let words = .types.placeWords(held[at])
-                at += 1
-                for i in words >> 32 until (words >> 32) + (words & 0xFFFFFFFF)
+                let word = .types.wordOf(i)
+                let list = word.use == .Owned ? ref held : ref found
+                let item = word.use == .Owned ? word.target : .types.goalOf(word.type, word.target)
+                if (word.use != .Owned or item != Native.Invalid and .types.hasView(item)) and not list.contains(item)
                 {
-                    let word = .types.wordOf(i)
-                    let list = word.use == .Owned ? ref held : ref found
-                    let item = word.use == .Owned ? word.target : .types.goalOf(word.type, word.target)
-                    if (word.use != .Owned or item != Native.Invalid and .types.hasView(item)) and not list.contains(item)
-                    {
-                        list.add(item)
-                    }
+                    list.add(item)
                 }
             }
         }

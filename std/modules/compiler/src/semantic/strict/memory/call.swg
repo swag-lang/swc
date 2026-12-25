@@ -44,7 +44,8 @@ struct ShownStep
 }
 
 // Addresses behind addresses that a search follows by their type, and those from which the regions of one type share their words.
-// From the first number on, it only follows what the code wrote.
+// From the first number on, it only follows what the code wrote: an event looks at the type of what else is there. What a call writes goes
+// to the last level.
 private const MaxDepth = 4_u32
 private const MaxPaths = 1_u32
 
@@ -686,6 +687,7 @@ impl MemoryChecker
     private mtd endValue(at: u32, place: MemoryPlace)
     {
         let first = .events.count
+        .deep.clear()
         .effect = place.region
         .addEndEffects(at, place, 0)
         .effect = NoValue
@@ -697,9 +699,8 @@ impl MemoryChecker
 
     private mtd addEndEffects(at: u32, place: MemoryPlace, depth: u32)
     {
-        const MaxDepth = 4_u32
         let enders = .signatures!.enders()
-        if enders.count == 0 or depth > MaxDepth or place.type == Native.Invalid
+        if enders.count == 0 or place.type == Native.Invalid or depth > MaxDepth and not .deep.add(place.type, 1)
         {
             return
         }
@@ -899,7 +900,6 @@ impl MemoryChecker
 
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)
     {
-        const MaxDepth     = 4_u32
         const ClosureWords = ClosureCaptureSize / 8 + 1
         let areClosures = .areClosures(sources)
         var ready       = 0_u64
@@ -925,7 +925,7 @@ impl MemoryChecker
 
             if .graph.words[index].use == .Owned
             {
-                if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
+                if word.target != Native.Invalid and .types.hasView(word.target) and .isNext(.graph.words[index].target, word.target, depth)
                 {
                     var inner: Array!{AddressWord}
                     .listWords(word.target, 0, ref inner)
@@ -945,10 +945,36 @@ impl MemoryChecker
         }
     }
 
+    // Tells whether what a value owns is still to be read. From `MaxDepth` on, its objects of one type are one region, which is read once:
+    // no level is left out, and the work stays the one of the types. Two values do not share these regions, for one can end before the other.
+    private mtd isNext(region: u32, type: TypeId, depth: u32)->bool
+    {
+        if depth < MaxDepth
+        {
+            return true
+        }
+
+        let start = .graph.find(region)
+        let known = .deep.find(type)
+        if .graph.hasWords(start) or .graph.regions[start].flags != .Zero
+        {
+            // What the code wrote is there already.
+            return .deep.add(1_u64 << 32 | start, 1)
+        }
+
+        if known != Swag.U64.Max
+        {
+            .graph.merge(cast(u32, known), start)
+            return false
+        }
+
+        .deep.set(type, start)
+        return true
+    }
+
     // Tells what the addresses of a new value show.
     private mtd showIn(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32)
     {
-        const MaxDepth = 4_u32
         if depth == 0
         {
             .startShown(type)
@@ -964,7 +990,7 @@ impl MemoryChecker
                 discard .showParts(.graph.words[index].target, word.target, .types.goalOf(word.type, word.target), sources, true)
                 .graph.words[index].shift = word.target != Native.Invalid ? 0_u64 : AnyOffset
             }
-            else if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
+            else if word.target != Native.Invalid and .types.hasView(word.target) and .isNext(.graph.words[index].target, word.target, depth)
             {
                 .showIn(.graph.words[index].target, 0, word.target, sources, depth + 1)
             }
@@ -983,6 +1009,7 @@ impl MemoryChecker
     {
         .startGoals(type)
         .shownCall += 1
+        .deep.clear()
         .shownTypes.clear()
         .shownCode.clear()
         .isCodeShown = false
@@ -1375,7 +1402,7 @@ impl MemoryChecker
             return
         }
 
-        if from == Native.Invalid or step.depth > MaxDepth
+        if from == Native.Invalid
         {
             .readAnyStep(step, group)
             return

@@ -38,6 +38,9 @@ struct MemoryFresh
         waiting:  Array!{u32}
         now:      u64
         next:     u64     // Next act
+        partOf:  Array!{u64}     // By region: the variables that it can be, or be a part of, one bit for each followed field
+        shown:   u64             // Those that an address leads to through such a region
+        found:   Array!{u32}     // Regions that a call found
     }
 }
 
@@ -125,6 +128,7 @@ impl MemoryChecker
             return
         }
 
+        .followFound()
         fresh.actStart.clear()
         for ref block in code.blocks
         {
@@ -332,6 +336,72 @@ impl MemoryChecker
 
             .giveValue(at, .flow.firstWord + word, kind, from, isActing, region)
         }
+
+        if isActing
+        {
+            .loosen(at, .variablesOf(region))
+        }
+    }
+
+    // Finds the followed fields of the variables that each region can be, or be a part of: what is written in the region is written there.
+    private mtd followFound()
+    {
+        let fresh = ref .flow.fresh
+        reset(ref fresh.partOf, .graph.regions.count, 0_u64)
+        fresh.found.clear()
+        fresh.shown = 0
+        for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].isLoose
+        {
+            fresh.found.add(cast(u32, i))
+        }
+
+        .graph.steps += .graph.regions.count / 4
+        for region, i in fresh.regionOf where region != NoValue
+        {
+            fresh.partOf[region] |= 1_u64 << i
+        }
+
+        // Until no region receives a field from those that it can be.
+        var isChanged = not fresh.found.isEmpty()
+        while isChanged and not .graph.isOver()
+        {
+            isChanged = false
+            for i in reversed(fresh.found.count)
+            {
+                let region = fresh.found[i]
+                var fields = fresh.partOf[region]
+                var next   = .graph.regions[region].firstLink
+                while next != NoValue
+                {
+                    let link = .graph.links[next]
+                    fields |= link.kind != .Shown ? fresh.partOf[.graph.find(link.region)] : 0_u64
+                    next = link.next
+                    .graph.steps += 1
+                }
+
+                isChanged = isChanged or fields != fresh.partOf[region]
+                fresh.partOf[region] = fields
+            }
+        }
+
+        for region in fresh.found where .isShownElsewhere(region)
+        {
+            fresh.shown |= fresh.partOf[region]
+        }
+    }
+
+    // Returns the followed fields of the other variables that a region can be, or be a part of.
+    private mtd const variablesOf(region: u32)->u64 => .graph.regions[region].isLoose ? .flow.fresh.partOf[region] : 0_u64
+
+    // Tells that some of the followed fields can now show anything.
+    private mtd loosen(at: u32, fields: u64)
+    {
+        var bits = fields
+        while bits != 0
+        {
+            .flow.fresh.acts.add({at, .Loose, cast(u8, Swag.trailingZeros(bits)), NoNumber})
+            bits &= bits - #wrap 1
+        }
     }
 
     private mtd zeroWords(at: u32, address: IrValue, size: u64, isActing: bool)
@@ -364,6 +434,12 @@ impl MemoryChecker
     {
         let fresh = ref .flow.fresh
         let givesView = .canGiveView(.callees[at])
+        var passed    = fresh.shown
+        for value in rangeOf(ref .code!.arguments, inst.b, inst.imm) where .isAddress(value)
+        {
+            passed |= .variablesOf(.graph.find(.regionOf[value]))
+        }
+
         for region, i in fresh.regionOf where region != NoValue
         {
             if not givesView and not .canGiveOwnView(.callees[at], region)
@@ -372,8 +448,8 @@ impl MemoryChecker
             }
 
             let flags   = .graph.regions[region].flags
-            var isShown = flags != .Local and flags != .Result or .isShownElsewhere(region)
-            for value in rangeOf(ref .code!.arguments, inst.b, inst.imm) where not isShown and .isAddress(value)
+            var isShown = flags != .Local and flags != .Result or .isShownElsewhere(region) or (passed & 1_u64 << i) != 0
+            for value in rangeOf(ref .code.arguments, inst.b, inst.imm) where not isShown and .isAddress(value)
             {
                 isShown = .graph.find(.regionOf[value]) == region
             }

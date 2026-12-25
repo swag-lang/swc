@@ -263,6 +263,7 @@ struct MemoryChecker
     unlisted:     u64              // Types for which the search read more than types, so that its answer can change
     shared:       RegionVisits     // Outlines that another region took during the same search
     far:          MarkTable        // By type: region of the objects that no name leads to
+    deep:         MarkTable        // By type: region of the objects of one value that are behind many addresses
     visits:       RegionVisits
     climbs:       RegionVisits
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed

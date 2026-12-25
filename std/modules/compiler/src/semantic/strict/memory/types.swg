@@ -241,10 +241,9 @@ func hasMark(program: *const Program, field: *const Field)->bool
 // Returns whether a value of a type starts with one of another type, or is one.
 func startsWith(types: *const TypeTable, type, base: TypeId)->bool
 {
-    const MaxDepth = 16
     let goal = types.plainOf(base)
     var item = types.plainOf(type)
-    for MaxDepth
+    while true
     {
         if item == goal
         {
@@ -416,9 +415,8 @@ impl MemoryTypes
 
     // Returns whether a type has an object of its own, which it does not have any more once it moves. A collection that moves is
     // empty, and one can still use it.
-    mtd const hasObject(type: TypeId, depth = 0_u32)->bool
+    mtd const hasObject(type: TypeId)->bool
     {
-        const MaxDepth = 8
         let program = unwrap .program
         let types   = ref program.types
         let first   = types.plainOf(type)
@@ -426,7 +424,7 @@ impl MemoryTypes
         switch record.kind
         {
         case .Array:
-            return .hasObject(record.element, depth + 1)
+            return .hasObject(record.element)
 
         case .Struct, .Record:
             let layout = types.structOf(first)
@@ -434,7 +432,7 @@ impl MemoryTypes
             {
                 let kind    = types.kindOf(types.fields[i].type)
                 let isOwned = kind == .Pointer and .facts!.useOf(i) == .Owned
-                if isOwned or TypeTable.isAggregate(kind) and depth < MaxDepth and .hasObject(types.fields[i].type, depth + 1)
+                if isOwned or TypeTable.isAggregate(kind) and .hasObject(types.fields[i].type)
                 {
                     return true
                 }

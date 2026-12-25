@@ -668,6 +668,7 @@ impl MemoryChecker
             }
 
             // What is owned goes with it, and what this shows is the same.
+            .deep.clear()
             .shareViews(at, target, .graph.words[into].target, shown, callee, 0)
             return
         }
@@ -679,12 +680,11 @@ impl MemoryChecker
     // Tells that what a value owns shows what another one does.
     private mtd shareViews(at: u32, place: MemoryPlace, target, source: u32, callee, depth: u32)
     {
-        const MaxDepth = 4_u32
         let type = .graph.regions[.graph.find(target)].type
         if .graph.find(target) == .graph.find(source) or
            not .types.hasView(type) or
-           depth >= MaxDepth or
-           .graph.isOver()
+           .graph.isOver() or
+           not .isNext(target, type, depth)
         {
             return
         }

@@ -400,7 +400,9 @@ impl MemoryChecker
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let field = ref types.fields[i]
-            if offset >= field.offset and offset - field.offset < types.sizeOf(field.type) and .isInside(field.type, goal, offset - field.offset)
+            if offset >= field.offset and
+               offset - field.offset < types.sizeOf(field.type) and
+               .isInside(field.type, goal, offset - field.offset)
             {
                 return true
             }
@@ -502,9 +504,11 @@ impl MemoryChecker
             {
                 let item   = ref .graph.words[word]
                 let target = .graph.find(item.target)
-                word = item.next
+                word         = item.next
                 .graph.steps += 1
-                if item.use != .None and (step != 0 or meets(item.offset, 8, place.first, place.size)) and seen.add(target)
+                if item.use != .None and
+                   (step != 0 or meets(item.offset, 8, place.first, place.size)) and
+                   seen.add(target)
                 {
                     targets.add(target)
                 }
@@ -516,7 +520,7 @@ impl MemoryChecker
             }
 
             region = targets[step]
-            step += 1
+            step   += 1
         }
 
         for target in targets
@@ -728,7 +732,11 @@ impl MemoryChecker
             // The field that the clause names shows an object, which can be what keeps the views.
             let shown = .graph.words[.graph.wordAt(target.region, target.first, ref .types)]
             let held  = .types.targetOf(target.type)
-            if held != Native.Invalid and held != Native.Void and .types.hasView(held) and shown.use != .Owned and shown.use != .None
+            if held != Native.Invalid and
+               held != Native.Void and
+               .types.hasView(held) and
+               shown.use != .Owned and
+               shown.use != .None
             {
                 words.clear()
                 .listWords(held, 0, ref words)
@@ -739,10 +747,10 @@ impl MemoryChecker
 
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)
     {
-        const MaxDepth = 4_u32
+        const MaxDepth     = 4_u32
         const ClosureWords = ClosureCaptureSize / 8 + 1
         let areClosures = .areClosures(sources)
-        var ready = 0_u64
+        var ready       = 0_u64
         for word, i in words where i >= ready and not .graph.isOver()
         {
             if areClosures and word.use == .View and word.type == Native.Invalid
@@ -1025,7 +1033,7 @@ impl MemoryChecker
         }
         else
         {
-            .graph.unite(cast(u32, known), start)
+            .graph.merge(cast(u32, known), start)
         }
     }
 
@@ -1073,7 +1081,7 @@ impl MemoryChecker
             return
         }
 
-        let ways = .types.waysOf(from, type)
+        let ways    = .types.waysOf(from, type)
         var isRead: bool
         let outline = step.depth >= MaxPaths and ways.isShared ? .outlineOf(step, ref isRead) : NoValue
         .graph.steps += ways.end - ways.first
@@ -1115,7 +1123,7 @@ impl MemoryChecker
         var at = .graph.regions[.graph.find(step.region)].firstWord
         while at != NoValue
         {
-            let word = .graph.words[at]
+            let word   = .graph.words[at]
             let isCode = .graph.regions[.graph.find(word.target)].firstCode != NoValue
             if word.use != .None and not isCode and meets(word.offset, 8, step.first, step.size)
             {
@@ -1148,7 +1156,9 @@ impl MemoryChecker
         }
 
         let far = .far.find(item.type)
-        return item.outline == NoValue and .graph.hasWords(start) and (far == Swag.U64.Max or .graph.find(cast(u32, far)) != start)
+        return item.outline == NoValue and
+               .graph.hasWords(start) and
+               (far == Swag.U64.Max or .graph.find(cast(u32, far)) != start)
     }
 
     private mtd readWay(step: *const ShownStep, way: *const TypeWay, index: u32, parts: *Array!{ShownPart})

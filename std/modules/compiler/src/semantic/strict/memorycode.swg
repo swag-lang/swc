@@ -59,7 +59,7 @@ impl MemoryChecker
                 while code != NoValue
                 {
                     result += 1
-                    code = .graph.codes[code].next
+                    code   = .graph.codes[code].next
                 }
 
                 word = .graph.words[word].next
@@ -397,7 +397,7 @@ impl MemoryChecker
 
     mtd const placeAt(address: IrValue, offset, size: u64)->MemoryPlace
         where never writes =>
-        {region: .regionOf[address], first: shifted(.shiftOf[address], offset), size: size, base: .baseOf[address]}
+    {region: .regionOf[address], first: shifted(.shiftOf[address], offset), size: size, base: .baseOf[address]}
 
     private mtd readWord(target, address: IrValue, offset: u64)
     {
@@ -460,12 +460,14 @@ impl MemoryChecker
     mtd copyPlace(at: u32, target, source: MemoryPlace, callee: u32)
     {
         var words: Array!{AddressWord}
-        let into   = .graph.find(target.region)
-        let from   = .graph.find(source.region)
+        let into = .graph.find(target.region)
+        let from = .graph.find(source.region)
 
         // What a closure captured has the type of what comes there.
-        let isCapture = target.first != AnyOffset and .isInClosure(into, target.first) and .graph.regions[from].type != Native.Invalid
-        let shared    = .graph.regions[into].type != Native.Invalid and not isCapture ? into : from
+        let isCapture = target.first != AnyOffset and
+                        .isInClosure(into, target.first) and
+                        .graph.regions[from].type != Native.Invalid
+        let shared = .graph.regions[into].type != Native.Invalid and not isCapture ? into : from
         let type   = .graph.regions[shared].type
         let start  = shared == into ? target.first : source.first
         if .copyClosure(at, target, source, callee)
@@ -543,7 +545,10 @@ impl MemoryChecker
     {
         const MaxDepth = 4_u32
         let type = .graph.regions[.graph.find(target)].type
-        if .graph.find(target) == .graph.find(source) or not .types.hasView(type) or depth >= MaxDepth
+        if .graph.find(target) == .graph.find(source) or
+           not .types.hasView(type) or
+           depth >= MaxDepth or
+           .graph.isOver()
         {
             return
         }
@@ -739,8 +744,8 @@ impl MemoryChecker
     // The end of a block is the one of its variables, whichever way the code leaves it.
     private mtd readScopes()
     {
-        let code  = unwrap .code
-        let marks = unwrap .marks
+        let code   = unwrap .code
+        let marks  = unwrap .marks
         let slotOf = ref .slotOf
         reset(slotOf, code.values.count, NoValue)
         for ref inst in code.code where inst.op == .SlotAddress and .writes[inst.dst] == 1
@@ -754,7 +759,9 @@ impl MemoryChecker
         for i in reversed(marks.places.count)
         {
             let place = ref marks.places[i]
-            if place.extent < marks.scopes.count and slotOf[place.value] != NoValue and place.kind != .Temporary
+            if place.extent < marks.scopes.count and
+               slotOf[place.value] != NoValue and
+               place.kind != .Temporary
             {
                 .nextOf[i] = .firstOf[place.extent]
                 .firstOf[place.extent] = cast(u32, i)

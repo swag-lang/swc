@@ -254,6 +254,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`, and `.WaitLimited` or `.WaitUntil` for a wait that
   gives it back) ends the views of the fields that `levels.guardOf` binds to this lock, and
   a call that waits (`effects.of(program, callee).waits`, or `.Wait`, `.Meet`, `.Join` and `parallel for`) ends the views of `tls`.
+- Evidence: the regions of one type share their words from the first address on that a search follows by its type (`MaxPaths`), and the
+  addresses of two regions are compared through lists by offset and type (`memoryways.swg`). A function can use 16 million steps, and no
+  function of `core`, `compiler`, `pixel`, `gui` and `swagvault` needs more than 10. The checker takes 2.7 s of one thread on
+  `swagvault` and 12 s on `gui`, mostly to tie the objects that calls made to the places that they can be.
+- Evidence: a hole is left, and does not depend on the above. A closure that empties a list with `Swag.Owns` does not end its objects for
+  the function that calls it, even by its name: `let kid = root.create()`, `let end = func|ref root|() { root.clear(); }`, `end()`, then
+  `kid.name.length` is accepted, where `root.clear()` in place of `end()` is refused.
+- Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

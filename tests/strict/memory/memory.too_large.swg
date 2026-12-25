@@ -81,24 +81,55 @@ func tie(first, second: *Node0)
     first.p.nodes.a = second.p.nodes.a
 }
 
-func tiesAll()     // swc-expected-error {{strict_err_function_too_large}}
+// Four nodes, tied to each other and to another one. Each call has nodes of its own.
+#[Swag.Macro]
+func tieFour(last: *Node0)
 {
     var node0 = Node0{id: 0}
     var node1 = Node0{id: 1}
     var node2 = Node0{id: 2}
     var node3 = Node0{id: 3}
-    var node4 = Node0{id: 4}
-    var node5 = Node0{id: 5}
-    var node6 = Node0{id: 6}
-    var node7 = Node0{id: 7}
     tie(ref node0, ref node1)
     tie(ref node1, ref node2)
     tie(ref node2, ref node3)
-    tie(ref node3, ref node4)
-    tie(ref node4, ref node5)
-    tie(ref node5, ref node6)
-    tie(ref node6, ref node7)
-    tie(ref node7, ref node0)
+    tie(ref node3, ref node0)
+    tie(ref node1, last)
+}
+
+#[Swag.Macro]
+func tieSixteen(last: *Node0)
+{
+    tieFour(last)
+    tieFour(last)
+    tieFour(last)
+    tieFour(last)
+}
+
+#[Swag.Macro]
+func tieMany(last: *Node0)
+{
+    tieSixteen(last)
+    tieSixteen(last)
+    tieSixteen(last)
+    tieSixteen(last)
+    tieSixteen(last)
+    tieSixteen(last)
+    tieSixteen(last)
+    tieSixteen(last)
+}
+
+func tiesAll()     // swc-expected-error {{strict_err_function_too_large}}
+{
+    var node = Node0{id: 0}
+    tieMany(ref node)
+    tieMany(ref node)
+}
+
+// Right: some of them.
+func tiesSome()
+{
+    var node = Node0{id: 0}
+    tieSixteen(ref node)
 }
 
 // Right: the same types, and few places.

@@ -72,6 +72,16 @@ private func validateDecodedItems(elementType: typeinfo, items: [*] const u8, co
     }
 }
 
+// Holds the document that a decoder reads, which is the only view of it that the decoder keeps.
+struct DocumentSource
+{
+    internal
+    {
+        stream: ByteStream     // Input cursor.
+        input:  maybe [..] const u8     // The bytes of the stream, for a decoder that reads them directly.
+    }
+}
+
 // Reads serialized values, as seen from [[Core.Serialization.ISerialize]] and [[Core.Serialization.Serializer]].
 interface IDecoder
 {
@@ -768,7 +778,7 @@ impl Decoder
 
     // Starts reading `input`, which stays borrowed until [[Core.Serialization.Decoder.end]].
     mtd start(input: [..] const u8) fail
-        where .serializer keeps input
+        where .serializer.source keeps input
         where ends .serializer
     {
         try .serializer.startRead(input)
@@ -779,7 +789,7 @@ impl Decoder
     //
     // TagBin validates the stable type identity on `rootType`. Textual decoders read their own framing.
     mtd start(input: [..] const u8, rootType: typeinfo) fail
-        where .serializer keeps input
+        where .serializer.source keeps input
         where .serializer keeps rootType
         where ends .serializer
     {
@@ -808,7 +818,7 @@ impl Decoder
     //
     // Success returns a non-null pointer. The caller owns it and releases it with [[Core.Memory.delete]].
     mtd readAll!{TR}(input: [..] const u8)->*TR fail
-        where .serializer keeps input
+        where .serializer.source keeps input
         where ends me
         where ends any Array!{UnknownField}
         where drops TR
@@ -865,7 +875,7 @@ impl Decoder
 impl IDecoder for Decoder
 {
     mtd impl start(input: [..] const u8) fail
-        where .serializer keeps input
+        where .serializer.source keeps input
         where ends .serializer
     {
         try .serializer.startRead(input)

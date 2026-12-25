@@ -313,7 +313,7 @@ public impl RegExp
 
     // Compiles the pattern, then returns every occurrence of it in the subject.
     func grepAll(expr: string, str: maybe string)->Array!{string} fail
-        where result from nothing
+        where result from str
     {
         var expression = try create(expr)
         return expression.grepAll(str)

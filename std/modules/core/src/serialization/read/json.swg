@@ -283,8 +283,7 @@ public struct Json
 {
     internal
     {
-        stream:            ByteStream                            // Input cursor.
-        input:             maybe [..] const u8                   // The bytes of the stream, read directly.
+        using source:      Serialization.DocumentSource          // What it reads.
         containerRanges:   Array!{JsonValueRange}                // Validated containers of the outermost object.
         stringRanges:      Array!{JsonValueRange}                // Validated long strings without escapes.
         properties:        Array!{JsonProperty}                  // Scanned properties, contiguous per object.
@@ -1056,8 +1055,7 @@ public impl Json
 
     // Starts reading a borrowed JSON buffer.
     mtd startRead(input: [..] const u8) fail
-        where .input keeps input
-        where .stream keeps input
+        where .source keeps input
         where ends me
     {
         .stream = ByteStream.openRead(input)
@@ -1298,8 +1296,7 @@ public impl Json
     // With no early stop, validates the whole root and returns whether the array was found.
     // A named property must occur at most once and must be an array.
     mtd visitArray(input: [..] const u8, property: string, visit: func||(*Json)->bool fail)->bool fail
-        where .input keeps input
-        where .stream keeps input
+        where .source keeps input
         where ends me
     {
         try .startRead(input)

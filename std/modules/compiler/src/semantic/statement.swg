@@ -425,7 +425,12 @@ private func lowerAttributed(body: *Body, node: NodeId)
         body.checks |= checks & ProvenChecks
     }
 
-    if read.flags & .StrictFloat
+    let isRounded = read.flags & .StrictFloat != .Zero and body.program.machine.isDevice
+    if isRounded
+    {
+        body.isStrictFloat = true
+    }
+    else if read.flags & .StrictFloat
     {
         // The machine code follows one rule in a whole function.
         body.builder.target.isStrictFloat = true
@@ -437,6 +442,11 @@ private func lowerAttributed(body: *Body, node: NodeId)
     body.localUses = isLocal and body.builder.isStrict ? read.uses : 0
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
     body.localUses = uses
+    if isRounded
+    {
+        roundFloats(body.builder.target.code.toSlice()[first until body.builder.target.code.count])
+    }
+
     if body.builder.isStrict and read.flags & .Trusted
     {
         body.builder.marks.strict.add(StrictMark{.Trusted, cast(u32, first), cast(u32, body.builder.target.code.count), 0, 0})

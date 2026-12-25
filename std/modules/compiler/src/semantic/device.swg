@@ -234,6 +234,13 @@ private func readWorkgroup(program: *Program, info: FunctionInfo)->[3] u32
 // Describes how the values of a type are in the memory of a device, or returns `NoValue` for one that cannot be there.
 func layoutOf(program: *Program, type: TypeId)->u32
 {
+    let layout = localLayoutOf(program, type)
+    return layout != NoValue and not program.module.device.layouts[layout].hasAddress ? layout : NoValue
+}
+
+// Does the same for a variable of a function, which can also hold addresses: they are followed when it is compiled.
+func localLayoutOf(program: *Program, type: TypeId)->u32
+{
     completeType(program, type)
     let device = ref program.module.device
     if let known = program.layouts.tryFind(type)
@@ -258,13 +265,15 @@ func layoutOf(program: *Program, type: TypeId)->u32
     else if kind == .Array
     {
         layout.kind    = .Array
-        layout.element = layoutOf(program, record.element)
+        layout.element = localLayoutOf(program, record.element)
         layout.stride  = cast(u32, types.sizeOf(record.element))
         layout.count   = cast(u32, record.count)
         if layout.element == NoValue
         {
             return NoValue
         }
+
+        layout.hasAddress = device.layouts[layout.element].hasAddress
     }
     else if kind == .Struct or kind == .Record
     {
@@ -275,11 +284,13 @@ func layoutOf(program: *Program, type: TypeId)->u32
         for i in shape.fieldCount
         {
             let field = types.fields[shape.firstField + i]
-            let part  = layoutOf(program, field.type)
+            let part  = localLayoutOf(program, field.type)
             if part == NoValue
             {
                 return NoValue
             }
+
+            layout.hasAddress = layout.hasAddress or device.layouts[part].hasAddress
 
             members.add(IrLayoutMember{String.from(field.name != 0 ? program.names.get(field.name) : ""), cast(u32, field.offset), part})
         }
@@ -287,6 +298,13 @@ func layoutOf(program: *Program, type: TypeId)->u32
         layout.first = cast(u32, device.members.count)
         layout.count = cast(u32, members.count)
         device.members.add(members.toSlice())
+    }
+    else if TypeTable.isAddress(kind)
+    {
+        layout.kind       = .Scalar
+        layout.type       = .I64
+        layout.count      = 1
+        layout.hasAddress = true
     }
     else if TypeTable.isNumeric(kind) or kind == .Bool or kind == .Rune
     {

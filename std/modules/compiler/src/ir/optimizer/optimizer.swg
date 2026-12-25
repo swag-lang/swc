@@ -150,6 +150,7 @@ internal struct Optimizer
     webs:      WebRenamer
     numbers:   ValueNumbering
     textures:  TextureGrouper
+    splitter:  SlotSplitter
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
     tests:     ConditionMerger
@@ -458,6 +459,7 @@ internal impl Optimizer
         discard .inliner.runAll(module, index, ref plan.links, ref .reads)
         discard .cfg.run(function)
         .slots.isForDevice = true
+        discard .splitter.run(function, ref module.device)
         discard .slots.run(function)
         discard .forwardSlots(module, function)
         .numberVectors(module, function)
@@ -481,6 +483,7 @@ internal impl Optimizer
         if .convertBranches(function)
         {
             .numberVectors(module, function)
+            discard .cfg.run(function)
         }
 
         .rotator.isForDevice = true
@@ -490,6 +493,7 @@ internal impl Optimizer
             discard .cfg.run(function)
         }
 
+        .unroller.isForDevice = true
         .unrollLoops(module, function)
         .graph.build(function)
         .graph.findLoops()

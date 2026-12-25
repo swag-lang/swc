@@ -12,6 +12,8 @@ using Core
 // The copies write the same values as the loop did. [[Compiler.WebRenamer]] separates them.
 struct LoopUnroller
 {
+    isForDevice: bool     // A device pays more for a turn, whose tests its invocations rarely answer alike
+
     private
     {
         definitions: maybe *Definitions
@@ -38,6 +40,8 @@ private const MaxBranchedSize = 96_u32       // The same, when the loop has test
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
 private const MaxGrowth       = 4096_u32     // Instructions added to a function
 private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
+private const MaxDeviceSize   = 1024_u32     // Instead of the first three, for a device
+private const MaxDeviceGrowth = 16384_u32
 private const TooLarge        = Swag.U32.Max
 
 // Describes the instructions that count the turns of a loop.
@@ -92,8 +96,10 @@ impl LoopUnroller
 
             var turns: u32
             let size  = .measure(function, graph, loop, ref turns)
-            let limit = .firstInner[loop] != NoValue ? MaxNestSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
-            if size > limit or growth + size > MaxGrowth or .suitsVectors(graph, loop, turns)
+            let limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? MaxDeviceSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            if size > limit or
+               growth + size > (.isForDevice ? MaxDeviceGrowth : MaxGrowth) or
+               .suitsVectors(graph, loop, turns)
             {
                 continue
             }
@@ -154,9 +160,9 @@ private impl LoopUnroller
                     continue
                 }
 
-                // A call costs more than the test of a turn, and two of them cannot share their arguments.
+                // A call costs more than the test of a turn. A device has none left, but other operations with a list.
                 .sizes[loop] += 1
-                if traitsOf(inst.op) & .ReadsList
+                if not .isForDevice and traitsOf(inst.op) & .ReadsList
                 {
                     .counters[loop].value = NoValue
                 }
@@ -355,7 +361,7 @@ private impl LoopUnroller
         {
             size += .sizes[loop]
             var inner = .firstInner[loop]
-            while inner != NoValue and size <= MaxNestSize
+            while inner != NoValue and size <= .maxNestSize()
             {
                 var ignored: u32
                 let more = .measure(function, graph, inner, ref ignored)
@@ -363,7 +369,7 @@ private impl LoopUnroller
                 inner = .nextInner[inner]
             }
 
-            if size > MaxNestSize
+            if size > .maxNestSize()
             {
                 break
             }
@@ -442,10 +448,14 @@ private impl LoopUnroller
         }
     }
 
+    mtd maxNestSize()->u32 => .isForDevice ? MaxDeviceSize : MaxNestSize
+
     // Returns whether the backend may run several turns of `loop` at once, which copies would prevent.
     mtd suitsVectors(graph: *const FlowGraph, loop, turns: u32)->bool
     {
-        return turns >= MinVectorTurns and .counters[loop].latch == graph.loops[loop].header
+        return not .isForDevice and
+               turns >= MinVectorTurns and
+               .counters[loop].latch == graph.loops[loop].header
     }
 }
 
@@ -535,6 +545,11 @@ private impl LoopUnroller
         let first = cast(u32, .code.count)
         .code.add(function.code[range.first until range.first + range.count])
         .blocks.add(IrBlock{first, range.count})
+        if .isForDevice and turn != 0
+        {
+            .separateLists(function, first)
+        }
+
         let last = .code.backPtr()
         if loop != NoValue and .counters[loop].latch == block
         {
@@ -554,6 +569,25 @@ private impl LoopUnroller
         if last.op == .Branch
         {
             last.b = .targetOf(last.b, loop, turn)
+        }
+    }
+
+    // Gives arguments of their own to the copies from `first` on: their values get other names.
+    mtd separateLists(function: *IrFunction, first: u32)
+    {
+        for at in first until cast(u32, .code.count)
+        {
+            let inst = ref .code[at]
+            if traitsOf(inst.op) & .ReadsList
+            {
+                let from = inst.b
+                inst.b = cast(u32, function.arguments.count)
+                for i in inst.imm
+                {
+                    let value = function.arguments[from + i]
+                    function.arguments.add(value)
+                }
+            }
         }
     }
 

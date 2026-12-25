@@ -60,3 +60,62 @@
     let isOutside = Swag.catchPanic(func() { var values: [2] u32; let parts = Swag.partsOf(values, 1); discard parts[2]; })
     Swag.require(isOutside.raised)
 }
+
+#test
+{
+    // The last column has 1 element, and the last row of tiles 2 rows.
+    var values: [7 * 5] u32
+    let tiles = Swag.tilesOf(values, 7, 3, 3)
+    Swag.require(tiles.count() == 6)
+    parallel for |tiles| index in tiles.count()
+    {
+        let tile = tiles[index]
+        for y in tile.count()
+        {
+            for ref value in tile[y]
+            {
+                deref value += cast(u32, index + 1)
+            }
+        }
+    }
+
+    for value, i in values
+    {
+        Swag.require(value == cast(u32, i / 7 / 3 * 3 + i % 7 / 3 + 1))
+    }
+
+    Swag.require(tiles[2].width() == 1 and tiles[2].count() == 3)
+    Swag.require(tiles[3].width() == 3 and tiles[3].count() == 2)
+
+    let none: [..] u32 = []
+    Swag.require(Swag.tilesOf(none, 4, 2, 2).count() == 0)
+}
+
+#test
+{
+    let isEmpty = Swag.catchPanic(func() { var values: [4] u32; discard Swag.tilesOf(values, 2, 0, 1); })
+    Swag.require(isEmpty.raised)
+    let isPartial = Swag.catchPanic(func() { var values: [5] u32; discard Swag.tilesOf(values, 2, 1, 1); })
+    Swag.require(isPartial.raised)
+    let isOutside = Swag.catchPanic(func() { var values: [4] u32; let tiles = Swag.tilesOf(values, 2, 1, 1); discard tiles[4]; })
+    Swag.require(isOutside.raised)
+    let isBelow = Swag.catchPanic(func() { var values: [4] u32; let tiles = Swag.tilesOf(values, 2, 1, 1); discard tiles[0][1]; })
+    Swag.require(isBelow.raised)
+}
+
+// The parts counted from the end, the last one being shorter.
+#test
+{
+    var values: [7] u32
+    let parts = Swag.partsOf(values, 3)
+    Swag.require(parts.fromEnd(0).count == 1 and parts.fromEnd(2).count == 3)
+    parallel for |parts| index in parts.count()
+    {
+        for ref value in parts.fromEnd(index)
+        {
+            deref value = cast(u32, index)
+        }
+    }
+
+    Swag.require(values == [2_u32, 2, 2, 1, 1, 1, 0])
+}

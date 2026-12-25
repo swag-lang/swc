@@ -305,6 +305,10 @@ A view of local storage cannot be moved, a counter that is not atomic cannot be 
 belongs to a thread is bound to it. A type that hides a raw pointer states it in a trusted block. `const` is deep for
 this question: reading through a `const` view reaches no storage that a writer has.
 
+So a function cannot write through a `const` view what the value owns (`Swag.Owns`), unless it is atomic or guarded. What the value only
+shows with a pointer that is not `const` can be written, and the signature of the function does not tell it. A call that receives
+such a value counts as a write when tasks or turns share it. A callee that only reads says `never writes`.
+
 ```swag
 var total: Swag.AtomicValue!{u64}
 var names: Array!{String} = load()
@@ -340,7 +344,9 @@ A partition writes only what no other one can reach:
 - the element of its own index: `values[index]`, or `values[index * 4 + k]` with `k < 4`. All the accesses to `values`
   in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
 - the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
-  checked once. No loop goes over the parts themselves: the form with an index says the same. Tiles and strides come when a loop needs them;
+  checked once. No loop goes over the parts themselves: the form with an index says the same. `Swag.tilesOf(pixels, stride, 64, 64)` gives
+  tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function.
+  `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.

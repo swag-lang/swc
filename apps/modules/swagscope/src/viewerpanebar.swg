@@ -317,7 +317,17 @@ impl PaneBar
         let name  = Path.fileName(path) orelse path
         let label = workspace ? workspace.mediaCaption(window, name) : String.from(name)
         let size  = themeRowIconSize(.themeMetrics())
-        let icon  = card or window.isLocationViewer() ? window.directoryGlyph(path, size) : .theme().fileGlyph(path, false, size)
+        var icon: Icon
+        if card or window.isLocationViewer()
+        {
+            icon = window.directoryGlyph(path, size)
+        }
+        else
+        {
+            // The glyph the listing draws for the same name, in the hue of its kind.
+            icon       = window.fileNameIcon(name, size)
+            icon.color = .theme().fileGlyph(path, false, size).color
+        }
         let key   = Format.toString("%\n%\n%", path, label, icon.color.argb)
         if .shown != key
         {

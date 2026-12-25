@@ -270,7 +270,8 @@ Write 'with | |' to join with '|' in the last capture.
 # Parts and Orders
 
 'Swag.partsOf' splits a slice into parts of the same size, one for each index.
-'Swag.Partition' copies a table of indices and panics when one of them comes
+'Swag.tilesOf' does the same with tiles or columns of rows, whose rows are
+'tile[y]'. 'Swag.Partition' copies a table of indices and panics when one of them comes
 twice, so that each index of the loop has an element of its own in any order.
 In a file with 'Swag.StrictSafety', the compiler accepts both, where it refuses
 an index that it cannot tell from the one of another partition.
@@ -288,6 +289,19 @@ an index that it cannot tell from the one of another partition.
     }
 
     Swag.require(pixels[3] == 0 and pixels[4] == 1 and pixels[11] == 2)
+
+    // Two columns of 2 elements, on the 3 rows.
+    let columns = Swag.tilesOf(pixels, 4, 2, 3)
+    parallel for |columns| index in columns.count()
+    {
+        let column = columns[index]
+        for y in column.count()
+        {
+            column[y][0] = cast(u32, index + 10)
+        }
+    }
+
+    Swag.require(pixels[0] == 10 and pixels[2] == 11 and pixels[10] == 11)
 
     var places: [3] u32
     let order = Swag.Partition.from([2, 0, 1])

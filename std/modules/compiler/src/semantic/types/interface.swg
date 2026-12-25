@@ -616,6 +616,46 @@ func interfaceMethod(program: *Program, index: u32)->u32
     return NoValue
 }
 
+// Returns the method of an interface that one of an implementation answers, when the program already knows both, or `NoValue`.
+//
+// It leaves the program as it is: what nothing asked for before stays unread.
+func knownInterfaceMethod(program: *const Program, index: u32)->u32
+{
+    let info = ref program.functions[index]
+    if info.signatureState != .Done or not isReturnKnown(info)
+    {
+        return NoValue
+    }
+
+    let goal = goalOf(program, info.container)
+    let name = program.symbols[info.symbol].name
+    var next = program.find(program.types.interfaceOf(goal).symbol, name)
+    if next == 0 or program.symbols[next].kind != .Function
+    {
+        return NoValue
+    }
+
+    while next != 0
+    {
+        let method = program.symbols[next].index
+        let known  = ref program.functions[method]
+        next = program.symbols[next].next
+        if known.signatureState == .Done and
+           isReturnKnown(known) and
+           takesSame(program, method, index) and
+           known.returnType == info.returnType and
+           (known.isFallible or not info.isFallible)
+        {
+            return method
+        }
+    }
+
+    return NoValue
+}
+
+// Returns whether the type of what a function returns is known, which a body can tell later.
+private func isReturnKnown(info: *const FunctionInfo)->bool => not info.isInferred or info.returnType != Native.Invalid
+
 // Returns the first struct lent at the start of another that implements an interface, or `Invalid`.
 private func startOf(program: *Program, type, goal: TypeId)->TypeId
 {

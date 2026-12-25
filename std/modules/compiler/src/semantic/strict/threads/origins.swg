@@ -11,6 +11,8 @@ struct ThreadOrigin
     isThread:    bool            // It belongs to the variables `tls`
     isHandle:    bool            // A table of handles gave it
     isMade:      bool            // A `Swag.Once` made it: nothing changes it after
+    isConst:     bool            // Its storage can only be read through this way
+    isBelow:     bool            // Something that can only be read owns it
 }
 
 // Holds an instruction that writes in a variable of the stack.
@@ -32,6 +34,8 @@ struct ThreadOrigins
     private
     {
         function: maybe *const IrFunction
+        info:     maybe *const FunctionInfo
+        fields:   [..] const FieldMark = []
         first:    Array!{u32}     // For each value, the last instruction that gives it plus one, or zero
         next:     Array!{u32}     // For each instruction, another one that gives the same value plus one, or zero
         writes:   Array!{SlotWrite}
@@ -93,6 +97,22 @@ impl ThreadOrigins
         }
     }
 
+    // Reads the types of what the function has too, so that each origin says whether it can be written.
+    mtd readWays(info: *const FunctionInfo, fields: [..] const FieldMark)
+        where .info keeps info
+        where .fields keeps fields
+    {
+        .info   = info
+        .fields = fields
+    }
+
+    // Leaves the function, which belongs to who calls.
+    mtd forgetWays()
+    {
+        .info   = null
+        .fields = []
+    }
+
     // Adds to `result` what a value leads to, each thing once.
     mtd find(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin})
         where ends result
@@ -141,10 +161,19 @@ impl ThreadOrigins
         return isOne ? .first[value] - 1 : NoValue
     }
 
+    // Returns the instruction that gives a value after `at`, or the first one for `NoValue`; `NoValue` when there is none left.
+    mtd const nextDefinition(value: IrValue, at: u32)->u32
+    {
+        let item = at == NoValue ? .first[value] : .next[at]
+        return item == 0 ? NoValue : item - 1
+    }
+
     // Returns whether several instructions give a value, or one and the caller.
     mtd const isAssigned(value: IrValue)->bool
     {
-        return .first[value] != 0 and (value < .function!.paramCount or .next[.first[value] - 1] != 0)
+        return value < .first.count and
+               .first[value] != 0 and
+               (value < .function!.paramCount or .next[.first[value] - 1] != 0)
     }
 
     // Returns the last instruction before `at` that writes a place of the stack, or `NoValue`.
@@ -203,7 +232,7 @@ private impl ThreadOrigins
         let code = unwrap .function
         if place.root == .Value and .first[place.index] == 0
         {
-            add(result, {place: place, isExact: true})
+            add(result, {place: place, isExact: true, isConst: .isConstParam(program, place.index)})
             return
         }
 
@@ -223,12 +252,12 @@ private impl ThreadOrigins
         var item = .first[value]
         while item != 0
         {
-            .followInst(program, signatures, code.code.opIndexPtr(item - 1), result)
+            .followInst(program, signatures, item - 1, code.code.opIndexPtr(item - 1), result)
             item = .next[item - 1]
         }
     }
 
-    mtd followInst(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, result: *Array!{ThreadOrigin})
+    mtd followInst(program: *const Program, signatures: *const StrictSignatures, at: u32, inst: *const IrInst, result: *Array!{ThreadOrigin})
     {
         switch inst.op
         {
@@ -252,7 +281,17 @@ private impl ThreadOrigins
             }
 
         case .Load:
+            let from = result.count
             .followContent(program, signatures, inst.a, inst.imm, 8, result)
+            if let field = .fieldRead(at, inst)
+            {
+                let isOwned = signatures.structs.useAt(program, field) == .Owned and not (field.uses != 0 and isOfLock(program, field.uses))
+                for i in from until result.count
+                {
+                    result[i].isBelow = isOwned and (result[i].isConst or result[i].isBelow)
+                    result[i].isConst = isConstView(program, field.type)
+                }
+            }
 
         case .LoadThread:
             add(result, {isThread: true})
@@ -285,13 +324,13 @@ private impl ThreadOrigins
         {
             if holder.root == .Value and holder.isExact and holder.index == .captures
             {
-                add(result, {place: {.Capture, cast(u32, holder.offset + offset), 0}, isExact: true})
+                add(result, {place: {.Capture, cast(u32, holder.offset + offset), 0}, isExact: true, isConst: .isConstCapture(program, holder.offset + offset)})
                 continue
             }
 
             if holder.root != .Slot or not holder.isExact
             {
-                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle, isMade: holder.isMade})
+                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle, isMade: holder.isMade, isConst: holder.isConst, isBelow: holder.isBelow})
                 continue
             }
 
@@ -416,16 +455,101 @@ private impl ThreadOrigins
         let holder = program.types.kindOf(info.receiver) != .Struct ? "" : program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name)
         for i in info.paramCount where shown & (1_u64 << Math.min(i, 63)) != 0
         {
+            let first = result.count
             .follow(program, signatures, .places.argumentOf(inst, argumentOf(program, info, i)), result)
+            let type = program.params[info.firstParam + i].type
+            if isConstView(program, type) and
+               not isConstView(program, info.returnType) and
+               not leadsToWrites(program, signatures, type)
+            {
+                for j in first until result.count
+                {
+                    result[j].isBelow = result[j].isBelow or result[j].isConst
+                }
+            }
         }
 
+        let isConst = isConstView(program, info.returnType)
         for i in from until result.count
         {
             result[i].isExact  = false
+            result[i].isConst  = isConst
             result[i].isHandle = result[i].isHandle or holder == "HandleTable"
             result[i].isMade   = result[i].isMade or holder == "Once"
         }
     }
+}
+
+private impl ThreadOrigins
+{
+    // Returns the field that an instruction reads, or null.
+    internal mtd const fieldRead(at: u32, inst: *const IrInst)->maybe *const FieldMark
+    {
+        // The marks are in the order of the instructions, and the read follows the one of its field.
+        var low  = 0_u64
+        var high = .fields.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .fields[middle].at <= at
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        const MaxSteps = 8
+        for MaxSteps
+        {
+            if low == 0
+            {
+                return null
+            }
+
+            low -= 1
+            if .fields[low].address == inst.a and .fields[low].offset == inst.imm
+            {
+                return ref .fields[low]
+            }
+        }
+
+        return null
+    }
+
+    mtd const isConstParam(program: *const Program, index: u32)->bool
+    {
+        let info = .info
+        if not info
+        {
+            return false
+        }
+
+        let param = paramAt(program, info, index)
+        return param != NoValue and isConstView(program, program.params[info.firstParam + param].type)
+    }
+
+    mtd const isConstCapture(program: *const Program, offset: u64)->bool
+    {
+        let info = .info
+        if not info
+        {
+            return false
+        }
+
+        let capture = captureIn(program, info, offset)
+        return capture != null and (capture.isAddress ? not (capture.flags & .Mutable) : isConstView(program, capture.type))
+    }
+}
+
+// Returns whether a type shows a storage that it does not let write.
+func isConstView(program: *const Program, type: TypeId)->bool
+{
+    // What a strict source says of a type changes neither its kind nor its flags.
+    let record = program.types.get(type)
+    return (record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice) and record.flags & .Const != .Zero
 }
 
 private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)
@@ -439,6 +563,8 @@ private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)
         item.isExact  = item.isExact and origin.isExact
         item.isHandle = item.isHandle or origin.isHandle
         item.isMade   = item.isMade and origin.isMade
+        item.isConst  = item.isConst or origin.isConst
+        item.isBelow  = item.isBelow or origin.isBelow
         return
     }
 

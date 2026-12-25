@@ -218,7 +218,7 @@ private func readRafXTransSamples(bytes: [..] const u8, layout: *const RafXTrans
     {
         let compression = try readRafCompression(data, layout.width, layout.height, layout.bits)
         result.resize(area)
-        try decodeRafCompression(result.storage(), data, ref compression, layout.width, layout.height, layout.bits)
+        try decodeRafCompression(result.toSlice(), data, ref compression, layout.width, layout.height, layout.bits)
     }
     else
     {

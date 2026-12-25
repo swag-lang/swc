@@ -166,17 +166,15 @@ private struct KodakRows
     preview: *const KodakPreview
     #[Swag.View]
     color: *const KodakColorTransform
-    #[Swag.View]
-    linear: [*] u16
 }
 
 private impl KodakRows
 {
-    mtd const decode(first, end: u32, blocksPerRow, rowsPerBlock: u32) fail
+    // `output` has the rows of the bands from `first` until `end`, the last one first.
+    mtd const decode(output: [..] u16, first, end: u32, blocksPerRow, rowsPerBlock: u32) fail
     {
         let layout  = .preview.layout
         let width   = .preview.width
-        let height  = .preview.height
         var block   = cast(u64, first) * blocksPerRow
         let indexed = .index.count != 0
         var cursor  = indexed and block ? Tiff.rd32(.index.buffer + (block - 1) * 4, .preview.littleEndian) & ~KodakPackedFlag : 0_u32
@@ -190,7 +188,7 @@ private impl KodakRows
 
             let row    = band * rowsPerBlock
             let stride = cast(u64, width) * 3
-            let target = .linear + (height - 1 - row) * stride
+            let target = output.buffer + (end * rowsPerBlock - 1 - row) * stride
             if layout == .RgbWord
             {
                 let source = .source.buffer + cast(u64, row) * stride * 2
@@ -322,36 +320,44 @@ internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPrev
     let color        = prepareKodakColor(ref reader, calibration, preview.layout)
     let source       = try reader.checkedRange(preview.data.offset, preview.data.length)
     let index        = try reader.checkedRange(preview.blockEnds.offset, cast(u64, preview.blockEnds.count) * 4)
-    var rows         = KodakRows{source, index, preview, ref color, linear}
+    var rows         = KodakRows{source, index, preview, ref color}
     let ycbcr        = preview.layout == .YcbcrCompressed
     let rowsPerBlock = ycbcr ? 2_u32 : 1_u32
     let blockWidth   = ycbcr ? 128_u32 : 256_u32
     let blocksPerRow = (preview.width + blockWidth - 1) / blockWidth
     let bandCount    = preview.height / rowsPerBlock
     let workers      = Swag.workerCount()
+    let stride       = cast(u64, preview.width) * 3
+
+    // The rows go from the bottom to the top, and what is left below the last band stays as it is.
+    let left    = cast(u64, preview.height - bandCount * rowsPerBlock) * stride
+    let samples = Swag.makeSlice(linear + left, pixels * 3 - left)
     if pixels >= 256_000 and workers > 1 and (index.count or preview.layout == .RgbWord)
     {
         const MaxBatches = 8_u32
         let batches = Math.min(Math.min(cast(u32, workers), MaxBatches), bandCount)
+        let bands   = (bandCount + batches - 1) / batches
+        let parts   = Swag.partsOf(samples, stride * rowsPerBlock * bands)
         var errors: [MaxBatches] Swag.Error
-        parallel for |ref rows, bandCount, blocksPerRow, rowsPerBlock, batches, ref errors| batch in batches
+        parallel for |const rows, parts, bandCount, bands, blocksPerRow, rowsPerBlock, ref errors| batch in parts.count()
         {
-            let start = cast(u32, (cast(u64, batch) * bandCount) / batches)
-            let end   = cast(u32, ((cast(u64, batch) + 1) * bandCount) / batches)
-            catch rows.decode(start, end, blocksPerRow, rowsPerBlock) as e
+            let end   = bandCount - cast(u32, batch) * bands
+            let start = end - Math.min(end, bands)
+            catch rows.decode(parts[batch], start, end, blocksPerRow, rowsPerBlock) as e
             {
                 errors[batch].capture(e)
             }
         }
 
-        for batch in batches
+        // The first band is in the last part.
+        for batch in parts.count()
         {
-            try errors[batch].raise()
+            try errors[parts.count() - 1 - batch].raise()
         }
     }
     else
     {
-        try rows.decode(0, bandCount, blocksPerRow, rowsPerBlock)
+        try rows.decode(samples, 0, bandCount, blocksPerRow, rowsPerBlock)
     }
 
     result.allocPixels()

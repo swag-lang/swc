@@ -85,9 +85,9 @@ private struct StrictUnit
     functions: Array!{u32}
     findings:  Array!{StrictFinding}
     stores:    Array!{SelfStore}
-    relied:    Array!{SelfPlace}     // Fields that the functions take as showing nothing of their object
-    judged:    Array!{StrictJudged}  // The functions, in the order in which they were judged
-    tied:      TiedGraphs            // Of these functions
+    relied:    Array!{SelfPlace}        // Fields that the functions take as showing nothing of their object
+    judged:    Array!{StrictJudged}     // The functions, in the order in which they were judged
+    tied:      TiedGraphs               // Of these functions
     isDone:    bool
 }
 
@@ -129,6 +129,27 @@ private func isRunBefore(program: *const Program, info: *const FunctionInfo)->bo
     return (info.kind == .Run or info.kind == .Compute) and code.count == 1 and code[0].op == .Trap
 }
 
+// Holds how much a program has, which its checkers leave as they found it.
+//
+// The types and their fields are not there: `resolveEnds` still reads the end of types that nothing ends, and adds a few.
+private struct ProgramSize
+{
+    functions: u64
+    instances: u64
+    structs:   u64
+    codes:     u64
+    data:      u64
+}
+
+private func sizeOf(program: *const Program)->ProgramSize
+{
+    return {program.functions.count,
+            program.instances.count,
+            program.types.structs.count,
+            program.module.functions.count,
+            program.module.data.count}
+}
+
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
 {
@@ -166,6 +187,8 @@ func checkStrict(program: *Program, workers = 0_u32)
         return
     }
 
+    let size = sizeOf(program)
+    defer Swag.assert(sizeOf(program) == size, "a checker changed the program that it reads")
     var copies: DebugCopies
     copies.hide(program)
     defer copies.restore(program)

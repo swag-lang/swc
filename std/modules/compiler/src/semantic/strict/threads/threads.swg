@@ -15,6 +15,7 @@ struct ThreadChecker
         findings: maybe *Array!{StrictFinding}
         places:   ThreadPlaces
         origins:  ThreadOrigins     // Read when a field is shared
+        ways:     WayChecker
         found:    Array!{ThreadOrigin}
         tasks:    TaskChecker
         stale:    StaleChecker
@@ -108,6 +109,7 @@ impl ThreadChecker
             .walk()
         }
 
+        .ways.check(function, findings)
         .stale.check(function, ref .uses, ref .waits, ref .atomics, findings)
 
         // The function belongs to who calls.

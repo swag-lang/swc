@@ -59,19 +59,19 @@ struct WayCover
     private
     {
         sets:    RegionSets
-        regions: Array!{u32}        // By bit
-        placeOf: Array!{u32}        // By region: its number in `places`
+        regions: Array!{u32}     // By bit
+        placeOf: Array!{u32}     // By region: its number in `places`
         places:  Array!{CoverPlace}
         parts:   Array!{CoverPart}
         partOf:  MarkTable
-        queue:   Array!{u32}        // Twice the number of a place, or that of a part and one more
+        queue:   Array!{u32}     // Twice the number of a place, or that of a part and one more
         types:   Array!{CoverType}
         typeOf:  MarkTable
-        fitOf:   MarkTable          // By type of what a place owns: the regions that it can be
+        fitOf:   MarkTable     // By type of what a place owns: the regions that it can be
         shown:   Array!{CoverShown}
         kinds:   Array!{CoverKind}
         kindOf:  MarkTable
-        inner:   Array!{u32}        // Addresses of the place being tied
+        inner:   Array!{u32}     // Addresses of the place being tied
     }
 }
 
@@ -128,13 +128,13 @@ impl WayCover
 
             if added != 0
             {
-                .sets.bits[item.set + i]   |= added
-                .sets.bits[item.fresh + i] |= added
-                isNew  = true
-                added &= ~.sets.bits[place.set + i]
+                .sets.bits[item.set + i]    |= added
+                .sets.bits[item.fresh + i]  |= added
+                isNew                       = true
+                added                       &= ~.sets.bits[place.set + i]
                 .sets.bits[place.set + i]   |= added
                 .sets.bits[place.fresh + i] |= added
-                isFar = isFar or added != 0
+                isFar                       = isFar or added != 0
             }
         }
 
@@ -154,7 +154,7 @@ impl WayCover
     private mtd addShown(key: u64, bit, target: u32)
     {
         let known = .kindOf.find(key)
-        var kind  = cast(u32, known)
+        var kind  = known == Swag.U64.Max ? 0_u32 : cast(u32, known)
         if known == Swag.U64.Max
         {
             kind = cast(u32, .kinds.count)
@@ -402,7 +402,10 @@ impl MemoryChecker
         for item in cover.types
         {
             .graph.steps += 1
-            if item.type == Native.Invalid or type == Native.Invalid or .types.holds(type, item.type) or .types.ownsInside(type, item.type)
+            if item.type == Native.Invalid or
+               type == Native.Invalid or
+               .types.holds(type, item.type) or
+               .types.ownsInside(type, item.type)
             {
                 for i in cover.sets.width
                 {
@@ -448,7 +451,7 @@ impl MemoryChecker
         .graph.steps += cover.inner.count
         for index in cover.inner where not .graph.isOver()
         {
-            let word = .graph.words[index]
+            let word  = .graph.words[index]
             let isAny = word.offset == AnyOffset
             if same != Swag.U64.Max
             {
@@ -467,7 +470,7 @@ impl MemoryChecker
             while part != NoValue
             {
                 let item = cover.parts[part]
-                part = item.next
+                part         = item.next
                 .graph.steps += 1
                 if meets(word.offset, 8, item.first, item.size)
                 {

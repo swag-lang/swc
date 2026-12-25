@@ -129,3 +129,15 @@ using Core, Gui
     Swag.require(window.recentPanel == null and window.fileRequest == request + 1)
     completeQueuedViewerFile(ref host, window)
 }
+
+// View As offers the choices for a document opened without going through a folder.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cpp/sample.cpp"), false)
+    Swag.require(not window.explorer and window.choices.count > 1)
+    host.clickPopupMenuItemWhenShown("scope.viewer.choice.1")
+    Swag.require(window.runCommand(ViewerCommands.ViewAs))
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.activeChoiceIndex == 1)
+}

@@ -2249,6 +2249,14 @@ impl ViewerWindow
         case ViewerCommands.Information:
             .toggleInformation()
 
+        case ViewerCommands.ViewAs:
+            if not .offersViewerChoice()
+            {
+                return false
+            }
+
+            .showViewerChoicesMenu()
+
         case ViewerCommands.CopyFileFacts:
             let facts = .information.copyableFileFacts()
             if facts.available
@@ -2723,14 +2731,6 @@ impl ViewerWindow
             }
 
             tree.collapseAll()
-
-        case ViewerCommands.ViewAs:
-            if not .offersViewerChoice()
-            {
-                return false
-            }
-
-            .showViewerChoicesMenu()
 
         case ViewerCommands.TreeFiles:
             if not .isExploring() or not .explorer.treeMode

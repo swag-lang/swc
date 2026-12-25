@@ -237,3 +237,40 @@ private const Constants = """
     Swag.require(made.failure.isEmpty(), made.failure.toString())
     Swag.require(Utf8.contains(text.compile("runsBytes").failure, "'#simd [16] u8' in a shader"))
 }
+
+private const Divisions = """
+    struct Push { value: #simd [4] f32, target: u32 }
+    #[Swag.Shader(.Compute)]
+    func free(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3; }
+
+    #[Swag.Shader(.Compute), Swag.StrictFloat]
+    func strict(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3; }
+"""
+
+// Returns how many instructions of a module have the operation `opcode`.
+private func countOf(shader: SpirvShader, opcode: u32)->u32
+{
+    const HeaderSize = 5_u64
+    var result: u32
+    var at = HeaderSize
+    while at < shader.words.count
+    {
+        result += shader.words[at] & 0xFFFF == opcode ? 1 : 0
+        at     += shader.words[at] >> 16
+    }
+
+    return result
+}
+
+// A device multiplies instead of dividing by a constant, unless the shader asks for the rounding of each operation.
+#test
+{
+    const FDiv = 136_u32
+    var text: Driver.ShaderText
+    text.load([{"divisions.swg", Divisions}])
+    let free   = text.compile("free")
+    let strict = text.compile("strict")
+    Swag.require(free.failure.isEmpty() and strict.failure.isEmpty(), free.failure.toString())
+    Swag.require(countOf(free, FDiv) == 1)
+    Swag.require(countOf(strict, FDiv) == 3)
+}

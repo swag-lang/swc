@@ -35,7 +35,7 @@ struct ShownStep
 // Addresses behind addresses that a search follows by their type, and those from which the regions of one type share their words.
 // From the first number on, it only follows what the code wrote.
 private const MaxDepth = 4_u32
-private const MaxPaths = 2_u32
+private const MaxPaths = 1_u32
 
 // Holds what a search found behind a place, for the next one that asks the same.
 struct ShownList

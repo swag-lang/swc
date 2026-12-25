@@ -278,14 +278,14 @@ struct EmissiveTriangle
 // One punctual light as the shaders read it: 64 bytes.
 struct TracedLight
 {
-    position:   Vector3
-    range:      f32
-    direction:  Vector3
-    kind:       u32
-    radiance:   Vector3
-    area:       f32
-    spotScale:  f32
-    spotOffset: f32
+    position:     Vector3
+    range:        f32
+    direction:    Vector3
+    kind:         u32
+    radiance:     Vector3
+    area:         f32
+    spotScale:    f32
+    spotOffset:   f32
     indirectBias: f32
     twoSided:     f32
 }
@@ -357,10 +357,10 @@ struct TraceFrameData
 impl TraceFrameData
 {
     // Flags of `counts`, with the values of `raytrace.glsl`.
-    const EmittersLitFlag    = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
-    const PanoramaFlag       = 8_u32     // The frame uses an explicit sky panorama.
-    const SparseEmittersFlag = 4_u32     // Cosine rays seldom find the emitting surfaces.
-    const MixedEmittersFlag  = 16_u32    // Bright sources share the hemisphere with much dimmer panels.
+    const EmittersLitFlag    = 2_u32      // The emissive pass lights the surfaces of the image, and the probes leave this light out.
+    const PanoramaFlag       = 8_u32      // The frame uses an explicit sky panorama.
+    const SparseEmittersFlag = 4_u32      // Cosine rays seldom find the emitting surfaces.
+    const MixedEmittersFlag  = 16_u32     // Bright sources share the hemisphere with much dimmer panels.
 
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0
 }
@@ -744,6 +744,10 @@ impl RayScene
     // with both holds each of its rays twice, and the driver compiles both.
     internal func traversalDefine(hardware: bool)->string => hardware ? "#define TRACE_HARDWARE_ONLY\n" : "#undef PRISM_RAY_QUERY\n"
 
+    // The files that a shader written in Swag needs to trace rays, then to know the surfaces that they hit.
+    internal const SwagRays    = #run kept(String.join(swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
+    internal const SwagSurface = #run swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))
+
     // Flags of `TracedMaterial.flags`.
     const UnlitFlag                = 1_u32
     const DoubleSidedFlag          = 2_u32
@@ -761,7 +765,12 @@ impl RayScene
     const FrontFaceShadowFlag      = 524288_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const DeformingLightFlag       = 0x80000000_u32     // In the flags of an emissive triangle alone.
-    const RayCandidateFlags        = AlphaFlags | ShadowlessFlag | FrontFaceShadowFlag | ShadowFilterFlag | ThinGlassFlag | ProbeGlassFlag
+    const RayCandidateFlags        = AlphaFlags |
+                                     ShadowlessFlag |
+                                     FrontFaceShadowFlag |
+                                     ShadowFilterFlag |
+                                     ThinGlassFlag |
+                                     ProbeGlassFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 
@@ -1334,10 +1343,10 @@ internal impl RayScene
             area += light.area
             if light.area > 0 and .lightWeights[index] > 0
             {
-                let e = .materials[light.material].emission
+                let e        = .materials[light.material].emission
                 let radiance = Math.max(e.x, Math.max(e.y, e.z))
                 integral += radiance * light.area
-                peak = Math.max(peak, radiance)
+                peak     = Math.max(peak, radiance)
             }
         }
 
@@ -2040,7 +2049,9 @@ private impl RayScene
     }
 
     func lightsScene(material: Material)->bool
-        => not material.unlit and not material.visibleEmissionOnly and not (material.emissive * material.emissiveStrength).isZero()
+        => not material.unlit and
+           not material.visibleEmissionOnly and
+           not (material.emissive * material.emissiveStrength).isZero()
 
     mtd addTracedMaterial(renderer: *const Renderer, index: u32, material: Material)
     {

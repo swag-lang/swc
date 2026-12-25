@@ -88,17 +88,12 @@ private func htmlDeclaredEncoding(probe: string)->{ encoding: Text.Encoding, mat
             index += 1
         }
 
-        let label = String.from(probe[labelStart until index]).toLower()
-        switch label.toString()
+        // A label this engine does not read leaves the decision to what follows it. A UTF-16 label
+        // on bytes readable as ASCII means UTF-8.
+        let named = htmlEncodingOfLabel(probe[labelStart until index])
+        if named.matched
         {
-        case "utf-8", "utf8", "utf-16", "utf-16le", "utf-16be":
-            result.encoding = .Utf8
-            result.matched  = true
-            return result
-
-        case "windows-1252", "iso-8859-1", "iso8859-1",
-             "latin1", "l1", "cp1252", "ascii", "us-ascii":
-            result.encoding = .Windows1252
+            result.encoding = named.encoding == .Windows1252 ? .Windows1252 : .Utf8
             result.matched  = true
             return result
         }
@@ -153,7 +148,7 @@ enum HtmlEncodingSource
 {
     Content           // The bytes themselves, read by [[Core.Text.detectEncoding]].
     ByteOrderMark     // A byte-order mark opening the file.
-    Declaration       // A `charset` label declared in the head of the document.
+    Declaration       // A `charset` label of the document head, or of what delivered it.
 }
 
 // Handles a link activation in an HTML view; true consumes it, false permits default navigation.
@@ -2773,15 +2768,44 @@ internal impl HtmlView
         return true
     }
 
+    // Replaces the document with the page received from `url`, as [[Gui.HtmlView.setRemoteText]]
+    // does, after converting it to UTF-8.
+    //
+    // A byte-order mark decides the encoding, then `charset`, the one the `Content-Type` of the
+    // page named, then its `<meta charset>`, and otherwise its content. UTF-8, UTF-16 and code page
+    // 1252 are read. Returns false, leaving the view as it is, for a `url` without a `://`.
+    public mtd setRemotePage(page: [..] const u8, url: string, resolver: HtmlResourceResolver, charset = "")->bool
+        where ends .document.nodes
+        where ends .parser.pending
+        where ends .parser.stack
+        where ends any HtmlDocument.nodes
+    {
+        let head     = cast(string, page[until Math.min(page.count, HtmlCharsetProbeSize)])
+        let declared = htmlDeclaredEncoding(head)
+        let decided  = htmlResourceEncoding(page,
+                                            charset,
+                                            declared.matched ? declared.encoding == .Windows1252 ? "windows-1252" : "utf-8" : "")
+        let source = htmlDecodeBytes(page, decided.encoding)
+        if not .setRemoteText(source.toString(), url, resolver)
+        {
+            return false
+        }
+
+        .encoding       = decided.encoding
+        .encodingSource = decided.source
+        return true
+    }
+
     // Supplies the bytes of a resource that [[Gui.HtmlView.sigResourceRequested]] asked for.
     //
     // `url` is the one the signal gave. After a redirect, `location` is where the bytes were found,
-    // which is where the references of a style sheet then start from. The bytes are copied, and the
+    // which is where the references of a style sheet then start from. `charset` is the one its
+    // `Content-Type` named, which a style sheet is read with. The bytes are copied, and the
     // page is laid out again shortly after, keeping the reader's place. A URL that is not awaited is ignored, so the
     // answer for a page that was replaced does no harm.
-    public mtd provideResource(url: string, bytes: [..] const u8, location = "")
+    public mtd provideResource(url: string, bytes: [..] const u8, location = "", charset = "")
     {
-        .resources.supply(url, bytes, location)
+        .resources.supply(url, bytes, location, charset)
         .scheduleResources()
     }
 

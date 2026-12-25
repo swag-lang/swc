@@ -37,6 +37,7 @@ impl MemoryChecker
     {
         let word = .graph.wordAt(region, first, ref .types)
         .graph.unite(.graph.words[word].target, .graph.addCode(function))
+        discard .codeSearch.madeAt.add(function, .current)
     }
 
     // Returns the word of a region that has the code of a closure at an offset, or `NoValue`.
@@ -153,16 +154,7 @@ impl MemoryChecker
         let start = .graph.find(.regionOf[last])
         let first = .shiftOf[last] == AnyOffset ? AnyOffset : .shiftOf[last] - #wrap 8
         var found: Array!{MemoryClosure}
-        if .codeAt(start, first) != NoValue
-        {
-            found.add({start, first})
-        }
-        else
-        {
-            let word = .graph.wordAt(start, first, ref .types)
-            .addKept(.graph.find(.graph.words[word].target), ref found)
-        }
-
+        .findClosures(start, first, 8, ref found, isOwn: true)
         if found.isEmpty()
         {
             .endCaptured(at, MemoryPlace{region: start, first: first, size: ClosureCaptureSize + 8})
@@ -262,81 +254,12 @@ impl MemoryChecker
                offset < first + ClosureCaptureSize + 8
     }
 
-    // Lists the closures that calls put behind an address.
-    private mtd addKept(shown: u32, found: *Array!{MemoryClosure})
+    // Remembers that a place has a closure, with what this one captured.
+    private mtd keepClosure(shown: u32, first: u64, closure: MemoryClosure)
     {
-        for ref kept in .kept where .graph.find(kept.shown) == shown
+        if .keptOnce.add(mixed(mixed(mixed(shown, first), closure.region), closure.first), 1)
         {
-            found.add(kept.closure)
-        }
-    }
-
-    // Remembers the closures of some values that go behind an address.
-    private mtd keepClosures(shown: u32, type: TypeId, sources: [..] const MemoryPlace)
-    {
-        let kind = .program!.types.kindOf(type)
-        if .graph.codes.isEmpty() or type != Native.Invalid and not TypeTable.isAggregate(kind) and kind != .Array and kind != .Closure
-        {
-            return
-        }
-
-        if not .isCodeShown
-        {
-            for source in sources where source.region != NoValue and not .graph.isOver()
-            {
-                .findClosures(source.region, source.first, source.size, ref .shownCode)
-            }
-
-            .isCodeShown = true
-        }
-
-        for closure in .shownCode
-        {
-            .graph.steps += 1
-            let key = mixed(mixed(shown, closure.region), closure.first)
-            if not .keptOnce.contains(key)
-            {
-                .keptOnce.set(key, 1)
-                .kept.add({shown, closure})
-            }
-        }
-    }
-
-    // Lists the closures that a part of a region has, or leads to.
-    private mtd findClosures(start: u32, first, size: u64, found: *Array!{MemoryClosure})
-    {
-        let seen = ref .reached
-        seen.clear()
-        .reachedSeen.start(.graph.regions.count)
-        discard .reachedSeen.add(.graph.find(start))
-        seen.add(.graph.find(start))
-        var step = 0_u64
-        while step < seen.count and not .graph.isOver()
-        {
-            let region = seen[step]
-            step         += 1
-            .graph.steps += 1
-            .addKept(region, found)
-            var word = .graph.regions[region].firstWord
-            while word != NoValue
-            {
-                let item   = .graph.words[word]
-                let target = .graph.find(item.target)
-                word = item.next
-                if step == 1 and not meets(item.offset, 8, first, size)
-                {
-                    continue
-                }
-
-                if .graph.regions[target].firstCode != NoValue
-                {
-                    found.add({region, item.offset})
-                }
-                else if item.use != .None and .reachedSeen.add(target)
-                {
-                    seen.add(target)
-                }
-            }
+            .kept.add({shown, first, closure, .current})
         }
     }
 
@@ -438,21 +361,32 @@ impl MemoryChecker
                 continue
             }
 
-            var found: Array!{MemoryClosure}
-            .findClosures(.regionOf[inst.b], .shiftOf[inst.b], inst.imm, ref found)
-            for ref closure in found
+            let found = .closuresOf(.regionOf[inst.b], .shiftOf[inst.b], inst.imm)
+            for ref closure in rangeOf(ref .codeSearch.listed, found.first, found.count)
             {
-                let word = .codeAt(closure.region, closure.first)
-                if word == NoValue
-                {
-                    continue
-                }
-
-                for function in .functionsOf(.graph.find(.graph.words[word].target))
-                {
-                    .judgeGiven(cast(u32, i), function)
-                }
+                .judgeCode(cast(u32, i), closure)
             }
+        }
+
+        // A call can put one there too.
+        for kept in .kept where .reachedSeen.contains(.graph.find(kept.shown))
+        {
+            .judgeCode(kept.at, kept.closure)
+        }
+    }
+
+    // Refuses the functions of a closure when they do something that its type does not say.
+    private mtd judgeCode(at: u32, closure: MemoryClosure)
+    {
+        let word = .codeAt(closure.region, closure.first)
+        if word == NoValue
+        {
+            return
+        }
+
+        for function in .functionsOf(.graph.find(.graph.words[word].target))
+        {
+            .judgeGiven(at, function)
         }
     }
 
@@ -468,7 +402,7 @@ impl MemoryChecker
             let shown  = ref .graph.regions[target]
             if item.use != .None and
                item.use != .Owned and
-               shown.flags != .Fixed and
+               (shown.flags != .Fixed or shown.firstCode != NoValue and .graph.hasPlace(target)) and
                not shown.isEmpty and
                meets(item.offset, 8, place.first, place.size)
             {
@@ -581,8 +515,10 @@ impl MemoryChecker
             return
         }
 
-        let info  = callee != NoValue ? .program!.functions.opIndexPtr(callee) : null
-        var place = info and returnsInMemory(unwrap .program, info.returnType) ? 1_u64 : 0
+        // What the compiler writes for the end of a value does not list its parameter.
+        let isListed = callee != NoValue and .program!.functions[callee].kind != .Hook
+        let info     = isListed ? .program!.functions.opIndexPtr(callee) : null
+        var place    = info and returnsInMemory(unwrap .program, info.returnType) ? 1_u64 : 0
         for i in info ? info.paramCount : cast(u32, args.count)
         {
             if place >= args.count
@@ -630,34 +566,14 @@ impl MemoryChecker
     // Returns whether a function runs none of the closures that it can reach.
     private mtd keepsQuiet(callee: u32)->bool
     {
-        let info = ref .program!.functions[callee]
-        return .signatures!.of(callee).isRuntime or info.symbol != 0 and .program.names.get(.program.symbols[info.symbol].name) == "opDrop"
+        let target = .program!.functions[callee].target
+        return isReleaseOfClosure(.program, callee) or target < .program.module.functions.count and .isSilentCall(target)
     }
 
-    // Runs each closure that a part of a region leads to, for the parameter `given` of the called function.
+    // Remembers that a call can run each closure that a part of a region leads to, for the parameter `given` of the called function.
     private mtd runFrom(at, region: u32, first, size: u64, given: u32)
     {
-        var found: Array!{MemoryClosure}
-        .findClosures(region, first, size, ref found)
-        for ref closure in found
-        {
-            let word   = .codeAt(closure.region, closure.first)
-            let target = word != NoValue ? .graph.find(.graph.words[word].target) : NoValue
-            if target == NoValue or not .graph.isKnownCode(target)
-            {
-                .endCaptured(at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})
-            }
-
-            if target == NoValue
-            {
-                continue
-            }
-
-            for function in .functionsOf(target)
-            {
-                .runClosure(at, function, closure, given)
-            }
-        }
+        .codeSearch.runs.add({at, given, region, first, size})
     }
 
     // Reads what a closure does when somebody else calls it.

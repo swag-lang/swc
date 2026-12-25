@@ -161,7 +161,9 @@ struct MemoryClosure
 struct KeptClosure
 {
     shown:   u32     // Region of this address
+    first:   u64     // Where in this region
     closure: MemoryClosure
+    at:      u32     // Call that put it there
 }
 
 // Holds a value that goes in an object, which it can have inside.
@@ -318,6 +320,8 @@ struct MemoryChecker
     farAsked:     MarkTable             // By type or part: the types whose objects end it, in the next list plus one, or zero
     farEnds:      Array!{NearRange}
     farOwners:    Array!{TypeId}
+    quiet:        QuietCalls
+    codeSearch:   CodeSearch
     calleesFind:  MarkTable             // By function and type: whether a call of this function can find such an object
     isFar:        bool                  // The same, for the view under judgment
     hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
@@ -349,8 +353,6 @@ struct MemoryChecker
     firstSilent:  u64             // The same in `silentFindings`
     drops:        Array!{MemoryDrop}
     shownTypes:   Array!{ShownType}         // For one call
-    shownCode:    Array!{MemoryClosure}     // For one call: the closures that its sources lead to
-    isCodeShown:  bool                      // They were searched
     keptOnce:     MarkTable                 // What `kept` has
     steps:        Array!{ShownStep}
     stepped:      RegionGoals               // The objects read by their own type
@@ -494,6 +496,7 @@ impl MemoryChecker
         .readMarks()
         .copyMarks()
         .readAll()
+        .runClosures()
         .readScopes()
         .readCases()
         .readOwnersEnd()
@@ -600,6 +603,7 @@ impl MemoryChecker
         .uses.clear()
         .threads.clear()
         .kept.clear()
+        .codeSearch.start()
         .keptOnce.clear()
         .captured.clear()
         .captures = NoValue

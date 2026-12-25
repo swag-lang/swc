@@ -382,18 +382,17 @@ which 125 were tried on 2026-12-25, in the order of the sources. 140 functions r
 
 | Part | Case |
 | --- | --- |
-| `isWithoutResult`, `copyClosure`, `addKept`, `keepClosures` | `memory.closure_returned.swg` |
+| `isWithoutResult`, `copyClosure` | `memory.closure_returned.swg` |
 | `addCaptured` | `memory.closure_copied.swg` |
 | `readCases` | `memory.union_replaced.swg` |
 
-No test sees these fourteen:
+No test sees these thirteen:
 
 | Part | Broken to | What it does |
 | --- | --- | --- |
 | `isIn`, `isInside`, `isWritten`, `isCapture`, `canReturn` | true | Each leaves something out: without it, more would be refused, or more work done |
 | `isInClosure`, `areClosures` | true | Errors change in the compiler and `pixel`, and a case is to write |
 | `hasLoop` | false | One more error in `pixel`, and a case is to write |
-| `keepsQuiet` | false | Spares the reading of the closures of a callee that runs none. No error changes |
 | `hasClimbGoal` | false | Stops a search sooner. No error changes |
 | `joinFar` | nothing | Bounds the work. Without it, errors change in the compiler, `swagvault` and `pixel` |
 | `isIndex` | false | Finds that a number leads to another element of a long array. No error changes |

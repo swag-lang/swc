@@ -294,7 +294,7 @@ struct Gate
     task:    Swag.Task!{u32}
 }
 
-// A search typed while the file is still opening keeps the matches that the view cannot show yet.
+// A search typed while the file is still opening keeps the matches that the view cannot show yet, then shows the first.
 #test
 {
     if not Swag.workerCount()
@@ -346,7 +346,7 @@ struct Gate
         }
     }
 
-    let waited = not window.searchComplete
+    let isLoading = window.searchComplete and window.searchIndex >= window.searchMatches.count
     release.signal()
     for ref gate in gates
     {
@@ -361,7 +361,8 @@ struct Gate
         steps += 1
     }
 
-    Swag.require(waited and window.searchComplete)
+    Swag.require(isLoading and window.searchComplete)
+    Swag.require(window.searchIndex == 0 and window.searchMatch == 8)
     Swag.require(window.searchMatches.count == 2)
     Swag.require(window.searchMatches[0].offset == 8 and window.searchMatches[1].offset == 22)
 }

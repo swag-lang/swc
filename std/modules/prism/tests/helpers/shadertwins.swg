@@ -15,6 +15,7 @@ struct ShaderTwins
     images:     Array!{TextureDesc}     // Written, and compared after the buffers
     pixels:     Array!{Array!{u8}}
     starts:     Array!{Array!{u8}}     // What each image holds before the run, or nothing
+    list:       u32     // Buffer of records of 16 bytes that groups add in any order after the first one, plus one
     tolerance:  f32     // When it is not zero, the buffers hold floats that can differ by this share of the largest one
 }
 
@@ -33,6 +34,13 @@ impl ShaderTwins
     mtd addTexture!{T}(width, height: u32, format: TextureFormat, values: [..] const T)
     {
         .textures.add({width: width, height: height, format: format, mipmaps: false})
+        .pixels.add(copyOf(values))
+    }
+
+    // Adds a texture of which `values` holds every level, the largest first.
+    mtd addLevels!{T}(width, height, levels: u32, format: TextureFormat, values: [..] const T)
+    {
+        .textures.add({width: width, height: height, format: format, mipmaps: false, levels: levels})
         .pixels.add(copyOf(values))
     }
 
@@ -80,7 +88,22 @@ impl ShaderTwins
 
             for desc, i in .textures
             {
-                tables.add((expect gpu.createTextureDescriptor(expect gpu.createTexture(desc, .pixels[i].toSlice()))).index)
+                if desc.levels <= 1
+                {
+                    tables.add((expect gpu.createTextureDescriptor(expect gpu.createTexture(desc, .pixels[i].toSlice()))).index)
+                    continue
+                }
+
+                let texture = expect gpu.createTexture(desc, [])
+                var first   = 0_u64
+                for level in desc.levels
+                {
+                    let size = desc.format.bytesPerTexel() * cast(u64, Swag.max(desc.width >> level, 1)) * Swag.max(desc.height >> level, 1)
+                    expect gpu.writeTexture({texture: texture, level: level}, .pixels[i].toSlice()[first until first + size])
+                    first += size
+                }
+
+                tables.add((expect gpu.createTextureDescriptor(texture)).index)
             }
 
             var written: Array!{TextureHandle}
@@ -107,6 +130,12 @@ impl ShaderTwins
                 let mapped = expect gpu.mapBuffer(buffer)
                 var bytes: Array!{u8}
                 bytes.add(Swag.makeSlice(cast([*] const u8, mapped.buffer), .contents[i].count))
+                if .list == i + 1
+                {
+                    let records = Swag.makeSlice(cast([*] Shading.ReflectionMiss, bytes.toSlice().buffer), bytes.count / 16)
+                    Slice.sort(records[1 until records.count], func(a, b) => a.cell <=> b.cell)
+                }
+
                 .keep(#move bytes, isSwag)
             }
 

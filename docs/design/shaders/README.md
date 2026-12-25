@@ -480,8 +480,8 @@ The results were compared too, on SoftGpu:
   nothing to write there, those that raise the priorities, clear the bits, test a hidden group and queue one again: the
   comparison says nothing about them.
 
-- 5,640 random programs, with loops in choices, functions that return from both and `tls` variables, give the same values on SoftGpu as the
-  same functions on x64.
+- 5,640 random programs, with loops in choices and functions that return from both, give the same values on SoftGpu as
+  the same functions on x64. 2,400 of them use `tls` variables.
 
 No frame ran on a GPU with these shaders yet. The time on the Arc and the RTX is the part of the rule that is left.
 

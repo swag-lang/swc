@@ -33,6 +33,7 @@ TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
     'batches': 'test-batches.py',
+    'sessions': 'sessions.py',
     'clauses': 'clauses.py',
     'wsl': 'linux.py',
     'linux-tests': 'linux-tests.py',
